@@ -410,6 +410,7 @@ open_audit_sanctioned = [
     "OpenGLContext.contextconfig",
     "OpenGLContext.move.bindingstore",
     # Readers of document- and application-named files.
+    "OpenGLContext.loaders.archives",
     "OpenGLContext.loaders.cc0",
     "OpenGLContext.loaders.gltf.lodasset",
     "OpenGLContext.loaders.gltf.writer",
@@ -431,7 +432,6 @@ open_audit_sanctioned = [
     "OpenGLContext.scenegraph.vegetation.nearmesh",
     "OpenGLContext.ui.pictures",
     "OpenGLContext.viewer.adapters",
-    "OpenGLContext.viewer.source",
 ]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]

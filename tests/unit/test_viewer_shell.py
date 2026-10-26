@@ -15,6 +15,7 @@ import pytest
 from OpenGLContext.testing.paths import tests_root
 from OpenGLContext.move import modes as movemodes
 from OpenGLContext.viewer import source as viewersource, ViewerOptions
+from OpenGLContext.loaders import archives
 from OpenGLContext.loaders.sceneloader import LoadRequest, SceneLoader
 from OpenGLContext.viewer.adapters.gltf import GLTFAdapter
 from OpenGLContext.viewer.adapters.vrml import VRMLAdapter
@@ -110,7 +111,7 @@ class TestOpeningSomethingElse:
 
     def test_an_archive_holding_a_choice_says_what_it_holds(self, tmp_path, monkeypatch):
         """The listing is the answer to "then what", so the viewer shows it."""
-        monkeypatch.setattr(viewersource, 'archive_cache_dir',
+        monkeypatch.setattr(archives, 'archive_cache_dir',
                             lambda: str(tmp_path / 'unpacked'))
         path = str(tmp_path / 'two.zip')
         with zipfile.ZipFile(path, 'w') as archive:
@@ -125,7 +126,7 @@ class TestOpeningSomethingElse:
 
     def test_starting_on_an_archive_holding_a_choice_exits_saying_so(
             self, tmp_path, monkeypatch):
-        monkeypatch.setattr(viewersource, 'archive_cache_dir',
+        monkeypatch.setattr(archives, 'archive_cache_dir',
                             lambda: str(tmp_path / 'unpacked'))
         path = str(tmp_path / 'two.zip')
         with zipfile.ZipFile(path, 'w') as archive:

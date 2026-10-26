@@ -239,7 +239,7 @@ class TestAnUnpackingThatDidNotFinish:
     def test_the_next_opening_unpacks_it_again(self, tmp_path, cache,
                                                monkeypatch):
         world = _tar(tmp_path / 'world.tar.gz', ['a.bin', 'gallery.glb'])
-        real = viewersource.archive.extract
+        real = archive.extract
 
         def interrupted(_path, directory, _kind, **_named):
             os.makedirs(directory, exist_ok=True)
@@ -247,10 +247,10 @@ class TestAnUnpackingThatDidNotFinish:
                 handle.write(b'the first member')
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(viewersource.archive, 'extract', interrupted)
+        monkeypatch.setattr(archive, 'extract', interrupted)
         with pytest.raises(KeyboardInterrupt):
             viewersource.open_archive(world, cache_dir=cache)
-        monkeypatch.setattr(viewersource.archive, 'extract', real)
+        monkeypatch.setattr(archive, 'extract', real)
         found = viewersource.open_archive(world, cache_dir=cache)
         assert os.path.basename(found) == 'gallery.glb'
 
@@ -262,7 +262,7 @@ class TestAnUnpackingThatDidNotFinish:
             os.makedirs(directory, exist_ok=True)
             raise OSError('the disk is full')
 
-        monkeypatch.setattr(viewersource.archive, 'extract', interrupted)
+        monkeypatch.setattr(archive, 'extract', interrupted)
         with pytest.raises(OSError):
             viewersource.open_archive(world, cache_dir=cache)
         assert [name for name in os.listdir(cache)

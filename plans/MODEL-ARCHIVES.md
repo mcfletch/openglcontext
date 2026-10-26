@@ -1,36 +1,53 @@
 # Models in zip archives
 
-Status: planned, 2026-10-26. Follows [OBJ-SUPPORT.md](OBJ-SUPPORT.md).
+Status: landed on branch `model-archives`, 2026-10-26. Not merged. preflight not
+run.
 
-## Problem
+## What it is
 
-Models are distributed as zips: a model file with its material library,
-textures or buffers beside it. `Loader.load('couch-obj.zip')` raises, because
-`.zip` has no reader registered, `.gz` covers one file only, and the resolver
-reaches files on disk and same-origin URLs only. The sample that raised the
-question, `content-samples/couch-obj.zip`, holds `model.obj` (32.8 MB, 288,138
-triangles), `model.mtl`, `texture_0.png` and a licence note.
+`Loader.load('couch.zip')` and `sceneLoader.load('couch.zip')` read the model in
+the archive as they read a loose file. `oglc-view` already did, through
+`viewer/source.py`; the loaders had no `.zip` reader, so `SceneLoader` raised
+`UnknownSourceType` and `Loader.load` found no handler. User documentation is
+`docs/loading.rst#loading-archives`.
 
-## Design
+- `loaders/archives.py` holds what the viewer had (`is_archive`, `split_member`,
+  `open_archive`, `UnknownMember`, the unpacked-directory cache), moved so the
+  loader package does not import the viewer. `viewer/source.py` imports it and
+  keeps its public names.
+- `ArchiveReader` is registered under `plugins.Adapter` for the archive
+  suffixes. Its `read` unpacks on the worker, chooses the member's reader by the
+  member's name, passes it the caller's `options`, and returns what it reads;
+  `nodes` is the member reader's.
+- `Loader.load` unpacks an archive source before looking for a handler.
 
-The change is in the resolver, so every format with sidecar files gains it: OBJ
-with MTL and images, glTF with `.bin` and images, X3D and VRML with inlines.
+## Decisions
 
-- `Loader.load('x.zip')` opens the archive and reads the one model file in it,
-  choosing the reader by that member's suffix. A zip with several model files
-  raises `ValueError` listing them; `x.zip#model.obj` names one.
-- A `Resolver` over a zip resolves a reference to another member, under the
-  rules a directory has: no `..` out of the archive, no absolute path.
-- Member and total sizes are checked against the resolver's size limits before
-  anything is read, so a zip bomb fails at the limit.
-- `SceneLoader` and the viewer take a zip path or URL as any other source; a
-  zip served over http is downloaded to the asset cache first.
+- Unpack whole, once, keyed by digest, as the viewer does. A first design read
+  members through a `Resolver` over the zip. The unpacked directory serves every
+  reader of relative references (OBJ, glTF, X3D, level-of-detail sidecars)
+  without a second resolver, the extraction is the one content packs already
+  bound and refuse escapes with, and a second read costs nothing.
+- No content type is registered for the archive reader: a served `model.obj.gz`
+  is a model, and `application/gzip` would send it here.
+- An archive is not a scene, so an archive inside an archive is never opened:
+  `scene_names()` now holds the archive suffixes and `_scenes` leaves them out.
+- Bytes of an archive are refused: the extraction needs a file.
+- The viewer's tests that patched `viewer.source.archive_cache_dir` patch
+  `loaders.archives.archive_cache_dir`. `OpenGLContext.loaders.archives` is in
+  `open_audit_sanctioned` and `OpenGLContext.viewer.source`, which no longer
+  opens a file, is out of it.
 
 ## Tests
 
-- A zip of an OBJ, an MTL and a texture loads with the texture applied.
-- A glTF with an external `.bin` loads from a zip.
-- A reference to `../x`, an absolute path or a member outside the archive is
-  refused.
-- A member declaring more than the limit raises before it is read.
-- Two model files in one archive raise naming both; `#name` picks one.
+`tests/unit/test_loader_archives.py` (Loader and SceneLoader, zip and tar.gz,
+sidecars beside the member, `#member`, a choice listed, a member that is not
+there, a member climbing out, an archive in an archive, options reaching the
+member's reader, a `.glb` and a `.gltf` with an external `.bin`, bytes refused,
+registration) and the viewer's existing
+`test_viewer_archive_source.py` and `test_viewer_shell.py`, which run against the
+moved code.
+
+## Open
+
+- `Inline` nodes whose `url` names an archive are not read.

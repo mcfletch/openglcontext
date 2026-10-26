@@ -101,7 +101,8 @@ Archives
 
 A world of several files travels as an archive: a ``.zip``, ``.tar``,
 ``.tar.gz`` (``.tgz``), ``.tar.bz2`` (``.tbz2``) or ``.tar.xz`` (``.txz``),
-as a path or a URL. ``#member`` after it names the scene to open inside:
+as a path or a URL; the loaders read them too (:ref:`loading-archives`).
+``#member`` after it names the scene to open inside:
 
 .. code-block:: bash
 

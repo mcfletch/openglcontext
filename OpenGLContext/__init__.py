@@ -113,6 +113,9 @@ Adapter( 'x3d', 'OpenGLContext.viewer.adapters.x3d.X3DAdapter', ['.x3d','.x3dz',
 Adapter( 'stl', 'OpenGLContext.viewer.adapters.meshfiles.STLAdapter', ['.stl','.stl.gz','model/stl'] )
 Adapter( 'ply', 'OpenGLContext.viewer.adapters.meshfiles.PLYAdapter', ['.ply','.ply.gz','model/ply'] )
 Adapter( 'off', 'OpenGLContext.viewer.adapters.meshfiles.OFFAdapter', ['.off','.off.gz','model/off'] )
+# A model in an archive: unpacked whole, then read by the reader its member's
+# name chooses (loaders.archives). No content types: a served .obj.gz is a model.
+Adapter( 'archive', 'OpenGLContext.loaders.archives.ArchiveReader', ['.zip','.tar','.tar.gz','.tgz','.tar.bz2','.tbz2','.tar.xz','.txz'] )
 # A tileset is any .json, so the registry only claims the conventional name; a
 # document under another name is recognised by its content (loaders.formats).
 Adapter( 'tiles3d', 'OpenGLContext.viewer.adapters.tiles.TilesAdapter', ['tileset.json'] )

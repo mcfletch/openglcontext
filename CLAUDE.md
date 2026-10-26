@@ -145,6 +145,8 @@ OpenGLContext/
 │   │                 # -- docs/untrusted.rst
 │   ├── x3d.py        # X3D in every encoding, read by vrml.x3d into the
 │   │                 # engine's nodes (prototypes()) -- docs/loading.rst
+│   ├── archives.py   # A model in a zip or tar: unpacked whole, once, then read
+│   │                 # by the reader its name chooses -- docs/loading.rst#loading-archives
 │   ├── meshfiles.py  # STL, PLY (and splat PLY) and OFF, one mesh each
 │   │                 # -- docs/loading.rst#loading-meshfiles
 │   ├── obj.py        # Wavefront OBJ into the scenegraph: a Transform per part,
