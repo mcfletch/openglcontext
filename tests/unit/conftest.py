@@ -11,9 +11,11 @@ The environment those memos are read from is the shipped plugin's to restore --
 rather than for this directory.
 """
 
+import gc
 import os
 import shutil
 import stat
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -133,3 +135,27 @@ def no_installed_content(tmp_path, monkeypatch):
     """
     monkeypatch.setattr('OpenGLContext.userpaths.appdatadirectory',
                         lambda: str(tmp_path / 'appdata'))
+
+
+def live_worlds() -> list[object]:
+    """The pyjoltphysics worlds still alive after a collection.
+
+    A world that survives its test is held by a reference the test left behind
+    (a module list, a class attribute). Nothing fails when that happens until
+    the interpreter exits and nanobind reports the instance as leaked, after
+    the run has already passed.
+    """
+    native = sys.modules.get('pyjoltphysics')
+    if native is None:
+        return []
+    gc.collect()
+    return [found for found in gc.get_objects() if type(found) is native.World]
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Fail the run when a test left a Jolt world alive."""
+    leaked = live_worlds()
+    if leaked:
+        print('\n%d pyjoltphysics World(s) outlived the tests; a test holds its physics '
+              'service and does not close it' % len(leaked))
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED

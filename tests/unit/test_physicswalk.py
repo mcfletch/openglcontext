@@ -31,11 +31,16 @@ from OpenGLContext.scenegraph.zone import Zone, ZoneGravity
 _SERVICES = []
 
 
+def close_services():
+    """Close the services ``_service`` made, and stop holding them."""
+    while _SERVICES:
+        _SERVICES.pop().close()
+
+
 @pytest.fixture(autouse=True)
 def _close_services():
     yield
-    while _SERVICES:
-        _SERVICES.pop().close()
+    close_services()
 
 
 def _service():

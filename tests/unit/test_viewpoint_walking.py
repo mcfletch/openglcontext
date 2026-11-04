@@ -13,7 +13,7 @@ from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.passes import viewpointbinding
 from OpenGLContext.scenegraph.basenodes import NavigationInfo, Viewpoint, sceneGraph
 
-from tests.unit.test_physicswalk import _Host, _quad
+from tests.unit.test_physicswalk import _Host, _quad, close_services
 from tests.unit.test_viewpoint_transition import _Path
 
 #: A turn about x by this much looks 0.5 radians below the horizon.
@@ -46,6 +46,12 @@ class _Walker(_Host):
 
     def looking(self):
         return np.array(self.platform.forward()[:3], 'd')
+
+
+@pytest.fixture(autouse=True)
+def _close_services():
+    yield
+    close_services()
 
 
 @pytest.fixture

@@ -1202,10 +1202,15 @@ class TestTheWheelsOnTheScreen:
             game = course
             setupViews = setup
 
-        with scene_context([*course.course.nodes, wheels.layers], base=Quad,
-                           size=game.SIZE) as context:
-            context.OnDraw(force=1)
-            yield context, course, wheels
+        try:
+            with scene_context([*course.course.nodes, wheels.layers], base=Quad,
+                               size=game.SIZE) as context:
+                context.OnDraw(force=1)
+                yield context, course, wheels
+        finally:
+            # The context's class outlives the test, and holds the course.
+            Quad.game = None
+            course.physics.close()
 
     def panel(self, wheels):
         """The panel's left, bottom, width and height in the window, from the bottom left:
