@@ -914,7 +914,10 @@ given. ``handle.remove()`` takes the source's bodies out and calls the
 source's ``clear()`` where it has one, so the source adds them afresh if it is
 added again. ``handle.update()`` asks the source at once rather than in the
 next frame, for a caller that needs the bodies near a new focus before it casts
-a ray there. ``physics.add_static_instances(proxy, positions)`` makes one
+a ray there; ``handle.update(focus)`` asks it about a place the focus has not
+reached yet. ``add_collider_source`` takes the options of
+``add_static_instances`` (``material``, ``friction``, ``restitution``,
+``collision_filter``), and every body the source makes is given them. ``physics.add_static_instances(proxy, positions)`` makes one
 static body of one shape at each row of an ``(n, 3)`` array, for trunks and
 posts, and its ``remove()`` takes them out together. The engine's sources are
 ``HeightFieldColliders`` (:ref:`ground <fieldphysics>`), ``RoadColliders``
@@ -1744,14 +1747,26 @@ makes the world's bodies from the same height field the terrain node draws:
    context.physics.add_collider_source( NearbyColliders( rocks.mounds_near ),
                                         focus=lambda: walker.position )
 
-``Landscape( physics, ground, trunks=None, radii=None )`` adds the ground as a
-static body that answers a height and a normal at each ``( x, z )``, and each
-trunk as a cylinder 24 m tall that stands on the ground under it.
+``Landscape( physics, ground, trunks=None, radii=None, trunk_reach=None )`` adds
+the ground as a static body that answers a height and a normal at each
+``( x, z )``, and each trunk as a cylinder 24 m tall that stands on the ground
+under it.
 ``ground`` is anything with ``sample( x, z )`` for arrays, such as a
 ``HeightField`` or the ``RockyGround`` that stands for a rock-covered field;
 ``extent`` says where it ends, and is taken from the ground's own ``extent``.
-Radii are rounded up to the next 0.05 m, and trunks of one radius share one shape
-and are added in one call. A ground that is not a ``HeightField`` is read through
+Radii are rounded up to the next 0.05 m, and trunks of one radius share one shape.
+
+Without a ``trunk_reach`` every trunk is a body at once, and a world with room for
+fewer than there are trunks raises ``ValueError`` naming ``maxBodies``. With one,
+``landscape.follow( focus )`` has the world hold the trunks within ``trunk_reach``
+metres of ``focus()``, made as the focus nears them and dropped when it is a
+quarter of the reach beyond them, and none stands until ``follow`` is called.
+``landscape.trunk_count`` is the trunks there are and ``landscape.trunks_standing``
+the bodies now in the world. A trunk's material is the landscape's, as the
+ground's is. The trunks are kept in a ``TrunkField``, which finds those about a
+point in a million without reading the rest. ``landscape.prepare( focus )`` makes
+what is about a place the focus is about to be put, for a teleport;
+``follow`` returns the sources it set going. A ground that is not a ``HeightField`` is read through
 ``SampledGround``, which keeps 32 m tiles of its samples on a grid as fine as
 its ``spacing``, because a character asks for dozens of heights in a step and
 rock displacement is slow to compute. A tile of rocky ground takes a tenth of a

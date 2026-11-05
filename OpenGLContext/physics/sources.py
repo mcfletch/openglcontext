@@ -90,16 +90,30 @@ class ColliderSource(Protocol):
 class SourceHandle:
     """A source added to a service; :meth:`remove` takes it and its bodies out."""
 
-    def __init__(self, physics: Physics, source: Any, focus: Callable[[], Sequence[float]]) -> None:
+    def __init__(self, physics: Physics, source: Any, focus: Callable[[], Sequence[float]],
+                 material: Any = None, collision_filter: int = -1,
+                 named: str | None = None) -> None:
         self.physics = physics
         self.source = source
         self.focus = focus
+        #: What every body the source makes is given: the material, the index of
+        #: the collision filter and the name a strike on the body sounds by.
+        self.material = material
+        self.collision_filter = collision_filter
+        self.named = named
         self.bodies: dict[Hashable, Body] = {}
         self.active = True
 
-    def update(self) -> None:
-        """Ask the source what changed and make it so."""
-        changes = self.source.update(tuple(float(v) for v in self.focus()))
+    def update(self, focus: Sequence[float] | None = None) -> None:
+        """Ask the source what changed at ``focus`` and make it so.
+
+        ``focus`` is where the handle's own focus callable says the focus is,
+        where it is left out. The service calls this once a frame; a caller that
+        has moved the focus further than a frame does, a teleport, gives the place
+        it has moved it to so the colliders there exist before it is seated.
+        """
+        where = self.focus() if focus is None else focus
+        changes = self.source.update(tuple(float(v) for v in where))
         for key in changes.remove:
             body = self.bodies.pop(key, None)
             if body is not None:
@@ -108,7 +122,8 @@ class SourceHandle:
             addition = item if isinstance(item, Addition) else Addition(*item)
             if addition.key not in self.bodies:
                 self.bodies[addition.key] = self.physics._add_placed(
-                    'static', addition.proxy, addition.position, addition.quaternion())
+                    'static', addition.proxy, addition.position, addition.quaternion(),
+                    self.material, self.collision_filter, self.named)
 
     def remove(self) -> None:
         """Stop asking, remove every body the source made and clear the source where it has

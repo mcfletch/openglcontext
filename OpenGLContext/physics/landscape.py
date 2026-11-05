@@ -11,6 +11,11 @@ radius classes, and the rocks as bodies made when a focus comes within reach
 and dropped when it leaves (:class:`NearbyColliders`). A walker, a thrown ball
 and a vehicle then meet the same ground and the same trunks.
 
+A forest of hundreds of thousands of trunks is more than a world holds as
+bodies, and a walker meets only the trunks around it. A landscape given a
+``trunk_reach`` keeps its trunks in a :class:`TrunkField` and has the world
+hold those within that reach of a focus, the way it holds the rocks.
+
 A ground whose ``sample`` is expensive, such as a height field with rock
 displaced over it, is read through :class:`SampledGround`, which keeps tiles of
 its own samples: a character asks for dozens of heights in a step, and the
@@ -36,7 +41,7 @@ from OpenGLContext.physics.sources import Changes
 log = logging.getLogger(__name__)
 
 __all__ = ['DOME_SINK', 'Landscape', 'NearbyColliders', 'SampledGround', 'TRUNK_HEIGHT',
-           'TRUNK_SINK', 'dome_proxy', 'ground_figures']
+           'TRUNK_SINK', 'TrunkField', 'dome_proxy', 'ground_figures']
 
 #: How tall a trunk's cylinder is, in metres: higher than a walker, a thrown body
 #: or a vehicle reaches.
@@ -309,6 +314,13 @@ class Landscape:
     :data:`RADIUS_STEP` share a shape. No ``radii`` makes posts of the thinnest
     radius.
 
+    Without a ``trunk_reach`` every trunk is a body from the start, and a world
+    that cannot hold them all raises ValueError. With one, the world holds the
+    trunks within ``trunk_reach`` metres of the focus :meth:`follow` is given,
+    and none until it is: the number of bodies follows the density of the
+    trunks about the focus, not their total. Those made stay until the focus is a
+    quarter of the reach further off than they were made.
+
     ``extent`` is the ground's ``((x_min, z_min), (x_max, z_max))``, taken from
     the ground where it is left out. ``cache`` reads the ground through
     :class:`SampledGround`; the default is to do so for any ground that is not a
@@ -319,9 +331,12 @@ class Landscape:
     def __init__(self, physics: Any, ground: Any, trunks: Any = None, radii: Any = None, *,
                  extent: Any = None, cache: bool | None = None,
                  trunk_height: float = TRUNK_HEIGHT, trunk_sink: float = TRUNK_SINK,
-                 radius_step: float = RADIUS_STEP, **material: Any) -> None:
+                 radius_step: float = RADIUS_STEP, trunk_reach: float | None = None,
+                 **material: Any) -> None:
         from OpenGLContext.scenegraph.terrain.heightfield import HeightField  # noqa: PLC0415 imports the scenegraph
 
+        if trunk_reach is not None and not trunk_reach > 0.0:
+            raise ValueError('trunk_reach is a distance in metres above zero, not %r' % (trunk_reach,))
         self.physics = physics
         self.ground = ground
         wrap = cache if cache is not None else not isinstance(ground, HeightField)
@@ -332,29 +347,53 @@ class Landscape:
         #: The ground's body.
         self.body = physics.add_ground(self.surface, extent=bounds, height_range=heights,
                                        feature=feature, **material)
-        #: The sets of trunks that share a shape, one for each radius class.
+        #: The sets of trunks that share a shape, one for each radius class, where
+        #: every trunk is a body from the start; empty where they are streamed.
         self.trunks: list[Any] = []
         self._removed = False
-        self._following: Any = None
+        self._following: tuple[Any, ...] = ()
+        self._material = material
+        self._trunk_shape = {'height': float(trunk_height), 'sink': float(trunk_sink),
+                             'radius_step': float(radius_step)}
+        self._trunk_reach = trunk_reach
+        self._field: TrunkField | None = None
+        self._streamed: list[Any] = []
         if trunks is not None and len(trunks):
-            self._stand_trunks(np.asarray(trunks, dtype='d').reshape(-1, 3), radii,
-                               float(trunk_height), float(trunk_sink), float(radius_step),
-                               material)
+            positions = np.asarray(trunks, dtype='d').reshape(-1, 3)
+            if trunk_reach is None:
+                self._stand_trunks(positions, radii, float(trunk_height), float(trunk_sink),
+                                   float(radius_step), material)
+            else:
+                self._field = TrunkField(positions, self._radii_of(positions, radii), ground)
 
     @property
     def trunk_count(self) -> int:
-        """How many trunks there are."""
+        """How many trunks there are, whether or not they are bodies now."""
+        if self._field is not None:
+            return len(self._field)
         return sum(trunk.count for trunk in self.trunks)
+
+    @property
+    def trunks_standing(self) -> int:
+        """How many trunks are bodies in the world now."""
+        if self._field is not None:
+            return sum(len(handle.bodies) for handle in self._streamed)
+        return self.trunk_count
+
+    @staticmethod
+    def _radii_of(positions: np.ndarray, radii: Any) -> np.ndarray:
+        """``radii`` as an ``(n,)`` array for ``positions``; zeros where there are none."""
+        if radii is None:
+            return np.zeros(len(positions))
+        wide = np.asarray(radii, dtype='d').reshape(-1)
+        if len(wide) != len(positions):
+            raise ValueError('%d trunks and %d radii' % (len(positions), len(wide)))
+        return wide
 
     def _stand_trunks(self, positions: np.ndarray, radii: Any, height: float, sink: float,
                       step: float, material: dict[str, Any]) -> None:
         """Make a cylinder of each trunk, on the ground, one shape for each radius class."""
-        if radii is None:
-            wide = np.zeros(len(positions))
-        else:
-            wide = np.asarray(radii, dtype='d').reshape(-1)
-            if len(wide) != len(positions):
-                raise ValueError('%d trunks and %d radii' % (len(positions), len(wide)))
+        wide = self._radii_of(positions, radii)
         # Read from the ground itself: the trunks stand where the ground is drawn.
         under = np.asarray(self.ground.sample(positions[:, 0], positions[:, 2]), dtype='d')
         classes = np.maximum(np.ceil(wide / step - _SLACK) * step, MIN_RADIUS)
@@ -365,31 +404,127 @@ class Landscape:
             self.trunks.append(self.physics.add_static_instances(
                 Proxy.cylinder(height, float(radius)), centres, **material))
 
-    def follow(self, focus: Callable[[], Any]) -> Any:
-        """Make the tiles of a ground read through :class:`SampledGround` about ``focus()`` ahead of its asking.
+    def follow(self, focus: Callable[[], Any]) -> tuple[Any, ...]:
+        """Have the landscape keep what is about ``focus()`` ready, and return the sources that do.
 
         ``focus`` is called once a frame and answers where the walker, or whatever else
-        moves over the ground, is. Returns the source, whose ``remove()`` stops it, or
-        None for a ground that is not read through tiles.
+        moves over the ground, is. Two things are kept about it: the tiles of a ground read
+        through :class:`SampledGround`, made ahead of its asking, and the trunks within
+        ``trunk_reach`` of a landscape given one, made as it nears them. A landscape with
+        neither has no source and the result is empty. Each source is a
+        :class:`~OpenGLContext.physics.sources.SourceHandle`, whose ``remove()`` stops it;
+        :meth:`remove` stops them all.
         """
-        if not isinstance(self.surface, SampledGround):
-            return None
-        self._following = self.physics.add_collider_source(_TilesAhead(self.surface), focus=focus)
+        self._unfollow()
+        made = []
+        if isinstance(self.surface, SampledGround):
+            made.append(self.physics.add_collider_source(_TilesAhead(self.surface), focus=focus))
+        if self._field is not None:
+            assert self._trunk_reach is not None
+            made.append(self.physics.add_collider_source(
+                NearbyColliders(self._field.near, reach=self._trunk_reach, keep=1.25,
+                                refresh=self._trunk_reach / 4.0, **self._trunk_shape),
+                focus=focus, **self._material))
+            self._streamed = [made[-1]]
+        self._following = tuple(made)
         return self._following
+
+    def prepare(self, focus: Sequence[float]) -> None:
+        """Have the tiles and trunks about ``focus`` made now, instead of at the next frame.
+
+        For a focus that has jumped, as a camera put down far from where it was:
+        :meth:`follow` makes them as the world is next stepped, about the place
+        the focus was.
+        """
+        for handle in self._following:
+            handle.update(focus)
+
+    def _unfollow(self) -> None:
+        """Stop the sources a previous :meth:`follow` set going."""
+        for handle in self._following:
+            handle.remove()
+        self._following = ()
+        self._streamed = []
 
     def remove(self) -> None:
         """Take the ground and the trunks out of the world. Removing twice is harmless."""
         if self._removed:
             return
         self._removed = True
-        if self._following is not None:
-            self._following.remove()
+        self._unfollow()
         if isinstance(self.surface, SampledGround):
             self.surface.close()
         self.body.remove()
         for trunk in self.trunks:
             trunk.remove()
         self.trunks = []
+
+
+class TrunkField:
+    """Trunks indexed by the square of ground they stand in, so those about a point are found without reading the rest.
+
+    ``positions`` is an ``(n, 3)`` array and ``radii`` an ``(n,)`` array in
+    metres; ``ground`` answers ``sample(x, z)`` for arrays. :meth:`near` is a
+    function a :class:`NearbyColliders` can be given. The y of a position is
+    not read: a trunk stands on the ground under its ``x`` and ``z``, and the
+    ground is read for the trunks asked about and no others.
+
+    ``cell`` is the side in metres of the squares the trunks are sorted into.
+    """
+
+    def __init__(self, positions: Any, radii: Any, ground: Any, *, cell: float = 32.0) -> None:
+        if not cell > 0.0:
+            raise ValueError('cell is a distance in metres above zero, not %r' % (cell,))
+        points = np.asarray(positions, dtype='d').reshape(-1, 3)
+        wide = np.asarray(radii, dtype='d').reshape(-1)
+        if len(wide) != len(points):
+            raise ValueError('%d trunks and %d radii' % (len(points), len(wide)))
+        self.ground = ground
+        self.cell = float(cell)
+        column = np.floor(points[:, 0] / self.cell).astype(np.int64)
+        row = np.floor(points[:, 2] / self.cell).astype(np.int64)
+        self._column0 = int(column.min()) if len(points) else 0
+        self._row0 = int(row.min()) if len(points) else 0
+        self._columns = int(column.max()) - self._column0 + 1 if len(points) else 0
+        #: Squares along z in the index; a square's number is its column times this plus its row.
+        self._rows = int(row.max()) - self._row0 + 1 if len(points) else 1
+        number = (column - self._column0) * self._rows + (row - self._row0)
+        order = np.argsort(number, kind='stable')
+        self._number = number[order]
+        self._x = points[order, 0]
+        self._z = points[order, 2]
+        self._radii = wide[order]
+
+    def __len__(self) -> int:
+        return len(self._x)
+
+    def near(self, x: float, z: float, reach: float) -> tuple[np.ndarray, np.ndarray]:
+        """The trunks within ``reach`` metres of ``(x, z)`` along each axis, as ``(positions, radii)``.
+
+        ``positions`` is ``(n, 3)``, each on the ground under it.
+        """
+        column_low = max(math.floor((x - reach) / self.cell) - self._column0, 0)
+        column_high = min(math.floor((x + reach) / self.cell) - self._column0, self._columns - 1)
+        row_low = max(math.floor((z - reach) / self.cell) - self._row0, 0)
+        row_high = min(math.floor((z + reach) / self.cell) - self._row0, self._rows - 1)
+        spans = []
+        for column in range(column_low, column_high + 1):
+            if row_low > row_high:
+                break
+            first = np.searchsorted(self._number, column * self._rows + row_low, side='left')
+            last = np.searchsorted(self._number, column * self._rows + row_high, side='right')
+            if last > first:
+                spans.append(np.arange(first, last))
+        if not spans:
+            return np.zeros((0, 3)), np.zeros(0)
+        rows = np.concatenate(spans)
+        px, pz = self._x[rows], self._z[rows]
+        inside = (np.abs(px - x) <= reach) & (np.abs(pz - z) <= reach)
+        rows, px, pz = rows[inside], px[inside], pz[inside]
+        if not len(rows):
+            return np.zeros((0, 3)), np.zeros(0)
+        under = np.asarray(self.ground.sample(px, pz), dtype='d')
+        return np.stack((px, under, pz), axis=1), self._radii[rows]
 
 
 class _TilesAhead:

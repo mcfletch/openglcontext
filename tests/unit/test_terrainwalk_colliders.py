@@ -11,9 +11,10 @@ import math
 import numpy as np
 import pytest
 
+from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph.terrain import HeightField
 
-from ._terrain_host import Clock, eye, flat_field, run
+from ._terrain_host import Clock, eye, flat_field, press, run, walking
 
 
 @pytest.fixture
@@ -210,3 +211,38 @@ def test_a_source_that_is_removed_stops_stopping_the_camera(clock):
     run(host, clock, 0.1)
     handle.remove()
     assert settled(host, 5.1, 5.0) == pytest.approx((5.1, 5.0), abs=1e-6)
+
+
+# -- a forest larger than the world holds ----------------------------------------
+
+def a_forest_larger_than_the_world(trunk_at, trunk_radius=0.5, count=90_000):
+    """``count`` trunks about the origin, more than the default world holds, one at ``trunk_at``."""
+    assert count > PhysicsDefinition().maxBodies
+    positions, radii = field_of_trunks(count, seed=11, spread=1500.0)
+    positions[0] = trunk_at
+    radii[0] = trunk_radius
+    return positions, radii
+
+
+def test_a_camera_is_put_out_of_a_trunk_in_a_forest_larger_than_the_world(clock):
+    """Every trunk is not a body at once: the camera is seated among the ones about it."""
+    positions, radii = a_forest_larger_than_the_world((6.0, 0.0, 0.0))
+    host = camera_at(clock, level(extent=4000.0), positions, radii)
+    x, z = settled(host, 6.1, 0.0)
+    assert math.hypot(x - 6.0, z) >= 0.5 + host.player_radius - 0.02
+
+
+def test_a_walker_is_stopped_by_a_trunk_in_a_forest_larger_than_the_world(clock):
+    positions, radii = a_forest_larger_than_the_world((0.0, 0.0, -6.0))
+    host = walking(clock, level(extent=4000.0), positions, radii)
+    press(host, 'w')
+    run(host, clock, 4.0)
+    assert -6.0 + 0.5 + host.player_radius - 0.05 <= eye(host)[2] < -4.0
+
+
+def test_the_trunks_a_camera_jumps_to_are_standing_when_it_is_seated(clock):
+    positions = np.array([[0.0, 0.0, 300.0 + 4.0 * row] for row in range(10)], np.float32)
+    host = camera_at(clock, level(extent=1000.0), positions, np.full(10, 0.4, np.float32))
+    assert host._tw_landscape.trunks_standing == 0
+    settled(host, 0.0, 310.0)
+    assert host._tw_landscape.trunks_standing == 10

@@ -103,6 +103,11 @@ class TerrainWalkMixin(PhysicsWalkMixin, _WalkHost):
     #: in the world. A body thrown further off than this meets the ground and the
     #: trunks but not the rocks.
     collider_reach = 24.0
+    #: How far from the walker, in metres, the trunks are bodies in the world. A
+    #: forest has more trunks than a world holds, so only these are made, and made
+    #: as the walker nears them. Wider than :attr:`collider_reach` because a thrown
+    #: body travels further than a walker has to see.
+    trunk_reach = 48.0
     #: The longest stretch of a free-fly camera's move seated at once, in metres. A
     #: move longer than a trunk is wide is seated in pieces, or it would step over
     #: the trunk: the end of it is clear on both sides.
@@ -130,7 +135,8 @@ class TerrainWalkMixin(PhysicsWalkMixin, _WalkHost):
         """Bind the walker to a height field and (optional) cylinder colliders.
 
         The field becomes the ground of the context's physics world and each
-        collider a cylinder standing on it. The world makes no static body of
+        collider a cylinder standing on it, a body while the walker is within
+        :attr:`trunk_reach` of it. The world makes no static body of
         the scene's own shapes: the walker's colliders are the ones it is given.
         Walking is the physics service's, so the service is switched on.
 
@@ -150,7 +156,8 @@ class TerrainWalkMixin(PhysicsWalkMixin, _WalkHost):
         self._tw_streams: list[list[Any]] = []
         self._tw_pose: tuple[float, ...] | None = None
         self._tw_clamped = None
-        self._tw_landscape = Landscape(physics, height_field, collider_pos, collider_radius)
+        self._tw_landscape = Landscape(physics, height_field, collider_pos, collider_radius,
+                                       trunk_reach=self.trunk_reach)
         self._tw_landscape.follow(self._tw_focus)
         if self.physicsPlatform is not None:
             self.standAvatarOnTerrain()
@@ -264,6 +271,8 @@ class TerrainWalkMixin(PhysicsWalkMixin, _WalkHost):
         for _ in range(pieces):
             x += along[0] / pieces
             z += along[1] / pieces
+            if self._tw_landscape is not None:
+                self._tw_landscape.prepare((x, 0.0, z))
             walker.teleport((x, self._tw_ground(x, z), z))
             x, z = float(walker.position[0]), float(walker.position[2])
         self.platform.setPosition(tuple(float(v) for v in walker.eye))

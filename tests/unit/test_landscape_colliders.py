@@ -12,9 +12,10 @@ import numpy as np
 import pytest
 
 from OpenGLContext.physics.landscape import (
-    Landscape, NearbyColliders, SampledGround, dome_proxy, ground_figures,
+    Landscape, NearbyColliders, SampledGround, TrunkField, dome_proxy, ground_figures,
 )
 from OpenGLContext.physics.proxy import Proxy
+from OpenGLContext.physics.types import Material
 from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
 from OpenGLContext.scenegraph import surfaces
@@ -190,6 +191,141 @@ class TestALandscapeInTheWorld:
     def test_a_landscape_with_nothing_to_stand_on_it_is_only_the_ground(self, physics):
         landscape = Landscape(physics, flat_field())
         assert landscape.trunk_count == 0 and landscape.trunks == []
+
+
+# -- trunks made as a focus nears them ----------------------------------------
+
+def avenue(count=21, spacing=10.0):
+    """Trunks in a line along x, centred on the origin."""
+    xs = (np.arange(count) - count // 2) * spacing
+    return np.stack((xs, np.zeros(count), np.zeros(count)), axis=1)
+
+
+def trunk_top_at(physics, x, z=0.0):
+    """The height of the first thing a ray dropped at ``(x, z)`` meets."""
+    return physics.raycast((x, 80.0, z), (0.0, -1.0, 0.0)).point[1]
+
+
+class TestTrunkField:
+    def test_it_answers_the_trunks_within_reach_of_a_point(self):
+        field = TrunkField(avenue(), np.full(21, 0.4), flat_field())
+        positions, radii = field.near(0.0, 0.0, 25.0)
+        assert sorted(positions[:, 0]) == [-20.0, -10.0, 0.0, 10.0, 20.0]
+        assert radii.tolist() == [0.4] * 5
+
+    def test_it_answers_each_trunk_on_the_ground_under_it(self):
+        field = TrunkField(np.array([[40.0, -100.0, 0.0]]), np.array([0.4]), ramp_field())
+        positions, _ = field.near(40.0, 0.0, 5.0)
+        assert positions[0, 1] == pytest.approx(ramp_field().height_at(40.0, 0.0))
+
+    def test_a_point_off_the_edge_of_the_trunks_has_none_near(self):
+        field = TrunkField(avenue(), np.full(21, 0.4), flat_field())
+        positions, radii = field.near(5000.0, -5000.0, 50.0)
+        assert positions.shape == (0, 3) and radii.shape == (0,)
+
+    def test_it_agrees_with_reading_every_trunk(self):
+        rng = np.random.default_rng(7)
+        spots = rng.uniform(-400.0, 400.0, (3000, 3))
+        radii = rng.uniform(0.2, 0.8, 3000)
+        field = TrunkField(spots, radii, flat_field(extent=1000.0), cell=30.0)
+        for x, z in ((0.0, 0.0), (-390.0, 395.0), (123.0, -77.0)):
+            positions, found = field.near(x, z, 60.0)
+            inside = (np.abs(spots[:, 0] - x) <= 60.0) & (np.abs(spots[:, 2] - z) <= 60.0)
+            assert sorted(positions[:, 0]) == pytest.approx(sorted(spots[inside, 0]))
+            assert sorted(found) == pytest.approx(sorted(radii[inside]))
+
+    def test_it_counts_its_trunks(self):
+        assert len(TrunkField(avenue(), np.full(21, 0.4), flat_field())) == 21
+
+
+class TestStreamedTrunks:
+    def test_only_the_trunks_near_the_focus_stand(self, physics):
+        landscape = Landscape(physics, flat_field(), avenue(), np.full(21, 0.4), trunk_reach=25.0)
+        landscape.follow(lambda: (0.0, 0.0, 0.0))
+        physics.frame(0.02)
+        assert landscape.trunk_count == 21
+        assert landscape.trunks_standing == 5
+        assert trunk_top_at(physics, 20.0) > 20.0
+        assert trunk_top_at(physics, 50.0) == pytest.approx(5.0, abs=0.02)
+
+    def test_trunks_are_made_and_dropped_as_the_focus_moves(self, physics):
+        landscape = Landscape(physics, flat_field(), avenue(), np.full(21, 0.4), trunk_reach=25.0)
+        focus = [0.0, 0.0, 0.0]
+        landscape.follow(lambda: tuple(focus))
+        physics.frame(0.02)
+        focus[0] = 100.0
+        physics.frame(0.02)
+        physics.frame(0.02)
+        assert trunk_top_at(physics, 100.0) > 20.0
+        assert trunk_top_at(physics, 0.0) == pytest.approx(5.0, abs=0.02)
+        assert landscape.trunks_standing == 3
+
+    def test_a_forest_larger_than_the_world_holds_stands_a_neighbourhood_at_a_time(self):
+        service = Physics(PhysicsDefinition(mode='inline', tickHz=100.0, maxBodies=400))
+        try:
+            xs, zs = np.meshgrid(np.arange(-100.0, 100.0, 4.0), np.arange(-100.0, 100.0, 4.0))
+            spots = np.stack((xs.ravel(), np.zeros(xs.size), zs.ravel()), axis=1)
+            assert len(spots) == 2500
+            landscape = Landscape(service, flat_field(), spots, np.full(len(spots), 0.3),
+                                  trunk_reach=12.0)
+            landscape.follow(lambda: (0.0, 0.0, 0.0))
+            service.frame(0.02)
+            assert 0 < landscape.trunks_standing < 100
+        finally:
+            service.close()
+
+    def test_all_the_trunks_at_once_are_refused_past_the_worlds_limit(self):
+        service = Physics(PhysicsDefinition(mode='inline', maxBodies=10))
+        try:
+            with pytest.raises(ValueError, match='maxBodies'):
+                Landscape(service, flat_field(), avenue(), np.full(21, 0.4))
+        finally:
+            service.close()
+
+    def test_a_streamed_trunk_stands_on_the_ground_whatever_height_its_position_names(self, physics):
+        field = ramp_field()
+        landscape = Landscape(physics, field, np.array([[40.0, -100.0, 0.0]]), np.array([0.4]),
+                              trunk_height=10.0, trunk_sink=1.0, trunk_reach=20.0)
+        landscape.follow(lambda: (40.0, 0.0, 0.0))
+        physics.frame(0.02)
+        assert trunk_top_at(physics, 40.0) == pytest.approx(
+            field.height_at(40.0, 0.0) - 1.0 + 10.0, abs=0.02)
+
+    def test_none_stand_until_the_landscape_follows_a_focus(self, physics):
+        landscape = Landscape(physics, flat_field(), avenue(), np.full(21, 0.4), trunk_reach=25.0)
+        physics.frame(0.02)
+        assert landscape.trunk_count == 21 and landscape.trunks_standing == 0
+
+    def test_a_trunk_reach_is_a_positive_distance(self, physics):
+        for reach in (0.0, -5.0):
+            with pytest.raises(ValueError, match='trunk_reach'):
+                Landscape(physics, flat_field(), avenue(), trunk_reach=reach)
+
+    def test_streamed_trunks_carry_the_material_the_landscape_was_given(self, physics):
+        landscape = Landscape(physics, flat_field(), avenue(3), np.full(3, 0.4), trunk_reach=25.0,
+                              friction=0.9, restitution=0.1)
+        (handle,) = landscape.follow(lambda: (0.0, 0.0, 0.0))
+        physics.frame(0.02)
+        bodies = list(handle.bodies.values())
+        assert len(bodies) == 3
+        assert all(body.friction == pytest.approx(0.9) for body in bodies)
+        assert all(body.restitution == pytest.approx(0.1) for body in bodies)
+
+    def test_removing_the_landscape_takes_the_streamed_trunks_out(self, physics):
+        landscape = Landscape(physics, flat_field(), avenue(), np.full(21, 0.4), trunk_reach=25.0)
+        landscape.follow(lambda: (0.0, 0.0, 0.0))
+        physics.frame(0.02)
+        landscape.remove()
+        landscape.remove()
+        physics.frame(0.02)
+        assert landscape.trunks_standing == 0
+        assert physics.raycast((0.0, 80.0, 0.0), (0.0, -1.0, 0.0)) is None
+
+    def test_following_answers_what_it_set_going(self, physics):
+        bare = Landscape(physics, flat_field())
+        assert bare.follow(lambda: (0.0, 0.0, 0.0)) == ()
+        streamed = Landscape(physics, flat_field(), avenue(), trunk_reach=25.0)
+        assert len(streamed.follow(lambda: (0.0, 0.0, 0.0))) == 1
 
 
 # -- the ground, answered from tiles of its own samples ------------------------
@@ -398,6 +534,25 @@ class TestDomeShape:
 
     def test_it_is_a_proxy(self):
         assert isinstance(dome_proxy(1.0, 0.1, 0.5), Proxy)
+
+
+class TestColliderSourceOptions:
+    def test_a_source_added_with_a_material_makes_its_bodies_of_it(self, physics):
+        rocks = Rocks([dome(2.0, 0.0)])
+        handle = physics.add_collider_source(NearbyColliders(rocks, reach=20.0),
+                                             focus=lambda: (0, 0, 0), friction=0.8, restitution=0.2)
+        physics.frame(0.02)
+        (body,) = handle.bodies.values()
+        assert body.friction == pytest.approx(0.8)
+        assert body.restitution == pytest.approx(0.2)
+
+    def test_a_source_added_with_no_options_makes_its_bodies_of_the_default_material(self, physics):
+        rocks = Rocks([dome(2.0, 0.0)])
+        handle = physics.add_collider_source(NearbyColliders(rocks, reach=20.0),
+                                             focus=lambda: (0, 0, 0))
+        physics.frame(0.02)
+        (body,) = handle.bodies.values()
+        assert body.friction == pytest.approx(Material().staticFriction)
 
 
 class TestNearbyColliders:

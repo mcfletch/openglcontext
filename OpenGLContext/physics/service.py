@@ -732,13 +732,18 @@ class Physics:
             self._send(Command('add', uid, (spec,), next(self._seq)))
         return body
 
-    def add_collider_source(self, source: Any, focus: Callable[[], Any] | None = None) -> SourceHandle:
+    def add_collider_source(self, source: Any, focus: Callable[[], Any] | None = None,
+                            **options: Any) -> SourceHandle:
         """Have ``source`` make colliders as ``focus`` nears them and drop them as it leaves.
 
         ``source.update(focus)`` returns a
         :class:`~OpenGLContext.physics.sources.Changes`; it is called once a
         frame with the position of the focus, which is what the callable
         ``focus`` returns (the first character's feet where it is left out).
+
+        ``options`` are those of :meth:`add_static_instances`: ``material``,
+        ``friction``, ``restitution`` and ``collision_filter``. Every body the
+        source makes is given them.
         """
         if focus is None:
             if not self._characters:
@@ -748,7 +753,10 @@ class Physics:
             def focus() -> Any:
                 return watched.position
 
-        handle = SourceHandle(self, source, focus)
+        named = options.get('material')
+        handle = SourceHandle(self, source, focus, self._material(options),
+                              self.filters.index(options.get('collision_filter')),
+                              named if isinstance(named, str) else None)
         self._sources.append(handle)
         return handle
 

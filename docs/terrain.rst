@@ -478,7 +478,8 @@ modes <navigation>` and the same keys as walking on a glTF model or an arena
 map.
 
 The ground, the trunks and the rocks are bodies in the context's
-:doc:`physics world <physics>` (``context.physics``), and the avatar is a
+:doc:`physics world <physics>` (``context.physics``), the trunks and rocks
+those within reach of the walker, and the avatar is a
 character in it that the physics service steps in the frame. The ground body
 answers its height from the height field itself, the surface the terrain node
 draws, so nothing is cooked into a mesh. A rigid body added to the context
@@ -510,8 +511,10 @@ pushes it, as a body does in any other physics world.
    * - ``init_walk( field, positions, radii )``
      - Makes the field the ground of the physics world and each position a
        trunk: a vertical cylinder 24 m tall that stands on the ground under its
-       ``x`` and ``z``, whatever its ``y``. Trunks whose radii fall in the same
-       0.05 m share a shape and are made together. The world makes no
+       ``x`` and ``z``, whatever its ``y``. A trunk is a body while the walker is
+       within ``trunk_reach`` of it, so a forest of any size is held a
+       neighbourhood at a time. Trunks whose radii fall in the same
+       0.05 m share a shape. The world makes no
        static body of the scene's own shapes, which would give the terrain a
        second surface; the walker's colliders are the ones it is given. Walking is
        the physics service's, so the service is switched on. Binding another field
@@ -548,6 +551,9 @@ pushes it, as a body does in any other physics world.
    * - ``collider_reach``
      - How far from the walker, in metres, the rocks of a source are bodies in
        the world (24).
+   * - ``trunk_reach``
+     - How far from the walker, in metres, the trunks given to ``init_walk`` are
+       bodies in the world (48). Read when ``init_walk`` is called.
 
 A walker climbs a mound whose rim is within ``step_height`` of its feet and whose
 slope above the rim is within ``max_slope``, stands on it, and is stopped by one
@@ -569,13 +575,17 @@ step over a trunk. The offscreen capture and benchmark tools use that mode.
 
 .. rst-class:: technical
 
-Bodies in the world cost the world a step. Every trunk (230,000 in the forest
-demo) is a static body in Jolt's broad phase, and a character's step asks it
-for the few within reach.
+A physics world holds ``maxBodies`` bodies (65,536 by default), and each trunk
+is one. The forest demo has 230,000 trunks, so only those within ``trunk_reach``
+of the walker are bodies: a ``TrunkField`` sorts the trunks into 32 m squares, the
+trunks about the walker are found without reading the rest, and the world holds
+a few hundred to a few thousand depending on how thickly the forest grows. The
+index of a million trunks takes 0.1 s to build and an update as the walker moves
+takes about a millisecond.
 
-Rocks beyond ``collider_reach`` of the walker are not bodies. A body thrown
-further from the walker than that meets the ground and the trunks and falls
-through the rocks.
+Rocks beyond ``collider_reach`` of the walker are not bodies, and nor are trunks
+beyond ``trunk_reach``. A body thrown further from the walker than that meets the
+ground and falls through them.
 
 Demos and source
 ----------------
