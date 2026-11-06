@@ -129,6 +129,10 @@ A tileset on the globe is in metres, and the viewer gives a walking avatar a per
 say so in the specification's own fields, so one in metres says it in ``asset.extras``:
 ``{"unit": "metre"}``. Without it the avatar is sized against the extent of the dataset.
 
+A dataset opens over its content unless it names a camera. ``asset.extras.camera`` is an eye and a target in the tileset's own
+coordinates, ``{"camera": {"eye": [x, y, z], "target": [x, y, z]}}``, and the viewer starts there, with a walking avatar
+standing at the eye. An ``--eye`` and ``--look-at`` on the command line take precedence over it.
+
 What the loader supports
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

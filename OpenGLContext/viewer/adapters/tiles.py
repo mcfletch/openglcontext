@@ -13,6 +13,7 @@ import numpy as np
 from OpenGLContext.loaders.tiles3d.reader import (
     TilesReader, leaf_tile, opening_aim, opening_eye,
 )
+from OpenGLContext.viewer import framing
 from OpenGLContext.viewer.adapters.base import SceneAdapter, ViewerScene
 
 __all__ = ['TilesAdapter', 'leaf_tile', 'opening_aim', 'opening_pose']
@@ -60,7 +61,11 @@ class TilesAdapter(TilesReader, SceneAdapter):
         return self.sceneFor(native)
 
     def sceneFor(self, group: Any) -> ViewerScene:
-        pose = opening_pose(self.aim, self.radius, self.aimRadius)
+        declared = self.declaredCamera()
+        if declared is not None:
+            pose = framing.look_from(declared[0], declared[1], self.radius)
+        else:
+            pose = opening_pose(self.aim, self.radius, self.aimRadius)
         return ViewerScene(group=group, center=tuple(self.center),
                            radius=self.radius, pose=pose,
                            metric=self.isGeospatial() or self.declaresMetres())

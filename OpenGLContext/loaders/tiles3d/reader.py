@@ -181,6 +181,30 @@ class TilesReader(SceneReader):
         extras = (getattr(tileset, 'asset', None) or {}).get('extras')
         return isinstance(extras, dict) and extras.get('unit') in ('metre', 'meter', 'metres', 'meters')
 
+    def declaredCamera(self) -> "Optional[tuple[np.ndarray, np.ndarray]]":
+        """The eye and target ``asset.extras.camera`` names, in the tileset's own coordinates.
+
+        ``{"camera": {"eye": [x, y, z], "target": [x, y, z]}}`` is where a dataset opens, for one
+        whose author knows where it is best entered. A camera whose values are not three numbers
+        each, or whose eye and target coincide, is not used.
+        """
+        tileset = getattr(self.terrain, 'tileset', None)
+        extras = (getattr(tileset, 'asset', None) or {}).get('extras')
+        camera = extras.get('camera') if isinstance(extras, dict) else None
+        if not isinstance(camera, dict):
+            return None
+        try:
+            eye = np.asarray(camera['eye'], dtype='d')
+            target = np.asarray(camera['target'], dtype='d')
+        except (KeyError, TypeError, ValueError):
+            return None
+        if eye.shape != (3,) or target.shape != (3,) or not (
+                np.isfinite(eye).all() and np.isfinite(target).all()):
+            return None
+        if np.allclose(eye, target):
+            return None
+        return eye, target
+
     def shutdown(self) -> None:
         """Stop the workers.  Leaving them is how a program fails to exit."""
         terrain, self.terrain = self.terrain, None

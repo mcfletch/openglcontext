@@ -119,3 +119,50 @@ class TestTheTilesAdapterDeclaresIt:
             assert adapter.load(str(tmp_path / 'tileset.json')).metric is False
         finally:
             adapter.shutdown()
+
+
+class TestTheTilesAdapterOpensWhereTheDatasetSays:
+    def _tileset(self, tmp_path, extras):
+        (tmp_path / 'tileset.json').write_text(json.dumps({
+            'asset': {'version': '1.1', 'extras': extras},
+            'geometricError': 100.0,
+            'root': {
+                'boundingVolume': {'box': [0, 0, 0, 300, 0, 0, 0, 300, 0, 0, 0, 40]},
+                'geometricError': 0.0,
+            },
+        }))
+        return str(tmp_path / 'tileset.json')
+
+    def test_a_declared_camera_is_the_opening_pose(self, tmp_path):
+        path = self._tileset(tmp_path, {
+            'unit': 'metre', 'camera': {'eye': [10, 2, 30], 'target': [10, 2, 20]}})
+        adapter = TilesAdapter()
+        try:
+            pose = adapter.load(path).pose
+            assert tuple(pose.position) == pytest.approx((10, 2, 30))
+            forward = pose.quaternion.matrix()[:3, :3].T @ [0.0, 0.0, -1.0]
+            assert forward == pytest.approx([0.0, 0.0, -1.0], abs=1e-6)
+        finally:
+            adapter.shutdown()
+
+    def test_a_dataset_with_no_camera_opens_over_its_content(self, tmp_path):
+        adapter = TilesAdapter()
+        try:
+            pose = adapter.load(self._tileset(tmp_path, {'unit': 'metre'})).pose
+            assert pose.position[1] > 0.0
+            assert tuple(pose.position) != pytest.approx((10, 2, 30))
+        finally:
+            adapter.shutdown()
+
+    @pytest.mark.parametrize('camera', [
+        'north', {'eye': [1, 2]}, {'eye': [1, 2, 3], 'target': [1, 2, 3]},
+        {'eye': [1, 2, 'x'], 'target': [0, 0, 0]},
+    ])
+    def test_a_camera_that_cannot_be_used_is_ignored(self, tmp_path, camera):
+        adapter = TilesAdapter()
+        try:
+            pose = adapter.load(self._tileset(tmp_path, {'camera': camera})).pose
+            assert pose is not None
+            assert pose.position[1] > 0.0
+        finally:
+            adapter.shutdown()
