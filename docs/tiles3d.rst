@@ -135,6 +135,12 @@ standing at the eye. An ``--eye`` and ``--look-at`` on the command line take pre
 A picture file that several tiles name (a baked world's textures) is read, digested and decoded once; the second tile
 that names it finds the first's texture by the file, its size and its time.
 A dataset in metres opens with a near clipping plane no farther than 0.1 m, inside the walking avatar's 0.3 m radius.
+A root document names the hour the dataset is seen at in ``asset.extras.environment``: ``sky`` and ``ground`` are lists of RGB
+colours from the zenith (or nadir) to the horizon, ``light`` is one directional light (``direction``, ``color``,
+``intensity``) and ``fog`` is exponential haze (``color``, ``range`` in metres). A second root document over the same tile
+files is a second hour; the tiles are not read again for it. A part that is absent is not made, and one that cannot be
+read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). The environment sets the sky, the light and the
+haze and nothing the tiles carry, so lit windows and wet paving are in the tiles of the hour they were baked at.
 A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
 lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
 has a near plane of at most 1 m.

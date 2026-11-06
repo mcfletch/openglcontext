@@ -177,9 +177,13 @@ class TilesTerrain(Group):
             # mesh carries it. Taken here rather than at the mount, because the
             # light is not baked until the canopy over it is known.
             self.runtime.uploader.ground = self.ground.ground
+        from OpenGLContext.loaders.tiles3d.environment import environment_nodes
+        #: The sky, light and haze ``asset.extras.environment`` names.
+        asset = doc.get('asset')
+        self.environment = environment_nodes(asset.get('extras') if isinstance(asset, dict) else None)
         self._mounted = [node for node in (self._field_node, self.cover,
                                            self.vegetation, self._zone_node)
-                         if node is not None]
+                         if node is not None] + list(self.environment)
         self.children = list(self._mounted)
 
     def _mount_field(self, record: JSONObject, base_uri: str,
