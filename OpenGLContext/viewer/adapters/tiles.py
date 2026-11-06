@@ -63,7 +63,7 @@ class TilesAdapter(TilesReader, SceneAdapter):
         pose = opening_pose(self.aim, self.radius, self.aimRadius)
         return ViewerScene(group=group, center=tuple(self.center),
                            radius=self.radius, pose=pose,
-                           metric=self.isGeospatial())
+                           metric=self.isGeospatial() or self.declaresMetres())
 
     def update(self, viewer: Any) -> bool:
         """Page tiles in for wherever the camera now is.  Once a frame."""

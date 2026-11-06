@@ -125,6 +125,10 @@ Windows. ``--cache-dir`` sets another. The viewer frames the whole tileset
 at startup. Fly with the mouse and ``W A S D`` or the arrow keys. Tiles load
 and unload by screen-space error as you move.
 
+A tileset on the globe is in metres, and the viewer gives a walking avatar a person's size in it. A local tileset has no way to
+say so in the specification's own fields, so one in metres says it in ``asset.extras``:
+``{"unit": "metre"}``. Without it the avatar is sized against the extent of the dataset.
+
 What the loader supports
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

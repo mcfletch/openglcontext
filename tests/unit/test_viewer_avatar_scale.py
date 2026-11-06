@@ -88,6 +88,21 @@ class TestTheTilesAdapterDeclaresIt:
         finally:
             adapter.shutdown()
 
+    def test_a_local_tileset_that_says_it_is_in_metres_is_metric(self, tmp_path):
+        (tmp_path / 'tileset.json').write_text(json.dumps({
+            'asset': {'version': '1.1', 'extras': {'unit': 'metre'}},
+            'geometricError': 100.0,
+            'root': {
+                'boundingVolume': {'box': [0, 0, 0, 300, 0, 0, 0, 300, 0, 0, 0, 40]},
+                'geometricError': 0.0,
+            },
+        }))
+        adapter = TilesAdapter()
+        try:
+            assert adapter.load(str(tmp_path / 'tileset.json')).metric is True
+        finally:
+            adapter.shutdown()
+
     def test_a_local_tileset_is_left_undeclared(self, tmp_path):
         """A tileset that is not on the globe is in units of its own."""
 

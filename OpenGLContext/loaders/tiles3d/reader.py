@@ -171,6 +171,16 @@ class TilesReader(SceneReader):
         tileset = getattr(self.terrain, 'tileset', None)
         return bool(getattr(tileset, 'geospatial', False))
 
+    def declaresMetres(self) -> bool:
+        """Whether the dataset says its units are metres: ``asset.extras.unit`` is ``"metre"``.
+
+        A tileset not on the globe has no way to say it in the specification's own fields, and a viewer cannot take its units at
+        their word without it; a dataset that is in metres says so here.
+        """
+        tileset = getattr(self.terrain, 'tileset', None)
+        extras = (getattr(tileset, 'asset', None) or {}).get('extras')
+        return isinstance(extras, dict) and extras.get('unit') in ('metre', 'meter', 'metres', 'meters')
+
     def shutdown(self) -> None:
         """Stop the workers.  Leaving them is how a program fails to exit."""
         terrain, self.terrain = self.terrain, None
