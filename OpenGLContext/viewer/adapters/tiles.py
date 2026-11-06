@@ -16,7 +16,14 @@ from OpenGLContext.loaders.tiles3d.reader import (
 from OpenGLContext.viewer import framing
 from OpenGLContext.viewer.adapters.base import SceneAdapter, ViewerScene
 
-__all__ = ['TilesAdapter', 'leaf_tile', 'opening_aim', 'opening_pose']
+__all__ = ['TilesAdapter', 'WALKING_NEAR_PLANE', 'leaf_tile', 'opening_aim', 'opening_pose']
+
+
+#: The farthest near plane, in metres, of a dataset whose units are known.  A
+#: person is a capsule 0.3 m across; a near plane beyond it lets a walker stand
+#: at a wall and see through it, which a near plane taken from the size of the
+#: dataset does (a city's is metres).
+WALKING_NEAR_PLANE = 0.1
 
 
 def opening_pose(center: Any, radius: float, tile_radius: float = 0.0) -> Any:
@@ -66,9 +73,11 @@ class TilesAdapter(TilesReader, SceneAdapter):
             pose = framing.look_from(declared[0], declared[1], self.radius)
         else:
             pose = opening_pose(self.aim, self.radius, self.aimRadius)
+        metric = self.isGeospatial() or self.declaresMetres()
+        if metric and pose is not None:
+            pose = pose._replace(near=min(pose.near, WALKING_NEAR_PLANE))
         return ViewerScene(group=group, center=tuple(self.center),
-                           radius=self.radius, pose=pose,
-                           metric=self.isGeospatial() or self.declaresMetres())
+                           radius=self.radius, pose=pose, metric=metric)
 
     def update(self, viewer: Any) -> bool:
         """Page tiles in for wherever the camera now is.  Once a frame."""

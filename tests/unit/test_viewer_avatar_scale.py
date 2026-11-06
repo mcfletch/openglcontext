@@ -166,3 +166,36 @@ class TestTheTilesAdapterOpensWhereTheDatasetSays:
             assert pose.position[1] > 0.0
         finally:
             adapter.shutdown()
+
+
+class TestTheNearPlaneStaysInsideTheAvatar:
+    def _path(self, tmp_path, extras, radius=3000):
+        (tmp_path / 'tileset.json').write_text(json.dumps({
+            'asset': {'version': '1.1', 'extras': extras},
+            'geometricError': 100.0,
+            'root': {
+                'boundingVolume': {'box': [0, 0, 0, radius, 0, 0, 0, radius, 0, 0, 0, 40]},
+                'geometricError': 0.0,
+            },
+        }))
+        return str(tmp_path / 'tileset.json')
+
+    @pytest.mark.parametrize('camera', [
+        None, {'eye': [0, 2, 900], 'target': [0, 2, 0]}])
+    def test_a_dataset_in_metres_opens_with_a_near_plane_inside_the_capsule(self, tmp_path, camera):
+        extras = {'unit': 'metre'}
+        if camera:
+            extras['camera'] = camera
+        adapter = TilesAdapter()
+        try:
+            pose = adapter.load(self._path(tmp_path, extras)).pose
+            assert pose.near <= 0.1
+        finally:
+            adapter.shutdown()
+
+    def test_a_dataset_in_unknown_units_keeps_the_near_plane_its_size_gives(self, tmp_path):
+        adapter = TilesAdapter()
+        try:
+            assert adapter.load(self._path(tmp_path, {})).pose.near > 0.1
+        finally:
+            adapter.shutdown()
