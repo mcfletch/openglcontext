@@ -191,3 +191,37 @@ class TestNotHoldingOnForever:
 
 if __name__ == '__main__':
     raise SystemExit(pytest.main([__file__, '-v']))
+
+
+class TestAPictureOnDiskIsReadOnce:
+    """A baked world's tiles name one picture file between them: the file is not read and digested for each tile."""
+
+    def _external(self, tmp_path, name, png_name='bark.png'):
+        document = _document(_png())
+        document['images'] = [{'uri': png_name}]
+        path = tmp_path / name
+        path.write_text(json.dumps(document))
+        return str(path)
+
+    def test_a_second_file_naming_the_same_picture_does_not_read_it_again(self, tmp_path, monkeypatch) -> None:
+        (tmp_path / 'bark.png').write_bytes(_png())
+        reads = []
+        original = textures._image_bytes
+
+        def counting(g, image_index, resolver):
+            reads.append(image_index)
+            return original(g, image_index, resolver)
+
+        monkeypatch.setattr(textures, '_image_bytes', counting)
+        first = _texture_of(gltf.load_gltf(self._external(tmp_path, 'a.gltf')))
+        second = _texture_of(gltf.load_gltf(self._external(tmp_path, 'b.gltf')))
+        assert first is not None and first is second
+        assert len(reads) == 1
+
+    def test_a_picture_that_changed_on_disk_is_read_again(self, tmp_path, monkeypatch) -> None:
+        picture = tmp_path / 'bark.png'
+        picture.write_bytes(_png((10, 20, 30)))
+        first = _texture_of(gltf.load_gltf(self._external(tmp_path, 'a.gltf')))
+        picture.write_bytes(_png((200, 10, 10), size=16))
+        second = _texture_of(gltf.load_gltf(self._external(tmp_path, 'b.gltf')))
+        assert first is not second

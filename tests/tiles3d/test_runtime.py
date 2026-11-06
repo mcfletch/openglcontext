@@ -215,3 +215,51 @@ def test_tiles_around_the_camera_load_though_the_view_leaves_them_out():
             == {"leaf.glb", "root.glb"}                      # and what is around is resident
     finally:
         rt.shutdown()
+
+
+def _many_leaves(count):
+    box = [0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 5]
+    return build_runtime_tileset({
+        "asset": {"version": "1.1"}, "geometricError": 400.0,
+        "root": {
+            "boundingVolume": {"box": box}, "geometricError": 200.0, "refine": "ADD",
+            "children": [{"boundingVolume": {"box": box}, "geometricError": 0.0,
+                          "content": {"uri": "c%d.glb" % i}} for i in range(count)],
+        },
+    })
+
+
+def test_evicted_tiles_are_released_a_few_a_frame_not_all_at_once():
+    """Releasing a tile deletes its GL objects, which costs a frame; a budget that falls under many tiles at once
+    spreads that over the frames that follow."""
+    up = FakeUploader(nbytes=100)
+    rt = TilesetRuntime(_many_leaves(6), _loader, up, memory_budget=10_000, fovy=FOVY,
+                        max_sse=16.0, prefetch_factor=1.0, workers=2)
+    try:
+        rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert rt.wait_for_loads(timeout=5.0)
+        for _ in range(3):                                  # uploads are throttled to a few an update
+            rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert len(rt._drawables) == 6 and not up.released
+        rt.residency.memory_budget = 0                      # everything is over budget, and out of view
+        rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+        assert len(up.released) <= rt.max_releases_per_update
+        for _ in range(8):
+            rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+        assert len(up.released) == 6
+    finally:
+        rt.shutdown()
+
+
+def test_shutdown_releases_what_is_still_waiting_to_be_released():
+    up = FakeUploader(nbytes=100)
+    rt = TilesetRuntime(_many_leaves(4), _loader, up, memory_budget=10_000, fovy=FOVY,
+                        max_sse=16.0, prefetch_factor=1.0, workers=2, max_releases_per_update=1)
+    rt.update(camera=(0, 0, 0), viewport_height=1000)
+    assert rt.wait_for_loads(timeout=5.0)
+    rt.update(camera=(0, 0, 0), viewport_height=1000)
+    rt.residency.memory_budget = 0
+    rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+    assert len(up.released) < 4
+    rt.shutdown()
+    assert len(up.released) == 4

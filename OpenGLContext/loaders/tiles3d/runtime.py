@@ -18,6 +18,7 @@ and `release(drawable)`), so the orchestration is testable without a GL context.
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 
+import collections
 import weakref
 
 import numpy as np
@@ -63,6 +64,7 @@ class TilesetRuntime:
         max_sse: float = 16.0,
         prefetch_factor: float = 2.0,
         max_uploads_per_update: int = 4,
+        max_releases_per_update: int = 1,
         workers: int = 2,
         hysteresis: float = 0.0,
         surround: float = 0.0,
@@ -90,6 +92,10 @@ class TilesetRuntime:
         self.max_sse = max_sse
         self.prefetch_factor = prefetch_factor
         self.max_uploads_per_update = max_uploads_per_update
+        #: How many evicted tiles have their GL objects deleted in one update.  Deleting a tile's buffers and textures is
+        #: work for the frame it happens in, so a budget that falls under many tiles at once is paid for over the frames after.
+        self.max_releases_per_update = max_releases_per_update
+        self._releasing: "collections.deque[tuple[RuntimeTile, Any]]" = collections.deque()
         #: Each renderable tile's drawable.
         self._drawables: "dict[RuntimeTile, Any]" = {}
         #: Each loaded tile's payload, awaiting upload, in the order it arrived.
@@ -168,6 +174,7 @@ class TilesetRuntime:
 
     def shutdown(self) -> None:
         self.loadmgr.shutdown()
+        self._release(len(self._releasing))
 
     def _request_loads(self, want: "Iterable[RuntimeTile]", camera: np.ndarray) -> None:
         for tile in self.residency.wanted_to_load(want):
@@ -232,6 +239,13 @@ class TilesetRuntime:
         for tile in self.residency.enforce_budget(keep=list(want) + pinned):
             drawable = self._drawables.pop(tile, None)
             if drawable is not None:
-                self.uploader.release(drawable)
-                if self.on_evicted is not None:
-                    self.on_evicted(tile, drawable)
+                self._releasing.append((tile, drawable))
+        self._release(self.max_releases_per_update)
+
+    def _release(self, count: int) -> None:
+        """Release up to ``count`` of the evicted tiles' drawables, oldest first."""
+        for _ in range(min(count, len(self._releasing))):
+            tile, drawable = self._releasing.popleft()
+            self.uploader.release(drawable)
+            if self.on_evicted is not None:
+                self.on_evicted(tile, drawable)

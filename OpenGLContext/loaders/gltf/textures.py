@@ -56,6 +56,7 @@ _SHARED: "weakref.WeakValueDictionary[tuple, ImageDataTexture]" = \
 def forget_shared_textures() -> None:
     """Drop the shared-texture table. For a test that wants a clean start."""
     _SHARED.clear()
+    _LOCATED.clear()
 
 
 def shared_texture_count() -> int:
@@ -294,7 +295,7 @@ def _texture_holder(g: "pygltflib.GLTF2", texture_index: Optional[int], resolver
                 getattr(sampler, 'magFilter', None))
     for src in _texture_sources(tex):
         try:
-            holder = _shared_texture(_image_bytes(g, src, resolver), settings)
+            holder = _located_texture(g, src, resolver, settings)
         except Exception as err:
             log.warning("glTF: failed to decode image %s: %s", src, err)
             continue
@@ -302,6 +303,39 @@ def _texture_holder(g: "pygltflib.GLTF2", texture_index: Optional[int], resolver
             cache[texture_index] = holder
             return holder
     return None
+
+
+#: Textures read from a file on disk, by the file, its size and its time, and how it is read.  A baked world's tiles name one
+#: picture file between them, and this is what lets the second tile skip reading and digesting it.  Weak, like :data:`_SHARED`.
+_LOCATED: "weakref.WeakValueDictionary[tuple, ImageDataTexture]" = weakref.WeakValueDictionary()
+
+
+def _located_texture(g: "pygltflib.GLTF2", image_index: int, resolver: Resolver,
+                     settings: tuple) -> Optional[ImageDataTexture]:
+    """The texture for an image, reading a file the world has already read no more than once.
+
+    Only an image named by a ``uri`` that resolves to a local file is remembered by its place; any other is read and
+    digested as :func:`_shared_texture` does.
+    """
+    import os  # noqa: PLC0415 only a file on disk is looked at
+    img = g.images[image_index]
+    uri = getattr(img, 'uri', None)
+    key = None
+    if uri and not uri.startswith('data:') and getattr(img, 'bufferView', None) is None:
+        try:
+            place = str(resolver.resolve(uri))
+            stat = os.stat(place)
+            key = (place, stat.st_mtime_ns, stat.st_size) + settings
+        except (OSError, ValueError):
+            key = None
+    if key is not None:
+        found = _LOCATED.get(key)
+        if found is not None:
+            return found
+    holder = _shared_texture(_image_bytes(g, image_index, resolver), settings)
+    if key is not None and holder is not None:
+        _LOCATED[key] = holder
+    return holder
 
 
 def _shared_texture(raw: Optional[bytes], settings: tuple) -> Optional[ImageDataTexture]:

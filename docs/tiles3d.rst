@@ -132,6 +132,8 @@ say so in the specification's own fields, so one in metres says it in ``asset.ex
 A dataset opens over its content unless it names a camera. ``asset.extras.camera`` is an eye and a target in the tileset's own
 coordinates, ``{"camera": {"eye": [x, y, z], "target": [x, y, z]}}``, and the viewer starts there, with a walking avatar
 standing at the eye. An ``--eye`` and ``--look-at`` on the command line take precedence over it.
+A picture file that several tiles name (a baked world's textures) is read, digested and decoded once; the second tile
+that names it finds the first's texture by the file, its size and its time.
 A dataset in metres opens with a near clipping plane no farther than 0.1 m, inside the walking avatar's 0.3 m radius.
 A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
 lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
@@ -544,6 +546,9 @@ Tuning detail and memory
      - Not an option: ``select_tiles(..., fallbacks=True)`` returns ``fallbacks``, the
        content-bearing ancestors of the wanted tiles, which ``TilesetRuntime`` loads
        first while under ``FALLBACK_HEADROOM`` (0.8) of its memory budget.
+   * - ``max_releases_per_update``
+     - On ``TilesetRuntime`` (default 1). How many evicted tiles have their GL objects deleted in one update; the
+       rest wait for the updates after, so a budget that falls under many tiles at once does not cost one frame.
    * - ``hysteresis``
      - On ``TilesetRuntime`` (default 0). Keeps a tile refined until the error falls
        further below the threshold, so the level does not flicker at the threshold.
