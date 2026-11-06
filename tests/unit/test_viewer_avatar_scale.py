@@ -27,6 +27,29 @@ def _viewer(scene=None):
     return viewer
 
 
+class TestGLTFAvatarScale:
+    """glTF's unit is the metre, so an asset the size of a town has a person of a person's size."""
+
+    @staticmethod
+    def _scene(side):
+        from OpenGLContext.loaders.gltf.scene import GLTFScene
+        from OpenGLContext.scenegraph.basenodes import Transform
+        half = side / 2.0
+        return GLTFScene(Transform(), (0.0, 0.0, 0.0), half * 1.74, minimum=(-half, 0.0, -half), maximum=(half, side, half))
+
+    def test_a_town_gets_a_person(self):
+        scene = self._scene(460.0)
+        assert scene.metric
+        viewer = _viewer(scene)
+        assert viewer.physicsAvatarScale((-230, 0, -230), (230, 10, 230)) == pytest.approx(1.0)
+
+    def test_a_small_object_is_sized_against_itself(self):
+        scene = self._scene(0.05)
+        assert not scene.metric
+        viewer = _viewer(scene)
+        assert viewer.physicsAvatarScale((0, 0, 0), (0.05, 0.05, 0.05)) == pytest.approx(0.05 / 40.0)
+
+
 class TestAvatarScale:
     def test_a_model_sizes_the_avatar_against_itself(self):
         """Unchanged for every scene that does not declare its units."""

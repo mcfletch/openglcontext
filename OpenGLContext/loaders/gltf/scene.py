@@ -201,6 +201,19 @@ class GLTFScene(object):
         # shapes a selection re-dresses; see select_variant.
         self.material_variants = variantsext.MaterialVariants()
 
+    #: The longest side, in metres, from which a glTF asset is a place or a large object rather than a small one.
+    METRIC_MINIMUM = 5.0
+
+    @property
+    def metric(self) -> bool:
+        """Whether a viewer takes this asset's units as the metres glTF specifies, sizing a person against them.
+
+        glTF's linear unit is the metre, so a town, a building or a vehicle is as big as it says. An asset whose longest side is
+        under :attr:`METRIC_MINIMUM` is a small object, whose units a viewer cannot take at their word (a model of a bolt
+        exported at the scale of a room); it is sized against its own extent instead.
+        """
+        return max(b - a for a, b in zip(self.minimum, self.maximum)) >= self.METRIC_MINIMUM
+
     @property
     def variants(self) -> tuple[str, ...]:
         """The names of the document's material variants, in document order."""

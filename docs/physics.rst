@@ -1541,6 +1541,12 @@ gravity have to be in the model's units. The avatar is **1/40 of the world's
 longest side** (``physicsAvatarScale()``). ``applyMovementModes()`` declares
 the :doc:`movement modes <navigation>` again at the same scale.
 
+A scene that knows its units is not sized that way: the viewer gives it a
+1.8 m person. A 3D Tiles dataset is in metres, and so is a glTF asset whose
+longest side is at least ``GLTFScene.METRIC_MINIMUM`` (5 m), since glTF's
+linear unit is the metre. A glTF smaller than that is a small object and is sized against its
+own extent.
+
 .. _physics-spawn:
 
 Finding somewhere to stand
