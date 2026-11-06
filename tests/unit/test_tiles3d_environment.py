@@ -47,3 +47,35 @@ def test_the_adapter_mounts_what_the_root_document_names(tmp_path):
         assert {Background, DirectionalLight, Fog} <= kinds
     finally:
         adapter.shutdown()
+
+
+class TestADatasetSaysHowMuchMemoryItNeeds:
+    def _load(self, tmp_path, extras, **named):
+        (tmp_path / 'tileset.json').write_text(json.dumps({
+            'asset': {'version': '1.1', 'extras': extras}, 'geometricError': 100.0,
+            'root': {'boundingVolume': {'box': [0, 0, 0, 300, 0, 0, 0, 300, 0, 0, 0, 40]}, 'geometricError': 0.0}}))
+        adapter = TilesAdapter(**named)
+        adapter.load(str(tmp_path / 'tileset.json'))
+        return adapter
+
+    def test_the_declared_budget_is_used(self, tmp_path):
+        adapter = self._load(tmp_path, {'memory': 1536})
+        try:
+            assert adapter.terrain.runtime.residency.memory_budget == 1536 * 1024 * 1024
+        finally:
+            adapter.shutdown()
+
+    def test_a_budget_the_caller_chose_is_kept(self, tmp_path):
+        adapter = self._load(tmp_path, {'memory': 1536}, memory=64 * 1024 * 1024)
+        try:
+            assert adapter.terrain.runtime.residency.memory_budget == 64 * 1024 * 1024
+        finally:
+            adapter.shutdown()
+
+    @pytest.mark.parametrize('value', [0, -5, 'big', True, 1e9])
+    def test_a_value_that_cannot_be_a_budget_is_ignored(self, tmp_path, value):
+        adapter = self._load(tmp_path, {'memory': value})
+        try:
+            assert adapter.terrain.runtime.residency.memory_budget == 512 * 1024 * 1024
+        finally:
+            adapter.shutdown()

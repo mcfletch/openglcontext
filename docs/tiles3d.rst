@@ -135,6 +135,8 @@ standing at the eye. An ``--eye`` and ``--look-at`` on the command line take pre
 A picture file that several tiles name (a baked world's textures) is read, digested and decoded once; the second tile
 that names it finds the first's texture by the file, its size and its time.
 A dataset in metres opens with a near clipping plane no farther than 0.1 m, inside the walking avatar's 0.3 m radius.
+``asset.extras.memory`` is the resident tile memory the dataset asks for, in MiB, for tiles large enough that the default
+512 MiB evicts tiles about to be drawn again; a budget the caller chose (``--memory``, ``memory=``) is used instead.
 A root document names the hour the dataset is seen at in ``asset.extras.environment``: ``sky`` and ``ground`` are lists of RGB
 colours from the zenith (or nadir) to the horizon, ``light`` is one directional light (``direction``, ``color``,
 ``intensity``) and ``fog`` is exponential haze (``color``, ``range`` in metres). A second root document over the same tile

@@ -129,6 +129,8 @@ class TilesReader(SceneReader):
         self.memory = memory
         self.recenter = recenter
         self.cacheDirectory = cacheDirectory
+        #: Whether the caller chose the memory budget, which a dataset's own ``asset.extras.memory`` then leaves alone.
+        self.memoryChosen = memory != DEFAULT_MEMORY
         self.radius = 1.0
         self.center = np.zeros(3)
         #: Where over the dataset the camera opens, and how big the tile it
@@ -147,6 +149,7 @@ class TilesReader(SceneReader):
             self.sse = float(options.sse)
         if getattr(options, 'memory', None) is not None:
             self.memory = int(options.memory) * 1024 * 1024
+            self.memoryChosen = True
         if getattr(options, 'no_recenter', False):
             self.recenter = False
         if getattr(options, 'cache_dir', None):
@@ -167,6 +170,9 @@ class TilesReader(SceneReader):
             cache_dir=self.cacheDirectory)
         if self.isGeospatial() or self.declaresMetres():
             self.terrain.runtime.surround = SURROUND_METRES
+        declared = self.declaredMemory()
+        if declared is not None and not self.memoryChosen:
+            self.terrain.runtime.residency.memory_budget = declared
         self.center, self.radius = self._bounds()
         self.aim, self.aimRadius = opening_aim(self.terrain.tileset.root)
         self._prime()
@@ -186,6 +192,19 @@ class TilesReader(SceneReader):
         tileset = getattr(self.terrain, 'tileset', None)
         extras = (getattr(tileset, 'asset', None) or {}).get('extras')
         return isinstance(extras, dict) and extras.get('unit') in ('metre', 'meter', 'metres', 'meters')
+
+    def declaredMemory(self) -> Optional[int]:
+        """The resident tile memory, in bytes, ``asset.extras.memory`` asks for in MiB, or None.
+
+        A dataset made of large tiles knows how much of them its views need at once; a budget under that evicts
+        tiles that are about to be drawn again. A value that is not a positive number is not used.
+        """
+        tileset = getattr(self.terrain, 'tileset', None)
+        extras = (getattr(tileset, 'asset', None) or {}).get('extras')
+        value = extras.get('memory') if isinstance(extras, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0 or not value < 1e6:
+            return None
+        return int(value * 1024 * 1024)
 
     def declaredCamera(self) -> "Optional[tuple[np.ndarray, np.ndarray]]":
         """The eye and target ``asset.extras.camera`` names, in the tileset's own coordinates.
