@@ -559,3 +559,37 @@ class TestABytesDocumentCanSayWhereItCameFrom:
         material.baseTexture = x3d.ImageTexture(url=['shared.png'])
         scene = gltf.load_gltf(write_glb(_quad_with(material)))
         assert 'baseColor' not in _find_shapes(scene.group)[0].appearance.material.textures
+
+
+# --- cameras --------------------------------------------------------------------
+
+def test_camera_node_round_trips_through_the_loader():
+    """A camera written at an eye looking at a target loads with that position and heading."""
+    from OpenGLContext.loaders.gltf import camera_node
+    eye, target = (4.0, 2.0, 10.0), (0.0, 2.0, 0.0)
+    data = write_glb([SceneNode(mesh=PBRMesh(positions=np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], 'f'))),
+                      camera_node('front', eye, target, yfov=1.0, znear=0.2, zfar=300.0)])
+    scene = gltf.load_gltf(data)
+    assert [c['name'] for c in scene.cameras] == ['front']
+    pose = scene.cameras[0]
+    assert np.allclose(pose['position'], eye, atol=1e-5)
+    forward = np.array(target) - np.array(eye)
+    forward /= np.linalg.norm(forward)
+    assert np.allclose(pose['forward'], forward, atol=1e-5)
+    assert pose['fov'] == pytest.approx(1.0)
+    assert pose['near'] == pytest.approx(0.2)
+    assert pose['far'] == pytest.approx(300.0)
+
+
+def test_camera_node_looking_straight_down_has_a_valid_rotation():
+    """Looking along -Y is the degenerate case for an up vector of +Y; the rotation stays unit length."""
+    from OpenGLContext.loaders.gltf import camera_node
+    node = camera_node('down', (0.0, 50.0, 0.0), (0.0, 0.0, 0.0), up=(0.0, 0.0, -1.0))
+    assert np.linalg.norm(node.rotation) == pytest.approx(1.0)
+    assert node.camera == {'yfov': 0.96, 'znear': 0.1}
+
+
+def test_document_without_cameras_has_no_cameras_array():
+    document = GLTFWriter()
+    document.add_node(SceneNode(mesh=PBRMesh(positions=np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], 'f'))))
+    assert 'cameras' not in document.document()

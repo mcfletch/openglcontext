@@ -82,7 +82,12 @@ the parts of glTF that the PBR renderer reads:
   ``KHR_materials_*`` factors;
 - embedded images with their samplers;
 - a mesh's material variants (``mesh.materialVariants``, which the loader
-  fills from ``KHR_materials_variants``) as that extension's mappings.
+  fills from ``KHR_materials_variants``) as that extension's mappings;
+- perspective cameras: ``camera_node(name, eye, target)`` is a ``SceneNode``
+  holding one, aimed at the target. A document with a camera is shown by
+  ``oglc-view`` where it was authored; one without is centred and turned
+  three-quarters on, which moves an ``--eye`` given in the document's own
+  coordinates.
 
 Index buffers are written as 16-bit values when the vertex count allows.
 Buffers are written uncompressed, whatever compression the source document

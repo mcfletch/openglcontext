@@ -199,6 +199,44 @@ class SceneNode:
     extras: Optional[dict] = None
     hook: Optional[dict] = None
     buffer: Optional[str] = None
+    #: A perspective camera this node carries: ``{'yfov': radians, 'znear': m, 'zfar': m}``, the
+    #: far plane optional. A document with a camera is shown where it was authored.
+    camera: Optional[dict] = None
+
+
+def camera_node(name: str, eye: Sequence[float], target: Sequence[float], yfov: float = 0.96,
+                znear: float = 0.1, zfar: Optional[float] = None,
+                up: Sequence[float] = (0.0, 1.0, 0.0)) -> SceneNode:
+    """A node holding a perspective camera at ``eye`` that looks at ``target``.
+
+    glTF cameras look down their node's -Z with +Y up, so the node's rotation is the
+    quaternion that takes that frame to the one looking at the target.
+    """
+    eye_v = np.asarray(eye, dtype='f8')
+    forward = np.asarray(target, dtype='f8') - eye_v
+    forward = forward / np.linalg.norm(forward)
+    right = np.cross(forward, np.asarray(up, dtype='f8'))
+    right = right / np.linalg.norm(right)
+    true_up = np.cross(right, forward)
+    m = np.stack([right, true_up, -forward], axis=1)
+    trace = float(np.trace(m))
+    if trace > 0:
+        k = np.sqrt(trace + 1.0) * 2
+        q = [(m[2, 1] - m[1, 2]) / k, (m[0, 2] - m[2, 0]) / k, (m[1, 0] - m[0, 1]) / k, 0.25 * k]
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        k = np.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
+        q = [0.25 * k, (m[0, 1] + m[1, 0]) / k, (m[0, 2] + m[2, 0]) / k, (m[2, 1] - m[1, 2]) / k]
+    elif m[1, 1] > m[2, 2]:
+        k = np.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
+        q = [(m[0, 1] + m[1, 0]) / k, 0.25 * k, (m[1, 2] + m[2, 1]) / k, (m[0, 2] - m[2, 0]) / k]
+    else:
+        k = np.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
+        q = [(m[0, 2] + m[2, 0]) / k, (m[1, 2] + m[2, 1]) / k, 0.25 * k, (m[1, 0] - m[0, 1]) / k]
+    camera: dict = {'yfov': float(yfov), 'znear': float(znear)}
+    if zfar is not None:
+        camera['zfar'] = float(zfar)
+    return SceneNode(name=name, translation=[float(v) for v in eye_v], rotation=[float(v) for v in q],
+                     camera=camera)
 
 
 @dataclass(frozen=True)
@@ -504,6 +542,7 @@ class GLTFWriter:
         self._samplers: list[dict] = []
         self._images: list[dict] = []
         self._nodes: list[dict] = []
+        self._cameras: list[dict] = []
         self._roots: list[int] = []
         self._extensions_used: set[str] = set()
         self._extensions_required: set[str] = set()
@@ -1079,6 +1118,14 @@ class GLTFWriter:
                     entry[key] = [float(v) for v in value]
         if node.mesh is not None:
             entry['mesh'] = self.add_mesh(node.mesh, buffer=node.buffer)
+        if node.camera is not None:
+            camera = dict(node.camera)
+            perspective = {'yfov': camera['yfov'], 'znear': camera.get('znear', 0.1)}
+            if camera.get('zfar') is not None:
+                perspective['zfar'] = camera['zfar']
+            entry['camera'] = len(self._cameras)
+            self._cameras.append({'type': 'perspective', 'perspective': perspective,
+                                  **({'name': node.name} if node.name else {})})
         if node.instances is not None:
             entry.setdefault('extensions', {})['EXT_mesh_gpu_instancing'] = \
                 self._instancing(node.instances)
@@ -1116,7 +1163,7 @@ class GLTFWriter:
             'scenes': [{'nodes': list(self._roots)}],
         }
         buffers, views = self._buffer.buffers()
-        for key, value in (('nodes', self._nodes), ('meshes', self._meshes),
+        for key, value in (('nodes', self._nodes), ('cameras', self._cameras), ('meshes', self._meshes),
                            ('materials', self._materials), ('textures', self._textures),
                            ('images', self._images), ('samplers', self._samplers),
                            ('accessors', self._buffer.accessors),

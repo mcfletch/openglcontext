@@ -53,7 +53,7 @@ from OpenGLContext.loaders.gltf.scene import GLTFScene
 from OpenGLContext.loaders.gltf.transforms import look_orientation
 from OpenGLContext.loaders.gltf.writer import (
     EncodedImage, GlobalSound, GLTFWriter, InstanceSet,
-    SceneNode, ZoneNode, write_glb, zone_box,
+    SceneNode, ZoneNode, camera_node, write_glb, zone_box,
 )
 from OpenGLContext.loaders.gltf.samples import (
     SAMPLE_MODELS_BASE,
@@ -75,6 +75,7 @@ __all__ = [
     "write_glb",
     "GLTFWriter",
     "SceneNode",
+    "camera_node",
     "ZoneNode",
     "GlobalSound",
     "zone_box",
