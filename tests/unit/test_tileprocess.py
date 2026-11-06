@@ -166,3 +166,24 @@ def test_a_tileset_with_processes_assembles_what_a_child_made(processes):
     tile.content_key = 5
     scene, nbytes = tileset.loader(tile)
     assert scene == ('scene', 5, (200, 300)) and nbytes == 200 * 300 * 4
+
+
+def test_the_parents_end_of_a_connection_sends_each_message_at_once(processes):
+    import socket
+    pool = processes(count=1)
+    pool.make(0)
+    sock = pool._children[0].sock  # noqa: SLF001 the connection whose options are asked
+    assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
+
+
+@pytest.mark.serial
+def test_a_request_is_answered_in_milliseconds_not_in_the_delay_of_a_waiting_acknowledgement(processes):
+    """A message sent in two writes waits, if the first has not been acknowledged, for the other
+    end's delayed acknowledgement: about 40 ms each way, which a cover making thirty requests for
+    one scatter pays thirty times over."""
+    pool = processes(count=1)
+    pool.make(0)
+    started = time.perf_counter()
+    for key in range(10):
+        pool.make(key)
+    assert (time.perf_counter() - started) / 10 < 0.02

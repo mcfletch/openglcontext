@@ -59,6 +59,14 @@ class TileProcessInterrupted(TileProcessError):
     the application is ending too, and this is not a fault in the child."""
 
 
+def _unbuffered(sock: socket.socket) -> socket.socket:
+    """``sock`` with each write sent at once. A message is a length and then its payload, two
+    writes; with Nagle's algorithm the second waits for the other end's acknowledgement of the
+    first, which a receiver holds back for about 40 ms."""
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return sock
+
+
 def _send(sock: socket.socket, message: Any) -> None:
     data = pickle.dumps(message, protocol=pickle.HIGHEST_PROTOCOL)
     sock.sendall(_LENGTH.pack(len(data)))
@@ -121,7 +129,7 @@ class _Child:
                 if waited >= START_TIMEOUT:
                     raise TileProcessError('the tile process did not connect in %d s' % START_TIMEOUT) from None
                 continue
-            sock.settimeout(START_TIMEOUT)
+            _unbuffered(sock).settimeout(START_TIMEOUT)
             try:
                 shown = _receive(sock)
             except (OSError, EOFError, pickle.UnpicklingError):
@@ -258,7 +266,7 @@ def _serve() -> int:
 
 def _converse() -> None:
     host, port, token = sys.stdin.readline().split()
-    sock = socket.create_connection((host, int(port)))
+    sock = _unbuffered(socket.create_connection((host, int(port))))
     _send(sock, token)
     paths, factory, args = _receive(sock)
     sys.path.extend(p for p in paths if p not in sys.path)

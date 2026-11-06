@@ -636,3 +636,90 @@ class TestPreparedAhead:
         blocks = cover._blocks[(far, 'cards')][1]  # noqa: SLF001 the cache this checks is bounded
         assert all(abs((bj + 0.5) * blocks.span + 20.0) < 2.0 * 100.0 + 2 * blocks.span
                    for _bi, bj in blocks._blocks)  # noqa: SLF001 the cache this checks is bounded
+
+
+class TestReportingWhatItDoes:
+    """A cover given a ``report`` says when a scatter is staged, when the ground ahead has been
+    made and when the camera has outrun the staged ground, in the form ``context.mark`` takes."""
+
+    @staticmethod
+    def listening(**named):
+        heard: list = []
+        cover = _cover(**named)
+        cover.report = lambda name, **fields: heard.append((name, fields))
+        return cover, heard
+
+    def test_a_scatter_staged_in_line_is_reported_with_where_and_how_long(self) -> None:
+        cover, heard = self.listening(card_radius=100.0)
+        cover.update((5.0, 0.0, -7.0))
+        staged = [fields for name, fields in heard if name == 'cover-staged' and fields['role'] == 'near']
+        assert len(staged) == 1
+        assert staged[0]['x'] == pytest.approx(5.0)
+        assert staged[0]['z'] == pytest.approx(-7.0)
+        assert staged[0]['made'] > 0.0
+        assert 0 < staged[0]['scattered'] <= cover.scattered
+
+    def test_a_scatter_staged_from_a_worker_is_reported_by_the_thread_that_updates(self) -> None:
+        import threading
+        cover, heard = self.listening(card_radius=100.0, background=True)
+        who: list = []
+        cover.report = lambda name, **fields: (who.append(threading.get_ident()), heard.append((name, fields)))
+        try:
+            cover.update((0.0, 0.0, 0.0))
+            assert cover.wait(5.0)
+            cover.update((0.0, 0.0, 0.0))
+            assert any(name == 'cover-staged' for name, _ in heard)
+            assert set(who) == {threading.get_ident()}
+        finally:
+            cover.shutdown()
+
+    def test_ground_made_ahead_is_reported_when_the_worker_has_made_it(self) -> None:
+        cover, heard = self.listening(card_radius=100.0, background=True)
+        try:
+            cover.update((0.0, 0.0, 0.0))
+            assert cover.wait(5.0)
+            cover.prepare([(0.0, -80.0), (0.0, -110.0)])
+            assert cover.wait(5.0)
+            cover.update((0.0, 0.0, 0.0))
+            warmed = [fields for name, fields in heard if name == 'cover-warmed']
+            assert warmed
+            assert warmed[-1]['z'] == pytest.approx(-80.0)
+            assert warmed[-1]['made'] >= 0.0
+        finally:
+            cover.shutdown()
+
+    def test_a_camera_within_the_staged_ground_has_no_shortfall(self) -> None:
+        cover, heard = self.listening(card_radius=100.0, clump_radius=34.0)
+        cover.update((0.0, 0.0, 0.0))
+        assert cover.shortfall == 0.0
+        assert not [1 for name, _ in heard if name == 'cover-gap']
+
+    def test_a_camera_that_outruns_the_staged_ground_has_a_shortfall_in_metres(self) -> None:
+        cover, _heard = self.listening(card_radius=100.0, clump_radius=34.0)
+        cover.update((0.0, 0.0, 0.0))
+        cover.select(0.0, -100.0)
+        reach = 34.0 + cover._stream_margin  # noqa: SLF001 the margin the scatter was made with
+        assert cover.shortfall == pytest.approx(100.0 + 34.0 - reach)
+
+    def test_a_shortfall_is_reported_when_it_begins_and_when_it_ends(self) -> None:
+        cover, heard = self.listening(card_radius=100.0, clump_radius=34.0)
+        cover.update((0.0, 0.0, 0.0))
+        cover.select(0.0, -100.0)
+        cover.select(0.0, -120.0)
+        cover.select(0.0, 0.0)
+        gaps = [fields for name, fields in heard if name == 'cover-gap']
+        assert [g['state'] for g in gaps] == ['begins', 'ends']
+        assert gaps[0]['shortfall'] > 0.0
+        assert gaps[1]['worst'] > gaps[0]['shortfall']
+
+    def test_with_nothing_listening_nothing_is_kept(self) -> None:
+        cover = _cover(card_radius=100.0, background=True)
+        try:
+            cover.update((0.0, 0.0, 0.0))
+            assert cover.wait(5.0)
+            cover.prepare([(0.0, -80.0)])
+            assert cover.wait(5.0)
+            cover.update((0.0, 0.0, 0.0))
+            assert not cover._notes  # noqa: SLF001 what a listener would be told, held until it is drained
+        finally:
+            cover.shutdown()

@@ -233,6 +233,20 @@ scatters that have arrived (``GroundCover.latency``, in seconds, 0 for a scatter
 made in line). A move of more than 150 m/s between two updates is a jump and
 carries no velocity.
 
+``GroundCover.report`` is called as ``report(name, **fields)``, the form
+``Context.mark`` takes, so ``cover.report = context.mark`` puts what the cover does
+in the session's telemetry journal (``OPENGLCONTEXT_TELEMETRY``). It is called by the
+thread that calls ``update``; the workers' events are held until then. ``cover-staged``
+is a scatter reaching the screen: its role (``near`` or ``far``), its centre ``x, z``
+and ``reach`` in metres, the camera's ``camera_x, camera_z``, the seconds it ``waited``
+from the request and spent ``made`` on the worker, the blocks ``scattered`` so far, and
+the ``shortfall``. ``cover-warmed`` is a batch of ground made ahead by ``prepare``, with
+the seconds it ``made``. ``GroundCover.shortfall`` is how far, in metres, the
+clump disc drawn about the camera reaches past the geometry staged: above 0 the
+plants at the edge of the disc are not there yet and arrive after the camera has. It is
+reported as ``cover-gap`` with ``state`` ``begins`` and again with ``ends``, giving the
+``seconds`` it lasted and the ``worst`` shortfall.
+
 ``prepare(points)`` scatters the ground about each of ``points``, ``(x, z)``
 places the camera will pass, before it gets there. A game that knows the way
 ahead, a road or a course, calls it with places along it as the camera advances;

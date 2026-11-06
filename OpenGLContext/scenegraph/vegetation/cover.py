@@ -57,6 +57,7 @@ import threading
 import time
 import weakref
 import zlib
+from collections import deque
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -590,6 +591,22 @@ class GroundCover(Group):
         self._velocity = np.zeros(2)
         #: How much wider than the drawn disc the geometry is scattered, in metres.
         self._stream_margin = CLUMP_STREAM_MARGIN
+        #: Called as ``report(name, **fields)`` -- the form ``Context.mark`` takes -- with what
+        #: the cover does: ``cover-staged`` when a scatter reaches the screen, ``cover-warmed``
+        #: when the ground ahead has been made, ``cover-gap`` when the camera outruns the staged
+        #: ground and when it is back within it. It is called by the thread that calls
+        #: :meth:`update`, so it may be ``Context.mark`` itself.
+        self.report: Optional[Callable[..., None]] = None
+        #: What the workers did, held for :meth:`update` to report.
+        self._notes: "deque[tuple[str, dict]]" = deque()
+        #: Where the staged geometry is centred and how far it reaches, as ``(x, z, reach)``.
+        self._staged_at: Optional[tuple[float, float, float]] = None
+        #: How far, in metres, the clump disc drawn about the camera reaches past the staged
+        #: ground; 0 while it is within it. Where it is more than 0 the geometry at the edge of
+        #: the disc has not been staged and arrives as the camera is already there.
+        self.shortfall = 0.0
+        self._gap_worst = 0.0
+        self._gap_began = 0.0
         self.rungs = [CoverRung(one, self.clump_radius, self.card_radius,
                                 self.far_radius, sun) for one in kinds]
         # children is a VRML ChildrenTypedField descriptor that coerces a node list.
@@ -907,7 +924,11 @@ class GroundCover(Group):
         for start in range(0, len(wanted), WARM_BATCH):
             if self._closing:
                 return
+            began = time.monotonic()
             self._warm_batch(wanted[start:start + WARM_BATCH])
+            self._note('cover-warmed', species=self.rungs[0].species.name, x=places[0][0], z=places[0][1],
+                       places=len(places), requests=len(wanted[start:start + WARM_BATCH]),
+                       made=time.monotonic() - began)
 
     def _warm_batch(self, batch: "list[tuple]") -> None:
         """Make the blocks each of ``batch`` reaches, where the scatter is made."""
@@ -965,6 +986,34 @@ class GroundCover(Group):
                 rung.clumps_far.disc = (x, z, self.clump_radius)
             if rung.clumps_near is not None:
                 rung.clumps_near.disc = (x, z, self.clump_radius * CLUMP_LOD_FRAC)
+        self._measure_shortfall(x, z)
+        self._tell()
+
+    def _measure_shortfall(self, x: float, z: float) -> None:
+        """Work out :attr:`shortfall` for a camera at ``(x, z)``, and report it when it begins and
+        ends."""
+        staged = self._staged_at
+        if staged is None:
+            return
+        sx, sz, reach = staged
+        self.shortfall = max(0.0, math.hypot(x - sx, z - sz) + self.clump_radius - reach)
+        now = time.monotonic()
+        if self.shortfall > 0.0:
+            self._gap_worst = max(self._gap_worst, self.shortfall)
+            if not self._gap_began:
+                self._gap_began = now
+                self._note('cover-gap', state='begins', shortfall=self.shortfall, camera_x=x,
+                           camera_z=z, x=sx, z=sz, reach=reach)
+        elif self._gap_began:
+            self._note('cover-gap', state='ends', seconds=now - self._gap_began,
+                       worst=self._gap_worst, camera_x=x, camera_z=z, x=sx, z=sz, reach=reach)
+            self._gap_began = 0.0
+            self._gap_worst = 0.0
+
+    def _note(self, name: str, **fields: Any) -> None:
+        """Hold what happened for :meth:`_tell`, if anything is listening; any thread."""
+        if self.report is not None:
+            self._notes.append((name, fields))
 
     # -- scatter and selection in line, for a caller with no worker -----------
 
@@ -1000,13 +1049,45 @@ class GroundCover(Group):
                     self._far_cards_worker().request(cx, cz, asked)
             else:
                 if near:
-                    self.apply_near(self.compute_near(cx, cz))
+                    self._scatter_in_line('near', cx, cz, self.compute_near, self.apply_near)
                 if far:
-                    self.apply_far(self.compute_far(cx, cz))
+                    self._scatter_in_line('far', cx, cz, self.compute_far, self.apply_far)
         for worker in (self._worker, self._far_worker):
             if worker is not None:
                 worker.drain()
         self.select(x, z)
+
+    def _scatter_in_line(self, role: str, x: float, z: float, compute: Callable[[float, float], list],
+                         apply: Callable[[list], None]) -> None:
+        """Scatter and stage one ``role`` here and now."""
+        where = (x, z, self.clump_radius + self._stream_margin)
+        began = time.monotonic()
+        payload = compute(x, z)
+        took = time.monotonic() - began
+        apply(payload)
+        self._staged(role, where, began, took)
+
+    def _staged(self, role: str, where: tuple[float, float, float], asked: float, took: float) -> None:
+        """Note that a ``role`` scatter centred at ``where`` (x, z, reach) has been staged, ``asked``
+        for at that monotonic time and ``took`` seconds to make. Render thread."""
+        if role == 'near':
+            self._staged_at = where
+        if self.report is None:
+            return
+        camera = self._seen[1] if self._seen is not None else None
+        self.report('cover-staged', species=self.rungs[0].species.name, role=role,
+                    x=where[0], z=where[1], reach=where[2],
+                    camera_x=None if camera is None else float(camera[0]),
+                    camera_z=None if camera is None else float(camera[2]),
+                    waited=time.monotonic() - asked, made=took, scattered=self.scattered,
+                    shortfall=self.shortfall)
+
+    def _tell(self) -> None:
+        """Report what the workers have done since the last call. Render thread."""
+        while self._notes:
+            name, fields = self._notes.popleft()
+            if self.report is not None:
+                self.report(name, **fields)
 
     def _lead(self) -> float:
         """How far ahead of the camera the discs are centred, in metres."""
@@ -1075,13 +1156,19 @@ class GroundCover(Group):
 
         def work(x: float, z: float, asked: float) -> Any:
             cover = owner()
-            return None if cover is None else (asked, getattr(cover, compute)(x, z))
+            if cover is None:
+                return None
+            where = (x, z, cover.clump_radius + cover._stream_margin)
+            began = time.monotonic()
+            payload = getattr(cover, compute)(x, z)
+            return asked, payload, where, time.monotonic() - began
 
         def stage(made: Any) -> None:
             cover = owner()
             if cover is not None and made is not None:
-                asked, payload = made
+                asked, payload, where, took = made
                 getattr(cover, apply)(payload)
+                cover._staged(role, where, asked, took)
                 if arrives:
                     cover._arrived(asked)
 
@@ -1144,6 +1231,9 @@ class GroundCover(Group):
         self.mask, self.holes, self.shade, self.canopy = mask, holes, shade, canopy
         self._replace_tables()
         self._near_at = self._far_at = None
+        self._staged_at = None
+        self.shortfall = 0.0
+        self._gap_began = self._gap_worst = 0.0
         for rung in self.rungs:
             rung.cache = None
             for node in rung.nodes:

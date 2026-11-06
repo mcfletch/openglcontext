@@ -110,3 +110,24 @@ Not kept, with what was measured:
 Left, each under 0.3 ms: the second `getPoints` per path, the caster-geometry arrays rebuilt each
 frame (`_casterWorldGeometry`, 0.23 ms), and the PBR shape's `configure_appearance`, which costs
 0.66 ms for 34 shapes and whose same-material early-out also wants the same `Appearance`.
+
+## Cover latency through the scatter process (2026-11-06)
+
+Grass and plants appeared inside the drawn disc after about 3 km of a hill-runner run, at top
+speed (24 m/s), in every country. The session journal of an on-screen run at 3840 x 2160 from 3000 m
+(`oglc-hill-runner --demo --start-distance 3000 --speed 24`, `OPENGLCONTEXT_TELEMETRY`) held the
+cover's own marks: `cover-staged`, `cover-warmed` and `cover-gap`.
+
+- Before: 45 episodes in 90 s in which the camera was past the staged ground, 17.1 s in all, the
+  worst 26.6 m past it; a near scatter waited 0.7 s (grass) and 1.05 s (plants) at the median and
+  2.3 s at the worst.
+- Cause: `tileprocess` sent each message as two writes on a TCP socket with Nagle's algorithm on, so
+  the second write waited for the receiver's delayed acknowledgement, 40 ms each way. A trivial
+  request took 80 ms; a near scatter makes one request per species and rung, 14 for the plants and
+  16 for the grass, in turn. The scatter itself, on ground already made, takes 0.01 s in line.
+- After `TCP_NODELAY` on both ends: a round trip is 0.06 ms; a near scatter waits 0.05 s (grass) and
+  0.02 s (plants) at the median; 28 episodes in 90 s, 2.7 s in all, the worst 6.1 m (inside the
+  fade band of the disc's edge). What is left waits 0.3 to 0.5 s on ground `prepare` had not yet
+  made.
+- Not done: one request per scatter in place of one per species and rung; the scatter process
+  reports no block count (`scattered` is 0 in `cover-staged` while a process scatters).
