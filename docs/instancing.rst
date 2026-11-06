@@ -287,7 +287,10 @@ material factors vary. ``geometry_content_instance_key`` is used by the VRML97
 lit pass, which binds one material per group and so also splits on material
 identity. A geometry opts in by implementing ``instanceContentKey()``; without
 one, a mesh's vertex arrays are hashed once and cached on the node
-(``_geometry_content_id``). Grouping is done by ``build_instance_groups``. The
+(``_geometry_content_id``). Hashing reads every array of the mesh on the render thread,
+a few milliseconds for a mesh of a hundred thousand vertices, so a mesh that no other node
+repeats says so with ``PBRMesh(..., unique=True)`` and is keyed by its node instead.
+Streamed terrain tiles are meshes of that kind. Grouping is done by ``build_instance_groups``. The
 minimum bucket size is ``OPENGLCONTEXT_INSTANCE_MIN``; below it, drawing each
 shape is cheaper than the fixed setup of an instanced draw.
 ``OPENGLCONTEXT_INSTANCE_COLLAPSE=0`` turns off opportunistic collapse, which

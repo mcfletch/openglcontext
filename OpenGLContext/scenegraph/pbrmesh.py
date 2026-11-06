@@ -361,8 +361,14 @@ class PBRMesh(x3d.X3DGeometryNode):
                  appearance: Any = None, morph_targets: Any = None,
                  skin_joints: Any = None, skin_weights: Any = None, texcoords1: Any = None,
                  texcoords3d: Any = None, draw_mode: int = GL_TRIANGLES,
-                 vertex_attributes: Any = (), **named: Any) -> None:
+                 vertex_attributes: Any = (), unique: bool = False, **named: Any) -> None:
         super(PBRMesh, self).__init__(solid=solid, **named)
+        #: Whether no other node repeats this mesh. The pass looks for meshes with the
+        #: same arrays to draw as one instanced group, which means hashing every array of
+        #: each mesh the first time it is drawn; a mesh that says it is unique is keyed by
+        #: its node and not hashed. Terrain and streamed tiles are large, are made as the
+        #: camera nears them and match nothing.
+        self.unique = bool(unique)
         #: Vertex attributes a shader reads by name -- X3D's `attrib` nodes --
         #: as (name, one row a vertex, locations it takes) each.
         self.vertex_attributes: tuple[tuple[str, np.ndarray, int], ...] = tuple(

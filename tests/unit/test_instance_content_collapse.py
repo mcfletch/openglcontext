@@ -63,3 +63,27 @@ class TestCollapseGrouping:
             instanceable=lambda _p: True)
         assert groups == []
         assert len(singles) == 3
+
+
+class TestUniqueMesh:
+    """A mesh no other node repeats is not hashed to look for a copy: terrain and tiles are
+    large, are built as the camera nears them and match nothing."""
+
+    def test_a_unique_mesh_is_keyed_by_its_node_and_its_arrays_are_not_hashed(self):
+        m = PBRMesh(positions=[(0, 0, 0), (1, 0, 0), (0, 1, 0)], normals=[(0, 0, 1)] * 3,
+                    indices=[0, 1, 2], unique=True)
+        key = geometry_content_key(FakeShape(m))
+        assert key[0] == id(m)
+        assert getattr(m, '_instance_content_id', None) is None
+
+    def test_two_unique_meshes_with_one_content_stay_apart(self):
+        recs = [rec(FakeShape(PBRMesh(positions=mesh(0).positions, normals=mesh(0).normals,
+                                      indices=[0, 1, 2], unique=True))) for _ in range(3)]
+        groups, singles = build_instance_groups(
+            recs, min_instances=2, key=geometry_content_key, instanceable=lambda _p: True)
+        assert groups == []
+        assert len(singles) == 3
+
+    def test_a_mesh_is_not_unique_unless_it_says_so(self):
+        assert PBRMesh().unique is False
+        assert PBRMesh(unique=True).unique is True

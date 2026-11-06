@@ -239,7 +239,8 @@ def _geometry_content_id(geometry: Any) -> Any:
 
     A geometry can supply a cheap explicit signature via ``instanceContentKey()``
     (e.g. Sphere -> ('Sphere', radius)); otherwise a mesh with vertex arrays is
-    hashed once and cached.
+    hashed once and cached. A geometry with ``unique`` true has no signature: no
+    other node repeats it, so its arrays are not read to look for a copy.
     """
     explicit = getattr(geometry, 'instanceContentKey', None)
     if callable(explicit):
@@ -249,6 +250,8 @@ def _geometry_content_id(geometry: Any) -> Any:
                 return key
         except Exception:
             pass
+    if getattr(geometry, 'unique', False):
+        return None
     cached = getattr(geometry, '_instance_content_id', None)
     if cached is not None:
         return cached
