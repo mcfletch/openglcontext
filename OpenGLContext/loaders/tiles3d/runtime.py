@@ -31,6 +31,11 @@ if TYPE_CHECKING:
     from OpenGLContext.loaders.tiles3d.tileset import RuntimeTile, RuntimeTileset
 
 
+#: The fraction of the memory budget that must be unused before coarser fallback
+#: tiles are loaded.
+FALLBACK_HEADROOM = 0.8
+
+
 class Uploader(Protocol):
     """GL-facing sink: turns a loaded payload into a drawable and frees it later."""
 
@@ -111,7 +116,14 @@ class TilesetRuntime:
             self.tileset, camera, viewport_height, self.fovy, max_sse,
             prefetch_factor=self.prefetch_factor, visible=visible,
             hysteresis=self.hysteresis, refined_state=self._refined_state,
+            fallbacks=True,
         )
+        # Fallbacks first, so the tiles wanted are the more recently wanted when
+        # eviction picks a victim; and only while there is room for them, since
+        # evicting one to load it again next frame is all a full budget gets.
+        if self.residency.resident_bytes < self.residency.memory_budget * FALLBACK_HEADROOM:
+            self.residency.note_wanted(selection.fallbacks)
+            self._request_loads(selection.fallbacks, camera)
         self.residency.note_wanted(selection.want)
         self._request_loads(selection.want, camera)
         self._collect_ready()

@@ -27,13 +27,20 @@ if TYPE_CHECKING:
 
 
 class SelectionResult:
-    """Outcome of one traversal: `render` (draw list) and `want` (keep-resident set)."""
+    """Outcome of one traversal.
+
+    `render` is the draw list and `want` the keep-resident set. `fallbacks` are
+    the coarser tiles the wanted ones stand in for until they arrive: worth
+    loading when there is room, and the first to go when there is not.
+    """
 
     def __init__(
-        self, render: "list[RuntimeTile]", want: "list[RuntimeTile]"
+        self, render: "list[RuntimeTile]", want: "list[RuntimeTile]",
+        fallbacks: "Optional[list[RuntimeTile]]" = None,
     ) -> None:
         self.render = render
         self.want = want
+        self.fallbacks: "list[RuntimeTile]" = [] if fallbacks is None else fallbacks
 
 
 def _select(
@@ -84,6 +91,7 @@ def select_tiles(
     visible: "Optional[Callable[[RuntimeTile], bool]]" = None,
     hysteresis: float = 0.0,
     refined_state: "Optional[dict[RuntimeTile, bool]]" = None,
+    fallbacks: bool = False,
 ) -> SelectionResult:
     """Select render and want sets for `tileset` from `camera`.
 
@@ -94,16 +102,35 @@ def select_tiles(
     `refined_state` dict, keyed by tile, makes refinement sticky across frames to
     prevent LOD flicker; only the render traversal updates that state (the prefetch
     pass does not).
+
+    `fallbacks` lists the content of every ancestor of a wanted tile that is
+    not itself wanted, nearest first. A tile whose bounds hold the camera always
+    refines, so its own content is never in the render set; loaded all the same,
+    it is what the runtime draws while the finer tiles beneath it arrive.
     """
     render: "list[RuntimeTile]" = []
     _select(tileset.root, camera, viewport_height, fovy, max_sse, visible, render,
             hysteresis, refined_state)
-    if prefetch_factor <= 1.0:
-        return SelectionResult(render=render, want=list(render))
-    deep: "list[RuntimeTile]" = []
-    _select(tileset.root, camera, viewport_height, fovy,
-            max_sse / prefetch_factor, visible, deep, 0.0, None)
-    seen = set(render)
     want = list(render)
-    want.extend(t for t in deep if t not in seen)
-    return SelectionResult(render=render, want=want)
+    if prefetch_factor > 1.0:
+        deep: "list[RuntimeTile]" = []
+        _select(tileset.root, camera, viewport_height, fovy,
+                max_sse / prefetch_factor, visible, deep, 0.0, None)
+        seen = set(render)
+        want.extend(t for t in deep if t not in seen)
+    return SelectionResult(render=render, want=want,
+                           fallbacks=_fallbacks(want) if fallbacks else [])
+
+
+def _fallbacks(wanted: "list[RuntimeTile]") -> "list[RuntimeTile]":
+    """The ancestors of `wanted` that have content and are not wanted already."""
+    seen = set(wanted)
+    found: "list[RuntimeTile]" = []
+    for tile in wanted:
+        for ancestor in tile.ancestors():
+            if ancestor in seen:
+                break
+            seen.add(ancestor)
+            if ancestor.has_content:
+                found.append(ancestor)
+    return found

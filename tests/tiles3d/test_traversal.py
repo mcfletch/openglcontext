@@ -119,3 +119,40 @@ def test_contentless_tile_excluded_from_render_but_descends():
     result = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
                           fovy=FOVY, max_sse=MAX_SSE)
     assert _uris(result.render) == ["real.glb"]
+
+
+def test_fallbacks_want_the_coarser_tiles_a_finer_one_stands_in_for():
+    ts = _nested()
+    # Inside the tiles every level refines: only the leaf renders, and the
+    # coarser levels would be drawn in its place until it arrives.
+    result = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
+                          fovy=FOVY, max_sse=MAX_SSE, fallbacks=True)
+    assert _uris(result.render) == ["leaf.glb"]
+    assert _uris(result.want) == ["leaf.glb"]
+    assert _uris(result.fallbacks) == ["mid.glb", "root.glb"]
+
+
+def test_fallbacks_skip_ancestors_with_nothing_to_draw():
+    box = [0, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 5]
+    ts = build_runtime_tileset({
+        "asset": {"version": "1.1"}, "geometricError": 200.0,
+        "root": {
+            "boundingVolume": {"box": box}, "geometricError": 100.0,
+            "children": [{
+                "boundingVolume": {"box": box}, "geometricError": 0.0,
+                "content": {"uri": "leaf.glb"},
+            }],
+        },
+    })
+    result = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
+                          fovy=FOVY, max_sse=MAX_SSE, fallbacks=True)
+    assert _uris(result.want) == ["leaf.glb"]
+    assert result.fallbacks == []
+
+
+def test_fallbacks_are_off_unless_asked_for():
+    ts = _nested()
+    result = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
+                          fovy=FOVY, max_sse=MAX_SSE)
+    assert _uris(result.want) == ["leaf.glb"]
+    assert result.fallbacks == []

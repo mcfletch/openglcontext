@@ -169,3 +169,34 @@ def test_failed_load_does_not_crash_update():
         assert up.uploaded == []
     finally:
         rt.shutdown()
+
+
+def test_coarser_tiles_are_resident_before_a_camera_inside_them_needs_them():
+    """A camera inside a tile refines it, so its own content is never rendered; it is
+    still loaded, to be drawn while the finer tiles beneath it arrive."""
+    up = FakeUploader()
+    rt = TilesetRuntime(_nested(), _loader, up, memory_budget=10_000,
+                        fovy=FOVY, max_sse=16.0, prefetch_factor=1.0, workers=1)
+    try:
+        rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert rt.wait_for_loads(timeout=5.0)
+        drawn = rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert _uris(drawn) == ["leaf.glb"]
+        assert {tile.content_uri.rsplit("/", 1)[-1] for tile in rt._drawables} \
+            == {"root.glb", "leaf.glb"}
+    finally:
+        rt.shutdown()
+
+
+def test_no_coarser_tile_is_loaded_into_a_full_budget():
+    up = FakeUploader()
+    rt = TilesetRuntime(_nested(), _loader, up, memory_budget=10_000,
+                        fovy=FOVY, max_sse=16.0, prefetch_factor=1.0, workers=1)
+    try:
+        rt.residency.resident_bytes = 10_000
+        rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert rt.wait_for_loads(timeout=5.0)
+        rt.update(camera=(0, 0, 0), viewport_height=1000)
+        assert {tile.content_uri.rsplit("/", 1)[-1] for tile in rt._drawables} == {"leaf.glb"}
+    finally:
+        rt.shutdown()

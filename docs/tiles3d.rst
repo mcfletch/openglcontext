@@ -196,9 +196,12 @@ Limits
   or download the tiles first. Plain ``http(s)://`` tilesets stream without
   this.
 
-- After a sudden camera jump, the view can have holes for a few frames. With
-  REPLACE refinement, the coarse tiles are not kept loaded as a fallback.
-  Gradual movement refines without holes.
+- After a sudden camera jump, the view can have holes until the tiles for the
+  new place load. With REPLACE refinement, a tile that has content and is an
+  ancestor of a wanted tile is loaded too, while the budget is under 80% used,
+  and is drawn in place of the finer tiles until they arrive. A camera inside a
+  tile's bounds always refines it, so a tile of coarser detail over a dataset's
+  middle is loaded as a fallback and not drawn once the finer ones are in.
 
 .. _samples:
 
@@ -534,6 +537,10 @@ Tuning detail and memory
    * - ``prefetch_factor``
      - How far ahead finer tiles load before they are needed (default 2.0).
        Reduces tiles appearing late while you move.
+   * - ``fallbacks``
+     - Not an option: ``select_tiles(..., fallbacks=True)`` returns ``fallbacks``, the
+       content-bearing ancestors of the wanted tiles, which ``TilesetRuntime`` loads
+       first while under ``FALLBACK_HEADROOM`` (0.8) of its memory budget.
    * - ``hysteresis``
      - On ``TilesetRuntime`` (default 0). Keeps a tile refined until the error falls
        further below the threshold, so the level does not flicker at the threshold.

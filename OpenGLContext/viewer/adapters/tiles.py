@@ -70,7 +70,8 @@ class TilesAdapter(TilesReader, SceneAdapter):
     def sceneFor(self, group: Any) -> ViewerScene:
         declared = self.declaredCamera()
         if declared is not None:
-            pose = framing.look_from(declared[0], declared[1], self.radius)
+            eye, target = (tuple(float(v) for v in point) for point in declared)
+            pose = framing.look_from(eye, target, self.radius)
         else:
             pose = opening_pose(self.aim, self.radius, self.aimRadius)
         metric = self.isGeospatial() or self.declaresMetres()
