@@ -10,12 +10,14 @@ which is what "it will not let me drop down and explore" looks like.
 """
 import json
 import math
+import numpy as np
 import pytest
 
 from OpenGLContext.viewer import ViewerOptions
 from OpenGLContext.viewer.adapters.base import ViewerScene
 from OpenGLContext.viewer.sceneviewer import ViewerContext
 from OpenGLContext.loaders.tiles3d.boundingvolume import geodetic_to_ecef
+from OpenGLContext.loaders.tiles3d.reader import SURROUND_METRES
 from OpenGLContext.viewer.adapters.tiles import TilesAdapter
 
 
@@ -197,5 +199,49 @@ class TestTheNearPlaneStaysInsideTheAvatar:
         adapter = TilesAdapter()
         try:
             assert adapter.load(self._path(tmp_path, {})).pose.near > 0.1
+        finally:
+            adapter.shutdown()
+
+
+class TestTheStreamerLoadsWhatSurroundsAWalker:
+    def _adapter(self, tmp_path, extras):
+        (tmp_path / 'tileset.json').write_text(json.dumps({
+            'asset': {'version': '1.1', 'extras': extras},
+            'geometricError': 100.0,
+            'root': {
+                'boundingVolume': {'box': [0, 0, 0, 3000, 0, 0, 0, 3000, 0, 0, 0, 40]},
+                'geometricError': 0.0,
+            },
+        }))
+        adapter = TilesAdapter()
+        adapter.load(str(tmp_path / 'tileset.json'))
+        return adapter
+
+    def test_a_dataset_in_metres_loads_the_tiles_around_the_camera(self, tmp_path):
+        adapter = self._adapter(tmp_path, {'unit': 'metre'})
+        try:
+            assert adapter.terrain.runtime.surround == SURROUND_METRES
+        finally:
+            adapter.shutdown()
+
+    def test_a_dataset_in_unknown_units_loads_only_what_is_in_view(self, tmp_path):
+        adapter = self._adapter(tmp_path, {})
+        try:
+            assert adapter.terrain.runtime.surround == 0.0
+        finally:
+            adapter.shutdown()
+
+    def test_the_culling_frustum_starts_close_enough_not_to_cull_what_is_underfoot(self, tmp_path):
+        adapter = self._adapter(tmp_path, {'unit': 'metre'})
+        try:
+            class Viewer:
+                def getViewPort(self):
+                    return (1600, 900)
+            eye = np.array([0.0, 2.0, 30.0])
+            matrix = adapter._viewProjection(Viewer(), None, tuple(eye))
+            ahead = adapter.center - eye
+            point = eye + 2.0 * ahead / np.linalg.norm(ahead)   # two metres along the way it looks
+            clip = np.asarray(matrix) @ np.append(point, 1.0)
+            assert -1.0 < clip[2] / clip[3] < 1.0
         finally:
             adapter.shutdown()

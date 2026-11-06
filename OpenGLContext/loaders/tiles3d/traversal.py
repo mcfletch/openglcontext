@@ -92,6 +92,7 @@ def select_tiles(
     hysteresis: float = 0.0,
     refined_state: "Optional[dict[RuntimeTile, bool]]" = None,
     fallbacks: bool = False,
+    surround: float = 0.0,
 ) -> SelectionResult:
     """Select render and want sets for `tileset` from `camera`.
 
@@ -103,6 +104,10 @@ def select_tiles(
     prevent LOD flicker; only the render traversal updates that state (the prefetch
     pass does not).
 
+    `surround`, in metres, keeps the tiles within that distance of the camera in the
+    want set whether or not `visible` accepts them, so what lies beside or behind
+    the camera is already loaded when it turns.
+
     `fallbacks` lists the content of every ancestor of a wanted tile that is
     not itself wanted, nearest first. A tile whose bounds hold the camera always
     refines, so its own content is never in the render set; loaded all the same,
@@ -112,10 +117,15 @@ def select_tiles(
     _select(tileset.root, camera, viewport_height, fovy, max_sse, visible, render,
             hysteresis, refined_state)
     want = list(render)
-    if prefetch_factor > 1.0:
+    if prefetch_factor > 1.0 or surround > 0.0:
+        around = visible
+        if visible is not None and surround > 0.0:
+            def around(tile: "RuntimeTile") -> bool:
+                return (visible(tile)
+                        or tile.bounding_volume.distance_to(camera) <= surround)
         deep: "list[RuntimeTile]" = []
         _select(tileset.root, camera, viewport_height, fovy,
-                max_sse / prefetch_factor, visible, deep, 0.0, None)
+                max_sse / max(prefetch_factor, 1.0), around, deep, 0.0, None)
         seen = set(render)
         want.extend(t for t in deep if t not in seen)
     return SelectionResult(render=render, want=want,

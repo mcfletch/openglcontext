@@ -133,6 +133,9 @@ A dataset opens over its content unless it names a camera. ``asset.extras.camera
 coordinates, ``{"camera": {"eye": [x, y, z], "target": [x, y, z]}}``, and the viewer starts there, with a walking avatar
 standing at the eye. An ``--eye`` and ``--look-at`` on the command line take precedence over it.
 A dataset in metres opens with a near clipping plane no farther than 0.1 m, inside the walking avatar's 0.3 m radius.
+A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
+lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
+has a near plane of at most 1 m.
 
 What the loader supports
 ~~~~~~~~~~~~~~~~~~~~~~~~

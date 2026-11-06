@@ -200,3 +200,18 @@ def test_no_coarser_tile_is_loaded_into_a_full_budget():
         assert {tile.content_uri.rsplit("/", 1)[-1] for tile in rt._drawables} == {"leaf.glb"}
     finally:
         rt.shutdown()
+
+
+def test_tiles_around_the_camera_load_though_the_view_leaves_them_out():
+    up = FakeUploader()
+    rt = TilesetRuntime(_nested(), _loader, up, memory_budget=10_000, fovy=FOVY,
+                        max_sse=16.0, prefetch_factor=1.0, workers=1, surround=50.0)
+    try:
+        rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+        assert rt.wait_for_loads(timeout=5.0)
+        drawn = rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+        assert drawn == []                                   # nothing in view is drawn
+        assert {tile.content_uri.rsplit("/", 1)[-1] for tile in rt._drawables} \
+            == {"leaf.glb", "root.glb"}                      # and what is around is resident
+    finally:
+        rt.shutdown()

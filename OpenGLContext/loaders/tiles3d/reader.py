@@ -20,7 +20,7 @@ import numpy as np
 
 from OpenGLContext.loaders.readers import SceneReader
 
-__all__ = ['TilesReader', 'leaf_tile', 'opening_aim', 'opening_eye']
+__all__ = ['SURROUND_METRES', 'TilesReader', 'leaf_tile', 'opening_aim', 'opening_eye']
 
 #: Where the camera opens over a dataset, as fractions of its framed radius: how
 #: high above the content it hovers, and how far back from the aim point it
@@ -36,6 +36,10 @@ OPENING_DISTANCE = 0.12
 #: wide bounding volume is *all* at the aim point, and the same fraction lands
 #: inside it.  Taking whichever is further keeps both in view.
 OPENING_TILE_DISTANCE = 2.5
+
+#: How far from the camera, in metres, a dataset in metres loads its tiles whether or not they are in view, so
+#: what lies beside or behind a walker is resident before they turn to it.
+SURROUND_METRES = 80.0
 
 #: Vertical field of view the streamer measures screen-space error against.  It
 #: has to agree with what is actually rendered, or the dataset refines to a
@@ -161,6 +165,8 @@ class TilesReader(SceneReader):
             source, fovy=self.fov, max_sse=self.sse, workers=DEFAULT_WORKERS,
             memory_budget=self.memory, recenter=self.recenter,
             cache_dir=self.cacheDirectory)
+        if self.isGeospatial() or self.declaresMetres():
+            self.terrain.runtime.surround = SURROUND_METRES
         self.center, self.radius = self._bounds()
         self.aim, self.aimRadius = opening_aim(self.terrain.tileset.root)
         self._prime()

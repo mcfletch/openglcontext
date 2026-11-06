@@ -65,6 +65,7 @@ class TilesetRuntime:
         max_uploads_per_update: int = 4,
         workers: int = 2,
         hysteresis: float = 0.0,
+        surround: float = 0.0,
         on_renderable: "Optional[Callable[[RuntimeTile, Any], None]]" = None,
         on_evicted: "Optional[Callable[[RuntimeTile, Any], None]]" = None,
         on_drawn: "Optional[Callable[[list], None]]" = None,
@@ -72,6 +73,8 @@ class TilesetRuntime:
         self.tileset = tileset
         self.uploader = uploader
         self.hysteresis = hysteresis
+        #: Metres around the camera within which tiles are loaded whether or not they are in view.
+        self.surround = surround
         self._refined_state: "dict[RuntimeTile, bool]" = {}
         # Fired when a tile's content becomes drawable / is evicted, so consumers
         # (e.g. physics colliders) can track the resident set. Both take (tile, drawable).
@@ -116,7 +119,7 @@ class TilesetRuntime:
             self.tileset, camera, viewport_height, self.fovy, max_sse,
             prefetch_factor=self.prefetch_factor, visible=visible,
             hysteresis=self.hysteresis, refined_state=self._refined_state,
-            fallbacks=True,
+            fallbacks=True, surround=self.surround,
         )
         # Fallbacks first, so the tiles wanted are the more recently wanted when
         # eviction picks a victim; and only while there is room for them, since

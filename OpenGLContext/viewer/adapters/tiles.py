@@ -25,6 +25,10 @@ __all__ = ['TilesAdapter', 'WALKING_NEAR_PLANE', 'leaf_tile', 'opening_aim', 'op
 #: dataset does (a city's is metres).
 WALKING_NEAR_PLANE = 0.1
 
+#: The farthest near plane, in metres, of the frustum tiles are culled against.  A tile nearer than it is outside
+#: that frustum, so a near plane taken from the size of a dataset culls what a walker is standing beside.
+CULLING_NEAR_LIMIT = 1.0
+
 
 def opening_pose(center: Any, radius: float, tile_radius: float = 0.0) -> Any:
     """The camera pose that arrives *in* a dataset rather than outside it.
@@ -118,4 +122,4 @@ class TilesAdapter(TilesReader, SceneAdapter):
         width, height = viewer.getViewPort()
         aspect = (width / max(1, height)) or 1.0
         return view_projection(eye, tuple(target), (0, 1, 0), self.fov, aspect,
-                               max(1e-4, self.radius * 0.02), self.radius * 60.0)
+                               min(max(1e-4, self.radius * 0.02), CULLING_NEAR_LIMIT), self.radius * 60.0)

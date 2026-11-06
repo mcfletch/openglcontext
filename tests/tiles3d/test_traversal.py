@@ -156,3 +156,22 @@ def test_fallbacks_are_off_unless_asked_for():
                           fovy=FOVY, max_sse=MAX_SSE)
     assert _uris(result.want) == ["leaf.glb"]
     assert result.fallbacks == []
+
+
+def test_surround_wants_the_tiles_near_the_camera_that_the_view_leaves_out():
+    ts = _nested()
+    behind = lambda tile: False           # noqa: E731 nothing is in the view
+    plain = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
+                         fovy=FOVY, max_sse=MAX_SSE, visible=behind)
+    assert plain.render == [] and plain.want == []
+    around = select_tiles(ts, camera=(0, 0, 0), viewport_height=VH,
+                          fovy=FOVY, max_sse=MAX_SSE, visible=behind, surround=50.0)
+    assert around.render == []
+    assert _uris(around.want) == ["leaf.glb"]
+
+
+def test_surround_leaves_out_tiles_beyond_its_range():
+    ts = _nested()
+    result = select_tiles(ts, camera=(500, 0, 0), viewport_height=VH,
+                          fovy=FOVY, max_sse=MAX_SSE, visible=lambda tile: False, surround=50.0)
+    assert result.want == []
