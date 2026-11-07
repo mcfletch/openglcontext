@@ -27,7 +27,7 @@ data a child's maker returned into the same ``(scene, nbytes)``, on a worker thr
 :class:`~OpenGLContext.scenegraph.generatedtiles.GeneratedTiles` is the node
 that streams one.
 """
-from collections.abc import Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from typing import Any, NamedTuple, Optional, Protocol, cast
 
 import numpy as np
@@ -117,6 +117,18 @@ class GeneratedTileset(RuntimeTileset):
         if created or retired:
             self._enclose()
         return TileChanges(created, retired)
+
+    def invalidate(self, match: Callable[[Hashable], bool]) -> list[RuntimeTile]:
+        """Drop the tiles whose key ``match`` accepts, and return them: their content is out of date. The next :meth:`ensure` makes those
+        still within reach again from the generator, and the tiles it did not match are left as they are."""
+        stale = [key for key in self._tiles if match(key)]
+        retired = [self._tiles.pop(key) for key in stale]
+        for tile in retired:
+            self.root.children.remove(tile)
+            tile.parent = None
+        if retired:
+            self._enclose()
+        return retired
 
     def clear(self) -> None:
         """Drop every tile, as if the camera had never been near: the next :meth:`ensure` makes

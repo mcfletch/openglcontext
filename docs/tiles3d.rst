@@ -307,6 +307,11 @@ the camera a tile is made, in metres, and ``retain`` how far one is kept
 (a quarter more than ``reach`` unless given), so a camera at a boundary does
 not make and drop the same tile every frame.
 
+When the world a generator reads from changes, ``terrain.invalidate(match)`` takes a function of a key and drops the tiles it accepts (the
+number dropped is returned). The next ``update_for_camera`` releases their GL objects, makes the ones within ``reach`` again from the
+generator and leaves every other tile as it is, so an edit to one street rebuilds the tiles around it and none of the rest. The generator
+answers with the new content from then on; a generator that works in child processes (``maker``) has to be changed in the children too.
+
 A generator that defines ``origin(key)`` builds each tile around that point and
 the tile is drawn translated to it. Vertices of a tile far from the world's
 origin are then small numbers, which 32-bit floats hold to micrometres; world
@@ -380,7 +385,7 @@ itself, for use without the node.
 directly. Its root has no content and always refines; its children are the
 tiles made so far, each a leaf. ``TilesetRuntime.discard(tile)`` releases what
 a tile that has left the tree drew, and ignores a load of it still in flight.
-``GeneratedTileset.clear()`` drops every tile made so far and the cached
+``GeneratedTileset.invalidate(match)`` drops the tiles whose key ``match`` accepts and returns them. ``GeneratedTileset.clear()`` drops every tile made so far and the cached
 generator results, so a restarted scene regenerates from nothing.
 
 ``openglcontext-hill-runner`` streams its hill this way, with the tiles made in worker processes.

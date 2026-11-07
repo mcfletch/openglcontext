@@ -220,6 +220,23 @@ def test_a_cleared_tileset_makes_its_tiles_again(tileset):
     assert sorted(tile.content_key for tile in created) == [0, 1, 2]
 
 
+def test_invalidated_tiles_are_retired_and_made_again_with_the_rest_kept(tileset, track):
+    camera = np.array([0.0, 2.0, -50.0])
+    tileset.ensure(camera)
+    kept = tileset._tiles[0]
+    track.generated.clear()
+    retired = tileset.invalidate(lambda key: key in (1, 2))
+    assert sorted(tile.content_key for tile in retired) == [1, 2]
+    assert keys(tileset) == [0] and all(tile.parent is None for tile in retired)
+    created, _ = tileset.ensure(camera)
+    assert sorted(tile.content_key for tile in created) == [1, 2] and tileset._tiles[0] is kept
+
+
+def test_invalidating_nothing_changes_nothing(tileset):
+    tileset.ensure(np.array([0.0, 2.0, -50.0]))
+    assert tileset.invalidate(lambda key: False) == [] and keys(tileset) == [0, 1, 2]
+
+
 class PlacedTrack(Track):
     """A track whose segments are made around their own centres."""
 

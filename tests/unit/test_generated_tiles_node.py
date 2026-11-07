@@ -92,6 +92,17 @@ def test_priming_loads_the_opening_view_before_the_first_frame(node, gl_context)
     assert len(node.children) == 3
 
 
+def test_invalidating_a_tile_has_it_made_and_drawn_again_and_its_old_drawable_released(node, gl_context):
+    stream(node, -50.0)
+    before = {tile.content_key: id(drawable) for tile, drawable in zip(node.tileset.root.children, node.children)}
+    node.invalidate(lambda key: key == 1)
+    drawn = stream(node, -50.0)
+    assert len(drawn) == 3
+    after = {tile.content_key: id(drawable) for tile, drawable in zip(node.tileset.root.children, node.children)}
+    assert after[0] == before[0] and after[2] == before[2]            # the tiles that did not change are the same objects
+    assert after[1] != before[1]                                      # the one that did was made again
+
+
 class Recorder:
     """A context cache that has nothing cached, so disposal has nothing to delete."""
 

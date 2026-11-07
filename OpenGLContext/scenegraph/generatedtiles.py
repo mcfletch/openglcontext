@@ -11,6 +11,7 @@ A generator builds its tiles from materials it shares, so releasing a tile
 deletes its meshes and leaves the materials' textures alone (``own_materials``).
 """
 import math
+from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
@@ -54,6 +55,8 @@ class GeneratedTiles(Group):
                  maker: Optional[tuple[str, tuple[Any, ...]]] = None, processes: int = 2,
                  **named: Any) -> None:
         super().__init__(**named)
+        #: Tiles invalidated and not yet released: their GL objects are deleted at the next update, with the context current.
+        self._stale: list[Any] = []
         self.fovy = math.radians(45.0) if fovy is None else fovy
         self.processes = None if maker is None else TileProcesses(maker[0], maker[1], processes)
         if self.processes is not None:
@@ -73,6 +76,9 @@ class GeneratedTiles(Group):
         outside the view.
         """
         position = np.asarray(camera, dtype='d')
+        stale, self._stale = self._stale, []
+        for tile in stale:
+            self.runtime.discard(tile)
         for tile in self.tileset.ensure(position).retired:
             self.runtime.discard(tile)
         drawables = self.runtime.update(position, viewport_height,
@@ -80,6 +86,14 @@ class GeneratedTiles(Group):
         if list(self.children) != drawables:
             self.children = drawables
         return drawables
+
+    def invalidate(self, match: Callable[[Any], bool]) -> int:
+        """Have the tiles whose key ``match`` accepts made again: the world they were made from has changed. The tiles leave the scene at the
+        next :meth:`update_for_camera`, which makes those within reach again and releases the old ones, so a change shows in a frame or two and
+        every tile it did not touch stays where it is. Returns how many tiles were dropped."""
+        retired = self.tileset.invalidate(match)
+        self._stale.extend(retired)
+        return len(retired)
 
     def prime(self, camera: Any, viewport_height: float, timeout: float = 5.0) -> None:
         """Stream until the view around ``camera`` is drawn, before the first frame."""
