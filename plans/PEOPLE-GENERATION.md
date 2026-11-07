@@ -18,6 +18,13 @@ front of a camera. This plan covers three things that share a skeleton and a voc
 The engine is the product (workspace `CLAUDE.md`): the demo is a market square of a hundred commoners,
 and it calls the library.
 
+**The setting is fantasy, and the clothing is what a modern audience expects of the medieval period, not
+what the period wore.** Bare arms, plunging necklines, midriffs and armour on anyone are all valid. No
+rule in the generator is historical or gendered: a garment is available to every body, and gender,
+profession and wealth change only how likely a garment is to be drawn. The average commoner wears a
+small set (a skirt or trousers, a long-sleeved dress or tunic), which keeps a crowd cheap to draw. Player
+characters and named NPCs wear outfits built piece by piece, with any cut a garment's parameters allow.
+
 ## The tests the finished work passes
 
 ```python
@@ -53,7 +60,7 @@ crowd = people_crowd(people, context=ctx)    # a few draws, not a hundred
 | `contentpacks` | `OpenGLContext/contentpacks/` | Where multi-hundred-megabyte data lives |
 | `VRMC_vrm_animation` reader, BVH channels | `character/humanoid.py`, `character/hanim.py` | The clip-only format a captured motion can be written in |
 | Blender 4.5.14 | `/usr/local/bin/blender` | Authoring and baking; MPFB is not installed |
-| `opengl_towns` regional styles | `english`, `fantasy`, `german`, `breton`, `italian` | The regions a wardrobe and a population are keyed on |
+| `opengl_towns` regional styles | `english`, `fantasy`, `german`, `breton`, `italian` | The styles a wardrobe and a population are keyed on; they name looks, not historical places |
 
 **The MakeHuman pack in `blender-asset-packs/`** holds 517 files, all marked CC0 in
 `packs/makehuman_system_assets.json` (the `.mhclo` headers say "explicitly released as CC0 in
@@ -102,6 +109,7 @@ The design assumes four things this container has not established:
 | D5 | Unique versus shared geometry | One generator, two modes. Unique mode bakes any value. Crowd mode quantises build parameters to a lattice of shape classes so that people in one class share a mesh, and varies colour, hair, clothing and height per person | Instancing needs shared rest-pose geometry; a population wants 100 different people. Hero characters and the player's avatar use unique mode |
 | D6 | Appearance variation | Skin tone, ancestry and facial shape are separate parameters. Defaults tie them together; any request can break the tie | A tone range wider than the 23 shipped skin textures, and a world whose peoples are invented, need continuous tone. Correlations are data, not rules |
 | D7 | Is a person a node or a record | A plain frozen record with a JSON form in `opengl_people`. A scenegraph node wrapping the same fields (so `ui/generate.py` builds a customiser page and X3D can carry it) is added in the engine in M7 | The generator has no scenegraph dependency. The node rule in the workspace applies once the engine consumes a person at run time |
+| D9 | Clothing rules | Fantasy styling. No historical constraint and no gender constraint in any rule; garments expose cut parameters; commoners draw from a small garment set; named characters use an `Outfit` record | The audience expects the fantasy look of the period, and a crowd of commoners in two or three garment sets costs few draws |
 | D8 | Pose-estimation models | MediaPipe Pose Landmarker as the default backend, RTMW (through ONNX Runtime, no PyTorch) as the whole-body backend, both optional extras. SMPL-family models and AGPL detectors are excluded | Licence, dependency weight, and a body model whose licence forbids commercial use cannot be a dependency here |
 
 ## Layout
@@ -116,7 +124,7 @@ opengl_people/                      NumPy only. Optional extras: none at run tim
     rig.py           joints from the shaped mesh, skin weights, the VRM skeleton, sockets
     skin.py          skin textures blended and aged, eye, wear, painted tight garments
     hair.py          styles from the kit, parametric hair cards, beards
-    wardrobe.py      rules: region x profession x rank x gender x age -> outfit
+    wardrobe.py      weighted garment tables: style x profession x wealth x age; Outfit records
     garments/        binding (.mhclo), fitting, layers, crests and tints
     classes.py       the shape-class lattice for crowd mode
     gltf.py          assemble one figure into GLB bytes, LODs included
@@ -154,7 +162,7 @@ the root `CLAUDE.md` project list.
 |---|---|---|
 | `gender` | float 0 to 1 plus a label | 0 is the female extreme of the targets, 1 the male; labels `female`, `male`. The continuous value is the macro the targets use, so intermediate bodies exist |
 | `age` | years | child through old age, over the range the target set covers (read in M0). Named bands: `child`, `youth`, `adult`, `middle_aged`, `elderly` |
-| `profession` | name | From a data table of about 30 to begin with (farmer, labourer, shepherd, miller, baker, butcher, smith, carpenter, mason, tanner, weaver, potter, fisher, hunter, innkeeper, servant, cook, merchant, scribe, priest, monk, nun, healer, minstrel, beggar, guard, soldier, knight, lady, lord, child). Adding one is a table row |
+| `profession` | name | From a data table of about 30 to begin with (farmer, labourer, shepherd, miller, baker, butcher, smith, carpenter, mason, tanner, weaver, potter, fisher, hunter, innkeeper, servant, cook, merchant, scribe, cleric, healer, minstrel, beggar, guard, soldier, knight, noble, adventurer, mage). Professions carry no gender; adding one is a table row |
 | `wealth` | 0 to 4, named `destitute`, `poor`, `modest`, `comfortable`, `wealthy` | Garment count, fabric, dye, trim, jewellery, cleanliness and mending. Capped by profession (a beggar is not wealthy unless asked) |
 | `weight` | float 0 to 1, named `gaunt`, `lean`, `average`, `stout`, `heavy` | The weight macro |
 | `muscle` | float 0 to 1 | The muscle macro; defaults from profession |
@@ -178,7 +186,8 @@ Overrides win over everything the sampler or the wardrobe chose, and apply to on
 - `crest`: an emblem and its colours, painted on a stated garment region (surcoat chest, left breast,
   sleeve, back) and on a shield if one is held;
 - `accent`: a colour for the trim slots (hat band, sash, collar, hem, tabard field);
-- `outfit`: a whole named outfit, or `slots` to replace single garments;
+- `outfit`: a whole named outfit, an `Outfit` record built piece by piece (see *Custom outfits*), or
+  `slots` to replace single garments;
 - `affiliation`: a named group (guild, house, watch, order) that supplies default `crest`, `accent`,
   headgear and an outfit tint, so "the city watch" is one record and thirty people wear it.
 
@@ -274,16 +283,35 @@ The pack has 10 styles and only `afro01` is curly. Curl and length are continuou
 - kit styles carry the colour as a tint on a neutral texture instead of 160 colour-named materials;
 - a parametric hair card generator (`hair.py`) builds styles the kit lacks: strands grouped into ribbon
   cards with length, curl amplitude and frequency, parting and volume as inputs, textured from a shared
-  strand atlas, weighted rigidly to the head bone. Medieval styles (bowl cut, tonsure, braids, coifs
-  under hats, shoulder-length with a fillet) are parameter presets;
+  strand atlas, weighted rigidly to the head bone. Fantasy-medieval styles (bowl cut, braids, ponytails, topknots, shaved sides, coifs under hats) are
+  parameter presets;
 - beards and moustaches use the same card generator on the jaw;
 - hair colour is a physical model (see the dimensions table), greyed by age, and the tint is applied at
   draw time in crowd mode and baked in unique mode.
 
-### Clothing and the period
+### Clothing: fantasy medieval
 
-The pack's garments are modern and cover only a few slots, so the medieval wardrobe is authored here and
-is the long item in the plan.
+The pack's garments are modern and cover only a few slots, so the wardrobe is authored here and is the
+long item in the plan. It targets the fantasy-medieval look audiences expect: tunics, kirtles, bodices,
+skirts, trousers, capes, hoods, corsets, bracers, pauldrons and plate, in any cut. Historical accuracy is
+not a requirement and nothing is rejected for lacking it.
+
+Four consequences for the design:
+
+- No garment is tied to a gender. Every garment binds to the `hm08` base mesh, whose gender macro is
+  continuous, so each one fits every value of it. A garment's silhouette features (a sculpted cuirass, a
+  waist cut, a bodice) are parameters with a neutral default, not properties of a female or male version.
+  A test fits every garment to the corners of the gender, weight and muscle macros.
+- Cut is a parameter. A garment exposes the dimensions that make it revealing or covering: sleeve length
+  (0 for sleeveless, to the wrist), neckline depth and width, back cut, midriff, hem height, leg
+  coverage. Bare arms and a plunging neckline are a parameter value. The wardrobe table sets defaults
+  and ranges per profession and wealth.
+- Every body keeps a base layer (smallclothes, painted and, where it helps, a thin shell) that sits under
+  the garments, so a cut-away always shows skin or underlayer and never the open end of a mesh. Its
+  coverage is a setting of the population or the person, with a default.
+- Skin must look right where a covering wardrobe would hide it: arms, shoulders, chest, midriff and legs
+  are visible by design, so the skin atlas, the body detail targets and the normal map are checked there
+  at close range (M3).
 
 **How a garment fits.** Each garment is authored once against the unmodified `hm08` body and carries an
 `.mhclo`-style binding: each vertex ties to three base vertices with weights and an offset. For any
@@ -306,19 +334,43 @@ along its normal keep the layers apart.
    pouches, boots, armour (gambeson, mail shirt, brigandine, plate pieces, surcoat), jewellery. Rigid
    ones are attached to the head or a socket bone and skinned pieces use the body's weights.
 
-CC0 medieval sources are surveyed first, with the licence of each recorded; anything not CC0 is
-rejected for the shipped kit.
+CC0 fantasy and medieval sources are surveyed first, with the licence of each recorded; anything not CC0
+is rejected for the shipped kit.
 
-**The wardrobe** (`wardrobe.py`) is a table, not code: for region, profession, rank, gender and age
-band it names the garments per layer, their colour roles and fabrics, and the props a profession carries
-(a smith's apron and hammer socket, a shepherd's crook and hat, a scribe's satchel). Wealth drives:
+**The wardrobe** (`wardrobe.py`) is a table, not code. For a style, a profession, a wealth tier and an age
+band it lists candidate garments per layer with a weight each, their colour roles and fabrics, and the
+props a profession carries (a smith's apron and hammer socket, a shepherd's crook and hat, a scribe's
+satchel). Gender is an optional multiplier on a weight and can never set one to zero, so a lint test
+fails any table row that excludes a garment by gender. A world that wants stricter conventions edits its
+weights.
 
-- layer count and cut: one tunic and braies for `destitute`, under-tunic, over-tunic, hose, belt and
-  hood for `modest`, then a cote-hardie, a mantle, fur or embroidered trim for `wealthy`;
-- dye: undyed linen and wool, madder, woad and weld for the middle; saturated red, blue and
-  black only for the top ranks, following period sumptuary practice, with tint ranges per tier;
+The default commoner is two or three garment sets: a long-sleeved dress or tunic over a skirt or
+trousers, with a few colour roles. A population of 100 commoners then needs few distinct meshes, which is
+what keeps the crowd draw count low. Wealth drives:
+
+- layer count and cut: a single layer for `destitute`; under-layer, over-layer, belt and hood for
+  `modest`; mantle, trim and jewellery for `wealthy`;
+- dye: undyed linen and wool in the lower tiers, saturated dyes higher up, as tint ranges per tier. A
+  world can switch on a sumptuary rule that reserves colours by rank; the default does not;
 - fabric: roughness, a sheen term for silk, a weave normal map;
 - wear: patches, mending, hem dirt, scaling with `grime` and inversely with wealth.
+
+### Custom outfits
+
+A player character or a named NPC is dressed by an `Outfit` record, not the wardrobe table:
+
+- a list of slotted pieces (head, face, neck, shoulders, torso under, torso over, arms, hands, waist,
+  hips, legs, feet, back, held), each a garment from the kit with its cut parameters, a material choice
+  (cloth, leather, mail, plate, fur, with a colour and a trim colour for each) and optional decals;
+- a name, a licence and a version, stored as JSON beside the person, so outfits are shareable;
+- full armour is a set of pieces in the same slots: a breastplate with pauldrons and greaves on any body, in
+  any combination with bare limbs or cloth;
+- partial overrides compose with a wardrobe pick: `outfit.replace('legs', ...)` on a sampled commoner.
+
+Unique mode bakes a custom outfit into its own atlas. In M7 the customiser page edits an `Outfit` live,
+and a rebuild of one figure is a background task (`loaders/background.py`). An LLM can fill in an `Outfit`
+against the same schema as a `PersonSpec`: "a barefoot ranger in a short green cape, leather bracers, and a
+sleeveless jerkin" is slots, cut parameters and colours.
 
 **Affiliations and overrides** are applied last: an `accent` replaces the trim slots' colour, a `crest`
 is rendered into the atlas as a decal at a named anchor in a garment's UV space (an emblem image or a
@@ -456,7 +508,7 @@ stride and foot landings by eye and by number.
   and the code cites the spec.
 - Pose models are optional extras installed by the user; no model weights are shipped in the wheels. Weights
   licences are recorded in `docs/` and checked by a test that reads the pinned model hashes.
-- Medieval kit pieces from third parties are CC0 only, each with a provenance entry.
+- Kit pieces from third parties are CC0 only, each with a provenance entry.
 - Content delivery: the kit is a content pack (`contentpacks`, `release-assets.py`), downloaded on first
   use, since the targets and textures run to hundreds of megabytes.
 
@@ -469,7 +521,10 @@ stride and foot landings by eye and by number.
 | Determinism | same request, same bytes | hash test; also one person stable when the count changes |
 | Macro corners | blended result equals the corner target exactly | unit test against the data |
 | Figure loads | every sampled figure loads as a `CharacterModel`, `Humanoid` resolves, 23+ UAL clips map | test over 100 sampled people |
-| Fit | no garment vertex inside the layer below by more than 1 mm over the corner bodies | geometric test at the extremes of weight, muscle, age |
+| Fit | no garment vertex inside the layer below by more than 1 mm over the corner bodies | geometric test at the extremes of weight, muscle, age, gender |
+| No gender exclusions | every garment fits the corners of the gender macro; no wardrobe row weights a garment to zero by gender | fit test, and a lint test over the tables |
+| Cut parameters | sleeve, neckline, midriff and hem extremes produce closed meshes over the base layer, with no hole to the body's interior | geometric test over the parameter corners |
+| Custom outfit | an `Outfit` round-trips through JSON; a full plate set and a nearly bare set both build on every body corner | unit test and character sheet |
 | Height | within 2 cm of the request | test |
 | Triangles | per level within the table above | test |
 | Generation time | under 50 ms a person at level 0 excluding textures; 100 people in under 10 s | `serial` timing test |
@@ -508,7 +563,7 @@ Sizes are relative: S a few days, M about a week, L two weeks or more.
 | M1 | `opengl_people` repository. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
 | M2 | `spec.py`, `population.py`, `tendencies.toml`, schema, `describe()`, `validate()`. A population of bare bodies with the correct quotas. A Claude API example in the docs | M | Distribution tests pass; a model fills in the schema from the sentence in the brief |
 | M3 | Skin, eyes, eyebrows, grime; hair kit and the hair card generator; beards; ageing and greying | L | A sheet of 24 faces and heads in varied colouring |
-| M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe table for `english` and `fantasy`; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
+| M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe tables for the `fantasy` and `english` styles; the `Outfit` record and its schema; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
 | M5 | Shape classes; LODs; per-instance tint and any `Crowd` change; `people_crowd`; budgets; `oglc-people` with 100 commoners | L | Crowd harness numbers; draw count; still-frame and scaling checks |
 | M6a | `opengl_motion` repository; keypoint set; solver; cleaner; clip writer; synthetic round trip | M | Accuracy numbers recorded |
 | M6b | MediaPipe backend; RTMW backend; `oglc-motion capture` and `preview`; the acted demo clip | M | A phone video of a person becomes a clip that plays on three avatars with no foot skating over 2 cm |
@@ -524,7 +579,7 @@ in parallel.
 | 100 unique skinned meshes cost more than measured | Draw cost at 2,000 people | Crowd mode and the lattice are in the design; M0 sets the lattice size |
 | Texture memory | 100 unique atlases are 560 MB | Crowd-mode sharing, compression, budgets reported by the generator |
 | Garment intersections at extremes | Visible skin through cloth at heavy, muscular or child bodies | Ease per garment, a push-out pass, a geometric fit test across the corners |
-| Authoring volume for period clothing | M4 is the longest item | A small kit first (about 12 pieces) with parametric shells; painted layers cover most of the cheap tiers |
+| Authoring volume for the clothing kit | M4 is the longest item | A small kit first (about 12 pieces) with parametric shells; painted layers cover most of the cheap tiers |
 | Target data licence is not CC0 as shipped | D3 fails | M0 stops the plan there; the alternative is a smaller hand-built shape set on `hm08` using Blender's shape keys |
 | Monocular depth and twist | Wobbly arms, wrong forearm roll | Extra keypoints, joint limits, temporal filters, accuracy tested on the synthetic round trip |
 | Foot skating | Clips look wrong on the ground | Contact detection and IK; measured with `oglc-gait` |
@@ -539,9 +594,11 @@ in parallel.
    face and hands with hill-runner and twig-bb).
 2. D1 and D2: two new repositories, or one.
 3. D7: person as a record first and a node in M7, or a node from the start.
-4. The initial profession list and the regions to cover first. This plan proposes `english` and `fantasy`
+4. The initial profession list and the styles to cover first. This plan proposes `fantasy` and `english`
    first, then the other three `opengl_towns` styles.
-5. Whether children are in scope for crowds. The targets cover them; the wardrobe and the locomotion
+5. The default coverage of the base layer under cut-away garments, and whether it is a per-world or a
+   per-person setting.
+6. Whether children are in scope for crowds. The targets cover them; the wardrobe and the locomotion
    (shorter stride, faster cadence) need their own rows.
-6. Whether a live webcam preview is wanted in M6b or only files.
-7. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
+7. Whether a live webcam preview is wanted in M6b or only files.
+8. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
