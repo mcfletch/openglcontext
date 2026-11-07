@@ -403,8 +403,15 @@ def loop_provider(context: Any) -> Provider:
 
 
 def render_provider(context: Any) -> Provider:
-    """Which renderer features are on, and what the last frame cost in draws."""
+    """Which renderer features are on, and what the last frame cost in draws.
+
+    The mirror rows appear with the first frame that draws a mirror view and stay: a scene whose mirrors are drawn on some frames and
+    reused on others would otherwise add and remove them as it went, and the panel would change height and width with each change.
+    """
+    mirrored = False
+
     def rows() -> Rows:
+        nonlocal mirrored
         definition = getattr(context, 'contextDefinition', None)
         found: list[tuple[str, Any]] = [
             ('profile', 'core' if getattr(context, 'coreProfile', False)
@@ -422,14 +429,12 @@ def render_provider(context: Any) -> Provider:
                 ('instanced', '%d in %d groups' % (stats.instances,
                                                    stats.instanceGroups)),
             ])
-            # Only where a frame drew mirror views: rows of zeroes in a scene
-            # with no mirror in it are rows nobody needs to read.
-            views = getattr(stats, 'mirrorViews', 0)
-            if views:
+            # A scene with no mirror in it has no rows of zeroes to read.
+            mirrored = mirrored or bool(getattr(stats, 'mirrorViews', 0))
+            if mirrored:
                 found.append(('mirror views', '%d, %d draws, %d texels' % (
-                    views, stats.mirrorDraws, stats.mirrorTexels)))
-                if stats.mirrorMilliseconds is not None:
-                    found.append(('mirror ms', Fixed(stats.mirrorMilliseconds)))
+                    stats.mirrorViews, stats.mirrorDraws, stats.mirrorTexels)))
+                found.append(('mirror ms', Fixed(stats.mirrorMilliseconds) if stats.mirrorMilliseconds is not None else None))
         return found
     return rows
 

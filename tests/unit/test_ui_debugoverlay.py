@@ -324,6 +324,29 @@ class TestBuiltInProviders:
         assert rows['mirror views'] == '3, 5 draws, 4096 texels'
         assert str(rows['mirror ms']) == '0.75'
 
+    def test_the_mirror_rows_stay_once_a_frame_has_drawn_mirror_views(self):
+        stats = RenderStats()
+
+        class Context:
+            contextDefinition = ContextDefinition()
+            coreProfile = True
+            renderStats = stats
+
+        provider = render_provider(Context())
+        names = []
+        for views, draws in ((0, 0), (2, 7), (0, 0), (0, 0), (2, 7)):
+            stats.mirrorViews, stats.mirrorDraws, stats.mirrorTexels = views, draws, views * 1024
+            stats.mirrorMilliseconds = 0.5 if views else None
+            names.append([name for name, _value in provider()])
+        assert 'mirror views' not in names[0]
+        assert names[1] == names[2] == names[3] == names[4]
+        assert 'mirror views' in names[2] and 'mirror ms' in names[2]
+        assert dict(provider())['mirror views'] == '2, 7 draws, 2048 texels'
+        stats.mirrorViews, stats.mirrorDraws, stats.mirrorTexels, stats.mirrorMilliseconds = 0, 0, 0, None
+        idle = dict(provider())
+        assert idle['mirror views'] == '0, 0 draws, 0 texels'
+        assert format_value(idle['mirror ms']) == '-'
+
     def test_the_platform_provider_reports_where_the_camera_is(self):
         class Platform:
             position = (1.0, 2.0, 3.0)

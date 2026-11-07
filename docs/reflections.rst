@@ -396,7 +396,8 @@ Measuring it
 
 The developer overlay's Render section shows each frame's mirror views, the
 draws they took, the texels they filled and their GPU time, measured two
-frames late so nothing waits on the GPU. Session :doc:`telemetry` records the
+frames late so nothing waits on the GPU. The rows appear with the first frame that draws a mirror view and stay; a frame that
+reuses its reflections reads ``0, 0 draws, 0 texels``. Session :doc:`telemetry` records the
 wall-clock time of the mirror views as the ``reflections`` phase of the frame,
 and samples the overlay's rows.
 
