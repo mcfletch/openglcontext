@@ -113,6 +113,25 @@ class TestTheTilesAdapter:
                                    'root': {'geometricError': 0.0}}))
         assert isinstance(adapter_for(str(odd)), TilesAdapter)
 
+    def test_a_tileset_larger_than_the_sniffed_head_is_still_recognised(self, tmp_path):
+        """A root document of a whole town is megabytes; its first 64 KB ends in the middle of a tile, and its ``asset`` and ``root`` keys are
+        at the top."""
+        from OpenGLContext.loaders.formats import SNIFF_BYTES
+        big = tmp_path / 'tileset-night.json'
+        children = [{'boundingVolume': {'box': [0] * 12}, 'geometricError': 1.0, 'content': {'uri': 'tiles/%d.glb' % k}} for k in range(4000)]
+        big.write_text(json.dumps({'asset': {'version': '1.1'}, 'geometricError': 100.0,
+                                   'root': {'boundingVolume': {'box': [0] * 12}, 'geometricError': 10.0, 'children': children}}))
+        assert big.stat().st_size > 2 * SNIFF_BYTES
+        assert isinstance(adapter_for(str(big)), TilesAdapter)
+
+    def test_a_large_json_document_with_no_tileset_keys_is_not_one(self, tmp_path):
+        from OpenGLContext.loaders.formats import SNIFF_BYTES
+        other = tmp_path / 'items.json'
+        other.write_text(json.dumps({'items': [{'asset': 1, 'root': 2}] * 20000}))
+        assert other.stat().st_size > 2 * SNIFF_BYTES
+        with pytest.raises(UnknownSourceType):
+            adapter_for(str(other))
+
     def test_some_other_json_is_not_a_tileset(self, tmp_path):
         other = tmp_path / 'config.json'
         other.write_text('{"colour": "blue"}')

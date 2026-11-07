@@ -81,7 +81,7 @@ document. The format comes from ``format=`` where given (``'gltf'``,
 ``'x3d'``, ``'vrml97'``, ``'obj'``, ``'tiles3d'``, or a name registered
 since), then from ``content_type=``, then from the source's name, and for a
 local ``.json`` from what is inside it: X3D JSON by its ``"X3D"`` key, a
-tileset by its ``asset`` and ``root``. Bytes have no name, so ``name='chair.glb'`` says what they
+tileset by its ``asset`` and ``root`` keys, which are found among the first 64 KB even where the document is much longer. Bytes have no name, so ``name='chair.glb'`` says what they
 would be called as a file: that chooses the format, and is where a ``.gltf``
 looks for the files it names. A source no registered format opens raises
 ``UnknownSourceType`` at once, naming the suffixes that are known.

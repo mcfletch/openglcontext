@@ -18,6 +18,7 @@ code wants; this module is what it asks.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import urllib.parse
@@ -142,12 +143,52 @@ def _sniff(source: str) -> Optional[Any]:
             head = handle.read(SNIFF_BYTES)
         if _X3D_JSON.match(head.lstrip(b'\xef\xbb\xbf')):
             return plugins.Adapter.by_name('x3d')
-        document = parse_object(head, source)
-    except (OSError, ValueError):
+        try:
+            keys = set(parse_object(head, source))
+        except ValueError:
+            # a document longer than the head read is cut off inside a value
+            keys = _top_level_keys(head)
+    except OSError:
         return None
-    if 'asset' in document and 'root' in document:
+    if {'asset', 'root'} <= keys:
         return plugins.Adapter.by_name('tiles3d')
     return None
+
+
+def _top_level_keys(head: bytes) -> set[str]:
+    """The keys at the top of a JSON object whose end was not read.
+
+    Each key is read with the value after it, until a value is cut off by the end of ``head``, whose key still counts. A tileset of a
+    whole town has its ``asset`` and ``root`` keys in the first line and is megabytes long.
+    """
+    text = head.lstrip(b'\xef\xbb\xbf').decode('utf-8', 'ignore')
+    decoder = json.JSONDecoder()
+    keys: set[str] = set()
+    at = text.find('{')
+    if at < 0:
+        return keys
+    at += 1
+    while True:
+        while at < len(text) and text[at] in ' \t\r\n,':
+            at += 1
+        if at >= len(text) or text[at] != '"':
+            return keys
+        try:
+            key, at = decoder.raw_decode(text, at)
+        except ValueError:
+            return keys
+        keys.add(key)
+        while at < len(text) and text[at] in ' \t\r\n':
+            at += 1
+        if at >= len(text) or text[at] != ':':
+            return keys
+        at += 1
+        while at < len(text) and text[at] in ' \t\r\n':
+            at += 1
+        try:
+            _value, at = decoder.raw_decode(text, at)
+        except ValueError:
+            return keys
 
 
 def adapter_for(source: str, contentType: Optional[str] = None) -> SceneReader:
