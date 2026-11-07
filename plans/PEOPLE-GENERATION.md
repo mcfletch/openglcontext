@@ -25,6 +25,11 @@ profession and wealth change only how likely a garment is to be drawn. The avera
 small set (a skirt or trousers, a long-sleeved dress or tunic), which keeps a crowd cheap to draw. Player
 characters and named NPCs wear outfits built piece by piece, with any cut a garment's parameters allow.
 
+The population is not only human. A `folk` dimension adds elves, dwarves, gnomes, halflings, orcs and
+tieflings, and a folk is a data record, so a world author adds goblins or dragonborn without code. All
+folk share the humanoid skeleton and the shape space, which is why every clip and every garment works on
+every folk.
+
 ## The tests the finished work passes
 
 ```python
@@ -109,8 +114,9 @@ The design assumes four things this container has not established:
 | D5 | Unique versus shared geometry | One generator, two modes. Unique mode bakes any value. Crowd mode quantises build parameters to a lattice of shape classes so that people in one class share a mesh, and varies colour, hair, clothing and height per person | Instancing needs shared rest-pose geometry; a population wants 100 different people. Hero characters and the player's avatar use unique mode |
 | D6 | Appearance variation | Skin tone, ancestry and facial shape are separate parameters. Defaults tie them together; any request can break the tie | A tone range wider than the 23 shipped skin textures, and a world whose peoples are invented, need continuous tone. Correlations are data, not rules |
 | D7 | Is a person a node or a record | A plain frozen record with a JSON form in `opengl_people`. A scenegraph node wrapping the same fields (so `ui/generate.py` builds a customiser page and X3D can carry it) is added in the engine in M7 | The generator has no scenegraph dependency. The node rule in the workspace applies once the engine consumes a person at run time |
-| D9 | Clothing rules | Fantasy styling. No historical constraint and no gender constraint in any rule; garments expose cut parameters; commoners draw from a small garment set; named characters use an `Outfit` record | The audience expects the fantasy look of the period, and a crowd of commoners in two or three garment sets costs few draws |
 | D8 | Pose-estimation models | MediaPipe Pose Landmarker as the default backend, RTMW (through ONNX Runtime, no PyTorch) as the whole-body backend, both optional extras. SMPL-family models and AGPL detectors are excluded | Licence, dependency weight, and a body model whose licence forbids commercial use cannot be a dependency here |
+| D9 | Clothing rules | Fantasy styling. No historical constraint and no gender constraint in any rule; garments expose cut parameters; commoners draw from a small garment set; named characters use an `Outfit` record | The audience expects the fantasy look of the period, and a crowd of commoners in two or three garment sets costs few draws |
+| D10 | Non-human folk | A `folk` weight vector, with each folk a data record over about 25 generic shape modifiers, parametric parts, palettes and tendencies. One biped skeleton for all | Every clip, garment and crowd mechanism then works on every folk, mixed heritage is a blend, and a world author adds a folk without code. Body plans that change the skeleton are out of scope |
 
 ## Layout
 
@@ -126,6 +132,8 @@ opengl_people/                      NumPy only. Optional extras: none at run tim
     hair.py          styles from the kit, parametric hair cards, beards
     wardrobe.py      weighted garment tables: style x profession x wealth x age; Outfit records
     garments/        binding (.mhclo), fitting, layers, crests and tints
+    parts.py         ears, horns, tusks, tails: parametric parts built with opengl_extrusions
+    folk/            one TOML record per folk: modifiers, parts, palettes, tendencies
     classes.py       the shape-class lattice for crowd mode
     gltf.py          assemble one figure into GLB bytes, LODs included
     kit/             the content pack: targets, hair, garments, textures, provenance
@@ -160,22 +168,25 @@ the root `CLAUDE.md` project list.
 
 | Dimension | Type | Values and meaning |
 |---|---|---|
+| `folk` | weights over named folk | `human`, `elf`, `dwarf`, `gnome`, `halfling`, `orc`, `tiefling` to begin with; weights sum to 1, so a half-elf is `{human: .5, elf: .5}`. Sets the proportions, the parts it grows, the default palettes and the tendencies (see *Folk*) |
 | `gender` | float 0 to 1 plus a label | 0 is the female extreme of the targets, 1 the male; labels `female`, `male`. The continuous value is the macro the targets use, so intermediate bodies exist |
-| `age` | years | child through old age, over the range the target set covers (read in M0). Named bands: `child`, `youth`, `adult`, `middle_aged`, `elderly` |
+| `age` | apparent years | child through old age, over the range the target set covers (read in M0). Named bands: `child`, `youth`, `adult`, `middle_aged`, `elderly`. The band reads the same on every folk; a folk's record may state its lifespan for the caller's use |
 | `profession` | name | From a data table of about 30 to begin with (farmer, labourer, shepherd, miller, baker, butcher, smith, carpenter, mason, tanner, weaver, potter, fisher, hunter, innkeeper, servant, cook, merchant, scribe, cleric, healer, minstrel, beggar, guard, soldier, knight, noble, adventurer, mage). Professions carry no gender; adding one is a table row |
 | `wealth` | 0 to 4, named `destitute`, `poor`, `modest`, `comfortable`, `wealthy` | Garment count, fabric, dye, trim, jewellery, cleanliness and mending. Capped by profession (a beggar is not wealthy unless asked) |
 | `weight` | float 0 to 1, named `gaunt`, `lean`, `average`, `stout`, `heavy` | The weight macro |
 | `muscle` | float 0 to 1 | The muscle macro; defaults from profession |
-| `height` | float, metres, or `short`, `average`, `tall` | Within the bounds the age and gender macros give; height moves joints, so it is a shape input |
+| `height` | float, metres, or `short`, `average`, `tall` | Within the range the folk, age and gender give (a halfling's `tall` is still under 1.3 m); height moves joints, so it is a shape input |
 | `ancestry` | three weights (African, Asian, Caucasian) summing to 1 | The facial and body macro. A label for the engine, not for the world: a region maps it to its own peoples |
-| `skin_tone` | float 0 to 1 on a measured ramp, with `undertone` | Independent of `ancestry`; defaults to the ancestry's centre |
-| `eye_colour` | `brown`, `hazel`, `green`, `blue`, `grey`, `amber` | The eye materials in the pack carry blue, bluegreen, brown and others; the rest are tints |
-| `hair_colour` | `black`, `dark_brown`, `brown`, `light_brown`, `blonde`, `red`, `grey`, `white` | A melanin model (eumelanin, pheomelanin) per name, so tints are physical rather than arbitrary RGB; grey fraction rises with age |
+| `skin_tone` | float 0 to 1 on a measured ramp, with `undertone`; or a named colour | Independent of `ancestry`; defaults to the ancestry's centre. A folk's palette names other colours (green, grey, red, violet, blue) |
+| `eye_colour` | `brown`, `hazel`, `green`, `blue`, `grey`, `amber`, and folk colours (`gold`, `violet`, `red`, `silver`) | The eye materials in the pack carry blue, bluegreen, brown and others; the rest are tints. A folk may set a pupil shape (round, slit, none) and an emissive glow strength |
+| `hair_colour` | `black`, `dark_brown`, `brown`, `light_brown`, `blonde`, `red`, `grey`, `white`; fantasy colours (`silver`, `copper`, `green`, `blue`, `violet`, `pink`) | A melanin model (eumelanin, pheomelanin) per name, so tints are physical rather than arbitrary RGB; grey fraction rises with age |
 | `hair_curl` | float 0 to 1, named `straight`, `wavy`, `curly`, `coily` | Drives the hair card generator and picks among kit styles |
 | `hair_length` | float 0 to 1, or `bald`, `cropped`, `short`, `shoulder`, `long` | Same |
 | `hair_style` | optional name | `bowl`, `braid`, `ponytail`, `tonsure`, `coif`, `afro`, and so on; chosen from profession, rank and fashion otherwise |
 | `facial_hair` | optional name and length | Beards, moustaches; men only unless requested |
 | `distinct` | float 0 to 1 | Spread of the face detail targets: how far from average this face is |
+| `markings` | list of kit patterns with colour | Freckles, stripes, spots, scales, tattoos, scars, war paint; the decal layer a `crest` uses |
+| `features` | per-part parameters | Ear length and point, horn count, length and curl, tusk size, tail length and tuft, set by the folk and overridable |
 | `grime` | float 0 to 1 | Dirt and wear on skin and cloth. Follows the squalor setting `opengl_towns` already carries |
 
 ### Overrides
@@ -208,6 +219,10 @@ Overrides win over everything the sampler or the wardrobe chose, and apply to on
   whole population, and a request's explicit values outrank a table.
 - Region sets the starting distributions: names the five `opengl_towns` styles, each with its own mix of
   ancestry weights, hair colours, tones and fashions, as data a world author can replace.
+- Folk are a quota like any other: `folk={'human': .70, 'elf': .10, 'dwarf': .10, 'halfling': .05,
+  'orc': .05}` gives exact counts. Palettes and tendencies are then drawn from each person's folk. An
+  explicit request always wins over a palette: a blue-haired human is allowed, and a folk's palette only
+  sets the default and its odds.
 - Each person has a random stream of its own, spawned from the seed and the person's index, so changing
   the count or one quota changes the labels it governs and nothing else about anyone.
 - Fixed people mix with sampled ones: `fixed=[PersonSpec(...), ...]` holds those places, and
@@ -252,6 +267,79 @@ multilinear weights, and detail modifiers (face, torso, limbs, hands and feet) a
   drawn from `distinct` and the person's random stream.
 
 Cost target: under 10 ms for a body at full resolution, so a hundred people shape in about a second.
+
+### Folk: elves, dwarves and the rest
+
+A `Folk` is a record in `folk/<name>.toml`. Adding one is a file, plus any parts or targets it needs that
+the kit lacks. It holds:
+
+- a vector over the generic shape modifiers below, a height range in metres, build ranges, and an
+  apparent-age mapping;
+- the parts it grows (ears, horns, tusks, tail) with a parameter range for each;
+- palettes for skin, hair and eyes, as named ranges with odds, in the fantasy colours as well as the
+  human ones;
+- tendencies for the sampler: hair styles, beards, professions, wardrobe style weights;
+- the clearance its parts need from garments.
+
+**Shape.** Folk differ by proportion and by feature, and both are shape modifiers on `hm08`. The plan
+defines about 25 generic, signed modifiers, each a weight over one or more targets: overall height, head
+size, arm length, leg length, torso length, shoulder width, hand size, foot size, neck length, belly, ear
+length, ear point, ear angle, brow ridge, cheekbone, jaw width, chin, nose size and bridge, eye size and
+spacing, mouth width, and lower-canine jaw for tusks. MakeHuman's detail targets already cover many of
+these (M0 inventories them); the rest are sculpted in Blender on `hm08` as original work in the same
+`.target` format and released CC0 with the kit. A folk is a preset over them. A dwarf is a short-limbed,
+wide-shouldered, long-torsoed, big-handed figure with a heavy brow; a gnome and a halfling are small adults
+with a few child-face features; an elf is tall and long-limbed with long pointed ears and high
+cheekbones; an orc is big, heavy-muscled, long-armed and underslung-jawed. The values are set by eye on
+character sheets in M3b. The modifiers are also what `distinct` draws on for humans, so a human face and a
+folk face share one mechanism.
+
+Modifiers go beyond the range the human targets were authored for, and a linear sum of targets develops
+artifacts at the extremes. Folk presets that need more than the shipped range get their own corrective
+targets, and a test bounds the artifact: no triangle flips, no edge stretches beyond a limit, no
+self-intersection of limb and torso.
+
+**Mixed heritage** is the weight vector. Modifiers blend linearly, a part's size scales with its folk's
+weight and appears above a threshold, and palettes draw from each folk in proportion. A request for a
+half-orc and a request for a human with a small tusk are both expressed.
+
+**Parts** (`parts.py`) are meshes built from parameters with `opengl_extrusions`' tubing: a path, a
+radius profile, a taper and a curl. Horns run from straight to a ram's curl, with a count and a spread;
+tusks are short horns on the jaw; a tail is a tapered tube with an optional tuft. Each part names its
+attachment (a bone and an anchor in head or hip space), a material (horn, bone, scale, hide) with a tint,
+and a keep-out volume. Ears are shape, not parts. Parts attach rigidly to the head or hips, except the tail,
+which is a chain of 4 to 8 extra bones under the hips. Extra bones have no channels in any clip, so they
+rest, and a small spring-chain driver in `OpenGLContext.character` swings the tail from the hips' motion.
+Without the driver a tail is rigid.
+
+**Colour.** A palette entry is a colour range, not a texture. For skin, the baker keeps the detail
+(lightness, pores, veins) of the blended human skin textures and takes hue and chroma from the palette, so
+a green orc and a violet tiefling keep skin detail rather than a flat colour. The human `skin_tone` ramp
+stays for the human tones. Markings use the decal layer. Eyes take an iris colour, a pupil shape and an
+emissive strength the engine's emissive channel draws.
+
+**Animation.** Every folk keeps the VRM skeleton with extra bones, so every clip plays. Different limb
+lengths need nothing new: retargeting carries rotations, root motion scales with hip height, and `Gait`
+scales the clip clock by the body's speed against its stride, so a short-legged dwarf takes more steps for
+the same ground. A test walks and runs each folk's extreme body through `gaitmeasure` and bounds foot
+skating. Clips acted out on camera (section 4) are solved on the canonical skeleton and play on every
+folk the same way.
+
+**Clothing.** Garments bind to `hm08`, so they follow the proportion modifiers. Ears, horns, tails, tusks
+and beards break garments authored for a human head and hips, so each part publishes its keep-out volume in
+its bone's frame. Headgear carries clearance variants: a hood or helm has a parametric ear and horn
+opening or bulge. Hip and leg garments carry a tail port. Hair is trimmed by the same volumes. A fit test
+runs every headgear and hip garment against every folk's parts at their parameter extremes.
+
+**Crowds.** Folk is an axis of the shape-class lattice. A world of seven folk needs on the order of 100 to
+200 classes where one human folk needs 30 to 60, and the generator reports the count so a world author can
+trade variety against draws. Height inside a class band is per-instance scale. Parts are separate meshes
+and share by type and parameter bucket.
+
+**Scope.** Every folk is a biped on the humanoid skeleton. Digitigrade legs (which change the leg IK and the
+retarget), centaurs, animated wings and non-humanoid body plans are outside this plan; wings can ship as rigid
+or cape-like parts. Folk designs are original to the kit. The folk names are labels in data, and no
+published setting's art or designs are used.
 
 ### Rig and skin weights
 
@@ -524,6 +612,10 @@ stride and foot landings by eye and by number.
 | Fit | no garment vertex inside the layer below by more than 1 mm over the corner bodies | geometric test at the extremes of weight, muscle, age, gender |
 | No gender exclusions | every garment fits the corners of the gender macro; no wardrobe row weights a garment to zero by gender | fit test, and a lint test over the tables |
 | Cut parameters | sleeve, neckline, midriff and hem extremes produce closed meshes over the base layer, with no hole to the body's interior | geometric test over the parameter corners |
+| Folk shape | every folk preset at the corners of its height and build ranges has no flipped triangle, no edge stretched beyond a stated limit and no limb-torso intersection | geometric test over the presets |
+| Folk fit | every headgear and hip garment clears every folk's parts at their extremes | fit test |
+| Folk gait | foot skating under a stated bound for walk and run on each folk's extreme body | `gaitmeasure` test |
+| Folk quotas | folk counts equal the integer quotas; an explicit palette override always applies | property test |
 | Custom outfit | an `Outfit` round-trips through JSON; a full plate set and a nearly bare set both build on every body corner | unit test and character sheet |
 | Height | within 2 cm of the request | test |
 | Triangles | per level within the table above | test |
@@ -559,10 +651,11 @@ Sizes are relative: S a few days, M about a week, L two weeks or more.
 
 | M | What | Size | Gate |
 |---|---|---|---|
-| M0 | Confirm the four facts. Fetch the target set; record licence text. Read the `.target` and `.mhclo` formats from files. Read the engine for per-instance variation and rest-pose variation. Measure 100 unique against 100 instanced figures. Fetch the pose models and record weights licences | S | Go or stop on licences; D5's lattice size from the measurement |
+| M0 | Confirm the four facts. Fetch the target set; record licence text. Read the `.target` and `.mhclo` formats from files. List which MakeHuman detail targets already give ears, nose, brow, jaw, eyes and limb proportions. Read the engine for per-instance variation and rest-pose variation. Measure 100 unique against 100 instanced figures. Fetch the pose models and record weights licences | S | Go or stop on licences; D5's lattice size from the measurement |
 | M1 | `opengl_people` repository. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
 | M2 | `spec.py`, `population.py`, `tendencies.toml`, schema, `describe()`, `validate()`. A population of bare bodies with the correct quotas. A Claude API example in the docs | M | Distribution tests pass; a model fills in the schema from the sentence in the brief |
 | M3 | Skin, eyes, eyebrows, grime; hair kit and the hair card generator; beards; ageing and greying | L | A sheet of 24 faces and heads in varied colouring |
+| M3b | Folk: inventory MakeHuman's detail targets; sculpt the missing modifiers and corrective targets; `parts.py` for horns, tusks and tails; palettes and the skin colourising; the spring-chain tail driver; the seven first folk; the extreme-body tests | L | A sheet of every folk at its height and build extremes, walking |
 | M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe tables for the `fantasy` and `english` styles; the `Outfit` record and its schema; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
 | M5 | Shape classes; LODs; per-instance tint and any `Crowd` change; `people_crowd`; budgets; `oglc-people` with 100 commoners | L | Crowd harness numbers; draw count; still-frame and scaling checks |
 | M6a | `opengl_motion` repository; keypoint set; solver; cleaner; clip writer; synthetic round trip | M | Accuracy numbers recorded |
@@ -585,6 +678,10 @@ in parallel.
 | Foot skating | Clips look wrong on the ground | Contact detection and IK; measured with `oglc-gait` |
 | Pose weights licence forbids redistribution | Backends cannot ship | They never ship; the user installs the runtime and the package downloads or the user points at weights |
 | Stereotyped correlations | A population reads as caricature | Tables are data with sources, tendencies are probabilities, and every value is overridable per person or per population |
+| Folk authoring volume | About 25 modifiers, corrective targets and four part types, then per-folk tuning | Generic modifiers shared by all folk and by `distinct`; most ear, nose, brow and eye modifiers may already exist in MakeHuman's detail targets (M0) |
+| Linear target sums at folk extremes | Flipped or stretched triangles on a dwarf, gnome or orc | Corrective targets and the geometry test |
+| Garments against ears, horns and tails | Hoods and helms through horns, trousers through tails | Keep-out volumes, clearance variants, the folk fit test |
+| Retargeted clips on extreme proportions | Foot skating, arms through the torso on a short-limbed or long-armed body | Hip-height scaling, `Gait`, foot-contact IK, the per-folk gait test |
 | Hair cards look flat | Close-up quality | Level 0 hair can be mesh from the kit; cards are for the long tail of styles |
 
 ## Questions for review
@@ -602,3 +699,9 @@ in parallel.
    (shorter stride, faster cadence) need their own rows.
 7. Whether a live webcam preview is wanted in M6b or only files.
 8. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
+9. The first folk. This plan proposes human, elf, dwarf, gnome, halfling, orc and tiefling, and mixed
+   heritage as weights from the start.
+10. Body plans beyond the biped (digitigrade legs, centaurs, winged figures with animated wings) stay out of
+    this plan, to be planned as their own skeleton work if a world needs them.
+11. Whether the tail's spring-chain driver belongs in this plan or in the engine's character package as its
+    own item, since any rigged creature with extra bones would use it.
