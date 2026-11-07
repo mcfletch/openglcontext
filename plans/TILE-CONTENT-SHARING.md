@@ -29,4 +29,4 @@ tree, the geometry and the GL buffers are made again for every tile that names t
 Built: `make_tile_loader` keeps parsed scenes in a weak table keyed by file, size and time, and `GLTileUploader` draws each tile's
 copy through a transform of its own and deletes the GL objects when the last tile holding the scene is released. Tests are in
 `tests/unit/test_tiles3d_gltf_uploader_extra.py`. Open: the memory accounting counts a shared file once per tile, and there is
-no `check_still_frame` or draw-count test over a world of many tiles naming one prop.
+no GL draw-count test over a world of many tiles naming one prop; a test over the scene graph (`test_the_shapes_drawn_do_not_grow_with_the_tiles_that_name_one_file`) holds that N tiles naming one file hold one set of shapes.

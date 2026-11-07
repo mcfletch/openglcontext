@@ -224,3 +224,19 @@ def test_a_shared_scene_is_released_when_the_last_tile_holding_it_is(monkeypatch
     assert not released                                          # the other tile still draws them
     up.release(two)
     assert len(released) == 1                                    # the last release deletes them, once
+
+
+def test_the_shapes_drawn_do_not_grow_with_the_tiles_that_name_one_file(tmp_path):
+    """A world of N tiles naming one prop holds one set of shapes, drawn through N transforms."""
+    first, _ = _two_tiles_naming_one_file(tmp_path)
+    load, up = U.make_tile_loader(), GLTileUploader()
+    tiles = []
+    for k in range(6):
+        moved = np.identity(4)
+        moved[0, 3] = 10.0 * k
+        tiles.append(types.SimpleNamespace(content_uris=list(first.content_uris), content_transform=moved))
+    drawables = [up.upload(tile, load(tile))[0] for tile in tiles]
+    per_drawable = [list(_drawable_shapes(d)) for d in drawables]
+    distinct = {id(shape) for shapes in per_drawable for shape in shapes}
+    assert len(per_drawable[0]) > 0 and len(distinct) == len(per_drawable[0])
+    assert len({id(d) for d in drawables}) == 6                                # and each is placed on its own
