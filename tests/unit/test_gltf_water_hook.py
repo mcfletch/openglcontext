@@ -278,3 +278,40 @@ def test_an_unknown_medium_is_water(caplog):
     body, = scene.hook_data['water']
     assert body.medium == water.medium.WATER
     assert 'mud' in caplog.text
+
+
+# --- what the water reflects ------------------------------------------------------
+
+@pytest.mark.parametrize('material', ['engine', 'keep'])
+def test_the_water_reflection_is_redrawn_every_frame_by_default(material):
+    _scene, shape = _loaded({'kind': 'water', 'material': material})
+    assert shape.appearance.material.reflector.interval == 1
+
+
+@pytest.mark.parametrize('material', ['engine', 'keep'])
+def test_a_tag_can_ask_for_the_reflection_to_be_redrawn_less_often(material):
+    """A river past a town reflects a scene that is drawn again in full each time, so its redraw is a cost to spend."""
+    _scene, shape = _loaded({'kind': 'water', 'material': material, 'reflectionInterval': 4})
+    reflector = shape.appearance.material.reflector
+    assert reflector.interval == 4
+    assert reflector.reflectance == pytest.approx(1.0)                       # the rest of the water's mirror is as it was
+
+
+def test_the_interval_is_held_to_its_range():
+    _scene, shape = _loaded({'kind': 'water', 'material': 'engine', 'reflectionInterval': 400})
+    assert shape.appearance.material.reflector.interval == 30
+
+
+def test_a_tag_can_turn_the_reflection_off():
+    """Water then shows the sky, and the scene is not drawn again for it."""
+    from OpenGLContext.passes.reflection import shape_reflector
+    _scene, shape = _loaded({'kind': 'water', 'material': 'engine', 'reflect': False})
+    assert not shape.appearance.material.reflector.enabled
+    assert shape_reflector(shape) is None                                   # and not the shared one that water with no reflector is given
+
+
+def test_water_that_is_shared_between_tags_does_not_share_its_reflector():
+    scene = gltf.load_gltf(write_glb([SceneNode(mesh=_sheet({'kind': 'water', 'material': 'engine', 'reflectionInterval': 5})),
+                                      SceneNode(mesh=_sheet('water'))]))
+    shapes = _shapes(scene.group)
+    assert sorted(s.appearance.material.reflector.interval for s in shapes if s.appearance.material.reflector) == [1, 5]

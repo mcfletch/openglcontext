@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any, Optional
 
 from OpenGLContext.loaders.documentvalues import DocumentValues
@@ -158,6 +159,25 @@ def _body_volume(ctx: "hooks.HookContext", medium: str,
                   medium=medium)
 
 
+def _reflection(material: Any, params: Mapping[str, object], values: DocumentValues) -> None:
+    """What the water reflects: the shore, redrawn as often as the tag asks, or only the sky.
+
+    Water mirrors the shore, whatever material the artist gave it. ``reflect: false`` switches the reflection off, which leaves the
+    water showing the sky: each reflection is a draw of the scene, which a river past a town spends much of its frame time on.
+    ``reflectionInterval`` (1 to 30) is the most frames a reflection may go without being redrawn.
+    """
+    if not values.flag(params.get('reflect'), True, 'the water reflection'):
+        # a reflector that is switched off, since water with none at all is given the shared one
+        material.reflector = WATER_REFLECTOR.varied(enabled=False)
+        return
+    if not getattr(material, 'reflector', None):
+        material.reflector = WATER_REFLECTOR
+    if params.get('reflectionInterval') is not None:
+        interval = int(values.number(params['reflectionInterval'], 1.0, 'the water reflection interval', minimum=1.0, maximum=30.0))
+        if interval != material.reflector.interval:
+            material.reflector = material.reflector.varied(interval=interval)
+
+
 def water_hook(ctx: "hooks.HookContext") -> None:
     """Make a tagged primitive a body of water, and leave it where it is.
 
@@ -184,9 +204,7 @@ def water_hook(ctx: "hooks.HookContext") -> None:
                      ('keep', 'engine')) == 'engine':
         shape.appearance.material = water_material()
         mesh.solid = False
-    elif not getattr(material, 'reflector', None):
-        # Water mirrors the shore, whatever material the artist gave it.
-        material.reflector = WATER_REFLECTOR
+    _reflection(shape.appearance.material, ctx.params, values)
     medium = values.choice(ctx.params.get('medium'), WATER, 'the water medium',
                            MEDIA)
     depth = values.number(ctx.params.get('depth'), 0.0, 'the water depth',

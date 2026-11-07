@@ -112,6 +112,18 @@ inside. See :doc:`../water`.
      - 0
      - Metres below the surface's lowest point that the volume reaches; at
        least 0.
+   * - ``reflect``
+     - boolean
+     - true
+     - Whether the water mirrors the shore. False switches its reflection
+       off: the water shows the sky, and the scene is not drawn again for it.
+       Each reflection is a draw of the scene, so water beside a large scene
+       is a large part of the frame.
+   * - ``reflectionInterval``
+     - integer
+     - 1
+     - The most frames the reflection goes without being drawn again, 1 to
+       30. A frame with room in its reflection budget draws it sooner.
 
 ``mirror``
 ----------
