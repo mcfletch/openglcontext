@@ -1,13 +1,13 @@
 """Fetch the MakeHuman data the people spike reads, from MPFB's repository.
 
-Only the data directories are checked out: the targets, the base mesh and the
+Only the data directories are checked out: the targets, the base mesh, the rigs and the
 mesh metadata, with the licence files. The data is CC0 1.0 (``LICENSE.md``
 section C in the checkout); MPFB's Python is GPL-3.0 and is not read or run
 by anything here.
 
     python fetch_data.py [DIRECTORY]
 
-DIRECTORY defaults to the user's cache directory. The checkout is about 45 MB.
+DIRECTORY defaults to the user's cache directory. The checkout is about 75 MB.
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from pathlib import Path
 from bodyshape import default_data_dir
 
 REPOSITORY = 'https://github.com/makehumancommunity/mpfb2.git'
-SPARSE = ('src/mpfb/data/targets', 'src/mpfb/data/3dobjs', 'src/mpfb/data/mesh_metadata')
+SPARSE = ('src/mpfb/data/targets', 'src/mpfb/data/3dobjs', 'src/mpfb/data/mesh_metadata',
+          'src/mpfb/data/rigs')
 
 
 def fetch(into: Path) -> Path:

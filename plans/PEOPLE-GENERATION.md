@@ -818,6 +818,26 @@ rig, hair, clothing or animation.
 - The skins in the pack fit the base mesh's UVs, and the eye patch in them is what the helper eyes
   map to.
 
+- The same spike now dresses and animates the figure. Garments and hair from the MakeHuman pack
+  are fitted by their `.mhclo` bindings (a vertex bound to three base vertices with weights and an
+  offset, scaled by the body's own measurements) and follow every slider with a gather and a sum.
+  The format has quirks the loader handles: keywords can follow the `verts` line, `delete_verts` lists
+  the body vertices a garment hides, and the offsets scale by a ratio of two named vertices' distances
+  to the distance the garment was authored for.
+- The rig is MakeHuman's `game_engine` rig (Unreal-style bones, CC0 data). Each bone's head is the
+  middle of a helper vertex group on the base mesh, so joints follow the shape, and its weights file
+  gives the skin. Renamed to VRM bones with identity rest rotations, one retargeting of the 43
+  Quaternius clips (`grass-clumps/retarget.py`, directions mode, 0.4 s) serves every body, with the
+  hips' travel scaled by hip height.
+- A generated figure is an engine `CharacterModel`. The exported `.glb` loads with the `Humanoid`
+  resolved and all clips present, the engine's skinned positions agree with the editor's CPU skinning
+  to 4e-7 m, and `oglc-view` plays it on the GPU path. `spikes/people/test_export.py` holds this.
+- CPU skinning of body, eyes, hair, outfit and shoes (25,000 vertices) takes about 5 ms, so a
+  slider moves a figure that is walking. That is the work `LiveFigure` takes onto the GPU.
+- Open from the spike: a hat does not trim the hair under it; foot contact on bodies of other leg
+  lengths is not measured; garments have no colour variants; loading a garment costs 100 ms, so
+  the editor reads them on a thread at start.
+
 Usability notes from using it are in the spike's README: unitless height, linked ancestry
 controls, a tab bar widget, presets, units and named ends on sliders, undo and save.
 

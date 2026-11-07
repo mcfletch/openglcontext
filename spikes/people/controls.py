@@ -12,6 +12,7 @@ from __future__ import annotations
 from vrml import field, node
 
 from bodyshape import DETAILS, Macros
+from clothing import SLOTS, catalogue
 
 __all__ = ['PersonControls', 'PAGES']
 
@@ -20,7 +21,12 @@ PAGES: dict[str, list[str]] = {
     'Basics': ['gender', 'age', 'height', 'weight', 'muscle', 'proportions',
                'african', 'asian', 'caucasian'],
     **{name: [detail.key for detail in details] for name, details in DETAILS.items()},
+    'Outfit': list(SLOTS),
+    'Animation': ['clip', 'playing', 'speed'],
 }
+
+#: What the figure can wear: slot -> options.
+OUTFIT = catalogue()
 
 _MACRO_HINTS = {
     'gender': ('Gender', 0.0, 1.0),
@@ -51,6 +57,16 @@ def _declare() -> dict:
                                  'step': 0.02}
     body['turntable'] = field.newField('turntable', 'SFBool', 1, False)
     hints['turntable'] = {'label': 'Turntable'}
+    for slot, options in OUTFIT.items():
+        body[slot] = field.newField(slot, 'SFString', 1, 'none')
+        hints[slot] = {'label': slot.capitalize(), 'options': options,
+                       'optionLabels': [name.replace('_', ' ') for name in options]}
+    body['clip'] = field.newField('clip', 'SFString', 1, 'Idle_Loop')
+    hints['clip'] = {'label': 'Clip', 'options': ['Idle_Loop']}
+    body['playing'] = field.newField('playing', 'SFBool', 1, True)
+    hints['playing'] = {'label': 'Playing'}
+    body['speed'] = field.newField('speed', 'SFFloat', 1, 1.0)
+    hints['speed'] = {'label': 'Speed', 'minimum': 0.0, 'maximum': 2.0, 'step': 0.05}
     body['UI_HINTS'] = hints
     return body
 
@@ -70,6 +86,10 @@ class _Base(node.Node):
         return (tuple(getattr(self, name) for name in Macros.names()),
                 tuple(getattr(self, detail.key)
                       for details in DETAILS.values() for detail in details))
+
+    def looks(self) -> dict[str, str]:
+        """What is worn, by slot."""
+        return {slot: str(getattr(self, slot)) for slot in SLOTS}
 
     def reset(self) -> None:
         defaults = Macros()
