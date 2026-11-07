@@ -64,6 +64,7 @@ class _CombinedScene:
     """
 
     def __init__(self, scenes: "list[GLTFScene]") -> None:
+        self.scenes = scenes
         self.group = Group(children=[s.group for s in scenes])
         # The named materials of all of them, first content first: a name means
         # the same thing across the contents of one tile.
@@ -76,6 +77,15 @@ class _CombinedScene:
             float(np.linalg.norm(np.asarray(s.center, "d") - self.center)
                   + (s.radius or 0.0))
             for s in scenes)
+
+    def advance(self, when: float) -> bool:
+        """Move the timed hooks of each of the contents to ``when``; whether any moved."""
+        moved = False
+        for scene in self.scenes:
+            advance = getattr(scene, "advance", None)
+            if advance is not None:
+                moved = bool(advance(when)) or moved
+        return moved
 
 
 _Scene = Union["GLTFScene", "_CombinedScene"]

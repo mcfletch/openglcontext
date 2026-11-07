@@ -372,6 +372,25 @@ class TilesTerrain(Group):
             self.children = drawables
         return drawables
 
+    def advance(self, when: float) -> bool:
+        """Move the timed hooks (the water an artist tagged in a tile) of the scenes of the tiles drawn now to ``when``, in seconds.
+
+        The viewer advances the scene it holds each frame, and for a tileset that scene is this terrain: without this a river in a
+        tile is a still sheet. A scene drawn by several tiles is advanced once. Returns whether anything moved, which is what a
+        viewer redraws on.
+        """
+        moved = False
+        seen: set[int] = set()
+        for drawable in self.children:
+            scene = getattr(drawable, 'shared_scene', None)
+            if scene is None or id(scene) in seen:
+                continue
+            seen.add(id(scene))
+            advance = getattr(scene, 'advance', None)
+            if advance is not None:
+                moved = bool(advance(when)) or moved
+        return moved
+
     def wait_for_loads(self, timeout: float = 5.0) -> Any:
         """Wait for the tiles asked for, and the cover's scatter, to be ready.
 

@@ -240,3 +240,27 @@ def test_the_shapes_drawn_do_not_grow_with_the_tiles_that_name_one_file(tmp_path
     distinct = {id(shape) for shapes in per_drawable for shape in shapes}
     assert len(per_drawable[0]) > 0 and len(distinct) == len(per_drawable[0])
     assert len({id(d) for d in drawables}) == 6                                # and each is placed on its own
+
+
+def test_a_tileset_advances_the_water_of_the_scenes_of_the_tiles_it_draws():
+    """A river in a streamed tile is a hook the viewer moves by advancing the scene it holds, which for a tileset is the terrain."""
+    from OpenGLContext.scenegraph.tilesterrain import TilesTerrain
+
+    class Scene:
+        def __init__(self, moves):
+            self.when = []
+            self.moves = moves
+
+        def advance(self, when):
+            self.when.append(when)
+            return self.moves
+
+    class Drawable:
+        def __init__(self, scene):
+            self.shared_scene = scene
+
+    wet, dry, shared = Scene(True), Scene(False), Scene(True)
+    terrain = types.SimpleNamespace(children=[Drawable(wet), Drawable(dry), Drawable(shared), Drawable(shared), types.SimpleNamespace()])
+    assert TilesTerrain.advance(terrain, 2.5) is True
+    assert wet.when == [2.5] and dry.when == [2.5] and shared.when == [2.5]       # a scene drawn twice is advanced once
+    assert TilesTerrain.advance(types.SimpleNamespace(children=[Drawable(dry)]), 3.0) is False

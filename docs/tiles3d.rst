@@ -487,6 +487,10 @@ adds and removes a static body for each drawn tile through the runtime's
 ``on_drawn`` and ``on_evicted`` hooks. See
 :doc:`Physics & Collision <physics>` for the character controller.
 
+A tile's timed ``OGLC_hook`` content, the waves of tagged water, is moved by ``TilesTerrain.advance(when)``, which advances the scene
+of each tile drawn once. A viewer calls it each frame through the scene it holds; an application with its own loop calls it with the
+time in seconds.
+
 .. _making:
 
 Making a world
