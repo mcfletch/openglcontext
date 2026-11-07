@@ -790,9 +790,13 @@ in parallel.
 
 ## Spike results (2026-11-07)
 
-[spikes/people/](../spikes/people/README.md) is a window with 41 sliders and a live MakeHuman body on
-the engine's overlay UI. It covers the shape space (D3) and the editor's slider path (D11), with no
-rig, hair, clothing or animation.
+The spike was a window with 41 sliders and a live MakeHuman body on the engine's overlay UI, covering
+the shape space (D3) and the editor's slider path (D11). It has moved to the `opengl_people`
+repository (2026-11-07, a checkout in the workspace root with no remote yet); its README is
+[opengl_people/README.md](../../opengl_people/README.md). The modules built so far: `bodyshape`,
+`clothing`, `rigging`, `clips`, `motion`, `figure`, `skins`, `export` and `generate`, with the editor
+in `editor/` and the commands `opengl-people`, `opengl-people-fetch` and `oglc-people-editor`. The
+layout above is the target; `spec`, `population`, `wardrobe` and `folk` are not started.
 
 - Fact 1 is settled. The base mesh, the targets and `macro.json` are CC0 1.0: MPFB's `LICENSE.md`
   section C lists "base mesh and proxies, targets and modifiers, clothes, rigs" as CC0 assets and
@@ -831,14 +835,14 @@ rig, hair, clothing or animation.
   hips' travel scaled by hip height.
 - A generated figure is an engine `CharacterModel`. The exported `.glb` loads with the `Humanoid`
   resolved and all clips present, the engine's skinned positions agree with the editor's CPU skinning
-  to 4e-7 m, and `oglc-view` plays it on the GPU path. `spikes/people/test_export.py` holds this.
+  to 4e-7 m, and `oglc-view` plays it on the GPU path. `opengl_people/tests/test_export.py` holds this.
 - CPU skinning of body, eyes, hair, outfit and shoes (25,000 vertices) takes about 5 ms, so a
   slider moves a figure that is walking. That is the work `LiveFigure` takes onto the GPU.
 - Open from the spike: a hat does not trim the hair under it; foot contact on bodies of other leg
   lengths is not measured; garments have no colour variants; loading a garment costs 100 ms, so
   the editor reads them on a thread at start.
 
-Usability notes from using it are in the spike's README: unitless height, linked ancestry
+Usability notes from using it are in the `opengl_people` README: unitless height, linked ancestry
 controls, a tab bar widget, presets, units and named ends on sliders, undo and save.
 
 ## Decided in review
