@@ -93,7 +93,7 @@ MPFB, the Blender add-on, and are not in these zips.
 
 The design assumes four things this container has not established:
 
-1. The licence of the shape targets and the base mesh as shipped inside MPFB. MPFB's code is GPL-3.0
+1. (Settled by the spike: CC0, see *Spike results*.) The licence of the shape targets and the base mesh as shipped inside MPFB. MPFB's code is GPL-3.0
    (extensions.blender.org, github.com/makehumancommunity/mpfb2); its assets are described as CC0. The
    pack above says CC0 per file. M0 records the licence text that accompanies the target files.
 2. The licence of the pose-estimation weights (MediaPipe Pose Landmarker, RTMPose and RTMW through
@@ -787,6 +787,39 @@ in parallel.
 | Garments against ears and horns | Hoods and helms through horns and long ears | Keep-out volumes, clearance variants, the folk fit test |
 | Retargeted clips on extreme proportions | Foot skating, arms through the torso on a short-limbed or long-armed body | Hip-height scaling, `Gait`, foot-contact IK, the per-folk gait test |
 | Hair cards look flat | Close-up quality | Level 0 hair can be mesh from the kit; cards are for the long tail of styles |
+
+## Spike results (2026-11-07)
+
+[spikes/people/](../spikes/people/README.md) is a window with 41 sliders and a live MakeHuman body on
+the engine's overlay UI. It covers the shape space (D3) and the editor's slider path (D11), with no
+rig, hair, clothing or animation.
+
+- Fact 1 is settled. The base mesh, the targets and `macro.json` are CC0 1.0: MPFB's `LICENSE.md`
+  section C lists "base mesh and proxies, targets and modifiers, clothes, rigs" as CC0 assets and
+  the Python as GPL-3.0. The spike reads data only. The data directory is fetched with a sparse
+  checkout of about 45 MB.
+- The macro scheme is in the data. `macro.json` names each macro's states and their segments and
+  lists the combinations (`racegenderage`, `genderagemuscleweight`, and the same with proportions or
+  height). A combination's weight is the product of its states' weights, and the three ancestry
+  weights multiply into `<race>-<gender>-<age>`. The file pads its outer bounds by 0.01, so a state
+  sits at the bound clamped to 0 and 1; reading the bounds literally gave a gender of 0 one percent
+  of the male target, and the spike's test caught it. There are no proportions targets for babies.
+- The detail sliders are in the data too: `target.json` lists each category with its opposite
+  targets and whether it is sided, which gives 41 usable sliders without a line of per-slider code.
+  The spike uses 32 of them.
+- Shaping a body costs 4.5 ms with the targets cached (13,380 body vertices, 348 macro targets of
+  200 MB). A target costs about 40 ms to read, so the spike reads all of them on a thread at start
+  (1.9 s). The M1 budget of 10 ms is met with room.
+- `PBRMesh.set_vertices` rewrites a mesh's vertex buffers in place, so the live update path exists
+  for an unskinned figure. `ui.generate.page_for` builds a slider page from a node's fields and
+  `UI_HINTS` with no widget code. Both matter for `LiveFigure` and the schema page builder.
+- An OBJ's texture origin is the lower left and `ImageDataTexture`'s is the upper left; the spike
+  flips V.
+- The skins in the pack fit the base mesh's UVs, and the eye patch in them is what the helper eyes
+  map to.
+
+Usability notes from using it are in the spike's README: unitless height, linked ancestry
+controls, a tab bar widget, presets, units and named ends on sliders, undo and save.
 
 ## Decided in review
 
