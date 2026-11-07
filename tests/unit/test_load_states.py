@@ -52,6 +52,21 @@ def test_an_image_texture_that_reads_nothing_failed(held, tmp_path):
     assert loadsensor.load_state(texture) == FAILED
 
 
+def test_a_relative_url_is_read_from_the_directory_it_was_set_in(held, tmp_path, monkeypatch):
+    """The read runs on a loader thread; the working directory may have moved on by the time it does."""
+    (tmp_path / 'here').mkdir()
+    (tmp_path / 'elsewhere').mkdir()
+    png(tmp_path / 'here' / 'green.png')
+    monkeypatch.chdir(tmp_path / 'here')
+    texture = ImageTexture()
+    texture.url = ['green.png']
+    monkeypatch.chdir(tmp_path / 'elsewhere')
+    function, arguments = held[-1]
+    function(*arguments)
+    assert loadsensor.load_state(texture) == LOADED
+    assert list(texture.url) == ['green.png']                     # the url a writer names is what was set
+
+
 def test_an_image_from_data_is_loaded():
     data = io.BytesIO()
     Image.new('RGB', (2, 2)).save(data, format='PNG')

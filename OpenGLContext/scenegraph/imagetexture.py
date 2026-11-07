@@ -1,6 +1,8 @@
 """ImageTexture and MMImageTexture nodes using PIL"""
 
 import contextlib
+import os
+from urllib.parse import urlsplit
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
@@ -302,6 +304,29 @@ def _open(single: Any, baseURI: Any) -> Optional[tuple[str, str, Any]]:
     return baseURL, filename, file
 
 
+def pinned_urls(node: Any, url: Any) -> Any:
+    """`url` with each entry that names a file relative to the working directory made absolute, as that directory is now
+
+    A document's own entries are relative to its base URL and stay as they are. The read
+    runs on a loader thread, which would otherwise resolve a bare relative entry against
+    whatever the working directory has become by then.
+    """
+    baseNode = protofunctions.root(node)
+    if baseNode is not None and getattr(baseNode, 'baseURI', None):
+        return url
+    if isinstance(url, (bytes, str)):
+        return _pinned(url)
+    return [_pinned(single) for single in url]
+
+
+def _pinned(single: Any) -> Any:
+    text = single.decode('utf-8', 'replace') if isinstance(single, bytes) else str(single)
+    scheme = urlsplit(text).scheme
+    if not text or (scheme and len(scheme) > 1) or os.path.isabs(text):
+        return single                       # a data:, http: or file: url, or a path that is already absolute
+    return os.path.abspath(text)
+
+
 def load_first(node: Any, url: Any, decode: Callable[[Any, str], Any]) -> Optional[tuple[Any, str, str]]:
     """The first entry of `url` that fetches and decodes: (decoded, its URL, its file name)
 
@@ -353,7 +378,7 @@ class URLRead:
         background.load_in_background(
             node.url,
             node.loadBackground,
-            node.url,
+            pinned_urls(node, node.url),
             context.Context.allContexts,
             prepare=self.prepareRead,
         )
