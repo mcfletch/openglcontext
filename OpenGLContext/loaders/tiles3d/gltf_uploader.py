@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 import numpy as np
 
 from OpenGLContext.loaders import gltf
+from OpenGLContext.loaders.gltf.pool import MaterialPool
 from OpenGLContext.loaders.tiles3d import fetch
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.transform import MatrixTransform
@@ -106,6 +107,9 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
     `cache_dir` is where remote tile payloads are cached (default: the per-user cache
     dir). Returns a `loader_fn(tile) -> (scene, nbytes)` for `TilesetRuntime`.
     """
+    # the tiles of one dataset name the same few dozen materials: they are each one appearance, drawn alike and in runs
+    pool = MaterialPool()
+
     def load(tile: "RuntimeTile") -> "tuple[_Scene, int]":
         scenes: "list[GLTFScene]" = []
         nbytes = 0
@@ -127,7 +131,8 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
                 parsed = gltf.load_gltf(
                     _strip_b3dm(data),
                     base_url=base if fetch.is_url(uri) else None,
-                    base_dir=None if fetch.is_url(uri) else base)
+                    base_dir=None if fetch.is_url(uri) else base,
+                    pool=pool)
                 _SIZES[parsed] = len(data)
                 _SCENES[key] = parsed
                 scenes.append(parsed)

@@ -491,8 +491,20 @@ def _build_appearance(g: "pygltflib.GLTF2", material_index: Optional[int],
     """The Appearance a glTF material is drawn with
 
     Its material, alpha mode and cutoff, and a ``MultiTextureTransform`` of
-    the material's texture transforms.
+    the material's texture transforms. Where the document is loaded through a
+    :class:`~OpenGLContext.loaders.gltf.pool.MaterialPool`, the pool's own for
+    a material it has met in another document.
     """
+    pool = getattr(tex_cache, 'pool', None)
+    if pool is None or material_index is None:
+        return _new_appearance(g, material_index, resolver, tex_cache)
+    return pool.shared(g, material_index, resolver, tex_cache,
+                       lambda: _new_appearance(g, material_index, resolver, tex_cache))
+
+
+def _new_appearance(g: "pygltflib.GLTF2", material_index: Optional[int],
+                    resolver: Resolver, tex_cache: dict) -> Any:
+    """A new Appearance for a glTF material"""
     material, transforms = _material_and_transforms(g, material_index, resolver, tex_cache)
     if material_index is None:
         return Appearance(material=material, alphaMode='OPAQUE')

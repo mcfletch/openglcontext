@@ -67,6 +67,7 @@ from OpenGLContext.loaders.gltf.materials import _build_appearance, _double_side
 from OpenGLContext.loaders.gltf.meshes import _primitive_shape
 from OpenGLContext.loaders.gltf import variants as variantsext
 from OpenGLContext.loaders.gltf.notices import document_notices
+from OpenGLContext.loaders.gltf.pool import TextureCache
 from OpenGLContext.loaders.gltf.textures import basisu_notice
 from OpenGLContext.loaders.gltf.transforms import (
     _transform_for, _local_matrix_rv, _world_box, framing_bounds,
@@ -670,7 +671,7 @@ class _SceneBuilder:
     """
 
     def __init__(self, g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None) -> None:
+                 pointer_time: Optional[float] = None, pool: Any = None) -> None:
         self.g = g
         unread = unread_required(g)
         if unread:
@@ -683,7 +684,7 @@ class _SceneBuilder:
         self.resolver = resolver
         #: One Appearance per glTF material index, shared by its primitives.
         self.appearances: dict = {}
-        self.tex_cache: dict = {}
+        self.tex_cache: dict = TextureCache(pool)
         # decoded mesh shapes + local bounds, per mesh index and whether the
         # node referencing it casts a shadow (that is a property of the Shape)
         self.mesh_cache: dict[tuple[int, bool, bool, bool], list] = {}
@@ -1378,5 +1379,5 @@ class _SceneBuilder:
 
 
 def _build_scene(g: "pygltflib.GLTF2", resolver: Resolver,
-                 pointer_time: Optional[float] = None) -> GLTFScene:
-    return _SceneBuilder(g, resolver, pointer_time).run()
+                 pointer_time: Optional[float] = None, pool: Any = None) -> GLTFScene:
+    return _SceneBuilder(g, resolver, pointer_time, pool).run()

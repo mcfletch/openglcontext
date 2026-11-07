@@ -206,6 +206,9 @@ OpenGLContext/
 │   │   │             # written from, GaussianSplats nodes -- docs/gltf.rst
 │   │   ├── meshopt.py   # KHR_/EXT_meshopt_compression: buffer views
 │   │   │             # decoded in NumPy -- docs/gltf.rst
+│   │   ├── pool.py   # MaterialPool: the appearances the documents of one
+│   │   │             # dataset share, by what makes two materials draw alike
+│   │   │             # -- docs/gltf.rst#gltf-material-pool
 │   │   ├── variants.py  # KHR_materials_variants: GLTFScene.select_variant
 │   │   │             # -- docs/gltf.rst#gltf-variants
 │   │   └── notices.py   # asset.copyright, exporter extras and

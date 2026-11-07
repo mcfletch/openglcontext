@@ -879,6 +879,26 @@ A skinned mesh deforms its own copy, so one instance's pose never affects
 another. A plain ``load_gltf( "model.glb" )`` decodes its own arrays and needs
 no document.
 
+.. _gltf-material-pool:
+
+Materials shared between documents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The documents of one dataset (the tiles of a tileset) name the same few
+dozen materials. Each loaded alone builds its own appearance for every one,
+so no two neighbouring shapes in a frame draw alike. A
+``loaders.gltf.pool.MaterialPool`` passed as ``load_gltf( ..., pool=pool )``
+gives every document the pool's appearance for a material it has met:
+materials are one when their definitions agree (every factor, mode and
+extension, not the name) and each texture they name is the same image read the
+same way. The render pass skips configuring a shape whose material is the
+previous shape's and binds a material's textures once for a run, so a frame of
+shapes sorted by material does that setup a few dozen times instead of once a
+shape; in a town of tiles it was a quarter of the shapes, where it had been
+all of them. A material tagged for a hook is never shared, since the hook may
+change it. A change to a shared appearance is a change to every shape that
+draws it. The tileset loader pools each dataset's tiles.
+
 .. _names:
 
 Driving a model by name
