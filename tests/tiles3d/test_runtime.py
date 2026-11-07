@@ -263,3 +263,48 @@ def test_shutdown_releases_what_is_still_waiting_to_be_released():
     assert len(up.released) < 4
     rt.shutdown()
     assert len(up.released) == 4
+
+
+def _massing_over_detail():
+    """Two branches under a content-free root, each a coarse tile over a fine one."""
+    def branch(x, name):
+        box = [x, 0, 0, 5, 0, 0, 0, 5, 0, 0, 0, 5]
+        return {"boundingVolume": {"box": box}, "geometricError": 100.0, "content": {"uri": name + "_coarse.glb"},
+                "children": [{"boundingVolume": {"box": box}, "geometricError": 0.0, "content": {"uri": name + "_fine.glb"}}]}
+    return build_runtime_tileset({
+        "asset": {"version": "1.1"}, "geometricError": 400.0,
+        "root": {"boundingVolume": {"box": [0, 0, 0, 3000, 0, 0, 0, 5, 0, 0, 0, 5]}, "geometricError": 300.0,
+                 "refine": "ADD", "children": [branch(-1500, "west"), branch(1500, "east")]},
+    })
+
+
+def _resident(rt):
+    return {tile.content_uri.rsplit("/", 1)[-1] for tile in rt._drawables}
+
+
+def test_the_coarsest_content_of_every_branch_is_resident_whichever_way_the_camera_faces():
+    """A turn into a direction not visited has the coarse tiles to show until the fine ones arrive."""
+    up = FakeUploader()
+    rt = TilesetRuntime(_massing_over_detail(), _loader, up, memory_budget=10_000, fovy=FOVY,
+                        max_sse=16.0, prefetch_factor=1.0, workers=1)
+    try:
+        for _ in range(2):
+            rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+            assert rt.wait_for_loads(timeout=5.0)
+        assert _resident(rt) == {"west_coarse.glb", "east_coarse.glb"}
+    finally:
+        rt.shutdown()
+
+
+def test_the_coarsest_content_is_not_loaded_into_a_full_budget():
+    up = FakeUploader()
+    rt = TilesetRuntime(_massing_over_detail(), _loader, up, memory_budget=10_000, fovy=FOVY,
+                        max_sse=16.0, prefetch_factor=1.0, workers=1)
+    try:
+        rt.residency.resident_bytes = 10_000
+        for _ in range(2):
+            rt.update(camera=(0, 0, 0), viewport_height=1000, visible=lambda tile: False)
+            assert rt.wait_for_loads(timeout=5.0)
+        assert _resident(rt) == set()
+    finally:
+        rt.shutdown()

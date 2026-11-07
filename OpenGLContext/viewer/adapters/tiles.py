@@ -6,6 +6,7 @@ that opens inside it, and the per-frame work of paging tiles in against the
 camera, from the viewer's idle loop (:meth:`TilesAdapter.update`).  An adapter
 is instantiated per scene because the streaming runtime lives on it.
 """
+import math
 from typing import Any
 
 import numpy as np
@@ -48,13 +49,6 @@ def opening_pose(center: Any, radius: float, tile_radius: float = 0.0) -> Any:
                                                                 height * 100.0))
 
 
-def _forward(quaternion: Any) -> np.ndarray:
-    """World-space look direction for a view platform's orientation."""
-    rotation = np.asarray(quaternion.matrix())[:3, :3]
-    forward: np.ndarray = rotation.T @ np.array([0.0, 0.0, -1.0])
-    return forward
-
-
 class TilesAdapter(TilesReader, SceneAdapter):
     """A streamed 3D Tiles dataset: bigger than memory, and still arriving."""
 
@@ -90,6 +84,7 @@ class TilesAdapter(TilesReader, SceneAdapter):
             return False
         platform = getattr(viewer, 'platform', None)
         eye = self._eye(platform)
+        self.terrain.runtime.fovy = self._fieldOfView(platform)
         self.terrain.update_for_camera(
             eye, viewer.getViewPort()[1] or 700,
             view_projection=self._viewProjection(viewer, platform, eye))
@@ -101,6 +96,14 @@ class TilesAdapter(TilesReader, SceneAdapter):
             return tuple(float(v) for v in self.center)
         return tuple(float(v) for v in platform.position[:3])
 
+    def _fieldOfView(self, platform: Any) -> float:
+        """The vertical field of view, radians, the camera draws with; the reader's own where there is no platform.
+
+        A platform keeps its frustum's angle in degrees.
+        """
+        frustum = getattr(platform, 'frustum', None)
+        return math.radians(float(frustum[0])) if frustum is not None else float(self.fov)
+
     def _viewProjection(self, viewer: Any, platform: Any,
                         eye: tuple[float, ...]) -> np.ndarray:
         """The matrix the streamer culls and measures error against.
@@ -111,9 +114,8 @@ class TilesAdapter(TilesReader, SceneAdapter):
         own size rather than the viewer's defaults.
         """
         from OpenGLContext.loaders.tiles3d.frustum import view_projection
-        quaternion = getattr(platform, 'quaternion', None)
-        if quaternion is not None:
-            forward = _forward(quaternion)
+        if platform is not None and getattr(platform, 'quaternion', None) is not None:
+            forward = np.asarray(platform.forward())
         else:
             forward = self.center - np.asarray(eye)
             if not np.asarray(forward).any():       # the eye is at the centre
@@ -121,5 +123,5 @@ class TilesAdapter(TilesReader, SceneAdapter):
         target = np.asarray(eye) + np.asarray(forward) * self.radius
         width, height = viewer.getViewPort()
         aspect = (width / max(1, height)) or 1.0
-        return view_projection(eye, tuple(target), (0, 1, 0), self.fov, aspect,
+        return view_projection(eye, tuple(target), (0, 1, 0), self._fieldOfView(platform), aspect,
                                min(max(1e-4, self.radius * 0.02), CULLING_NEAR_LIMIT), self.radius * 60.0)

@@ -131,8 +131,9 @@ class TilesetRuntime:
         # eviction picks a victim; and only while there is room for them, since
         # evicting one to load it again next frame is all a full budget gets.
         if self.residency.resident_bytes < self.residency.memory_budget * FALLBACK_HEADROOM:
-            self.residency.note_wanted(selection.fallbacks)
-            self._request_loads(selection.fallbacks, camera)
+            held = selection.fallbacks + self._coarsest()
+            self.residency.note_wanted(held)
+            self._request_loads(held, camera)
         self.residency.note_wanted(selection.want)
         self._request_loads(selection.want, camera)
         self._collect_ready()
@@ -144,6 +145,22 @@ class TilesetRuntime:
         if self.on_drawn is not None:
             self.on_drawn(list(self._drawn))
         return draw
+
+    def _coarsest(self) -> "list[RuntimeTile]":
+        """The first tile with content on every branch of the tree, in or out of view.
+
+        These are the coarsest picture of the whole dataset and the smallest part of it, so they stay resident
+        and a camera that turns to ground it has not looked at finds them under the tiles still arriving.
+        """
+        found: "list[RuntimeTile]" = []
+        pending = [self.tileset.root]
+        while pending:
+            tile = pending.pop()
+            if tile.has_content:
+                found.append(tile)
+            else:
+                pending.extend(tile.children)
+        return found
 
     def wait_for_loads(self, timeout: float = 5.0) -> bool:
         return self.loadmgr.wait_idle(timeout=timeout)

@@ -171,3 +171,49 @@ class TestTheStandOffFollowsWhatIsBeingLookedAt:
         pose = opening_pose(CENTRE, RADIUS, tile_radius=430.0)
         distance = np.linalg.norm(np.asarray(pose.position) - np.asarray(CENTRE))
         assert distance < RADIUS / 2, distance
+
+
+class TestTheStreamerCullsWhereTheCameraLooks:
+    """The frustum the streamer culls against faces the way the platform does.
+
+    A tile outside it is neither refined nor loaded, so a frustum turned the
+    wrong way leaves what the camera sees to arrive after the camera has seen it.
+    """
+
+    EYE = (-8.0, 1.7, 13.0)
+
+    def _frustum(self, target):
+        from OpenGLContext.loaders.tiles3d.frustum import Frustum
+        from OpenGLContext.move.viewplatform import ViewPlatform
+        from OpenGLContext.viewer.framing import look_from
+        pose = look_from(self.EYE, target, 1000.0)
+        platform = ViewPlatform(position=self.EYE)
+        platform.setFrustum(pose.fov, None, pose.near, pose.far)
+        platform.quaternion = pose.quaternion
+        adapter = TilesAdapter()
+        adapter.center, adapter.radius = np.asarray(CENTRE), 1000.0
+        viewer = types.SimpleNamespace(getViewPort=lambda: (1280, 720))
+        return Frustum.from_matrix(adapter._viewProjection(viewer, platform, self.EYE)), pose
+
+    @pytest.mark.parametrize('bearing', [0, 25, 45, 90, 135, 200, 270, 315])
+    def test_a_tile_straight_ahead_is_in_view_and_its_mirror_image_is_not(self, bearing):
+        heading = np.array([math.sin(math.radians(bearing)), 0.0, -math.cos(math.radians(bearing))])
+        ahead = np.asarray(self.EYE) + heading * 120.0
+        mirrored = np.asarray(self.EYE) + heading * np.array([-1.0, 1.0, 1.0]) * 120.0
+        frustum, _pose = self._frustum(np.asarray(self.EYE) + heading * 30.0)
+        assert frustum.contains_sphere(ahead, 20.0)
+        if abs(heading[0]) > 0.5:
+            assert not frustum.contains_sphere(mirrored, 20.0)
+
+    def test_the_frustum_has_the_field_of_view_the_camera_draws_with(self):
+        from OpenGLContext.move.viewplatform import ViewPlatform
+        platform = ViewPlatform(position=self.EYE)
+        platform.setFrustum(math.radians(90.0), None, 0.1, 1000.0)
+        platform.setOrientation((0.0, 1.0, 0.0, 0.0))
+        adapter = TilesAdapter()
+        adapter.center, adapter.radius = np.asarray(CENTRE), 1000.0
+        assert adapter._fieldOfView(platform) == pytest.approx(math.radians(90.0))
+        wide = adapter._viewProjection(types.SimpleNamespace(getViewPort=lambda: (720, 720)), platform, self.EYE)
+        from OpenGLContext.loaders.tiles3d.frustum import Frustum
+        edge = np.asarray(self.EYE) + np.array([95.0, 0.0, -100.0])
+        assert Frustum.from_matrix(wide).contains_sphere(edge, 1.0)

@@ -148,7 +148,9 @@ read is logged and left out (``OpenGLContext.loaders.tiles3d.environment``). The
 haze and nothing the tiles carry, so lit windows and wet paving are in the tiles of the hour they were baked at.
 A dataset in metres also loads every tile within 80 m of the camera (``SURROUND_METRES``) whether or not it is in view, so what
 lies beside or behind a walker is resident when they turn to it; only what is in view is drawn. The frustum tiles are culled against
-has a near plane of at most 1 m.
+takes the camera's position, the direction its view platform faces and the field of view it draws with, and has a near
+plane of at most 1 m. The first tile with content on every branch of the tree, the coarsest picture of the whole dataset, stays
+resident wherever the camera faces, so a turn toward ground not yet seen has those tiles to show until the finer ones arrive.
 
 What the loader supports
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -556,7 +558,8 @@ Tuning detail and memory
    * - ``fallbacks``
      - Not an option: ``select_tiles(..., fallbacks=True)`` returns ``fallbacks``, the
        content-bearing ancestors of the wanted tiles, which ``TilesetRuntime`` loads
-       first while under ``FALLBACK_HEADROOM`` (0.8) of its memory budget.
+       first while under ``FALLBACK_HEADROOM`` (0.8) of its memory budget, with the
+       coarsest content tile of every branch.
    * - ``max_releases_per_update``
      - On ``TilesetRuntime`` (default 1). How many evicted tiles have their GL objects deleted in one update; the
        rest wait for the updates after, so a budget that falls under many tiles at once does not cost one frame.
