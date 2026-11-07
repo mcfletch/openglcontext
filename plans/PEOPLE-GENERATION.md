@@ -5,7 +5,7 @@ facts it depends on are unconfirmed (see *Facts to confirm first*).
 
 A game on this engine needs a hundred villagers that are not one villager drawn a hundred times, a
 player's own avatar that follows their choices, and new animations that come from a person acting in
-front of a camera. This plan covers three things that share a skeleton and a vocabulary:
+front of a camera. This plan covers four things that share a skeleton and a vocabulary:
 
 1. A **description** of a person (age, gender, profession, wealth, build, colouring, hair, overrides), a
    **population sampler** that turns "100 commoners, 10% blonde, 20% brown, 2% red" into 100 exact
@@ -14,6 +14,9 @@ front of a camera. This plan covers three things that share a skeleton and a voc
    `CharacterModel`, in two modes: a unique figure, and a crowd member that shares geometry with others.
 3. A **motion pipeline** that turns a video of a person into a clip on the same skeleton, played by every
    avatar.
+4. An **editor**, `oglc-people-editor`, an OpenGLContext application where every slider and setting changes
+   the figure on screen while an animation keeps playing, and where clips, including captured ones, are
+   tried on the figure being edited.
 
 The engine is the product (workspace `CLAUDE.md`): the demo is a market square of a hundred commoners,
 and it calls the library.
@@ -25,10 +28,11 @@ profession and wealth change only how likely a garment is to be drawn. The avera
 small set (a skirt or trousers, a long-sleeved dress or tunic), which keeps a crowd cheap to draw. Player
 characters and named NPCs wear outfits built piece by piece, with any cut a garment's parameters allow.
 
-The population is not only human. A `folk` dimension adds elves, dwarves, gnomes, halflings, orcs and
-tieflings, and a folk is a data record, so a world author adds goblins or dragonborn without code. All
-folk share the humanoid skeleton and the shape space, which is why every clip and every garment works on
-every folk.
+**Humans are built first.** The description, the shape space and the kit carry a `folk` dimension from the
+start, so that elves, dwarves, gnomes, halflings, orcs and tieflings arrive later as data records and
+parts (milestone M8) without changing the design. Until then `folk` accepts only `human`. Every folk
+shares the humanoid skeleton and the shape space, which is why every clip and garment will work on all of
+them. Non-humanoid body plans and wings are not planned, and tails wait for a later change.
 
 ## The tests the finished work passes
 
@@ -113,10 +117,11 @@ The design assumes four things this container has not established:
 | D4 | The visible body | The `hm08` body itself, rigged to the VRM skeleton with `bodyfit.py` and carrying the existing UAL clips. The Quaternius bodies remain available as a second body source if the M1 comparison says they are needed | Every MakeHuman asset (skins, hair, eyes, proxies, garments) is bound to `hm08`. A Quaternius body needs a wrap binding to `hm08`, and every garment's offsets were computed against the `hm08` surface, so they would intersect where the surfaces differ. Children and the old are real `hm08` targets, not a scaled adult. This departs from the brief's "start from the Quaternius models", and M1 produces the side-by-side that settles it |
 | D5 | Unique versus shared geometry | One generator, two modes. Unique mode bakes any value. Crowd mode quantises build parameters to a lattice of shape classes so that people in one class share a mesh, and varies colour, hair, clothing and height per person | Instancing needs shared rest-pose geometry; a population wants 100 different people. Hero characters and the player's avatar use unique mode |
 | D6 | Appearance variation | Skin tone, ancestry and facial shape are separate parameters. Defaults tie them together; any request can break the tie | A tone range wider than the 23 shipped skin textures, and a world whose peoples are invented, need continuous tone. Correlations are data, not rules |
-| D7 | Is a person a node or a record | A plain frozen record with a JSON form in `opengl_people`. A scenegraph node wrapping the same fields (so `ui/generate.py` builds a customiser page and X3D can carry it) is added in the engine in M7 | The generator has no scenegraph dependency. The node rule in the workspace applies once the engine consumes a person at run time |
+| D7 | Is a person a node or a record | A plain frozen record with a JSON form and JSON Schema in `opengl_people`. The editor's pages are built from the schema by a new schema page builder in `ui/generate.py`. A scenegraph node wrapping the same fields, so X3D can carry a person, is added in the engine in M7 | The generator has no scenegraph dependency, and the schema carries the ranges, units and descriptions a page needs. The node rule in the workspace applies once the engine consumes a person at run time |
 | D8 | Pose-estimation models | MediaPipe Pose Landmarker as the default backend, RTMW (through ONNX Runtime, no PyTorch) as the whole-body backend, both optional extras. SMPL-family models and AGPL detectors are excluded | Licence, dependency weight, and a body model whose licence forbids commercial use cannot be a dependency here |
 | D9 | Clothing rules | Fantasy styling. No historical constraint and no gender constraint in any rule; garments expose cut parameters; commoners draw from a small garment set; named characters use an `Outfit` record | The audience expects the fantasy look of the period, and a crowd of commoners in two or three garment sets costs few draws |
-| D10 | Non-human folk | A `folk` weight vector, with each folk a data record over about 25 generic shape modifiers, parametric parts, palettes and tendencies. One biped skeleton for all | Every clip, garment and crowd mechanism then works on every folk, mixed heritage is a blend, and a world author adds a folk without code. Body plans that change the skeleton are out of scope |
+| D10 | Non-human folk | Designed in, built after the human pipeline (M8). A `folk` weight vector, with each folk a data record over about 25 generic shape modifiers, parametric parts, palettes and tendencies. One biped skeleton for all. Tails and wings are deferred | Every clip, garment and crowd mechanism then works on every folk, mixed heritage is a blend, and a world author adds a folk without code. Body plans that change the skeleton are out of scope, and so are wings |
+| D11 | The editor | A separate repository `openglcontext-people-editor`, an overlay-UI OpenGLContext application with no Qt, importing `openglcontext-editor`'s toolkit. Each milestone adds its panel to it, and a figure is reviewed in it | Matches `marble-editor` and `glisteel-editor`. Editors import the editor toolkit and shipped games do not. Building it from M1 makes it the review tool instead of a late addition |
 
 ## Layout
 
@@ -132,8 +137,8 @@ opengl_people/                      NumPy only. Optional extras: none at run tim
     hair.py          styles from the kit, parametric hair cards, beards
     wardrobe.py      weighted garment tables: style x profession x wealth x age; Outfit records
     garments/        binding (.mhclo), fitting, layers, crests and tints
-    parts.py         ears, horns, tusks, tails: parametric parts built with opengl_extrusions
-    folk/            one TOML record per folk: modifiers, parts, palettes, tendencies
+    parts.py         horns and tusks: parametric parts built with opengl_extrusions (M8)
+    folk/            one TOML record per folk: modifiers, parts, palettes, tendencies (human first)
     classes.py       the shape-class lattice for crowd mode
     gltf.py          assemble one figure into GLB bytes, LODs included
     kit/             the content pack: targets, hair, garments, textures, provenance
@@ -155,12 +160,16 @@ Engine side (`openglcontext/OpenGLContext/`):
 - Per-instance tint and material variation on skinned instance groups, and per-figure rest-pose
   variation in `Crowd` if M0 shows neither exists (see *Engine work*).
 - `bin/people_demo.py`, the installed command `oglc-people`: the market square.
-- `ui/` a customiser page generated from the person node's fields (M7).
+- `character/live.py`: a `LiveFigure` that changes a loaded figure's shape in place while it animates (see
+  section 5).
+- `ui/generate.py`: a page builder for a JSON-Schema record (labels, ranges, units and enumerations from
+  the schema), beside the existing builder for node fields. The editor and any in-game customiser use it.
 
-Both new repositories follow the workspace's New Projects list: `pyproject.toml` with ruff and mypy
+All three new repositories follow the workspace's New Projects list: `pyproject.toml` with ruff and mypy
 configuration, GitHub CI with the suite and release on push to main when the version is not on PyPI,
 added as submodules installed editable by `uv sync`, an entry in `tools/preflight.toml`, and entries in
-the root `CLAUDE.md` project list.
+the root `CLAUDE.md` project list. The editor repository is `openglcontext-people-editor`, package
+`people_editor`, command `oglc-people-editor`, laid out like `marble-editor` and `glisteel-editor`.
 
 ## 1. Describing a person
 
@@ -168,7 +177,7 @@ the root `CLAUDE.md` project list.
 
 | Dimension | Type | Values and meaning |
 |---|---|---|
-| `folk` | weights over named folk | `human`, `elf`, `dwarf`, `gnome`, `halfling`, `orc`, `tiefling` to begin with; weights sum to 1, so a half-elf is `{human: .5, elf: .5}`. Sets the proportions, the parts it grows, the default palettes and the tendencies (see *Folk*) |
+| `folk` | weights over named folk | `human` now; `elf`, `dwarf`, `gnome`, `halfling`, `orc` and `tiefling` from M8. Weights sum to 1, so a half-elf will be `{human: .5, elf: .5}`. Sets the proportions, the parts it grows, the default palettes and the tendencies (see *Folk*) |
 | `gender` | float 0 to 1 plus a label | 0 is the female extreme of the targets, 1 the male; labels `female`, `male`. The continuous value is the macro the targets use, so intermediate bodies exist |
 | `age` | apparent years | child through old age, over the range the target set covers (read in M0). Named bands: `child`, `youth`, `adult`, `middle_aged`, `elderly`. The band reads the same on every folk; a folk's record may state its lifespan for the caller's use |
 | `profession` | name | From a data table of about 30 to begin with (farmer, labourer, shepherd, miller, baker, butcher, smith, carpenter, mason, tanner, weaver, potter, fisher, hunter, innkeeper, servant, cook, merchant, scribe, cleric, healer, minstrel, beggar, guard, soldier, knight, noble, adventurer, mage). Professions carry no gender; adding one is a table row |
@@ -186,7 +195,7 @@ the root `CLAUDE.md` project list.
 | `facial_hair` | optional name and length | Beards, moustaches; men only unless requested |
 | `distinct` | float 0 to 1 | Spread of the face detail targets: how far from average this face is |
 | `markings` | list of kit patterns with colour | Freckles, stripes, spots, scales, tattoos, scars, war paint; the decal layer a `crest` uses |
-| `features` | per-part parameters | Ear length and point, horn count, length and curl, tusk size, tail length and tuft, set by the folk and overridable |
+| `features` | per-part parameters | Ear length and point, horn count, length and curl, tusk size, set by the folk and overridable |
 | `grime` | float 0 to 1 | Dirt and wear on skin and cloth. Follows the squalor setting `opengl_towns` already carries |
 
 ### Overrides
@@ -270,12 +279,15 @@ Cost target: under 10 ms for a body at full resolution, so a hundred people shap
 
 ### Folk: elves, dwarves and the rest
 
+This subsection is the design for M8. Before then the only folk is `human`, `folk/human.toml` is the
+record of the shipped defaults, and the generic shape modifiers exist because `distinct` draws on them.
+
 A `Folk` is a record in `folk/<name>.toml`. Adding one is a file, plus any parts or targets it needs that
 the kit lacks. It holds:
 
 - a vector over the generic shape modifiers below, a height range in metres, build ranges, and an
   apparent-age mapping;
-- the parts it grows (ears, horns, tusks, tail) with a parameter range for each;
+- the parts it grows (horns, tusks) with a parameter range for each;
 - palettes for skin, hair and eyes, as named ranges with odds, in the fantasy colours as well as the
   human ones;
 - tendencies for the sampler: hair styles, beards, professions, wardrobe style weights;
@@ -291,7 +303,7 @@ these (M0 inventories them); the rest are sculpted in Blender on `hm08` as origi
 wide-shouldered, long-torsoed, big-handed figure with a heavy brow; a gnome and a halfling are small adults
 with a few child-face features; an elf is tall and long-limbed with long pointed ears and high
 cheekbones; an orc is big, heavy-muscled, long-armed and underslung-jawed. The values are set by eye on
-character sheets in M3b. The modifiers are also what `distinct` draws on for humans, so a human face and a
+character sheets in M8. The modifiers are also what `distinct` draws on for humans, so a human face and a
 folk face share one mechanism.
 
 Modifiers go beyond the range the human targets were authored for, and a linear sum of targets develops
@@ -305,12 +317,11 @@ half-orc and a request for a human with a small tusk are both expressed.
 
 **Parts** (`parts.py`) are meshes built from parameters with `opengl_extrusions`' tubing: a path, a
 radius profile, a taper and a curl. Horns run from straight to a ram's curl, with a count and a spread;
-tusks are short horns on the jaw; a tail is a tapered tube with an optional tuft. Each part names its
-attachment (a bone and an anchor in head or hip space), a material (horn, bone, scale, hide) with a tint,
-and a keep-out volume. Ears are shape, not parts. Parts attach rigidly to the head or hips, except the tail,
-which is a chain of 4 to 8 extra bones under the hips. Extra bones have no channels in any clip, so they
-rest, and a small spring-chain driver in `OpenGLContext.character` swings the tail from the hips' motion.
-Without the driver a tail is rigid.
+tusks are short horns on the jaw. Each part names its attachment (a bone and an anchor in head space), a
+material (horn, bone, scale) with a tint, and a keep-out volume. Ears are shape, not parts. Parts attach
+rigidly to the head. Tails are deferred: a tail would be a chain of extra bones under the hips that no clip
+animates, with its own driver and a port in hip and leg garments, and none of that is built or reserved
+beyond the skeleton allowing extra bones.
 
 **Colour.** A palette entry is a colour range, not a texture. For skin, the baker keeps the detail
 (lightness, pores, veins) of the blended human skin textures and takes hue and chroma from the palette, so
@@ -325,11 +336,11 @@ the same ground. A test walks and runs each folk's extreme body through `gaitmea
 skating. Clips acted out on camera (section 4) are solved on the canonical skeleton and play on every
 folk the same way.
 
-**Clothing.** Garments bind to `hm08`, so they follow the proportion modifiers. Ears, horns, tails, tusks
-and beards break garments authored for a human head and hips, so each part publishes its keep-out volume in
+**Clothing.** Garments bind to `hm08`, so they follow the proportion modifiers. Ears, horns, tusks
+and beards break garments authored for a human head, so each part publishes its keep-out volume in
 its bone's frame. Headgear carries clearance variants: a hood or helm has a parametric ear and horn
-opening or bulge. Hip and leg garments carry a tail port. Hair is trimmed by the same volumes. A fit test
-runs every headgear and hip garment against every folk's parts at their parameter extremes.
+opening or bulge. Hair is trimmed by the same volumes. A fit test runs every headgear garment against
+every folk's parts at their parameter extremes.
 
 **Crowds.** Folk is an axis of the shape-class lattice. A world of seven folk needs on the order of 100 to
 200 classes where one human folk needs 30 to 60, and the generator reports the count so a world author can
@@ -337,8 +348,7 @@ trade variety against draws. Height inside a class band is per-instance scale. P
 and share by type and parameter bucket.
 
 **Scope.** Every folk is a biped on the humanoid skeleton. Digitigrade legs (which change the leg IK and the
-retarget), centaurs, animated wings and non-humanoid body plans are outside this plan; wings can ship as rigid
-or cape-like parts. Folk designs are original to the kit. The folk names are labels in data, and no
+retarget), centaurs, wings and non-humanoid body plans are outside this plan. Folk designs are original to the kit. The folk names are labels in data, and no
 published setting's art or designs are used.
 
 ### Rig and skin weights
@@ -455,8 +465,8 @@ A player character or a named NPC is dressed by an `Outfit` record, not the ward
   any combination with bare limbs or cloth;
 - partial overrides compose with a wardrobe pick: `outfit.replace('legs', ...)` on a sampled commoner.
 
-Unique mode bakes a custom outfit into its own atlas. In M7 the customiser page edits an `Outfit` live,
-and a rebuild of one figure is a background task (`loaders/background.py`). An LLM can fill in an `Outfit`
+Unique mode bakes a custom outfit into its own atlas. The editor's Outfit panel edits one live,
+and the slow part of a rebuild is a background task (`loaders/background.py`). An LLM can fill in an `Outfit`
 against the same schema as a `PersonSpec`: "a barefoot ranger in a short green cape, leather bracers, and a
 sleeveless jerkin" is slots, cut parameters and colours.
 
@@ -583,6 +593,92 @@ Backends are tested with a short CC0 or self-recorded clip stored in the reposit
 skipped where the runtime is absent. `oglc-gait` and `oglc-character-sheet` check the finished clip's
 stride and foot landings by eye and by number.
 
+## 5. The editor: `oglc-people-editor`
+
+An OpenGLContext application on the engine's overlay UI (`ui/`), in a repository of its own like
+`marble-editor`. The window has a viewport in the middle, tabbed settings panels on the left and an
+animation dock along the bottom. Every control changes the figure on screen while its animation keeps
+playing.
+
+### Panels
+
+The settings panels are built from the `PersonSpec` and `Outfit` schemas, so a new dimension appears with no
+UI work.
+
+| Panel | Controls |
+|---|---|
+| Person | Folk weights (normalised to sum to 1), gender, apparent age, height, weight, muscle, ancestry weights, `distinct`, seed with a reroll button |
+| Face | The generic shape modifiers (ears, brow, jaw, nose, eyes), eye colour, pupil shape, glow, parts (horn count, length and curl; tusks) |
+| Hair | Style, length, curl, colour, grey fraction, facial hair |
+| Skin | Tone ramp or palette colour, undertone, markings, grime |
+| Outfit | A row per slot: garment, cut parameters (sleeve, neckline, midriff, hem), material, colour, trim, decals. A button draws a wardrobe pick from profession and wealth. Affiliation, crest, accent and hat overrides |
+| Population | A request box taking JSON; a sheet of the sampled people; click one to edit it; lock chosen attributes and reroll the rest; make variations of one person; realised counts beside the requested quotas |
+| Capture | A video file, a backend, a progress bar on the background pool, a preview of the result on the figure, trim, loop, mirror and in-place options, save to the clip library |
+| Export | GLB for a unique figure or a shape class, `.person.json`, `.population.json`, a character sheet image |
+
+Every panel has undo and redo. A drag is one undo step.
+
+### Viewport
+
+- Orbit, dolly and pan from the toolkit's `orbitview`; front, side, back and three-quarter views at once
+  through the engine's multi-view layouts; a turntable.
+- Lighting presets: a neutral studio, daylight with a sky, and a tavern with firelight.
+- A 1.8 m ruler and a ground grid, so a halfling beside an orc reads in metres.
+- Level of detail from 0 to the impostor, with triangle, draw and texture-memory figures in the HUD overlay,
+  so the cost of a choice is visible as it is made.
+- Overlays: skeleton, joint limits, folk keep-out volumes, garment layers, wireframe.
+- A second figure beside the first for comparison: two specs, or one spec under two folk.
+
+### Animation, in the same window
+
+- The clip list shows the model's roles (`idle`, `walk`, `run`, `jump`, `die`, the weapon stances) and
+  the clip library, acted clips included. Controls: play, pause, scrub, speed, loop.
+- Layers: a base clip with a second clip masked to the upper body (a wave while walking), through
+  `model.layer` and `model.mask`.
+- A treadmill for locomotion: a speed slider drives `Locomotion` and `Gait`, the ground scrolls under the
+  figure, foot-contact markers show on the feet, and `gaitmeasure`'s skating figure is printed. A short-legged
+  dwarf and a long-legged elf are judged here, by number.
+- Props: the profession's held items on the sockets (`socket_grip`, `socket_offhand`, `socket_back`).
+- Playback continues through a slider change. Dragging the height slider while a walk plays shows the stride
+  change.
+
+### Live updates
+
+A slider moves at the speed of the work it causes. A plain `RebuildPlanner` (no GL) takes the changed
+fields and the frame budget and returns which tiers to run:
+
+| Tier | Work | Runs | Target |
+|---|---|---|---|
+| 0 | Colours, tints, emissive strength, marking strength: uniforms | The same frame | Nothing rebuilt |
+| 1 | Shape: modifiers to vertices, joints and inverse bind matrices; garments rebound; parts placed | Every frame of a drag, on the render thread | 16 ms at level 0 |
+| 2 | Regenerated parts and hair cards | 100 ms after the last change | 100 ms |
+| 3 | Texture atlas bake: a 256-pixel preview first, then 1,024 | On a worker in the background pool; the full bake after 300 ms idle | Preview in 150 ms |
+
+Each request carries a generation number. A worker result for an older generation is dropped, so a slow
+bake never replaces a newer one.
+
+The engine change this needs is `LiveFigure` (`character/live.py`): the rest geometry of a loaded
+`CharacterModel` replaced in place, with its animation untouched.
+
+- Position, normal and tangent buffers are rewritten with sub-data, and the rig's rest transforms, the
+  inverse bind matrices and the GPU skeleton's rest data are rewritten with them. Clips carry only
+  rotations and hip translation, so they keep playing.
+- Everything derived from the old shape is invalidated: the skeleton arrays, bounding volumes, shadow-caster
+  bounds, socket positions, a ragdoll rig's spec, `fit_to_height` and the measured stride. Each is covered by
+  `check_memo_inputs` with one edit per input.
+- A change that alters the triangle count (a different garment, a hair style) swaps in a new model and carries
+  the animation clock and the playing clips across.
+
+### Structure
+
+- `EditorSession` (no GL): the spec and outfit, the undo stack with drag coalescing, the dirty tiers, the
+  selection, the clip state, saving and loading. The panels read it and call it, and hold no logic, so the
+  logic is tested without a window.
+- Files: `.person.json` holds the spec, the outfit, the seed and the kit version, so the same file builds
+  the same person later. `.population.json` holds a request. The demos load both.
+- In-game customising: a game's own customiser is a small panel from the same schema page builder driving a
+  `LiveFigure`, built in the engine and not importing the editor.
+
 ## Licensing and clean room
 
 - Data under CC0 (the system assets, targets and base mesh, subject to M0 item 1) is used directly, with
@@ -613,9 +709,13 @@ stride and foot landings by eye and by number.
 | No gender exclusions | every garment fits the corners of the gender macro; no wardrobe row weights a garment to zero by gender | fit test, and a lint test over the tables |
 | Cut parameters | sleeve, neckline, midriff and hem extremes produce closed meshes over the base layer, with no hole to the body's interior | geometric test over the parameter corners |
 | Folk shape | every folk preset at the corners of its height and build ranges has no flipped triangle, no edge stretched beyond a stated limit and no limb-torso intersection | geometric test over the presets |
-| Folk fit | every headgear and hip garment clears every folk's parts at their extremes | fit test |
+| Folk fit | every headgear garment clears every folk's parts at their extremes | fit test |
 | Folk gait | foot skating under a stated bound for walk and run on each folk's extreme body | `gaitmeasure` test |
 | Folk quotas | folk counts equal the integer quotas; an explicit palette override always applies | property test |
+| Slider latency | a shape drag at level 0 is within 16 ms of render-thread work per frame on the reference machine, and the animation clock does not stall | `serial` timing test through `RebuildPlanner` and `LiveFigure` |
+| Stale work | a bake result for an older generation never replaces a newer one; a drag is one undo step | unit tests on the session and planner |
+| Live figure | after a shape change a playing clip continues without a pop; every derived cache changes | `check_memo_inputs`, pose-continuity test |
+| Editor | the application opens, shows each panel, and plays a clip while a slider moves | script test in the editor project, screenshot per panel |
 | Custom outfit | an `Outfit` round-trips through JSON; a full plate set and a nearly bare set both build on every body corner | unit test and character sheet |
 | Height | within 2 cm of the request | test |
 | Triangles | per level within the table above | test |
@@ -637,10 +737,12 @@ thin shell around it.
 - `docs/characters.rst`: a section on populations beside "A crowd that walks about".
 - `docs/structure.rst`, the directory map in `openglcontext/CLAUDE.md`, and `plans/PROJECT-PLAN.md` (a row
   for this plan, added with this commit).
-- Root `CLAUDE.md`: entries for `opengl_people` and `opengl_motion` when the repositories exist.
+- Root `CLAUDE.md`: entries for `opengl_people`, `opengl_motion` and `openglcontext-people-editor` when the repositories exist.
+- The editor's README, a chapter "Editing a person" in `docs/people.rst`, and panel screenshots made by the
+  documentation-images tool from the running application.
 - The demo `oglc-people` is an installed command: a market square of 100 commoners with the brief's hair
-  mix, a guard patrol in a shared livery, a few hero figures in unique mode, and a keyboard-driven
-  customiser for the player's own avatar. It uses the cloth and metal materials the engine's other demos
+  mix, a guard patrol in a shared livery, a few hero figures in unique mode, and a customiser panel
+  for the player's own avatar built from the schema page builder. It uses the cloth and metal materials the engine's other demos
   use, with garment textures from the kit.
 - A second demo clip in the repository, acted out and captured by `oglc-motion`, shown on three
   different people.
@@ -652,17 +754,17 @@ Sizes are relative: S a few days, M about a week, L two weeks or more.
 | M | What | Size | Gate |
 |---|---|---|---|
 | M0 | Confirm the four facts. Fetch the target set; record licence text. Read the `.target` and `.mhclo` formats from files. List which MakeHuman detail targets already give ears, nose, brow, jaw, eyes and limb proportions. Read the engine for per-instance variation and rest-pose variation. Measure 100 unique against 100 instanced figures. Fetch the pose models and record weights licences | S | Go or stop on licences; D5's lattice size from the measurement |
-| M1 | `opengl_people` repository. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
+| M1 | `opengl_people` repository, `LiveFigure`, and the first version of `oglc-people-editor` with shape sliders and the animation dock. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
 | M2 | `spec.py`, `population.py`, `tendencies.toml`, schema, `describe()`, `validate()`. A population of bare bodies with the correct quotas. A Claude API example in the docs | M | Distribution tests pass; a model fills in the schema from the sentence in the brief |
 | M3 | Skin, eyes, eyebrows, grime; hair kit and the hair card generator; beards; ageing and greying | L | A sheet of 24 faces and heads in varied colouring |
-| M3b | Folk: inventory MakeHuman's detail targets; sculpt the missing modifiers and corrective targets; `parts.py` for horns, tusks and tails; palettes and the skin colourising; the spring-chain tail driver; the seven first folk; the extreme-body tests | L | A sheet of every folk at its height and build extremes, walking |
 | M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe tables for the `fantasy` and `english` styles; the `Outfit` record and its schema; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
 | M5 | Shape classes; LODs; per-instance tint and any `Crowd` change; `people_crowd`; budgets; `oglc-people` with 100 commoners | L | Crowd harness numbers; draw count; still-frame and scaling checks |
 | M6a | `opengl_motion` repository; keypoint set; solver; cleaner; clip writer; synthetic round trip | M | Accuracy numbers recorded |
 | M6b | MediaPipe backend; RTMW backend; `oglc-motion capture` and `preview`; the acted demo clip | M | A phone video of a person becomes a clip that plays on three avatars with no foot skating over 2 cm |
-| M7 | Customiser page from the person node (`ui/generate.py`); X3D carrying a person; remaining regions; documentation; the content pack published with `release-assets.py` | M | Preflight on both projects; documentation checklist |
+| M7 | X3D carrying a person (the node wrapper); the schema page builder in `ui/generate.py` for in-game panels; remaining regions; documentation; the content pack published with `release-assets.py` | M | Preflight on both projects; documentation checklist |
+| M8 | Folk: inventory MakeHuman's detail targets; sculpt the missing modifiers and corrective targets; `parts.py` for horns and tusks; palettes and the skin colourising; the six non-human folk; the extreme-body tests | L | A sheet of every folk at its height and build extremes, walking |
 
-M6 does not depend on M1 to M5: it needs only the VRM skeleton and the UAL clips. It can start after M0,
+M8 follows the human pipeline and is separate work. M6 does not depend on M1 to M5: it needs only the VRM skeleton and the UAL clips. It can start after M0,
 in parallel.
 
 ## Risks
@@ -678,11 +780,20 @@ in parallel.
 | Foot skating | Clips look wrong on the ground | Contact detection and IK; measured with `oglc-gait` |
 | Pose weights licence forbids redistribution | Backends cannot ship | They never ship; the user installs the runtime and the package downloads or the user points at weights |
 | Stereotyped correlations | A population reads as caricature | Tables are data with sources, tendencies are probabilities, and every value is overridable per person or per population |
-| Folk authoring volume | About 25 modifiers, corrective targets and four part types, then per-folk tuning | Generic modifiers shared by all folk and by `distinct`; most ear, nose, brow and eye modifiers may already exist in MakeHuman's detail targets (M0) |
+| Live rebuild too slow for a drag | Sliders feel laggy at level 0 | The four tiers, the 16 ms budget measured in M1, and a lower level of detail while dragging |
+| Changing rest pose under a playing clip | A pop or a wrong stance when the skeleton changes | Clips carry rotations only; a pose-continuity test; `LiveFigure` rewrites the rest data and the bind matrices together |
+| Folk authoring volume | About 25 modifiers, corrective targets and two part types, then per-folk tuning | Generic modifiers shared by all folk and by `distinct`; most ear, nose, brow and eye modifiers may already exist in MakeHuman's detail targets (M0) |
 | Linear target sums at folk extremes | Flipped or stretched triangles on a dwarf, gnome or orc | Corrective targets and the geometry test |
-| Garments against ears, horns and tails | Hoods and helms through horns, trousers through tails | Keep-out volumes, clearance variants, the folk fit test |
+| Garments against ears and horns | Hoods and helms through horns and long ears | Keep-out volumes, clearance variants, the folk fit test |
 | Retargeted clips on extreme proportions | Foot skating, arms through the torso on a short-limbed or long-armed body | Hip-height scaling, `Gait`, foot-contact IK, the per-folk gait test |
 | Hair cards look flat | Close-up quality | Level 0 hair can be mesh from the kit; cards are for the long tail of styles |
+
+## Decided in review
+
+- 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
+- 2026-11-07: humans are built first. The other folk are M8, after the human pipeline.
+- 2026-11-07: non-humanoid body plans and wings are not planned.
+- 2026-11-07: tails are deferred, along with their driver and the garment port. A later change adds them.
 
 ## Questions for review
 
@@ -699,9 +810,7 @@ in parallel.
    (shorter stride, faster cadence) need their own rows.
 7. Whether a live webcam preview is wanted in M6b or only files.
 8. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
-9. The first folk. This plan proposes human, elf, dwarf, gnome, halfling, orc and tiefling, and mixed
-   heritage as weights from the start.
-10. Body plans beyond the biped (digitigrade legs, centaurs, winged figures with animated wings) stay out of
-    this plan, to be planned as their own skeleton work if a world needs them.
-11. Whether the tail's spring-chain driver belongs in this plan or in the engine's character package as its
-    own item, since any rigged creature with extra bones would use it.
+9. Whether the editor offers a text box that sends a description to an LLM through a callable the user
+    supplies (off by default, no client shipped), or only takes pasted JSON.
+10. Whether an in-game customiser panel is part of this plan or waits for the first game that needs it. The
+    plan builds its parts (schema page builder, `LiveFigure`) either way.
