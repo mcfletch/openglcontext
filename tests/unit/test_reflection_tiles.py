@@ -108,11 +108,11 @@ def test_resizing_the_atlas_places_everything_again():
 # --- the schedule -------------------------------------------------------------
 
 def _candidate(key, area=10000.0, priority=1.0, interval=3, texels=4096,
-               age=None, valid=None, drift=0.0, separate=False):
+               age=None, valid=None, drift=0.0, separate=False, rest=0):
     return Candidate(key=key, area=area, priority=priority, interval=interval,
                      texels=texels, age=age,
                      valid=(age is not None) if valid is None else valid,
-                     drift=drift, separate=separate)
+                     drift=drift, separate=separate, rest=rest)
 
 
 BIG = Budget(views=16, separate_views=4, texels=10 ** 9)
@@ -144,6 +144,24 @@ def test_a_camera_that_moved_too_far_forces_a_draw():
         [_candidate('moved', age=1, drift=3.0, area=1.0),
          _candidate('optional', age=1, area=10 ** 6)], budget)
     assert [d.key for d in chosen.decisions] == ['moved']
+
+
+def test_a_tile_at_rest_is_left_alone_while_the_budget_has_room():
+    """``rest`` is the fewest frames between draws of a reflection that is still good: spare budget does not draw it sooner."""
+    resting = ReflectionSchedule().choose([_candidate('fresh', age=1, interval=6, rest=3)], BIG)
+    assert resting.decisions == []
+    rested = ReflectionSchedule().choose([_candidate('fresh', age=3, interval=6, rest=3)], BIG)
+    assert [d.key for d in rested.decisions] == ['fresh']
+
+
+def test_rest_does_not_hold_back_a_reflection_that_is_wrong_or_due():
+    for case in (_candidate('moved', age=1, drift=3.0, interval=6, rest=5), _candidate('stale', age=6, interval=6, rest=9),
+                 _candidate('other', age=1, valid=False, interval=6, rest=5), _candidate('new', interval=6, rest=5)):
+        assert [d.key for d in ReflectionSchedule().choose([case], BIG).decisions] == [case.key]
+
+
+def test_a_rest_of_nothing_draws_as_before():
+    assert [d.key for d in ReflectionSchedule().choose([_candidate('fresh', age=1)], BIG).decisions] == ['fresh']
 
 
 def test_with_room_to_spare_optional_tiles_are_drawn_too():

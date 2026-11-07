@@ -124,6 +124,14 @@ inside. See :doc:`../water`.
      - 1
      - The most frames the reflection goes without being drawn again, 1 to
        30. A frame with room in its reflection budget draws it sooner.
+   * - ``reflectionRest``
+     - integer
+     - 0
+     - The fewest frames a reflection that is still good goes without being
+       drawn again, 0 to 30. The lookup is reprojected for the camera
+       meanwhile; a camera that has moved too far has it drawn at once. Each
+       draw is a draw of the scene, so 3 spends a third of the cost. The
+       interval is raised to it where it is less.
 
 ``mirror``
 ----------
@@ -151,6 +159,11 @@ only where it is flat to within 1% of its size. See :doc:`../reflections`.
      - 3
      - The most frames the reflection goes without being drawn again; at
        least 1.
+   * - ``rest``
+     - integer
+     - 0
+     - The fewest frames a reflection that is still good goes without being
+       drawn again; at least 0. It cannot rest longer than ``interval``.
    * - ``priority``
      - number
      - 1

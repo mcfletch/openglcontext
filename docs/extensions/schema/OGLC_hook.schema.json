@@ -61,7 +61,10 @@
         },
         "material": {"enum": ["keep", "engine"], "default": "keep"},
         "medium": {"enum": ["water", "slime", "lava"], "default": "water"},
-        "depth": {"type": "number", "minimum": 0, "default": 0, "description": "Metres below the surface's lowest point the volume reaches."}
+        "depth": {"type": "number", "minimum": 0, "default": 0, "description": "Metres below the surface's lowest point the volume reaches."},
+        "reflect": {"type": "boolean", "default": true, "description": "Whether the water mirrors the shore."},
+        "reflectionInterval": {"type": "integer", "minimum": 1, "maximum": 30, "default": 1, "description": "The most frames the reflection goes without being drawn again."},
+        "reflectionRest": {"type": "integer", "minimum": 0, "maximum": 30, "default": 0, "description": "The fewest frames a reflection that is still good goes without being drawn again."}
       }
     },
     "mirror": {
@@ -70,6 +73,7 @@
         "kind": true,
         "scale": {"type": "number", "minimum": 0.05, "maximum": 1, "default": 0.5},
         "interval": {"type": "integer", "minimum": 1, "default": 3},
+        "rest": {"type": "integer", "minimum": 0, "default": 0},
         "priority": {"type": "number", "minimum": 0, "default": 1},
         "distortion": {"type": "number", "minimum": 0, "maximum": 1, "default": 0},
         "reflectance": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.97},

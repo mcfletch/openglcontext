@@ -36,6 +36,7 @@ __all__ = ['PlanarReflector', 'LIMITS', 'WATER', 'WATER_DISTORTION']
 LIMITS: dict[str, tuple[Optional[float], Optional[float]]] = {
     'scale': (0.05, 1.0),
     'interval': (1, None),
+    'rest': (0, None),
     'priority': (0.0, None),
     'distortion': (0.0, 1.0),
     'reflectance': (0.0, 1.0),
@@ -48,7 +49,11 @@ class PlanarReflector(Varied, node.Node):
     ``scale`` is the reflection's resolution as a share of the mirror's
     rectangle on screen, each way. ``interval`` is the most frames a visible
     reflection goes without being drawn again; a moving object's reflection
-    lags by up to that many. ``priority`` weighs this mirror against the others
+    lags by up to that many. ``rest`` is the fewest frames a reflection that is
+    still good goes without being drawn again (0, by default, draws it whenever
+    the frame has room): the lookup is reprojected for the camera meanwhile, and
+    a reflection the camera has moved too far from is drawn at once. A scene
+    drawn in full for each reflection saves its cost this way. ``priority`` weighs this mirror against the others
     when the frame's budget is short. ``distortion`` is how far a unit
     of the surface normal's tilt from the plane pushes the lookup, in widths
     of the mirror's view across and heights of it up and down: water's
@@ -70,6 +75,7 @@ class PlanarReflector(Varied, node.Node):
 
     scale = field.newField('scale', 'SFFloat', 1, 0.5)
     interval = field.newField('interval', 'SFInt32', 1, 3)
+    rest = field.newField('rest', 'SFInt32', 1, 0)
     priority = field.newField('priority', 'SFFloat', 1, 1.0)
     distortion = field.newField('distortion', 'SFFloat', 1, 0.0)
     enabled = field.newField('enabled', 'SFBool', 1, True)
@@ -81,6 +87,8 @@ class PlanarReflector(Varied, node.Node):
                   'step': 0.05},
         'interval': {'label': 'Redraw every', 'minimum': 1, 'maximum': 30,
                      'step': 1},
+        'rest': {'label': 'Rest between draws', 'minimum': 0, 'maximum': 30,
+                 'step': 1},
         'priority': {'label': 'Priority', 'minimum': 0.0, 'maximum': 10.0,
                      'step': 0.1},
         'distortion': {'label': 'Distortion', 'minimum': 0.0, 'maximum': 1.0,

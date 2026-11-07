@@ -44,6 +44,13 @@ The node's fields are read every frame, so a change takes effect on the next.
      - 3
      - The most frames a visible reflection goes without being drawn again. A
        moving object's reflection lags by up to this many frames.
+   * - ``rest``
+     - 0
+     - The fewest frames a reflection that is still good goes without being
+       drawn again. At 0 a frame with room in its budget draws it whenever it
+       likes; at 3 it is drawn every third frame at the most, reprojected for
+       the camera in between, and drawn at once when the camera has moved too
+       far for that. It cannot rest longer than its ``interval``.
    * - ``priority``
      - 1.0
      - Weight against the other mirrors in view when a frame cannot draw them

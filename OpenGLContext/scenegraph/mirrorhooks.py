@@ -28,6 +28,9 @@ optional:
 ``interval``
     The most frames the reflection goes without being drawn again. Default 3,
     at least 1.
+``rest``
+    The fewest frames a reflection that is still good goes without being drawn
+    again. Default 0, at least 0; it cannot rest longer than ``interval``.
 ``priority``
     Weight against the other mirrors in view when the frame's budget is short.
     Default 1, at least 0.
@@ -68,7 +71,7 @@ KIND = 'mirror'
 #: Each parameter a tag may give, and the type its value is read as. A
 #: number is held to :data:`~OpenGLContext.scenegraph.reflector.LIMITS`.
 PARAMETERS: dict[str, type] = {
-    'scale': float, 'interval': int, 'priority': float, 'distortion': float,
+    'scale': float, 'interval': int, 'rest': int, 'priority': float, 'distortion': float,
     'reflectance': float, 'replace': bool,
 }
 

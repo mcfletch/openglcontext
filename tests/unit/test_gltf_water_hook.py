@@ -315,3 +315,14 @@ def test_water_that_is_shared_between_tags_does_not_share_its_reflector():
                                       SceneNode(mesh=_sheet('water'))]))
     shapes = _shapes(scene.group)
     assert sorted(s.appearance.material.reflector.interval for s in shapes if s.appearance.material.reflector) == [1, 5]
+
+
+def test_a_tag_can_ask_for_the_reflection_to_rest_between_draws():
+    _scene, shape = _loaded({'kind': 'water', 'material': 'engine', 'reflectionRest': 3})
+    assert shape.appearance.material.reflector.rest == 3
+    assert shape.appearance.material.reflector.interval == 3                  # it cannot rest longer than it may go without a draw
+
+
+def test_water_rests_between_reflections_by_default_not_at_all():
+    _scene, shape = _loaded({'kind': 'water', 'material': 'engine'})
+    assert shape.appearance.material.reflector.rest == 0

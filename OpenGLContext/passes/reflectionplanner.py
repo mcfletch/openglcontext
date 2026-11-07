@@ -485,7 +485,7 @@ class ReflectionPlanner:
         age = None if seen.held is None else self.frame - seen.held.drawn
         return Candidate(
             key=seen.key, area=area, priority=seen.reflector.bounded('priority'),
-            interval=int(seen.reflector.bounded('interval')),
+            interval=int(seen.reflector.bounded('interval')), rest=int(seen.reflector.bounded('rest')),
             texels=seen.mirror.size[0] * seen.mirror.size[1],
             age=age, valid=seen.valid, drift=self._drift(seen) if seen.valid else 0.0,
             separate=separate)

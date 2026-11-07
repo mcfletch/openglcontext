@@ -18,7 +18,8 @@ shapes a shared draw refuses, and of texels. Its rules, in order:
 3. A mirror whose camera has moved far enough that its reprojected tile is
    wrong by more than :data:`DRIFT_TEXELS` must be drawn.
 4. Every other mirror is optional, scored by screen area times priority times
-   age plus one, and drawn while the budget has room.
+   age plus one, and drawn while the budget has room, once its tile has gone
+   its reflector's ``rest`` frames (none, by default).
 
 Where the must-draw mirrors do not fit, those with no reflection they can use
 go first, then the rest, each by the same score. One that does not fit at full
@@ -232,6 +233,7 @@ class Candidate:
     ``valid`` whether that tile still serves this view, plane and size.
     ``drift`` is how far, in texels, reusing the tile would put a reflection
     off. ``separate`` marks a view that also draws what a shared draw refuses.
+    ``rest`` is the fewest frames its good tile goes without a draw.
     """
 
     key: Hashable
@@ -243,6 +245,8 @@ class Candidate:
     valid: bool
     drift: float = 0.0
     separate: bool = False
+    #: The fewest frames between draws of a tile that is still good (rule 4), at most ``interval``.
+    rest: int = 0
 
     @property
     def must(self) -> bool:
@@ -374,7 +378,7 @@ class ReflectionSchedule:
         # A mirror with no reflection it can use goes before one that has an
         # older one: showing nothing is the larger error.
         must = sorted((c for c in ranked if c.must), key=lambda c: c.valid)
-        optional = [c for c in ranked if not c.must]
+        optional = [c for c in ranked if not c.must and (c.age is None or c.age >= min(c.rest, max(1, int(c.interval))))]
         for candidate in must:
             if not chosen.room(candidate):
                 continue
