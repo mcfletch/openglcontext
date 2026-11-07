@@ -1,0 +1,547 @@
+# People: generated avatars, populations and acted-out animation
+
+**Status:** 📋 Planned (2026-11-07). Plan only, awaiting review. Nothing in it has been built, and four
+facts it depends on are unconfirmed (see *Facts to confirm first*).
+
+A game on this engine needs a hundred villagers that are not one villager drawn a hundred times, a
+player's own avatar that follows their choices, and new animations that come from a person acting in
+front of a camera. This plan covers three things that share a skeleton and a vocabulary:
+
+1. A **description** of a person (age, gender, profession, wealth, build, colouring, hair, overrides), a
+   **population sampler** that turns "100 commoners, 10% blonde, 20% brown, 2% red" into 100 exact
+   descriptions, and a JSON schema an LLM can fill in.
+2. A **generator** that turns a description into a game-ready rigged glTF that loads as an engine
+   `CharacterModel`, in two modes: a unique figure, and a crowd member that shares geometry with others.
+3. A **motion pipeline** that turns a video of a person into a clip on the same skeleton, played by every
+   avatar.
+
+The engine is the product (workspace `CLAUDE.md`): the demo is a market square of a hundred commoners,
+and it calls the library.
+
+## The tests the finished work passes
+
+```python
+# 1. The request in the brief: exact quotas, correlated traits, deterministic.
+people = Population(count=100, seed=7, region='english', rank='commoner',
+                    hair_colour={'blonde': .10, 'brown': .20, 'red': .02, 'black': 'rest'}).sample()
+assert Counter(p.hair_colour for p in people) == {'blonde': 10, 'brown': 20, 'red': 2, 'black': 68}
+assert sum(p.hair_curl > .6 for p in people if p.hair_colour == 'red') >= 1   # 95% of red heads curl
+
+# 2. A figure the engine already knows how to use.
+model = CharacterModel.from_scene(build_figure(people[0]).scene())
+model.play('walk')                       # the same clip names, the same VRM bones as hill-runner's
+
+# 3. A whole market square.
+crowd = people_crowd(people, context=ctx)    # a few draws, not a hundred
+
+# 4. A new clip from a phone video, on every avatar.
+#    oglc-motion capture shrug.mp4 --name shrug --out shrug.vrma
+```
+
+## What exists
+
+| Piece | Where | Relevance |
+|---|---|---|
+| Quaternius Universal Base Characters (CC0) | `grass-clumps/character.py`, twig-bb figures (about 5,200 triangles), hill-runner's `runner.glb` | The current avatars: one male, one female, one build each |
+| Quaternius Universal Animation Library clips (CC0) | `grass-clumps/ual/*.glb`, `grass-clumps/retarget.py` | The clip set; `retarget.py` moves clips between rigs bone by bone by rest-relative world rotation, scaling hip travel by hip height |
+| VRM 1.0 humanoid rig, `VRMC_vrm` map, `socket_*` attachment bones | `character.py`, `twig-bb/CHARACTER-RIG.md` | The contract every figure here satisfies; `Humanoid` reads it |
+| `bodyfit.py`, `realistic_bodies.py` | `grass-clumps/` | Finds joints on an arbitrary body mesh, turns an A-pose into the T-pose with volume-preserving skinning and rigs it to the VRM skeleton. Already done once, for Blender Studio's CC0 bodies |
+| Garment painted by texel position | `character.py` `clothe()` | A suit described as rules over body-space position paints onto any body's texture |
+| MakeHuman system assets (CC0) | `blender-asset-packs/*.zip` | See below |
+| `Crowd`, `WanderingCrowd`, `Gait`, `ClipMap`, `Locomotion` | `OpenGLContext/character/` | 250 figures at 124 fps when they share rest-pose geometry |
+| `add_level`, `opengl_decimate`, the `MSFT_lod` chain | engine, workspace | Level of detail on a skinned figure |
+| `contentpacks` | `OpenGLContext/contentpacks/` | Where multi-hundred-megabyte data lives |
+| `VRMC_vrm_animation` reader, BVH channels | `character/humanoid.py`, `character/hanim.py` | The clip-only format a captured motion can be written in |
+| Blender 4.5.14 | `/usr/local/bin/blender` | Authoring and baking; MPFB is not installed |
+| `opengl_towns` regional styles | `english`, `fantasy`, `german`, `breton`, `italian` | The regions a wardrobe and a population are keyed on |
+
+**The MakeHuman pack in `blender-asset-packs/`** holds 517 files, all marked CC0 in
+`packs/makehuman_system_assets.json` (the `.mhclo` headers say "explicitly released as CC0 in
+september 2020"):
+
+- 23 skin sets: young, middle-aged and old, African, Asian and Caucasian, female and male, plus extras;
+- 10 hair styles (afro01, bob01, bob02, braid01, long01, ponytail01, short01 to short04) with 160
+  colour-variant materials in the hair pack;
+- eyes (high and low polygon, a set of iris materials), 12 eyebrows, 4 eyelashes, teeth, tongue;
+- 20 clothing sets: modern suits, a fedora and six pairs of shoes, with colour variants;
+- 7 proxy meshes: the 13,652-vertex base body (`hm08`), male and female bodies of 1,591 vertices, one of
+  741 vertices, and a muscular one of each sex.
+
+It contains no shape targets and no clothing from before 1900. Everything in it is bound to the `hm08`
+base mesh: a garment's `.mhclo` ties each vertex to three base vertices with weights and an offset, so a
+garment follows any body deformation of that mesh. The shape targets that deform the base mesh (age,
+gender, weight, muscle, height, proportions, ancestry, and the face and body detail sets) come with
+MPFB, the Blender add-on, and are not in these zips.
+
+## Facts to confirm first (milestone M0)
+
+The design assumes four things this container has not established:
+
+1. The licence of the shape targets and the base mesh as shipped inside MPFB. MPFB's code is GPL-3.0
+   (extensions.blender.org, github.com/makehumancommunity/mpfb2); its assets are described as CC0. The
+   pack above says CC0 per file. M0 records the licence text that accompanies the target files.
+2. The licence of the pose-estimation weights (MediaPipe Pose Landmarker, RTMPose and RTMW through
+   MMPose). The code of both is Apache-2.0; Google's documentation states the docs are CC BY 4.0 and the
+   samples Apache-2.0 and says nothing of the weights; a community conversion marks them Apache-2.0.
+3. That skinned instance groups can vary per instance. `pbr.vert` already has a per-instance material
+   index (`aInstanceMaterial`, location 10, "index into the material array"). Whether a skinned group uses
+   it for a colour tint, and whether a `Crowd` accepts figures whose rest pose differs, is read from the
+   code and measured in M0.
+4. That a hundred separate skinned meshes cost what the plan assumes. `PER-OBJECT-FRAME-COST` measured
+   about 15 microseconds of processor time per object per frame, which is 1.5 ms for 100 figures and
+   30 ms at 2,000. M0 measures 100 unique figures against 100 instanced ones on this machine.
+
+## Decisions this plan makes, for review
+
+| # | Decision | Recommendation | Why |
+|---|---|---|---|
+| D1 | Where the generator lives | New repository `opengl_people` (NumPy, glTF out, no GL), beside `opengl_towns` and `opengl_extrusions`. The engine gets only the glue. | A game that wants random villagers at load time imports a component, not an editor. Matches how every other renderer-agnostic component is packaged |
+| D2 | Where motion capture lives | New repository `opengl_motion`, separate from D1 | Different optional dependencies (an ONNX or MediaPipe runtime), different release cadence, useful without the generator |
+| D3 | The shape space | The MakeHuman `hm08` base mesh and its targets, applied by our own NumPy code reading the CC0 data files | No GPL code is read or run at generation time, the whole path runs without Blender, one person takes milliseconds and the maths is unit-testable. Blender stays an authoring tool, as it is for `arsenal.py` |
+| D4 | The visible body | The `hm08` body itself, rigged to the VRM skeleton with `bodyfit.py` and carrying the existing UAL clips. The Quaternius bodies remain available as a second body source if the M1 comparison says they are needed | Every MakeHuman asset (skins, hair, eyes, proxies, garments) is bound to `hm08`. A Quaternius body needs a wrap binding to `hm08`, and every garment's offsets were computed against the `hm08` surface, so they would intersect where the surfaces differ. Children and the old are real `hm08` targets, not a scaled adult. This departs from the brief's "start from the Quaternius models", and M1 produces the side-by-side that settles it |
+| D5 | Unique versus shared geometry | One generator, two modes. Unique mode bakes any value. Crowd mode quantises build parameters to a lattice of shape classes so that people in one class share a mesh, and varies colour, hair, clothing and height per person | Instancing needs shared rest-pose geometry; a population wants 100 different people. Hero characters and the player's avatar use unique mode |
+| D6 | Appearance variation | Skin tone, ancestry and facial shape are separate parameters. Defaults tie them together; any request can break the tie | A tone range wider than the 23 shipped skin textures, and a world whose peoples are invented, need continuous tone. Correlations are data, not rules |
+| D7 | Is a person a node or a record | A plain frozen record with a JSON form in `opengl_people`. A scenegraph node wrapping the same fields (so `ui/generate.py` builds a customiser page and X3D can carry it) is added in the engine in M7 | The generator has no scenegraph dependency. The node rule in the workspace applies once the engine consumes a person at run time |
+| D8 | Pose-estimation models | MediaPipe Pose Landmarker as the default backend, RTMW (through ONNX Runtime, no PyTorch) as the whole-body backend, both optional extras. SMPL-family models and AGPL detectors are excluded | Licence, dependency weight, and a body model whose licence forbids commercial use cannot be a dependency here |
+
+## Layout
+
+```
+opengl_people/                      NumPy only. Optional extras: none at run time.
+  src/opengl_people/
+    spec.py          PersonSpec, the vocabularies, validation, JSON Schema, describe()
+    population.py    Population: quotas, conditional tendencies, affiliations, seeds
+    tendencies.toml  the correlation tables, with sources
+    shape/           targets.py (read .target), macros.py (age, gender, ...), space.py (apply)
+    rig.py           joints from the shaped mesh, skin weights, the VRM skeleton, sockets
+    skin.py          skin textures blended and aged, eye, wear, painted tight garments
+    hair.py          styles from the kit, parametric hair cards, beards
+    wardrobe.py      rules: region x profession x rank x gender x age -> outfit
+    garments/        binding (.mhclo), fitting, layers, crests and tints
+    classes.py       the shape-class lattice for crowd mode
+    gltf.py          assemble one figure into GLB bytes, LODs included
+    kit/             the content pack: targets, hair, garments, textures, provenance
+  tests/
+opengl_motion/                      NumPy. Optional extras: mediapipe, rtmw.
+  src/opengl_motion/
+    keypoints.py     the canonical keypoint set, PoseSource protocol, samples
+    backends/        mediapipe.py, rtmw.py (each imports its runtime lazily)
+    solve.py         joint positions to bone rotations on the VRM skeleton
+    clean.py         smoothing, bone-length normalisation, foot contact, loop closure, key reduction
+    clip.py          write VRMC_vrm_animation and glTF animation
+    cli.py           oglc-motion
+```
+
+Engine side (`openglcontext/OpenGLContext/`):
+
+- `character/people.py`: `people_crowd(figures, context)` builds a `WanderingCrowd` from generated figures,
+  and `CharacterModel.from_person()` is a one-line wrapper over the generator when it is installed.
+- Per-instance tint and material variation on skinned instance groups, and per-figure rest-pose
+  variation in `Crowd` if M0 shows neither exists (see *Engine work*).
+- `bin/people_demo.py`, the installed command `oglc-people`: the market square.
+- `ui/` a customiser page generated from the person node's fields (M7).
+
+Both new repositories follow the workspace's New Projects list: `pyproject.toml` with ruff and mypy
+configuration, GitHub CI with the suite and release on push to main when the version is not on PyPI,
+added as submodules installed editable by `uv sync`, an entry in `tools/preflight.toml`, and entries in
+the root `CLAUDE.md` project list.
+
+## 1. Describing a person
+
+### The dimensions
+
+| Dimension | Type | Values and meaning |
+|---|---|---|
+| `gender` | float 0 to 1 plus a label | 0 is the female extreme of the targets, 1 the male; labels `female`, `male`. The continuous value is the macro the targets use, so intermediate bodies exist |
+| `age` | years | child through old age, over the range the target set covers (read in M0). Named bands: `child`, `youth`, `adult`, `middle_aged`, `elderly` |
+| `profession` | name | From a data table of about 30 to begin with (farmer, labourer, shepherd, miller, baker, butcher, smith, carpenter, mason, tanner, weaver, potter, fisher, hunter, innkeeper, servant, cook, merchant, scribe, priest, monk, nun, healer, minstrel, beggar, guard, soldier, knight, lady, lord, child). Adding one is a table row |
+| `wealth` | 0 to 4, named `destitute`, `poor`, `modest`, `comfortable`, `wealthy` | Garment count, fabric, dye, trim, jewellery, cleanliness and mending. Capped by profession (a beggar is not wealthy unless asked) |
+| `weight` | float 0 to 1, named `gaunt`, `lean`, `average`, `stout`, `heavy` | The weight macro |
+| `muscle` | float 0 to 1 | The muscle macro; defaults from profession |
+| `height` | float, metres, or `short`, `average`, `tall` | Within the bounds the age and gender macros give; height moves joints, so it is a shape input |
+| `ancestry` | three weights (African, Asian, Caucasian) summing to 1 | The facial and body macro. A label for the engine, not for the world: a region maps it to its own peoples |
+| `skin_tone` | float 0 to 1 on a measured ramp, with `undertone` | Independent of `ancestry`; defaults to the ancestry's centre |
+| `eye_colour` | `brown`, `hazel`, `green`, `blue`, `grey`, `amber` | The eye materials in the pack carry blue, bluegreen, brown and others; the rest are tints |
+| `hair_colour` | `black`, `dark_brown`, `brown`, `light_brown`, `blonde`, `red`, `grey`, `white` | A melanin model (eumelanin, pheomelanin) per name, so tints are physical rather than arbitrary RGB; grey fraction rises with age |
+| `hair_curl` | float 0 to 1, named `straight`, `wavy`, `curly`, `coily` | Drives the hair card generator and picks among kit styles |
+| `hair_length` | float 0 to 1, or `bald`, `cropped`, `short`, `shoulder`, `long` | Same |
+| `hair_style` | optional name | `bowl`, `braid`, `ponytail`, `tonsure`, `coif`, `afro`, and so on; chosen from profession, rank and fashion otherwise |
+| `facial_hair` | optional name and length | Beards, moustaches; men only unless requested |
+| `distinct` | float 0 to 1 | Spread of the face detail targets: how far from average this face is |
+| `grime` | float 0 to 1 | Dirt and wear on skin and cloth. Follows the squalor setting `opengl_towns` already carries |
+
+### Overrides
+
+Overrides win over everything the sampler or the wardrobe chose, and apply to one person or a group:
+
+- `hat`: a named item or `none`;
+- `crest`: an emblem and its colours, painted on a stated garment region (surcoat chest, left breast,
+  sleeve, back) and on a shield if one is held;
+- `accent`: a colour for the trim slots (hat band, sash, collar, hem, tabard field);
+- `outfit`: a whole named outfit, or `slots` to replace single garments;
+- `affiliation`: a named group (guild, house, watch, order) that supplies default `crest`, `accent`,
+  headgear and an outfit tint, so "the city watch" is one record and thirty people wear it.
+
+### Population
+
+`Population(count, seed, region, rank, ...)` returns `PersonSpec`s.
+
+- Quotas are exact. A marginal such as `hair_colour={'blonde': .10, 'brown': .20, 'red': .02,
+  'black': 'rest'}` is turned into integer counts by the largest-remainder method (10, 20, 2, 68 of 100)
+  and the labels are placed by a seeded permutation. A marginal without quotas (such as age) is sampled
+  from its distribution.
+- The constrained attribute is placed first. Attributes that depend on it are then drawn conditionally.
+  Skin tone, ancestry and curl are drawn from tables conditioned on hair colour and region, so the red
+  heads curl 95% of the time and the people with dark skin mostly have curly or coily hair, as the brief
+  asks. The tables are in `tendencies.toml` with a source for each row; the two values the brief gives are
+  the first rows, and the rest are filled from published population statistics in M2 and reviewed.
+- Tendencies are probabilities, never rules. Any combination can be requested, for one person or for the
+  whole population, and a request's explicit values outrank a table.
+- Region sets the starting distributions: names the five `opengl_towns` styles, each with its own mix of
+  ancestry weights, hair colours, tones and fashions, as data a world author can replace.
+- Each person has a random stream of its own, spawned from the seed and the person's index, so changing
+  the count or one quota changes the labels it governs and nothing else about anyone.
+- Fixed people mix with sampled ones: `fixed=[PersonSpec(...), ...]` holds those places, and
+  `affiliations={'city_watch': 8}` takes eight of the sampled people into a group.
+- Professions follow the region and rank: a commoner population draws professions from a weighted table,
+  and wealth is drawn given profession. A request may fix either.
+
+### The LLM interface
+
+The engine ships no LLM client. It ships what makes a model's output usable:
+
+- `opengl_people.schema()` returns the JSON Schema for a `PopulationRequest` and a `PersonSpec`;
+- `opengl_people.describe()` returns the vocabulary as text for a system prompt: every enumerated value
+  with a one-line meaning, every numeric field with its unit and range, and two worked requests;
+- `validate(data)` returns every error at once, each with the path, the value given and the values
+  allowed, and for a misspelt name the closest allowed one, so a caller can pass the list back to the
+  model for a repair. It uses the engine's `documentvalues` conventions (a value is checked, defaulted or
+  reported, and a part the document cannot be read without raises `DocumentError`).
+- Nothing from a model reaches a file path, a command or code: the request is data, resolved against the
+  kit by name.
+
+`docs/people.rst` shows the Claude API call with the schema as a tool input, a validate-and-repair loop,
+and the example "a hundred commoners" request. A player customising their own avatar uses the same
+`PersonSpec`: the same fields, a page of sliders and menus generated from them (M7), and a rebuild of one
+figure.
+
+## 2. Making the figure
+
+### Shape: targets applied in NumPy (D3)
+
+A MakeHuman target is a text file of vertex indices and displacement vectors. The macro modifiers
+(gender, age, weight, muscle, height, proportions, ancestry) blend a set of corner targets by
+multilinear weights, and detail modifiers (face, torso, limbs, hands and feet) add single targets.
+`shape/` does this in NumPy:
+
+- `targets.py` reads a `.target` file into sparse index and delta arrays;
+- `macros.py` turns macro values into weights over the corner targets. The scheme is read off the target
+  names in the CC0 data and the published MakeHuman user documentation, and checked with a test: at every
+  corner of the macro cube the blended result equals that corner's target, and the weights sum to 1 along
+  each axis. If a fact cannot be had from data or documentation, the CLEAN-ROOM procedure below applies;
+- `space.py` applies a `PersonSpec` to the base mesh: macros first, then the face and body detail targets
+  drawn from `distinct` and the person's random stream.
+
+Cost target: under 10 ms for a body at full resolution, so a hundred people shape in about a second.
+
+### Rig and skin weights
+
+The base mesh has one topology, so skin weights are made once, in Blender, by running `bodyfit.py` and
+`realistic_bodies.py`'s volume-preserving skinning on the reference body. Each person then needs only
+the joint positions: each joint is a fixed weighted average of base vertices, found in the same one-time
+step, so after the shape is applied the joints move with the body and the inverse bind matrices follow.
+The skeleton is the VRM humanoid under a `root`, with the `socket_grip`, `socket_offhand`, `socket_back`
+and `socket_view` bones, the T-pose rest and the `VRMC_vrm` map that `character.py` writes already. No
+Blender runs per person.
+
+Because the rest pose is a T-pose with VRM names, the existing UAL clips play through `retarget.py`'s
+rest-relative method, and hip travel scales with each person's hip height, so strides stay matched to
+leg length. `Locomotion.fit_to_height` and `measure_stride` take care of ground speed.
+
+### Head, eyes, skin
+
+- Skin: the 23 shipped skin textures are blended by ancestry weights and age band, shifted along the
+  tone ramp and the undertone, with a wear layer (grime, ruddiness, sun, age spots, scars from a small kit)
+  baked into one body atlas. Hand-authored extras are not required for tone coverage.
+- Eyes: the pack's eye meshes, with iris colour from the materials or a tint.
+- Eyebrows, lashes, teeth, tongue: from the pack, with eyebrow colour following hair colour.
+- Faces vary through the detail targets, so the same macros do not give the same face.
+
+### Hair
+
+The pack has 10 styles and only `afro01` is curly. Curl and length are continuous in the description, so:
+
+- kit styles carry the colour as a tint on a neutral texture instead of 160 colour-named materials;
+- a parametric hair card generator (`hair.py`) builds styles the kit lacks: strands grouped into ribbon
+  cards with length, curl amplitude and frequency, parting and volume as inputs, textured from a shared
+  strand atlas, weighted rigidly to the head bone. Medieval styles (bowl cut, tonsure, braids, coifs
+  under hats, shoulder-length with a fillet) are parameter presets;
+- beards and moustaches use the same card generator on the jaw;
+- hair colour is a physical model (see the dimensions table), greyed by age, and the tint is applied at
+  draw time in crowd mode and baked in unique mode.
+
+### Clothing and the period
+
+The pack's garments are modern and cover only a few slots, so the medieval wardrobe is authored here and
+is the long item in the plan.
+
+**How a garment fits.** Each garment is authored once against the unmodified `hm08` body and carries an
+`.mhclo`-style binding: each vertex ties to three base vertices with weights and an offset. For any
+shaped body the garment's positions are recomputed from the binding, so a tunic follows `weight`, `age`
+and `height` with no per-person work beyond a gather. Garments are layered (under, body, over, outer),
+and each layer is pushed outward by a margin so layers do not intersect. At extreme `weight` and `muscle`,
+a per-garment ease parameter and a final pass that moves any vertex found inside the layer below back out
+along its normal keep the layers apart.
+
+**Three kinds of garment**, cheapest first:
+
+1. Painted, no geometry: hose, a close-fitting kirtle bodice, sleeves to the wrist, gloves, boots' colour,
+   undershirt at the neck, trim bands. `character.py` `clothe()` already paints a suit by asking where a
+   texel lands on the body; the same rule set, extended with region masks, paints these.
+2. Shell, derived: tunics, gowns, skirts, hoods, cloaks, aprons, tabards. Made from the body's own
+   region masks, offset outward, then flared or draped by a few parameters (hem length, flare, fullness).
+   These are authored as parametric shells in Blender scripts (`arsenal.py` is the pattern), exported
+   as garment records, and drawn from the same record for every person.
+3. Kit pieces, authored once: hats (cap, coif, hood, straw hat, felt hat, circlet, helm), belts and
+   pouches, boots, armour (gambeson, mail shirt, brigandine, plate pieces, surcoat), jewellery. Rigid
+   ones are attached to the head or a socket bone and skinned pieces use the body's weights.
+
+CC0 medieval sources are surveyed first, with the licence of each recorded; anything not CC0 is
+rejected for the shipped kit.
+
+**The wardrobe** (`wardrobe.py`) is a table, not code: for region, profession, rank, gender and age
+band it names the garments per layer, their colour roles and fabrics, and the props a profession carries
+(a smith's apron and hammer socket, a shepherd's crook and hat, a scribe's satchel). Wealth drives:
+
+- layer count and cut: one tunic and braies for `destitute`, under-tunic, over-tunic, hose, belt and
+  hood for `modest`, then a cote-hardie, a mantle, fur or embroidered trim for `wealthy`;
+- dye: undyed linen and wool, madder, woad and weld for the middle; saturated red, blue and
+  black only for the top ranks, following period sumptuary practice, with tint ranges per tier;
+- fabric: roughness, a sheen term for silk, a weave normal map;
+- wear: patches, mending, hem dirt, scaling with `grime` and inversely with wealth.
+
+**Affiliations and overrides** are applied last: an `accent` replaces the trim slots' colour, a `crest`
+is rendered into the atlas as a decal at a named anchor in a garment's UV space (an emblem image or a
+procedural device: field, ordinary, tinctures), and `hat` replaces the headgear slot. Hair that would
+poke through a hat is trimmed by a per-hat mask on the hair cards.
+
+## 3. Crowd mode and the engine
+
+### Shape classes (D5)
+
+`classes.py` defines a lattice over the parameters that change the rest-pose mesh: gender band, age band,
+weight band, muscle band, plus a height scale handled in the skeleton. About 30 to 60 classes cover a
+population. Each person is assigned the nearest class and keeps a per-person uniform scale (height) and
+a mild non-uniform scale on the limbs if `Crowd` can pose it (M0). People in one class share the body mesh,
+the hair mesh when they share a style, and a hat mesh when they share a hat. Variety comes from:
+
+- tints for skin undertone, hair, eyes, and garment colours, as per-instance values;
+- the choice among garment sets, hats, hair styles and props;
+- height scale;
+- the face detail targets, which are folded into a small set of face variants per class;
+- clips with per-person rate and phase (`WanderingCrowd` already varies them).
+
+The number of draws becomes the number of distinct (class, hair, outfit) combinations a population
+uses, which the generator reports so a world author can trade variety against draw count.
+
+### Level of detail
+
+| Level | Source | Target triangles |
+|---|---|---|
+| 0 | `hm08` body shaped, decimated with `opengl_decimate` (UV seams and borders preserved) | 8,000 |
+| 1 | the 1,591-vertex proxy mesh from the pack, bound to the shaped body | 2,000 |
+| 2 | the 741-vertex proxy | 700 |
+| 3 | an octahedral impostor from the existing baker | 2 |
+
+Hair, clothing and eyes are merged into the body's draw at levels 2 and 3. The levels are added with
+`model.add_level()`, which already keeps one skeleton over all of them. The numbers are targets that M5
+measures against the crowd harness (`tests/helpers/_crowd_perf_harness.py`).
+
+### Textures
+
+One person at 1,024 pixels square is 5.6 MB uncompressed with mips, so 100 uniquely textured people are
+about 560 MB. Unique mode compresses and crowd mode shares:
+
+- crowd mode uses per-class atlases at 512 and a neutral albedo that tints take, so memory scales with
+  the number of classes, not people;
+- GPU-compressed output (BC7, ASTC, ETC2) goes in KTX 2 with `KHR_texture_basisu`. `opengl_basisu` decodes
+  these; an encoder is a separate tool (the basis_universal command-line encoder, Apache-2.0) and is
+  listed as a build-time dependency of the content pack;
+- budgets per person at level 0 are an output of M5, not an input.
+
+### Engine work, only where M0 shows a gap
+
+- Per-instance colour or material index on skinned instance groups (`pbr.vert` has the index; the skinned
+  path and the shadow depth pass must agree on it, as the crowd shadow fix required).
+- `Crowd` posing figures whose rest-pose joint offsets differ, or at least a per-figure scale on the
+  skeleton, so people of different height share clips. If the GPU skeleton pass assumes one rest pose per
+  build, the build key becomes the shape class and height is per-instance scale on the model matrix, with
+  stride matched through `Gait`.
+- A check for `check_still_frame`, `check_scaling` and `check_mirrored_render` on the new draw paths,
+  per `CLAUDE.md`'s defect-class list.
+
+## 4. Motion from video
+
+### What the pipeline does
+
+```
+video  ->  per-frame keypoints  ->  clean  ->  solve  ->  clean  ->  clip
+           (backend, 2D + 3D)      (filter,    (bone      (foot     (VRMC_vrm_animation,
+                                    bone-       rotations  contact,  glTF animation)
+                                    length)     on VRM)    loop)
+```
+
+`oglc-motion capture video.mp4 --name shrug --out shrug.vrma [--loop] [--trim 1.2:3.8] [--mirror]
+[--root-motion in-place|travel]` writes a clip on the canonical VRM skeleton, and `oglc-motion preview`
+plays it on a figure in a window. Any avatar plays it through the same rest-relative retarget the UAL
+clips use, so one acted clip serves every person, and a `ClipMap` role (`wave`, `shrug`, `work_hammer`)
+names it.
+
+### Backends
+
+| Backend | Gives | Licence status | Notes |
+|---|---|---|---|
+| MediaPipe Pose Landmarker (BlazePose GHUM) | 33 landmarks, 2D and 3D "world" coordinates in metres with the origin at the hips; includes heel, foot index and hand points | Apache-2.0 code; weights to confirm in M0 | Default. One person, CPU real time, `pip install` |
+| RTMW through ONNX Runtime | Whole-body 133 keypoints with 3D variants (body, hands, face) | Apache-2.0 code in MMPose; weights to confirm | For hands and faces and several people. No PyTorch; the ONNX export is used directly |
+| SMPL-family models (HMR2.0, WHAM, TRAM) | Body model fits | Non-commercial body model licence | Excluded |
+| AGPL detectors (Ultralytics YOLO) | Person boxes | AGPL | Excluded; RTMDet is the detector with RTMW |
+
+A `PoseSource` protocol returns, per frame, joint positions in a canonical keypoint set, a confidence per
+joint and a timestamp. Backends import their runtime when constructed, so the package installs and tests
+without either. Adding a backend is one file.
+
+### Solving, and what does not come from keypoints
+
+Joint positions give bone directions. They do not give twist about the bone, and monocular depth is
+noisy. The solver:
+
+- normalises bone lengths per frame to the canonical skeleton (the landmarks' limb lengths vary
+  frame to frame);
+- sets each bone's rotation to turn its rest direction onto the observed direction, parent first;
+- recovers twist from the extra keypoints (the pinky and index points give the forearm twist, heel and
+  foot-index give the foot's roll and yaw, the shoulders and hips give the spine's), and otherwise from
+  an anatomical default blended towards the previous frame;
+- applies joint limits from `character/hanim.py`'s limits table;
+- smooths with a One Euro filter (speed-adaptive) on positions, then a quaternion filter on rotations;
+- detects foot contact from the foot's height and speed, pins the planted foot with two-bone IK (the
+  engine's `solve_reach` method in `character.py`), and reconstructs root motion from the hips with the
+  skating removed; in-place output drops it for locomotion clips;
+- closes a cycle: for `--loop`, finds the best loop point, crossfades the ends, and reports the residual;
+- reduces keys with a rotation-error tolerance, so a 30 fps clip of 3 seconds stores about a third of the
+  keys.
+
+Face and fingers are optional: with RTMW's hand points, finger curls map to the VRM digit bones for
+gestures; without, hands keep an idle shape.
+
+### How it is tested without a video
+
+The ground truth is the engine's own: take a UAL clip, run forward kinematics on the VRM skeleton to get
+joint positions, add noise of a stated size and depth error, run the solver, and compare angles with the
+original clip. This runs in CI with no model, no camera and no media file, and sets the accuracy the
+solver is held to (mean joint angle error in degrees per bone group, foot-skating distance in metres).
+Backends are tested with a short CC0 or self-recorded clip stored in the repository with its provenance,
+skipped where the runtime is absent. `oglc-gait` and `oglc-character-sheet` check the finished clip's
+stride and foot landings by eye and by number.
+
+## Licensing and clean room
+
+- Data under CC0 (the system assets, targets and base mesh, subject to M0 item 1) is used directly, with
+  `kit/provenance.json` recording source, licence and the licence text for every file shipped.
+- MPFB's Python code is GPL-3.0 and is not copied, translated or read for structure. The generator does
+  not import it. It may be installed in a scratch Blender to extract the target data files, as a user would.
+- The macro-combination scheme and the target file format are taken from the data and the published
+  documentation. If a fact is needed that only the MakeHuman or MPFB source states, the CLEAN-ROOM.md
+  procedure applies: a Reader sub-agent reads the source and writes a facts-only specification into
+  `openglcontext/specs/` (the directory beside `gaussian-splats.md`), the Implementer sees only the spec,
+  and the code cites the spec.
+- Pose models are optional extras installed by the user; no model weights are shipped in the wheels. Weights
+  licences are recorded in `docs/` and checked by a test that reads the pinned model hashes.
+- Medieval kit pieces from third parties are CC0 only, each with a provenance entry.
+- Content delivery: the kit is a content pack (`contentpacks`, `release-assets.py`), downloaded on first
+  use, since the targets and textures run to hundreds of megabytes.
+
+## Budgets and the tests that hold them
+
+| Quantity | Target | Test |
+|---|---|---|
+| Quota exactness | counts equal the integer quotas for every count from 1 to 500 | property test on largest-remainder |
+| Conditional tendencies | observed rate within a binomial interval of the table over 10,000 samples | statistical test with a fixed seed |
+| Determinism | same request, same bytes | hash test; also one person stable when the count changes |
+| Macro corners | blended result equals the corner target exactly | unit test against the data |
+| Figure loads | every sampled figure loads as a `CharacterModel`, `Humanoid` resolves, 23+ UAL clips map | test over 100 sampled people |
+| Fit | no garment vertex inside the layer below by more than 1 mm over the corner bodies | geometric test at the extremes of weight, muscle, age |
+| Height | within 2 cm of the request | test |
+| Triangles | per level within the table above | test |
+| Generation time | under 50 ms a person at level 0 excluding textures; 100 people in under 10 s | `serial` timing test |
+| Draws | a 100-person crowd draws in at most the number of distinct combinations plus 6 | `check_scaling` and the crowd harness |
+| Still frame | a still crowd's second frame makes, fills and compiles nothing | `check_still_frame` |
+| Solver accuracy | held to the round-trip numbers recorded in M6a | synthetic round trip |
+| Visual | a character sheet of 24 people, in `tests/reference_images/` | visual regression |
+
+Every milestone is red/green: the test exists and fails before the code. Logic that would live in a
+window-bound class (the customiser page, the preview window) is a plain object taking its inputs, with a
+thin shell around it.
+
+## Documentation and demo
+
+- New `docs/people.rst`: the description, the population request, the LLM workflow, unique and crowd modes,
+  the kit and its licences, the budgets. New `docs/motion.rst` (or a section of `docs/characters.rst`):
+  `oglc-motion`, the backends, the accuracy figures.
+- `docs/characters.rst`: a section on populations beside "A crowd that walks about".
+- `docs/structure.rst`, the directory map in `openglcontext/CLAUDE.md`, and `plans/PROJECT-PLAN.md` (a row
+  for this plan, added with this commit).
+- Root `CLAUDE.md`: entries for `opengl_people` and `opengl_motion` when the repositories exist.
+- The demo `oglc-people` is an installed command: a market square of 100 commoners with the brief's hair
+  mix, a guard patrol in a shared livery, a few hero figures in unique mode, and a keyboard-driven
+  customiser for the player's own avatar. It uses the cloth and metal materials the engine's other demos
+  use, with garment textures from the kit.
+- A second demo clip in the repository, acted out and captured by `oglc-motion`, shown on three
+  different people.
+
+## Milestones
+
+Sizes are relative: S a few days, M about a week, L two weeks or more.
+
+| M | What | Size | Gate |
+|---|---|---|---|
+| M0 | Confirm the four facts. Fetch the target set; record licence text. Read the `.target` and `.mhclo` formats from files. Read the engine for per-instance variation and rest-pose variation. Measure 100 unique against 100 instanced figures. Fetch the pose models and record weights licences | S | Go or stop on licences; D5's lattice size from the measurement |
+| M1 | `opengl_people` repository. `shape/`; macros tested at corners; reference body rigged once in Blender; `gltf.py` writes one figure; it loads, plays a UAL clip, appears on a character sheet. A Quaternius body bound to `hm08` for the comparison | L | G1: D4 decided from the side-by-side sheets and the cost of the binding |
+| M2 | `spec.py`, `population.py`, `tendencies.toml`, schema, `describe()`, `validate()`. A population of bare bodies with the correct quotas. A Claude API example in the docs | M | Distribution tests pass; a model fills in the schema from the sentence in the brief |
+| M3 | Skin, eyes, eyebrows, grime; hair kit and the hair card generator; beards; ageing and greying | L | A sheet of 24 faces and heads in varied colouring |
+| M4 | Garment binding; fit pass; painted layer; shells; first kit of about 12 pieces; the wardrobe table for `english` and `fantasy`; wealth and professions; affiliation, accent, crest, hat overrides | L, then more for the other regions | Sheets of every profession at every wealth; fit test at extremes |
+| M5 | Shape classes; LODs; per-instance tint and any `Crowd` change; `people_crowd`; budgets; `oglc-people` with 100 commoners | L | Crowd harness numbers; draw count; still-frame and scaling checks |
+| M6a | `opengl_motion` repository; keypoint set; solver; cleaner; clip writer; synthetic round trip | M | Accuracy numbers recorded |
+| M6b | MediaPipe backend; RTMW backend; `oglc-motion capture` and `preview`; the acted demo clip | M | A phone video of a person becomes a clip that plays on three avatars with no foot skating over 2 cm |
+| M7 | Customiser page from the person node (`ui/generate.py`); X3D carrying a person; remaining regions; documentation; the content pack published with `release-assets.py` | M | Preflight on both projects; documentation checklist |
+
+M6 does not depend on M1 to M5: it needs only the VRM skeleton and the UAL clips. It can start after M0,
+in parallel.
+
+## Risks
+
+| Risk | Effect | Handling |
+|---|---|---|
+| 100 unique skinned meshes cost more than measured | Draw cost at 2,000 people | Crowd mode and the lattice are in the design; M0 sets the lattice size |
+| Texture memory | 100 unique atlases are 560 MB | Crowd-mode sharing, compression, budgets reported by the generator |
+| Garment intersections at extremes | Visible skin through cloth at heavy, muscular or child bodies | Ease per garment, a push-out pass, a geometric fit test across the corners |
+| Authoring volume for period clothing | M4 is the longest item | A small kit first (about 12 pieces) with parametric shells; painted layers cover most of the cheap tiers |
+| Target data licence is not CC0 as shipped | D3 fails | M0 stops the plan there; the alternative is a smaller hand-built shape set on `hm08` using Blender's shape keys |
+| Monocular depth and twist | Wobbly arms, wrong forearm roll | Extra keypoints, joint limits, temporal filters, accuracy tested on the synthetic round trip |
+| Foot skating | Clips look wrong on the ground | Contact detection and IK; measured with `oglc-gait` |
+| Pose weights licence forbids redistribution | Backends cannot ship | They never ship; the user installs the runtime and the package downloads or the user points at weights |
+| Stereotyped correlations | A population reads as caricature | Tables are data with sources, tendencies are probabilities, and every value is overridable per person or per population |
+| Hair cards look flat | Close-up quality | Level 0 hair can be mesh from the kit; cards are for the long tail of styles |
+
+## Questions for review
+
+1. D4: build on the `hm08` body rather than on the Quaternius bodies, given what it buys (every shipped
+   asset fits it, children and the old are real shapes) and what it changes (the figures stop sharing a
+   face and hands with hill-runner and twig-bb).
+2. D1 and D2: two new repositories, or one.
+3. D7: person as a record first and a node in M7, or a node from the start.
+4. The initial profession list and the regions to cover first. This plan proposes `english` and `fantasy`
+   first, then the other three `opengl_towns` styles.
+5. Whether children are in scope for crowds. The targets cover them; the wardrobe and the locomotion
+   (shorter stride, faster cadence) need their own rows.
+6. Whether a live webcam preview is wanted in M6b or only files.
+7. Where the authoring Blender scripts live: `grass-clumps/` with the others, or inside `opengl_people`.
