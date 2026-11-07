@@ -18,7 +18,10 @@ so no runtime matrix is applied; non-identity tile transforms are a bake-time co
 (§7).
 """
 import logging
+import os
 import struct
+import threading
+import weakref
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any, Optional, Union
 
@@ -78,6 +81,25 @@ _Scene = Union["GLTFScene", "_CombinedScene"]
 _LoaderFn = Callable[["RuntimeTile"], "tuple[_Scene, int]"]
 
 
+#: Scenes already parsed, by the file they came from and its size and time.  A dataset that names one content file from several
+#: tiles (a prop placed many times, a glTF node carrying ``MSFT_lod``) has it parsed once; each tile then draws the same nodes
+#: through a transform of its own (:class:`GLTileUploader`).  Weak, so a scene nothing draws is dropped.
+_SCENES: "weakref.WeakValueDictionary[tuple, GLTFScene]" = weakref.WeakValueDictionary()
+_SIZES: "weakref.WeakKeyDictionary[GLTFScene, int]" = weakref.WeakKeyDictionary()     # the bytes each was read from
+_SCENE_LOCK = threading.Lock()
+_PARSING: "dict[tuple, threading.Lock]" = {}
+
+
+def _content_key(uri: Any) -> tuple:
+    """What names one content file's parse: the file, and for one on disk its size and time."""
+    place = str(uri)
+    try:
+        stat = os.stat(place)
+    except (OSError, ValueError):
+        return (place,)
+    return (place, stat.st_mtime_ns, stat.st_size)
+
+
 def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
     """A tile loader that reads content from local paths or http(s) URLs.
 
@@ -88,15 +110,27 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
         scenes: "list[GLTFScene]" = []
         nbytes = 0
         for uri in tile.content_uris:
-            data = fetch.read_bytes(uri, cache_dir=cache_dir)
-            nbytes += len(data)
-            # Where the tile came from, so a texture named beside the tileset
-            # rather than embedded in every tile still resolves.
-            base = fetch.dir_of(uri)
-            scenes.append(gltf.load_gltf(
-                _strip_b3dm(data),
-                base_url=base if fetch.is_url(uri) else None,
-                base_dir=None if fetch.is_url(uri) else base))
+            key = _content_key(uri)
+            with _SCENE_LOCK:
+                lock = _PARSING.setdefault(key, threading.Lock())
+            with lock:
+                found = _SCENES.get(key)
+                if found is not None:
+                    scenes.append(found)
+                    nbytes += _SIZES.get(found, 0)
+                    continue
+                data = fetch.read_bytes(uri, cache_dir=cache_dir)
+                nbytes += len(data)
+                # Where the tile came from, so a texture named beside the tileset
+                # rather than embedded in every tile still resolves.
+                base = fetch.dir_of(uri)
+                parsed = gltf.load_gltf(
+                    _strip_b3dm(data),
+                    base_url=base if fetch.is_url(uri) else None,
+                    base_dir=None if fetch.is_url(uri) else base)
+                _SIZES[parsed] = len(data)
+                _SCENES[key] = parsed
+                scenes.append(parsed)
         scene: _Scene = scenes[0] if len(scenes) == 1 else _CombinedScene(scenes)
         return scene, nbytes
     return load
@@ -251,6 +285,8 @@ class GLTileUploader:
 
     def __init__(self, own_materials: bool = True) -> None:
         self.own_materials = own_materials
+        #: How many drawables are made from each scene, by the scene: what decides when its GL objects are deleted.
+        self._uses: dict[int, int] = {}
 
     def upload(self, tile: "RuntimeTile",
                payload: "tuple[_Scene, int]") -> "tuple[Any, int]":
@@ -258,11 +294,15 @@ class GLTileUploader:
         # content_transform, not world_transform: it carries the rotation from the
         # content's own up axis into the tile's Z-up frame as well as the placement.
         m = tile.content_transform
+        key = id(scene)
+        uses = self._uses.get(key, 0)
+        self._uses[key] = uses + 1
         drawable: Any
-        if np.allclose(m, np.identity(4)):
+        if uses == 0 and np.allclose(m, np.identity(4)):
             drawable = scene.group
         else:
-            # content_transform is column-vector (M·p); MatrixTransform is row-vector (p·M).
+            # content_transform is column-vector (M·p); MatrixTransform is row-vector (p·M).  A scene a tile before this one
+            # holds is drawn through a transform of its own, since the same nodes cannot stand in two places bare.
             drawable = MatrixTransform(localMatrix=m.T, children=[scene.group])
         if self.ground is not None:
             from OpenGLContext.scenegraph.terrain.ground import (
@@ -274,8 +314,26 @@ class GLTileUploader:
             mount_ground(drawable, self.ground,
                          material=getattr(scene, 'materials', {}).get(GROUND_MATERIAL),
                          model=m.T)
-        drawable.dispose = _make_dispose(drawable, self.own_materials)
+        drawable.dispose = self._releaser(key, drawable)
+        drawable.shared_scene = scene          # holds the scene, and so its entry in the parse table, while the tile is drawn
         return drawable, nbytes
+
+    def _releaser(self, key: int, drawable: Any) -> Callable[[], None]:
+        """A drawable's ``dispose``: the scene's GL objects are deleted when the last tile that holds the scene is released."""
+        released = {'done': False}
+
+        def dispose() -> None:
+            if released['done']:
+                return
+            released['done'] = True
+            remaining = self._uses.get(key, 1) - 1
+            if remaining > 0:
+                self._uses[key] = remaining
+                return
+            self._uses.pop(key, None)
+            _make_dispose(drawable, self.own_materials)()
+
+        return dispose
 
     def release(self, drawable: Any) -> None:
         dispose = getattr(drawable, 'dispose', None)

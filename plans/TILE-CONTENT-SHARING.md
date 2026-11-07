@@ -26,4 +26,7 @@ tree, the geometry and the GL buffers are made again for every tile that names t
 
 ## Status
 
-Not started. The loading and release changes that precede it are in `aa3acc02`.
+Built: `make_tile_loader` keeps parsed scenes in a weak table keyed by file, size and time, and `GLTileUploader` draws each tile's
+copy through a transform of its own and deletes the GL objects when the last tile holding the scene is released. Tests are in
+`tests/unit/test_tiles3d_gltf_uploader_extra.py`. Open: the memory accounting counts a shared file once per tile, and there is
+no `check_still_frame` or draw-count test over a world of many tiles naming one prop.

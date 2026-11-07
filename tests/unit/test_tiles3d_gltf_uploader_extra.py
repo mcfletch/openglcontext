@@ -174,3 +174,53 @@ def test_upload_applies_non_identity_transform():
     # A MatrixTransform wrapper is inserted (drawable is not the bare group).
     assert drawable is not group
     assert group in drawable.children
+
+
+def _two_tiles_naming_one_file(tmp_path):
+    path = build_sample_tileset(str(tmp_path))
+    with open(path) as fh:
+        doc = json.load(fh)
+    ts = build_runtime_tileset(doc, base_uri=str(tmp_path) + os.sep)
+    first = ts.root
+    second = types.SimpleNamespace(content_uris=list(first.content_uris), content_transform=first.content_transform)
+    return first, second
+
+
+def test_two_tiles_naming_one_file_share_one_parsed_scene(tmp_path, monkeypatch):
+    first, second = _two_tiles_naming_one_file(tmp_path)
+    parses = []
+    original = U.gltf.load_gltf
+    monkeypatch.setattr(U.gltf, 'load_gltf', lambda *a, **k: (parses.append(1), original(*a, **k))[1])
+    load = U.make_tile_loader()
+    scene_a, _ = load(first)
+    scene_b, _ = load(second)
+    assert scene_a is scene_b and len(parses) == 1
+
+
+def test_a_file_that_changed_is_parsed_again(tmp_path):
+    first, second = _two_tiles_naming_one_file(tmp_path)
+    load = U.make_tile_loader()
+    scene_a, _ = load(first)
+    path = str(first.content_uris[0])
+    with open(path, 'ab') as fh:
+        fh.write(b'\0' * 4)                      # a glb's trailing padding: the file is another size and time now
+    scene_b, _ = load(second)
+    assert scene_a is not scene_b
+
+
+def test_a_shared_scene_is_released_when_the_last_tile_holding_it_is(monkeypatch):
+    released = []
+    monkeypatch.setattr(U, '_make_dispose', lambda drawable, own=True: (lambda: released.append(drawable)))
+    up = GLTileUploader()
+    scene = types.SimpleNamespace(group=Group())
+    identity = types.SimpleNamespace(content_transform=np.identity(4))
+    moved = np.identity(4)
+    moved[0, 3] = 9.0
+    elsewhere = types.SimpleNamespace(content_transform=moved)
+    one, _ = up.upload(identity, (scene, 1))
+    two, _ = up.upload(elsewhere, (scene, 1))
+    assert one is not two and scene.group in two.children       # each tile draws the one set of nodes through a transform of its own
+    up.release(one)
+    assert not released                                          # the other tile still draws them
+    up.release(two)
+    assert len(released) == 1                                    # the last release deletes them, once
