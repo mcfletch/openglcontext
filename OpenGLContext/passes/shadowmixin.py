@@ -521,6 +521,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # once, and reuse it for every cascade (each cascade still packs its own
         # light-space modelviews, but the group membership is identical).
         grouping = self._depthGrouping(occluders)
+        # R6: then each cascade is drawn with the casters that reach its own volume: the near cascade of a streamed world is a few
+        # tiles, and drawing the whole union into it leaves the GPU to clip what the frame already paid to submit
+        reach = self._cascadeCasters(occluders, [(view, proj) for view, proj, _far, reused in cascades if not reused])
+        reach_iter = iter(reach)
         lights = []
         cascade_splits = []
         biases = []
@@ -529,8 +533,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             if not reused:
                 if not smap.bind_layer(base_layer + c, self.shadow_resolution, self._array_layers()):
                     return None
+                reaching = next(reach_iter)
+                if len(reaching) == len(occluders):
+                    cascade_occluders, cascade_grouping = occluders, grouping
+                else:
+                    cascade_occluders, cascade_grouping = reaching, self._depthGrouping(reaching)
                 try:
-                    self._renderDepth(occluders, view, proj, grouping=grouping)
+                    self._renderDepth(cascade_occluders, view, proj, grouping=cascade_grouping)
                 finally:
                     smap.unbind()
             lights.append((view, proj))
@@ -1074,6 +1083,22 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         another, and a world paging tiles in and out does not accumulate every
         tile it has ever held. :meth:`_refreshCasterData` turns the frame over.
         """
+        entries = self._casterEntries(records)
+        points: list[np.ndarray] = []
+        boxes: list[np.ndarray] = []
+        for entry in entries:
+            if entry is None:
+                continue
+            points.append(entry[2])
+            boxes.append(entry[3])
+        return (np.concatenate(points, axis=0) if points else None,
+                np.asarray(boxes, dtype='d') if boxes else None)
+
+    def _casterEntries(self, records: list) -> list[Optional[tuple]]:
+        """Each record's ``(transform, volume, world points, AABB corners)`` from the per-caster memo, or ``None`` where it has no volume.
+
+        One entry per record, in the records' own order; what the memo does not hold is derived together.
+        """
         current = self._caster_geometry_cache
         if current is None:
             current = self._caster_geometry_cache = {}
@@ -1101,15 +1126,29 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 continue
             entries[at] = current[key] = (record[2], record[3],
                                           found[0], found[1])
-        points: list[np.ndarray] = []
-        boxes: list[np.ndarray] = []
-        for entry in entries:
-            if entry is None:
-                continue
-            points.append(entry[2])
-            boxes.append(entry[3])
-        return (np.concatenate(points, axis=0) if points else None,
-                np.asarray(boxes, dtype='d') if boxes else None)
+        return entries
+
+    def _cascadeCasters(self, occluders: list, views: Sequence[tuple[np.ndarray, np.ndarray]]) -> list[list]:
+        """For each ``(light view, light projection)``, the occluders whose world boxes reach its volume, in the occluders' order.
+
+        A box outside any one face of the volume, with all eight corners, cannot shadow what the volume holds. A caster with no
+        box is kept for every volume. The boxes are the memo's, so this costs one product and a comparison for the lot.
+        """
+        entries = self._casterEntries(occluders)
+        boxed = [index for index, entry in enumerate(entries) if entry is not None]
+        if not boxed:
+            return [list(occluders) for _view in views]
+        corners = np.ones((len(boxed), 8, 4))
+        corners[:, :, :3] = [boxes[3] for boxes in (entries[index] for index in boxed) if boxes is not None]
+        unboxed = [index for index, entry in enumerate(entries) if entry is None]
+        result: list[list] = []
+        for view, proj in views:
+            clip = corners @ (np.asarray(view, dtype='d') @ np.asarray(proj, dtype='d'))
+            w = clip[:, :, 3:4]
+            outside = ((clip[:, :, :3] < -w).all(axis=1) | (clip[:, :, :3] > w).all(axis=1)).any(axis=1)
+            keep = sorted([boxed[k] for k in np.nonzero(~outside)[0]] + unboxed)
+            result.append([occluders[index] for index in keep])
+        return result
 
     def _turnOverCasterGeometry(self) -> None:
         """Start a fresh frame's memo, keeping the last one as the fallback.

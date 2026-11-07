@@ -60,6 +60,13 @@ class Shape(basenodes.Shape):
     #: Another name for `castShadow`, which engine code uses
     castsShadow = field.AliasField('castsShadow', 'castShadow')
 
+    # A shape drawn into the shadow maps and not into the frame: a stand-in for
+    # shapes that are drawn but cast nothing of their own. A tile of a town is a
+    # draw for each of its several dozen materials; its shadow is one silhouette,
+    # which one shadow-only shape of all its triangles draws in one call. OGLC
+    # extension, not X3D's.
+    shadowOnly = field.newField('shadowOnly', 'SFBool', 1, False)
+
     def publishProperties(self, mode: Any) -> None:
         """Give `mode` the appearance's X3D line, point and fill properties
 
@@ -114,6 +121,8 @@ class Shape(basenodes.Shape):
     def Render(self, mode: Any = None) -> Any:
         """Do run-time rendering of the Shape for the given mode"""
         if not self.geometry:
+            return
+        if self.shadowOnly and not getattr(mode, 'shadow_pass', False):
             return
         self.publishProperties(mode)
 

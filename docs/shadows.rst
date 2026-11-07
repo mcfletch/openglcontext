@@ -122,6 +122,18 @@ The flag is on the shape, not on the geometry, because one geometry can be
 shared by a shape that casts and a shape that does not. In a glTF file, set it
 with :ref:`OGLC_castsShadow <castsshadow>` in a node's ``extras``.
 
+A shape with ``shadowOnly`` set is drawn into the shadow maps and not into the
+frame. Many shapes that share one silhouette, such as the several dozen
+materials of one tile of a town, cast it as one shadow-only shape of all their
+triangles with ``castShadow`` cleared on each of them: the pass then makes one
+draw for the group in each cascade. The shape has no alpha test in the depth
+pass, so a cut-out material stays a caster of its own. In a glTF file, set it
+with :ref:`OGLC_shadowOnly <shadowonly>`.
+
+Each cascade of a directional light is drawn with the casters whose bounds reach
+that cascade's volume, so a world of many tiles draws the few near the camera
+into the near cascade and the whole of the scene into the far one.
+
 One Technique per Light Type
 ----------------------------
 

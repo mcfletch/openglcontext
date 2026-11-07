@@ -602,6 +602,28 @@ the same name; the add-on in `OpenGLContext-editor
 <https://github.com/mcfletch/openglcontext-editor>`__ writes it. In the
 scenegraph, the flag becomes :ref:`Shape.castShadow <optout>`.
 
+.. _shadowonly:
+
+A node drawn into the shadow maps only
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``OGLC_shadowOnly`` to ``1`` in a node's ``extras`` to draw that node's geometry into the shadow maps and leave it out of
+the frame. It stands in for geometry that is drawn some other way: a tile of many materials draws one shape for each, and its
+shadow is one silhouette. Put the tile's triangles in one mesh on a shadow-only node, set ``OGLC_castsShadow`` to ``0`` on the
+nodes that are drawn, and the shadow pass makes one draw for the tile. The flag, like ``OGLC_castsShadow``, says what that node
+does and does not reach its children. A cut-out material (leaves, grass) belongs on a node that casts, not in the proxy: the
+proxy has no alpha test.
+
+.. code-block:: json
+
+   "nodes": [
+       {"mesh": 0, "name": "Walls", "extras": {"OGLC_castsShadow": 0}},
+       {"mesh": 1, "name": "Roof", "extras": {"OGLC_castsShadow": 0}},
+       {"mesh": 2, "name": "Silhouette", "extras": {"OGLC_shadowOnly": 1}}
+   ]
+
+In the scenegraph, the flag becomes ``Shape.shadowOnly``.
+
 .. _omi:
 
 OMI extensions

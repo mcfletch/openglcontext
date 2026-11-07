@@ -83,6 +83,8 @@ log = logging.getLogger(__name__)
 #: The ``extras`` key a node says with that its geometry is not to be drawn
 #: into the shadow maps. See :func:`_casts_shadow`.
 CASTS_SHADOW = 'OGLC_castsShadow'
+#: The ``extras`` key that makes a node's geometry shadow-only: in the shadow maps, out of the frame. See :func:`_shadow_only`.
+SHADOW_ONLY = 'OGLC_shadowOnly'
 
 
 class GLTFScene(object):
@@ -525,6 +527,17 @@ def _casts_shadow(node: Any) -> bool:
     return bool(extras[CASTS_SHADOW])
 
 
+def _shadow_only(node: Any) -> bool:
+    """Whether this node's own geometry is drawn into the shadow maps and not into the frame.
+
+    The key is ``OGLC_shadowOnly``. A node of one merged mesh of a whole tile's triangles, with every node of the same tile marked
+    ``OGLC_castsShadow: false``, is a shadow drawn in one call instead of one for each material. Like ``OGLC_castsShadow`` it says
+    what one node does and does not reach its children.
+    """
+    extras = getattr(node, 'extras', None)
+    return isinstance(extras, dict) and bool(extras.get(SHADOW_ONLY, False))
+
+
 def _beside_fields(node: Any, **values: Any) -> None:
     """Attach glTF-only values to *node* as plain attributes.
 
@@ -659,7 +672,7 @@ class _SceneBuilder:
         self.tex_cache: dict = {}
         # decoded mesh shapes + local bounds, per mesh index and whether the
         # node referencing it casts a shadow (that is a property of the Shape)
-        self.mesh_cache: dict[tuple[int, bool], list] = {}
+        self.mesh_cache: dict[tuple[int, bool, bool], list] = {}
         # SceneGraph holds the DEF registry; every node's Transform is registered
         # under a DEF so a caller can grab it by name (see _def_name).
         self.scene_graph = SceneGraph()
@@ -732,11 +745,11 @@ class _SceneBuilder:
 
     def mesh_shapes(self, mesh_index: int,
                     world: Optional[np.ndarray] = None,
-                    casts: bool = True) -> list:
-        # Keyed by the casting flag as well as the mesh, because the flag is a
-        # property of the node and the shape is what carries it: a box used for
+                    casts: bool = True, shadow_only: bool = False) -> list:
+        # Keyed by the casting flags as well as the mesh, because the flags are a
+        # property of the node and the shape is what carries them: a box used for
         # a wall that does not cast and a plinth that does is two shapes.
-        key = (mesh_index, bool(casts))
+        key = (mesh_index, bool(casts), bool(shadow_only))
         if key in self.mesh_cache:
             return self.mesh_cache[key]
         shapes = []
@@ -750,6 +763,8 @@ class _SceneBuilder:
                 shapes.append((shape, bounds))
                 if not casts and hasattr(shape, 'castShadow'):
                     shape.castShadow = False
+                if shadow_only and hasattr(shape, 'shadowOnly'):
+                    shape.shadowOnly = True
                 # A hook may have put something else here entirely, which has
                 # no geometry of its own to ask about.
                 geo = getattr(shape, 'geometry', None)
@@ -874,14 +889,14 @@ class _SceneBuilder:
             copies = []
             for placement in placements:
                 placed = placement @ world
-                for shape, bounds in self.mesh_shapes(node.mesh, placed, node_casts):
+                for shape, bounds in self.mesh_shapes(node.mesh, placed, node_casts, _shadow_only(node)):
                     children.append(MatrixTransform(localMatrix=placement,
                                                     children=[shape]))
                     self._record_part(placed, shape, bounds)
                     copies.append((shape, bounds))
             self._register_deformation(node, node_index, copies)
         elif node.mesh is not None:
-            shapes = self.mesh_shapes(node.mesh, world, node_casts)
+            shapes = self.mesh_shapes(node.mesh, world, node_casts, _shadow_only(node))
             if placements is not None:
                 # One node per mesh primitive holding every placement, sharing
                 # the mesh's geometry and appearance -> one render record, and

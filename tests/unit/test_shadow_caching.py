@@ -898,3 +898,43 @@ class TestFarCascadeCullCompleteness:
         # depth pass and can still shadow the far cascade.
         assert 'far_only' in union_survivors
         assert 'near_control' in union_survivors     # union is a superset of near
+
+
+class TestDirectionalCascadesDrawOnlyWhatReachesThem:
+    """Each cascade of a directional light is drawn with the casters whose boxes reach its volume, not with every caster the light's
+    union of cascades holds: a near cascade over a streamed world is a few tiles, and the far one is the scene."""
+
+    def _render(self, records):
+        m = ShadowMapMixin()
+        m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_resolution = 512
+        m._effectiveCascades = lambda: 3
+        m._array_layers = lambda: 4
+        m._toRender_cache = records
+        m._caster_aabb = ShadowMapMixin._casterWorldAABBCorners(records)
+        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        self.drawn: list[list] = []
+        m._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
+        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None)
+        camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
+        camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
+        m._renderDirectional(_FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)), 0, 0, camera_view, camera_proj,
+                             occluder_points=np.array([[0, 0, 10], [0, 0, -60]], dtype='d'))
+
+    @staticmethod
+    def _holds(cascade, record):
+        return any(r is record for r in cascade)
+
+    def test_a_far_caster_is_not_drawn_into_the_near_cascade(self):
+        near = _record(_moved(0.0, 8.0), FakeVolume(_unit_box()))
+        far = _record(_moved(0.0, -55.0), FakeVolume(_unit_box()))
+        self._render([near, far])
+        assert len(self.drawn) == 3
+        assert self._holds(self.drawn[0], near) and not self._holds(self.drawn[0], far)     # the cascade at the camera
+        assert self._holds(self.drawn[-1], far)                                              # the farthest reaches it
+
+    def test_a_caster_with_no_volume_is_drawn_into_every_cascade(self):
+        unbounded = _record(np.eye(4), None)
+        near = _record(_moved(0.0, 8.0), FakeVolume(_unit_box()))
+        self._render([near, unbounded])
+        assert all(self._holds(cascade, unbounded) for cascade in self.drawn)

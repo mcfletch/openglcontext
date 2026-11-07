@@ -16,6 +16,7 @@ from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.writer import SceneNode, write_glb
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.loaders.gltf.scene import _light_node
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -142,3 +143,54 @@ def test_a_flagged_node_still_draws_and_still_frames_the_camera():
     shape = _shapes(scene.group)[0]
     assert shape.geometry is not None
     assert float(scene.radius) > 0.0
+
+
+SHADOW_ONLY = 'OGLC_shadowOnly'
+
+
+def test_a_node_can_say_it_is_drawn_into_the_shadow_maps_only():
+    _scene, shapes = _loaded(SceneNode(mesh=_slab(), extras={SHADOW_ONLY: True}))
+    assert bool(shapes[0].shadowOnly) is True and shapes[0].castShadow
+
+
+def test_a_shape_is_drawn_in_the_frame_unless_the_file_says_otherwise():
+    _scene, shapes = _loaded(SceneNode(mesh=_slab()))
+    assert bool(shapes[0].shadowOnly) is False
+
+
+def test_one_mesh_can_be_a_shadow_proxy_in_one_node_and_drawn_in_another():
+    mesh = _slab()
+    _scene, shapes = _loaded(SceneNode(mesh=mesh, extras={SHADOW_ONLY: True}), SceneNode(mesh=mesh))
+    assert sorted(bool(s.shadowOnly) for s in shapes) == [False, True]
+
+
+class _Geometry(basenodes.Box):
+    """A geometry that counts how it is asked to draw."""
+
+    drawn = 0
+
+    def depthDraw(self, mode):
+        self.drawn += 1
+        return True
+
+    def render(self, **_):
+        self.drawn += 1
+
+
+def _mode(shadow):
+    import types
+    return types.SimpleNamespace(shader_mode=True, shader_program=object(), shadow_pass=shadow, visible=True)
+
+
+@pytest.mark.parametrize('shadow, expected', [(False, 0), (True, 1)])
+def test_a_shadow_only_shape_draws_into_the_shadow_maps_and_not_the_frame(shadow, expected):
+    geometry = _Geometry()
+    shape = Shape(geometry=geometry, shadowOnly=True)
+    shape.Render(_mode(shadow))
+    assert geometry.drawn == expected
+
+
+def test_an_ordinary_shape_draws_in_the_shadow_pass():
+    geometry = _Geometry()
+    Shape(geometry=geometry).Render(_mode(True))
+    assert geometry.drawn == 1
