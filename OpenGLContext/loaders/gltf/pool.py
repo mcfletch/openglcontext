@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import threading
+import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -35,6 +36,17 @@ class TextureCache(dict):
     def __init__(self, pool: Optional['MaterialPool'] = None) -> None:
         super().__init__()
         self.pool = pool
+
+
+_POOLED: 'weakref.WeakSet[Any]' = weakref.WeakSet()
+
+
+def is_pooled(material: Any) -> bool:
+    """Whether ``material`` belongs to a :class:`MaterialPool`: other documents draw with it, so no one document's disposal deletes its textures."""
+    try:
+        return material in _POOLED
+    except TypeError:
+        return False
 
 
 class MaterialPool:
@@ -59,6 +71,9 @@ class MaterialPool:
             made = build()
             with self._lock:
                 found = self._found.setdefault(key, made)
+                material = getattr(found, 'material', None)
+                if material is not None:
+                    _POOLED.add(material)
         return found
 
     @staticmethod

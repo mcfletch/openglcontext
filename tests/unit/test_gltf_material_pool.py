@@ -110,3 +110,22 @@ def test_a_tile_loader_shares_materials_between_the_tiles_of_a_dataset(tmp_path)
     first, _n = load(Tile(str(tmp_path / 'a.glb')))
     second, _m = load(Tile(str(tmp_path / 'b.glb')))
     assert _shape(first).appearance is _shape(second).appearance
+
+
+def test_a_pooled_materials_textures_are_not_deleted_with_the_tile_that_released_it(monkeypatch):
+    """Other resident tiles draw with the same textures, so releasing one tile leaves them."""
+    import types
+
+    from OpenGLContext import context as context_module
+    from OpenGLContext.loaders.tiles3d import gltf_uploader
+
+    deleted = []
+    monkeypatch.setattr(gltf_uploader, '_dispose_material_textures', lambda material, cache: deleted.append(material))
+    monkeypatch.setattr(context_module, 'getCurrentContext', lambda: types.SimpleNamespace(
+        cache=types.SimpleNamespace(getData=lambda *a, **k: None, getHolder=lambda *a, **k: None)))
+    pool = MaterialPool()
+    pooled = _shape(gltf.load_gltf(_glb(), pool=pool))
+    alone = _shape(gltf.load_gltf(_glb(colour=(10, 200, 10, 255))))
+    drawable = types.SimpleNamespace(children=[pooled, alone])
+    gltf_uploader._make_dispose(drawable, True)()
+    assert deleted == [alone.appearance.material]

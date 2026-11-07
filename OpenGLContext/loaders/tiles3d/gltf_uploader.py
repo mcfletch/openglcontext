@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 import numpy as np
 
 from OpenGLContext.loaders import gltf
-from OpenGLContext.loaders.gltf.pool import MaterialPool
+from OpenGLContext.loaders.gltf.pool import MaterialPool, is_pooled
 from OpenGLContext.loaders.tiles3d import fetch
 from OpenGLContext.scenegraph.group import Group
 from OpenGLContext.scenegraph.transform import MatrixTransform
@@ -203,7 +203,9 @@ def _dispose_material_textures(material: Any, cache: Any) -> None:
 
     A tile's maps are built from its own images; they are not shared with
     other tiles, so deleting them on eviction frees texture memory without
-    disturbing anything still resident.
+    disturbing anything still resident. The materials of a
+    :class:`~OpenGLContext.loaders.gltf.pool.MaterialPool` are shared, and
+    :func:`_make_dispose` does not pass them here.
     """
     from OpenGL.GL import glDeleteTextures
     for texture_node in (getattr(material, 'textures', None) or {}).values():
@@ -263,7 +265,7 @@ def _make_dispose(drawable: Any, own_materials: bool = True) -> Callable[[], Non
             for appearance in (getattr(geometry, 'appearance', None),
                                getattr(shape, 'appearance', None)):
                 material = getattr(appearance, 'material', None)
-                if material is not None and id(material) not in seen_materials:
+                if material is not None and id(material) not in seen_materials and not is_pooled(material):
                     seen_materials.add(id(material))
                     _dispose_material_textures(material, cache)
 

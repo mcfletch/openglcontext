@@ -897,7 +897,9 @@ shapes sorted by material does that setup a few dozen times instead of once a
 shape; in a town of tiles it was a quarter of the shapes, where it had been
 all of them. A material tagged for a hook is never shared, since the hook may
 change it. A change to a shared appearance is a change to every shape that
-draws it. The tileset loader pools each dataset's tiles.
+draws it. The tileset loader pools each dataset's tiles. Releasing a tile
+deletes the textures of the materials only it holds; the textures of pooled
+materials stay for the tiles still drawing with them.
 
 .. _names:
 
