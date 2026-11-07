@@ -37,6 +37,7 @@ LIMITS: dict[str, tuple[Optional[float], Optional[float]]] = {
     'scale': (0.05, 1.0),
     'interval': (1, None),
     'rest': (0, None),
+    'range': (0.0, None),
     'priority': (0.0, None),
     'distortion': (0.0, 1.0),
     'reflectance': (0.0, 1.0),
@@ -76,6 +77,7 @@ class PlanarReflector(Varied, node.Node):
     scale = field.newField('scale', 'SFFloat', 1, 0.5)
     interval = field.newField('interval', 'SFInt32', 1, 3)
     rest = field.newField('rest', 'SFInt32', 1, 0)
+    range = field.newField('range', 'SFFloat', 1, 0.0)
     priority = field.newField('priority', 'SFFloat', 1, 1.0)
     distortion = field.newField('distortion', 'SFFloat', 1, 0.0)
     enabled = field.newField('enabled', 'SFBool', 1, True)

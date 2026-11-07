@@ -280,6 +280,13 @@ def _scaled(size: tuple[int, int], scale: float) -> tuple[int, int]:
     return (reflection.texels(size[0] * scale), reflection.texels(size[1] * scale))
 
 
+def _distance_to_corners(eye: np.ndarray, corners: np.ndarray) -> float:
+    """How far ``eye`` is from the box that holds ``corners``, 0 inside it."""
+    low, high = corners.min(axis=0), corners.max(axis=0)
+    outside = np.maximum(np.maximum(low - np.asarray(eye, 'd')[:3], np.asarray(eye, 'd')[:3] - high), 0.0)
+    return float(np.linalg.norm(outside))
+
+
 class ReflectionPlanner:
     """Each frame's mirrors, from the views' draw lists to a :class:`ReflectionPlan`."""
 
@@ -389,8 +396,10 @@ class ReflectionPlanner:
         plane = reflection.place_plane(local, record[2])
         if plane is None:
             return None
-        return _Surface(record, reflector, rough, plane,
-                        np.asarray(reflection.world_corners(local, record[2]), 'd'))
+        corners = np.asarray(reflection.world_corners(local, record[2]), 'd')
+        if reflector.range > 0.0 and _distance_to_corners(viewer, corners) > float(reflector.range):
+            return None
+        return _Surface(record, reflector, rough, plane, corners)
 
     def _mirror(self, frame: Any, members: list[_Surface], eye: np.ndarray
                 ) -> Optional[_Seen]:

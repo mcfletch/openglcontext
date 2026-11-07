@@ -51,6 +51,13 @@ The node's fields are read every frame, so a change takes effect on the next.
        likes; at 3 it is drawn every third frame at the most, reprojected for
        the camera in between, and drawn at once when the camera has moved too
        far for that. It cannot rest longer than its ``interval``.
+   * - ``range``
+     - 0
+     - How far from the viewer, in metres, the mirror's bounds may be for its
+       reflection to be drawn. Beyond it the mirror draws no reflection and
+       costs no scene draw. 0 sets no limit. Mirrors that are long (a river)
+       are made in segments, each with bounds of its own, so that the range
+       follows the water.
    * - ``priority``
      - 1.0
      - Weight against the other mirrors in view when a frame cannot draw them

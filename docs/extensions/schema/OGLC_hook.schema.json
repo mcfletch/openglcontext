@@ -64,7 +64,8 @@
         "depth": {"type": "number", "minimum": 0, "default": 0, "description": "Metres below the surface's lowest point the volume reaches."},
         "reflect": {"type": "boolean", "default": true, "description": "Whether the water mirrors the shore."},
         "reflectionInterval": {"type": "integer", "minimum": 1, "maximum": 30, "default": 1, "description": "The most frames the reflection goes without being drawn again."},
-        "reflectionRest": {"type": "integer", "minimum": 0, "maximum": 30, "default": 0, "description": "The fewest frames a reflection that is still good goes without being drawn again."}
+        "reflectionRest": {"type": "integer", "minimum": 0, "maximum": 30, "default": 0, "description": "The fewest frames a reflection that is still good goes without being drawn again."},
+        "reflectionRange": {"type": "number", "minimum": 0, "default": 0, "description": "How far from the viewer in metres the water's bounds may be for its reflection to be drawn; 0 is no limit."}
       }
     },
     "mirror": {

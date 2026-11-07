@@ -760,3 +760,15 @@ def test_a_still_camera_has_no_drift():
     planner.plan([_frame([record])], ATLAS, BIG)
     later = planner.plan([_frame([record])], ATLAS, NOTHING)
     assert later.candidates[0].valid and later.candidates[0].drift == 0.0
+
+
+def test_a_mirror_beyond_its_range_of_the_viewer_is_not_drawn_and_one_within_it_is():
+    near = _mirror(reflector=PlanarReflector(range=50.0))               # 8 m from the eye
+    far = _mirror(5.0, reflector=PlanarReflector(range=2.0))
+    assert ReflectionPlanner().plan([_frame([near])], ATLAS, BIG).draws != []
+    assert ReflectionPlanner().plan([_frame([far])], ATLAS, BIG).draws == []
+
+
+def test_a_mirror_with_no_range_is_drawn_at_any_distance():
+    far = _mirror(5.0, reflector=PlanarReflector(range=0.0))
+    assert ReflectionPlanner().plan([_frame([far])], ATLAS, BIG).draws != []

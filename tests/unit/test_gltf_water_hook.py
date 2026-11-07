@@ -326,3 +326,10 @@ def test_a_tag_can_ask_for_the_reflection_to_rest_between_draws():
 def test_water_rests_between_reflections_by_default_not_at_all():
     _scene, shape = _loaded({'kind': 'water', 'material': 'engine'})
     assert shape.appearance.material.reflector.rest == 0
+
+
+def test_a_tag_can_confine_the_reflection_to_a_range_of_the_viewer():
+    _scene, shape = _loaded({'kind': 'water', 'material': 'engine', 'reflectionRange': 150})
+    assert shape.appearance.material.reflector.range == 150
+    _scene, plain = _loaded({'kind': 'water', 'material': 'engine'})
+    assert plain.appearance.material.reflector.range == 0

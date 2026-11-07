@@ -71,7 +71,7 @@ KIND = 'mirror'
 #: Each parameter a tag may give, and the type its value is read as. A
 #: number is held to :data:`~OpenGLContext.scenegraph.reflector.LIMITS`.
 PARAMETERS: dict[str, type] = {
-    'scale': float, 'interval': int, 'rest': int, 'priority': float, 'distortion': float,
+    'scale': float, 'interval': int, 'rest': int, 'range': float, 'priority': float, 'distortion': float,
     'reflectance': float, 'replace': bool,
 }
 

@@ -165,7 +165,9 @@ def _reflection(material: Any, params: Mapping[str, object], values: DocumentVal
     Water mirrors the shore, whatever material the artist gave it. ``reflect: false`` switches the reflection off, which leaves the
     water showing the sky: each reflection is a draw of the scene, which a river past a town spends much of its frame time on.
     ``reflectionInterval`` (1 to 30) is the most frames a reflection may go without being redrawn, and ``reflectionRest`` (0 to 30)
-    the fewest, which is what lowers the cost; the most is raised to it where it is less.
+    the fewest, which is what lowers the cost; the most is raised to it where it is less. ``reflectionRange`` (metres, 0 for no limit)
+    is how far from the viewer the water's bounds may be for its reflection to be drawn at all; a river made of segments of its own
+    reflects only where a viewer is near, and is flat water elsewhere.
     """
     if not values.flag(params.get('reflect'), True, 'the water reflection'):
         # a reflector that is switched off, since water with none at all is given the shared one
@@ -181,6 +183,9 @@ def _reflection(material: Any, params: Mapping[str, object], values: DocumentVal
         rest = int(values.number(params['reflectionRest'], 0.0, 'the water reflection rest', minimum=0.0, maximum=30.0))
         # a reflection cannot rest longer than it may go without a draw
         material.reflector = material.reflector.varied(rest=rest, interval=max(rest, int(material.reflector.interval)))
+    if params.get('reflectionRange') is not None:
+        reach = values.number(params['reflectionRange'], 0.0, 'the water reflection range', minimum=0.0, maximum=1e6)
+        material.reflector = material.reflector.varied(range=float(reach))
 
 
 def water_hook(ctx: "hooks.HookContext") -> None:

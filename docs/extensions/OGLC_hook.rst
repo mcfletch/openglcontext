@@ -132,6 +132,13 @@ inside. See :doc:`../water`.
        meanwhile; a camera that has moved too far has it drawn at once. Each
        draw is a draw of the scene, so 3 spends a third of the cost. The
        interval is raised to it where it is less.
+   * - ``reflectionRange``
+     - number
+     - 0
+     - How far from the viewer, in metres, the water's bounds may be for its
+       reflection to be drawn; beyond it the water is flat and costs no scene
+       draw. 0 sets no limit. A river written as segments of about 100 m has
+       its reflection only near the viewer.
 
 ``mirror``
 ----------
