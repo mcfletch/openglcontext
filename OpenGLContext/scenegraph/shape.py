@@ -67,6 +67,11 @@ class Shape(basenodes.Shape):
     # extension, not X3D's.
     shadowOnly = field.newField('shadowOnly', 'SFBool', 1, False)
 
+    # Whether the shape is solid to physics. A shape that is drawn and walked
+    # through -- the cards of grass and weeds, a banner -- leaves a scene's
+    # collision mesh without it. OGLC extension, not X3D's.
+    collides = field.newField('collides', 'SFBool', 1, True)
+
     def publishProperties(self, mode: Any) -> None:
         """Give `mode` the appearance's X3D line, point and fill properties
 

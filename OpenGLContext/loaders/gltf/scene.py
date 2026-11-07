@@ -85,6 +85,8 @@ log = logging.getLogger(__name__)
 CASTS_SHADOW = 'OGLC_castsShadow'
 #: The ``extras`` key that makes a node's geometry shadow-only: in the shadow maps, out of the frame. See :func:`_shadow_only`.
 SHADOW_ONLY = 'OGLC_shadowOnly'
+#: The ``extras`` key that lets the player and physics bodies pass through a node's geometry. See :func:`_collides`.
+COLLIDES = 'OGLC_collides'
 
 
 class GLTFScene(object):
@@ -527,6 +529,18 @@ def _casts_shadow(node: Any) -> bool:
     return bool(extras[CASTS_SHADOW])
 
 
+def _collides(node: Any) -> bool:
+    """Whether this node's own geometry is solid to physics; true unless ``OGLC_collides`` says false.
+
+    A card of grass or a weed is drawn and walked through. Like ``OGLC_castsShadow`` it says what one node does and does not reach
+    its children.
+    """
+    extras = getattr(node, 'extras', None)
+    if not isinstance(extras, dict) or COLLIDES not in extras:
+        return True
+    return bool(extras[COLLIDES])
+
+
 def _shadow_only(node: Any) -> bool:
     """Whether this node's own geometry is drawn into the shadow maps and not into the frame.
 
@@ -672,7 +686,7 @@ class _SceneBuilder:
         self.tex_cache: dict = {}
         # decoded mesh shapes + local bounds, per mesh index and whether the
         # node referencing it casts a shadow (that is a property of the Shape)
-        self.mesh_cache: dict[tuple[int, bool, bool], list] = {}
+        self.mesh_cache: dict[tuple[int, bool, bool, bool], list] = {}
         # SceneGraph holds the DEF registry; every node's Transform is registered
         # under a DEF so a caller can grab it by name (see _def_name).
         self.scene_graph = SceneGraph()
@@ -745,11 +759,12 @@ class _SceneBuilder:
 
     def mesh_shapes(self, mesh_index: int,
                     world: Optional[np.ndarray] = None,
-                    casts: bool = True, shadow_only: bool = False) -> list:
+                    casts: bool = True, shadow_only: bool = False,
+                    collides: bool = True) -> list:
         # Keyed by the casting flags as well as the mesh, because the flags are a
         # property of the node and the shape is what carries them: a box used for
         # a wall that does not cast and a plinth that does is two shapes.
-        key = (mesh_index, bool(casts), bool(shadow_only))
+        key = (mesh_index, bool(casts), bool(shadow_only), bool(collides))
         if key in self.mesh_cache:
             return self.mesh_cache[key]
         shapes = []
@@ -765,6 +780,8 @@ class _SceneBuilder:
                     shape.castShadow = False
                 if shadow_only and hasattr(shape, 'shadowOnly'):
                     shape.shadowOnly = True
+                if not collides and hasattr(shape, 'collides'):
+                    shape.collides = False
                 # A hook may have put something else here entirely, which has
                 # no geometry of its own to ask about.
                 geo = getattr(shape, 'geometry', None)
@@ -889,14 +906,14 @@ class _SceneBuilder:
             copies = []
             for placement in placements:
                 placed = placement @ world
-                for shape, bounds in self.mesh_shapes(node.mesh, placed, node_casts, _shadow_only(node)):
+                for shape, bounds in self.mesh_shapes(node.mesh, placed, node_casts, _shadow_only(node), _collides(node)):
                     children.append(MatrixTransform(localMatrix=placement,
                                                     children=[shape]))
                     self._record_part(placed, shape, bounds)
                     copies.append((shape, bounds))
             self._register_deformation(node, node_index, copies)
         elif node.mesh is not None:
-            shapes = self.mesh_shapes(node.mesh, world, node_casts, _shadow_only(node))
+            shapes = self.mesh_shapes(node.mesh, world, node_casts, _shadow_only(node), _collides(node))
             if placements is not None:
                 # One node per mesh primitive holding every placement, sharing
                 # the mesh's geometry and appearance -> one render record, and

@@ -182,3 +182,23 @@ class TestAPlacementSetIsCollectedAtEveryPlacement:
     def test_a_set_with_no_placements_contributes_nothing(self) -> None:
         empty = InstancedShape(geometry=_quad_ifs())
         assert extract_trimesh(basenodes.Group(children=[empty])) is None
+
+
+def test_a_shape_that_does_not_collide_adds_no_triangles_to_the_world():
+    """Foliage cards are drawn and walked through: a shape says it does not collide and the world is the others'."""
+    solid, leaves = _shape(_quad_ifs()), _shape(_quad_ifs(z=10.0))
+    leaves.collides = False
+    group = basenodes.Group(children=[solid, leaves])
+    points, triangles = extract_trimesh(group)
+    assert len(triangles) == 2 and float(points[:, 2].max()) <= 1.0 + 1e-9        # the one quad at z in [-1, 1], not the one at z around 10
+
+
+def test_a_shape_collides_unless_it_says_otherwise():
+    assert bool(_shape(_quad_ifs()).collides) is True
+
+
+def test_a_scene_of_shapes_that_do_not_collide_has_no_world():
+    shape = _shape(_quad_ifs())
+    shape.collides = False
+    assert extract_trimesh(basenodes.Group(children=[shape])) is None
+    assert scene_bounds(basenodes.Group(children=[shape])) is None

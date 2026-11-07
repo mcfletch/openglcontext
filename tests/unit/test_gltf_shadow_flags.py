@@ -194,3 +194,22 @@ def test_an_ordinary_shape_draws_in_the_shadow_pass():
     geometry = _Geometry()
     Shape(geometry=geometry).Render(_mode(True))
     assert geometry.drawn == 1
+
+
+COLLIDES = 'OGLC_collides'
+
+
+def test_a_node_can_say_it_is_walked_through():
+    _scene, shapes = _loaded(SceneNode(mesh=_slab(), extras={COLLIDES: False}))
+    assert bool(shapes[0].collides) is False
+
+
+def test_a_shape_collides_unless_the_file_says_otherwise():
+    _scene, shapes = _loaded(SceneNode(mesh=_slab()))
+    assert bool(shapes[0].collides) is True
+
+
+def test_one_mesh_can_collide_in_one_node_and_not_in_another():
+    mesh = _slab()
+    _scene, shapes = _loaded(SceneNode(mesh=mesh, extras={COLLIDES: False}), SceneNode(mesh=mesh))
+    assert sorted(bool(s.collides) for s in shapes) == [False, True]

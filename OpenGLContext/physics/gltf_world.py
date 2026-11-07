@@ -184,7 +184,8 @@ def iter_meshes(node: Any, world_matrix: Optional[np.ndarray] = None,
     one's proxy stands in for its children. ``skip(node)`` true leaves that
     node's whole subtree out without reading it. Instanced geometry reached by
     several transforms is met once per instance, and a node inside itself is
-    met once; cycles are detected on the current path, not globally. With
+    met once; a shape whose ``collides`` is false (foliage cards, anything the
+    player walks through) is drawn but not met; cycles are detected on the current path, not globally. With
     ``tagged``, a node that carries an ``omiPhysics`` tag is met once, with the
     tag, and what is under it is left out: its body stands for it.
     """
@@ -211,7 +212,7 @@ def iter_meshes(node: Any, world_matrix: Optional[np.ndarray] = None,
             yield from iter_meshes(node.proxy, world, groups, ancestry, skip, tagged)
             return
     geom = getattr(node, 'geometry', None)
-    if geom is not None:
+    if geom is not None and getattr(node, 'collides', True):
         yield MeshSite(node, groups, world, geom)
     for child in getattr(node, 'children', None) or ():
         yield from iter_meshes(child, world, groups, ancestry, skip, tagged)

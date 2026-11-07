@@ -624,6 +624,23 @@ proxy has no alpha test.
 
 In the scenegraph, the flag becomes ``Shape.shadowOnly``.
 
+.. _collides:
+
+A node the player walks through
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``OGLC_collides`` to ``0`` in a node's ``extras`` to leave that node's geometry out of the scene's collision mesh. The node
+is drawn as usual; walkers and physics bodies pass through it. Cut-out cards (grass, weeds, leaves) are the use: they are drawn
+as flat or crossed quads, and a collision mesh made from those quads is a wall the player cannot see. The flag, like
+``OGLC_castsShadow``, says what that node does and does not reach its children.
+
+.. code-block:: json
+
+   {"mesh": 3, "name": "weed_card", "extras": {"OGLC_collides": 0}}
+
+In the scenegraph, the flag becomes ``Shape.collides``, true by default, and ``physics.gltf_world.iter_meshes`` (which the
+scenery colliders, the walker and X3D's collision sensing read) does not meet a shape whose ``collides`` is false.
+
 .. _omi:
 
 OMI extensions
