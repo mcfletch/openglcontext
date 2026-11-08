@@ -990,8 +990,15 @@ are usable were found by rendering each one, and plain cloth was made for the re
   then shows through it, so the shirt is still trimmed under the vest and its hem is toothed.
 - Armour: the packs hold no body armour; their helmets are fantasy or AGPL3. Body-surface shells (pauldrons, bracers,
   gorget, greaves) built with `front_panel`'s approach, and CC0 or CC-BY sources outside the packs, are open.
-- Open: traditional hair styles (pigtails, mid-length, coiled braids) as generated hair cards, the toothed shirt hem under a
-  vest, trousers (`workpants`) billowing past an apron.
+- Hair (`hair.py`): `Head.of` measures the skull from the body's vertices (the reach along a direction from the eye-level
+  centre, from the vertices within 5 degrees, or the nearest in angle where they are sparse); a cap of 7 rings by 28 stands
+  10 mm off it and cards 14 mm. Cards are ribbons textured from one atlas (four locks with alpha-cut ends, plain strands for the
+  cap, a plait pattern for ropes, a leather tie), held at the scalp point they grow from so they move with the head. A first
+  version stood 2 to 3 cm off the skull and read as a hat; the radius is now a ray-cast one and the clearances 10 and 14 mm.
+- Styles: flowing (to 20 cm and 42 cm below the ear), high and low pigtails, coiled braids over the ears, a crown braid and a
+  plait. 1,900 to 2,600 triangles each.
+- Open: the cap is a smooth shell with a visible edge, card roots at the crown stand up in shards on `flowing`, the crown braid
+  is ragged, hair is `high` only, and armour shells.
 
 ## Decided in review
 
