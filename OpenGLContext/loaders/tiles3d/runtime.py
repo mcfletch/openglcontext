@@ -170,6 +170,10 @@ class TilesetRuntime:
         """How many loaded tiles wait for an update to upload them to the GPU."""
         return len(self._ready_payloads)
 
+    def settled(self) -> bool:
+        """Whether every tile asked for has been loaded and uploaded"""
+        return self.residency.loading() == 0 and self.pending_uploads == 0
+
     def discard(self, tile: "RuntimeTile") -> None:
         """Forget a tile that has left the tree, and release what it drew.
 

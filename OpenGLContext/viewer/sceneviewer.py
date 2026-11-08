@@ -273,6 +273,12 @@ class SceneViewerMixin( CaptionMixin,
     _flyPath: Any = None
     _flyStart: float = 0.0
     _flyDone: bool = False
+    #: The walk along a route file (:mod:`OpenGLContext.viewer.walkroute`): the
+    #: route, read on first use; when the walk began, None while the dataset is
+    #: still arriving; and the frames in a row it has been settled for.
+    _walk: Any = None
+    _walkStart: Optional[float] = None
+    _walkSettled: int = 0
     #: The shelf, built on first use.
     _library: Any = None
     #: The library entry currently open, or None when the source came from
@@ -290,6 +296,8 @@ class SceneViewerMixin( CaptionMixin,
         def addEventHandler(self, eventType: str, *arguments: Any,
                             **named: Any) -> Any: ...
         def triggerRedraw(self, force: int = 0) -> Any: ...
+        def mark(self, name: str, /, **fields: Any) -> None: ...
+        def OnQuit(self, event: Any = None) -> None: ...
         def getSceneGraph(self) -> Any: ...
         def getViewPlatform(self) -> Any: ...
         def setupPhysics(self, enable: bool = False) -> bool: ...
@@ -1236,6 +1244,45 @@ class SceneViewerMixin( CaptionMixin,
         self._flyDone = fraction >= 1.0
         return True
 
+    # -- the walk ---------------------------------------------------------
+    #: Frames the dataset must have stayed settled for before a walk starts.
+    WALK_SETTLE_FRAMES = 30
+
+    def advanceWalkRoute(self) -> bool:
+        """Put the camera where the route says, once the dataset has arrived.  Returns whether to redraw.
+
+        The camera waits at the route's start until the source has had every
+        tile it asked for for :data:`WALK_SETTLE_FRAMES` frames in a row, so a
+        walk begins in a world and not in its loading. The walk is timed by the
+        wall clock, as a player's is, and ends the session with the marks
+        ``walk-start`` and ``walk-end`` around it.
+        """
+        path = self.options.walk_route
+        if not path or not self.sceneLoaded:
+            return False
+        from OpenGLContext import quaternion
+        from OpenGLContext.viewer.walkroute import WalkRoute
+        if self._walk is None:
+            self._walk = WalkRoute.read(path, self.options.walk_speed)
+        route = self._walk
+        distance = 0.0
+        if self._walkStart is None:
+            self._walkSettled = self._walkSettled + 1 if self.adapter.settled() else 0
+            if self._walkSettled >= self.WALK_SETTLE_FRAMES:
+                self._walkStart = self._now()
+                self.mark('walk-start', length=round(route.length, 1), speed=route.speed,
+                          seconds=round(route.duration(), 1))
+        else:
+            distance = (self._now() - self._walkStart) * route.speed
+        platform = self.getViewPlatform()
+        platform.setPosition([float(v) for v in route.position_at(distance)])
+        platform.quaternion = quaternion.fromXYZR(0, 1, 0, -route.heading_at(distance))
+        if self._walkStart is not None and distance >= route.length:
+            self.mark('walk-end', length=round(route.length, 1))
+            self.options.walk_route = None
+            self.OnQuit()
+        return True
+
     # -- the caption ------------------------------------------------------
     def updateOverlay(self) -> None:
         """Recompose the caption: what is loaded, which camera, and how you move."""
@@ -1326,7 +1373,7 @@ class SceneViewerMixin( CaptionMixin,
             self.triggerRedraw(1)
         elif self.physicsWalking:
             self.stepPhysics()
-        elif self.advanceFlyThrough() or self.advanceTurntable() \
+        elif self.advanceFlyThrough() or self.advanceWalkRoute() or self.advanceTurntable() \
                 or animated or streamed or hooked:
             self.triggerRedraw(1)
         if self.recording:

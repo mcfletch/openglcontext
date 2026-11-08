@@ -557,6 +557,8 @@ OpenGLContext/
 │   └── playback.py   # A MovieTexture's movie decoded into one texture per
 │                     # context -- docs/x3d.rst#x3d-movies
 ├── viewer/           # The embeddable viewer behind oglc-view -- docs/viewer.rst
+│   ├── walkroute.py  # A route file's eye positions walked by the camera, and
+│   │                 # where it faces -- no GL -- docs/viewer.rst#viewer-walk-route
 │   └── adapters/     # One per format: read it, and present it to a viewer
 ├── windowsystem/     # The window a Context draws in, one module per toolkit,
 │   │                 # and choose(): which one a definition opens -- docs/backends.rst

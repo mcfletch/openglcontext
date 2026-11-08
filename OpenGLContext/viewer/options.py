@@ -174,6 +174,11 @@ class ViewerOptions:
     video_fps: int = 30
     #: Walk the camera along the scene's own viewpoints while recording.
     fly_through: bool = False
+    #: A route file for the camera to walk (:mod:`OpenGLContext.viewer.walkroute`),
+    #: from where the scene has settled, ending the session when it is walked.
+    walk_route: Optional[str] = None
+    #: Metres a second to walk the route at; None for the file's own.
+    walk_speed: Optional[float] = None
 
     def window(self) -> dict[str, Any]:
         """The :class:`ContextDefinition` fields for the viewer's window.

@@ -78,6 +78,10 @@ class TilesAdapter(TilesReader, SceneAdapter):
         return ViewerScene(group=group, center=tuple(self.center),
                            radius=self.radius, pose=pose, metric=metric)
 
+    def settled(self) -> bool:
+        """Whether every tile the camera's view asks for has loaded and uploaded"""
+        return self.terrain is None or bool(self.terrain.runtime.settled())
+
     def update(self, viewer: Any) -> bool:
         """Page tiles in for wherever the camera now is.  Once a frame."""
         if self.terrain is None:

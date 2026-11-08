@@ -46,6 +46,10 @@ class Residency:
         self._tick += 1
         self._recency[tile] = self._tick
 
+    def loading(self) -> int:
+        """How many tiles have been asked for and are not yet ready to upload"""
+        return sum(1 for state in self._state.values() if state == TileState.LOADING)
+
     def get_state(self, tile: "RuntimeTile") -> str:
         return self._state.get(tile, TileState.UNLOADED)
 

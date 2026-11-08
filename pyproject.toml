@@ -429,6 +429,7 @@ open_audit_sanctioned = [
     "OpenGLContext.stalltrace",
     "OpenGLContext.telemetry",
     "OpenGLContext.video",
+    "OpenGLContext.viewer.walkroute",   # the route file the user names with --walk-route
     "OpenGLContext.userpaths",
     "OpenGLContext.contextconfig",
     "OpenGLContext.move.bindingstore",

@@ -150,6 +150,10 @@ class SceneAdapter(SceneReader):
         """
         return self.present(self.read(source))
 
+    def settled(self) -> bool:
+        """Whether everything the source has been asked for has arrived; True for a source read once"""
+        return True
+
     def update(self, viewer: Any) -> bool:
         """Per-frame work for a source that is still arriving.
 

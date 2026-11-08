@@ -574,6 +574,35 @@ Give the recording something that moves:
   opened afterwards walks its own viewpoints from its start, and the camera
   stays at the last viewpoint when the walk ends.
 
+.. _viewer-walk-route:
+
+Walking a route
+~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   OPENGLCONTEXT_TELEMETRY=walk.jsonl oglc-view town/tileset.json --walk-route town/walk.json
+   oglc-view town/tileset.json --walk-route town/walk.json --walk-speed 5
+
+``--walk-route`` walks the camera along the eye positions in a JSON file and
+exits at the end of them, so a session is a repeatable walk through a world:
+
+.. code-block:: json
+
+   {"speed": 3.0, "points": [[x, y, z], [x, y, z]]}
+
+``points`` are eye positions in the world's coordinates and ``speed`` is metres
+a second; ``--walk-speed`` replaces it. The camera faces along the route,
+looking four metres ahead so a turn is a gradual turn of the head. It waits at
+the first point until a streamed dataset has loaded every tile it asked for, for
+thirty frames in a row, and the walk is timed by the wall clock as a player's
+is. The viewer records the marks ``walk-start`` (``length``, ``speed``,
+``seconds``) and ``walk-end`` in the session telemetry
+(:doc:`telemetry`), which bound the frames a report judges.
+``oglc-town bake`` writes a ``walk.json`` of the streets with each town, and
+``tools/walkthrough.py`` in the workspace walks every sample and reports whether
+it held sixty frames a second.
+
 .. rst-class:: technical
 
 Recording needs `pyopengl-video <https://pypi.org/project/pyopengl-video/>`__,

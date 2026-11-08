@@ -131,7 +131,9 @@ game rules.
 
 .. _marks-engine:
 
-The engine marks the camera's moves between viewpoints itself:
+``oglc-view --walk-route`` marks ``walk-start`` and ``walk-end`` around a route
+it walks (:ref:`viewer-walk-route`). The engine marks the camera's moves
+between viewpoints itself:
 
 .. list-table::
    :header-rows: 1

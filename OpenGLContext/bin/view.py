@@ -266,6 +266,12 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                         action='store_true',
                         help="walk the camera along the scene's own viewpoints, "
                              'in the order it declares them')
+    parser.add_argument('--walk-route', dest='walk_route', metavar='FILE',
+                        help='walk the camera along the route in this JSON file once the scene has '
+                             'loaded, then exit; with OPENGLCONTEXT_TELEMETRY the walk is recorded '
+                             'between the marks walk-start and walk-end')
+    parser.add_argument('--walk-speed', dest='walk_speed', type=float, metavar='M/S',
+                        help="metres a second to walk the route at (default the file's)")
     parser.add_argument('--capture', '--capture-image', dest='capture',
                         metavar='PATH',
                         help='render to PATH (PNG) after settling, then exit')
