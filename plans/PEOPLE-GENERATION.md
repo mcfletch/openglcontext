@@ -845,6 +845,55 @@ layout above is the target; `spec`, `population`, `wardrobe` and `folk` are not 
 Usability notes from using it are in the `opengl_people` README: unitless height, linked ancestry
 controls, a tab bar widget, presets, units and named ends on sliders, undo and save.
 
+## Clothing assets: licence audit (2026-11-08)
+
+The asset-pack pages at static.makehumancommunity.org list a licence per pack and per asset. The
+`.mhclo` file of each garment declares its own, and the two disagree. Seven CC0-labelled packs
+(`shoes01`, `skirts01`, `pants01`, `shirts01`, `dress01`, `hats01`, `suits02`) were downloaded from
+files.makehumancommunity.org and every `.mhclo` header read. Nine files say `license AGPL3` in their
+header while the page lists them as CC0:
+
+| Pack | Files whose header says AGPL3 |
+|---|---|
+| shoes01 | grinsegold_female_pirate_boots, scailman_gogo_platform_boots, scailman_semitransparent_water_boots |
+| skirts01 | frankyaye_mini_skirt_01, frankyaye_mini_skirt_02 |
+| hats01 | jujube_newsboy_cap, jujube_bag_on_head, grinsegold_uncle_joshis_hat |
+| shirts01 | skalldyrssuppe_tube_top_funky_colors |
+| dress01 | wdg_mycenaean_tunic |
+
+`pants01` and `suits02` are CC0 in every file. `Garment.load` reads the header and raises
+`LicenceError` for any licence not in `allowed` (CC0 by default), so the catalogue cannot offer one of
+these by accident. The system-assets pack and the five CC0 files that name `CC-0` or
+`CC0` in a comment are read the same way.
+
+The CC-BY packs (`shoes02`, `shoes03`, `skirts02`, `pants02`, `pants03`, `shirts02`, `shirts03`,
+`dress02`, `dress03`, `hats03`, `suits03`) are permissive and need the author's credit. They are not
+downloaded: using them needs a credits list shipped with the figures (the glTF `asset.copyright`
+and a `CREDITS` file in the content pack), which is a decision for review.
+
+The MakeHuman community's forum and asset repository were taken down on 2026-10-21; the static site
+with the asset-pack pages and the GitHub repositories remain. The pack zips are on `files` and
+`files2`, which the notice does not mention, so the audited zips are kept in `blender-asset-packs/`.
+
+What the CC0 packs hold, against the wardrobe in this plan:
+
+- Boots: `culturalibre_hero_boots_1` to `5` and `heroine_boots_1` to `4` (flat-coloured costume
+  boots; `heroine_boots_1` is thigh high), `culturalibre_male_boots` (brown, turned cuff),
+  `toigo_ankle_boots_male` and `_female`, `toigo_stiletto_booties`, `cortu_floppy_overknee_shoes`
+  (thigh high, dark suede). None has laces or buckles in its geometry.
+- Skirts: `toigo_long_full_skirt`, `toigo_tiered_skirt`, `toigo_tiered_mini_skirt`,
+  `toigo_skirt_with_lace_ruffle`.
+- Pants: `toigo_wool_pants`, `toigo_harem_pants` (the balloon cut), `cortu_cargo_pants`, jeans shorts.
+- Tops and dresses: `toigo_bodice-style_top`, `toigo_fisherman_sweater`, camisole and halter tops,
+  `toigo_bodice_dress_with_lace_ruffle_skirt` and ten more dresses. No linen shift, vest, coat or apron.
+- Hats: `hats01` holds a cloche, a Christmas cap and `toigo_maga_hat`. Nothing medieval.
+- `suits02`: `donitz_monk_robe` (four hood states), `rehmanpolanski_viking_boots`, `_pants` and
+  `_tunic`, all CC0.
+- No file in the CC0 packs is named goth. The goth look is in the shapes available: thigh-high boots,
+  stiletto booties, bodice tops and dresses, long full skirts, lace ruffles.
+- Vests, leather coats, trench coats and aprons exist only in CC-BY packs (`dress02`
+  `elvs_ladies_apron`, `dress03` `punkduck_winter_coat`) or not at all.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
