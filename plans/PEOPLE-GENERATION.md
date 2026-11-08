@@ -894,6 +894,24 @@ What the CC0 packs hold, against the wardrobe in this plan:
 - Vests, leather coats, trench coats and aprons exist only in CC-BY packs (`dress02`
   `elvs_ladies_apron`, `dress03` `punkduck_winter_coat`) or not at all.
 
+## Made-to-order clothing: the first boot (2026-11-08)
+
+`opengl_people.tailoring` and `.wardrobe` build a garment from a pack garment. The first recipe,
+`boots_calf_laced`, starts from `madmanny_tight_leather_boots` (CC-BY, 928 vertices): it is cut to a named
+height, its leather is tinted, and laces with a knot and two tails are bound to it.
+
+- A cut moves the vertices above the plane onto it, so the rim is a clean edge whatever the garment's rings
+  were, and keeps every vertex's binding, so the cut follows any body. Triangles wholly above the plane go.
+- New geometry made on the neutral body (laces, buckles, straps) is bound by copying the binding of the
+  nearest vertex of the garment it goes on and solving for the offset, so it follows the body and skins to
+  the same bones. It is a garment of its own because its material differs.
+- A body triangle is hidden when any corner is deleted. At a boot's rim that hid up to 2 cm of skin above
+  the leather, because the triangles are 2.5 cm to 8 cm long. A garment now carries a `ceiling`, the
+  lowest point of its rim, and no body triangle reaching above it is hidden.
+- The licence audit was repeated for `shoes03`, a CC-BY pack: `maciekg_leather_boots` and
+  `scailman_low-heeled_boots` say AGPL3 in their headers and are refused. CC-BY garments are accepted and
+  their credit lines are written into the glTF's `asset.copyright` and `asset.extras.credits`.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
