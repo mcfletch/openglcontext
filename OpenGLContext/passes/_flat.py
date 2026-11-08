@@ -968,9 +968,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of the opaque records ahead of the lit draws; the count drawn
 
-        None: the passes whose lit program computes its position as the depth
-        program does (:class:`~OpenGLContext.passes.depthprepass.DepthPrepassMixin`)
-        draw one.
+        This pass draws none. A pass whose lit program computes its position as
+        the depth program does takes
+        :class:`~OpenGLContext.passes.depthprepass.DepthPrepassMixin`.
         """
         return 0
 
