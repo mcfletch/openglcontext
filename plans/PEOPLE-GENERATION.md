@@ -988,8 +988,12 @@ are usable were found by rendering each one, and plain cloth was made for the re
 - `Vest` cuts a shirt (`elvs_crude_t-shirt_male`) to a vest: sleeves cut at the shoulder, a V at the front, a level hem
   from `tailoring.cut_below`. It stands 2.2 cm clear. Letting it cover nothing was tried; a blouse bulging past the vest
   then shows through it, so the shirt is still trimmed under the vest and its hem is toothed.
-- Armour: the packs hold no body armour; their helmets are fantasy or AGPL3. Body-surface shells (pauldrons, bracers,
-  gorget, greaves) built with `front_panel`'s approach, and CC0 or CC-BY sources outside the packs, are open.
+- Armour: the packs hold no body armour; their helmets are fantasy or AGPL3. `armour.py` makes plate as tubes round a bone
+  (forearm, shin, upper arm, neck) or the spine: each ring stands a plate thickness outside the furthest of the body and what
+  is worn under it within reach of the axis, smoothed without dipping into it. Pieces are bracers, greaves, three-lame
+  pauldrons, a gorget and a cuirass; kits (`bracers`, `pauldrons`, `greaves`, `cuirass`, `fragments`, `plate`) in steel, iron
+  and bronze are `over` recipes, 6 rings by 20 at `high` and 3 by 8 at `medium`, with one lame a shoulder. Metals are a `brushed` fabric with
+  `metallic` 1, which the editor and the exported glTF now carry. Helmets, shields and a hinged back are open.
 - Hair (`hair.py`): `Head.of` measures the skull from the body's vertices (the reach along a direction from the eye-level
   centre, from the vertices within 5 degrees, or the nearest in angle where they are sparse); a cap of 7 rings by 28 stands
   10 mm off it and cards 14 mm. Cards are ribbons textured from one atlas (four locks with alpha-cut ends, plain strands for the
