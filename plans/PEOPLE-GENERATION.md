@@ -933,6 +933,28 @@ height, its leather is tinted, and laces with a knot and two tails are bound to 
 - Ancestry shapes blend smoothly. The skin picture was chosen by the largest ancestry and flipped at the
   crossover; it is now a blend of the three in steps of 5%, and the three sliders add up to one.
 
+## Eyes, hair, tucked cloth and posture (2026-11-08)
+
+- The figure drew the base mesh's helper eyes with the skin picture, so every figure had blank white eyes. The pack's low-poly
+  eyes (172 triangles, both eyes in one mesh) bind each vertex to one base vertex, and have an iris picture per colour
+  (`eyes/materials/<colour>.mhmat`: blue, bluegreen, brown, brownlight, deepblue, green, grey, ice, lightblue). Eye colour is a
+  setting, brown by default. Eyebrows and eyelashes (`eyebrows/`, `eyelashes/` in the same pack) are not drawn.
+- The pack's hair is mesh-heavy and brittle: bob01 8,474 triangles, braid01 5,518, ponytail01 5,352, long01 4,108, short01 3,678,
+  short04 1,050. Decimated to a share of the budget it falls apart below about 800 triangles. At `high` hair is reduced to a
+  4 mm deviation and counted first, with the rest shared among the other parts. At `medium` the hair mesh is dropped and the skin
+  under it is painted in its colour. A hair-card generator, as the plan's layout describes, is what replaces this.
+- Hair shininess in the material files is 0.96 for a lit-sphere shader the engine does not have, which a metallic/roughness
+  material turns into plastic. Hair is rough (0.72) with specular 0.35 and a sheen of 0.4 of its own colour, and 3 mm off the scalp
+  along the body's normal, which stops it fighting the skin.
+- Cloth cut under a garment worn over it left a hole between its new edge and the body. The edge is bridged to the skin 3 cm
+  below it (`layering.trimmed_under(..., body=...)`).
+- The retargeter's `directions` alignment pointed each target bone where the library's bone pointed. The rig's spine joint sits
+  3 cm behind the pelvis (the library's 16 degrees in front), so the pelvis turned 36 degrees more than the clip says. The
+  trunk bones are held to the library's own turn from rest (`Retarget(hold_rest=...)` in `grass-clumps/retarget.py`); the pelvis
+  is 5 degrees from where it rests, and the whole trunk leans 12 degrees in `Idle_Loop` against the library's 7. A gain on the
+  spine bones changed the numbers and not the picture, and was left out.
+- The swimwear painted into the skin showed along every hem; it is painted only on a figure with no outfit.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
