@@ -273,7 +273,9 @@ class ZoneNode:
     centred on the node, which ``translation`` and ``rotation`` (an xyzw
     quaternion) place. ``priority`` and ``blend`` are the zone's rules;
     ``environment`` and ``reverb`` its own blocks as ``OGLC_zone`` defines
-    them; ``sounds`` the :class:`GlobalSound` it plays. The format is
+    them; ``sounds`` the :class:`GlobalSound` it plays; ``mirrors`` the
+    nodes, already written to the same document, whose mirrors draw their
+    reflection only for a camera inside the zone. The format is
     ``docs/extensions/OGLC_zone.rst``, and
     :mod:`OpenGLContext.loaders.gltf.zoning` reads it.
     """
@@ -287,6 +289,7 @@ class ZoneNode:
     environment: Optional[dict] = None
     reverb: Optional[dict] = None
     sounds: Sequence[GlobalSound] = ()
+    mirrors: Sequence[SceneNode] = ()
 
 
 # --- accessors and buffer layout ----------------------------------------------
@@ -544,6 +547,8 @@ class GLTFWriter:
         self._nodes: list[dict] = []
         self._cameras: list[dict] = []
         self._roots: list[int] = []
+        #: The nodes added with :meth:`add_node` and where they went, for a zone that names them.
+        self._written: list[tuple[SceneNode, int]] = []
         self._extensions_used: set[str] = set()
         self._extensions_required: set[str] = set()
         #: Each image index written in a format only an extension allows.
@@ -990,9 +995,18 @@ class GLTFWriter:
         entry = self._node_entry(node)
         self._nodes.append(entry)
         index = len(self._nodes) - 1
+        self._written.append((node, index))
         if root:
             self._roots.append(index)
         return index
+
+    def _index_of(self, node: SceneNode) -> int:
+        """The index ``node`` was written at; a ValueError where it was not written to this document."""
+        for written, index in self._written:
+            if written is node:
+                return index
+        raise ValueError("a zone's mirror %r is not a node of this document; write it first"
+                         % (node.name,))
 
     def add_lod(self, levels: Sequence[SceneNode],
                 coverage: Optional[Sequence[float]] = None, *,
@@ -1056,13 +1070,17 @@ class GLTFWriter:
             block['environment'] = zone.environment
         if zone.reverb is not None:
             block['reverb'] = zone.reverb
+        if zone.mirrors:
+            block.setdefault('extensions', {})['OGLC_hook'] = {
+                'mirror': {'nodes': [self._index_of(node) for node in zone.mirrors]}}
+            self._extensions_used.add('OGLC_hook')
         if zone.sounds:
             emitters = []
             for sound in zone.sounds:
                 if sound not in self._sounds:
                     self._sounds.append(sound)
                 emitters.append(self._sounds.index(sound))
-            block['extensions'] = {'KHR_audio_emitter': {'emitters': emitters}}
+            block.setdefault('extensions', {})['KHR_audio_emitter'] = {'emitters': emitters}
             self._extensions_used.add('KHR_audio_emitter')
         self._nodes.append({
             'name': zone.name,
@@ -1277,14 +1295,16 @@ def write_glb(content: MeshLike | Iterable[MeshLike],
 
     ``content`` is a :class:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh`, a
     :class:`~OpenGLContext.scenegraph.gaussiansplats.GaussianSplats`, a
-    :class:`SceneNode`, or any iterable of them; a bare mesh is placed at the
-    origin. With ``path``, the bytes are also written there.
+    :class:`SceneNode`, a :class:`ZoneNode` (written after the nodes, so it may name
+    their mirrors), or any iterable of them; a bare mesh is placed at the origin. With ``path``, the bytes are also written there.
     """
-    items = ([content] if isinstance(content, (PBRMesh, GaussianSplats, SceneNode))
+    items = ([content] if isinstance(content, (PBRMesh, GaussianSplats, SceneNode, ZoneNode))
              else list(content))
     writer = GLTFWriter(generator=generator)
-    for item in items:
+    for item in (i for i in items if not isinstance(i, ZoneNode)):
         writer.add_node(item if isinstance(item, SceneNode) else SceneNode(mesh=item))
+    for zone in (i for i in items if isinstance(i, ZoneNode)):
+        writer.add_zone(zone)
     if path is not None:
         return writer.write(path)
     return writer.to_glb()

@@ -103,3 +103,32 @@ class TestTheDocumentAsText:
                                 indices=np.array([0, 1, 2], 'u4')))
         with pytest.raises(ValueError):
             writer.to_gltf()
+
+
+def _sheet(name='river-0'):
+    from OpenGLContext.loaders.gltf.writer import SceneNode
+    mesh = PBRMesh(positions=np.array([[0, 0, 0], [1, 0, 0], [0, 0, 1]], 'f'),
+                   indices=np.array([0, 1, 2], 'u4'))
+    return SceneNode(mesh=mesh, name=name)
+
+
+class TestAZoneThatNamesMirrors:
+    def test_it_reads_back_naming_the_mirrors_it_was_written_with(self):
+        from OpenGLContext.loaders.gltf.writer import write_glb
+        from OpenGLContext.scenegraph.zone import MIRRORS
+        near, far = _sheet('near'), _sheet('far')
+        zone = ZoneNode('bank', zone_box((10, 4, 10)), mirrors=(near,))
+        scene = loader.load_gltf(write_glb([near, far, zone]))
+        named = scene.zones[0].setting(MIRRORS).nodes
+        assert len(named) == 1 and named[0] is scene.node_transforms[0]    # 'near', written first
+
+    def test_the_extension_is_declared(self):
+        writer = GLTFWriter()
+        sheet = _sheet()
+        writer.add_node(sheet)
+        writer.add_zone(ZoneNode('bank', zone_box((1, 1, 1)), mirrors=(sheet,)))
+        assert 'OGLC_hook' in writer.document()['extensionsUsed']
+
+    def test_a_mirror_that_is_not_in_the_document_is_refused(self):
+        with pytest.raises(ValueError, match='mirror'):
+            GLTFWriter().add_zone(ZoneNode('bank', zone_box((1, 1, 1)), mirrors=(_sheet(),)))

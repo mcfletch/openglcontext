@@ -369,6 +369,24 @@ however many zones play it. The audio files themselves are the caller's to
 write beside the document; ``omi_audio``'s ``Clip.wav_bytes()`` makes one from
 samples.
 
+``mirrors`` on a ``ZoneNode`` names the nodes, already written to the same
+document, whose mirrors draw their reflection only for a camera inside the
+zone (``ZoneMirrors``). ``write_glb`` takes the nodes and the zones together
+and writes the zones after the nodes, so a zone may name any of them:
+
+.. code-block:: python
+
+   from OpenGLContext.loaders.gltf.writer import SceneNode, ZoneNode, write_glb, zone_box
+
+   river = SceneNode(mesh=water_mesh, name='river-0')
+   bank = ZoneNode('river-bank', zone_box((60.0, 8.0, 30.0)), translation=(0.0, 1.0, 20.0),
+                   mirrors=(river,))
+   write_glb([river, bank], path='river.glb')
+
+A mirror drawn for a camera in no zone that names it reflects the environment
+probe instead, so a river in a trench draws the town a second time only where
+a viewer can see its surface.
+
 Limits
 ------
 
