@@ -262,6 +262,10 @@ class PBRMesh(x3d.X3DGeometryNode):
     """Indexed triangle mesh with PBR vertex attributes."""
     PROTO = 'PBRMesh'
 
+    #: :meth:`depthDraw` writes the surface :meth:`render` draws, so the depth
+    #: pre-pass may draw this mesh (:mod:`OpenGLContext.passes.depthprepass`).
+    depthMatchesDraw: bool = True
+
     solid = field.newField('solid', 'SFBool', 1, True)
     #: What moves this mesh's surface on the card, for a mesh that is water: a
     #: :class:`~OpenGLContext.scenegraph.water.surface.WaterStyle`. ``Shape``
@@ -963,6 +967,23 @@ class PBRMesh(x3d.X3DGeometryNode):
                     mode=mode, node=self, where='PBRMesh')
         gpu.draw(mode)
         return 1
+
+    def drawSignature(self) -> Optional[tuple[Any, ...]]:
+        """What of this mesh, besides its shape's appearance, sets the state it is drawn in
+
+        A shape draws a mesh with the state of the mesh before it, and without
+        setting its material, texture mapping and fill again, where the
+        appearance is the same and this answers an equal value. None where
+        the mesh sets more than that: a generated texture coordinate, a wave,
+        or coordinate sets and texture coordinate nodes a mapping reads. What
+        :meth:`render` sets for itself -- vertex colours, skinning, fog depths --
+        is not part of it.
+        """
+        if (getattr(self, 'texGen', None) is not None or self.waveStyle
+                or getattr(self, 'textureCoordinateSet', None) is not None
+                or getattr(self, 'texCoord', None)):
+            return None
+        return (type(self), self._appearance)
 
     def depthDraw(self, mode: Any) -> bool:
         """Draw the mesh's positions into a depth map; False where it needs :meth:`render`.

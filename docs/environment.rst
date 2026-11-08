@@ -306,6 +306,11 @@ How much work per frame
      - on
      - Draw repeated shapes as one instanced draw. See :doc:`Instanced
        geometry <instancing>`.
+   * - ``OPENGLCONTEXT_DEPTH_PREPASS``
+     - yes/no
+     - on
+     - Write the opaque surfaces' depth before lighting them. See
+       :ref:`depth-prepass`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``

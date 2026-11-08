@@ -133,6 +133,8 @@ class Shape(basenodes.Shape):
 
         # Use shader-based rendering if mode is in shader mode
         if getattr(mode, 'shader_mode', False):
+            if self.repeatsDrawState(mode):
+                return self.geometry.render(textured=True, mode=mode)
             return self._render_shader(mode)
 
         # Legacy rendering path
@@ -180,6 +182,39 @@ class Shape(basenodes.Shape):
                 mode=mode,
             )
 
+    def repeatsDrawState(self, mode: Any) -> bool:
+        """Whether the shape before this one left the PBR program set for this one
+
+        The preamble of a draw -- the material and its maps, the texture mapping,
+        the fill style and the colour, texture-generation and wave switches --
+        reads the appearance and a few traits of the geometry
+        (:meth:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.drawSignature`). A
+        shape drawn right after one that read the same, in the same frame,
+        needs none of it again. A pass sorts its opaque shapes by material, so
+        most of its shapes qualify.
+        """
+        held = getattr(getattr(mode, 'shader_program', None), 'repeatState', None)
+        if held is None or getattr(mode, 'shadow_pass', False) or not getattr(mode, 'visible', True):
+            return False
+        signature = getattr(self.geometry, 'drawSignature', None)
+        return (signature is not None and held[0] is self.drawnAppearance
+                and held[1] == signature())
+
+    def _rememberDrawState(self, mode: Any, shader_program: Any) -> None:
+        """Leave what the draw just made of the program for the next shape to rely on, or nothing"""
+        if not hasattr(shader_program, 'repeatState'):
+            return
+        shader_program.repeatState = None
+        geometry, appearance = self.geometry, self.drawnAppearance
+        signature = getattr(geometry, 'drawSignature', None)
+        if (signature is None or not getattr(mode, 'visible', True)
+                or getattr(geometry, 'drawsOwnProgram', False)
+                or (two_sided(appearance) and not getattr(geometry, 'solid', True))):
+            return
+        found = signature()
+        if found is not None:
+            shader_program.repeatState = (appearance, found)
+
     def _render_shader(self, mode: Any) -> Any:
         """Render using shader-based pipeline.
 
@@ -191,6 +226,8 @@ class Shape(basenodes.Shape):
         shader_program = getattr(mode, 'shader_program', None)
         if shader_program is None:
             return
+        if hasattr(shader_program, 'repeatState'):
+            shader_program.repeatState = None
 
         # Shadow depth pass: only positions matter, skip appearance/material/texture.
         # Matrices and program are configured by the shadow pass itself.
@@ -229,7 +266,9 @@ class Shape(basenodes.Shape):
             # around the draw.
             with rendermodes.applied(self.drawnAppearance):
                 return self._render_shader_drawn(mode, shader_program)
-        return self._render_shader_drawn(mode, shader_program)
+        drawn = self._render_shader_drawn(mode, shader_program)
+        self._rememberDrawState(mode, shader_program)
+        return drawn
 
     def _render_shader_drawn(self, mode: Any, shader_program: Any) -> Any:
         """Draw the geometry with the appearance's material through `shader_program`"""

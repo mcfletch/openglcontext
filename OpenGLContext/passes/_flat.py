@@ -965,6 +965,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             return functions
         return self._instanceKey, self._instanceable
 
+    def renderDepthPrepass(self, records: Sequence[Any]) -> int:
+        """Write the depth of the opaque records ahead of the lit draws; the count drawn
+
+        None: the passes whose lit program computes its position as the depth
+        program does (:class:`~OpenGLContext.passes.depthprepass.DepthPrepassMixin`)
+        draw one.
+        """
+        return 0
+
     def shaderRenderOpaque(self, toRender: list, id_map: Optional[dict] = None,
                            skip: Optional[set] = None) -> None:
         """Render opaque geometry using shaders.
@@ -1006,24 +1015,40 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # program support the per-instance attributes. Everything not grouped
         # (unique geometry, sub-threshold batches) falls through to the loop.
         singles: list[tuple[Optional[int], Any]] = opaque
+        prepassed = 0
         # An instanced group is never a mirror (see PBRPass._instanceable),
         # so it draws reading no reflection.
         self.clearPlanarReflection()
         if getattr(self, 'instancing_enabled', False):
-            from OpenGLContext.passes.instancing import build_instance_groups
-            key, instanceable = self.batchingFunctions()
-            # One draw has one light mask, so records the scoped lights reach
-            # differently are batched apart, and a clipped record is drawn
-            # by itself.
-            scopes = self.lightScopes
-            groups, single_recs = build_instance_groups(
-                [rec for (_i, rec) in opaque],
-                min_instances=self.instanceMinimum(),
-                key=key,
-                instanceable=instanceable,
-                apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
-                if scopes or self.clipPlanes else None,
-            )
+            from OpenGLContext.passes.instancing import GroupingBackoff, build_instance_groups
+            backoff = self.__dict__.get('_groupingBackoff')
+            if backoff is None:
+                backoff = self.__dict__['_groupingBackoff'] = GroupingBackoff()
+            if backoff.due():
+                key, instanceable = self.batchingFunctions()
+                # One draw has one light mask, so records the scoped lights reach
+                # differently are batched apart, and a clipped record is drawn
+                # by itself.
+                scopes = self.lightScopes
+                groups, single_recs = build_instance_groups(
+                    [rec for (_i, rec) in opaque],
+                    min_instances=self.instanceMinimum(),
+                    key=key,
+                    instanceable=instanceable,
+                    apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
+                    if scopes or self.clipPlanes else None,
+                )
+                backoff.found(bool(groups))
+            else:
+                groups, single_recs = [], [rec for (_i, rec) in opaque]
+            # Batching puts what it leaves alone first; a shape with its own
+            # blend or depth state is still drawn after the others.
+            singles = sorted(((None, rec) for rec in single_recs),
+                             key=lambda item: rendermodes.has_modes(
+                                 getattr(item[1][5], 'appearance', None)))
+            prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
+            if prepassed:
+                shader.use(lit=True)
             for group in groups:
                 try:
                     self._drawInstanceGroup(group, shader, prog, id_map)
@@ -1034,12 +1059,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.stats.instanceGroups += 1
                     self.stats.instances += len(group)
                     self.stats.draws += 1
-            # Batching puts what it leaves alone first; a shape with its own
-            # blend or depth state is still drawn after the others.
-            singles = sorted(((None, rec) for rec in single_recs),
-                             key=lambda item: rendermodes.has_modes(
-                                 getattr(item[1][5], 'appearance', None)))
 
+        if not getattr(self, 'instancing_enabled', False):
+            prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
+            if prepassed:
+                shader.use(lit=True)
         self.stats.opaque += len(singles)
         self.stats.draws += len(singles)
         # Whatever moved since it was last drawn is classified against the
@@ -1079,6 +1103,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             finally:
                 self._restoreShapeId(masked)
 
+        if prepassed:
+            # The lit draws tested LEQUAL against the pre-pass; the frame's
+            # other draws expect the pass's own.
+            glDepthFunc(GL_LESS)
         shader.unuse()
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:

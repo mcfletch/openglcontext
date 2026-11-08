@@ -7,6 +7,11 @@
 // carries a position, a normal and a texture coordinate, and the rest are read
 // only where a uniform says the geometry brought them. See
 // OpenGLContext/passes/shadersource.py:required_inputs.
+
+// The depth pre-pass (shadow_depth.vert) writes the depth this computes, so the
+// two programs must agree on every bit of it.
+invariant gl_Position;
+
 layout(location = 0) in vec2 aTexCoord;  // optional: sampled where a map is bound
 layout(location = 1) in vec3 aNormal;    // required: shading has no direction without it
 layout(location = 2) in vec3 aPosition;  // required

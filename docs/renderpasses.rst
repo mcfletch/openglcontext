@@ -327,6 +327,59 @@ geometry's ``render()``, so the geometry only supplies vertex data and issues
 the draw. To be drawn in batches, a geometry also provides ``instanceGPU()``
 and ``instanceContentKey()``; see :doc:`Instanced Geometry <instancing>`.
 
+The pass sorts its opaque shapes by material, so a run of shapes shares an
+appearance. A shape drawn right after one with the same appearance, in the same
+frame, goes straight to ``geometry.render()``: the material, texture mapping,
+fill style and the texture-generation and wave switches the previous shape set
+are still set. A geometry opts in by answering ``drawSignature()`` with a
+value that is equal for two geometries drawn in the same state, and ``None``
+where it sets more than its appearance says (a generated texture coordinate, a
+wave, coordinate sets read from texture coordinate nodes). ``PBRMesh`` does;
+a geometry with no ``drawSignature()`` sets everything for each draw. What
+``render()`` sets for itself, as a mesh sets its vertex-colour and skinning
+switches, is not part of the signature.
+
+.. _depth-prepass:
+
+Depth Pre-pass
+--------------
+
+The PBR pass writes the depth of the frame's opaque surfaces before it lights
+them. A scene made of large merged meshes, such as a tile of a town with one
+mesh per material, cannot be drawn nearest-first, so without a pre-pass the lit
+fragment shader runs on every fragment of every surface that something later
+covers. The pre-pass draws those surfaces with the position-only depth program,
+which costs a vertex transform and a depth write per triangle, and the lit pass
+then draws with ``GL_LEQUAL``: a covered fragment fails the depth test before
+its shader runs.
+
+A surface goes into the pre-pass only if it writes every fragment it covers.
+These are drawn by the lit pass alone, and test against the depth the pre-pass
+wrote:
+
+- shapes with ``alphaMode`` ``MASK`` or ``BLEND``, and materials with
+  ``transparency`` or ``transmission`` above 0;
+- shapes whose appearance brings a shader program or names a ``BlendMode`` or
+  ``DepthMode``, or whose back faces have a material of their own;
+- skinned meshes, meshes moved by a ``waveStyle``, and octahedral impostors;
+- members of an instanced group.
+
+The pre-pass is skipped where the frame is drawn through clip planes or for
+several views at once, and where fewer than 32 shapes qualify. The depth
+program and the lit program declare ``invariant gl_Position`` and compute it
+from the same expression, so the lit pass finds the depth the pre-pass wrote
+for a surface equal to its own.
+
+``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
+sets the default; on unless set to a false value), and the settings screen
+lists it under Rendering. The debug overlay's frame statistics count the
+shapes it drew as ``RenderStats.prepass``.
+
+What it saves depends on which of the CPU and the GPU limits the frame. At
+3840x2160 in the market town it takes the opaque pass from 11.3 to 6.5 ms of
+GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
+the CPU's draw submission is, the frame time does not change.
+
 .. _srgb-output:
 
 sRGB Output
@@ -564,6 +617,8 @@ divide the work:
   their draw. See :ref:`x3d-volume-rendering`.
 - ``instancing.py`` -- collapsing repeated shapes into one draw. See
   :doc:`Instanced Geometry <instancing>`.
+- ``depthprepass.py`` -- the opaque surfaces' depth, written before they are
+  lit. See :ref:`depth-prepass`.
 - ``selection.py``, ``selectionbuffers.py``, ``asyncpick.py`` -- colour and
   object-id picking, the framebuffers it reads, and the readback that waits
   for no frame.

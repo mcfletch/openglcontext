@@ -32,7 +32,7 @@ class RenderStats:
     """
 
     __slots__ = ('shapes', 'opaque', 'transparent', 'instanceGroups',
-                 'instances', 'draws', 'mirrorViews', 'mirrorTexels',
+                 'instances', 'draws', 'prepass', 'mirrorViews', 'mirrorTexels',
                  'mirrorDraws', 'mirrorMilliseconds')
 
     def __init__(self) -> None:
@@ -53,6 +53,9 @@ class RenderStats:
         #: Draw calls the pass issued for scene geometry -- one per shape it
         #: drew singly, plus one per instance group.
         self.draws = 0
+        #: Shapes the depth pre-pass drew; each is also drawn lit, and
+        #: counted in ``draws`` once.
+        self.prepass = 0
         #: Mirror views drawn into the reflection atlas, the texels they
         #: filled, and the draws they took -- counted in ``draws`` as well.
         self.mirrorViews = 0

@@ -301,6 +301,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - bool
      - Collapse shapes sharing a geometry into one instanced draw.
      - ``OPENGLCONTEXT_INSTANCING``
+   * - ``depthPrepass``
+     - bool
+     - Write the opaque surfaces' depth before lighting them, so a covered
+       fragment never runs the lit shader. See :ref:`depth-prepass`.
+     - ``OPENGLCONTEXT_DEPTH_PREPASS``
    * - ``gpuSkinning``
      - bool
      - Skin a rigged figure in the vertex shader rather than on the CPU. Off is

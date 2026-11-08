@@ -30,6 +30,7 @@ from OpenGLContext.scenegraph.texturemapping import texture_mapping
 
 __all__ = (
     'Batchers',
+    'GroupingBackoff',
     'InstanceGroup',
     'geometry_instance_key',
     'geometry_texture_key',
@@ -565,6 +566,44 @@ def cluster_cull(records: list, positions: Any, cluster_visible: Callable,
             if instance_visible(records[i]):
                 keep[i] = True
     return [rec for i, rec in enumerate(records) if keep[i]]
+
+
+class GroupingBackoff:
+    """When to look for shapes to batch: every frame, until the looking keeps finding none
+
+    Finding the shapes that share a geometry costs a key per shape per frame,
+    and a scene of unique shapes (a streamed world's merged tiles) never gains
+    from it. After ``idle`` frames in a row that found no group it looks one
+    frame in ``interval``, and the first look that finds a group puts it back
+    to every frame. A group that appears in such a scene is drawn instanced
+    within ``interval`` frames; until then its shapes draw singly.
+    """
+
+    __slots__ = ('idle', 'interval', '_quiet', '_skipped')
+
+    def __init__(self, idle: int = 30, interval: int = 16) -> None:
+        self.idle = idle
+        self.interval = interval
+        self._quiet = 0
+        self._skipped = 0
+
+    def due(self) -> bool:
+        """Whether this frame looks for groups"""
+        if self._quiet < self.idle:
+            return True
+        self._skipped += 1
+        if self._skipped < self.interval:
+            return False
+        self._skipped = 0
+        return True
+
+    def found(self, grouped: bool) -> None:
+        """Record whether a look found a group"""
+        if grouped:
+            self._quiet = 0
+            self._skipped = 0
+        elif self._quiet < self.idle:
+            self._quiet += 1
 
 
 class InstanceGroup:

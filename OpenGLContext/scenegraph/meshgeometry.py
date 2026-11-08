@@ -106,6 +106,9 @@ class MeshDrawn:
     """
 
     texCoord: Any
+    #: Whether :meth:`depthDraw` writes the surface :meth:`render` draws, so the
+    #: depth pre-pass may draw it (:mod:`OpenGLContext.passes.depthprepass`).
+    depthMatchesDraw: bool = True
 
     def buildMesh(self) -> Optional[Any]:
         """The mesh the fields build now, or None for a node with nothing to draw"""
@@ -289,6 +292,9 @@ class LevelledMesh(MeshDrawn):
     more than one level. Level 0 is the full detail, which bounds, shadows,
     instancing and `meshArrays()` read.
     """
+
+    #: The view draws the level its distance chooses, and a depth draw is level 0.
+    depthMatchesDraw = False
 
     solid: Any
 

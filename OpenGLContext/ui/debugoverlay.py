@@ -426,6 +426,7 @@ def render_provider(context: Any) -> Provider:
             found.extend([
                 ('shapes', stats.shapes),
                 ('draws', stats.draws),
+                ('pre-pass', stats.prepass),
                 ('instanced', '%d in %d groups' % (stats.instances,
                                                    stats.instanceGroups)),
             ])

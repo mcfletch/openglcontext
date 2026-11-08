@@ -296,6 +296,12 @@ shape is cheaper than the fixed setup of an instanced draw.
 ``OPENGLCONTEXT_INSTANCE_COLLAPSE=0`` turns off opportunistic collapse, which
 leaves grouping by node identity only.
 
+The search costs a key per shape each frame. After 30 frames in a row that
+found no group the pass makes it one frame in 16 (``GroupingBackoff``), and a
+frame that finds a group goes back to every frame. A set of repeated shapes
+that appears in a scene of unique ones is drawn instanced within 16 frames;
+until then its shapes draw singly.
+
 Per-instance materials in one draw
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

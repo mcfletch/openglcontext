@@ -298,6 +298,7 @@ class TestBuiltInProviders:
         stats.instanceGroups = 3
         stats.instances = 90
         stats.draws = 33
+        stats.prepass = 21
 
         class Context:
             contextDefinition = ContextDefinition()
@@ -307,6 +308,7 @@ class TestBuiltInProviders:
         rows = dict(render_provider(Context())())
         assert rows['shapes'] == 120
         assert rows['draws'] == 33
+        assert rows['pre-pass'] == 21
         assert rows['instanced'] == '90 in 3 groups'
         assert 'mirror views' not in rows
 

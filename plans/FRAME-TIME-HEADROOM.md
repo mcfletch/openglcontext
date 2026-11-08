@@ -131,3 +131,69 @@ cover's own marks: `cover-staged`, `cover-warmed` and `cover-gap`.
   made.
 - Not done: one request per scatter in place of one per species and rung; the scatter process
   reports no block count (`scattered` is 0 in `cover-staged` while a process scatters).
+
+## Market town at 3840 x 2160 (2026-11-08)
+
+The baked market town (opengl_towns, 144 leaf tiles of 49 m, joined 2 x 2 and 4 x 4 above them) on
+the Radeon 8060S, standing in an arcade street at 3840 x 2160 with the tile selector's default
+16 pixel error. Averages are over 150 frames after the town has loaded; a scripted run takes about
+2400 frames to load, and averaging from the first frame measures an empty scene.
+
+What a frame is made of: a full tile is about 38 primitives, one for each of its texture sets (34
+of 43 in the median tile are different image sets, not colour variants), and a median full tile
+is 159 000 triangles; the eleven or so full tiles in view are 440 to 540 draws.
+
+| Part | ms |
+|---|---|
+| Frame interval | 23.0 |
+| Render CPU | 21.5 |
+| Opaque pass | 13.0 to 14.0 |
+| Shadows | 2.8 |
+| Culling | 1.8 |
+| Instance grouping, finding no group | 1.3 |
+| Transparent pass | 1.0 |
+| GPU, opaque pass | 11.3 |
+
+A shape's draw is 20 us of Python (`Shape.Render` with wrappers that add about 25 per cent):
+`configure_appearance` 8.8, the mesh's `render` 6.7, the rest of `Shape`'s setters 4.8. No step is
+more than a few microseconds. cProfile reports the same steps 3.5 times larger and points at the
+`getattr` calls; the clocks do not.
+
+The draw count scales with the resolution: the tile selector's error is in pixels, so 4K refines at
+twice the distance of 1080p and draws 537 shapes where 1080p draws 271. The cost of a draw does
+not change. `oglc-view --sse 32` at 4K selects what 1080p does, and takes the opaque pass from 14.1
+to 10.4 ms.
+
+Built:
+
+- The depth pre-pass (`passes/depthprepass.py`, docs/renderpasses.rst#depth-prepass) writes the
+  depth of the opaque shapes that write every fragment they cover, and the lit pass draws with
+  `GL_LEQUAL`. GPU time in the opaque pass falls from 11.3 to 6.5 ms. At the default error the frame
+  is limited by the CPU and stays at 23 ms; at `--sse 32` the frame goes from 19.7 to 13.6 ms.
+  A first version that put alpha-masked cards in the pre-pass wrote their whole quads as depth and
+  left holes in leaves, planters and window greenery; the shape of that failure is a test.
+- `GroupingBackoff`: after 30 frames in a row with no group, the search for shapes to instance is
+  made one frame in 16. A scene of unique tiles gets 1.3 ms of a frame back.
+- Repeated draw state: a shape drawn after one with the same appearance, in a mesh kind that
+  answers `drawSignature()` the same, goes straight to the mesh's draw and skips the preamble. The
+  pass sorts by material, so about four draws in five qualify at the default error.
+
+All three together, at 3840 x 2160 in the same street: the frame interval goes from 23.0 to 18.1 ms
+(43 to 55 fps) at the default error, and from 19.7 to 12.4 ms (51 to 80 fps) at `--sse 32`. The
+opaque pass's CPU time goes from 13.0 to 9.3 ms and from 9.9 to 5.3 ms.
+
+Not done:
+
+- Draws across tiles. Each tile's 38 primitives repeat the town's few dozen texture sets, so the
+  draws grow with the tiles in view and not with the materials. Pooling each material's vertex data
+  from all resident tiles in one buffer, with the tile's placement in world coordinates or read by
+  `gl_DrawID`, would draw each material once with `glMultiDrawElementsBaseVertex` over the visible
+  tiles' ranges: the draw count becomes the number of materials in view, and the 440 to 540 shape
+  draws of the opaque pass become about as many as the town has texture sets. It needs an allocator
+  that frees a tile's ranges when the tile is released, and a visibility list built each frame from
+  the culling's survivors.
+- The draw steps that remain after a repeat: the mesh's `render`, the matrices and the draw state
+  are about 10 us a shape.
+- The tile selector's error scaled by the viewport height, so that a 4K display and a 1080p display
+  select the same tiles for the same view.
+- The river: its reflection draws the opaque set a second time (11.5 ms of 35 at the bank).

@@ -393,6 +393,11 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_INSTANCING).
     instancing = field.newField( "instancing", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+    #: Write the opaque surfaces' depth before lighting them, so a covered
+    #: fragment never reaches the lit fragment shader (env:
+    #: OPENGLCONTEXT_DEPTH_PREPASS). See docs/renderpasses.rst.
+    depthPrepass = field.newField( "depthPrepass", "SFBool", 1,
+                                   lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True))
     #: Skin a rigged figure in the vertex shader rather than on the CPU
     #: (env: OPENGLCONTEXT_GPU_SKINNING). Off puts the deform back on the CPU,
     #: which is the reference the shader path is measured against.
@@ -537,6 +542,7 @@ class ContextDefinition( node.Node ):
         'reflectionBounces': {'label': 'Mirrors seen in mirrors', 'minimum': 1,
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
+        'depthPrepass': {'label': 'Depth pre-pass'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
         'tessellationLOD': {'label': 'Distance detail'},
         'vsync': {'label': 'Wait for refresh (vsync)'},
@@ -563,7 +569,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

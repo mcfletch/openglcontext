@@ -321,6 +321,8 @@ OpenGLContext/
 │   │                 # failure while the frame is drawn without it
 │   ├── shadow*.py    # Shadow mapping -- docs/shadows.rst
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
+│   ├── depthprepass.py # The opaque surfaces' depth, written before they are
+│   │                 # lit -- docs/renderpasses.rst#depth-prepass
 │   └── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst

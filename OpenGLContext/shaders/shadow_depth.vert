@@ -3,6 +3,9 @@
 // only -- no normals, texcoords, lighting, or PBR work -- so a shadow pass is
 // just a vertex transform + depth write. Position uses the same attribute
 // location (2) as pbr.vert so the geometry's cached VAO binds unchanged.
+// Also the depth pre-pass's program: pbr.vert computes the same value.
+invariant gl_Position;
+
 layout(location = 2) in vec3 aPosition;  // required
 // Per-instance light-space modelview (divisor 1), locations 5..8; used only when
 // instancingEnabled, so an instanced shadow caster writes depth in one draw.
@@ -23,6 +26,7 @@ void main() {
     applySkin(position);
     vec3 waveNormal = vec3(0.0, 1.0, 0.0);
     applyWave(position, waveNormal);
-    gl_Position = projectionMatrix * (mv * vec4(position, 1.0));
+    vec4 eyePosition = mv * vec4(position, 1.0);
+    gl_Position = projectionMatrix * eyePosition;
     clipByPlanes(position);
 }

@@ -34,6 +34,7 @@ from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.passes import flatcore, tonemapping
+from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
@@ -678,10 +679,12 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_material = _APPEARANCE_UNSET
         self._appearance_seen: Any = _APPEARANCE_UNSET
         self._appearance_tmode = None
+        self.repeatState = None
 
     def release(self) -> None:
         """Delete the programs; the materials' blocks stay with their materials."""
         self._appearance_material = _APPEARANCE_UNSET
+        self.repeatState = None
         self._impostor = PBRShaderProgram._impostor
         super().release()
 
@@ -921,9 +924,16 @@ class PBRShaderProgram(VRML97ShaderProgram):
     _appearance_seen: Any = _APPEARANCE_UNSET
     _appearance_tmode: Optional[str] = None
 
+    #: What the last shape drawn this frame left the program set for, as
+    #: ``(appearance, signature)`` (:meth:`Shape.repeatsDrawState
+    #: <OpenGLContext.scenegraph.shape.Shape.repeatsDrawState>`); None where it
+    #: left nothing a following shape may rely on.
+    repeatState: Optional[tuple[Any, Any]] = None
+
     def reset_appearance_cache(self) -> None:
         """Forget the last-configured material (call once per frame/pass)."""
         self._appearance_material = _APPEARANCE_UNSET
+        self.repeatState = None
 
     def _init_pbr_samplers(self) -> None:
         for channel, unit in PBR_UNITS.items():
@@ -1539,7 +1549,7 @@ def instancing_is_enabled(source: Any = None) -> bool:
 
 
 
-class PBRPass(flatcore.FlatPass):
+class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     """Render pass using the PBR metallic/roughness shader."""
 
     use_shaders: bool = True
@@ -1828,6 +1838,7 @@ class PBRPass(flatcore.FlatPass):
             # The transient array UBO replaced the single-material binding; force
             # the next single shape to rebind its own material block.
             shader._appearance_material = _APPEARANCE_UNSET
+            shader.repeatState = None
 
 
 _renderer_is_pbr_cache: Optional[bool] = None
