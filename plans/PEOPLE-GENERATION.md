@@ -955,6 +955,29 @@ height, its leather is tinted, and laces with a knot and two tails are bound to 
   spine bones changed the numbers and not the picture, and was left out.
 - The swimwear painted into the skin showed along every hem; it is painted only on a figure with no outfit.
 
+## Peasant garb (2026-11-08)
+
+The modern outfits and the printed dresses of the packs could not be judged as medieval clothing. The garments of the packs that
+are usable were found by rendering each one, and plain cloth was made for the rest.
+
+- Usable as shipped: `donitz_monk_robe` and its hoods, `rehmanpolanski_viking_tunic`, `_pants` and `_boots` (a mail print on the
+  tunic), `punkduck_medieval_dress` (CC-BY), `elvs_male_flat_cap1` (CC-BY), the medieval and ankle boots.
+- Right shape, wrong print (floral, zebra, modern knit): the shift dress, camisole dress, long full skirt, bodice top, peasant
+  blouse, apron, winter coat, trousers and beanie. They are given plain cloth by a `Dyed` recipe: a tiling woven picture
+  (plain, twill, knit or satin weave, per-thread variation, slow dye mottle) in a dye colour, with the fabric's roughness and, for
+  silk, a sheen. Cloth is 1,024 pixels; its threads are 3 to 6 pixels, so a garment's weave is several millimetres at a metre of
+  garment per picture.
+- Not usable: `elvs_dirty_lil_maid_bonnet` and `elvs_charity_veil1` (alpha cut-outs read as fragments), the AGPL3 files of `hats03`
+  (`elvs_witchy_hallows_hat1`, `maciekg_wizard_hat`), `punkduck_sun_visor_sports_visor` (no licence in its header). The header of
+  `drednicolson_asymmetric_tunic_and_sash` says `CCBY`, now read as CC-BY; that female tunic and sash is not yet rendered.
+- Slots: the wardrobe has `top`, `bottom`, `outfit` (one piece), `over` (apron, pinafore, coat), `shoes` and `hat`. An
+  `over` garment is a layer above the others: it hides what it covers of them.
+- Eight named outfits (`wardrobe.OUTFITS`) dress a figure from one choice. Colours, hair, age and build vary around them; the
+  population sampler picks the colours from the dyes.
+- Community assets are less regular than the system ones: some `.mhclo` files have no `x_scale`, `y_scale` or `z_scale` line (no
+  scaling along that axis) and one texture does not decode (the garment keeps its colour).
+- The apron is 54,000 triangles of thin sheets and does not reduce well; a cleaner apron is a candidate for a made garment.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
