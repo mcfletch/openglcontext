@@ -48,6 +48,7 @@ from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
+from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from vrml.vrml97 import nodetypes
 from vrml import olist
 from vrml.x3d import binding
@@ -81,6 +82,7 @@ if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
     from OpenGLContext.passes.flateffects import Lighting
     from OpenGLContext.passes.instancing import Batchers
+    from OpenGLContext.passes.uploadbudget import UploadBudget
     from OpenGLContext.passes.renderfailures import RenderFailureLog
     from OpenGLContext.passes.renderstats import RenderStats
     from OpenGLContext.passes import tonemapping
@@ -146,7 +148,8 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
     test is made against the rest of the scene.
     """
     def material(record: Any) -> Any:
-        return getattr(getattr(record[5], 'appearance', None), 'material', None)
+        appearance = getattr(record[5], 'appearance', None)
+        return (getattr(appearance, 'material', None), appearance)
 
     def moded(record: Any) -> bool:
         return rendermodes.has_modes(getattr(record[5], 'appearance', None))
@@ -668,6 +671,16 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self._stats = RenderStats()
         return self._stats
 
+    _uploads: Optional['UploadBudget'] = None
+
+    @property
+    def uploads(self) -> 'UploadBudget':
+        """The time this frame has spent making GL objects, against what it may spend (:mod:`OpenGLContext.passes.uploadbudget`)"""
+        if self._uploads is None:
+            from OpenGLContext.passes.uploadbudget import UploadBudget
+            self._uploads = UploadBudget()
+        return self._uploads
+
     @property
     def failures(self) -> 'RenderFailureLog':
         """The causes of failure this pass has seen, made on first use."""
@@ -1069,39 +1082,48 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # Whatever moved since it was last drawn is classified against the
         # zones together, before the draws ask one at a time.
         self.refreshZones([record for _obj_index, record in singles])
-        for _obj_index, record in singles:
-            _key, mvmatrix, tmatrix, bvolume, path, node = record
-            self.matrix = mvmatrix
-            self.renderPath = path
+        # Draws of pooled meshes are held while the state they share lasts, and made together
+        begin = getattr(shader, 'beginDrawQueue', None)
+        if begin is not None:
+            begin()
+        try:
+            for _obj_index, record in singles:
+                _key, mvmatrix, tmatrix, bvolume, path, node = record
+                self.matrix = mvmatrix
+                self.renderPath = path
 
-            # A geometry that draws with a program of its own reads none of what is set
-            # here for this one: it is drawn where `self.matrix` says.
-            own = getattr(getattr(node, 'geometry', None), 'drawsOwnProgram', False)
+                # A geometry that draws with a program of its own reads none of what is set
+                # here for this one: it is drawn where `self.matrix` says.
+                own = getattr(getattr(node, 'geometry', None), 'drawsOwnProgram', False)
 
-            # Set matrices for this object (pass the program to avoid a per-draw
-            # glGetIntegerv(GL_CURRENT_PROGRAM) round-trip).
-            if not own:
-                shader.set_matrices(mvmatrix, self.projection, program=prog)
+                # Set matrices for this object (pass the program to avoid a per-draw
+                # glGetIntegerv(GL_CURRENT_PROGRAM) round-trip).
+                if not own:
+                    shader.set_matrices(mvmatrix, self.projection, program=prog)
 
-            # Set object ID for MRT selection buffer (stable per-path id; the
-            # persistent map is maintained by _objectIdFor, not rebuilt here).
-            # A non-pickable shape masks the id attachment instead, reading
-            # through to whatever is behind it.
-            masked = self._writeShapeId(shader, path, node, prog, id_map)
-            if not own:
-                self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
-                self.applyZones(shader, path, tmatrix, bvolume, prog)
-                self.applyPlanarReflection(shader, record, prog)
+                # Set object ID for MRT selection buffer (stable per-path id; the
+                # persistent map is maintained by _objectIdFor, not rebuilt here).
+                # A non-pickable shape masks the id attachment instead, reading
+                # through to whatever is behind it.
+                masked = self._writeShapeId(shader, path, node, prog, id_map)
+                if not own:
+                    self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
+                    self.applyZones(shader, path, tmatrix, bvolume, prog)
+                    self.applyPlanarReflection(shader, record, prog)
 
-            try:
-                node.Render(mode=self)
-                if debugFrustum and bvolume:
-                    bvolume.debugRender()
-            except Exception as err:
-                self.renderFailed('opaque', node, err)
-                self.recoverFromFailedDraw(shader)
-            finally:
-                self._restoreShapeId(masked)
+                try:
+                    node.Render(mode=self)
+                    if debugFrustum and bvolume:
+                        bvolume.debugRender()
+                except Exception as err:
+                    self.renderFailed('opaque', node, err)
+                    self.recoverFromFailedDraw(shader)
+                finally:
+                    self._restoreShapeId(masked)
+        finally:
+            end_queue = getattr(shader, 'endDrawQueue', None)
+            if end_queue is not None:
+                end_queue()
 
         if prepassed:
             # The lit draws tested LEQUAL against the pre-pass; the frame's
@@ -2058,6 +2080,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
 
     def Render( self, context: Any, mode: Any ) -> None:
         """Render the geometry attached to this flat-renderer's scenegraph"""
+        self.uploads.begin_frame(renderoptions.number(self, 'uploadMilliseconds', renderoptions.env_number(
+            'OPENGLCONTEXT_UPLOAD_MS', DEFAULT_MILLISECONDS)))
         # Log render mode once on first frame
         if not self._render_mode_logged:
             self._render_mode_logged = True

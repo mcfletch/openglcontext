@@ -69,7 +69,7 @@ class _MeshGPU(object):
         ('skin_weights', 'WEIGHTS_0', 4),
     )
 
-    def __init__(self, mesh: Any, pending_deletes: Optional[list[Any]] = None) -> None:
+    def __init__(self, mesh: Any, pending_deletes: Optional[list[Any]] = None, pools: Any = None) -> None:
         # Shared per-context list the finalizer hands its VAO id to; deleted at a
         # safe point by PBRMesh.flush_pending_deletes. A list, not
         # the context, so this GPU object never keeps a context alive.
@@ -87,9 +87,10 @@ class _MeshGPU(object):
         self.count = len(mesh.indices) if self.indexed else len(mesh.positions)
         self.draw_mode = int(getattr(mesh, 'draw_mode', GL_TRIANGLES))
         self.idx_vbo = None
-        if self.indexed:
-            self.idx_vbo = VBO(mesh.indices, target=GL_ELEMENT_ARRAY_BUFFER)
-
+        #: Where the mesh is in a shared pool, when it is drawn from one; None for a mesh with buffers of its own.
+        self.slot: Any = None
+        #: Whether :meth:`PBRMesh.render` has drawn the mesh, which checks its arrays against the program.
+        self.drawn = False
         self.attr_layout: list[tuple[Any, int, int]] = []  # (vbo, location, size) recorded into the VAO
         # name -> VBO for the attributes a morph deform re-uploads in place. The
         # VAO records the attribute *binding* (buffer id + pointer), so updating
@@ -98,6 +99,11 @@ class _MeshGPU(object):
         #: semantic -> VertexArray, for anything that needs to know what this
         #: mesh can feed a shader (see ``geometryarrays.report_missing_inputs``).
         self.arrays: dict[str, Any] = {}
+        self.named: tuple[NamedArray, ...] = ()
+        if pools is not None and self._pooled(mesh, pools):
+            return
+        if self.indexed:
+            self.idx_vbo = VBO(mesh.indices, target=GL_ELEMENT_ARRAY_BUFFER)
         for name, semantic, size in self._ATTRS:
             loc = vertexsemantics.location(semantic)
             # Optional attributes (e.g. a second UV set) may be absent on simpler
@@ -131,6 +137,33 @@ class _MeshGPU(object):
             buf.unbind()
         if self.idx_vbo is not None:
             self.idx_vbo.unbind()
+
+    def _pooled(self, mesh: Any, pools: Any) -> bool:
+        """Put the mesh's vertices in a shared pool; whether they went in
+
+        Only a static, indexed triangle mesh with no skin, no morph and no attributes of its own to name is.
+        """
+        if (not getattr(mesh, 'static', False) or not self.indexed or self.draw_mode != GL_TRIANGLES
+                or getattr(mesh, 'deforms_vertices', False) or getattr(mesh, 'deforms_texcoords', False)
+                or getattr(mesh, 'skin_joints', None) is not None or getattr(mesh, 'vertex_attributes', ())
+                or getattr(mesh, 'is_deformable', False)):
+            return False
+        layout = []
+        arrays = {}
+        for name, semantic, size in self._ATTRS:
+            if name in ('skin_joint_floats', 'skin_weights'):
+                continue
+            data = getattr(mesh, name, None)
+            if data is None:
+                continue
+            layout.append((name, vertexsemantics.location(semantic), size))
+            arrays[name] = data
+        slot = pools.add(tuple(layout), arrays, mesh.indices)
+        if slot is None:
+            return False
+        self.slot = slot
+        self.arrays = {semantic: VertexArray(None, size) for name, semantic, size in self._ATTRS if name in arrays}
+        return True
 
     def unchecked(self, program: int, owner: Any) -> bool:
         """Whether these arrays have not yet been checked against ``program``; now they have.
@@ -197,7 +230,24 @@ class _MeshGPU(object):
             buf.unbind()
 
     def draw(self, mode: Any = None) -> None:
-        """Draw the mesh; ``mode`` says whether a shared multi-view draw is in progress."""
+        """Draw the mesh; ``mode`` says whether a shared multi-view draw is in progress.
+
+        A mesh in a pool is held, while the pass is queueing draws, to be made with the ones beside it.
+        """
+        slot = getattr(self, 'slot', None)
+        queue = getattr(getattr(mode, 'shader_program', None), 'drawQueue', None)
+        if slot is not None:
+            from OpenGLContext.multiview.strategy import drawn_primitive
+            primitive = drawn_primitive(mode, self.draw_mode)
+            if queue is not None and not getattr(mode, 'viewCopies', 0):
+                queue.add(slot, primitive)
+            else:
+                if queue is not None:
+                    queue.flush()
+                slot.pool.draw([slot], primitive, int(getattr(mode, 'viewCopies', 0) or 0))
+            return
+        if queue is not None and queue.slots:
+            queue.flush()
         glBindVertexArray(self.vao)
         if self.draw_mode == GL_POINTS:
             # let the vertex shader's gl_PointSize take effect (core profile)
@@ -210,7 +260,11 @@ class _MeshGPU(object):
         glBindVertexArray(0)
 
     def release(self) -> None:
-        """Delete the VAOs now. Only safe when the owning context is current."""
+        """Delete the VAOs now, and give back the pool ranges. Only safe when the owning context is current."""
+        slot = getattr(self, 'slot', None)
+        if slot is not None:
+            slot.release()
+            self.slot = None
         for attr, empty in (('vao', 0), ('_instance_vao', None)):
             vao = getattr(self, attr, None)
             if vao:
@@ -228,6 +282,10 @@ class _MeshGPU(object):
         # right context is current.
         # getattr defaults: a _MeshGPU built via __new__ (tests) never ran __init__,
         # so the instance-VAO slot may be absent -- a finalizer must not raise.
+        slot = getattr(self, 'slot', None)
+        if slot is not None:
+            self.slot = None
+            slot.release()
         vao = getattr(self, 'vao', 0)
         ivao = getattr(self, '_instance_vao', None)
         self.vao = 0
@@ -261,6 +319,11 @@ def _line_index(mode: int, corners: np.ndarray) -> list[int]:
 class PBRMesh(x3d.X3DGeometryNode):
     """Indexed triangle mesh with PBR vertex attributes."""
     PROTO = 'PBRMesh'
+
+    #: The mesh never changes after it is made, so its vertices may be kept in a pool shared with other static
+    #: meshes and drawn with the ones beside it in one call (:mod:`OpenGLContext.scenegraph.meshpool`). A world
+    #: loaded in tiles sets it on each tile's meshes.
+    static: bool = False
 
     #: :meth:`depthDraw` writes the surface :meth:`render` draws, so the depth
     #: pre-pass may draw this mesh (:mod:`OpenGLContext.passes.depthprepass`).
@@ -867,9 +930,27 @@ class PBRMesh(x3d.X3DGeometryNode):
 
     def instanceGPU(self, mode: Any) -> "_MeshGPU":
         """The cached mesh-GPU used by the instanced draw path (its own VAO)."""
-        return self._gpu(mode)
+        return self._gpu(mode, pooled=False)
 
-    def _gpu(self, mode: Any) -> "_MeshGPU":
+    @staticmethod
+    def _pool_set(mode: Any) -> Any:
+        """The context's pools of static meshes, made when first asked for"""
+        from OpenGLContext.scenegraph.meshpool import PoolSet
+        target = getattr(mode, 'context', None) or mode
+        pools = getattr(target, '_pbr_mesh_pools', None)
+        if pools is None:
+            pools = PoolSet()
+            try:
+                target._pbr_mesh_pools = pools
+            except Exception:
+                return None
+        return pools
+
+    def needsGPU(self, mode: Any) -> bool:
+        """Whether drawing the mesh in ``mode`` would make its GL buffers: they are not made yet"""
+        return mode.cache.getData(self, key=self._GPU_CACHE_KEY) is None
+
+    def _gpu(self, mode: Any, pooled: bool = True) -> "_MeshGPU":
         """Return the cached ``_MeshGPU`` (VAO + VBOs) for this context.
 
         The VAO records the vertex-attribute and element-buffer bindings once,
@@ -878,10 +959,19 @@ class PBRMesh(x3d.X3DGeometryNode):
         primitive. Resources hang off the context ``mode.cache`` keyed on this
         node, so they are dropped when the node is collected.
         """
-        gpu = mode.cache.getData(self, key=self._GPU_CACHE_KEY)
+        pooling = pooled and self.static
+        key = self._GPU_CACHE_KEY if (pooled or not self.static) else self._GPU_CACHE_KEY + '-own'
+        gpu = mode.cache.getData(self, key=key)
         if gpu is None:
-            gpu = _MeshGPU(self, pending_deletes=self._pending_delete_queue(mode))
-            mode.cache.holder(self, gpu, key=self._GPU_CACHE_KEY)
+            uploads = getattr(mode, 'uploads', None)
+            started = uploads.start() if uploads is not None else 0.0
+            if pooling:
+                gpu = _MeshGPU(self, pending_deletes=self._pending_delete_queue(mode), pools=self._pool_set(mode))
+            else:
+                gpu = _MeshGPU(self, pending_deletes=self._pending_delete_queue(mode))
+            mode.cache.holder(self, gpu, key=key)
+            if uploads is not None:
+                uploads.charge(started)
             if self.is_deformable:
                 # Freshly built from the current (already-deformed) arrays.
                 gpu._uploaded_morph_version = self._deform_version
@@ -966,7 +1056,30 @@ class PBRMesh(x3d.X3DGeometryNode):
                     bound, gpu.vertexArrays(), sp.required_inputs(bound),
                     mode=mode, node=self, where='PBRMesh')
         gpu.draw(mode)
+        gpu.drawn = True
         return 1
+
+    def queueDraw(self, mode: Any) -> bool:
+        """Hold the draw of a mesh that is in a pool for the run it joins; False where :meth:`render` must draw it
+
+        What :meth:`render` does for a mesh drawn before, in the state the shape before it left: the cull state, the
+        vertex-colour and skinning switches, and the draw. A mesh that has not been drawn by :meth:`render` yet, that
+        is not in a pool or that fogs by vertex goes through :meth:`render`.
+        """
+        sp = getattr(mode, 'shader_program', None)
+        queue = getattr(sp, 'drawQueue', None)
+        if (sp is None or queue is None or not self.static or self.fog_depths is not None
+                or int(getattr(mode, 'viewCopies', 0) or 0)):
+            return False
+        gpu = mode.cache.getData(self, key=self._GPU_CACHE_KEY)
+        if gpu is None or getattr(gpu, 'slot', None) is None or not gpu.drawn:
+            return False
+        from OpenGLContext.multiview.strategy import drawn_primitive
+        self._apply_draw_state(mode)
+        sp.set_skinning(None)
+        sp.set_vertex_color(self.colors is not None)
+        queue.add(gpu.slot, drawn_primitive(mode, gpu.draw_mode))
+        return True
 
     def drawSignature(self) -> Optional[tuple[Any, ...]]:
         """What of this mesh, besides its shape's appearance, sets the state it is drawn in

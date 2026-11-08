@@ -197,3 +197,33 @@ Not done:
 - The tile selector's error scaled by the viewport height, so that a 4K display and a 1080p display
   select the same tiles for the same view.
 - The river: its reflection draws the opaque set a second time (11.5 ms of 35 at the bank).
+
+## Walking each sample (2026-11-08)
+
+`tools/walkthrough.py` walks each baked sample along the `walk.json` its bake wrote (`oglc-view --walk-route`), with session
+telemetry recording every frame between the marks `walk-start` and `walk-end`, at 3840 x 2160, and judges the frames: the 99th
+percentile at most 16.7 ms, no frame over 33.4 ms, no second under 60 frames. The walk starts once every tile asked for has
+loaded and the collector has been told to leave what is loaded alone (a mark `gc-frozen`).
+
+The first walk of `tiles-breton` at 5 m/s: 73 fps on average, a median frame of 12.1 ms, a 99th percentile of 26.4 ms, a worst
+frame of 335 ms and a worst second of 31 frames. The stall tracer (`OPENGLCONTEXT_STALL_TRACE`) said what the long frames were:
+
+| Cause | Where | Change | Worst frame after |
+|---|---|---|---|
+| Every array of each new tile's meshes hashed to look for a copy to batch with | render thread, first draw of the tile | the tile loader marks meshes `unique` | 244 ms |
+| Images decoded from their files | render thread, first use | decoded on the loading thread | 244 ms |
+| Full garbage collections of the loaded world | any frame, every few seconds | one collection and `gc.freeze()` once the world has loaded (`gcpacing`) | 63 ms |
+| GL buffers and textures of a new tile made in one frame | render thread | `uploadMilliseconds` (4 ms a frame): a shape whose objects are not made waits | 40 ms at tile arrival |
+| Bounds of each mesh worked out with strided argmax | render thread, first walk of the tile | `fromPoints` by `min` and `max`; bounds made on the loading thread | |
+
+Worker threads doing the bounds through the scenegraph's cache (`Shape.boundingVolume`, which connects dispatcher signals)
+starved the main thread, and it was removed; a mesh's own `boundingVolume` holds no signals and is made on the loading thread.
+A shorter interpreter switch interval did not change the frame times.
+
+Pooled static meshes (`meshpool`, docs/renderpasses.rst#mesh-pool) hold a tile's vertices in shared buffers and draw runs of
+them with `glMultiDrawElementsBaseVertex`. They draw the same pixels in fewer calls; the frame time is within noise of
+drawing each mesh singly, because the Python work per shape is what remains.
+
+Not done: GL objects made on the loading thread through a context that shares the main one, with a fence before the main thread
+draws what it made. It removes the 4 ms a frame a tile's arrival still takes on the render thread, and needs a window system that
+can make a shared context (GLFW can; the others differ).

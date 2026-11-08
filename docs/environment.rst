@@ -311,6 +311,11 @@ How much work per frame
      - on
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_UPLOAD_MS``
+     - number
+     - ``4``
+     - Milliseconds of a frame that may go to making GL objects for what has just arrived. See
+       :ref:`upload-budget`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``

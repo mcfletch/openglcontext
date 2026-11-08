@@ -290,9 +290,9 @@ class AABoundingBox(BoundingBox):
     @classmethod
     def fromPoints(cls, points: Any) -> "AABoundingBox":
         """Calculate from an array of points"""
-        xes, yes, zes = points[:, 0], points[:, 1], points[:, 2]
-        maxX, maxY, maxZ = xes[argmax(xes)], yes[argmax(yes)], zes[argmax(zes)]
-        minX, minY, minZ = xes[argmin(xes)], yes[argmin(yes)], zes[argmin(zes)]
+        points = asarray(points)
+        minX, minY, minZ = points[:, :3].min(axis=0)
+        maxX, maxY, maxZ = points[:, :3].max(axis=0)
         size = maxX - minX, maxY - minY, maxZ - minZ
         return cls(
             center=(

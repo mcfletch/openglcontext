@@ -52,7 +52,11 @@ class _Texture(nodetypes.Texture, node.Node):
         `repeatS`/`repeatT` or the node's `TextureProperties`: the PBR pass
         binds the texture object and does not call :meth:`render`.
         """
+        uploads = getattr(mode, 'uploads', None)
+        started = uploads.start() if uploads is not None else 0.0
         tex = self.createTexture(self.image, mode=mode)
+        if uploads is not None:
+            uploads.charge(started)
         # cache this for later use...
         holder = mode.cache.holder(self, tex)
         holder.depend(self, "image")

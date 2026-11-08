@@ -323,6 +323,8 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── uploadbudget.py # The time a frame may spend making GL objects --
+│   │                 # docs/renderpasses.rst#upload-budget
 │   └── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
@@ -394,6 +396,8 @@ OpenGLContext/
 │   │                 # time. `scripts/write_basenodes_stub.py` writes it
 │   ├── _basenodes_stub.py  # ...and this works out what it should say
 │   ├── shape.py      # Binds Appearance to geometry
+│   ├── meshpool.py   # Static meshes in shared buffers, and the queue that draws a run of
+│   │                 # them in one call -- docs/renderpasses.rst#mesh-pool
 │   ├── extrusions.py # Swept geometry nodes -- docs/extrusions.rst
 │   ├── nurbs*.py     # NURBS surfaces, curves, trims, sampling -- docs/nurbs.rst
 │   ├── nurbsx3d.py   # X3D's NURBS geometry, trims, texture coordinates and
@@ -568,6 +572,8 @@ OpenGLContext/
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
+├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
+│                     # a full collection is not in a frame -- docs/viewer.rst#viewer-walk-route
 ├── hud.py            # Screen-space layout GUINode/GUIBox use (see ui/)
 ├── noise.py          # Value noise over the ground plane (fbm, ridged): the
 │                     # grain landscapes and what is added to them are made

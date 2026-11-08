@@ -306,6 +306,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Write the opaque surfaces' depth before lighting them, so a covered
        fragment never runs the lit shader. See :ref:`depth-prepass`.
      - ``OPENGLCONTEXT_DEPTH_PREPASS``
+   * - ``uploadMilliseconds``
+     - float, 0-33
+     - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the
+       shapes left over are drawn in a later frame. 0 has no limit. See :ref:`upload-budget`.
+     - ``OPENGLCONTEXT_UPLOAD_MS``
    * - ``gpuSkinning``
      - bool
      - Skin a rigged figure in the vertex shader rather than on the CPU. Off is

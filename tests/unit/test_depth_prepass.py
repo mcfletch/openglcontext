@@ -34,8 +34,10 @@ def _quad(x=0.0, y=0.0, z=0.0, half=1.0):
 
 
 def _shape(mesh, colour=(0.8, 0.8, 0.8), **appearance):
-    return basenodes.Shape(geometry=mesh, appearance=Appearance(
+    shape = basenodes.Shape(geometry=mesh, appearance=Appearance(
         material=PhysicalMaterial(baseColor=colour), **appearance))
+    shape.objectsReady = True    # drawn before, as the pre-pass draws only such shapes
+    return shape
 
 
 def _half_clear_texture():
@@ -105,6 +107,12 @@ def test_a_plain_mesh_shape_is_drawn_by_the_pre_pass():
     assert depth_geometry(_shape(mesh), basenodes.Shape) is mesh
 
 
+def test_a_shape_not_yet_drawn_in_the_colour_pass_is_not_drawn_by_the_pre_pass():
+    shape = _shape(_quad())
+    shape.objectsReady = False
+    assert depth_geometry(shape, basenodes.Shape) is None
+
+
 def test_a_shadow_only_shape_is_not():
     shape = _shape(_quad())
     shape.shadowOnly = True
@@ -136,6 +144,7 @@ def test_a_triangle_set_is_drawn_by_the_pre_pass():
     shape = basenodes.Shape(geometry=basenodes.IndexedFaceSet(
         coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 0, 0), (1, 1, 0)]), coordIndex=[0, 1, 2, -1]),
         appearance=Appearance(material=PhysicalMaterial()))
+    shape.objectsReady = True
     assert depth_geometry(shape, basenodes.Shape) is shape.geometry
 
 

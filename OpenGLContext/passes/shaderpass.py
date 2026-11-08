@@ -363,6 +363,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         uniform uploads with GL_INVALID_OPERATION). The cheap driver-side re-bind
         is kept; only the per-draw GL_CURRENT_PROGRAM *read* is eliminated.
         """
+        self.flushDraws()
         # A new program means the texture units are not known to hold what the
         # last material bound; see :attr:`_boundTextures`.
         self._boundTextures = None
@@ -1303,6 +1304,32 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if loc != -1:
             glUniformMatrix4fv(loc, 1, GL_FALSE, m)
 
+    #: Draws held until the next change of state (:mod:`OpenGLContext.scenegraph.meshpool`); None unless a loop of draws is queueing them.
+    drawQueue: Any = None
+
+    def flushDraws(self) -> None:
+        """Make the draws held, before the state they were queued in changes"""
+        queue = self.drawQueue
+        if queue is not None and queue.slots:
+            queue.flush()
+
+    def beginDrawQueue(self) -> None:
+        """Hold the draws of pooled meshes, to make a run of them in one call, until :meth:`endDrawQueue`"""
+        from OpenGLContext.scenegraph.meshpool import DrawQueue
+        if self.drawQueue is None:
+            self.drawQueue = DrawQueue(self._drawPooled)
+
+    def endDrawQueue(self) -> None:
+        """Make the draws held, and draw each of the following at once"""
+        queue = self.drawQueue
+        if queue is not None:
+            queue.flush()
+            self.drawQueue = None
+
+    @staticmethod
+    def _drawPooled(pool: Any, slots: Any, primitive: int) -> None:
+        pool.draw(slots, primitive)
+
     def _uniform_unchanged(self, program: Optional[int], name: str, value: Any) -> bool:
         """True if ``value`` equals the last value uploaded for this uniform."""
         if program is None:
@@ -1313,6 +1340,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if name in pc and pc[name] == value:
             return True
         pc[name] = value
+        queue = self.drawQueue
+        if queue is not None and queue.slots:
+            queue.flush()
         return False
 
     def _set_uniform(self, name: str, value: Any, program: Optional[int],

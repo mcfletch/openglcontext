@@ -381,6 +381,41 @@ What it saves depends on which of the CPU and the GPU limits the frame. At
 GPU time and the frame from 19.7 to 13.6 ms where the GPU is the limit; where
 the CPU's draw submission is, the frame time does not change.
 
+.. _upload-budget:
+
+Upload Budget
+-------------
+
+A streamed world's tile is a few dozen meshes and as many images, and the first
+frame that draws it makes every GL buffer and texture for them. With a budget, a
+frame makes objects until the time it has spent doing so reaches
+``ContextDefinition.uploadMilliseconds`` (``OPENGLCONTEXT_UPLOAD_MS``, 4 by
+default, 0 for no limit); a shape whose mesh or images are not yet made is then
+left out of the frame, in both the opaque and the blended pass, and drawn in a
+later one. At least one object is made in every frame that needs one, so every
+shape is drawn eventually, and a tile that arrives appears over a few frames
+rather than stopping one. The depth pre-pass draws only shapes the colour pass
+has drawn, so a shape that waits is not in the depth either.
+
+.. _mesh-pool:
+
+Pooled Static Meshes
+--------------------
+
+A mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
+loader sets it on each tile's meshes, with ``unique``, since no other node
+repeats a tile's mesh and its arrays need not be read to look for a copy). A
+static indexed triangle mesh with no skin, no morph targets and no attributes
+of its own to name has its vertices and indices placed in a ``MeshPool``
+(:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex
+array, each mesh a range of them, made when the first mesh of a layout is put
+in and given back when the mesh is released. While a pass is drawing a loop of
+shapes (the opaque pass and the depth pre-pass), a pooled mesh's draw is held,
+and the draws held when the state they share changes (a matrix, a material,
+a cull mode, a program, a mirror's reflection) are made as one
+``glMultiDrawElementsBaseVertex`` call. Everything else draws as before. A
+pooled mesh drawn instanced is drawn from buffers of its own.
+
 .. _srgb-output:
 
 sRGB Output
@@ -620,6 +655,8 @@ divide the work:
   :doc:`Instanced Geometry <instancing>`.
 - ``depthprepass.py`` -- the opaque surfaces' depth, written before they are
   lit. See :ref:`depth-prepass`.
+- ``uploadbudget.py`` -- the time a frame may spend making GL objects. See
+  :ref:`upload-budget`.
 - ``selection.py``, ``selectionbuffers.py``, ``asyncpick.py`` -- colour and
   object-id picking, the framebuffers it reads, and the readback that waits
   for no frame.

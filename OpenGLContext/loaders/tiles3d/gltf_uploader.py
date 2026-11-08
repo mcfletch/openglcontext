@@ -144,6 +144,8 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
                     base_dir=None if fetch.is_url(uri) else base,
                     pool=pool)
                 _SIZES[parsed] = len(data)
+                _mark_static(parsed)
+                _decode_images(parsed)
                 _SCENES[key] = parsed
                 scenes.append(parsed)
         scene: _Scene = scenes[0] if len(scenes) == 1 else _CombinedScene(scenes)
@@ -164,6 +166,42 @@ def _drawable_shapes(root: Any) -> Iterator[Any]:
     for node in reachable(root):
         if getattr(node, 'geometry', None) is not None:
             yield node
+
+
+def _mark_static(scene: Any) -> None:
+    """Say that each mesh of a tile's scene never changes, and that no other node repeats it
+
+    A static mesh may be drawn from a shared pool; a unique one is not read to look for a copy to batch it with,
+    which is the work of hashing every array of a tile's meshes the first frame they are drawn. Its bounds are worked out here too. A mesh
+    posed by a skeleton or deformed by morph targets is left as it is.
+    """
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+    for shape in _drawable_shapes(scene.group):
+        geometry = shape.geometry
+        if isinstance(geometry, PBRMesh) and geometry.skin_joints is None and not geometry.is_deformable:
+            geometry.static = True
+            geometry.unique = True
+            # from every vertex, and asked for the first frame the shape is drawn: made here instead
+            geometry.boundingVolume()
+
+
+def _decode_images(scene: Any) -> None:
+    """Decode the images of a tile's materials now, on the loading thread
+
+    An image is read from its file when it is first used, which is the first frame the tile is drawn.
+    """
+    seen: set[int] = set()
+    for shape in _drawable_shapes(scene.group):
+        appearance = getattr(shape, 'appearance', None)
+        material = getattr(appearance, 'material', None)
+        textures = list((getattr(material, 'textures', None) or {}).values())
+        textures.append(getattr(appearance, 'texture', None))
+        for texture in textures:
+            image = getattr(texture, 'image', None)
+            load = getattr(image, 'load', None)
+            if callable(load) and id(image) not in seen:
+                seen.add(id(image))
+                load()
 
 
 def _mesh_vbos(gpu: Any) -> list[Any]:

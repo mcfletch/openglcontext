@@ -72,6 +72,11 @@ class Shape(basenodes.Shape):
     # collision mesh without it. OGLC extension, not X3D's.
     collides = field.newField('collides', 'SFBool', 1, True)
 
+    #: Whether the shape has been drawn in the frame's colour pass with the GL objects it needs made: the depth
+    #: pre-pass draws only such shapes, since the colour pass leaves out one whose objects wait for the next frame
+    #: (:mod:`OpenGLContext.passes.uploadbudget`).
+    objectsReady: bool = False
+
     def publishProperties(self, mode: Any) -> None:
         """Give `mode` the appearance's X3D line, point and fill properties
 
@@ -129,13 +134,22 @@ class Shape(basenodes.Shape):
             return
         if self.shadowOnly and not getattr(mode, 'shadow_pass', False):
             return
+        if self.waitsForObjects(mode):
+            return
         self.publishProperties(mode)
 
         # Use shader-based rendering if mode is in shader mode
         if getattr(mode, 'shader_mode', False):
             if self.repeatsDrawState(mode):
-                return self.geometry.render(textured=True, mode=mode)
-            return self._render_shader(mode)
+                geometry = self.geometry
+                queue = getattr(geometry, 'queueDraw', None)
+                if queue is not None and queue(mode):
+                    return None
+                return geometry.render(textured=True, mode=mode)
+            drawn = self._render_shader(mode)
+            if not self.objectsReady and not getattr(mode, 'shadow_pass', False):
+                self.objectsReady = True
+            return drawn
 
         # Legacy rendering path
         if mode.visible:  # anything else...
@@ -181,6 +195,20 @@ class Shape(basenodes.Shape):
                 visible=mode.visible,
                 mode=mode,
             )
+
+    def waitsForObjects(self, mode: Any) -> bool:
+        """Whether the frame has spent its time making GL objects and this shape needs more, so it is left for the next
+
+        See :mod:`OpenGLContext.passes.uploadbudget`.
+        """
+        uploads = getattr(mode, 'uploads', None)
+        if uploads is None or not uploads.over or not getattr(mode, 'shader_mode', False):
+            return False
+        from OpenGLContext.passes.uploadbudget import needs_objects
+        if needs_objects(self, mode):
+            uploads.deferred += 1
+            return True
+        return False
 
     def repeatsDrawState(self, mode: Any) -> bool:
         """Whether the shape before this one left the PBR program set for this one
@@ -228,6 +256,9 @@ class Shape(basenodes.Shape):
             return
         if hasattr(shader_program, 'repeatState'):
             shader_program.repeatState = None
+        flush = getattr(shader_program, 'flushDraws', None)
+        if flush is not None:
+            flush()
 
         # Shadow depth pass: only positions matter, skip appearance/material/texture.
         # Matrices and program are configured by the shadow pass itself.
@@ -407,6 +438,8 @@ class Shape(basenodes.Shape):
     def RenderTransparent(self, mode: Any) -> Any:
         if not self.geometry or self.shadowOnly:
             return False                   # a shadow-only shape is in the shadow maps and never in the frame, blended or not
+        if self.waitsForObjects(mode):
+            return False
         self.publishProperties(mode)
 
         # Use shader-based rendering if mode is in shader mode

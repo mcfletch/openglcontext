@@ -1044,6 +1044,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def bind_material_block(self, material: Any) -> None:
         """Bind ``material``'s factor block for the shapes that follow."""
+        self.flushDraws()
         if self.program is None:
             return
         glBindBufferBase(GL_UNIFORM_BUFFER, self.MATERIAL_UBO_BINDING,
@@ -1064,6 +1065,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         applied. None reads no reflection, which is every shape that is not
         a mirror.
         """
+        self.flushDraws()
         if not self.planar_reflection_supported:
             return
         target = program if program is not None else self.program
@@ -1115,6 +1117,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
         See :class:`OpenGLContext.scenegraph.lightgrid.LightGrid`.
         """
+        self.flushDraws()
         target = program if program is not None else self.program
         if ambient is None:
             self._set_uniform1i('hasLightGrid', 0, target)
@@ -1132,6 +1135,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         reason the light grid's are: they belong to the object, and the pass
         uploads them only when the object's zones differ from the last draw's.
         """
+        self.flushDraws()
         target = program if program is not None else self.program
         if pack is None or pack.count == 0:
             self._set_uniform1i('zoneLayers', 0, target)
@@ -1308,6 +1312,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         the depth maps bind these units for themselves and what they left is not
         this pass's to assume.
         """
+        self.flushDraws()
         if not self.program:
             # Nothing compiled to read these units, so there is nothing to put
             # on them. The uniform setters already return on a null program;
@@ -1774,6 +1779,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         appearance (the group key guarantees they agree). Each instance keeps a
         distinct pick id via ``_objectIdFor``; a non-pickable instance packs 0.
         """
+        shader.flushDraws()
         from OpenGLContext.passes.instancing import (
             carries_colours, draw_instanced_mesh, group_material_table, instance_counts,
             instance_joint_bases, instance_matrices, member_joint_bases,

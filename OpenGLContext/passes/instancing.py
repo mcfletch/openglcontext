@@ -391,6 +391,11 @@ def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
     if drawn is not None:
         enabled = True
         culled = GL_FRONT if drawn == GL_BACK else GL_BACK
+    if (getattr(mode, '_cull_front_face', None) != front_face or getattr(mode, '_cull_face', None) != culled
+            or getattr(mode, '_cull_enabled', None) != enabled):
+        flush = getattr(getattr(mode, 'shader_program', None), 'flushDraws', None)
+        if flush is not None:
+            flush()
     if getattr(mode, '_cull_front_face', None) != front_face:
         glFrontFace(front_face)
         mode._cull_front_face = front_face

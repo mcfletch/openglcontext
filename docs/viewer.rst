@@ -599,6 +599,10 @@ thirty frames in a row, and the walk is timed by the wall clock as a player's
 is. The viewer records the marks ``walk-start`` (``length``, ``speed``,
 ``seconds``) and ``walk-end`` in the session telemetry
 (:doc:`telemetry`), which bound the frames a report judges.
+A streamed dataset that has loaded every tile it asked for, for thirty frames, has what the
+program then holds collected once and put out of the garbage collector's reach
+(:mod:`OpenGLContext.gcpacing`; the mark ``gc-frozen``), since a full collection
+of a loaded world is a quarter of a second in a frame; the walk starts after it.
 ``oglc-town bake`` writes a ``walk.json`` of the streets with each town, and
 ``tools/walkthrough.py`` in the workspace walks every sample and reports whether
 it held sixty frames a second.

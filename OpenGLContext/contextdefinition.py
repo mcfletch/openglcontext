@@ -393,6 +393,12 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_INSTANCING).
     instancing = field.newField( "instancing", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+    #: Milliseconds of each frame that may go to making GL buffers and textures for what has just arrived; the
+    #: shapes left over are drawn in a later frame (env: OPENGLCONTEXT_UPLOAD_MS). 0 has no limit. See
+    #: docs/renderpasses.rst.
+    uploadMilliseconds = field.newField(
+        "uploadMilliseconds", "SFFloat", 1,
+        lambda: renderoptions.env_number('OPENGLCONTEXT_UPLOAD_MS', 4.0))
     #: Write the opaque surfaces' depth before lighting them, so a covered
     #: fragment never reaches the lit fragment shader (env:
     #: OPENGLCONTEXT_DEPTH_PREPASS). See docs/renderpasses.rst.
@@ -543,6 +549,7 @@ class ContextDefinition( node.Node ):
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
+        'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
         'tessellationLOD': {'label': 'Distance detail'},
         'vsync': {'label': 'Wait for refresh (vsync)'},
@@ -569,7 +576,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'uploadMilliseconds', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

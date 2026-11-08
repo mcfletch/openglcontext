@@ -123,7 +123,7 @@ def depth_geometry(shape: Any, shape_class: Any) -> Optional[Any]:
     ``shape_class`` is :class:`~OpenGLContext.scenegraph.shape.Shape`, passed
     in because the scenegraph imports the passes.
     """
-    if not isinstance(shape, shape_class) or shape.shadowOnly:
+    if not isinstance(shape, shape_class) or shape.shadowOnly or not shape.objectsReady:
         return None
     geometry = shape.geometry
     if not geometry or not _can_draw_depth(type(geometry)):
@@ -193,6 +193,9 @@ class DepthPrepassMixin:
         assert shader is not None, 'a pre-pass is made with the pass program'
         depth_program = shader.use_depth()
         glColorMask(False, False, False, False)
+        begin = getattr(shader, 'beginDrawQueue', None)
+        if begin is not None:
+            begin()
         try:
             for record, geometry in chosen:
                 self.matrix = record[1]
@@ -204,6 +207,9 @@ class DepthPrepassMixin:
                     self.recoverFromFailedDraw(shader)
                     shader.use_depth()
         finally:
+            end_queue = getattr(shader, 'endDrawQueue', None)
+            if end_queue is not None:
+                end_queue()
             glColorMask(True, True, True, True)
         glDepthFunc(GL_LEQUAL)
         self.stats.prepass += len(chosen)

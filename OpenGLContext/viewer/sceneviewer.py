@@ -279,6 +279,10 @@ class SceneViewerMixin( CaptionMixin,
     _walk: Any = None
     _walkStart: Optional[float] = None
     _walkSettled: int = 0
+    #: Frames the source has stayed settled for; and whether what the program holds by then has been
+    #: put out of the garbage collector's reach (:mod:`OpenGLContext.gcpacing`).
+    _settledFrames: int = 0
+    _gcFrozen: bool = False
     #: The shelf, built on first use.
     _library: Any = None
     #: The library entry currently open, or None when the source came from
@@ -1252,7 +1256,7 @@ class SceneViewerMixin( CaptionMixin,
         """Put the camera where the route says, once the dataset has arrived.  Returns whether to redraw.
 
         The camera waits at the route's start until the source has had every
-        tile it asked for for :data:`WALK_SETTLE_FRAMES` frames in a row, so a
+        tile it asked for for :data:`WALK_SETTLE_FRAMES` frames in a row, and the collector has been told to leave what is loaded alone, so a
         walk begins in a world and not in its loading. The walk is timed by the
         wall clock, as a player's is, and ends the session with the marks
         ``walk-start`` and ``walk-end`` around it.
@@ -1267,7 +1271,7 @@ class SceneViewerMixin( CaptionMixin,
         route = self._walk
         distance = 0.0
         if self._walkStart is None:
-            self._walkSettled = self._walkSettled + 1 if self.adapter.settled() else 0
+            self._walkSettled = self._walkSettled + 1 if self._gcFrozen and self.adapter.settled() else 0
             if self._walkSettled >= self.WALK_SETTLE_FRAMES:
                 self._walkStart = self._now()
                 self.mark('walk-start', length=round(route.length, 1), speed=route.speed,
@@ -1363,7 +1367,25 @@ class SceneViewerMixin( CaptionMixin,
         """
         return bool(self.adapter.update(self))
 
+    #: Frames a source must have stayed settled for before the collector is told to leave what is loaded alone.
+    FREEZE_SETTLE_FRAMES = 30
+
+    def freezeWhenSettled(self) -> None:
+        """Put what the program holds out of the garbage collector's reach, once the first source has arrived
+
+        A full collection of a loaded world takes a quarter of a second, in a frame, and recurs while tiles stream.
+        See :mod:`OpenGLContext.gcpacing`.
+        """
+        if self._gcFrozen or not self.sceneLoaded:
+            return
+        self._settledFrames = self._settledFrames + 1 if self.adapter.settled() else 0
+        if self._settledFrames >= self.FREEZE_SETTLE_FRAMES:
+            from OpenGLContext import gcpacing
+            self._gcFrozen = True
+            self.mark('gc-frozen', objects=gcpacing.freeze_loaded())
+
     def OnIdle(self, *arguments: Any) -> int:  # pragma: no cover - interactive idle loop
+        self.freezeWhenSettled()
         streamed = self.advanceStreaming()
         animated = self.advanceAnimation()
         hooked = self.advanceHooks()
