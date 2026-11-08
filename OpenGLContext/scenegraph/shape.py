@@ -366,8 +366,8 @@ class Shape(basenodes.Shape):
         return True
 
     def RenderTransparent(self, mode: Any) -> Any:
-        if not self.geometry:
-            return False
+        if not self.geometry or self.shadowOnly:
+            return False                   # a shadow-only shape is in the shadow maps and never in the frame, blended or not
         self.publishProperties(mode)
 
         # Use shader-based rendering if mode is in shader mode

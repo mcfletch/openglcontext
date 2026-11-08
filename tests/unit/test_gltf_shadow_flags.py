@@ -190,6 +190,14 @@ def test_a_shadow_only_shape_draws_into_the_shadow_maps_and_not_the_frame(shadow
     assert geometry.drawn == expected
 
 
+def test_a_shadow_only_shape_is_not_drawn_in_the_transparent_pass_either():
+    """A shadow proxy with a blended appearance is routed to the transparent pass, which draws it unless the shape says no."""
+    geometry = _Geometry()
+    shape = Shape(geometry=geometry, shadowOnly=True)
+    shape.RenderTransparent(_mode(False))
+    assert geometry.drawn == 0
+
+
 def test_an_ordinary_shape_draws_in_the_shadow_pass():
     geometry = _Geometry()
     Shape(geometry=geometry).Render(_mode(True))
