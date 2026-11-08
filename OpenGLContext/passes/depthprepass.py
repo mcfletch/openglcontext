@@ -147,6 +147,8 @@ class DepthPrepassMixin:
         viewerEyes: Optional[list[Any]]
         viewCopies: int
 
+        def frameShading(self) -> str: ...
+
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
         def recoverFromFailedDraw(self, shader: Any) -> None: ...
 
@@ -160,12 +162,14 @@ class DepthPrepassMixin:
 
         A frame drawn through user clip planes or for several views at once is
         positioned by the lit program's own stage, which the depth program does
-        not repeat.
+        not repeat. A frame of points or lines has no surfaces to hide behind.
         """
+        from OpenGLContext.passes import shading
         shader = self.shader_program
         return bool(shader is not None and getattr(shader, 'depth_program', None)
                     and not self.clipPlanes and self.viewerEyes is None
-                    and not self.viewCopies)
+                    and not self.viewCopies
+                    and shading.polygon_mode(self.frameShading()) is None)
 
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of every opaque record the pre-pass can draw; the count drawn

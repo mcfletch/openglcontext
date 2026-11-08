@@ -364,8 +364,9 @@ wrote:
 - skinned meshes, meshes moved by a ``waveStyle``, and octahedral impostors;
 - members of an instanced group.
 
-The pre-pass is skipped where the frame is drawn through clip planes or for
-several views at once, and where fewer than 32 shapes qualify. The depth
+The pre-pass is skipped where the frame is drawn through clip planes, for
+several views at once or as points or lines, and where fewer than 32 shapes
+qualify. The depth
 program and the lit program declare ``invariant gl_Position`` and compute it
 from the same expression, so the lit pass finds the depth the pre-pass wrote
 for a surface equal to its own.

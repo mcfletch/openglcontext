@@ -164,8 +164,8 @@ def _scene(fillers):
     return children
 
 
-def _frame(fillers, prepass, size=(96, 96), **environment):
-    with scene_context(_scene(fillers), size=size, depthPrepass=prepass,
+def _frame(fillers, prepass, size=(96, 96), shading='auto', **environment):
+    with scene_context(_scene(fillers), size=size, depthPrepass=prepass, shading=shading,
                        environment={'OPENGLCONTEXT_RENDERER': 'pbr', **environment}) as context:
         context.OnDraw(force=1)
         image = drawn_image(context)
@@ -191,6 +191,12 @@ def test_a_masked_card_leaves_what_is_behind_it_showing_through_its_clear_part()
 def test_the_pre_pass_draws_the_shapes_that_write_whole_surfaces_and_not_the_card():
     _image, drawn = _frame(PREPASS_MINIMUM, True)
     assert drawn == PREPASS_MINIMUM + 1
+
+
+@pytest.mark.parametrize('shading', ['point', 'wireframe'])
+def test_a_frame_of_points_or_lines_is_drawn_without_one(shading):
+    _image, drawn = _frame(PREPASS_MINIMUM, True, shading=shading)
+    assert drawn == 0
 
 
 def test_a_few_shapes_are_drawn_without_one():
