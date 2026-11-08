@@ -978,6 +978,21 @@ are usable were found by rendering each one, and plain cloth was made for the re
   scaling along that axis) and one texture does not decode (the garment keeps its colour).
 - The apron is 54,000 triangles of thin sheets and does not reduce well; a cleaner apron is a candidate for a made garment.
 
+## Aprons, lace-up shirts, pantaloons and vests (2026-11-08)
+
+- The pack apron (54,000 triangles) is replaced by `shells.front_panel`: a grid raycast onto the body and the garments
+  beneath it, bound to the base mesh, so the triangle count is the grid's. Bib, smith and waist styles (`wardrobe.APRONS`).
+- Cloth that hangs is bound to the body at `shells.HIP_LINE` instead of to the nearest triangle, which below the crotch
+  belongs to one leg or the other and tore the hem across in a pose.
+- Lace-up blouse (`punkduck_lace_up_blouse`) and balloon pantaloons (`toigo_harem_pants`) are `Dyed` recipes.
+- `Vest` cuts a shirt (`elvs_crude_t-shirt_male`) to a vest: sleeves cut at the shoulder, a V at the front, a level hem
+  from `tailoring.cut_below`. It stands 2.2 cm clear. Letting it cover nothing was tried; a blouse bulging past the vest
+  then shows through it, so the shirt is still trimmed under the vest and its hem is toothed.
+- Armour: the packs hold no body armour; their helmets are fantasy or AGPL3. Body-surface shells (pauldrons, bracers,
+  gorget, greaves) built with `front_panel`'s approach, and CC0 or CC-BY sources outside the packs, are open.
+- Open: traditional hair styles (pigtails, mid-length, coiled braids) as generated hair cards, the toothed shirt hem under a
+  vest, trousers (`workpants`) billowing past an apron.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
