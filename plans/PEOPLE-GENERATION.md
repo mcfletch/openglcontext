@@ -496,12 +496,17 @@ uses, which the generator reports so a world author can trade variety against dr
 
 ### Level of detail
 
-| Level | Source | Target triangles |
+| Level | What it is | Triangles for the whole figure |
 |---|---|---|
-| 0 | `hm08` body shaped, decimated with `opengl_decimate` (UV seams and borders preserved) | 8,000 |
-| 1 | the 1,591-vertex proxy mesh from the pack, bound to the shaped body | 2,000 |
-| 2 | the 741-vertex proxy | 700 |
-| 3 | an octahedral impostor from the existing baker | 2 |
+| high | body, eyes, hair and clothes, each reduced with `opengl_decimate` to its share | 10,000 at most |
+| medium | the same, reduced further; laces and other made geometry are dropped | 1,000 at most |
+| below medium | a proxy mesh with hair and clothing merged into the body's draw (`proxymeshes/male1591` and `proxy741` in the pack), then an octahedral impostor | to be measured in M5 |
+
+The budgets are totals for everything drawn, set by review on 2026-11-08: a high-detail figure is no more than about
+10,000 triangles and a medium one about 1,000. The shares go by surface area times what a square metre of that kind
+of part is worth (skin 8, hair 4, clothing 1), so the face and hands keep their detail while a coat gives it up.
+Reducing below medium by decimation tears the surface (holes at the neck, torn trousers at 300 triangles), so the
+levels under it are a different kind of mesh.
 
 Hair, clothing and eyes are merged into the body's draw at levels 2 and 3. The levels are added with
 `model.add_level()`, which already keeps one skeleton over all of them. The numbers are targets that M5
@@ -911,6 +916,22 @@ height, its leather is tinted, and laces with a knot and two tails are bound to 
 - The licence audit was repeated for `shoes03`, a CC-BY pack: `maciekg_leather_boots` and
   `scailman_low-heeled_boots` say AGPL3 in their headers and are refused. CC-BY garments are accepted and
   their credit lines are written into the glTF's `asset.copyright` and `asset.extras.credits`.
+
+## Layering, secondary features, muscle and ancestry (2026-11-08)
+
+- A garment worn over another hides what it covers of it. A triangle of the lower garment is covered when two
+  of its corners, or its middle, lie within 3 cm of the upper garment's surface and no more than 12 mm outside
+  it, below the upper garment's rim. Loose trousers hanging clear over a boot top are not covered. Boots over
+  trousers and a hat over hair use it; the hair-under-a-hat item of the spike's open list is closed.
+- MakeHuman's breast macros (cup size and firmness) have targets for the female body only, combined with gender,
+  age, muscle and weight like the other macros; the breast, nipple, buttocks and hip details are detail sliders.
+  The editor has Chest and Hips pages for them.
+- The muscle macro at its maximum moves a body by at most 5 cm and 3 mm on average, against 11 cm on average
+  between the genders. The slider's upper half continues past the maximum to 1.5 of the macro.
+- The base-mesh targets behind the unclothed figure's chest read as male at gender 1; the breast-like shape on a
+  male figure was a swimwear band painted into the skin for every body, now only on female skins.
+- Ancestry shapes blend smoothly. The skin picture was chosen by the largest ancestry and flipped at the
+  crossover; it is now a blend of the three in steps of 5%, and the three sliders add up to one.
 
 ## Decided in review
 
