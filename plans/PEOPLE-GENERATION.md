@@ -1004,6 +1004,51 @@ are usable were found by rendering each one, and plain cloth was made for the re
 - Open: the cap is a smooth shell with a visible edge, card roots at the crown stand up in shards on `flowing`, the crown braid
   is ragged, hair is `high` only, and armour shells.
 
+## Layering by occlusion, stitched trims and cloth that follows the legs (2026-11-08)
+
+Review of the editor in poses (kneeling, crouching, walking) showed skin through cloth at shoulders, elbows, knees,
+breasts and stomachs, a hole at the monk's neck, ragged trims under vests, and aprons rigid at the hips while the legs
+moved through them. Animation is played by the engine from the skeleton, so nothing can be solved per frame: the fixes
+are static data.
+
+- Skin is hidden by occlusion (`layering.covered_skin`, rays from `rays`). A skin triangle is hidden when rays from
+  its corners, along the normal and four directions 40 degrees from it, leave through cloth within 2 cm (or the cloth
+  is within 4 cm behind the skin), and every neighbouring vertex is covered too. A garment's own list of the skin it
+  replaces counts only where cloth is straight in front of the skin within 30 cm. Skin that no cloth lies against is
+  drawn, which removed the hole at the neck and the slits at loose vests.
+- A garment is trimmed where the one over it lies against it, and a triangle with a corner past an open edge of the
+  upper garment (a rim, lapel, strap or neckline, found from the nearest place on the surface) stays. The single rim
+  height is gone, so straps no longer leave a coincident shift behind.
+- A trimmed edge is stitched: its vertices are joined to the nearest open edge of the covering garment within 6 cm
+  (a rim, a lapel), otherwise to the skin, so the surface between the cut cloth and the cloth over it is solid.
+- Panels (aprons, pinafores) are held at the hips where they start to hang and at both thighs lower down, with the share
+  of each leg changing smoothly across the middle (`tailoring.bind_blended`). The hem moves as a skirt does, with no
+  shear between the legs.
+- The muscle slider applies the arm, shoulder, leg and back muscle targets as well as the macro.
+- Removed from the catalogue: the flat cap, the bodice and camisole tops, the cap recipes; `bodice_and_skirt` preset. The
+  fisherman's sweater is offered in neutral wool. `sentry` and `drover` are bareheaded.
+
+Measured with a ray audit at rest (rays from 13 directions, 1.2 cm apart; cm2 summed over directions), before and after:
+
+| Preset | See-through holes in the body | Skin against cloth within 2 mm |
+|---|---|---|
+| pirate | 302 to 25 | |
+| monk | 49 to 0 | 25 to 25 |
+| thief | 0 to 3 | 321 to 101 |
+| shepherdess | 91 to 55 | 73 to 85 |
+
+Open:
+
+- Pose-sweep clearance: sample the retargeted clips' extreme poses, find garment vertices that end inside the posed body
+  or another garment, and lift their rest offsets by the depth, capped. This is a static fix that the engine plays
+  unchanged. Knees through skirts, elbows through sleeves and a leading leg through an apron are the cases.
+- Garment against garment still shows coincident surfaces (shepherdess blouse, vest and skirt): about 250 cm2 in the audit.
+- Hoods and cloaks in several styles and colours. Travellers wear them: the monk hood exists as three pack garments
+  only, and cloaks are not made yet.
+- The Quaternius library has one walk and one formal walk; a feminine gait needs a retarget adjustment or another library.
+- Guards: the Viking tunic is closer to a sentry's dress than a peasant's; `sentry` wears it in grey wool.
+- A toothed shirt hem under vests; `workpants` billowing past aprons; trimming works on whole triangles.
+
 ## Decided in review
 
 - 2026-11-07: the wardrobe is fantasy styling with no historical or gender rule (D9).
