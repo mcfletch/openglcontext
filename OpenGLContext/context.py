@@ -40,7 +40,7 @@ from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, TypeVar, cast
 from collections.abc import Callable, Mapping, Sequence
 import weakref
 import os
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from typing import Self
     from configparser import ConfigParser
 
+    from OpenGLContext.gpuupload import UploadThread
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.framecounter import FrameCounter
     from OpenGLContext.events.renderqueue import RenderQueue
@@ -1353,9 +1354,40 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         if follower is not None:
             follower.stop()
 
+    def uploadThread(self) -> Optional[UploadThread]:
+        """The thread that makes this context's buffers and textures for the loaders, or None
+
+        Made by the first call, on the render thread with this context current,
+        and answered by every call after it; the context closes it before its
+        window goes. None where :attr:`ContextDefinition.backgroundUploads` is
+        off, where the window system cannot make a context sharing this one's
+        (:meth:`WindowSystem.sharedContext
+        <OpenGLContext.windowsystem.base.WindowSystem.sharedContext>`), or
+        where it could not: that is logged once, and the loaders make their
+        objects on the render thread as they do with it off.
+        """
+        if '_uploads' in self.__dict__:
+            held: Optional[UploadThread] = self.__dict__['_uploads']
+            return held
+        uploads: Optional[UploadThread] = None
+        if renderoptions.flag(self.contextDefinition, 'backgroundUploads', False):
+            from OpenGLContext.gpuupload import UploadThread
+            try:
+                shared = self.windowsystem.sharedContext()
+                if shared is not None:
+                    # Bound if it is not, for the handle the shared context is told it shares with.
+                    uploads = UploadThread(shared, parent=self.windowsystem.makeCurrent())
+            except Exception as error:
+                log.warning('Uploads from a thread of its own are not available: %s', error)
+        self.__dict__['_uploads'] = uploads
+        return uploads
+
     def closeServices(self) -> None:
-        """Stop the physics worker and close the audio, where a context made them."""
+        """Stop the physics worker and close the audio and the upload thread, where a context made them."""
         self.unfollow()
+        uploads = self.__dict__.pop('_uploads', None)
+        if uploads is not None:
+            uploads.close()
         queue = getattr(self, 'renderQueue', None)
         service = self.__dict__.pop('_physics', None)
         if service is not None:

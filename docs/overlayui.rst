@@ -316,6 +316,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the
        shapes left over are drawn in a later frame. 0 has no limit. See :ref:`upload-budget`.
      - ``OPENGLCONTEXT_UPLOAD_MS``
+   * - ``backgroundUploads``
+     - bool
+     - Make a streamed world's GL buffers and textures on a thread of its own, through a context that shares
+       the window's. See :ref:`background-uploads`.
+     - ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
    * - ``gpuSkinning``
      - bool
      - Skin a rigged figure in the vertex shader rather than on the CPU. Off is

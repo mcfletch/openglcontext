@@ -316,6 +316,11 @@ How much work per frame
      - ``0``
      - Milliseconds of a frame that may go to making GL objects for what has just arrived. See
        :ref:`upload-budget`.
+   * - ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
+     - yes/no
+     - off
+     - Make a streamed world's GL buffers and textures on a thread of its own, through a context that shares
+       the window's. See :ref:`background-uploads`.
    * - ``OPENGLCONTEXT_MESH_POOL``
      - yes/no
      - off
