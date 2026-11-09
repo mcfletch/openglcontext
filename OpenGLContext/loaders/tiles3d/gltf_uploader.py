@@ -23,6 +23,7 @@ import struct
 import threading
 import weakref
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
@@ -113,10 +114,9 @@ def _content_key(uri: Any) -> tuple:
 
 
 class TileUploads:
-    """Where a tile loader makes GL objects: the context's upload thread and texture cache, once the render thread has attached them
+    """Where an uploader has its tiles' GL objects made: the context's upload thread and texture cache, once the render thread has attached them
 
-    A loader holds one and reads it as each tile is parsed. Without a thread the loader
-    does no GL and the render thread makes a tile's objects on its first draw.
+    Without a thread nothing is prepared and the render thread makes a tile's objects on its first draw.
     """
 
     def __init__(self) -> None:
@@ -132,14 +132,12 @@ class TileUploads:
         self.thread = self.cache = None
 
 
-def make_tile_loader(cache_dir: Optional[str] = None, uploads: Optional[TileUploads] = None) -> _LoaderFn:
+def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
     """A tile loader that reads content from local paths or http(s) URLs.
 
     `cache_dir` is where remote tile payloads are cached (default: the per-user cache
-    dir). Returns a `loader_fn(tile) -> (scene, nbytes)` for `TilesetRuntime`, whose
-    ``uploads`` is the :class:`TileUploads` it makes GL objects through: ``uploads``, or one of its own.
+    dir). Returns a `loader_fn(tile) -> (scene, nbytes)` for `TilesetRuntime`.
     """
-    uploads = TileUploads() if uploads is None else uploads
     # the tiles of one dataset name the same few dozen materials: they are each one appearance, drawn alike and in runs
     pool = MaterialPool()
 
@@ -169,12 +167,10 @@ def make_tile_loader(cache_dir: Optional[str] = None, uploads: Optional[TileUplo
                 _SIZES[parsed] = len(data)
                 _mark_static(parsed)
                 _decode_images(parsed)
-                _prepare_gl(parsed, uploads)
                 _SCENES[key] = parsed
                 scenes.append(parsed)
         scene: _Scene = scenes[0] if len(scenes) == 1 else _CombinedScene(scenes)
         return scene, nbytes
-    load.uploads = uploads  # type: ignore[attr-defined]  # an attribute of the function: the loader is a closure, and callers read it by name
     return load
 
 
@@ -219,7 +215,7 @@ def _texture_nodes(scene: Any) -> Iterator[Any]:
         textures = list((getattr(material, 'textures', None) or {}).values())
         textures.append(getattr(appearance, 'texture', None))
         for texture in textures:
-            if texture is not None and id(texture) not in seen:
+            if texture and id(texture) not in seen:         # an unset field is None or the NULL node, both false
                 seen.add(id(texture))
                 yield texture
 
@@ -236,30 +232,6 @@ def _decode_images(scene: Any) -> None:
         if callable(load) and id(image) not in seen:
             seen.add(id(image))
             load()
-
-
-def _prepare_gl(scene: Any, uploads: TileUploads) -> None:
-    """Have the upload thread make the buffers and textures of a tile's scene, where the loader has one
-
-    The tile then reaches the render thread with its buffers filled and its textures stored, mipmapped and
-    sampled, and the first frame it is drawn makes only its vertex arrays. A thread that has been closed ends
-    this quietly; one that fails is given up, once, and the render thread makes the objects as it does with none.
-    """
-    thread, cache = uploads.thread, uploads.cache
-    if thread is None:
-        return
-    from OpenGLContext.scenegraph.imagetexture import prepare_textures
-    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-    meshes = [shape.geometry for shape in _drawable_shapes(scene.group) if isinstance(shape.geometry, PBRMesh)]
-    try:
-        PBRMesh.prepare(meshes, thread)
-        prepare_textures(_texture_nodes(scene), cache, thread)
-    except UploadThreadClosed:
-        uploads.detach()
-    except Exception as error:
-        if uploads.thread is thread:
-            uploads.detach()
-            log.warning('Tiles will be uploaded on the render thread: the upload thread failed: %s', error)
 
 
 def _mesh_vbos(gpu: Any) -> list[Any]:
@@ -398,6 +370,8 @@ class GLTileUploader:
 
     def __init__(self, own_materials: bool = True) -> None:
         self.own_materials = own_materials
+        #: The thread the tiles' GL objects are made on, once attached (:meth:`prepare`).
+        self.uploads = TileUploads()
         #: How many drawables are made from each scene, by the scene: what decides when its GL objects are deleted.
         self._uses: dict[int, int] = {}
 
@@ -430,6 +404,44 @@ class GLTileUploader:
         drawable.dispose = self._releaser(key, drawable)
         drawable.shared_scene = scene          # holds the scene, and so its entry in the parse table, while the tile is drawn
         return drawable, nbytes
+
+    def prepare(self, tile: "RuntimeTile", drawable: Any) -> "Optional[Future[Any]]":
+        """Start making the buffers and textures of a mounted tile on the upload thread; the future of that, or None
+
+        The runtime draws the tile when the future is done, with its buffers filled and its textures stored,
+        mipmapped and sampled, so the frame it appears in makes only its vertex arrays. None where no thread is
+        attached, which leaves the render thread to make them on the first draw. A thread that is closed is let
+        go quietly; one that fails is given up, with one warning, and the render thread makes the rest.
+        """
+        from OpenGLContext.scenegraph.imagetexture import texture_job
+        from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+        thread, cache = self.uploads.thread, self.uploads.cache
+        scene = getattr(drawable, 'shared_scene', None)
+        if thread is None or scene is None:
+            return None
+        meshes = PBRMesh.prepare_job(
+            [shape.geometry for shape in _drawable_shapes(scene.group) if isinstance(shape.geometry, PBRMesh)])
+        textures = texture_job(_texture_nodes(scene), cache)
+
+        def job() -> int:
+            return meshes() + textures()
+
+        try:
+            future: "Future[Any]" = thread.submit(job)
+        except UploadThreadClosed:
+            self.uploads.detach()
+            return None
+        future.add_done_callback(lambda done: self._finished(thread, done))
+        return future
+
+    def _finished(self, thread: Any, future: "Future[Any]") -> None:
+        """Give up the upload thread, once, if the job that was given it failed"""
+        if future.cancelled():
+            return
+        error = future.exception()
+        if error is not None and self.uploads.thread is thread:
+            self.uploads.detach()
+            log.warning('Tiles will be uploaded on the render thread: the upload thread failed: %s', error)
 
     def _releaser(self, key: int, drawable: Any) -> Callable[[], None]:
         """A drawable's ``dispose``: the scene's GL objects are deleted when the last tile that holds the scene is released."""

@@ -63,18 +63,26 @@ class UploadThread:
         self.thread.start()
         started.result()
 
-    def run(self, job: Callable[[], T]) -> T:
-        """Run ``job`` on the upload thread, with its context current, and answer what it returns
+    def submit(self, job: Callable[[], T]) -> Future[T]:
+        """Give ``job`` to the upload thread and answer at once with the future of what it returns
 
-        An exception the job raises is raised here. The answer comes once the
-        GL has finished the job's commands.
+        The future is done once the GL has finished the job's commands; one the job raises is its exception.
+        Raises :class:`UploadThreadClosed` where the thread is closed.
         """
         future: Future[T] = Future()
         with self._lock:
             if self._closed:
                 raise UploadThreadClosed('the upload thread is closed')
             self._jobs.put((job, future))
-        return future.result()
+        return future
+
+    def run(self, job: Callable[[], T]) -> T:
+        """Run ``job`` on the upload thread, with its context current, and answer what it returns
+
+        An exception the job raises is raised here. The answer comes once the
+        GL has finished the job's commands.
+        """
+        return self.submit(job).result()
 
     def close(self) -> None:
         """Finish the jobs already given, end the thread and destroy its context; harmless when repeated"""

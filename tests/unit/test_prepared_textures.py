@@ -172,3 +172,16 @@ def test_a_taken_texture_is_not_held_by_its_node_beyond_the_compile(core):
             uploads.close()
         _frame(context)
     assert all(node._prepared is None for node in textures)
+
+
+def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core):
+    children, textures = _scene()
+    with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
+        uploads = _uploads(context)
+        try:
+            job = imagetexture.texture_job(textures, context.textureCache)
+            assert all(node._prepared is None for node in textures)
+            assert uploads.submit(job).result() == 4
+            assert all(node._prepared is not None for node in textures)
+        finally:
+            uploads.close()

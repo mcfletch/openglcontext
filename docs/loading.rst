@@ -637,19 +637,28 @@ call and closed with the context. It is None unless
 ``ContextDefinition.backgroundUploads`` (``OPENGLCONTEXT_BACKGROUND_UPLOADS``,
 off by default) is set and the window system can make a shared context.
 
+``UploadThread.submit(job)`` answers a future and ``run(job)`` waits for it.
 ``PBRMesh.prepare(meshes, uploads)`` makes the buffers of the static meshes
 given, and ``imagetexture.prepare_textures(nodes, cache, uploads)`` makes the
-textures: the pixels stored, the mipmaps built and the sampler set, through the
+textures (``PBRMesh.prepare_job`` and ``imagetexture.texture_job`` are the work
+itself, for a caller that submits it): the pixels stored, the mipmaps built and the sampler set, through the
 context's ``textureCache``. Each is one job on the thread, and what they make
 is taken by the first draw: a mesh whose buffers are made in another context
 group, and a texture made through another cache, are made again on the render
 thread.
 
-A streamed 3D Tiles world does this for each tile as it is loaded:
-``TilesTerrain.use_uploads(context)`` gives the tile loader the context's
-thread, and the viewer calls it on its first update. A thread that fails is
-given up, with one warning, and the tiles are made on the render thread as they
-are with the setting off.
+A streamed 3D Tiles world does this for each tile when the tile is about to be
+drawn, not when it is loaded: tiles that are resident but not selected for
+drawing (prefetched, around the camera, held as fallbacks) have no GL objects
+made for them. ``TilesTerrain.use_uploads(context)`` gives the tile uploader the
+context's thread, and the viewer calls it on its first update.
+``GLTileUploader.prepare(tile, drawable)`` submits one job for the tile
+(``PBRMesh.prepare_job`` and ``imagetexture.texture_job``) and answers its
+future. ``TilesetRuntime`` draws the tile when the future is done and the tile's
+nearest prepared ancestor until then, so a tile appears when its objects are
+made and the render thread does not wait for them. A thread that fails is given
+up, with one warning, and the tiles are made on the render thread as they are
+with the setting off.
 
 Adding a format
 ---------------

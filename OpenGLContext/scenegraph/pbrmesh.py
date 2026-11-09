@@ -13,6 +13,7 @@ only sets up the VAO and issues the draw.
 from __future__ import annotations
 
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Optional
 
@@ -1012,28 +1013,32 @@ class PBRMesh(x3d.X3DGeometryNode):
         return mode.cache.getData(self, key=self._GPU_CACHE_KEY) is None
 
     @classmethod
-    def prepare(cls, meshes: Any, uploads: Any) -> int:
-        """Make the buffers of the static ``meshes`` on the upload thread ``uploads``; how many were made
+    def prepare_job(cls, meshes: Any) -> Callable[[], int]:
+        """The work of making the buffers of the static ``meshes``, for an upload thread to run; it answers how many it made
 
         The first draw of a prepared mesh makes its vertex array and binds buffers that are filled, which is
         the part of it a render thread cannot give to another. A mesh that is not static, that a skin or a
         morph moves, or that was prepared already is left as it is. All of ``meshes`` are made in one job,
         so the GL is waited on once.
         """
-        todo = [(mesh, _make_buffers(mesh)) for mesh in meshes
+        todo = [mesh for mesh in meshes
                 if mesh.static and mesh._prepared is None and mesh.skin_joints is None and not mesh.is_deformable]
-        if not todo:
-            return 0
 
-        def upload() -> Any:
-            for _mesh, buffers in todo:
+        def upload() -> int:
+            made = [(mesh, _make_buffers(mesh)) for mesh in todo]
+            for _mesh, buffers in made:
                 buffers.upload()
-            return dispatch.context_identity()
+            identity = dispatch.context_identity()
+            for mesh, buffers in made:
+                mesh._prepared = _Prepared(buffers, identity)
+            return len(made)
 
-        identity = uploads.run(upload)
-        for mesh, buffers in todo:
-            mesh._prepared = _Prepared(buffers, identity)
-        return len(todo)
+        return upload
+
+    @classmethod
+    def prepare(cls, meshes: Any, uploads: Any) -> int:
+        """Make the buffers of the static ``meshes`` on the upload thread ``uploads``, and wait; how many were made"""
+        return int(uploads.run(cls.prepare_job(meshes)))
 
     def _gpu(self, mode: Any, pooled: bool = True) -> "_MeshGPU":
         """Return the cached ``_MeshGPU`` (VAO + VBOs) for this context.

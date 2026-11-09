@@ -153,3 +153,28 @@ def test_a_job_given_after_closing_is_refused(context, uploads):
 
 def test_a_window_system_that_cannot_share_says_so():
     assert WindowSystem.sharedContext(types.SimpleNamespace()) is None  # type: ignore[arg-type]  # the default reads nothing of self
+
+
+def test_a_submitted_job_runs_without_the_caller_waiting_for_it(context, uploads):
+    release = threading.Event()
+    future = uploads.submit(lambda: release.wait(5) and 'done')
+    assert not future.done()
+    release.set()
+    assert future.result(timeout=5) == 'done'
+
+
+def test_a_submitted_job_that_raises_gives_its_future_the_exception(context, uploads):
+    def fail():
+        raise KeyError('no such mesh')
+
+    future = uploads.submit(fail)
+    with pytest.raises(KeyError, match='no such mesh'):
+        future.result(timeout=5)
+
+
+def test_a_job_submitted_after_closing_is_refused_by_name(context, uploads):
+    from OpenGLContext.gpuupload import UploadThreadClosed
+
+    uploads.close()
+    with pytest.raises(UploadThreadClosed):
+        uploads.submit(lambda: None)

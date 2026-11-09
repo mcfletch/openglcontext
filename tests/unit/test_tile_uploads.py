@@ -1,13 +1,16 @@
-"""A tile loader that makes its tiles' GL objects on the context's upload thread.
+"""An uploader that has each tile's GL objects made on the context's upload thread.
 
-Each tile's static meshes and textures are prepared on the loading thread's
-behalf by the upload thread, so the render thread gets a tile whose buffers
-and textures are made. Without a thread, with a closed one, or with one that
-fails, the tile loads as it always has and the render thread makes them.
+``GLTileUploader.prepare`` starts the work for a mounted tile and answers its
+future: the tile's static meshes get their buffers, and its image textures are
+stored, mipmapped and sampled. Without a thread, with a closed one, or with one
+that fails, the tile is left to the render thread, which makes them on its first
+draw.
 """
 import logging
 import types
+from concurrent.futures import Future
 
+import numpy as np
 import pytest
 
 pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
@@ -15,8 +18,9 @@ pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 from OpenGL.EGL.devices import devices
 
 from OpenGLContext import eglcontext
+from OpenGLContext.gpuupload import UploadThreadClosed
 from OpenGLContext.loaders.tiles3d import gltf_uploader
-from OpenGLContext.loaders.tiles3d.gltf_uploader import TileUploads, make_tile_loader
+from OpenGLContext.loaders.tiles3d.gltf_uploader import GLTileUploader, make_tile_loader
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -28,6 +32,7 @@ from tests.unit.test_prepared_textures import _image_texture
 class _Tile:
     def __init__(self, uri):
         self.content_uris = [uri]
+        self.content_transform = np.identity(4)
 
 
 @pytest.fixture
@@ -42,97 +47,108 @@ def context():
 
 
 @pytest.fixture
-def glb(tmp_path):
-    names = []
-    for name in ('a.glb', 'b.glb'):
-        (tmp_path / name).write_bytes(_glb())
-        names.append(str(tmp_path / name))
-    return names
+def mounted(tmp_path):
+    """A tile loaded from a glTF file and mounted by an uploader: (uploader, tile, drawable, scene)"""
+    path = tmp_path / 'a.glb'
+    path.write_bytes(_glb())
+    tile = _Tile(str(path))
+    scene, size = make_tile_loader()(tile)
+    uploader = GLTileUploader()
+    drawable, _nbytes = uploader.upload(tile, (scene, size))
+    return uploader, tile, drawable, scene
 
 
 def _meshes(scene):
     return [shape.geometry for shape in gltf_uploader._drawable_shapes(scene.group)]
 
 
-def _attached(context):
-    uploads = TileUploads()
-    uploads.attach(context.uploadThread(), context.textureCache)
-    return uploads
+def _attach(uploader, context):
+    uploader.uploads.attach(context.uploadThread(), context.textureCache)
 
 
-def test_a_loader_with_no_upload_thread_prepares_nothing(glb):
-    scene, _size = make_tile_loader(uploads=TileUploads())(_Tile(glb[0]))
+def test_a_tile_is_prepared_by_nothing_without_an_upload_thread(mounted):
+    uploader, tile, drawable, scene = mounted
+    assert uploader.prepare(tile, drawable) is None
     assert all(mesh._prepared is None for mesh in _meshes(scene))
 
 
-def test_a_loader_prepares_the_static_meshes_of_each_tile(context, glb):
-    load = make_tile_loader(uploads=_attached(context))
-    scene, _size = load(_Tile(glb[0]))
+def test_a_tiles_static_meshes_are_prepared_on_the_upload_thread(mounted, context):
+    uploader, tile, drawable, scene = mounted
+    _attach(uploader, context)
+    future = uploader.prepare(tile, drawable)
+    assert future.result(timeout=10) >= 1
     meshes = _meshes(scene)
     assert meshes and all(mesh.static for mesh in meshes)
     assert all(mesh._prepared is not None for mesh in meshes)
 
 
-def test_a_loader_prepares_the_textures_of_each_tile(context):
+def test_a_tiles_textures_are_prepared_on_the_upload_thread(context):
     node = _image_texture(1)
     shape = basenodes.Shape(geometry=_quad(), appearance=Appearance(material=PhysicalMaterial(baseTexture=node)))
     scene = types.SimpleNamespace(group=basenodes.Group(children=[shape]))
-    gltf_uploader._prepare_gl(scene, _attached(context))
+    uploader = GLTileUploader()
+    _attach(uploader, context)
+    uploader.prepare(None, types.SimpleNamespace(shared_scene=scene)).result(timeout=10)
     assert node._prepared is not None
 
 
-def test_a_texture_of_a_kind_that_cannot_be_prepared_is_left_alone(context):
-    """A multitexture is a set of textures and no image of its own: there is nothing to prepare"""
-    other = basenodes.MultiTexture()
-    shape = basenodes.Shape(geometry=_quad(), appearance=Appearance(texture=other))
-    scene = types.SimpleNamespace(group=basenodes.Group(children=[shape]))
-    assert list(gltf_uploader._texture_nodes(scene)) == [other]
-    gltf_uploader._prepare_gl(scene, _attached(context))
-    assert not hasattr(other, '_prepared')
+def test_a_tile_whose_drawable_holds_no_scene_has_nothing_to_prepare(context):
+    uploader = GLTileUploader()
+    _attach(uploader, context)
+    assert uploader.prepare(None, types.SimpleNamespace()) is None
 
 
-def test_a_closed_thread_leaves_the_tile_to_the_render_thread_without_complaint(context, glb, caplog):
-    uploads = _attached(context)
+def test_the_texture_nodes_of_a_tile_are_each_found_once():
+    node = _image_texture(2)
+    look = Appearance(material=PhysicalMaterial(baseTexture=node))
+    shapes = [basenodes.Shape(geometry=_quad(), appearance=look), basenodes.Shape(geometry=_quad(), appearance=look)]
+    scene = types.SimpleNamespace(group=basenodes.Group(children=shapes))
+    assert list(gltf_uploader._texture_nodes(scene)) == [node]
+
+
+def test_a_closed_thread_leaves_the_tile_to_the_render_thread_without_complaint(mounted, context, caplog):
+    uploader, tile, drawable, _scene = mounted
+    _attach(uploader, context)
     context.uploadThread().close()
     with caplog.at_level(logging.WARNING, logger=gltf_uploader.__name__):
-        scene, _size = make_tile_loader(uploads=uploads)(_Tile(glb[0]))
-    assert all(mesh._prepared is None for mesh in _meshes(scene))
+        assert uploader.prepare(tile, drawable) is None
     assert not caplog.records
-    assert uploads.thread is None
+    assert uploader.uploads.thread is None
 
 
-def test_a_thread_that_fails_is_given_up_once_and_said_so(glb, caplog):
+def test_a_thread_whose_job_fails_is_given_up_once_and_said_so(mounted, caplog):
     class Failing:
-        calls = 0
+        def submit(self, job):  # noqa: ARG002 the thread's interface
+            future = Future()
+            future.set_exception(ValueError('the driver refused'))
+            return future
 
-        def run(self, job):
-            self.calls += 1
-            raise ValueError('the driver refused')
-
-    thread = Failing()
-    uploads = TileUploads()
-    uploads.attach(thread, object())
-    load = make_tile_loader(uploads=uploads)
+    uploader, tile, drawable, _scene = mounted
+    uploader.uploads.attach(Failing(), object())
     with caplog.at_level(logging.WARNING, logger=gltf_uploader.__name__):
-        first, _size = load(_Tile(glb[0]))
-        second, _size = load(_Tile(glb[1]))
-    assert thread.calls == 1
-    assert all(mesh._prepared is None for mesh in _meshes(first) + _meshes(second))
+        uploader.prepare(tile, drawable)
+        assert uploader.prepare(tile, drawable) is None
     assert [record.getMessage() for record in caplog.records] == [
         'Tiles will be uploaded on the render thread: the upload thread failed: the driver refused']
 
 
-def test_the_uploads_a_loader_was_given_are_the_ones_it_answers(glb):
-    uploads = TileUploads()
-    assert make_tile_loader(uploads=uploads).uploads is uploads
-    assert make_tile_loader().uploads is not None
+def test_a_thread_that_refuses_the_job_by_being_closed_is_let_go():
+    class Closed:
+        def submit(self, job):  # noqa: ARG002 the thread's interface
+            raise UploadThreadClosed('closed')
+
+    uploader = GLTileUploader()
+    uploader.uploads.attach(Closed(), object())
+    assert uploader.prepare(None, types.SimpleNamespace(shared_scene=types.SimpleNamespace(
+        group=basenodes.Group()))) is None
+    assert uploader.uploads.thread is None
 
 
-def test_detaching_stops_the_preparing(context, glb):
-    uploads = _attached(context)
-    uploads.detach()
-    scene, _size = make_tile_loader(uploads=uploads)(_Tile(glb[0]))
-    assert all(mesh._prepared is None for mesh in _meshes(scene))
+def test_detaching_stops_the_preparing(mounted, context):
+    uploader, tile, drawable, _scene = mounted
+    _attach(uploader, context)
+    uploader.uploads.detach()
+    assert uploader.prepare(tile, drawable) is None
 
 
 class TestAttachingToATerrain:
@@ -151,16 +167,16 @@ class TestAttachingToATerrain:
 
     def test_the_tiles_are_made_on_the_contexts_upload_thread(self, terrain, context):
         terrain.use_uploads(context)
-        assert terrain.tile_loader.uploads.thread is context.uploadThread()
-        assert terrain.tile_loader.uploads.cache is context.textureCache
+        assert terrain.runtime.uploader.uploads.thread is context.uploadThread()
+        assert terrain.runtime.uploader.uploads.cache is context.textureCache
 
     def test_a_context_with_no_upload_thread_leaves_the_tiles_to_the_render_thread(self, terrain):
         terrain.use_uploads(types.SimpleNamespace(uploadThread=lambda: None))
-        assert terrain.tile_loader.uploads.thread is None
+        assert terrain.runtime.uploader.uploads.thread is None
 
     def test_a_context_that_knows_nothing_of_upload_threads_is_not_an_error(self, terrain):
         terrain.use_uploads(types.SimpleNamespace())
-        assert terrain.tile_loader.uploads.thread is None
+        assert terrain.runtime.uploader.uploads.thread is None
 
     def test_the_context_is_asked_once(self, terrain):
         asked = []
@@ -172,6 +188,3 @@ class TestAttachingToATerrain:
         terrain.use_uploads(stub)
         terrain.use_uploads(stub)
         assert asked == [1]
-
-    def test_the_runtimes_loader_is_the_one_that_was_attached(self, terrain):
-        assert terrain.runtime.loadmgr.loader_fn is terrain.tile_loader

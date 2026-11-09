@@ -271,13 +271,13 @@ def _has_image(node: Any) -> bool:
         return len(node.image) > 0
 
 
-def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
-    """Make and set up the textures of ``nodes`` on the upload thread ``uploads``; how many were made
+def texture_job(nodes: Any, cache: Any) -> Callable[[], int]:
+    """The work of making and setting up the textures of ``nodes``, for an upload thread to run; it answers how many it made
 
     What :meth:`_Texture.compile` does on the render thread for a node's first draw -- the pixels stored, the
-    mipmaps made, the sampler set -- is done there, through the context's texture ``cache``, and the node's
+    mipmaps made, the sampler set -- is done in the job, through the context's texture ``cache``, and the node's
     compile takes the result. A node with no image, or prepared already, is left as it is, and so is one whose
-    texture cannot be made here: its first draw reports that as it always did. All are made in one job.
+    texture cannot be made: its first draw reports that as it always did. All are made in one job.
     """
     todo = []
     seen: set[int] = set()
@@ -285,12 +285,10 @@ def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
         if isinstance(item, _Texture) and id(item) not in seen and item._prepared is None and _has_image(item):
             seen.add(id(item))
             todo.append(item)
-    if not todo:
-        return 0
     mode = _UploadMode(cache)
 
-    def upload() -> list[tuple[Any, Any]]:
-        made = []
+    def upload() -> int:
+        made = 0
         for item in todo:
             try:
                 tex = item.createTexture(item.image, mode=mode)
@@ -300,13 +298,16 @@ def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
                 log.warning("Could not prepare the texture of %s", item, exc_info=True)
                 continue
             if tex is not None:
-                made.append((item, tex))
+                item._prepared = _PreparedTexture(tex, cache)
+                made += 1
         return made
 
-    made = uploads.run(upload)
-    for item, tex in made:
-        item._prepared = _PreparedTexture(tex, cache)
-    return len(made)
+    return upload
+
+
+def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
+    """Make and set up the textures of ``nodes`` on the upload thread ``uploads``, and wait; how many were made"""
+    return int(uploads.run(texture_job(nodes, cache)))
 
 
 def prepare_image_loading() -> None:

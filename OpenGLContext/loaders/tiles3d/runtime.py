@@ -14,12 +14,21 @@ viewport_height)` call that returns the drawables to render this frame. The step
 
 GL work is delegated to an `uploader` (`upload(tile, payload) -> (drawable, nbytes)`
 and `release(drawable)`), so the orchestration is testable without a GL context.
+
+An uploader may also offer `prepare(tile, drawable)`, which starts making a mounted
+tile's GL objects elsewhere and answers a future for them (or None where there is
+nothing to wait for). The runtime asks the first time the tile is selected for
+drawing, and draws the tile's nearest prepared ancestor until the future is done, so
+a tile appears when its objects are made and the render thread never waits for them.
+Tiles that are resident but not selected (prefetched, around the camera, held as
+fallbacks) are not prepared.
 """
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, Optional, Protocol
 
 import collections
 import weakref
+from concurrent.futures import Future
 
 import numpy as np
 
@@ -98,6 +107,9 @@ class TilesetRuntime:
         self._releasing: "collections.deque[tuple[RuntimeTile, Any]]" = collections.deque()
         #: Each renderable tile's drawable.
         self._drawables: "dict[RuntimeTile, Any]" = {}
+        #: The tiles whose GL objects are made (:meth:`_ready`), and those still being made, by the future the uploader gave.
+        self._prepared: "set[RuntimeTile]" = set()
+        self._preparing: "dict[RuntimeTile, Future[Any]]" = {}
         #: Each loaded tile's payload, awaiting upload, in the order it arrived.
         self._ready_payloads: "dict[RuntimeTile, Any]" = {}
         #: Tiles :meth:`discard` has dropped, so a load still in flight for one
@@ -185,6 +197,7 @@ class TilesetRuntime:
         self._discarded.add(tile)
         self.loadmgr.cancel(tile)
         self._ready_payloads.pop(tile, None)
+        self._forget_preparation(tile)
         self._refined_state.pop(tile, None)
         self.residency.evict(tile)
         drawable = self._drawables.pop(tile, None)
@@ -227,11 +240,43 @@ class TilesetRuntime:
             if self.on_renderable is not None:
                 self.on_renderable(tile, drawable)
 
+    def _ready(self, tile: "RuntimeTile") -> bool:
+        """Whether ``tile`` is mounted and its GL objects are made, asking the uploader to make them the first time
+
+        The uploader's ``prepare`` is optional. A preparation that failed leaves the tile ready: the render thread
+        makes the objects on its first draw, as it does for an uploader with no ``prepare``.
+        """
+        drawable = self._drawables.get(tile)
+        if drawable is None:
+            return False
+        if tile in self._prepared:
+            return True
+        pending = self._preparing.get(tile)
+        if pending is None:
+            prepare = getattr(self.uploader, 'prepare', None)
+            pending = prepare(tile, drawable) if prepare is not None else None
+            if pending is None:
+                self._prepared.add(tile)
+                return True
+            self._preparing[tile] = pending
+        if not pending.done():
+            return False
+        del self._preparing[tile]
+        self._prepared.add(tile)
+        return True
+
+    def _forget_preparation(self, tile: "RuntimeTile") -> None:
+        """Drop what is known of ``tile``'s preparation, as it leaves the resident set"""
+        self._prepared.discard(tile)
+        pending = self._preparing.pop(tile, None)
+        if pending is not None:
+            pending.cancel()
+
     def _renderable_or_ancestor(self, tile: "RuntimeTile") -> "Optional[RuntimeTile]":
-        if tile in self._drawables:
+        if self._ready(tile):
             return tile
         for ancestor in tile.ancestors():
-            if ancestor in self._drawables:
+            if self._ready(ancestor):
                 return ancestor
         return None
 
@@ -259,6 +304,7 @@ class TilesetRuntime:
     ) -> None:
         for tile in self.residency.enforce_budget(keep=list(want) + pinned):
             drawable = self._drawables.pop(tile, None)
+            self._forget_preparation(tile)
             if drawable is not None:
                 self._releasing.append((tile, drawable))
         self._release(self.max_releases_per_update)

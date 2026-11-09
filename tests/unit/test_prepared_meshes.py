@@ -143,3 +143,17 @@ def test_a_mesh_that_deforms_is_left_for_the_render_thread(core, counted):
             uploads.close()
     assert meshes[0]._prepared is None
     assert all(mesh._prepared is not None for mesh in meshes[1:])
+
+
+def test_a_job_made_for_meshes_prepares_them_when_it_runs_and_not_before(core):
+    scene = _scene()
+    meshes = _meshes(scene)
+    with scene_context(scene, size=(96, 96), environment=ENVIRONMENT) as context:
+        uploads = _uploads(context)
+        try:
+            job = PBRMesh.prepare_job(meshes)
+            assert all(mesh._prepared is None for mesh in meshes)
+            assert uploads.submit(job).result() == len(meshes)
+            assert all(mesh._prepared is not None for mesh in meshes)
+        finally:
+            uploads.close()
