@@ -2,6 +2,8 @@
 
 import contextlib
 import os
+import types
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
@@ -25,8 +27,28 @@ import logging
 log = logging.getLogger(__name__)
 
 
+@dataclass(eq=False)
+class _PreparedTexture:
+    """A texture an upload thread made and set up, and the cache it was made through"""
+
+    texture: Any
+    cache: Any
+
+
+class _UploadMode:
+    """What :meth:`_Texture.createTexture` reads of a mode, for a texture made on an upload thread: the cache, and shaders"""
+
+    shader_mode = True
+
+    def __init__(self, cache: Any) -> None:
+        self.context = types.SimpleNamespace(textureCache=cache)
+
+
 class _Texture(nodetypes.Texture, node.Node):
     """Mix-in for rendering static image textures"""
+
+    #: The texture an upload thread made for this node (:func:`prepare_textures`), until :meth:`compile` takes it.
+    _prepared: Optional[_PreparedTexture] = None
 
     #: Whether texture coordinate (0, 0) is the image's upper left, as in glTF,
     #: rather than its lower left, as in VRML97 and X3D.
@@ -54,7 +76,10 @@ class _Texture(nodetypes.Texture, node.Node):
         """
         uploads = getattr(mode, 'uploads', None)
         started = uploads.start() if uploads is not None else 0.0
-        tex = self.createTexture(self.image, mode=mode)
+        tex = self._taken(mode)
+        fresh = tex is None
+        if fresh:
+            tex = self.createTexture(self.image, mode=mode)
         if uploads is not None:
             uploads.charge(started)
         # cache this for later use...
@@ -65,11 +90,18 @@ class _Texture(nodetypes.Texture, node.Node):
                 holder.depend(self, name)
         if tex is not None:
             self.components = tex.components
-            if getattr(mode, "shader_mode", False):
+            if fresh and getattr(mode, "shader_mode", False):
                 apply_sampler(tex, sampler_of(self, self.imageSize()))
         else:
             self.components = 0
         return tex
+
+    def _taken(self, mode: Any) -> Any:
+        """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context"""
+        prepared, self._prepared = self._prepared, None
+        if prepared is not None and prepared.cache is mode.context.textureCache:
+            return prepared.texture
+        return None
 
     def imageSize(self) -> Optional[tuple[int, int]]:
         """The image's (width, height) in texels; None where there is no image"""
@@ -230,6 +262,51 @@ class PILImage(field.Field):
     def defaultDefault(cls) -> Any:
         """Get a default PIL image object"""
         return Image.new("RGB", (1, 1), (255, 0, 0))
+
+
+def _has_image(node: Any) -> bool:
+    try:
+        return bool(node.image)
+    except ValueError:      # an array's truth is ambiguous
+        return len(node.image) > 0
+
+
+def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
+    """Make and set up the textures of ``nodes`` on the upload thread ``uploads``; how many were made
+
+    What :meth:`_Texture.compile` does on the render thread for a node's first draw -- the pixels stored, the
+    mipmaps made, the sampler set -- is done there, through the context's texture ``cache``, and the node's
+    compile takes the result. A node with no image, or prepared already, is left as it is, and so is one whose
+    texture cannot be made here: its first draw reports that as it always did. All are made in one job.
+    """
+    todo = []
+    seen: set[int] = set()
+    for item in nodes:
+        if id(item) not in seen and item._prepared is None and _has_image(item):
+            seen.add(id(item))
+            todo.append(item)
+    if not todo:
+        return 0
+    mode = _UploadMode(cache)
+
+    def upload() -> list[tuple[Any, Any]]:
+        made = []
+        for item in todo:
+            try:
+                tex = item.createTexture(item.image, mode=mode)
+                if tex is not None:
+                    apply_sampler(tex, sampler_of(item, item.imageSize()))
+            except Exception:
+                log.warning("Could not prepare the texture of %s", item, exc_info=True)
+                continue
+            if tex is not None:
+                made.append((item, tex))
+        return made
+
+    made = uploads.run(upload)
+    for item, tex in made:
+        item._prepared = _PreparedTexture(tex, cache)
+    return len(made)
 
 
 def prepare_image_loading() -> None:
