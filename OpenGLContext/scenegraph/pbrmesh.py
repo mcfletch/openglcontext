@@ -1049,11 +1049,11 @@ class PBRMesh(x3d.X3DGeometryNode):
         primitive. Resources hang off the context ``mode.cache`` keyed on this
         node, so they are dropped when the node is collected.
         """
-        pooling = pooled and self.static and renderoptions.flag(
-            mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
         key = self._GPU_CACHE_KEY if (pooled or not self.static) else self._GPU_CACHE_KEY + '-own'
         gpu = mode.cache.getData(self, key=key)
         if gpu is None:
+            pooling = pooled and self.static and renderoptions.flag(
+                mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
             uploads = getattr(mode, 'uploads', None)
             started = uploads.start() if uploads is not None else 0.0
             if pooling:

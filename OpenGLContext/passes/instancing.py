@@ -391,18 +391,21 @@ def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
     if drawn is not None:
         enabled = True
         culled = GL_FRONT if drawn == GL_BACK else GL_BACK
-    if (getattr(mode, '_cull_front_face', None) != front_face or getattr(mode, '_cull_face', None) != culled
-            or getattr(mode, '_cull_enabled', None) != enabled):
-        flush = getattr(getattr(mode, 'shader_program', None), 'flushDraws', None)
-        if flush is not None:
-            flush()
-    if getattr(mode, '_cull_front_face', None) != front_face:
+    held_front = getattr(mode, '_cull_front_face', None)
+    held_face = getattr(mode, '_cull_face', None)
+    held_enabled = getattr(mode, '_cull_enabled', None)
+    if held_front == front_face and held_face == culled and held_enabled == enabled:
+        return
+    flush = getattr(getattr(mode, 'shader_program', None), 'flushDraws', None)
+    if flush is not None:
+        flush()
+    if held_front != front_face:
         glFrontFace(front_face)
         mode._cull_front_face = front_face
-    if getattr(mode, '_cull_face', None) != culled:
+    if held_face != culled:
         glCullFace(culled)
         mode._cull_face = culled
-    if getattr(mode, '_cull_enabled', None) != enabled:
+    if held_enabled != enabled:
         (glEnable if enabled else glDisable)(GL_CULL_FACE)
         mode._cull_enabled = enabled
 

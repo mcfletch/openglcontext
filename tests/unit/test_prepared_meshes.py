@@ -157,3 +157,23 @@ def test_a_job_made_for_meshes_prepares_them_when_it_runs_and_not_before(core):
             assert all(mesh._prepared is not None for mesh in meshes)
         finally:
             uploads.close()
+
+
+def test_a_mesh_drawn_again_reads_no_render_option_to_find_its_buffers(core, monkeypatch):
+    """The pooling option is asked when a mesh's GPU object is made, not on each draw"""
+    from OpenGLContext import renderoptions
+
+    scene = _scene()
+    with scene_context(scene, size=(64, 64), environment=ENVIRONMENT) as context:
+        _frame(context)
+        asked = []
+        real = renderoptions.flag
+        monkeypatch.setattr(renderoptions, 'flag', lambda *a, **k: asked.append(a[1]) or real(*a, **k))
+        mesh = scene[0].geometry
+        mesh.static = True
+        mode = context.renderPass if hasattr(context, 'renderPass') else context
+        mesh._gpu(mode)
+        asked.clear()
+        for _ in range(5):
+            mesh._gpu(mode)
+    assert 'meshPool' not in asked
