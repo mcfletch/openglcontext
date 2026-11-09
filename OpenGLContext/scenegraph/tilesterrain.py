@@ -359,7 +359,7 @@ class TilesTerrain(Group):
         if thread is not None:
             uploader = self.runtime.uploader
             if isinstance(uploader, GLTileUploader):
-                uploader.uploads.attach(thread, context.textureCache)
+                uploader.uploads.attach(thread)
 
     def update_for_camera(self, camera: Any, viewport_height: float,
                           max_sse: Optional[float] = None,

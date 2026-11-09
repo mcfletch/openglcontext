@@ -63,7 +63,7 @@ def _meshes(scene):
 
 
 def _attach(uploader, context):
-    uploader.uploads.attach(context.uploadThread(), context.textureCache)
+    uploader.uploads.attach(context.uploadThread())
 
 
 def test_a_tile_is_prepared_by_nothing_without_an_upload_thread(mounted):
@@ -82,14 +82,17 @@ def test_a_tiles_static_meshes_are_prepared_on_the_upload_thread(mounted, contex
     assert all(mesh._prepared is not None for mesh in meshes)
 
 
-def test_a_tiles_textures_are_prepared_on_the_upload_thread(context):
+def test_a_tiles_textures_are_left_to_the_render_thread(context):
+    """Textures stored and mipmapped through the shared context stall the render thread's draws for a second or more"""
     node = _image_texture(1)
     shape = basenodes.Shape(geometry=_quad(), appearance=Appearance(material=PhysicalMaterial(baseTexture=node)))
+    shape.geometry.static = True
     scene = types.SimpleNamespace(group=basenodes.Group(children=[shape]))
     uploader = GLTileUploader()
     _attach(uploader, context)
     uploader.prepare(None, types.SimpleNamespace(shared_scene=scene)).result(timeout=10)
-    assert node._prepared is not None
+    assert node._prepared is None
+    assert shape.geometry._prepared is not None
 
 
 def test_a_tile_whose_drawable_holds_no_scene_has_nothing_to_prepare(context):
@@ -124,7 +127,7 @@ def test_a_thread_whose_job_fails_is_given_up_once_and_said_so(mounted, caplog):
             return future
 
     uploader, tile, drawable, _scene = mounted
-    uploader.uploads.attach(Failing(), object())
+    uploader.uploads.attach(Failing())
     with caplog.at_level(logging.WARNING, logger=gltf_uploader.__name__):
         uploader.prepare(tile, drawable)
         assert uploader.prepare(tile, drawable) is None
@@ -138,7 +141,7 @@ def test_a_thread_that_refuses_the_job_by_being_closed_is_let_go():
             raise UploadThreadClosed('closed')
 
     uploader = GLTileUploader()
-    uploader.uploads.attach(Closed(), object())
+    uploader.uploads.attach(Closed())
     assert uploader.prepare(None, types.SimpleNamespace(shared_scene=types.SimpleNamespace(
         group=basenodes.Group()))) is None
     assert uploader.uploads.thread is None
@@ -168,7 +171,6 @@ class TestAttachingToATerrain:
     def test_the_tiles_are_made_on_the_contexts_upload_thread(self, terrain, context):
         terrain.use_uploads(context)
         assert terrain.runtime.uploader.uploads.thread is context.uploadThread()
-        assert terrain.runtime.uploader.uploads.cache is context.textureCache
 
     def test_a_context_with_no_upload_thread_leaves_the_tiles_to_the_render_thread(self, terrain):
         terrain.use_uploads(types.SimpleNamespace(uploadThread=lambda: None))

@@ -576,7 +576,7 @@ Tuning detail and memory
      - On ``TilesetRuntime`` (default 0). Keeps a tile refined until the error falls
        further below the threshold, so the level does not flicker at the threshold.
    * - ``backgroundUploads`` / ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
-     - On ``ContextDefinition`` (default off). Makes each tile's GL buffers and textures on a thread of its
+     - On ``ContextDefinition`` (default off). Makes each tile's GL buffers on a thread of its
        own, through a context that shares the window's, when the tile is about to be drawn; the tile appears
        once they are made, and the frame it appears in makes only its vertex arrays. See
        :ref:`background-uploads`. ``TilesTerrain.use_uploads(context)`` attaches it; the viewer does so on

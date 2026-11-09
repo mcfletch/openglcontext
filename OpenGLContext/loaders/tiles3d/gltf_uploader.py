@@ -114,22 +114,21 @@ def _content_key(uri: Any) -> tuple:
 
 
 class TileUploads:
-    """Where an uploader has its tiles' GL objects made: the context's upload thread and texture cache, once the render thread has attached them
+    """The upload thread an uploader has its tiles' buffers made on, once the render thread has attached it
 
     Without a thread nothing is prepared and the render thread makes a tile's objects on its first draw.
     """
 
     def __init__(self) -> None:
         self.thread: Any = None
-        self.cache: Any = None
 
-    def attach(self, thread: Any, cache: Any) -> None:
-        """Make tiles on ``thread``, textures through ``cache``: the context's :meth:`~OpenGLContext.context.Context.uploadThread` and ``textureCache``"""
-        self.thread, self.cache = thread, cache
+    def attach(self, thread: Any) -> None:
+        """Make tiles on ``thread``: the context's :meth:`~OpenGLContext.context.Context.uploadThread`"""
+        self.thread = thread
 
     def detach(self) -> None:
         """Make no more tiles on a thread of their own"""
-        self.thread = self.cache = None
+        self.thread = None
 
 
 def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
@@ -406,26 +405,23 @@ class GLTileUploader:
         return drawable, nbytes
 
     def prepare(self, tile: "RuntimeTile", drawable: Any) -> "Optional[Future[Any]]":
-        """Start making the buffers and textures of a mounted tile on the upload thread; the future of that, or None
+        """Start making the buffers of a mounted tile's static meshes on the upload thread; the future of that, or None
 
-        The runtime draws the tile when the future is done, with its buffers filled and its textures stored,
-        mipmapped and sampled, so the frame it appears in makes only its vertex arrays. None where no thread is
-        attached, which leaves the render thread to make them on the first draw. A thread that is closed is let
-        go quietly; one that fails is given up, with one warning, and the render thread makes the rest.
+        The runtime draws the tile when the future is done, with its buffers filled, so the frame it appears in
+        makes only its vertex arrays. None where no thread is attached, which leaves the render thread to make
+        them on the first draw. A thread that is closed is let go quietly; one that fails is given up, with one
+        warning, and the render thread makes the rest.
+
+        The tile's textures stay with the render thread. Stored and mipmapped through the upload thread's context
+        they stall the render thread's draw calls, for a second or more at times, where the buffers do not.
         """
-        from OpenGLContext.scenegraph.imagetexture import texture_job
         from OpenGLContext.scenegraph.pbrmesh import PBRMesh
-        thread, cache = self.uploads.thread, self.uploads.cache
+        thread = self.uploads.thread
         scene = getattr(drawable, 'shared_scene', None)
         if thread is None or scene is None:
             return None
-        meshes = PBRMesh.prepare_job(
+        job = PBRMesh.prepare_job(
             [shape.geometry for shape in _drawable_shapes(scene.group) if isinstance(shape.geometry, PBRMesh)])
-        textures = texture_job(_texture_nodes(scene), cache)
-
-        def job() -> int:
-            return meshes() + textures()
-
         try:
             future: "Future[Any]" = thread.submit(job)
         except UploadThreadClosed:

@@ -652,9 +652,11 @@ drawn, not when it is loaded: tiles that are resident but not selected for
 drawing (prefetched, around the camera, held as fallbacks) have no GL objects
 made for them. ``TilesTerrain.use_uploads(context)`` gives the tile uploader the
 context's thread, and the viewer calls it on its first update.
-``GLTileUploader.prepare(tile, drawable)`` submits one job for the tile
-(``PBRMesh.prepare_job`` and ``imagetexture.texture_job``) and answers its
-future. ``TilesetRuntime`` draws the tile when the future is done and the tile's
+``GLTileUploader.prepare(tile, drawable)`` submits one job for the tile's
+static meshes (``PBRMesh.prepare_job``) and answers its future. The tile's
+textures stay with the render thread: stored and mipmapped through the upload
+thread's context they stall the render thread's draw calls, for a second or
+more at times, where buffers do not. ``TilesetRuntime`` draws the tile when the future is done and the tile's
 nearest prepared ancestor until then, so a tile appears when its objects are
 made and the render thread does not wait for them. A thread that fails is given
 up, with one warning, and the tiles are made on the render thread as they are

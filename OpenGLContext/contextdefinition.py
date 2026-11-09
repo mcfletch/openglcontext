@@ -404,7 +404,7 @@ class ContextDefinition( node.Node ):
     uploadMilliseconds = field.newField(
         "uploadMilliseconds", "SFFloat", 1,
         lambda: renderoptions.env_number('OPENGLCONTEXT_UPLOAD_MS', 0.0))
-    #: Make a streamed world's GL buffers and textures on a thread of its own, through a context that shares the
+    #: Make a streamed world's GL buffers on a thread of its own, through a context that shares the
     #: window's, so the frame a tile arrives in does not wait for the driver (env:
     #: OPENGLCONTEXT_BACKGROUND_UPLOADS). See docs/loading.rst.
     backgroundUploads = field.newField(

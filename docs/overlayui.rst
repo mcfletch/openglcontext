@@ -318,7 +318,7 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - ``OPENGLCONTEXT_UPLOAD_MS``
    * - ``backgroundUploads``
      - bool
-     - Make a streamed world's GL buffers and textures on a thread of its own, through a context that shares
+     - Make a streamed world's GL buffers on a thread of its own, through a context that shares
        the window's. See :ref:`background-uploads`.
      - ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
    * - ``gpuSkinning``

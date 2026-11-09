@@ -249,3 +249,44 @@ Walks of the samples at 3840 x 2160 with the three off: `tiles-breton` 65.7 fps 
 81.7 ms), `tiles-english` 70.4 fps (14.0, 24.0, 68.1), `tiles-fantasy` 48.1 fps (21.5, 36.3, 67.7), the gallery 154 fps (6.3, 15.3,
 56.5, worst second 43 fps). None passes. What is left to find is the 35 to 60 ms of a tile's arrival, the per-draw Python cost at 4K
 (about 20 us a shape, 100 to 140 materials in view) and the river's reflection.
+
+## Uploads on a thread of their own (2026-11-09)
+
+`ContextDefinition.backgroundUploads` (`OPENGLCONTEXT_BACKGROUND_UPLOADS`, off by default) has a streamed world's static
+meshes get their GL buffers on an `UploadThread` (docs/loading.rst#background-uploads), through a context that shares the
+window's. `TilesetRuntime` draws a tile once `GLTileUploader.prepare` has finished its meshes, and its nearest prepared
+ancestor until then. PyOpenGL's `dispatch.share_context` gives the shared context its window's identity so buffers are
+deleted from either thread.
+
+Walks of `tiles-breton` at 3840 x 2160, default error, offscreen through EGL on the 8060S, no stall tracer:
+
+| | fps | median | p99 | worst frame | frames over 33 ms | worst second |
+|---|---|---|---|---|---|---|
+| uploads off | 68.0 | 14.5 | 22.5 | 118 ms | 11 | 42 |
+| meshes and textures | 66.6 | 14.9 | 24.0 | 59.5 ms | 4 | 41 |
+| meshes only | 68.3 | 14.4 | 23.2 | 61.3 ms | 3 | 40 |
+
+What the measurements showed:
+
+- Before the change the stall tracer put 40 to 70 % of the arrival stalls in `glBufferData` (a tile's first draw) and the rest in
+  `Image.tobytes` and `texture.store`.
+- Preparing every tile the loader finishes, instead of the tiles selected for drawing, made frames worse: it makes objects for
+  tiles that are prefetched, around the camera or held as fallbacks, and the walk's worst frames went to 250 to 430 ms.
+- A job for one tile's 45 meshes takes 70 to 100 ms on the upload thread. The time is in `glBufferData` of fresh memory, about
+  0.4 GB a second, and a tile's meshes are about 35 MB: 64 bytes a vertex, of which the vec4 tangent and vec4 colour are 32.
+  Frames that overlap a job are 1.5 ms slower than the rest.
+- Stored and mipmapped through the shared context, textures block the render thread's `glDrawElements` for a second or more
+  at times. A stress loop of the route at three times its speed, eight runs each: no upload thread, 2 runs with a stall over
+  400 ms (5 stalls, the longest 964 ms); meshes and textures, 4 runs (22 stalls, the longest 4.4 s); meshes only, 2 runs (4
+  stalls). The tile uploader prepares meshes only; `imagetexture.texture_job` and `prepare_textures` remain for a caller
+  that wants them.
+
+Not done:
+
+- The default error at 4K still gives a median of 14.4 ms: 537 draws at about 20 us each, the shadow pass, the cull and the
+  scene walk. A walk of the same route at `--sse 32` has a median of 13.8 ms, so the draws of the near tiles are most of it.
+- The vertex data: an interleaved or quantised layout (positions at float, normals, tangents and colours as 8-bit
+  normalised, texture coordinates as 16-bit) is 24 to 28 bytes a vertex instead of 64, and a constant colour need not be
+  stored.
+- The rare stalls of a first draw on the render thread (the stress loop's control).
+- The setting is verified offscreen through EGL. GLFW on the window's own display is not.

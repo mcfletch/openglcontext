@@ -319,7 +319,7 @@ How much work per frame
    * - ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
      - yes/no
      - off
-     - Make a streamed world's GL buffers and textures on a thread of its own, through a context that shares
+     - Make a streamed world's GL buffers on a thread of its own, through a context that shares
        the window's. See :ref:`background-uploads`.
    * - ``OPENGLCONTEXT_MESH_POOL``
      - yes/no
