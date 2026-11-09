@@ -430,7 +430,12 @@ context it draws for, as ``self.context``, and provides:
 
 and optionally ``setFullscreen``, ``setPointerCapture``, ``setPointerShape``,
 ``applyVSync``, ``resize`` (for a surface of fixed size), ``emitKey``,
-and ``quit`` (answering False for a view inside somebody else's application).
+``sharedContext`` and ``quit`` (answering False for a view inside somebody else's application).
+``sharedContext()`` answers a second GL context that shares the window's buffers and
+textures, for :py:class:`~OpenGLContext.gpuupload.UploadThread` to upload through on a
+thread of its own; the base class answers None, and GLFW and EGL make one.  It is made on
+the thread that owns the window, and destroyed by ``release()`` before the window's
+context.
 ``OpenGLContext/windowsystem/glfw.py`` is the shortest complete one. A toolkit
 with no relative-motion mode mixes in ``WarpedPointer`` from the same module
 for mouse-look: it supplies ``pointerMiddle`` and ``warpPointer``, calls

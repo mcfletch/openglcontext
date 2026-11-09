@@ -572,6 +572,8 @@ OpenGLContext/
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
+├── gpuupload.py      # UploadThread: GL work made on a thread of its own through a
+│                     # context sharing the window's -- docs/loading.rst#background-uploads
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
 │                     # a full collection is not in a frame -- docs/viewer.rst#viewer-walk-route
 ├── hud.py            # Screen-space layout GUINode/GUIBox use (see ui/)

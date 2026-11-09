@@ -45,6 +45,28 @@ def wantsVSync(definition: Any) -> bool:
         not renderoptions.env_flag('OPENGLCONTEXT_NO_VSYNC', False))
 
 
+class SharedContext(abc.ABC):
+    """A GL context that shares its buffers and textures with a window's, to be current on a thread of its own
+
+    Made on the thread that owns the window system (a toolkit may insist), made
+    current by the thread that is to upload through it, and destroyed by the
+    thread that owns the window system once that one has let go. Vertex arrays,
+    framebuffers and the context's state are its own, not the window's.
+    """
+
+    @abc.abstractmethod
+    def make_current(self) -> None:
+        """Make this context current on the calling thread"""
+
+    @abc.abstractmethod
+    def release_current(self) -> None:
+        """Leave the calling thread with no context"""
+
+    @abc.abstractmethod
+    def destroy(self) -> None:
+        """Give the context back; it is current on no thread"""
+
+
 class WindowSystem(abc.ABC):
     """A window, and the GL context in it, on one toolkit
 
@@ -155,6 +177,14 @@ class WindowSystem(abc.ABC):
         the answer is about this window.
         """
         return contextresources.current_handle()
+
+    def sharedContext(self) -> Optional[SharedContext]:
+        """A context sharing this window's buffers and textures, for another thread to upload through; None where this toolkit cannot make one
+
+        Called on the thread that owns the window, with its context current or
+        not. See :class:`~OpenGLContext.gpuupload.UploadThread`.
+        """
+        return None
 
     @abc.abstractmethod
     def swap(self) -> None:

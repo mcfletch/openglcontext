@@ -600,6 +600,38 @@ an ``Inline`` prepares the texture, shader and panorama loads its scene's nodes
 will make. A preparation first reached on a worker thread still runs, and is
 logged as a warning naming the load.
 
+.. _background-uploads:
+
+Uploading from a loading thread
+-------------------------------
+
+Making a buffer or a texture on the render thread is where a streamed tile's
+first frame goes: the driver allocates it and copies the data in. A
+``gpuupload.UploadThread`` makes them on a thread of its own instead.
+
+.. code-block:: python
+
+   from OpenGLContext.gpuupload import UploadThread
+
+   shared = context.windowsystem.sharedContext()      # None where the toolkit cannot
+   uploads = UploadThread(shared, parent=context.windowsystem.glHandle())
+   vbo = uploads.run(make_vbo)       # on the upload thread; returns what make_vbo returns
+   ...
+   uploads.close()                   # on the thread that owns the window
+
+``sharedContext()`` answers a second GL context that shares the window's
+buffers and textures (GLFW and EGL make one; the other window systems answer
+None). It is made on the thread that owns the window. ``UploadThread`` makes
+it current on a thread of its own and tells PyOpenGL the two share objects
+(``OpenGL.dispatch.share_context``), so a buffer made there is deleted from
+the render thread. ``run(job)`` calls ``job()`` there, one job at a time in
+the order they arrive, and returns what it returned once the GL has finished
+the commands the job issued; an exception is raised in the caller.
+
+Vertex arrays, framebuffers and the state of a context are not shared. The
+render thread makes the vertex array of a mesh whose buffers the upload thread
+made, and binds the buffers; it never waits for the driver to copy them.
+
 Adding a format
 ---------------
 

@@ -76,7 +76,7 @@ from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
 from OpenGL.EGL.EXT.platform_device import EGL_PLATFORM_DEVICE_EXT
 
 from OpenGLContext import renderoptions
-from OpenGLContext.windowsystem.base import WindowSystem
+from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
 log = logging.getLogger(__name__)
 
@@ -396,15 +396,15 @@ def chooseConfig(display: Any, attributes: Sequence[int], asked: str = '') -> An
 
 
 def createContext(display: Any, config: Any,
-                  attributes: Optional[Sequence[int]] = None) -> Any:
-    """A GL context on ``display``, sharing with nothing.
+                  attributes: Optional[Sequence[int]] = None, share: Any = None) -> Any:
+    """A GL context on ``display``, sharing its buffers and textures with ``share`` where one is given.
 
     ``attributes`` of None asks for no profile and no version, which is the
     context the implementation makes by default; :func:`contextAttributes`
     builds one that names them.
     """
     context = EGL.eglCreateContext(
-        display, config, EGL.EGL_NO_CONTEXT,
+        display, config, EGL.EGL_NO_CONTEXT if share is None else share,
         None if attributes is None else _eglArray(attributes))
     if not context or context == EGL.EGL_NO_CONTEXT:
         raise EGLContextError('eglCreateContext failed')
@@ -522,6 +522,34 @@ class PbufferContext:
         return '<%s %dx%d>' % (self.__class__.__name__, self.width, self.height)
 
 
+class EGLSharedContext(SharedContext):
+    """A context on a 1 x 1 pbuffer that shares its objects with a window system's"""
+
+    def __init__(self, display: Any, config: Any, attributes: Sequence[int], parent: Any) -> None:
+        self.display = display
+        self.context: Any = createContext(display, config, attributes, share=parent)
+        try:
+            self.surface: Any = createPbufferSurface(display, config, 1, 1)
+        except BaseException:
+            EGL.eglDestroyContext(display, self.context)
+            raise
+
+    def make_current(self) -> None:
+        if not EGL.eglMakeCurrent(self.display, self.surface, self.surface, self.context):
+            raise EGLContextError('eglMakeCurrent failed for the shared context')
+
+    def release_current(self) -> None:
+        _letGo(self.display, self.context)
+
+    def destroy(self) -> None:
+        if self.context is None:
+            return
+        _letGo(self.display, self.context)
+        EGL.eglDestroySurface(self.display, self.surface)
+        EGL.eglDestroyContext(self.display, self.context)
+        self.context = self.surface = None
+
+
 class EGLWindowSystem(WindowSystem):
     """A pbuffer on an EGL device, and no window at all.
 
@@ -563,11 +591,15 @@ class EGLWindowSystem(WindowSystem):
     config: Any = None
     #: The size the pbuffer was made at, which a pbuffer cannot change.
     size: tuple[int, int] = (0, 0)
+    #: What the context was asked for, for the contexts made to share with it.
+    definition: Any = None
+    _sharedContexts: Optional[list[EGLSharedContext]] = None
 
     # -- construction, one step per EGL call that can fail ------------------
 
     def open(self, definition: Any, parent: Any = None) -> bool:
         width, height = [int(value) for value in definition.size]
+        self.definition = definition
         self.device = self.selectDevice()
         # Each step raises EGLContextError on failure, and every one of them
         # can: no config matches the requested buffers, no desktop GL on this
@@ -637,6 +669,16 @@ class EGLWindowSystem(WindowSystem):
             return None
         self.bind()
         return self.glHandle()
+
+    def sharedContext(self) -> Optional[SharedContext]:
+        """A context on this display that shares this one's buffers and textures; None once this has been released"""
+        if self.display is None or self.eglContext is None:
+            return None
+        shared = EGLSharedContext(self.display, self.config, definitionAttributes(self.definition), self.eglContext)
+        if self._sharedContexts is None:
+            self._sharedContexts = []
+        self._sharedContexts.append(shared)
+        return shared
 
     def drawableSize(self) -> tuple[int, int]:
         return self.size
@@ -721,6 +763,9 @@ class EGLWindowSystem(WindowSystem):
         """
         if self.display is None:
             return
+        for shared in self._sharedContexts or ():
+            shared.destroy()
+        self._sharedContexts = None
         _letGo(self.display, self.eglContext)
         if self.surface is not None:
             EGL.eglDestroySurface(self.display, self.surface)

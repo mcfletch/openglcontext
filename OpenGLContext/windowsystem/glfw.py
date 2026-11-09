@@ -29,7 +29,7 @@ from OpenGLContext.events.glfwevents import (
     GLFWMouseMoveEvent,
 )
 from OpenGLContext.events.mouseevents import WHEEL_DOWN, WHEEL_UP
-from OpenGLContext.windowsystem.base import WindowSystem, wantsVSync
+from OpenGLContext.windowsystem.base import SharedContext, WindowSystem, wantsVSync
 
 if TYPE_CHECKING:
     from OpenGLContext.contextdefinition import ContextDefinition
@@ -40,6 +40,9 @@ log = logging.getLogger(__name__)
 #: GLFW spells it NULL, and the binding declares the parameter as a monitor
 #: pointer -- which nothing can be and still mean "no monitor".
 _WINDOWED: Any = None
+
+#: What ``glfw.make_context_current`` takes to leave a thread with no context; the same NULL, declared as a window pointer.
+_NO_WINDOW: Any = None
 
 #: How near a whole wheel notch counts as one, for a touchpad reporting
 #: fractions whose sum lands a rounding error short.
@@ -132,6 +135,33 @@ def setWindowHints(definition: Any) -> None:
         glfw.window_hint(glfw.DECORATED, glfw.FALSE)
 
 
+class GLFWSharedContext(SharedContext):
+    """A hidden 1 x 1 window whose context shares its objects with a window's
+
+    GLFW makes and destroys windows on the main thread; making the context
+    current is for any thread, one at a time.
+    """
+
+    def __init__(self, definition: Any, parent: Any) -> None:
+        setWindowHints(definition)
+        glfw.window_hint(glfw.VISIBLE, glfw.FALSE)
+        glfw.window_hint(glfw.DECORATED, glfw.FALSE)
+        self.window: Any = glfw.create_window(1, 1, 'upload', None, parent)
+        if not self.window:
+            raise RuntimeError('GLFW could not make a context to share with the window')
+
+    def make_current(self) -> None:
+        glfw.make_context_current(self.window)
+
+    def release_current(self) -> None:
+        glfw.make_context_current(_NO_WINDOW)
+
+    def destroy(self) -> None:
+        window, self.window = self.window, None
+        if window:
+            glfw.destroy_window(window)
+
+
 class GLFWWindowSystem(WindowSystem):
     """A GLFW window, and the translation of its callbacks into events"""
 
@@ -166,6 +196,9 @@ class GLFWWindowSystem(WindowSystem):
     wheelDetent: float = WHEEL_DETENT
     #: Touchpad rotation reported so far that has not yet made a whole notch.
     wheelRemainder: float = 0.0
+    #: What the window was asked for, for the contexts made to share with it.
+    definition: Optional[ContextDefinition] = None
+    _sharedContexts: Optional[list[GLFWSharedContext]] = None
 
     # -- lifetime ----------------------------------------------------------
 
@@ -173,6 +206,7 @@ class GLFWWindowSystem(WindowSystem):
         if not glfw.init():
             raise RuntimeError("Failed to initialize GLFW")
         setWindowHints(definition)
+        self.definition = definition
         width, height = [int(i) for i in definition.size]
         title = definition.title or self.context.getApplicationName()
         # Kept for the trip back out of full-screen, which has to be told a
@@ -213,8 +247,21 @@ class GLFWWindowSystem(WindowSystem):
         self.context.releaseContextResources(self.glHandle())
         self.abandon()
 
+    def sharedContext(self) -> Optional[SharedContext]:
+        """A hidden window's context sharing this window's buffers and textures; None once the window is gone"""
+        if not self.window or self.definition is None:
+            return None
+        shared = GLFWSharedContext(self.definition, self.window)
+        if self._sharedContexts is None:
+            self._sharedContexts = []
+        self._sharedContexts.append(shared)
+        return shared
+
     def abandon(self) -> None:
         """Destroy the window and its cursors without telling any cache"""
+        for shared in self._sharedContexts or ():
+            shared.destroy()
+        self._sharedContexts = None
         window, self.window = self.window, None
         # GLFW keeps a cursor until it is destroyed or GLFW is terminated, so a
         # process that opens many windows would otherwise collect them.

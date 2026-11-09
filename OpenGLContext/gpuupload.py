@@ -1,0 +1,126 @@
+"""GL work made on a thread of its own, through a context that shares the window's.
+
+Making a buffer or a texture is the slow part of a streamed tile's first frame:
+the driver allocates it and copies the data in, and the render thread waits.
+:class:`UploadThread` owns a second GL context that shares its buffers and
+textures with the window's (:meth:`WindowSystem.sharedContext
+<OpenGLContext.windowsystem.base.WindowSystem.sharedContext>`) and runs the
+jobs it is given on a thread of its own. The call that made the job returns
+once the GL has finished the commands it issued, so what the render thread is
+then handed is complete: it binds the buffer or texture and draws.
+
+Vertex arrays, framebuffers and the state of a context are not shared, so
+those are made by the render thread; see
+:meth:`PBRMesh.prepare <OpenGLContext.scenegraph.pbrmesh.PBRMesh.prepare>`.
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+from collections.abc import Callable, Hashable
+from concurrent.futures import Future
+from typing import Any, Optional, TypeVar
+
+from OpenGL import dispatch
+
+from OpenGLContext import contextresources
+from OpenGLContext.windowsystem.base import SharedContext
+
+__all__ = ['UploadThread']
+
+log = logging.getLogger(__name__)
+
+T = TypeVar('T')
+
+
+class UploadThread:
+    """A thread with a GL context of its own that shares its objects with a window's
+
+    ``parent`` is the handle of the window's context (``WindowSystem.glHandle``
+    with that context current): PyOpenGL is told the two share objects
+    (:func:`OpenGL.dispatch.share_context`), so a buffer made here is deleted
+    from the render thread, and the other way round.
+
+    :meth:`run` is called from any thread but the upload thread's own. Jobs run
+    one at a time in the order they arrive. :meth:`close` is called by the
+    thread that owns the window system, and destroys the context.
+    """
+
+    def __init__(self, shared: SharedContext, *, parent: Optional[Hashable] = None,
+                 name: str = 'gl-upload') -> None:
+        self._shared = shared
+        self._parent = parent
+        self._jobs: queue.SimpleQueue[Optional[tuple[Callable[[], Any], Future[Any]]]] = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._closed = False
+        started: Future[None] = Future()
+        self.thread = threading.Thread(target=self._work, args=(started,), name=name, daemon=True)
+        self.thread.start()
+        started.result()
+
+    def run(self, job: Callable[[], T]) -> T:
+        """Run ``job`` on the upload thread, with its context current, and answer what it returns
+
+        An exception the job raises is raised here. The answer comes once the
+        GL has finished the job's commands.
+        """
+        future: Future[T] = Future()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError('the upload thread is closed')
+            self._jobs.put((job, future))
+        return future.result()
+
+    def close(self) -> None:
+        """Finish the jobs already given, end the thread and destroy its context; harmless when repeated"""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._jobs.put(None)
+        self.thread.join()
+        self._shared.destroy()
+
+    def _work(self, started: Future[None]) -> None:
+        handle: Optional[Hashable] = None
+        try:
+            self._shared.make_current()
+            handle = contextresources.current_handle()
+            if self._parent is not None and handle is not None:
+                dispatch.share_context(handle, with_handle=self._parent)
+        except BaseException as error:
+            started.set_exception(error)
+            self._shared.release_current()
+            return
+        started.set_result(None)
+        try:
+            while True:
+                item = self._jobs.get()
+                if item is None:
+                    return
+                self._execute(*item)
+                item = None     # its future holds the job's answer, which is the caller's
+        finally:
+            if handle is not None:
+                dispatch.forget_context(handle)
+            self._shared.release_current()
+
+    @staticmethod
+    def _execute(job: Callable[[], Any], future: Future[Any]) -> None:
+        """Run one job and settle its future.
+
+        A method of its own so that what the job returned belongs to the caller
+        alone: held in the loop's locals, a buffer would outlive its last
+        reference until the next job arrived.
+        """
+        from OpenGL.GL import glFinish
+        if not future.set_running_or_notify_cancel():
+            return
+        try:
+            result = job()
+            glFinish()
+        except BaseException as error:
+            future.set_exception(error)
+        else:
+            future.set_result(result)
