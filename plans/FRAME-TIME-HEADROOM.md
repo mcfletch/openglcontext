@@ -164,7 +164,7 @@ twice the distance of 1080p and draws 537 shapes where 1080p draws 271. The cost
 not change. `oglc-view --sse 32` at 4K selects what 1080p does, and takes the opaque pass from 14.1
 to 10.4 ms.
 
-Built:
+Built (the depth pre-pass is off by default, see "Artifacts seen with the pre-pass, the pool and the upload budget on" below; the other two are on):
 
 - The depth pre-pass (`passes/depthprepass.py`, docs/renderpasses.rst#depth-prepass) writes the
   depth of the opaque shapes that write every fragment they cover, and the lit pass draws with
@@ -227,3 +227,25 @@ drawing each mesh singly, because the Python work per shape is what remains.
 Not done: GL objects made on the loading thread through a context that shares the main one, with a fence before the main thread
 draws what it made. It removes the 4 ms a frame a tile's arrival still takes on the render thread, and needs a window system that
 can make a shared context (GLFW can; the others differ).
+
+## Artifacts seen with the pre-pass, the pool and the upload budget on (2026-11-08)
+
+The three features above went on by default and the viewer showed, in the market town: long plain-colour and stretched bars across
+the screen, flashing and popping on surfaces with nothing else behind them, and ground showing plaster textures. Each of the three
+accounts for part, and all three are now off by default (`ContextDefinition.depthPrepass`, `meshPool` and `uploadMilliseconds`; the
+environment variables are `OPENGLCONTEXT_DEPTH_PREPASS`, `OPENGLCONTEXT_MESH_POOL` and `OPENGLCONTEXT_UPLOAD_MS`).
+
+| Feature | What it did | State |
+|---|---|---|
+| Upload budget | A shape whose GL objects the frame had no time to make was skipped, so the geometry behind it showed until the tile's objects were made | off; the loader-thread shared-context upload above is the way to remove the hitch without holes |
+| Depth pre-pass | The lit pass drew with `GL_LEQUAL`, which changes which of two coplanar surfaces wins from the first drawn to the last drawn: plaster over ground | off; the pre-pass writes its depth behind by polygon offset and the lit pass keeps `GL_LESS`; not yet built or checked |
+| Mesh pool | Meshes of 300 to 3000 vertices drew as streaks across the frame under GLFW on the radeonsi driver. The uploaded data, the draw arguments and the vertex array state read back correct, and the EGL backend draws the pooled and unpooled paths identically | off; cause not found. The radeonsi culling fault in plans/MESA-NGG-CULLING-W0.md is a candidate and `AMD_DEBUG=nonggc` the test |
+
+The comparison that should have caught them was a settled capture at several poses along a walk, the same scene twice for the noise
+floor (0.2 % of pixels), and each feature against it, with the images looked at. The earlier comparisons were of small scenes and fixed
+poses. A feature is switched on by default after that comparison, on the display a player has.
+
+Walks of the samples at 3840 x 2160 with the three off: `tiles-breton` 65.7 fps (median 14.6 ms, 99th percentile 25.9 ms, worst
+81.7 ms), `tiles-english` 70.4 fps (14.0, 24.0, 68.1), `tiles-fantasy` 48.1 fps (21.5, 36.3, 67.7), the gallery 154 fps (6.3, 15.3,
+56.5, worst second 43 fps). None passes. What is left to find is the 35 to 60 ms of a tile's arrival, the per-draw Python cost at 4K
+(about 20 us a shape, 100 to 140 materials in view) and the river's reflection.
