@@ -603,9 +603,9 @@ A streamed dataset that has loaded every tile it asked for, for thirty frames, h
 program then holds collected once and put out of the garbage collector's reach
 (:mod:`OpenGLContext.gcpacing`; the mark ``gc-frozen``), since a full collection
 of a loaded world is a quarter of a second in a frame; the walk starts after it.
-On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws until
-the walk has ended, as it does for a capture, so a walk can be timed with no
-window and no display server.
+On an offscreen backend (``OPENGLCONTEXT_BACKEND=egl``) the main loop draws, and
+loads and streams the world, until the walk has ended (:doc:`backends`
+describes the loop), so a walk can be timed with no window and no display server.
 ``oglc-town bake`` writes a ``walk.json`` of the streets with each town, and
 ``tools/walkthrough.py`` in the workspace walks every sample and reports whether
 it held sixty frames a second.

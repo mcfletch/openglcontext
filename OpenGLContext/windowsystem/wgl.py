@@ -226,17 +226,12 @@ class WGLWindowSystem(WindowSystem):
     def mainLoop(self) -> Any:
         """Render frames until nothing wants another, then let the pbuffer go.
 
-        The context's ``frameCount`` is the floor, and
-        :meth:`~OpenGLContext.context.Context.wantsMoreFrames` is what carries
-        the loop past it.
+        The frames are those of
+        :meth:`~OpenGLContext.windowsystem.base.WindowSystem.drawRequestedFrames`.
         """
         context = self.context
         try:
-            frames = max(1, int(context.frameCount))
-            drawn = 0
-            while self.running() and (drawn < frames or context.wantsMoreFrames()):
-                context.OnDraw(force=1)
-                drawn += 1
+            self.drawRequestedFrames()
         finally:
             context.closeJournals('mainloop-ended')
             self.release()

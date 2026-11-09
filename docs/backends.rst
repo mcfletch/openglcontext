@@ -232,7 +232,11 @@ interface, and OpenGLContext has window systems for two of them:
 ``windowsystem='offscreen'`` asks for whichever of the two this platform has,
 so a program that runs on several platforms names no toolkit.  On either, the
 main loop draws the context's ``frameCount`` frames -- or as many as
-``wantsMoreFrames()`` asks for -- and returns.  :doc:`Rendering offscreen
+``wantsMoreFrames()`` asks for -- and returns.  A frame drawn because
+``wantsMoreFrames()`` asked for it is preceded by the work a windowed loop does
+between events and the draw (the render queue, key repeats, ``OnIdle`` and the
+frame hooks), so a viewer's scene loads and streams, and its camera moves, with
+no window.  The first ``frameCount`` frames run none of it.  :doc:`Rendering offscreen
 <offscreen>` covers choosing a device, what each needs, and what to do on a
 platform with neither.
 

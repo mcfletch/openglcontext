@@ -244,6 +244,52 @@ class WindowSystem(abc.ABC):
         """Whether the loop should go round again."""
         return self.window is not None and not self.finished
 
+    def idlePhases(self, trace: LoopTrace) -> None:
+        """What a loop runs between the events and the draw: calls queued for the render thread, key repeats, ``OnIdle`` and the frame hooks"""
+        context = self.context
+        with trace.phase('handoff'):
+            context.runRenderQueue()
+        with trace.phase('repeats'):
+            context.pumpKeyRepeats()
+        with trace.phase('idle'):
+            context.OnIdle()
+        with trace.phase('frame'):
+            # After OnIdle, so the inputs it set move the world this frame,
+            # and before the draw, which shows the poses the step wrote.
+            context.runFrameHooks()
+
+    def drawRequestedFrames(self) -> None:
+        """Draw the context's ``frameCount`` frames and as many more as it asks for, for a loop with no user to wait for
+
+        ``frameCount`` is the floor -- one frame, for the common case of
+        rendering an image and reading it back -- and
+        :meth:`~OpenGLContext.context.Context.wantsMoreFrames` is what carries
+        the loop past it.  A settle capture waits out a delay and a frame count
+        that are both more than one, and neither is known when the loop starts.
+
+        A frame drawn because the context asked for it is preceded by
+        :meth:`idlePhases`, which is how a viewer's scene loads and streams and
+        its camera moves.  The floor's frames run none: a program that renders
+        an image draws the scene it built.
+        """
+        from OpenGLContext.looptrace import LoopTrace
+
+        context = self.context
+        trace = context.loopTrace or LoopTrace()
+        frames = max(1, int(context.frameCount))
+        drawn = 0
+        while self.running():
+            driven = bool(context.wantsMoreFrames())
+            if drawn >= frames and not driven:
+                break
+            with trace.iteration():
+                if driven:
+                    self.idlePhases(trace)
+                with trace.phase('draw'):
+                    # OnDraw takes and releases the context itself.
+                    context.OnDraw(force=1)
+            drawn += 1
+
     def loopIteration(self, trace: Optional[LoopTrace] = None) -> bool:
         """One pass of the loop, timed phase by phase; False once it is over.
 
@@ -272,16 +318,7 @@ class WindowSystem(abc.ABC):
                     self.pump()
                 if not self.running():
                     return False
-            with trace.phase('handoff'):
-                context.runRenderQueue()
-            with trace.phase('repeats'):
-                context.pumpKeyRepeats()
-            with trace.phase('idle'):
-                context.OnIdle()
-            with trace.phase('frame'):
-                # After OnIdle, so the inputs it set move the world this frame,
-                # and before the draw, which shows the poses the step wrote.
-                context.runFrameHooks()
+            self.idlePhases(trace)
             if self.pollsEvents:
                 # Bounded by drawPollTimeout, so this phase can go up but never
                 # far up: a large 'wait' is a quiet loop, never a stalled one.

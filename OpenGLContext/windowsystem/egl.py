@@ -682,20 +682,12 @@ class EGLWindowSystem(WindowSystem):
     def mainLoop(self) -> Any:
         """Render frames until nothing wants another, then let the pbuffer go.
 
-        The context's ``frameCount`` is the floor -- one frame, for the common
-        case of rendering an image and reading it back -- and
-        :meth:`~OpenGLContext.context.Context.wantsMoreFrames` is what carries
-        the loop past it.  A settle capture waits out a delay and a frame count
-        that are both more than one, and neither is known when the loop starts.
+        The frames are those of
+        :meth:`~OpenGLContext.windowsystem.base.WindowSystem.drawRequestedFrames`.
         """
         context = self.context
         try:
-            frames = max(1, int(context.frameCount))
-            drawn = 0
-            while self.running() and (drawn < frames or context.wantsMoreFrames()):
-                # OnDraw takes and releases the context itself.
-                context.OnDraw(force=1)
-                drawn += 1
+            self.drawRequestedFrames()
         finally:
             context.closeJournals('mainloop-ended')
             self.release()
