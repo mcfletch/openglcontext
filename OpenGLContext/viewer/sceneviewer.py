@@ -1287,6 +1287,18 @@ class SceneViewerMixin( CaptionMixin,
             self.OnQuit()
         return True
 
+    def wantsMoreFrames(self) -> bool:
+        """A route not yet walked to its end still needs frames.
+
+        What keeps an offscreen main loop going through the load, the wait for
+        the dataset to settle and the walk itself: without it the loop draws
+        ``frameCount`` frames and returns before the route has begun.
+        """
+        if self.options.walk_route:
+            return True
+        following = getattr(super(), 'wantsMoreFrames', None)
+        return bool(following()) if following is not None else False
+
     # -- the caption ------------------------------------------------------
     def updateOverlay(self) -> None:
         """Recompose the caption: what is loaded, which camera, and how you move."""

@@ -92,3 +92,21 @@ def test_a_residency_counts_the_tiles_still_loading():
     assert residency.loading() == 2
     residency.set_ready(first)
     assert residency.loading() == 1
+
+
+def _viewer(route):
+    """A viewer holding only what deciding whether to draw another frame reads"""
+    from types import SimpleNamespace
+
+    from OpenGLContext.viewer.sceneviewer import SceneViewerMixin
+    viewer = SceneViewerMixin.__new__(SceneViewerMixin)
+    viewer.options = SimpleNamespace(walk_route=route)
+    return viewer
+
+
+def test_an_offscreen_loop_keeps_drawing_while_a_route_is_being_walked():
+    assert _viewer('walk.json').wantsMoreFrames() is True
+
+
+def test_an_offscreen_loop_stops_once_the_route_is_finished_or_none_was_named():
+    assert _viewer(None).wantsMoreFrames() is False
