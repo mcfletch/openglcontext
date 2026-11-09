@@ -13,6 +13,7 @@ only sets up the VAO and issues the draw.
 from __future__ import annotations
 
 import weakref
+from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Optional
 
 import numpy as np
@@ -24,6 +25,7 @@ from OpenGL.GL import (
     glEnableVertexAttribArray, glVertexAttribPointer,
     glDrawElements, glDrawArrays, glBufferSubData,
 )
+from OpenGL import dispatch
 from OpenGL.arrays import vbo
 from pydispatch import dispatcher
 from vrml import node, field
@@ -39,6 +41,56 @@ from OpenGLContext.scenegraph.geometryarrays import (
 #: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
 #: the accelerated and the pure-Python class it loaded.
 VBO: Any = vbo.VBO
+
+
+@dataclass(eq=False)
+class _Buffers:
+    """The buffers of a mesh: its index buffer, one for each attribute it has, and those a shader reads by name
+
+    Made without GL (:func:`_make_buffers`): a ``VBO`` makes its buffer and fills it the first time it is
+    bound, on whichever thread binds it, so a mesh's buffers can be bound once on an upload thread and
+    again, with nothing to copy, on the render thread.
+    """
+
+    index: Any
+    #: (array name on the mesh, vertex semantic, components, the buffer)
+    attributes: list[tuple[str, str, int, Any]] = dataclass_field(default_factory=list)
+    named: tuple[NamedArray, ...] = ()
+
+    def upload(self) -> None:
+        """Make the buffers and fill them, with a context current"""
+        buffers = [buf for _name, _semantic, _size, buf in self.attributes]
+        buffers.extend(named.buffer for named in self.named)
+        if self.index is not None:
+            buffers.append(self.index)
+        for buf in buffers:
+            buf.bind()
+            buf.unbind()
+
+
+@dataclass(eq=False)
+class _Prepared:
+    """A mesh's buffers as an upload thread made them, and the context group they are in"""
+
+    buffers: _Buffers
+    identity: Any
+
+
+def _make_buffers(mesh: Any) -> _Buffers:
+    """The buffers ``mesh`` is drawn from, with none made in the GL yet"""
+    indexed = mesh.indices is not None
+    buffers = _Buffers(VBO(mesh.indices, target=GL_ELEMENT_ARRAY_BUFFER) if indexed else None)
+    for name, semantic, size in _MeshGPU._ATTRS:
+        # Optional attributes (e.g. a second UV set) may be absent on simpler
+        # mesh types such as the quadric/IFS _ArrayMesh; treat missing as None.
+        data = getattr(mesh, name, None)
+        if data is not None:
+            buffers.attributes.append((name, semantic, size, VBO(data)))
+    #: The vertex attributes a shader reads by name, each in a buffer of its own.
+    buffers.named = tuple(
+        NamedArray(name, VBO(values), values.shape[1], locations)
+        for name, values, locations in getattr(mesh, 'vertex_attributes', ()))
+    return buffers
 
 
 class _MeshGPU(object):
@@ -103,16 +155,10 @@ class _MeshGPU(object):
         self.named: tuple[NamedArray, ...] = ()
         if pools is not None and self._pooled(mesh, pools):
             return
-        if self.indexed:
-            self.idx_vbo = VBO(mesh.indices, target=GL_ELEMENT_ARRAY_BUFFER)
-        for name, semantic, size in self._ATTRS:
+        buffers = self._buffers_of(mesh)
+        self.idx_vbo = buffers.index
+        for name, semantic, size, buf in buffers.attributes:
             loc = vertexsemantics.location(semantic)
-            # Optional attributes (e.g. a second UV set) may be absent on simpler
-            # mesh types such as the quadric/IFS _ArrayMesh; treat missing as None.
-            data = getattr(mesh, name, None)
-            if data is None:
-                continue
-            buf = VBO(data)
             self.attr_layout.append((buf, loc, size))
             self.arrays[semantic] = VertexArray(buf, size)
             if name in ('positions', 'normals', 'tangents'):
@@ -123,10 +169,7 @@ class _MeshGPU(object):
                 # never do, and re-uploading them every frame is pure waste.
                 self.dyn[name] = buf
 
-        #: The vertex attributes a shader reads by name, each in a buffer of its own.
-        self.named = tuple(
-            NamedArray(name, VBO(values), values.shape[1], locations)
-            for name, values, locations in getattr(mesh, 'vertex_attributes', ()))
+        self.named = buffers.named
 
         self.vao = glGenVertexArrays(1)
         glBindVertexArray(self.vao)
@@ -138,6 +181,20 @@ class _MeshGPU(object):
             buf.unbind()
         if self.idx_vbo is not None:
             self.idx_vbo.unbind()
+
+    @staticmethod
+    def _buffers_of(mesh: Any) -> _Buffers:
+        """The buffers an upload thread made for ``mesh`` when they are in this context's group; else new ones
+
+        A prepared set is used once: the GPU object owns it from here.
+        """
+        prepared = getattr(mesh, '_prepared', None)
+        if prepared is not None:
+            mesh._prepared = None
+            if prepared.identity is dispatch.context_identity():
+                found: _Buffers = prepared.buffers
+                return found
+        return _make_buffers(mesh)
 
     def _pooled(self, mesh: Any, pools: Any) -> bool:
         """Put the mesh's vertices in a shared pool; whether they went in
@@ -325,6 +382,9 @@ class PBRMesh(x3d.X3DGeometryNode):
     #: meshes and drawn with the ones beside it in one call (:mod:`OpenGLContext.scenegraph.meshpool`). A world
     #: loaded in tiles sets it on each tile's meshes.
     static: bool = False
+
+    #: The buffers an upload thread made for this mesh (:meth:`prepare`), until its first draw takes them.
+    _prepared: Optional[_Prepared] = None
 
     #: :meth:`depthDraw` writes the surface :meth:`render` draws, so the depth
     #: pre-pass may draw this mesh (:mod:`OpenGLContext.passes.depthprepass`).
@@ -950,6 +1010,30 @@ class PBRMesh(x3d.X3DGeometryNode):
     def needsGPU(self, mode: Any) -> bool:
         """Whether drawing the mesh in ``mode`` would make its GL buffers: they are not made yet"""
         return mode.cache.getData(self, key=self._GPU_CACHE_KEY) is None
+
+    @classmethod
+    def prepare(cls, meshes: Any, uploads: Any) -> int:
+        """Make the buffers of the static ``meshes`` on the upload thread ``uploads``; how many were made
+
+        The first draw of a prepared mesh makes its vertex array and binds buffers that are filled, which is
+        the part of it a render thread cannot give to another. A mesh that is not static, that a skin or a
+        morph moves, or that was prepared already is left as it is. All of ``meshes`` are made in one job,
+        so the GL is waited on once.
+        """
+        todo = [(mesh, _make_buffers(mesh)) for mesh in meshes
+                if mesh.static and mesh._prepared is None and mesh.skin_joints is None and not mesh.is_deformable]
+        if not todo:
+            return 0
+
+        def upload() -> Any:
+            for _mesh, buffers in todo:
+                buffers.upload()
+            return dispatch.context_identity()
+
+        identity = uploads.run(upload)
+        for mesh, buffers in todo:
+            mesh._prepared = _Prepared(buffers, identity)
+        return len(todo)
 
     def _gpu(self, mode: Any, pooled: bool = True) -> "_MeshGPU":
         """Return the cached ``_MeshGPU`` (VAO + VBOs) for this context.
