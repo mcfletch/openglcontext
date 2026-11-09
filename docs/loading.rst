@@ -632,6 +632,25 @@ Vertex arrays, framebuffers and the state of a context are not shared. The
 render thread makes the vertex array of a mesh whose buffers the upload thread
 made, and binds the buffers; it never waits for the driver to copy them.
 
+``Context.uploadThread()`` answers the context's own thread, made by the first
+call and closed with the context. It is None unless
+``ContextDefinition.backgroundUploads`` (``OPENGLCONTEXT_BACKGROUND_UPLOADS``,
+off by default) is set and the window system can make a shared context.
+
+``PBRMesh.prepare(meshes, uploads)`` makes the buffers of the static meshes
+given, and ``imagetexture.prepare_textures(nodes, cache, uploads)`` makes the
+textures: the pixels stored, the mipmaps built and the sampler set, through the
+context's ``textureCache``. Each is one job on the thread, and what they make
+is taken by the first draw: a mesh whose buffers are made in another context
+group, and a texture made through another cache, are made again on the render
+thread.
+
+A streamed 3D Tiles world does this for each tile as it is loaded:
+``TilesTerrain.use_uploads(context)`` gives the tile loader the context's
+thread, and the viewer calls it on its first update. A thread that fails is
+given up, with one warning, and the tiles are made on the render thread as they
+are with the setting off.
+
 Adding a format
 ---------------
 

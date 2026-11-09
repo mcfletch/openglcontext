@@ -86,6 +86,7 @@ class TilesAdapter(TilesReader, SceneAdapter):
         """Page tiles in for wherever the camera now is.  Once a frame."""
         if self.terrain is None:
             return False
+        self.terrain.use_uploads(viewer)
         platform = getattr(viewer, 'platform', None)
         eye = self._eye(platform)
         self.terrain.runtime.fovy = self._fieldOfView(platform)

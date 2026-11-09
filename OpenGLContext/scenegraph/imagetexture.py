@@ -282,7 +282,7 @@ def prepare_textures(nodes: Any, cache: Any, uploads: Any) -> int:
     todo = []
     seen: set[int] = set()
     for item in nodes:
-        if id(item) not in seen and item._prepared is None and _has_image(item):
+        if isinstance(item, _Texture) and id(item) not in seen and item._prepared is None and _has_image(item):
             seen.add(id(item))
             todo.append(item)
     if not todo:

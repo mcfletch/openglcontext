@@ -575,6 +575,11 @@ Tuning detail and memory
    * - ``hysteresis``
      - On ``TilesetRuntime`` (default 0). Keeps a tile refined until the error falls
        further below the threshold, so the level does not flicker at the threshold.
+   * - ``backgroundUploads`` / ``OPENGLCONTEXT_BACKGROUND_UPLOADS``
+     - On ``ContextDefinition`` (default off). Makes each tile's GL buffers and textures on a thread of its
+       own, through a context that shares the window's, as the tile is loaded, so the frame a tile arrives
+       in makes only its vertex arrays. See :ref:`background-uploads`. ``TilesTerrain.use_uploads(context)``
+       attaches it; the viewer does so on its first update.
    * - ``--dem``, ``--height-scale``, ``--base``
      - Use a real heightmap. A negative ``--base`` lowers low areas below the water
        level, so they show as lakes or sea.

@@ -110,8 +110,11 @@ class TilesTerrain(Group):
             # catch a step on.
             on_drawn = self.colliders.on_drawn
             on_evicted = self.colliders.on_evicted
+        #: Reads and parses the tiles on the runtime's workers; see :meth:`use_uploads`.
+        self.tile_loader = make_tile_loader(cache_dir=cache_dir)
+        self._uploadsAsked = False
         self.runtime = TilesetRuntime(
-            tileset, make_tile_loader(cache_dir=cache_dir), GLTileUploader(),
+            tileset, self.tile_loader, GLTileUploader(),
             memory_budget=memory_budget, fovy=fovy, max_sse=max_sse,
             prefetch_factor=prefetch_factor,
             max_uploads_per_update=max_uploads_per_update, workers=workers,
@@ -343,6 +346,20 @@ class TilesTerrain(Group):
         # and the ground newly reached is scattered every few frames.
         self.cover = GroundCover(self.field, species, mask=mask,
                                  shade=self.ground.shade, background=True)
+
+    def use_uploads(self, context: Any) -> None:
+        """Have the tiles' buffers and textures made on ``context``'s upload thread, where it has one
+
+        :meth:`Context.uploadThread <OpenGLContext.context.Context.uploadThread>` is None unless the
+        definition's ``backgroundUploads`` is set; the tiles are then made on the render thread as they are
+        without it. Asked once, on the render thread, and harmless to repeat.
+        """
+        if self._uploadsAsked:
+            return
+        self._uploadsAsked = True
+        thread = getattr(context, 'uploadThread', lambda: None)()
+        if thread is not None:
+            self.tile_loader.uploads.attach(thread, context.textureCache)  # type: ignore[attr-defined]  # the loader is a function with an attribute
 
     def update_for_camera(self, camera: Any, viewport_height: float,
                           max_sse: Optional[float] = None,

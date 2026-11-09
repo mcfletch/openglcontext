@@ -27,11 +27,15 @@ from OpenGL import dispatch
 from OpenGLContext import contextresources
 from OpenGLContext.windowsystem.base import SharedContext
 
-__all__ = ['UploadThread']
+__all__ = ['UploadThread', 'UploadThreadClosed']
 
 log = logging.getLogger(__name__)
 
 T = TypeVar('T')
+
+
+class UploadThreadClosed(RuntimeError):
+    """A job was given to an :class:`UploadThread` after it was closed"""
 
 
 class UploadThread:
@@ -68,7 +72,7 @@ class UploadThread:
         future: Future[T] = Future()
         with self._lock:
             if self._closed:
-                raise RuntimeError('the upload thread is closed')
+                raise UploadThreadClosed('the upload thread is closed')
             self._jobs.put((job, future))
         return future.result()
 

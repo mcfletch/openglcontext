@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 import numpy as np
 
+from OpenGLContext.gpuupload import UploadThreadClosed
 from OpenGLContext.loaders import gltf
 from OpenGLContext.loaders.gltf.pool import MaterialPool, is_pooled
 from OpenGLContext.loaders.tiles3d import fetch
@@ -111,12 +112,34 @@ def _content_key(uri: Any) -> tuple:
     return (place, stat.st_mtime_ns, stat.st_size)
 
 
-def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
+class TileUploads:
+    """Where a tile loader makes GL objects: the context's upload thread and texture cache, once the render thread has attached them
+
+    A loader holds one and reads it as each tile is parsed. Without a thread the loader
+    does no GL and the render thread makes a tile's objects on its first draw.
+    """
+
+    def __init__(self) -> None:
+        self.thread: Any = None
+        self.cache: Any = None
+
+    def attach(self, thread: Any, cache: Any) -> None:
+        """Make tiles on ``thread``, textures through ``cache``: the context's :meth:`~OpenGLContext.context.Context.uploadThread` and ``textureCache``"""
+        self.thread, self.cache = thread, cache
+
+    def detach(self) -> None:
+        """Make no more tiles on a thread of their own"""
+        self.thread = self.cache = None
+
+
+def make_tile_loader(cache_dir: Optional[str] = None, uploads: Optional[TileUploads] = None) -> _LoaderFn:
     """A tile loader that reads content from local paths or http(s) URLs.
 
     `cache_dir` is where remote tile payloads are cached (default: the per-user cache
-    dir). Returns a `loader_fn(tile) -> (scene, nbytes)` for `TilesetRuntime`.
+    dir). Returns a `loader_fn(tile) -> (scene, nbytes)` for `TilesetRuntime`, whose
+    ``uploads`` is the :class:`TileUploads` it makes GL objects through: ``uploads``, or one of its own.
     """
+    uploads = TileUploads() if uploads is None else uploads
     # the tiles of one dataset name the same few dozen materials: they are each one appearance, drawn alike and in runs
     pool = MaterialPool()
 
@@ -146,10 +169,12 @@ def make_tile_loader(cache_dir: Optional[str] = None) -> _LoaderFn:
                 _SIZES[parsed] = len(data)
                 _mark_static(parsed)
                 _decode_images(parsed)
+                _prepare_gl(parsed, uploads)
                 _SCENES[key] = parsed
                 scenes.append(parsed)
         scene: _Scene = scenes[0] if len(scenes) == 1 else _CombinedScene(scenes)
         return scene, nbytes
+    load.uploads = uploads  # type: ignore[attr-defined]  # an attribute of the function: the loader is a closure, and callers read it by name
     return load
 
 
@@ -185,11 +210,8 @@ def _mark_static(scene: Any) -> None:
             geometry.boundingVolume()
 
 
-def _decode_images(scene: Any) -> None:
-    """Decode the images of a tile's materials now, on the loading thread
-
-    An image is read from its file when it is first used, which is the first frame the tile is drawn.
-    """
+def _texture_nodes(scene: Any) -> Iterator[Any]:
+    """The texture nodes of a tile's materials and appearances, each once"""
     seen: set[int] = set()
     for shape in _drawable_shapes(scene.group):
         appearance = getattr(shape, 'appearance', None)
@@ -197,11 +219,47 @@ def _decode_images(scene: Any) -> None:
         textures = list((getattr(material, 'textures', None) or {}).values())
         textures.append(getattr(appearance, 'texture', None))
         for texture in textures:
-            image = getattr(texture, 'image', None)
-            load = getattr(image, 'load', None)
-            if callable(load) and id(image) not in seen:
-                seen.add(id(image))
-                load()
+            if texture is not None and id(texture) not in seen:
+                seen.add(id(texture))
+                yield texture
+
+
+def _decode_images(scene: Any) -> None:
+    """Decode the images of a tile's materials now, on the loading thread
+
+    An image is read from its file when it is first used, which is the first frame the tile is drawn.
+    """
+    seen: set[int] = set()
+    for texture in _texture_nodes(scene):
+        image = getattr(texture, 'image', None)
+        load = getattr(image, 'load', None)
+        if callable(load) and id(image) not in seen:
+            seen.add(id(image))
+            load()
+
+
+def _prepare_gl(scene: Any, uploads: TileUploads) -> None:
+    """Have the upload thread make the buffers and textures of a tile's scene, where the loader has one
+
+    The tile then reaches the render thread with its buffers filled and its textures stored, mipmapped and
+    sampled, and the first frame it is drawn makes only its vertex arrays. A thread that has been closed ends
+    this quietly; one that fails is given up, once, and the render thread makes the objects as it does with none.
+    """
+    thread, cache = uploads.thread, uploads.cache
+    if thread is None:
+        return
+    from OpenGLContext.scenegraph.imagetexture import prepare_textures
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+    meshes = [shape.geometry for shape in _drawable_shapes(scene.group) if isinstance(shape.geometry, PBRMesh)]
+    try:
+        PBRMesh.prepare(meshes, thread)
+        prepare_textures(_texture_nodes(scene), cache, thread)
+    except UploadThreadClosed:
+        uploads.detach()
+    except Exception as error:
+        if uploads.thread is thread:
+            uploads.detach()
+            log.warning('Tiles will be uploaded on the render thread: the upload thread failed: %s', error)
 
 
 def _mesh_vbos(gpu: Any) -> list[Any]:
