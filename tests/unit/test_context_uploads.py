@@ -95,3 +95,13 @@ def test_the_thread_made_with_no_context_bound_shares_its_objects(make):
     uploads = context.uploadThread()
     context.windowsystem.makeCurrent()
     assert uploads.run(dispatch.context_identity) is dispatch.context_identity()
+
+
+def test_the_environment_asks_for_one_where_the_definition_does_not(make, monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_BACKGROUND_UPLOADS', '1')
+    assert make().uploadThread() is not None
+
+
+def test_a_definition_that_says_no_outranks_the_environment(make, monkeypatch):
+    monkeypatch.setenv('OPENGLCONTEXT_BACKGROUND_UPLOADS', '1')
+    assert make(backgroundUploads=False).uploadThread() is None

@@ -1370,7 +1370,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             held: Optional[UploadThread] = self.__dict__['_uploads']
             return held
         uploads: Optional[UploadThread] = None
-        if renderoptions.flag(self.contextDefinition, 'backgroundUploads', False):
+        if renderoptions.flag(self.contextDefinition, 'backgroundUploads',
+                              renderoptions.env_flag('OPENGLCONTEXT_BACKGROUND_UPLOADS', False)):
             from OpenGLContext.gpuupload import UploadThread
             try:
                 shared = self.windowsystem.sharedContext()
