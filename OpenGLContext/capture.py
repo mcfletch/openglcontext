@@ -10,6 +10,7 @@ before the swap: reading it *after* the swap returns an older frame.
 """
 import logging
 import os
+from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
@@ -131,11 +132,20 @@ class SettleCapture:
         self._frames = 0
         self._start: Optional[float] = None
         self.done = False
+        #: Answers whether what the scene is waiting for has arrived (a streamed world's tiles); the capture
+        #: is taken only after it has answered yes for ``quiet_frames`` frames in a row. None waits for nothing.
+        self.ready: Optional[Callable[[], bool]] = None
+        self.quiet_frames = 0
+        self._quiet = 0
 
     def tick(self) -> bool:
         """Advance one frame; capture + return True when settled, else False."""
         if self.done:
             return False
+        if self.ready is not None:
+            self._quiet = self._quiet + 1 if self.ready() else 0
+            if self._quiet < self.quiet_frames:
+                return False
         # perf_counter is imported lazily so importing this module never touches a
         # clock (keeps it safe for deterministic/replayable environments).
         from time import perf_counter

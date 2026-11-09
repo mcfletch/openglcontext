@@ -308,14 +308,19 @@ How much work per frame
        geometry <instancing>`.
    * - ``OPENGLCONTEXT_DEPTH_PREPASS``
      - yes/no
-     - on
+     - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
    * - ``OPENGLCONTEXT_UPLOAD_MS``
      - number
-     - ``4``
+     - ``0``
      - Milliseconds of a frame that may go to making GL objects for what has just arrived. See
        :ref:`upload-budget`.
+   * - ``OPENGLCONTEXT_MESH_POOL``
+     - yes/no
+     - off
+     - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
+       :ref:`mesh-pool`.
    * - ``OPENGLCONTEXT_INSTANCE_MIN``
      - integer
      - ``4``

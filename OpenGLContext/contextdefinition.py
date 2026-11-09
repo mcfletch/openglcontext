@@ -396,14 +396,19 @@ class ContextDefinition( node.Node ):
     #: Milliseconds of each frame that may go to making GL buffers and textures for what has just arrived; the
     #: shapes left over are drawn in a later frame (env: OPENGLCONTEXT_UPLOAD_MS). 0 has no limit. See
     #: docs/renderpasses.rst.
+    #: Keep a streamed world's static meshes in shared buffers and draw runs of them in one call (env:
+    #: OPENGLCONTEXT_MESH_POOL). See docs/renderpasses.rst.
+    meshPool = field.newField(
+        "meshPool", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
     uploadMilliseconds = field.newField(
         "uploadMilliseconds", "SFFloat", 1,
-        lambda: renderoptions.env_number('OPENGLCONTEXT_UPLOAD_MS', 4.0))
+        lambda: renderoptions.env_number('OPENGLCONTEXT_UPLOAD_MS', 0.0))
     #: Write the opaque surfaces' depth before lighting them, so a covered
     #: fragment never reaches the lit fragment shader (env:
     #: OPENGLCONTEXT_DEPTH_PREPASS). See docs/renderpasses.rst.
     depthPrepass = field.newField( "depthPrepass", "SFBool", 1,
-                                   lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True))
+                                   lambda: renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
     #: Skin a rigged figure in the vertex shader rather than on the CPU
     #: (env: OPENGLCONTEXT_GPU_SKINNING). Off puts the deform back on the CPU,
     #: which is the reference the shader path is measured against.
@@ -549,6 +554,7 @@ class ContextDefinition( node.Node ):
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
+        'meshPool': {'label': 'Pooled static meshes'},
         'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
         'tessellationLOD': {'label': 'Distance detail'},
@@ -576,7 +582,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'uploadMilliseconds', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'meshPool', 'uploadMilliseconds', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

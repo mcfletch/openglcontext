@@ -6,7 +6,9 @@ the time it has spent doing so reaches the budget and then leaves the shapes who
 the frame. They are drawn in a later frame, so a tile that arrives appears over a few frames and none of them is long.
 At least one object is made in every frame that needs one, so every shape is drawn eventually.
 
-``ContextDefinition.uploadMilliseconds`` (env: ``OPENGLCONTEXT_UPLOAD_MS``) is the budget; 0 has no limit.
+``ContextDefinition.uploadMilliseconds`` (env: ``OPENGLCONTEXT_UPLOAD_MS``) is the budget; 0, the default, has no
+limit. A tile that arrives over several frames is drawn with holes until its objects are made, which shows geometry
+beneath it, so a budget suits a world that draws nothing it hides under.
 """
 from __future__ import annotations
 
@@ -15,8 +17,8 @@ from typing import Any, Optional
 
 __all__ = ['DEFAULT_MILLISECONDS', 'UploadBudget']
 
-#: Milliseconds a frame spends making GL objects before it leaves the rest for the next.
-DEFAULT_MILLISECONDS = 4.0
+#: Milliseconds a frame spends making GL objects before it leaves the rest for the next; 0 for no limit.
+DEFAULT_MILLISECONDS = 0.0
 
 
 class UploadBudget:

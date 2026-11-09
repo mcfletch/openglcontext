@@ -372,8 +372,11 @@ from the same expression, so the lit pass finds the depth the pre-pass wrote
 for a surface equal to its own.
 
 ``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
-sets the default; on unless set to a false value), and the settings screen
-lists it under Rendering. The debug overlay's frame statistics count the
+sets the default, which is off), and the settings screen lists it under
+Rendering. A shape's depth is written by a different program from the one that
+lights it, and where two surfaces share a depth the lit pass with the pre-pass
+on decides differently from the one without; a world with coplanar surfaces
+shows other geometry in places with it on. The debug overlay's frame statistics count the
 shapes it drew as ``RenderStats.prepass``.
 
 What it saves depends on which of the CPU and the GPU limits the frame. At
@@ -389,12 +392,12 @@ Upload Budget
 A streamed world's tile is a few dozen meshes and as many images, and the first
 frame that draws it makes every GL buffer and texture for them. With a budget, a
 frame makes objects until the time it has spent doing so reaches
-``ContextDefinition.uploadMilliseconds`` (``OPENGLCONTEXT_UPLOAD_MS``, 4 by
-default, 0 for no limit); a shape whose mesh or images are not yet made is then
+``ContextDefinition.uploadMilliseconds`` (``OPENGLCONTEXT_UPLOAD_MS``, 0 by
+default, which is no limit). With a limit, a shape whose mesh or images are not yet made is then
 left out of the frame, in both the opaque and the blended pass, and drawn in a
 later one. At least one object is made in every frame that needs one, so every
 shape is drawn eventually, and a tile that arrives appears over a few frames
-rather than stopping one. The depth pre-pass draws only shapes the colour pass
+rather than stopping one; until its objects are made a tile is drawn with holes, through which the geometry beneath it shows. The depth pre-pass draws only shapes the colour pass
 has drawn, so a shape that waits is not in the depth either.
 
 .. _mesh-pool:
@@ -402,7 +405,8 @@ has drawn, so a shape that waits is not in the depth either.
 Pooled Static Meshes
 --------------------
 
-A mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
+With ``ContextDefinition.meshPool`` (``OPENGLCONTEXT_MESH_POOL``, off by
+default) a mesh that never changes is marked ``static`` (``PBRMesh.static``; the tile
 loader sets it on each tile's meshes, with ``unique``, since no other node
 repeats a tile's mesh and its arrays need not be read to look for a copy). A
 static indexed triangle mesh with no skin, no morph targets and no attributes

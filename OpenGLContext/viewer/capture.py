@@ -9,6 +9,11 @@ would differ from run to run.
 import sys
 from typing import TYPE_CHECKING, Any, Optional
 
+from OpenGLContext.viewer.adapters.base import SceneAdapter
+
+#: Frames a streamed world must have been settled for before it is captured.
+SETTLED_CAPTURE_FRAMES = 60
+
 __all__ = ['SettleCaptureMixin']
 
 
@@ -79,9 +84,15 @@ class SettleCaptureMixin(object):
         a screenshot: the back buffer is only the frame just drawn until it is
         swapped away.
         """
-        if self.settleCapture is None:
+        capture = self.settleCapture
+        if capture is None:
             return False
-        return bool(self.settleCapture.tick())
+        adapter = getattr(self, 'adapter', None)
+        if adapter is not None and capture.ready is None and type(adapter).settled is not SceneAdapter.settled:
+            # A streamed world is captured once every tile asked for has arrived
+            capture.ready = adapter.settled
+            capture.quiet_frames = SETTLED_CAPTURE_FRAMES
+        return bool(capture.tick())
 
     def finishCapture(self) -> None:
         """Report what the capture cost and quit.

@@ -155,7 +155,7 @@ class DepthPrepassMixin:
     def depthPrepassEnabled(self) -> bool:
         """Whether the definition (or ``OPENGLCONTEXT_DEPTH_PREPASS``) allows a pre-pass"""
         return renderoptions.flag(
-            self, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', True))
+            self, 'depthPrepass', renderoptions.env_flag('OPENGLCONTEXT_DEPTH_PREPASS', False))
 
     def depthPrepassPossible(self) -> bool:
         """Whether the draw state this frame leaves the depth program able to stand in for the lit one

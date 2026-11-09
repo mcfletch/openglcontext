@@ -28,6 +28,7 @@ from OpenGL.arrays import vbo
 from pydispatch import dispatcher
 from vrml import node, field
 from vrml.x3d import nodes as x3d
+from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.geometryarrays import (
@@ -959,7 +960,8 @@ class PBRMesh(x3d.X3DGeometryNode):
         primitive. Resources hang off the context ``mode.cache`` keyed on this
         node, so they are dropped when the node is collected.
         """
-        pooling = pooled and self.static
+        pooling = pooled and self.static and renderoptions.flag(
+            mode, 'meshPool', renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
         key = self._GPU_CACHE_KEY if (pooled or not self.static) else self._GPU_CACHE_KEY + '-own'
         gpu = mode.cache.getData(self, key=key)
         if gpu is None:
