@@ -230,8 +230,9 @@ class MeshPool:
         """Delete the buffers and the vertex array, with the context current"""
         from OpenGL.GL import glDeleteBuffers, glDeleteVertexArrays
         if self.vao:
-            glDeleteVertexArrays(1, [self.vao])
-            glDeleteBuffers(len(self.buffers) + 1, [*self.buffers.values(), self.index_buffer])
+            glDeleteVertexArrays(1, np.array([self.vao], np.uint32))
+            names = np.array([*self.buffers.values(), self.index_buffer], np.uint32)
+            glDeleteBuffers(len(names), names)
             self.vao = 0
             self.buffers = {}
 

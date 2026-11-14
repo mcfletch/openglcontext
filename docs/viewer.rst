@@ -666,7 +666,8 @@ so each flag and its field share one default. The fields, by group:
 - the window and capture: ``size``, ``fullscreen``, ``capture``,
   ``capture_delay``, ``frames``;
 - recording: ``capture_video``, ``video_seconds``, ``video_fps``,
-  ``fly_through``.
+  ``fly_through``;
+- walking a route: ``walk_route``, ``walk_speed``.
 
 The component opens the window its context class asks for, 300x300 unless
 the class says otherwise. ``options.window()`` returns the ``size`` and

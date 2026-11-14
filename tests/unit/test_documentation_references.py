@@ -77,6 +77,7 @@ SIBLING_COMMANDS = {
     'oglc-marble': 'openglcontext-marble-demo',
     'oglc-bake-plants': 'openglcontext-editor',
     'oglc-check': 'openglcontext-checks',
+    'oglc-town': 'opengl_towns',
 }
 
 #: Paths the documentation names inside a sibling package's own checkout, in a

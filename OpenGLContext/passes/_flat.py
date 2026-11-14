@@ -137,8 +137,8 @@ def disable_object_id_blend() -> None:
 def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
     """``(index, record)`` pairs in the order the opaque shapes are drawn.
 
-    Grouped by material, since a CAD assembly is hundreds of parts sharing a
-    handful of materials and consecutive same-material shapes skip the
+    Grouped by appearance, since a CAD assembly is hundreds of parts sharing a
+    handful of appearances and consecutive shapes sharing one skip the
     appearance upload; nearest first within a group, so early depth rejection
     still helps.  The groups come in the order their first shape does, and
     shapes at one depth keep the order they arrived in: where two fragments

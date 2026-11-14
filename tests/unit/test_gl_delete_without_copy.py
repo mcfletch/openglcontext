@@ -12,7 +12,7 @@ import OpenGLContext
 
 LIST_DELETE = re.compile(
     r"glDelete(?:Framebuffers|Textures|Renderbuffers|Buffers|VertexArrays|Queries)"
-    r"\(\s*(?:\w+\s*,\s*)?\["
+    r"\(\s*(?:[^,\[]+,\s*)?\["
 )
 
 
