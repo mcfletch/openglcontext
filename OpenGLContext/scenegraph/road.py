@@ -29,6 +29,7 @@ banked corner is faster, or tighter for the same speed, than a flat one.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Optional
 
@@ -46,7 +47,7 @@ __all__ = [
     'estimate_normals', 'corner_speed', 'cornering_radius', 'advisory_speed',
     'CAUTION', 'GRAVITY', 'GRIP', 'SPEED_STEP', 'SIGHT_REACH',
     'sight_distances', 'superelevation', 'plan_curvature', 'bank_profile',
-    'banked_sections', 'widened_sections', 'MAXIMUM_BANK', 'BANK_GRADIENT',
+    'banked_sections', 'widened_sections', 'ground_lean', 'MAXIMUM_BANK', 'BANK_GRADIENT',
     'CURVE_BASELINE',
 ]
 
@@ -588,6 +589,51 @@ def bank_profile(line: Any, speed: float, profile: Optional['RoadProfile'] = Non
                              steps, rate, closed)
     if repeated:
         return np.concatenate([found, found[:1]])
+    return found
+
+
+def ground_lean(line: Any, height: Callable[..., Any], reach: Optional[float] = None,
+                profile: Optional['RoadProfile'] = None, closed: bool = False) -> np.ndarray:
+    """How far the road leans at each point of a centreline to lie on the ground it crosses.
+
+    ``height(x, z)`` is the ground's height, taking arrays of ``x`` and ``z``
+    (or, failing that, one point at a time). The lean at a point is the ground's
+    rise from the road's right edge to its left, over the distance between them,
+    measured ``reach`` metres either side of the centreline: half the width of
+    ``profile``'s carriageway by default, or half the whole road with a reach of
+    ``profile.total_width / 2``. Signed as :func:`bank_profile` is, positive
+    where the right-hand side is the low one, so it goes to
+    :func:`road_surface` and :func:`road_mesh` as their ``bank``.
+
+    A road swept level across a side slope has one edge under the ground and the
+    other in the air; leaning it by this lays its edges on the ground wherever the
+    ground is a plane across the road's width. The centreline is still at the
+    height the caller gave it, which is the ground's height there for a road laid
+    on the ground.
+    """
+    line = np.asarray(line, dtype='d').reshape(-1, 3)
+    if reach is None:
+        reach = (profile or RoadProfile()).carriageway_width / 2.0
+    reach = float(reach)
+    if not (math.isfinite(reach) and reach > 0.0):
+        raise ValueError('reach must be a positive number of metres, not %r' % (reach,))
+    right, _up = sweep_frames(line, closed=closed)
+    flat = right[:, [0, 2]]
+    flat = flat / np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-12)
+    ground = line[:, [0, 2]]
+    on_right = _heights(height, *(ground + flat * reach).T)
+    on_left = _heights(height, *(ground - flat * reach).T)
+    return np.asarray((on_left - on_right) / (2.0 * reach))
+
+
+def _heights(height: Callable[..., Any], x: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """``height`` at each ``(x, z)``: in one call if it takes arrays, else one at a time."""
+    try:
+        found = np.asarray(height(x, z), dtype='d')
+    except (TypeError, ValueError):
+        found = None
+    if found is None or found.shape != x.shape:
+        found = np.array([float(height(a, b)) for a, b in zip(x, z, strict=True)])
     return found
 
 

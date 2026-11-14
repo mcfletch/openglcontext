@@ -219,6 +219,23 @@ than the arc.
 A bridge deck, a tunnel bore, a causeway's fill and the road collider all
 accept a ``bank``, so everything swept along a banked corner leans with it.
 
+A road laid across a hillside leans with it. ``ground_lean(line, height, reach,
+profile, closed)`` returns the lean that lays the carriageway on the ground it
+crosses, for the same ``bank`` argument: ``height(x, z)`` is the ground's
+height, taking arrays (or one point at a time), and ``reach`` is how far
+either side of the centreline the ground is measured, by default half the
+carriageway of ``profile``. The lean at a point is the ground's rise from the
+road's right edge to its left over the distance between them, so it is positive
+where the right-hand side is the low one, as a corner's is. A road swept level
+across a side slope has one edge under the ground and the other in the air;
+the lean puts both on the ground wherever the ground is a plane across the
+road.
+
+.. code-block:: python
+
+   lean = ground_lean(line, land.sample, profile=profile)
+   mesh = road_mesh(line + (0, 0.1, 0), profile, bank=lean)
+
 .. _widening:
 
 Passing places

@@ -21,17 +21,18 @@ import numpy as np
 from character_run import FOX, LAND, LandContext
 from OpenGLContext.loaders.gltf import sample_model_url
 from OpenGLContext.scenegraph.basenodes import Shape
-from OpenGLContext.scenegraph.road import RoadProfile, road_mesh
+from OpenGLContext.scenegraph.road import RoadProfile, ground_lean, road_mesh
 
 '''The trail is a centreline: points a metre apart, winding from side to side
 as it runs toward +Z, each at the height of the land under it. A game reads
 its course from a road, a level file or a spline; anything that gives points
-will do.'''
+will do. The land is 160 m across, so the trail is centred on it and 120 m
+long: a course longer than the land would run off the edge of it.'''
 LENGTH = 120.0
 
 
 def centreline(spacing=1.0):
-    z = np.arange(0.0, LENGTH + spacing, spacing)
+    z = np.arange(-LENGTH / 2, LENGTH / 2 + spacing, spacing)
     x = 7.0 * np.sin(z / 14.0)
     y = np.array([float(LAND.sample(a, b)) for a, b in zip(x, z, strict=True)])
     return np.stack([x, y, z], axis=-1)
@@ -49,13 +50,16 @@ PROFILE = RoadProfile(lane_width=1.5, lanes=3, shoulder_width=0.3, shoulder_drop
 
 
 def trail_node(points):
-    '''The trail drawn as a road swept along the centreline, a few
-    centimetres over the land. It is drawn and not collided with: the fox runs
-    on the land, which ``collide = False`` leaves the trail's mesh out of.'''
-    lifted = points + (0.0, 0.06, 0.0)
-    mesh = road_mesh(lifted, PROFILE)
+    '''The trail drawn as a road swept along the centreline, a tenth of a
+    metre over the land. The land slopes across the trail, and a road swept
+    level would sink into the uphill side of it: ``ground_lean`` works out how
+    far the land leans across the trail at each point, and the road leans the
+    same. A shape in the scene is scenery, so the road is a static body as well
+    as a drawing, and the fox runs on it.'''
+    lifted = points + (0.0, 0.1, 0.0)
+    lean = ground_lean(points, LAND.sample, profile=PROFILE)
+    mesh = road_mesh(lifted, PROFILE, bank=lean)
     node = Shape(geometry=mesh, appearance=mesh.appearance)
-    node.collide = False
     return node
 
 

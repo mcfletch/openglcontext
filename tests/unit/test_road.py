@@ -14,7 +14,8 @@ import pytest
 
 from OpenGLContext.scenegraph import road as road_module
 from OpenGLContext.scenegraph.road import (
-    bank_profile, banked_sections, corner_speed, cornering_radius, LINE_ALBEDO, morphed_sections,
+    bank_profile, banked_sections, corner_speed, cornering_radius, ground_lean, LINE_ALBEDO,
+    morphed_sections,
     plan_curvature, resample_polyline, road_mesh, road_surface, road_texture, RoadProfile,
     superelevation, sweep_frames, TARMAC_ALBEDO, tarmac_material, widened_sections,
 )
@@ -775,3 +776,49 @@ class TestBankingAWidenedRoad:
         edge = found[len(found) // 2 + 1]
         assert edge[1] == pytest.approx(0.0, abs=1e-9)
         assert edge[0] == pytest.approx(profile.carriageway_width / 2.0 + 2.0)
+
+
+class TestGroundLean:
+    """A road laid across a slope leans with it, so its edges meet the ground."""
+
+    @staticmethod
+    def _slope(x, z):
+        return 0.2 * np.asarray(x)                     # rises toward +x at one in five
+
+    def test_a_road_running_along_the_slope_leans_to_its_downhill_side(self) -> None:
+        line = _straight()                             # runs toward -z; its right is +x, the uphill side
+        lean = ground_lean(line, self._slope, reach=2.0)
+        assert lean == pytest.approx(np.full(len(line), -0.2))     # a lean is positive where the right is low
+
+    def test_the_same_road_running_the_other_way_leans_the_other_way(self) -> None:
+        lean = ground_lean(_straight()[::-1], self._slope, reach=2.0)
+        assert lean == pytest.approx(np.full(11, 0.2))
+
+    def test_level_ground_is_no_lean(self) -> None:
+        assert ground_lean(_straight(), lambda x, z: np.zeros_like(np.asarray(x)), reach=2.0) == pytest.approx(0.0)
+
+    def test_the_edges_of_a_road_given_the_lean_meet_the_slope(self) -> None:
+        profile = RoadProfile(lanes=2, lane_width=2.0, shoulder_width=0.0, verge_width=0.0, crossfall=0.0)
+        line = _straight()
+        line[:, 1] = self._slope(line[:, 0], line[:, 2])
+        lean = ground_lean(line, self._slope, reach=profile.carriageway_width / 2.0)
+        positions, *_ = road_surface(line, profile, bank=lean)
+        ground = self._slope(positions[:, 0], positions[:, 2])
+        assert positions[:, 1] == pytest.approx(ground, abs=1e-5)
+
+    def test_reach_defaults_to_half_the_profile_carriageway(self) -> None:
+        profile = RoadProfile(lanes=2, lane_width=2.0)
+        curved = lambda x, z: 0.05 * np.asarray(x) ** 2          # noqa: E731 a bowl: the lean depends on the reach
+        line = _straight()
+        assert ground_lean(line, curved, profile=profile) == pytest.approx(
+            ground_lean(line, curved, reach=2.0))
+
+    def test_a_height_that_answers_one_point_at_a_time_is_read_through(self) -> None:
+        def single(x, z):
+            return 0.2 * float(x)
+        assert ground_lean(_straight(), single, reach=2.0) == pytest.approx(-0.2)
+
+    def test_a_reach_that_is_not_a_positive_number_is_refused(self) -> None:
+        for bad in (0.0, -1.0, float('nan')):
+            with pytest.raises(ValueError, match='reach'):
+                ground_lean(_straight(), self._slope, reach=bad)
