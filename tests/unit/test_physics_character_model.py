@@ -193,3 +193,23 @@ def test_a_model_is_left_as_it_is_when_fit_is_off(physics):
 
     physics.add_character(model=Model(), fit=False, position=(0, 0.05, 0))
     assert tuple(Model.group.scale) == pytest.approx((1.0, 1.0, 1.0))
+
+
+@pytest.mark.parametrize('rate', (144, 75, 60))
+def test_the_clips_are_given_a_steady_speed_at_a_frame_rate_the_ticks_do_not_divide(physics, rate):
+    """Frames of 1/rate seconds over 100 Hz ticks hold one tick or none, and the speed stays the walk's."""
+    me = physics.add_character(model=walker(), animations=ClipMap(**CLIPS), position=(0, 0.05, 0))
+    heard = []
+    update = me.locomotion.update
+
+    def listening(state, dt):
+        heard.append(state.speed)
+        return update(state, dt)
+
+    me.locomotion.update = listening
+    me.set_move((1, 0, 0), speed=4.0)
+    run_for(physics, 1.0, frame=1 / rate)
+    speeds = heard[rate // 2:]
+    assert len(speeds) > 20
+    assert min(speeds) == pytest.approx(4.0, rel=0.1)
+    assert max(speeds) == pytest.approx(4.0, rel=0.1)

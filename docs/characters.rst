@@ -492,7 +492,8 @@ each step and ``character.animate(dt)`` once for the frame, ``dt`` the time of
 the whole frame. ``step`` moves the capsule, places the
 node and the stand-in the world sees and tells ``landed``. ``animate`` plays the
 clips, turns the body and raises the footsteps: it hears the speed the character
-covered over the frame (the distance since the last animation over ``dt``) and
+covered over the frame (the distance the drawn feet moved since the last animation
+over ``dt``, which is steady where the capsule's whole steps are not) and
 the hardest landing in any step since it. ``update(dt)`` is ``step(dt)`` and
 ``animate(dt)``.
 

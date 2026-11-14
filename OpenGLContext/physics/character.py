@@ -120,8 +120,8 @@ class Character:
         self._knocks: list[np.ndarray] = []
         self._listeners: dict[str, list[Callable[[], Callable[[Any], Any] | None]]] = {}
         self._last_velocity = np.zeros(3)
-        #: Where the capsule was when the frame began, and the hardest landing since.
-        self._marked = self._controller.position.copy()
+        #: Where the drawn feet were when the frame began, and the hardest landing since.
+        self._marked = self._controller.base().copy()
         self._landed: float | None = None
         self._path: PathMover | None = None
         self._path_mode = 'run'
@@ -410,7 +410,7 @@ class Character:
         """Put the feet at ``feet``, or at the nearest place with room; False if none was found."""
         found = bool(self._controller.safe_bind(
             np.asarray(feet, dtype='d') + _UP * (self._controller.height / 2.0)))
-        self._marked = self._controller.position.copy()
+        self._marked = self._controller.base().copy()
         self._previous, self._alpha = self._controller.base(), 1.0
         self._stepped = self._previous.copy()
         self._place_node()
@@ -548,11 +548,14 @@ class Character:
     def animate(self, dt: float) -> None:
         """Play the clips for what the character did over the last ``dt`` seconds and turn the body.
 
-        The speed it moves at is the distance it covered since the last animation over ``dt``,
-        and a landing in any of the steps since is the landing the clips hear.
+        The speed it moves at is the distance the drawn feet covered since the last animation
+        over ``dt``, and a landing in any of the steps since is the landing the clips hear. The
+        capsule moves in whole fixed steps, which a frame holds none of, one of or several of,
+        so its displacement over a frame's ``dt`` alternates between values either side of the
+        true speed; the drawn feet are interpolated between steps and cover the frame's share.
         """
         controller = self._controller
-        here = np.asarray(controller.position)
+        here = self.drawn_position
         velocity = (here - self._marked) / dt if dt > 0.0 else np.asarray(controller.velocity)
         self._marked = here.copy()
         landed, self._landed = self._landed, None
