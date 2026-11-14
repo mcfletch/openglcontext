@@ -102,6 +102,15 @@ class RoadCourse:
         length2 = np.einsum('ij,ij->i', delta, delta)
         return starts, delta, np.where(length2 > 0, length2, 1.0)
 
+    @functools.cached_property
+    def lengths(self) -> np.ndarray:
+        """How long each segment is along the road, climbs included, so that
+        ``stations[i] + lengths[i]`` is the station of the next point."""
+        line = self.centreline
+        ends = np.roll(line, -1, axis=0) if self.closed else line[1:]
+        found: np.ndarray = np.linalg.norm(ends - (line if self.closed else line[:-1]), axis=1)
+        return found
+
     def point(self, index: int) -> np.ndarray:
         """One point of the centreline, wrapping round a closed road."""
         found: np.ndarray = self.centreline[index % len(self.centreline)]
@@ -136,9 +145,7 @@ class RoadCourse:
         return self._station(*self._locate(position, hint))
 
     def _station(self, index: int, _off: float, along: float) -> float:
-        _start, _delta, length2 = self.segments
-        found = float(self.stations[index]
-                      + along * math.sqrt(float(length2[index])))
+        found = float(self.stations[index] + along * self.lengths[index])
         if self.closed and found >= self.length:
             found -= self.length
         return found

@@ -125,6 +125,14 @@ class TestTheEndOfTheCourse:
         assert mover.finished
         assert end[2] == pytest.approx(-50.0, abs=0.2)
 
+    def test_a_course_up_a_slope_ends_at_its_last_point(self):
+        z = -np.arange(0.0, 51.0)
+        course = RoadCourse(np.stack([np.zeros_like(z), -0.3 * z, z], axis=-1))
+        mover = PathMover(course, speed=10.0)
+        end = drive(mover, course.point(0), 8.0)
+        assert mover.finished
+        assert end[2] == pytest.approx(-50.0, abs=0.2)
+
     def test_a_finished_mover_asks_for_no_move(self):
         mover = PathMover(straight(length=50.0), speed=10.0)
         step = mover.update((0.0, 0.0, -50.0), DT)

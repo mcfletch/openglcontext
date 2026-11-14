@@ -49,6 +49,20 @@ class TestTheLine:
         road = RoadCourse(line, closed=True)
         assert road.length == pytest.approx(road.stations[-1] + closing)
 
+    def test_the_station_of_the_end_of_a_sloping_road_is_its_length(self) -> None:
+        line = _straight(points=11)
+        line[:, 1] = np.arange(11) * 4.0                    # a 4 m rise to each 10 m of ground
+        road = RoadCourse(line)
+        assert road.station_of(line[-1]) == pytest.approx(road.length)
+        assert road.station_of(line[-1] + (0.0, 0.0, -5.0)) == pytest.approx(road.length)
+        assert road.station_of(line[5]) == pytest.approx(road.stations[5])
+
+    def test_the_station_halfway_along_a_sloping_segment_is_halfway_along_its_length(self) -> None:
+        line = _straight(points=3)
+        line[:, 1] = (0.0, 10.0, 20.0)
+        road = RoadCourse(line)
+        assert road.station_of((0.0, 0.0, -5.0)) == pytest.approx(road.stations[1] / 2)
+
     def test_a_single_point_is_not_a_road(self) -> None:
         with pytest.raises(ValueError):
             RoadCourse(np.zeros((1, 3)))
