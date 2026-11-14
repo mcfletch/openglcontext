@@ -10,9 +10,13 @@ a mesh the physics service simulates as a soft body: ``add_soft_mesh`` welds
 the mesh's vertices into particles, and every frame the cloth moves the
 service writes them back into the mesh's vertex buffer.
 
-The script opens on two seconds already played.  The keys the demo prints
-drop the drape again, change the wind, release the sheet and throw a ball
-at it.
+The script opens on two seconds already played.
+
+Keys:
+    d      drop the drape again from above the ball
+    w      the wind: gusting, still, or a gale
+    r      release the sheet's lower pins, or pin them again
+    space  throw a steel ball at the sheet
 '''
 from OpenGLContext.bin.cloth_demo import ClothYard, definition
 from OpenGLContext.context import Context as BaseContext

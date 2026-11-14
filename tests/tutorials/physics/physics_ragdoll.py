@@ -11,8 +11,13 @@ go and he falls.
 
 The script opens on a scene already played: a blow he recovers from, then a
 heavier one with the ragdoll going limp over a third of a second, so the
-first frame shows him lying on the floor.  The keys the demo prints strike
-him again and stand him back up.
+first frame shows him lying on the floor.
+
+Keys:
+    h      strike the figure on the chest; powered, it staggers and recovers
+    k      knock it down: struck, then limp over a third of a second
+    g      get up: the bones move back to the walk over a second
+    p      powered or kinematic: whether blows move it at all
 '''
 from OpenGLContext.bin.ragdoll_demo import MODEL, RagdollYard, definition
 from OpenGLContext.character.model import CharacterModel

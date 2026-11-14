@@ -12,8 +12,14 @@ The script opens on a scene that has already been played for a moment: the
 crates have been dropped, a ball has been thrown at each pane, a shot has
 been fired into the brick crate and the weight is on the plate.  The left
 pane broke after the solve, so its ball bounced back; the right pane broke
-before it, so its ball carried on through.  The keys the demo prints play it
-again.
+before it, so its ball carried on through.
+
+Keys:
+    d      drop the crates; each landing thuds, louder the harder it lands
+    l      launch a ball at each pane of glass
+    m      mend the glass
+    space  fire the gun where you are looking; a crate it hits is knocked away
+    w      put the weight on the pressure plate, or take it off
 '''
 from OpenGLContext.bin.physics_events_demo import (
     CollisionYard, MASTER_GAIN, definition,
