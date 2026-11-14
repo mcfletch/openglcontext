@@ -1432,6 +1432,34 @@ class Physics:
         self._send(Command(op, body.uid, args, seq))
         return seq
 
+    def set_velocities(self, bodies: Sequence[Body], velocities: Any) -> None:
+        """Make the velocity of each of ``bodies`` the row of ``velocities`` that matches it.
+
+        ``velocities`` is ``(len(bodies), 3)``, metres a second. The same as
+        :meth:`Body.set_velocity` for each, in one command: a crowd steering a
+        hundred bodies a frame pays for one write and not a hundred. A removed
+        body is skipped. Raises ValueError for a shape that does not fit or a
+        value that is not finite.
+        """
+        found = np.asarray(velocities, dtype='d')
+        if found.shape != (len(bodies), 3):
+            raise ValueError('velocity needs a row of 3 numbers for each of %d bodies, not shape %r'
+                             % (len(bodies), found.shape))
+        if not np.isfinite(found).all():
+            raise ValueError('velocity must be finite')
+        ready = []
+        for index, body in enumerate(bodies):
+            if not body.alive:
+                continue
+            if body._pending:
+                body._deferred.append(('velocity', (tuple(found[index].tolist()),)))
+            else:
+                ready.append(index)
+        if ready:
+            self._send_world('velocities',
+                             np.asarray([bodies[index].uid for index in ready], dtype='i8'),
+                             found[ready])
+
     def _send(self, command: Command) -> None:
         """Send ``command`` to the engine and keep the specs in step.
 

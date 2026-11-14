@@ -171,6 +171,7 @@ world is applied at once, so one handler body works in either place:
    body.apply_torque_impulse(impulse)
    body.set_force(force)                     # newtons, held until set again
    body.set_velocity(velocity)               # metres a second
+   physics.set_velocities(bodies, velocities)   # the same for many: (n, 3), one command
    body.set_angular_velocity(velocity)       # radians a second about the world axes
    body.set_transform(translation=None, rotation=None)   # a teleport
    body.linear_damping = 0.5                 # per second

@@ -2015,6 +2015,12 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
     def _op_velocity(self, uid: int, velocity: Any) -> None:
         self.world.set_velocities([self._jolt[uid]], linear=np.asarray(velocity, dtype='d'))
 
+    def _op_velocities(self, uid: int, uids: Any, velocities: Any) -> None:  # noqa: ARG002 world-wide
+        held = [(self._jolt[int(one)], row) for row, one in enumerate(uids) if int(one) in self._jolt]
+        if held:
+            self.world.set_velocities([jolt for jolt, _ in held],
+                                      linear=np.asarray(velocities, dtype='d')[[row for _, row in held]])
+
     def _op_angular_velocity(self, uid: int, velocity: Any) -> None:
         self.world.set_velocities([self._jolt[uid]], angular=np.asarray(velocity, dtype='d'))
 

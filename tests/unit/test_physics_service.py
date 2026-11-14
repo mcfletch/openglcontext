@@ -676,6 +676,58 @@ def test_a_write_of_an_impossible_value_is_refused(physics, write, named):
     assert np.all(np.isfinite(body.position))
 
 
+def _drifting(physics, count):
+    """``count`` balls with no gravity, side by side along x."""
+    return [physics.add_dynamic(ball(at=(3.0 * index, 0, 0)), gravity_factor=0.0,
+                                linear_damping=0.0) for index in range(count)]
+
+
+def test_one_write_sets_the_velocity_of_many_bodies(physics):
+    bodies = _drifting(physics, 3)
+    physics.frame(0.02)
+
+    physics.set_velocities(bodies, [(1, 0, 0), (0, 2, 0), (0, 0, -3)])
+    physics.frame(0.02)
+
+    poses = physics.poses(bodies, interpolated=False)
+    assert poses.velocity == pytest.approx(np.asarray([(1, 0, 0), (0, 2, 0), (0, 0, -3)]))
+
+
+def test_a_write_to_many_skips_a_body_that_has_been_removed(physics):
+    gone, kept = _drifting(physics, 2)
+    physics.frame(0.02)
+    gone.remove()
+    physics.frame(0.02)
+
+    physics.set_velocities([gone, kept], [(5, 0, 0), (0, 0, 4)])
+    physics.frame(0.02)
+
+    assert kept.velocity == pytest.approx((0, 0, 4))
+
+
+def test_a_write_to_no_bodies_sends_the_world_nothing(physics, monkeypatch):
+    sent = []
+    monkeypatch.setattr(physics, '_send_world', lambda *args: sent.append(args))
+
+    physics.set_velocities([], np.zeros((0, 3)))
+
+    assert sent == []
+
+
+@pytest.mark.parametrize(('velocities', 'named'), [
+    ([(0, 0, NAN)], 'finite'),
+    ([(INF, 0, 0)], 'finite'),
+    ([(0, 0)], 'shape'),
+    ([(0, 0, 0), (0, 0, 0)], 'shape'),
+])
+def test_a_write_to_many_of_an_impossible_value_is_refused(physics, velocities, named):
+    body = _drifting(physics, 1)[0]
+    with pytest.raises(ValueError, match=named):
+        physics.set_velocities([body], velocities)
+    physics.frame(0.02)
+    assert np.all(np.isfinite(body.position))
+
+
 @pytest.mark.parametrize(('fields', 'named'), [
     ({'tickHz': INF}, 'tickHz'),
     ({'tickHz': NAN}, 'tickHz'),
