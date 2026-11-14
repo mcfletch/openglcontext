@@ -186,25 +186,6 @@ def test_a_loaded_scene_draws(gl_context):
     assert np.isfinite(centre).all()
 
 
-def test_the_documented_node_list_is_the_engines():
-    """docs/x3d.rst lists, by component, every X3D node the engine implements."""
-    import os  # noqa: PLC0415 kept with its one use
-    import re  # noqa: PLC0415 kept with its one use
-    from OpenGLContext.testing.paths import tests_root  # noqa: PLC0415 kept with its one use
-    root = os.path.dirname(str(tests_root(__file__)))
-    with open(os.path.join(root, 'docs', 'x3d.rst'), encoding='utf-8') as stream:
-        text = stream.read()
-    listed = text.split('.. x3d-implemented-start')[1].split('.. x3d-implemented-end')[0]
-    documented = {}
-    for item in re.split(r'\n- ', listed.strip().lstrip('- ')):
-        component, names = item.split(' - ', 1)
-        for name in re.split(r'[,\s]+', names.strip()):
-            documented[name] = component.strip()
-    found = {name: _declaration(name).COMPONENT[0]
-             for name in prototypes() if name != 'X3DScene'}
-    assert documented == found
-
-
 @pytest.mark.parametrize('attributes, expected', [('', False), (' shadows="true"', True)])
 def test_a_documents_light_casts_shadows_only_where_it_says_so(attributes, expected):
     document = ('<X3D version="4.0"><Scene><PointLight%s/><Shape castShadow="false"><Box/>'

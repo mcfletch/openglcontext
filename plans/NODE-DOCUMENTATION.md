@@ -175,3 +175,11 @@ engine's components).
    interactive samples.
 6. [ ] The glTF extension table.
 7. [ ] Remaining components in batches, each with its tests and renders.
+8. [x] The node's reference (`docbuild/x3dreference.py`): a *Documentation* link
+   to the node's entry in X3D 4.0 (the 4.1 draft for the nodes only it has,
+   X_ITE's page for X_ITE's own nodes, none for the engine's), and a *Fields and
+   events* table of everything the node has, the inherited members listed under
+   the base type that declares them. The entries are read from the specification
+   by `python -m docbuild.x3dreference --refresh` into `docbuild/x3dspec.json`.
+   `docs/x3d.rst` lists the implemented nodes with the `x3d-implemented`
+   directive, each name linked to its class.

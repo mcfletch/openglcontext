@@ -186,20 +186,27 @@ def build_api(directdocs: str | None, skip: list[str]) -> None:
 
 
 def node_sections() -> Any:
-    """The callable that adds a node's sample world and its uses to its class on the module pages.
+    """The callable that adds a node's reference, sample world and uses to its class on the module pages.
 
-    The sample's render is copied from the baselines to ``docs/images/samples``.
-    The uses are the files of the workspace's projects; a checkout outside a
-    workspace has none to read, and its node pages have no such section.
+    The reference is the node's fields and events and its link to X3D's
+    documentation.  The sample's render is copied from the baselines to
+    ``docs/images/samples``.  The uses are the files of the workspace's
+    projects; a checkout outside a workspace has none to read, and its node
+    pages have no such section.
     """
     sys.path.insert(0, HERE)
-    from docbuild import nodesamples, nodeusage, tutorials  # noqa: PLC0415 importable only once this script's directory is on sys.path
+    from docbuild import nodesamples, nodeusage, tutorials, x3dreference  # noqa: PLC0415 importable only once this script's directory is on sys.path
     from OpenGLContext.bin import x3d_regression  # noqa: PLC0415 for where the baselines are
 
-    shown = nodesamples.class_sections(
+    described = x3dreference.class_sections()
+    sampled = nodesamples.class_sections(
         nodesamples.find(),
         nodesamples.publish_images(x3d_regression.default_baseline_root(samples=True)),
     )
+
+    def shown(cls: type) -> list[str]:
+        return described(cls) + sampled(cls)
+
     root = nodeusage.workspace_root(HERE)
     if root is None:
         log.info('No workspace above %s; node pages list no uses', HERE)

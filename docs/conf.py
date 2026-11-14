@@ -43,6 +43,7 @@ extensions = [
     'sphinxcontrib.mermaid',
     'oglc_gallery',
     'oglc_sidebar',
+    'oglc_x3dnodes',
     'oglc_tutorials',
 ]
 

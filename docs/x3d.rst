@@ -90,98 +90,11 @@ A node the engine implements is built from the engine's class for it; any
 other is built from its X3D declaration, keeps its fields, and is not drawn,
 and its type is listed once among the scene's ``problems`` at ``info``
 severity. ``OpenGLContext.loaders.x3d.prototypes()`` is the map. The engine
-implements these X3D nodes, by component:
+implements these X3D nodes, by component. Each name links to the engine's
+class, whose page lists the node's fields and events, the inherited ones
+included, and links to the node's entry in the X3D specification:
 
-.. x3d-implemented-start
-
-- CADGeometry - CADAssembly, CADFace, CADLayer, CADPart, IndexedQuadSet, QuadSet
-- Core - MetadataBoolean, MetadataDouble, MetadataFloat, MetadataInteger,
-  MetadataSet, MetadataString, WorldInfo
-- CubeMapTexturing - ComposedCubeMapTexture, GeneratedCubeMapTexture,
-  ImageCubeMapTexture
-- DIS - EspduTransform
-- EnvironmentalEffects - Background, Fog, FogCoordinate, LocalFog, TextureBackground
-- EventUtilities - BooleanFilter, BooleanSequencer, BooleanToggle,
-  BooleanTrigger, IntegerSequencer, IntegerTrigger, TimeTrigger
-- EnvironmentalSensor - ProximitySensor, TransformSensor, VisibilitySensor
-- GaussianSplats - GaussianSplats
-- Geometry2D - Arc2D, ArcClose2D, Circle2D, Disk2D, Polyline2D, Polypoint2D,
-  Rectangle2D, TriangleSet2D
-- Geometry3D - Box, Cone, Cylinder, ElevationGrid, Extrusion, IndexedFaceSet, Sphere
-- Geospatial - GeoCoordinate, GeoElevationGrid, GeoLOD, GeoLocation, GeoMetadata,
-  GeoOrigin, GeoPositionInterpolator, GeoProximitySensor, GeoTouchSensor,
-  GeoTransform, GeoViewpoint
-- Grouping - Group, StaticGroup, Switch, Transform
-- HAnim - HAnimDisplacer, HAnimHumanoid, HAnimJoint, HAnimMotion, HAnimPose,
-  HAnimSegment, HAnimSite
-- Followers - ColorChaser, ColorDamper, CoordinateChaser, CoordinateDamper,
-  OrientationChaser, OrientationDamper, PositionChaser, PositionChaser2D,
-  PositionDamper, PositionDamper2D, ScalarChaser, ScalarDamper,
-  TexCoordChaser2D, TexCoordDamper2D
-- KeyDeviceSensor - KeySensor, StringSensor
-- Layering - Layer, LayerSet, Viewport
-- Layout - Layout, LayoutGroup, LayoutLayer, ScreenFontStyle, ScreenGroup
-- Interpolation - ColorInterpolator, CoordinateInterpolator,
-  CoordinateInterpolator2D, EaseInEaseOut, NormalInterpolator,
-  OrientationInterpolator, PositionInterpolator, PositionInterpolator2D,
-  ScalarInterpolator, SplinePositionInterpolator, SplinePositionInterpolator2D,
-  SplineScalarInterpolator, SquadOrientationInterpolator
-- Lighting - DirectionalLight, EnvironmentLight, PointLight, SpotLight
-- Navigation - Billboard, Collision, LOD, NavigationInfo, OrthoViewpoint, Viewpoint,
-  ViewpointGroup
-- Networking - Anchor, Inline, InlineGeometry, LoadSensor
-- NURBS - Contour2D, ContourPolyline2D, NurbsCurve, NurbsCurve2D,
-  NurbsOrientationInterpolator, NurbsPatchSurface, NurbsPositionInterpolator,
-  NurbsSet, NurbsSurfaceInterpolator, NurbsSweptSurface, NurbsSwungSurface,
-  NurbsTextureCoordinate, NurbsTrimmedSurface
-- ParticleSystems - BoundedPhysicsModel, ConeEmitter, ExplosionEmitter,
-  ForcePhysicsModel, ParticleSystem, PointEmitter, PolylineEmitter,
-  SurfaceEmitter, VolumeEmitter, WindPhysicsModel
-- Picking - LinePickSensor, PickableGroup, PointPickSensor, PrimitivePickSensor,
-  VolumePickSensor
-- PointingDeviceSensor - CylinderSensor, PlaneSensor, SphereSensor, TouchSensor
-- Rendering - ClipPlane, Color, ColorRGBA, Coordinate, CoordinateDouble, IndexedLineSet,
-  IndexedTriangleFanSet, IndexedTriangleSet, IndexedTriangleStripSet, LineSet,
-  Normal, PointSet, Tangent, TriangleFanSet, TriangleSet, TriangleStripSet
-- RigidBodyPhysics - BallJoint, CollidableOffset, CollidableShape,
-  CollisionCollection, CollisionSensor, CollisionSpace, Contact,
-  DoubleAxisHingeJoint, MotorJoint, RigidBody, RigidBodyCollection,
-  SingleAxisHingeJoint, SliderJoint, UniversalJoint
-- Shaders - ComposedShader, FloatVertexAttribute, Matrix3VertexAttribute,
-  Matrix4VertexAttribute, PackagedShader, ProgramShader, ShaderPart,
-  ShaderProgram
-- Shape - AcousticProperties, Appearance, FillProperties, LineProperties, Material, PhysicalMaterial,
-  PointProperties, Shape, TwoSidedMaterial, UnlitMaterial
-- Sound - Analyser, AudioClip, AudioDestination, BiquadFilter,
-  BufferAudioSource, ChannelMerger, ChannelSelector, ChannelSplitter,
-  Convolver, Delay, DynamicsCompressor, Gain, ListenerPointSource,
-  MicrophoneSource, OscillatorSource, PeriodicWave, Sound, SpatialSound,
-  StreamAudioDestination, StreamAudioSource, WaveShaper
-- Text - FontLibrary, FontStyle, Text
-- TextureProjection - TextureProjector, TextureProjectorParallel
-- Texturing - ImageTexture, MovieTexture, MultiTexture, MultiTextureCoordinate,
-  MultiTextureTransform, PixelTexture, RenderedTexture, TextureCoordinate,
-  TextureCoordinateGenerator, TextureProperties, TextureTransform
-- Texturing3D - ComposedTexture3D, ImageTexture3D, ImageTextureAtlas, PixelTexture3D,
-  TextureCoordinate3D, TextureCoordinate4D, TextureTransform3D,
-  TextureTransformMatrix3D
-- Time - TimeSensor
-- VolumeRendering - BlendedVolumeStyle, BoundaryEnhancementVolumeStyle,
-  CartoonVolumeStyle, ComposedVolumeStyle, EdgeEnhancementVolumeStyle,
-  IsoSurfaceVolumeData, OpacityMapVolumeStyle, ProjectionVolumeStyle,
-  SegmentedVolumeData, ShadedVolumeStyle, SilhouetteEnhancementVolumeStyle,
-  ToneMappedVolumeStyle, VolumeData
-- OpenGLContext - Cloth, CoordinateDeformer, Ragdoll
-- X_ITE - AnisotropyMaterialExtension, BlendMode, ClearcoatMaterialExtension,
-  DepthMode, InstancedShape,
-  DiffuseTransmissionMaterialExtension, DispersionMaterialExtension,
-  EmissiveStrengthMaterialExtension, IORMaterialExtension,
-  IridescenceMaterialExtension, RetroreflectionMaterialExtension,
-  SheenMaterialExtension, SpecularMaterialExtension,
-  SpecularGlossinessMaterial, TransmissionMaterialExtension,
-  VolumeMaterialExtension, VolumeScatterMaterialExtension
-
-.. x3d-implemented-end
+.. x3d-implemented::
 
 ``OpenGLContext`` is the engine's own component, for nodes X3D has no node
 for. A document names it with ``<component name='OpenGLContext' level='1'/>``
