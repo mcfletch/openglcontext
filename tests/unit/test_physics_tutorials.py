@@ -456,6 +456,24 @@ def test_the_bodies_dropped_into_the_room_come_to_rest_inside_it(gl_context):
         assert len(run.context.bodies) == 8
 
 
+def test_a_body_added_with_the_key_starts_in_the_room_and_lands_within_two_seconds(gl_context):
+    with running('physics', 'physics_room_drop') as run:
+        run.frame()
+        run.until(lambda: all(body.asleep for body in run.context.bodies), seconds=30.0)
+        for _ in range(12):
+            run.context.on_add(None)
+            added = run.context.bodies[-1]
+            assert added.position[1] == pytest.approx(run.module.ADDED_AT), 'it starts higher than the room'
+            run.context.bodies.pop().remove()
+            run.context.sg.children.remove(added.node)
+
+        run.context.on_add(None)
+        added = run.context.bodies[-1]
+        run.frame()
+        assert run.until(lambda: added.position[1] < 1.5, seconds=2.0), \
+            'it was still falling two seconds after the key'
+
+
 def test_the_joints_hold_the_pendulum_the_chain_the_spinner_and_the_drawer(gl_context):
     with running('physics', 'physics_joints') as run:
         run.frame()
