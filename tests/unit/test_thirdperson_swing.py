@@ -58,6 +58,25 @@ def test_the_swing_takes_about_the_seconds_it_is_given(physics):
     assert 0.2 < slow.yaw < math.pi / 2 - 0.3
 
 
+def test_the_swing_builds_up_to_its_speed_instead_of_starting_at_it(physics):
+    me = physics.add_character(position=(0, 0.05, 0))
+    platform = ThirdPersonPlatform.over(me, camera=Camera(), swing=0.8)
+    me.set_move((1, 0, 0), 'run')
+    camera = platform.camera.platform
+    yaws = [platform.yaw]
+    for _ in range(150):
+        physics.frame(FRAME)
+        platform.update(FRAME)
+        platform.apply(SimpleNamespace(platform=camera))
+        yaws.append(platform.yaw)
+    steps = [after - before for before, after in zip(yaws, yaws[1:])]
+    assert all(step >= -1e-9 for step in steps)                      # it never turns back
+    assert steps[1] < 0.25 * max(steps)                              # the first frames are slow
+    peak = steps.index(max(steps))
+    assert 0.1 < peak * FRAME < 0.5                                  # and the fastest comes soon after
+    assert yaws[-1] == pytest.approx(math.pi / 2, abs=0.1)
+
+
 def test_a_standing_character_leaves_the_camera_where_it_is(physics):
     me = physics.add_character(position=(0, 0.05, 0))
     platform = ThirdPersonPlatform.over(me, yaw=1.0, camera=Camera(), swing=0.4)

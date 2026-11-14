@@ -644,7 +644,10 @@ gives the keys back to the context's navigation. The options are:
      - the way the camera looks to begin with, in radians from -Z toward +X (0)
    * - ``swing``
      - seconds the camera takes to come round behind the way the character
-       moves, the short way round; 0 leaves the yaw to the turn keys (0)
+       moves, the short way round, as a critically damped spring: it starts
+       turning gently, is fastest part of the way through and does not
+       overshoot, so a sharp corner in the character's path does not whip the
+       camera round; 0 leaves the yaw to the turn keys (0)
    * - the options of ``FollowCamera``
      - ``look_ahead`` (0.1 s here), ``smooth_time`` (0.12 s), ``pull_back``,
        ``avoid_radius`` (0.3 m), ``min_arm`` (0.5 m), ``arm_ease`` and

@@ -109,9 +109,13 @@ class ThirdPersonPlatform(PhysicsViewPlatform):
     stands ``distance`` metres back along it and as far above as the pitch asks,
     looking at a point ``height`` metres above the character's feet.
 
-    With a ``swing`` of some seconds the yaw also eases round behind the way
-    the character is moving, taking about that long, the short way round; a
-    character going slower than :data:`SWING_SPEED` leaves it where it is.
+    With a ``swing`` of some seconds the yaw also comes round behind the way
+    the character is moving, the short way round, in about that long. It follows
+    the heading as a critically damped spring does: the camera starts turning
+    gently, is fastest part of the way through and settles without overshooting,
+    so a character that changes direction at once, at the corner of a path,
+    does not whip the camera round with it. A character going slower than
+    :data:`SWING_SPEED` leaves the yaw where it is.
     """
 
     camera: FollowCamera
@@ -141,6 +145,7 @@ class ThirdPersonPlatform(PhysicsViewPlatform):
         platform.slide_time = float(slide_time)
         platform.swing = float(swing)
         platform._dt = 0.0
+        platform._yaw_rate = 0.0
         camera_options.setdefault('look_ahead', 0.1)
         camera_options.setdefault('smooth_time', 0.12)
         platform.camera = FollowCamera(camera, (0.0, height, distance), sweep=sweep,
@@ -148,6 +153,8 @@ class ThirdPersonPlatform(PhysicsViewPlatform):
         return platform
 
     _dt: float = 0.0
+    #: Radians a second the swing is turning the yaw at.
+    _yaw_rate: float = 0.0
 
     def slide(self) -> bool:
         """Slide the character for ``slide_time`` seconds."""
@@ -159,13 +166,22 @@ class ThirdPersonPlatform(PhysicsViewPlatform):
         super().update(dt)
 
     def _swing_behind(self, velocity: Any) -> None:
-        """Ease the yaw toward the way ``velocity`` goes, by this frame's share of :attr:`swing`."""
-        if self.swing <= 0.0 or self._dt <= 0.0 or math.hypot(velocity[0], velocity[2]) < SWING_SPEED:
+        """Move the yaw toward the way ``velocity`` goes, as a spring that settles in :attr:`swing`.
+
+        The spring is solved exactly for the frame, so the swing takes the same
+        time at any frame rate.
+        """
+        dt = self._dt
+        if self.swing <= 0.0 or dt <= 0.0 or math.hypot(velocity[0], velocity[2]) < SWING_SPEED:
+            self._yaw_rate = 0.0
             return
         wanted = math.atan2(float(velocity[0]), -float(velocity[2]))
-        turn = math.remainder(wanted - self.yaw, 2.0 * math.pi)
-        self.yaw = math.remainder(self.yaw + turn * (1.0 - math.exp(-self._dt / self.swing)),
-                                  2.0 * math.pi)
+        omega = 2.0 / self.swing
+        apart = math.remainder(self.yaw - wanted, 2.0 * math.pi)
+        carried = (self._yaw_rate + omega * apart) * dt
+        decay = math.exp(-omega * dt)
+        self.yaw = math.remainder(wanted + (apart + carried) * decay, 2.0 * math.pi)
+        self._yaw_rate = (self._yaw_rate - omega * carried) * decay
 
     def apply(self, context: Any = None) -> None:
         """Put the camera behind the character, ``distance`` back along the yaw."""
