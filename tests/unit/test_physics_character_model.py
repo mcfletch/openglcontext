@@ -213,3 +213,31 @@ def test_the_clips_are_given_a_steady_speed_at_a_frame_rate_the_ticks_do_not_div
     assert len(speeds) > 20
     assert min(speeds) == pytest.approx(4.0, rel=0.1)
     assert max(speeds) == pytest.approx(4.0, rel=0.1)
+
+
+def slope_of(degrees):
+    """Land rising toward +x at ``degrees``, as the height field the engine draws."""
+    from OpenGLContext.scenegraph.terrain import HeightField  # noqa: PLC0415 only these tests draw land
+    grid = np.linspace(0.0, 1.0, 65)[None, :] * np.ones((65, 1))
+    return HeightField(grid, 200.0, math.tan(math.radians(degrees)) * 200.0)
+
+
+@pytest.mark.parametrize('degrees', (0, 15, 30))
+def test_the_drawn_feet_lie_on_the_ground_however_it_slopes(physics, degrees):
+    """The capsule's round base touches a slope uphill of its lowest point, which floats above the ground there."""
+    land = slope_of(degrees)
+    physics.add_ground(land)
+    me = physics.add_character(model=walker(), animations=ClipMap(**CLIPS),
+                               position=(0, float(land.sample(0.0, 0.0)) + 0.3, 0))
+    run_for(physics, 2.0)
+    assert me.grounded
+    x, y, z = me.drawn_position
+    assert y == pytest.approx(float(land.sample(x, z)), abs=0.005)
+    assert me.node.translation[1] == pytest.approx(y)
+
+
+def test_a_character_in_the_air_is_drawn_where_its_body_is(physics):
+    me = physics.add_character(model=walker(), animations=ClipMap(**CLIPS), position=(0, 5.0, 0))
+    run_for(physics, 0.1)
+    assert not me.grounded
+    assert tuple(me.drawn_position) == pytest.approx(tuple(me.position), abs=0.02)      # the part step the frame leaves over

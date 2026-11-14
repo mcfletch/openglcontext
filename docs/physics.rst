@@ -859,7 +859,11 @@ seconds (120 a second by default) moves it with its latest ``set_move``,
 frame (:ref:`physics-jolt`). The node and a camera at the eyes are drawn between the character's last two steps, by the
 part of a step the frame leaves over: ``me.drawn_position`` and
 ``me.drawn_eye``. ``me.position`` and ``me.eye`` are where the latest step put
-it. ``physics.drop_remainder()`` forgets the characters' part step with the
+it. On a slope the capsule's round base touches the ground uphill of its lowest
+point, so the base floats ``radius * (1 / cos(slope) - 1)`` above the ground below
+it (a centimetre at 15 degrees, five at 30 for a capsule 0.3 m in radius); the
+drawn position is that much lower, with the feet on the ground, for a character
+that is standing on something. ``physics.drop_remainder()`` forgets the characters' part step with the
 world's.
 
 A game that steps a character on a clock of its own sets its ``framed`` to False
@@ -885,8 +889,10 @@ normals saves several samples where the slope is wanted. ``extent`` is
 ``((x_min, z_min), (x_max, z_max))`` or None for land without an edge,
 ``height_range`` is ``(lowest, highest)`` and is found by sampling a 65 by 65
 grid of the extent (or 1000 m about the origin), widened by 20%, and ``feature``
-is the horizontal distance in metres over which the land changes appreciably
-(1.0). The same options as ``add_static`` apply. A mesh drawn for the land is
+is the horizontal distance in metres over which the land changes appreciably,
+and the world samples the land on a grid of half of it (1.0, or for a height
+field two fifths of a cell, which holds the world's surface within a few
+millimetres of the drawn one). The same options as ``add_static`` apply. A mesh drawn for the land is
 scenery and would be a second body: mark it ``collide = False``.
 
 .. _physics-sources:

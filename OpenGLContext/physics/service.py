@@ -75,6 +75,9 @@ _ZERO3 = np.zeros(3)
 SOUND_SPEED = 1.0
 #: The closing speed that plays a material's sound at full gain.
 SOUND_FULL = 6.0
+#: The ``feature`` of a ground drawn on cells, as a fraction of a cell: the world samples the
+#: ground at half the feature, a fifth of a cell.
+DRAWN_GROUND_GRID = 0.4
 
 
 @dataclass(frozen=True, slots=True)
@@ -674,7 +677,7 @@ class Physics:
                         body._placed = (seq, *body._placed[1:])
 
     def add_ground(self, ground: Any, extent: Any = None, height_range: Any = None,
-                   feature: float = 1.0, **options: Any) -> Body:
+                   feature: float | None = None, **options: Any) -> Body:
         """Make a static body of land that answers a height at each ``(x, z)``.
 
         ``ground`` is any object with ``sample(x, z)``, as a
@@ -686,8 +689,18 @@ class Physics:
         ``height_range`` is ``(lowest, highest)`` and is found by sampling a
         grid of the extent (or 1000 metres about the origin) when it is not given.
         ``feature`` is the horizontal distance over which the land changes
-        appreciably. Options are the material options of :meth:`add_static`.
+        appreciably, and the world holds the ground sampled on a grid of half of
+        it. Left out it is a metre; for a height field, which is drawn as
+        triangles on cells, it is two fifths of a cell, so that the world's
+        surface lies within a few millimetres of the drawn one. A grid of another
+        size splits the cells along other diagonals, and a body rests up to a
+        centimetre above or below what the player sees. Options are the material
+        options of :meth:`add_static`.
         """
+        if feature is None:
+            from OpenGLContext.physics.landscape import ground_figures  # noqa: PLC0415 only a ground added by hand needs it
+            drawn = getattr(ground, 'grid', None) is not None or getattr(ground, 'spacing', None) is not None
+            feature = DRAWN_GROUND_GRID * ground_figures(ground, extent)[2] if drawn else 1.0
         low, high = height_range if height_range is not None else _sampled_heights(ground, extent)
         proxy = Proxy.heightfield(sample=ground.sample, normal=getattr(ground, 'normal', None),
                                   vectorized=True, extent=extent,

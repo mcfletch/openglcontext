@@ -169,11 +169,11 @@ class TestWalking:
         press(host, 'w')
         run(host, clock, 1.0)
         x, y, z = eye(host)
-        # The capsule's round bottom rests on the slope uphill of the feet, r (1/cos - 1)
-        # above the ground under them; Jolt quantises a height field's samples, 1e-4 m here.
-        lift = host.player_radius * (1.0 / math.cos(math.atan(20.0 / 200.0)) - 1.0)
-        assert y == pytest.approx(host._tw_hf.height_at(x, z) + host.eye_height + lift,  # noqa: SLF001 the height field the walk mixin holds, which it does not expose
-                                  abs=3e-4)
+        # The capsule's round bottom rests on the slope uphill of the feet, so the drawn eye is
+        # lowered by r (1/cos - 1) onto the ground under them; Jolt quantises a height field's
+        # samples, 1e-4 m here, and the controller keeps a contact tolerance of about half a millimetre.
+        assert y == pytest.approx(host._tw_hf.height_at(x, z) + host.eye_height,  # noqa: SLF001 the height field the walk mixin holds, which it does not expose
+                                  abs=1e-3)
 
     def test_retuning_the_mode_retunes_the_walk(self, clock):
         """What the settings screen edits is what the avatar moves at.

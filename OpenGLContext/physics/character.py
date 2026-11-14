@@ -38,6 +38,9 @@ if TYPE_CHECKING:
 
 __all__ = ['Character', 'CharacterStep', 'Footstep', 'Landing']
 
+_NO_SINK = np.zeros(3)
+#: The ground's upward normal below which the drawn feet are sunk no further: 60 degrees.
+_STEEPEST_SUNK = 0.5
 _UP = np.array([0.0, 1.0, 0.0])
 #: The events a character tells itself; every other name is an event of its body.
 _OWN_EVENTS = frozenset(('landed', 'footstep', 'arrived', 'before-step', 'after-step'))
@@ -162,14 +165,26 @@ class Character:
     def drawn_position(self) -> np.ndarray:
         """Where the frame draws the feet: between the last two steps, by the part step left over.
 
-        The same as :attr:`position` for a character its owner steps.
+        On a slope the capsule's round base touches the ground uphill of its lowest
+        point, which floats ``radius * (1 / cos(slope) - 1)`` above the ground there
+        (a centimetre at 15 degrees, five at 30); the drawn feet are that much lower,
+        on the ground. Otherwise the same as :attr:`position` for a character its
+        owner steps.
         """
-        return self.position - self._lag()
+        return self.position - self._lag() - self._sink()
 
     @property
     def drawn_eye(self) -> np.ndarray:
         """Where the frame puts a camera at the eyes, between the last two steps as :attr:`drawn_position`."""
-        return self.eye - self._lag()
+        return self.eye - self._lag() - self._sink()
+
+    def _sink(self) -> np.ndarray:
+        """How far the drawn feet are below the capsule's base: the round base's height over a slope."""
+        normal = self._controller.ground_normal
+        if normal is None or not self._controller.grounded:
+            return _NO_SINK
+        upward = max(float(normal[1]), _STEEPEST_SUNK)
+        return _UP * (self.radius * (1.0 / upward - 1.0))
 
     def _lag(self) -> np.ndarray:
         """How far the drawn place is behind the capsule: the part of the latest step not yet shown.

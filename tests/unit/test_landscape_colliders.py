@@ -646,3 +646,34 @@ class TestNearbyColliders:
             physics.frame(1 / 60)
         assert np.hypot(me.position[0], me.position[2] + 6.0) >= 1.5 + me.capabilities.radius - 0.05
         assert me.position[1] == pytest.approx(0.0, abs=0.05)
+
+
+def rippled_field():
+    """Cells 1.25 m across over ripples whose twist a collision grid of another size misses."""
+    xs = np.linspace(-80.0, 80.0, 129)
+    grid = 0.5 * np.sin((xs[None, :] + xs[:, None]) / 4.0) + 1.2 * np.sin(xs[None, :] / 9.0) * np.cos(xs[:, None] / 11.0)
+    return HeightField(grid, 160.0, 1.0)
+
+
+def test_the_ground_a_body_meets_is_the_surface_the_height_field_draws_to_5mm():
+    field = rippled_field()
+    physics = Physics(PhysicsDefinition(mode='inline', tickHz=120.0))
+    try:
+        physics.add_ground(field)
+        for _ in range(5):
+            physics.frame(1 / 60)
+        points = np.random.default_rng(1).uniform(-30.0, 30.0, (200, 2))
+        found = np.array([physics.raycast((x, 20.0, z), (0.0, -1.0, 0.0), 40.0).point[1]
+                          for x, z in points])
+        assert found == pytest.approx(field.sample(points[:, 0], points[:, 1]), abs=0.005)
+    finally:
+        physics.close()
+
+
+def test_a_feature_size_given_to_add_ground_is_the_one_used():
+    physics = Physics(PhysicsDefinition(mode='inline', tickHz=120.0))
+    try:
+        assert physics.add_ground(rippled_field(), feature=2.0).proxy.params['feature'] == 2.0
+        assert physics.add_ground(rippled_field()).proxy.params['feature'] == pytest.approx(0.5)
+    finally:
+        physics.close()
