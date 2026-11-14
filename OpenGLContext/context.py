@@ -1929,14 +1929,10 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         occur immediately, otherwise it will occur the next time the
         rendering loop reaches the selection stage.
         """
-        contextLock.acquire()
-        try:
-            if (not self.drawing) and (not self.deferRedraw) and inContextThread():
-                self.OnDraw()
-            elif threading:
-                self.redrawRequest.set()
-        finally:
-            contextLock.release()
+        if (not self.drawing) and (not self.deferRedraw) and inContextThread():
+            self.OnDraw()
+        elif threading:
+            self.redrawRequest.set()
 
     def setFullscreen(self, fullscreen: bool) -> bool:
         """Fill the screen, or go back to a window; answer whether it happened.
@@ -2096,12 +2092,14 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         If force is true, the rendering will begin immediately if the
         context is not already drawing.  Otherwise only the indicator flag
         will be set.
+
+        Any thread may call this, and none waits for the context: the request
+        is an :class:`threading.Event` the main loop reads, and a frame draws
+        everything set before the loop clears it.  A loader thread asking for a
+        frame while ``OnInit`` waits on that loader (``wait_for_idle``) would
+        otherwise wait for the context lock ``OnInit`` holds.
         """
-        contextLock.acquire()
-        try:
-            self.alreadyDrawn = 0
-        finally:
-            contextLock.release()
+        self.alreadyDrawn = 0
         if force and (not self.drawing) and (not self.deferRedraw) and inContextThread():
             self.OnDraw()
         elif threading:

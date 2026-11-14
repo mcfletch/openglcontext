@@ -103,3 +103,34 @@ class TestARedrawAskedForDuringStartUp:
         assert held.deferRedraw is True
         held.triggerRedraw(1)
         assert held.drawn == 0, 'rendered in the handler, where the loop draws'
+
+
+class _LockingContext(_Context):
+    """A context whose current-ness is held the way the real one holds it: for as long as it is current, under the process's context lock."""
+
+    def setCurrent(self):
+        context_module.contextLock.acquire()
+
+    def unsetCurrent(self):
+        context_module.contextLock.release()
+
+
+class TestAnotherThreadAsksForARedrawWhileTheContextIsCurrent:
+    """A loader thread that finishes an image asks for a frame, and
+    ``OnInit`` may be waiting for exactly that loader (``wait_for_idle``)."""
+
+    @pytest.mark.parametrize('asking', ['triggerRedraw', 'triggerPick'])
+    def test_the_asking_thread_is_not_held_until_initialisation_ends(self, asking):
+        outcome = {}
+
+        def init(held):
+            asker = threading.Thread(target=getattr(held, asking), daemon=True)
+            asker.start()
+            asker.join(5.0)
+            outcome['finished'] = not asker.is_alive()
+            outcome['requested'] = held.redrawRequest.is_set()
+
+        held = _LockingContext(init)
+        held.DoInit()
+
+        assert outcome == {'finished': True, 'requested': True}
