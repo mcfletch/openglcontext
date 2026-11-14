@@ -5,7 +5,9 @@
 
 The script puts 150 copies of one rigged glTF model on a field 26 m wide and
 18.5 m deep. Each figure has its own speed, heading and state. It walks or
-runs, stops and plays an idle clip, turns, and walks again. One
+runs, stops and plays an idle clip, turns, and walks again. Each is also a
+body in the physics world: when two meet, the world holds them apart and the
+one that walked into the other turns away. One
 `OpenGLContext.character.crowd.Crowd` poses all 150 in a single pass over
 arrays with a figure axis, and the renderer draws the bodies in one
 instanced call.
@@ -43,6 +45,8 @@ from OpenGLContext.scenegraph.basenodes import (
     sceneGraph,
 )
 from OpenGLContext.context import Context as BaseContext
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.physics.settings import PhysicsDefinition
 
 '''_The model and the field_
 
@@ -103,6 +107,14 @@ BANDS = ((8.0, 0.0), (20.0, 12.0), (float('inf'), 4.0))
 EVERY_FRAME = ((float('inf'), 0.0),)
 BUDGET = 80
 
+'''_Bodies_
+
+Each figure is a sphere in the physics world, `BODY_RADIUS` metres from its
+centre to its surface. A fox is 1.2 m long and 0.63 m high, so a sphere of 0.4 m
+keeps two of them from overlapping while they turn, and leaves room for the
+bodies to pass each other at a distance.'''
+BODY_RADIUS = 0.4
+
 #: Frames between the printed counts.
 REPORT_FRAMES = 60
 
@@ -119,6 +131,11 @@ class TestContext(BaseContext):
 
     initialPosition = (0, 0.75, 2.6)
     initialOrientation = (1, 0, 0, -0.12)
+    '''The physics world holds the figures' bodies and the walls round the
+    field, and nothing from the scene: ``colliders='explicit'`` stops the
+    ground slab and the foxes' own meshes from becoming bodies as well.'''
+    contextDefinition = ContextDefinition(
+        physics=PhysicsDefinition(colliders='explicit'))
 
     '''_The scene_
 
@@ -142,7 +159,14 @@ class TestContext(BaseContext):
         figure's `Transform` and the clip map. The wander draws its decisions
         from the session's entropy stream, so ``OPENGLCONTEXT_SEED=4242 python
         crowd_demo.py`` runs the same field every time.'''
-        self.crowd = WanderingCrowd(FIELD, speed=SPEED, scale=SCALE, clips=CLIPS)
+        '''``physics=self.physics`` puts every figure in the context's physics
+        world as a body, and four static walls round `FIELD` keep them on it.
+        The world detects when two figures meet and holds them apart, and the
+        crowd turns the figure that walked into the other to face away from it.
+        The bodies feel no gravity: the figures stay on the ground by being
+        placed there, and the world only moves them across it.'''
+        self.crowd = WanderingCrowd(FIELD, speed=SPEED, scale=SCALE, clips=CLIPS,
+                                    physics=self.physics, radius=BODY_RADIUS)
         '''The key light shines from behind the viewer at a low angle, which puts a
         body's shadow clear of its own feet. The fill light comes from the
         opposite side, is bluer and has a third of the intensity, and lights
@@ -252,10 +276,13 @@ class TestContext(BaseContext):
     Every 60 frames the demo prints what the frame came to:
         150 figures  scheduler ON  posed 44.7 of 150 per frame, in 4 runs
             61 walking, 47 running, 11 turning, 31 standing
+            37 turned away from another figure so far
             112 shapes -> 2 draws (111 instanced in 1 group)
 
     * posed - the figures brought up to date, averaged over the frames since
       the last report. A figure not posed holds the pose it has.
+    * turned away - how many times a figure has walked into another and been
+      turned to face away from it. The count starts at 0 and only rises.
     * runs - the sets of arithmetic those poses took. Figures doing the same
       kind of thing are answered together, so a field of standing, walking,
       running and part-way figures costs one run for each kind rather than one
@@ -283,6 +310,7 @@ class TestContext(BaseContext):
         walking = (wander.state > TURN) & ~running
         print('%d figures  scheduler %s%s  posed %.1f of %d per frame, in'
               ' %d run%s\n    %d walking, %d running, %d turning, %d standing\n'
+              '    %d turned away from another figure so far\n'
               '    %d shapes -> %d draws (%d instanced in %d group%s)'
               % (len(self.crowd), 'ON' if self.scheduling else 'OFF',
                  ', budget %d' % BUDGET if self.budgeting else '',
@@ -292,6 +320,7 @@ class TestContext(BaseContext):
                  int(np.count_nonzero(running)),
                  int(np.count_nonzero(wander.state == TURN)),
                  int(np.count_nonzero(wander.state == STAND)),
+                 self.crowd.bodies.turned,
                  stats.shapes, stats.draws,
                  stats.instances, stats.instanceGroups,
                  '' if stats.instanceGroups == 1 else 's'))

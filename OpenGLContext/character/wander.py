@@ -65,13 +65,17 @@ sliding along while its legs stride the other way.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
 from OpenGLContext import entropy
 from OpenGLContext.character.crowd import Crowd
+from OpenGLContext.character.crowdbodies import CrowdBodies
 from OpenGLContext.scenegraph.transform import Transform
+
+if TYPE_CHECKING:
+    from OpenGLContext.physics.service import Physics
 
 __all__ = ['Gait', 'STAND', 'TURN', 'WALK', 'Wander', 'WanderingCrowd',
            'run_share']
@@ -135,7 +139,8 @@ class Wander:
                  margin: float = 1.0,
                  actions: int = 1) -> None:
         #: ``(x0, x1, z0, z1)`` the figures keep inside.
-        self.bounds = tuple(float(value) for value in bounds)
+        x0, x1, z0, z1 = bounds
+        self.bounds = (float(x0), float(x1), float(z0), float(z1))
         #: Metres from the edge at which a walking figure turns back.
         self.margin = float(margin)
         self._speed = _pair(speed)
@@ -212,8 +217,14 @@ class Wander:
         self._fresh += count
 
     # -- the frame ---------------------------------------------------------
-    def step(self, dt: float) -> None:
-        """Move every figure on by ``dt`` seconds and settle what it is doing."""
+    def step(self, dt: float, *, advance: bool = True) -> None:
+        """Move every figure on by ``dt`` seconds and settle what it is doing.
+
+        ``advance=False`` decides states, headings and walk weights and leaves
+        ``position`` alone, for a field whose positions come from somewhere
+        else: a physics world carries the figures and :meth:`settle` writes
+        where it put them.
+        """
         self._admit()
         step = max(0.0, float(dt))
         count = len(self.state)
@@ -230,7 +241,55 @@ class Wander:
         self._begin_turning()
         self._turn(step)
         self._ease(step)
-        self._advance(step)
+        if advance:
+            self._advance(step)
+
+    def velocity(self) -> np.ndarray:
+        """``(N, 2)`` of x and z: the velocity each figure's heading and walk weight carry it at.
+
+        Metres a second, which is what :meth:`step` moves a figure by in one
+        second.
+        """
+        pace = self.speed * self.moving
+        return np.stack([np.sin(self.heading) * pace,
+                         np.cos(self.heading) * pace], axis=1)
+
+    def settle(self, position: np.ndarray) -> None:
+        """Take ``position``, ``(N, 2)`` of x and z, as where every figure now is.
+
+        A figure that is somewhere else than it was counts as having walked in
+        the last :meth:`step`, so a node is written for it. For a field moved
+        by something other than :meth:`step`: a physics world that pushes a
+        figure out of another one's way moves it whatever the figure decided.
+        """
+        position = np.asarray(position, dtype='d')
+        if position.shape != self.position.shape:
+            raise ValueError('settle takes a position for each of %d figures, got shape %r'
+                             % (len(self.position), position.shape))
+        self.walked |= np.any(position != self.position, axis=1)
+        self.position = position.copy()
+
+    def redirect(self, rows: Sequence[int] | np.ndarray,
+                 heading: Sequence[float] | np.ndarray) -> int:
+        """Turn each of ``rows`` to face ``heading`` and walk off that way.
+
+        Answers how many of them were not already turning.
+
+        A figure that is walking or turning takes the new heading as its goal
+        and eases round to it at its turn rate. A standing figure keeps
+        standing: it was in somebody's way, and it is that figure's business to
+        leave. Used where something outside the field's own decisions has
+        shown a figure it is heading the wrong way, as a contact in a physics
+        world does.
+        """
+        rows = np.asarray(rows, dtype=np.intp)
+        heading = np.asarray(heading, dtype='d')
+        going = self.state[rows] != STAND
+        rows, heading = rows[going], heading[going]
+        began = int(np.count_nonzero(self.state[rows] != TURN))
+        self.goal[rows] = _wrap(heading)
+        self.state[rows] = TURN
+        return began
 
     def _halt(self) -> None:
         """Walking figures whose turn is up, and any that have reached the edge."""
@@ -456,6 +515,13 @@ class WanderingCrowd:
     ``gait`` is a function of the model that builds its :class:`Gait` instead,
     for a figure that needs more than a map says.
 
+    ``physics`` is a :class:`~OpenGLContext.physics.service.Physics` world
+    (``context.physics``) the figures are bodies in, so that two which meet
+    are held apart and the one walking into the other turns away
+    (:class:`~OpenGLContext.character.crowdbodies.CrowdBodies`). ``radius`` is
+    the size of a figure's body in metres. Without a world the figures walk
+    through each other.
+
     ``facing`` is radians added to the heading when a figure's node is turned,
     for a model whose forward is not +Z: ``math.pi`` for one authored facing
     -Z. Get it wrong and the crowd walks backwards through its own walk cycle,
@@ -471,6 +537,8 @@ class WanderingCrowd:
                  elevation: float = 0.0,
                  facing: float = 0.0,
                  scale: float = 1.0,
+                 physics: Optional[Physics] = None,
+                 radius: float = 0.4,
                  **named: Any) -> None:
         #: The crowd doing the posing; a caller reaches through it for the
         #: per-figure rates and the per-frame budget.
@@ -494,6 +562,12 @@ class WanderingCrowd:
             self._gait = gait if gait is not None else _one_clip_gait
         self.gaits: list[Gait] = []
         self.transforms: list[Transform] = []
+        #: The figures' bodies in the physics world, or None for a crowd
+        #: that is not in one.
+        self.bodies: Optional[CrowdBodies] = None
+        if physics is not None:
+            self.bodies = CrowdBodies(physics, self.wander.bounds, radius=radius,
+                                      elevation=self.elevation)
 
     def __len__(self) -> int:
         return len(self.transforms)
@@ -517,11 +591,21 @@ class WanderingCrowd:
     def update(self, dt: float, **named: Any) -> int:
         """Walk everyone on by ``dt`` seconds, then pose them.
 
+        In a physics world the figures are carried by the world's own steps:
+        this reads where it has put them, turns the figures that walked into
+        another, and gives the bodies the velocities the walk asks for next.
+
         ``named`` goes to :meth:`~OpenGLContext.character.crowd.Crowd.update`,
         so the budget and the render mode are passed here; the count of figures
         posed comes back from it.
         """
-        self.wander.step(dt)
+        bodies = self.bodies
+        if bodies is None:
+            self.wander.step(dt)
+        else:
+            self.wander.step(dt, advance=False)
+            bodies.collect(self.wander)
+            bodies.drive(self.wander, dt)
         self._place()
         return self.crowd.update(dt, **named)
 

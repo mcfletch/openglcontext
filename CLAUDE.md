@@ -120,6 +120,9 @@ OpenGLContext/
 │   │                 # -- docs/characters.rst#characters-facing
 │   ├── wander.py     # Crowds that walk about on their own: headings, strides,
 │   │                 # run_share between the walk and the run -- no GL
+│   ├── crowdbodies.py  # A crowd's figures as bodies in the physics world: held
+│   │                 # apart, and the one that walked into another turns away
+│   │                 # -- no GL -- docs/characters.rst#characters-crowd-contacts
 │   ├── ragdoll.py    # RagdollRig (a rig's bones as a ragdoll, sized from the skin),
 │   │                 # RagdollFigure (animation to targets, bones to skins) and
 │   │                 # CharacterRagdoll (a character's fall and get-up)

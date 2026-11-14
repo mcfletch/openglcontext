@@ -671,6 +671,58 @@ stream, per figure. A session run again with the same :doc:`OPENGLCONTEXT_SEED
 <environment>` therefore plays out the same way (see :ref:`randomness`). A
 figure that reaches the edge of the area turns back inwards.
 
+.. _characters-crowd-contacts:
+
+Figures that meet
+^^^^^^^^^^^^^^^^^
+
+Left to itself a field's figures walk through each other. ``physics=`` puts
+each of them in a :doc:`physics world <physics>` as a body, and the world does
+what the field's arithmetic does not:
+
+.. code-block:: python
+
+   crowd = WanderingCrowd(field, physics=context.physics, radius=0.4, clips=clips)
+
+Each figure is a sphere of ``radius`` metres (default 0.4), so two figures
+are held apart at twice that between their centres. The world carries the
+sphere at the velocity the figure's heading and walk weight ask for, finds the
+contact when two meet, and keeps them from overlapping while they turn. A
+figure that was walking into what it touched turns round it, to the side and
+away from the other figure by the shortest turn that stops it walking into
+the other, and walks on from there; two that meet head-on go round each other
+on opposite sides. A figure that was
+pushed from behind is not turned, and one that is standing keeps standing: the
+walker is the one in the way. Four static walls close the field in, so a
+figure pushed by another does not leave it, and one that walks into a wall
+turns back.
+
+A body's velocity is steered towards the one the walk asks for, changing by at
+most 8 metres a second each second (``CrowdBodies(acceleration=)``), so a
+figure ringed by others pushes into them with a bounded speed and the world
+holds them apart however crowded the field is. The bodies are dynamic and take
+no gravity, no friction and no bounce; the
+figures stand on the ground by being placed there (``elevation``), and the
+world moves them across it. The contacts come back through the ordinary
+:ref:`collision events <physics-events>`, so the crowd works in a world that
+steps on its own thread as well as one stepped inline. ``crowd.bodies`` is the
+:class:`~OpenGLContext.character.crowdbodies.CrowdBodies` that holds them:
+``len(crowd.bodies)`` is the figures, ``crowd.bodies.turned`` the number of
+turns away so far, and ``crowd.bodies.close()`` removes the bodies and walls.
+A figure's body is made when the crowd first updates after the figure is added.
+
+A context with the default ``colliders='scene'`` also makes bodies of the
+scene's own shapes; a crowd in a scene of its own passes
+``PhysicsDefinition(colliders='explicit')`` so that the figures' meshes are not
+among them. Placing and pushing the bodies costs the render thread about
+0.2 ms a frame for 150 figures, in the demo's field.
+
+Without ``physics=`` the same pieces are usable apart: ``Wander.step(dt,
+advance=False)`` decides without moving a figure, ``Wander.velocity()`` is the
+``(N, 2)`` velocity each figure's walk asks for, ``Wander.settle(positions)``
+takes the positions something else has moved the figures to, and
+``Wander.redirect(rows, headings)`` turns walking figures to new headings.
+
 Blending idle, walk and run
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

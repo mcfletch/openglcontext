@@ -299,6 +299,115 @@ class TestStayingOnTheField:
         assert float(wander.position[0][1]) < 3.5
 
 
+class TestFiguresMovedFromOutside:
+    """A field whose positions a physics world owns: it decides what each figure
+    wants, and is told where each one is."""
+
+    def test_stepping_without_advancing_decides_and_does_not_move(self):
+        wander = Wander((-50.0, 50.0, -50.0, 50.0), walk=(20.0, 20.0), fade=0.0)
+        wander.add(position=(3.0, 4.0), heading=0.0)
+
+        wander.step(1.0, advance=False)
+
+        assert wander.state[0] == WALK
+        assert wander.moving[0] == 1.0
+        assert wander.position[0].tolist() == [3.0, 4.0]
+
+    def test_velocity_is_what_a_step_would_carry_the_figure_by(self):
+        wander = Wander((-500.0, 500.0, -500.0, 500.0), walk=(60.0, 60.0), fade=0.0)
+        wander.add(position=(0.0, 0.0), heading=0.7)
+        wander.step(DT, advance=False)
+        velocity = wander.velocity()
+
+        wander.step(1.0)
+
+        assert velocity.shape == (1, 2)
+        assert wander.position[0] == pytest.approx(velocity[0])
+        assert np.hypot(*velocity[0]) == pytest.approx(wander.speed[0])
+
+    def test_a_figure_standing_has_no_velocity(self):
+        wander = Wander(stand=(20.0, 20.0), walk=(0.01, 0.01), fade=0.0)
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(1.0, advance=False)
+        wander.step(1.0, advance=False)
+
+        assert wander.state[0] == STAND
+        assert wander.velocity()[0].tolist() == [0.0, 0.0]
+
+    def test_settling_moves_the_figures_and_counts_only_those_that_moved(self):
+        wander = Wander()
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.add(position=(1.0, 1.0), heading=0.0)
+        wander.step(DT, advance=False)
+
+        wander.settle(np.asarray([[0.0, 0.0], [1.5, 1.0]]))
+        assert wander.walked.tolist() == [True, True], 'new figures count as moved'
+        wander.step(DT, advance=False)
+        wander.settle(np.asarray([[0.0, 0.0], [2.0, 1.0]]))
+
+        assert wander.walked.tolist() == [False, True]
+        assert wander.position[1].tolist() == [2.0, 1.0]
+
+    def test_settling_takes_a_copy(self):
+        wander = Wander()
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(DT, advance=False)
+        given = np.asarray([[1.0, 2.0]])
+
+        wander.settle(given)
+        given[0, 0] = 99.0
+
+        assert wander.position[0].tolist() == [1.0, 2.0]
+
+    def test_settling_the_wrong_number_of_figures_is_refused(self):
+        wander = Wander()
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(DT, advance=False)
+
+        with pytest.raises(ValueError, match='1 figures'):
+            wander.settle(np.zeros((2, 2)))
+
+    def test_a_walking_figure_redirected_turns_round_to_the_heading_and_walks_on(self):
+        wander = Wander(walk=(100.0, 100.0), fade=0.0, turn_rate=2.0)
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(DT, advance=False)
+
+        began = wander.redirect([0], [2.0])
+
+        assert began == 1
+        assert wander.state[0] == TURN
+        for _ in range(120):
+            wander.step(DT, advance=False)
+        assert wander.heading[0] == pytest.approx(2.0)
+        assert wander.state[0] == WALK
+
+    def test_a_figure_already_turning_is_redirected_without_counting_as_a_new_turn(self):
+        wander = Wander(walk=(100.0, 100.0), fade=0.0)
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(DT, advance=False)
+        wander.redirect([0], [2.0])
+
+        assert wander.redirect([0], [-2.0]) == 0
+        assert wander.goal[0] == pytest.approx(-2.0)
+
+    def test_a_standing_figure_is_left_standing(self):
+        wander = Wander(stand=(20.0, 20.0), walk=(0.01, 0.01), fade=0.0)
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(1.0, advance=False)
+        wander.step(1.0, advance=False)
+        assert wander.state[0] == STAND
+
+        assert wander.redirect([0], [2.0]) == 0
+        assert wander.state[0] == STAND
+
+    def test_redirecting_nobody_changes_nothing(self):
+        wander = Wander()
+        wander.add(position=(0.0, 0.0), heading=0.0)
+        wander.step(DT, advance=False)
+
+        assert wander.redirect([], []) == 0
+
+
 class TestTheSeedDecidesIt:
     def test_the_same_seed_walks_the_same_walk(self):
         traces = []

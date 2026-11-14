@@ -124,6 +124,37 @@ the number that says whether a crowd is gathering. The demo reports it: a field
 where some are walking, some standing and some between costs one run for each
 kind.
 
+## Figures meet (2026-11-14)
+
+`WanderingCrowd(physics=context.physics, radius=...)` makes each figure a
+dynamic sphere in the physics world (`OpenGLContext/character/crowdbodies.py`,
+`CrowdBodies`), carried at the velocity `Wander.velocity()` gives it. Jolt's
+narrow phase finds the contacts; a world-level `hit` and `touching` handler sums
+each figure's push, and a figure that was walking into the push is turned to
+face along it (`Wander.redirect`). Four static walls keep the field closed. The
+field's positions come back through `Wander.settle`, and `Wander.step(dt,
+advance=False)` leaves them to the world.
+
+- Measured on the demo field (150 figures, 26 x 18.5 m, radius 0.4), over 40 s:
+  the closest pair stays 0.8 m apart (the sum of the radii) against 0.02 m
+  for the same field without a world; about 30 turns away a second, which is the
+  encounter rate of that density (about 0.37 a second for each walker).
+- A figure's turn is a sidestep: the part of its heading along the contact's
+  surface plus half the push. Turning straight away (a 180 degree turn for a
+  head-on contact) had 57% of the field turning at once against 43%.
+- Writing each body's full velocity every frame drove a figure ringed by
+  others into them harder than the world could push back: forty figures on
+  64 square metres tunnelled to 0.002 m apart on two seeds of four, with either
+  response. `CrowdBodies.drive` now changes a body's velocity by at most
+  `acceleration * dt` (8 m/s a second) from the one the world reports, and
+  the same field holds 0.79 m on every seed.
+- Writing 85 velocities a frame as `Body.set_velocity` cost 0.52 ms of the
+  0.70 ms the crowd took. `Physics.set_velocities(bodies, velocities)` writes
+  them in one command and the crowd's side came to 0.17 ms. A body the world
+  already reports at the velocity asked for is not written.
+- The capture of `crowd_demo` changed with this, since figures that met turn:
+  `tests/reference_images/crowd_demo.png` was re-baselined.
+
 ## Left
 
 - **Placing a crowd is still dominated by the scenegraph's field writes.** The
@@ -131,9 +162,10 @@ kind.
   in `pyvrml97`'s `fieldtypes.coerce` and ~34% in `pydispatch`'s receiver
   lookup. Both are hot paths for *anything* that moves, not only for crowds,
   and both are in sibling repositories — their own piece of work.
-- **Figures walk through each other.** There is no avoidance and no collision;
-  a game would put its own steering over `Wander` or use it as the wander
-  behaviour under one.
+- **Avoidance is a turn away from a contact.** A figure only learns it has met
+  another when the physics world reports the contact; it does not steer round
+  one it can see ahead. Looking ahead would be a query per figure (`overlap`
+  or `sweep_sphere`) or a steering rule over `Wander`'s own arrays.
 - **The ground is flat.** `WanderingCrowd` takes one `elevation`; a field over
   terrain wants a height query per figure.
 - **A small caster over a wide scene loses its shadow, and this demo is one.**
