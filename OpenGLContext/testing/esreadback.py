@@ -29,6 +29,19 @@ def installed() -> bool:
     return bool(_ORIGINAL)
 
 
+def _reads_floats() -> bool:
+    """Whether the colour buffer being read can be read as floats.
+
+    A fixed-point colour buffer has no float read on ES: the driver sets
+    ``GL_INVALID_OPERATION``, which PyOpenGL raises only where error checking
+    reports it, so the buffer's own read type decides instead.
+    """
+    try:
+        return int(GL.glGetIntegerv(GL.GL_IMPLEMENTATION_COLOR_READ_TYPE)) == int(GL.GL_FLOAT)
+    except GLError:
+        return False
+
+
 def install() -> None:
     """Make ``OpenGL.GL.glReadPixels`` answer RGB reads on an ES context."""
     if _ORIGINAL:
@@ -45,14 +58,13 @@ def install() -> None:
                 and RenderCapabilities.detect().api == 'gles'
                 and type is not None
                 and int(type) in (int(GL.GL_UNSIGNED_BYTE), int(GL.GL_FLOAT))):
-            if floats:
+            if floats and _reads_floats():
                 try:
                     wide = np.frombuffer(
                         real(x, y, width, height, GL.GL_RGBA, GL.GL_FLOAT),
                         dtype=np.float32).reshape(height, width, 4)
                     return np.ascontiguousarray(wide[..., :3])
                 except GLError:
-                    # A fixed-point colour buffer has no float read on ES.
                     pass
             rgba = np.frombuffer(
                 real(x, y, width, height, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE),
