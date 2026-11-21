@@ -699,6 +699,25 @@ again on a resize or a changed mode or a lost surface, and copies by pixel with 
 callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened: the real GLFW window and wgpu surface path has not been shown on a display.** Input events are
 the GL GLFW window system's own callbacks.
 
-Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture`, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
+Increment 2026-11-21 (texture layers, projectors, specular-glossiness, branch `wgpu-parity`): `MultiTexture`, a cube map and a 3D texture in an
+appearance draw as `texturelayers.texture_layers` says (`texture_layered` of `pbr_lit.wgsl` is `_layers_inc.glsl`, `passes/webgpulayers.py` packs
+the 496 byte chain at the end of `Mapping`): all 20 modes with split colour and alpha, sources, functions, `FACTOR`, per-layer coordinate sets and
+transforms, `TextureCoordinateGenerator` in its 11 modes per fragment (`tex_gen_make` is `_texgen_inc.glsl`) and for the first coordinate set per vertex,
+`TextureCoordinate3D` and `4D` and the bounds for a 3D texture, the reflected view for a cube map; in a `PhysicalMaterial`, an unlit material and a
+document's Phong and Gouraud shading. The four 2D places, a cube array and a 3D texture are bindings 20 to 29 of group 1, so the lit pipelines need 20 sampled
+textures and 17 samplers: the device now asks for 24 and 20 where the adapter offers more than the 16 WebGPU guarantees (every Vulkan, Metal and D3D12 adapter
+here does; wgpu's OpenGL backend offers 16 and cannot make the lit pipelines). The RHI gained 3D textures (`depth` of `create_texture`, the `texture-3d` binding,
+`wrap_r`). `TextureProjector` and `TextureProjectorParallel` (`projected_color` is `_projectors_inc.glsl`) cast up to four pictures, each stretched to 512 texels
+with `glBlitFramebuffer`'s bilinear read (`webgpuscene.blit_linear`; Pillow's resize averages alpha as premultiplied and differed by 17), with the GL pass's scope
+bits and `aspectRatio`; their fields are the end of `Frame` (464 bytes) and their array is binding 5 of group 3. `SpecularGlossinessMaterial` draws by flag
+512 of the block it already carried. `PBRMesh.meshArrays()` answers `TEXCOORD_3D`; the extras vertex buffer is 40 bytes (tangent, second set, 3D set).
+Forty-eight parity scenes (28 MultiTexture, 13 projector, 7 specular-glossiness), at most 1 of 255, mean under 0.22. Differences left: a 3D texture is read
+from its first level (GL builds a mip chain), a cube map is filtered across its edges (GL's is not seamless) and at a pixel exactly between two faces the two choose
+differently (the scenes view the cube off its axes), `MovieTexture` and `RenderedTexture` pictures do not cast, a `GeneratedCubeMapTexture` layer has no faces to read.
+CPU time of `prepare` for 1500 spheres is the same with and without (0.30 and 0.32 s for 20 frames, lavapipe); GPU frame time on the Radeon 8060S (RADV, 1280 by 720, under
+the bench lock with the GPU idle, three alternating runs, completion waited for, median of the run medians) is 1.26 ms before and 1.27 ms after for 150 spheres, 9.0 and 9.7 for
+1500 (runs 12.2, 9.0, 9.0 and 10.1, 9.7, 9.0), 4.5 and 4.1 for 150 with a sun shadow.
+
+Not drawn on WebGPU: volume scatter, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

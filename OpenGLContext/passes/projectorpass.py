@@ -40,7 +40,7 @@ from OpenGLContext.scenegraph.textureprojector import is_projector, projector_ma
 log = logging.getLogger(__name__)
 
 __all__ = ['MAX_PROJECTORS', 'PICTURE_SIZE', 'PROJECTOR_SCOPE_BIT', 'ProjectorImages',
-           'ProjectorsMixin', 'cast_projectors']
+           'ProjectorsMixin', 'cast_projectors', 'is_dynamic', 'picture_of']
 
 #: How many projectors cast at once (_projectors_inc.glsl's MAX_PROJECTORS).
 MAX_PROJECTORS = 4
@@ -139,13 +139,13 @@ class ProjectorImages:
         self._held = [None] * MAX_PROJECTORS
 
 
-def _dynamic(texture: Any) -> bool:
+def is_dynamic(texture: Any) -> bool:
     """Whether a texture changes its picture in place"""
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept beside its one use
     return isinstance(texture, (x3d.MovieTexture, x3d.RenderedTexture))
 
 
-def _picture(texture: Any) -> Any:
+def picture_of(texture: Any) -> Any:
     """The 2D texture node a projector casts: its texture, or a MultiTexture's first"""
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept beside its one use
     if isinstance(texture, x3d.MultiTexture):
@@ -186,7 +186,7 @@ class ProjectorsMixin:
         images = self._projectorImages
         for path in cast_projectors(light_paths):
             node = path[-1]
-            picture = _picture(node.texture)
+            picture = picture_of(node.texture)
             holder = picture.cached(owner) if picture is not None else None
             if holder is None or not getattr(holder, 'texture', None) or int(
                     getattr(holder, 'target', GL_TEXTURE_2D)) != GL_TEXTURE_2D:
@@ -201,7 +201,7 @@ class ProjectorsMixin:
             if images is None:
                 images = self._projectorImages = ProjectorImages()
             slot = len(cast)
-            images.copy(slot, holder, _dynamic(picture))
+            images.copy(slot, holder, is_dynamic(picture))
             cast.append((path, node, found))
         self.castProjectors = [path for path, _node, _found in cast]
         shader._set_uniform1i('projectorCount', len(cast), program)

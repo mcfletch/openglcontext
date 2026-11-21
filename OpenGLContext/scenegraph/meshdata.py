@@ -31,7 +31,7 @@ WHITE = (1.0, 1.0, 1.0, 1.0)
 
 def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = None,
            indices: Any = None, sources: Any = None, texcoords1: Any = None,
-           tangents: Any = None) -> Optional[ComposedArrays]:
+           tangents: Any = None, texcoords3d: Any = None) -> Optional[ComposedArrays]:
     """Arrays of one geometry; None where there are no triangles
 
     positions -- one row of three per vertex
@@ -40,6 +40,7 @@ def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = No
     texcoords -- one row of two per vertex, or None
     texcoords1 -- the second coordinate set, one row of two per vertex, or None
     tangents -- one row of four per vertex (the direction, then the handedness), or None
+    texcoords3d -- a 3D texture's coordinates, one row of four (s, t, r, q) per vertex, or None
     colors -- one row of three or four per vertex, or None
     indices -- the triangle corners, or None for every three vertices a triangle
     sources -- the coordinate each vertex was read from, or None
@@ -59,6 +60,8 @@ def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = No
         found['TEXCOORD_1'] = np.ascontiguousarray(texcoords1, dtype=np.float32).reshape(-1, 2)
     if tangents is not None and len(tangents):
         found['TANGENT'] = np.ascontiguousarray(tangents, dtype=np.float32).reshape(-1, 4)
+    if texcoords3d is not None and len(texcoords3d):
+        found['TEXCOORD_3D'] = np.ascontiguousarray(texcoords3d, dtype=np.float32).reshape(-1, 4)
     if colors is not None and len(colors):
         colors = np.asarray(colors, dtype=np.float32)
         found['COLOR_0'] = np.ascontiguousarray(colors.reshape(len(colors), -1))

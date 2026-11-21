@@ -37,8 +37,10 @@ A scene read from a document is lit by X3D's rules: a Material by the Phong equa
 choices (``flat``, ``gouraud``, ``phong``, and ``point`` and ``wireframe`` as the triangles' corners and edges),
 light scope, a back material and ``FillProperties`` (``docs/renderapi.rst``, ``webgpu-document-lighting``).
 
-What it does not draw: volume scatter, texture projectors, ``MultiTexture``, and the overlay UI.  A shape that needs one of these is
-drawn without it.
+X3D's ``MultiTexture``, cube map and 3D texture layers and the texture projectors are drawn as the GL pass draws them
+(:mod:`~OpenGLContext.passes.webgpulayers`), and a ``SpecularGlossinessMaterial`` by the flag of its block.
+
+What it does not draw: volume scatter, and the overlay UI.  A shape that needs one of these is drawn without it.
 """
 from __future__ import annotations
 
@@ -54,14 +56,16 @@ import numpy as np
 
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
-    lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpumaterial, webgpuoit, webgpupick, webgpuscene,
-    webgpushadow)
+    lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    webgpuscene, webgpushadow)
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
 from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import drawproperties, texturemapping
+from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
+from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from vrml.x3d import binding
@@ -87,7 +91,8 @@ FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
 PLAIN_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
 #: A lit surface: the object block, the coordinate mapping, a texture and sampler for each of
 #: :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`, and the array of extension maps with its sampler.
-#: The textures are 7 of the 16 a stage may read, with the shadow maps' two and the environment's four beside them.
+#: The textures are 13 of the stage's, with the shadow maps' two and the environment's five beside them; the device asks
+#: for more than the 16 WebGPU guarantees (:data:`~OpenGLContext.renderapi.webgpu.device.STAGE_TEXTURES`).
 OBJECT_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
     rhi.BindingLayout(1, 'uniform', 'both', dynamic=True),
@@ -96,6 +101,11 @@ OBJECT_GROUP = (
       for index in range(len(webgpuscene.MAP_CHANNELS))),
     rhi.BindingLayout(16, 'texture-array', 'fragment'),
     rhi.BindingLayout(17, 'sampler', 'fragment'),
+    # The texture layers: a 2D texture and a sampler for each place in the chain, a cube map and a 3D texture.
+    *(rhi.BindingLayout(20 + index, 'texture', 'fragment') for index in range(MAX_LAYERS)),
+    *(rhi.BindingLayout(20 + MAX_LAYERS + index, 'sampler', 'fragment') for index in range(MAX_LAYERS)),
+    rhi.BindingLayout(28, 'texture-cube-array', 'fragment'),
+    rhi.BindingLayout(29, 'texture-3d', 'fragment'),
 )
 
 
@@ -104,7 +114,7 @@ WIRE_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(18, 'storage', 'vertex'), rhi.Bin
 
 #: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
 INSTANCED_OBJECT_GROUP = (
-    rhi.BindingLayout(1, 'uniform', 'fragment', dynamic=True),
+    rhi.BindingLayout(1, 'uniform', 'both', dynamic=True),
     *OBJECT_GROUP[2:],
     rhi.BindingLayout(14, 'storage', 'both'),
 )
@@ -114,7 +124,8 @@ SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 
 #: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
 #: and the backdrop a transmissive draw refracts.
-ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'))
+ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'),
+                     rhi.BindingLayout(5, 'texture-array', 'fragment'))
 
 SHADOW_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'fragment'),
@@ -238,6 +249,15 @@ class _Map(NamedTuple):
     texels: Optional[np.ndarray] = None
 
 
+class _Layers(NamedTuple):
+    """The textures of a draw's texture layers: a 2D texture and sampler for each place in the chain, a cube map and a 3D texture."""
+
+    textures: tuple
+    samplers: tuple
+    cube: rhi.Texture
+    volume: rhi.Texture
+
+
 class _Resources:
     """The textures and samplers of a lit draw's maps, one object for a bind group to be cached by.
 
@@ -245,11 +265,13 @@ class _Resources:
     shapes that read the same ones share a bind group.
     """
 
-    def __init__(self, textures: tuple, samplers: tuple, extension: tuple) -> None:
+    def __init__(self, textures: tuple, samplers: tuple, extension: tuple, layers: _Layers) -> None:
         self.textures = textures
         self.samplers = samplers
         #: The array of extension maps and the sampler that reads it.
         self.extension = extension
+        #: The textures of the draw's texture layers.
+        self.layers = layers
 
 
 class _Draw:
@@ -367,10 +389,18 @@ class _Static:
         self.bounded = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
         self.pictures: list[tuple[Any, Any]] = []
+        #: What a cube map or a 3D texture layer was made from: the call that gives its faces or its volume, and what it answered.
+        self.sources: list[tuple[Callable[[], Any], Any]] = []
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
-        return all(image is getattr(node, 'image', None) for node, image in self.pictures)
+        for node, image in self.pictures:
+            if image is not getattr(node, 'image', None):
+                return False
+        for read, held in self.sources:
+            if read() is not held:
+                return False
+        return True
 
 
 _STATIC_KEY = 'webgpu.shape'
@@ -517,6 +547,12 @@ class WebGPUPass:
         self._samplers: dict[Any, rhi.Sampler] = {}
         self._white: Optional[rhi.Texture] = None
         self._white_array: Optional[rhi.Texture] = None
+        #: The one-texel textures of a draw with no texture layers, and the cubes and volumes of the layers that have them.
+        self._no_layers: Optional[_Layers] = None
+        self._layer_textures: 'weakref.WeakKeyDictionary[Any, tuple[tuple, rhi.Texture]]' = weakref.WeakKeyDictionary()
+        #: The array of the texture projectors' pictures, the picture each layer holds, and the one-layer stand-in's use.
+        self._projector_images: Optional[rhi.Texture] = None
+        self._projector_pictures: list[Optional[tuple[Any, np.ndarray]]] = [None] * webgpulayers.MAX_PROJECTORS
         #: Arrays of extension maps by the digest of their pictures, held while a draw's resources hold them.
         self._extension_arrays: 'weakref.WeakValueDictionary[tuple, rhi.Texture]' = weakref.WeakValueDictionary()
         self._frame_buffer: Optional[rhi.Buffer] = None
@@ -723,6 +759,10 @@ class WebGPUPass:
         self._samplers.clear()
         self._white = None
         self._white_array = None
+        self._no_layers = None
+        self._layer_textures = weakref.WeakKeyDictionary()
+        self._projector_images = None
+        self._projector_pictures = [None] * webgpulayers.MAX_PROJECTORS
         self._extension_arrays = weakref.WeakValueDictionary()
         self._frame_buffer = None
         self._objects = None
@@ -802,9 +842,11 @@ class WebGPUPass:
         slots: dict[int, int] = {}
         lights = webgpuscene.light_records(lamps, headlight, slots)
         # A light whose ``global`` is false lights only the descendants of its parent: each draw is told the lights it is outside.
+        projector_block, projector_scopes = self.projectors(device, walked)
         self._scopes = lightscope.ScopeMasks(tuple(
             (slots[slot], ancestors)
-            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slot in slots))
+            for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slot in slots
+        ) + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
         bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
@@ -823,7 +865,8 @@ class WebGPUPass:
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
-            ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space))
+            ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
+            projectors=projector_block)
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -860,6 +903,54 @@ class WebGPUPass:
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def projectors(self, device: rhi.Device, walked: Any) -> tuple[bytes, Any]:
+        """The frame's texture projectors: their fields of the ``Frame`` block and the scope bits of the scoped ones.
+
+        The projectors that cast are those the GL pass casts (:func:`~OpenGLContext.passes.projectorpass.cast_projectors`)
+        whose texture has a picture, in the order of their paths, at most
+        :data:`~OpenGLContext.passes.webgpulayers.MAX_PROJECTORS`.  Each picture is resampled into a layer of one array.
+        A projector sends its picture's proportions as its ``aspectRatio``.
+        """
+        if not walked.projectors:
+            return webgpulayers.NO_PROJECTORS, ()
+        from OpenGLContext.passes import projectorpass  # noqa: PLC0415 kept with its use
+
+        cast: list[tuple[Any, Any, Any]] = []
+        for path in projectorpass.cast_projectors([path for _node, path in walked.projectors]):
+            node = path[-1]
+            picture = projectorpass.picture_of(node.texture)
+            texels = webgpuscene.texture_texels(picture) if picture is not None else None
+            if texels is None:
+                continue
+            aspect = texels.shape[1] / texels.shape[0]
+            if node.__dict__.get('_sentAspect') != aspect:
+                node.__dict__['_sentAspect'] = aspect
+                node.aspectRatio = aspect
+            found = projector_matrix(node, path.transformMatrix(), aspect)
+            if found is None:
+                continue
+            self.projector_picture(device, len(cast), picture, texels)
+            cast.append((path, node, found))
+        return (webgpulayers.pack_projectors([(node, found) for _path, node, found in cast]),
+                lightscope.scoped_lights([path for path, _node, _found in cast], first=projectorpass.PROJECTOR_SCOPE_BIT))
+
+    def projector_picture(self, device: rhi.Device, slot: int, node: Any, texels: np.ndarray) -> None:
+        """Stretch ``texels``, the picture of texture ``node``, into layer ``slot`` of the projectors' array, unless it holds them."""
+        if self._projector_images is None:
+            self._projector_images = device.create_texture(
+                webgpulayers.PICTURE_SIZE, webgpulayers.PICTURE_SIZE, 'rgba8unorm',
+                rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=webgpulayers.MAX_PROJECTORS)
+            self._groups.clear()
+        held = self._projector_pictures[slot]
+        if held is not None and held[0] is node and np.array_equal(held[1], texels):
+            return
+        self._projector_images.write(webgpuscene.blit_linear(texels, webgpulayers.PICTURE_SIZE), layer=slot)
+        self._projector_pictures[slot] = (node, texels.copy())
+
+    def projector_texture(self, device: rhi.Device) -> rhi.Texture:
+        """The array of the projectors' pictures, or a one-texel stand-in while no projector has cast."""
+        return self._projector_images if self._projector_images is not None else self.white_array(device)
 
     def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw]) -> list[_Step]:
         """The colour passes that draw a frame: ``solid`` first, then the glass, then the blended draws.
@@ -1147,7 +1238,8 @@ class WebGPUPass:
             sampler = self._samplers['environment']
         return [rhi.TextureBinding(0, irradiance), rhi.TextureBinding(1, prefilter),
                 rhi.TextureBinding(2, table), rhi.SamplerBinding(3, sampler),
-                rhi.TextureBinding(4, self.backdrop_texture(device))]
+                rhi.TextureBinding(4, self.backdrop_texture(device)),
+                rhi.TextureBinding(5, self.projector_texture(device))]
 
     def backdrop_texture(self, device: rhi.Device) -> rhi.Texture:
         """The picture a transmissive draw refracts in the colour pass being encoded, or a one-texel stand-in."""
@@ -1485,7 +1577,9 @@ class WebGPUPass:
         maps = self.map_textures(device, material, static)
         mapping = texturemapping.texture_mapping(appearance, geometry)
         layers, extension = self.extension_maps(device, material, static)
-        static.resources = self.resources_for(device, maps, extension)
+        chain = texture_layers(appearance, geometry, back)
+        plan, held_layers = self.layer_resources(device, chain, static, arrays, geometry)
+        static.resources = self.resources_for(device, maps, extension, held_layers)
         alpha_mode, cutoff = pbrpass.appearance_alpha(appearance)
         routed = webgpuglass.route(self.transmission_of(material), self.transmission_mode(), alpha_mode == 'BLEND')
         if routed.opacity is not None:
@@ -1498,9 +1592,13 @@ class WebGPUPass:
         fill = drawproperties.fill_style(getattr(appearance, 'fillProperties', None))
         static.mapping = webgpuscene.mapping_bytes(
             mapping, webgpuglass.glass_bytes(factors, routed.transmission),
-            webgpumaterial.pack_extension(factors, layers, fill, webgpumaterial.wire_winding(static.cull, static.front_face)))
+            webgpumaterial.pack_extension(factors, layers, fill, webgpumaterial.wire_winding(static.cull, static.front_face)),
+            plan.block)
         mask = webgpuscene.map_bits(channel for channel, found in maps.items() if found is not None)
-        static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers))
+        reads_more = chain is not None and any(
+            kind and (layer.coordinate == COORD_VOLUME or (layer.coordinate == COORD_SET and layer.set == 1))
+            for layer, kind in zip(chain.layers, plan.kinds))
+        static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers), reads_more)
         lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0)
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
@@ -1574,11 +1672,13 @@ class WebGPUPass:
         return found
 
     def resources_for(self, device: rhi.Device, maps: dict[str, Optional[_Map]],
-                      extension: Optional[tuple[rhi.Texture, rhi.Sampler]] = None) -> _Resources:
+                      extension: Optional[tuple[rhi.Texture, rhi.Sampler]] = None,
+                      layers: Optional[_Layers] = None) -> _Resources:
         """The textures and samplers of a draw's maps, a white texture where it has none, shared with draws that read the same.
 
         ``extension`` is the array of extension maps and its sampler (:meth:`extension_maps`); a one-texel
-        array where the draw has none.
+        array where the draw has none.  ``layers`` are the textures of its texture layers (:meth:`layer_resources`);
+        one-texel ones where it has none.
         """
         white, plain = self.white(device), self.sampler_for(device, None)
         wanted = [maps.get(channel) for channel in webgpuscene.MAP_CHANNELS]
@@ -1586,11 +1686,109 @@ class WebGPUPass:
         samplers = tuple(found.sampler if found is not None else plain for found in wanted)
         if extension is None:
             extension = (self.white_array(device), plain)
-        key = textures + samplers + extension
+        if layers is None:
+            layers = self.no_layers(device)
+        key = textures + samplers + extension + layers.textures + layers.samplers + (layers.cube, layers.volume)
         held = self._resources.get(key)
         if held is None:
-            held = self._resources[key] = _Resources(textures, samplers, extension)
+            held = self._resources[key] = _Resources(textures, samplers, extension, layers)
         return held
+
+    def no_layers(self, device: rhi.Device) -> _Layers:
+        """The textures of a draw with no texture layers: one white texel of each kind."""
+        if self._no_layers is None:
+            white, plain = self.white(device), self.sampler_for(device, None)
+            cube = device.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+                                         layers=6, cube=True)
+            volume = device.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=1)
+            for layer in range(6):
+                cube.write(np.full((1, 1, 4), 255, dtype=np.uint8), layer=layer)
+            volume.write(np.full((1, 1, 4), 255, dtype=np.uint8))
+            self._no_layers = _Layers((white,) * MAX_LAYERS, (plain,) * MAX_LAYERS, cube, volume)
+        return self._no_layers
+
+    def layer_resources(self, device: rhi.Device, table: Any, static: _Static, arrays: Any, geometry: Any
+                        ) -> tuple[webgpulayers.LayerPlan, _Layers]:
+        """The layer fields and the textures of the chain ``table`` (:func:`~OpenGLContext.scenegraph.texturelayers.texture_layers`).
+
+        Each 2D layer has the texture and sampler of its own place in the chain, the first cube map layer a
+        cube and the first 3D layer a volume, each read with the sampler of the layer's place.  A layer whose
+        texture has no pixels yet is left out.  What the textures were made from goes to ``static``, which is
+        made again when it changes.
+        """
+        generator = getattr(geometry, 'texGen', None)
+        if table is None or not table.layers:
+            return webgpulayers.plan_layers(None, (), generator=generator), self.no_layers(device)
+        blank = self.no_layers(device)
+        textures, samplers = list(blank.textures), list(blank.samplers)
+        cube, volume = blank.cube, blank.volume
+        present = []
+        for index, layer in enumerate(table.layers[:MAX_LAYERS]):
+            node = layer.texture
+            made = False
+            if layer.kind == KIND_2D:
+                texels = webgpuscene.texture_texels(node)
+                if texels is not None:
+                    state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
+                    textures[index] = self.texture_for(device, node, texels, state.mips)
+                    samplers[index] = self.sampler_for(device, state)
+                    static.pictures.append((node, getattr(node, 'image', None)))
+                    made = True
+            elif layer.kind == KIND_CUBE and cube is blank.cube:
+                faces = node.faceImages() if hasattr(node, 'faceImages') else None
+                if hasattr(node, 'faceImages'):
+                    static.sources.append((node.faceImages, faces))
+                if faces is not None:
+                    state = webgpuscene.sampler_state(node, faces[0].shape[:2])
+                    cube = self.cube_texture(device, node, faces, state.mips)
+                    samplers[index] = self.sampler_for(device, state)
+                    made = True
+            elif layer.kind == KIND_3D and volume is blank.volume:
+                data = node.volumeData() if hasattr(node, 'volumeData') else None
+                if hasattr(node, 'volumeData'):
+                    static.sources.append((node.volumeData, data))
+                if data is not None:
+                    depth, height, width = data.shape[:3]
+                    state = webgpuscene.sampler_state(node, (width, height, depth))
+                    volume = self.volume_texture(device, node, data)
+                    samplers[index] = self.sampler_for(device, state._replace(mips=False))
+                    made = True
+            present.append(made)
+        positions = arrays.attributes['POSITION'] if table.needs_box else None
+        bounds = webgpulayers.bounds_of(positions) if positions is not None else ((0.0,) * 3, (1.0,) * 3)
+        plan = webgpulayers.plan_layers(table, present, bounds, generator)
+        return plan, _Layers(tuple(textures), tuple(samplers), cube, volume)
+
+    def cube_texture(self, device: rhi.Device, node: Any, faces: list[np.ndarray], mips: bool) -> rhi.Texture:
+        """A cube map's six faces (top row first, in GL's order) as one cube on the device, with its mip levels where ``mips``."""
+        rgba = [webgpuscene.rgba_of(face) for face in faces]
+        key = (mips, tuple(hashlib.blake2b(face.tobytes(), digest_size=16).digest() for face in rgba))
+        held = self._layer_textures.get(node)
+        if held is not None and held[0] == key:
+            return held[1]
+        chains = [webgpuscene.mip_chain(face) if mips else [face] for face in rgba]
+        side = rgba[0].shape[0]
+        made = device.create_texture(side, side, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+                                     layers=6, mip_levels=len(chains[0]), cube=True)
+        for layer, chain in enumerate(chains):
+            for level, data in enumerate(chain):
+                made.write(data, level=level, layer=layer)
+        self._layer_textures[node] = (key, made)
+        return made
+
+    def volume_texture(self, device: rhi.Device, node: Any, data: np.ndarray) -> rhi.Texture:
+        """A ``(depth, height, width, channels)`` volume as a 3D texture on the device, with the one mip level it is read at."""
+        rgba = np.stack([webgpuscene.rgba_of(each) for each in data])
+        key = (False, hashlib.blake2b(rgba.tobytes(), digest_size=16).digest())
+        held = self._layer_textures.get(node)
+        if held is not None and held[0] == key:
+            return held[1]
+        depth, height, width = rgba.shape[:3]
+        made = device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=depth)
+        for index in range(depth):
+            made.write(rgba[index], layer=index)
+        self._layer_textures[node] = (key, made)
+        return made
 
     def white_array(self, device: rhi.Device) -> rhi.Texture:
         """The one-layer array of one white texel an extension-less draw binds."""
@@ -2113,7 +2311,7 @@ class WebGPUPass:
                     encoder.set_bind_group(3, self.group_for(
                         device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
                                               None if probe is None else probe.prefilter,
-                                              self.backdrop_texture(device)),
+                                              self.backdrop_texture(device), self.projector_texture(device)),
                         lambda: self.environment_bindings(device), used))
                 current = pipeline
                 bound = None
@@ -2184,4 +2382,7 @@ class WebGPUPass:
         return [*extra, rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
                 *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
                 *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers)),
-                rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1])]
+                rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1]),
+                *(rhi.TextureBinding(20 + index, texture) for index, texture in enumerate(resources.layers.textures)),
+                *(rhi.SamplerBinding(20 + MAX_LAYERS + index, sampler) for index, sampler in enumerate(resources.layers.samplers)),
+                rhi.TextureBinding(28, resources.layers.cube), rhi.TextureBinding(29, resources.layers.volume)]

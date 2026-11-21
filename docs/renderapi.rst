@@ -340,7 +340,7 @@ A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.fr
 The maps of the extensions (14 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
 layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
 has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
-block (288 bytes), so two draws with different extension factors are separate instanced groups.
+block, so two draws with different extension factors are separate instanced groups.
 Each map reads the coordinate set and transform of its channel, as the core maps do.  The
 maps of one material are resampled bilinearly to the largest width and height among them,
 and are read through the first of their sampler states (filters and edge rules), where GL
@@ -349,8 +349,8 @@ Colour maps (specular colour, sheen colour, diffuse transmission colour) are dec
 where the frame is lit in linear light.  The tangents an anisotropic material or a clearcoat
 normal map reads are the geometry's, or the estimate of the core normal map.
 
-Not drawn: volume scatter and its maps, the retroreflection and scatter maps (the factor is
-read), and ``SpecularGlossinessMaterial``.
+Not drawn: volume scatter and its maps, and the retroreflection and scatter maps (the factor is
+read).  ``SpecularGlossinessMaterial`` is :ref:`webgpu-texture-layers`.
 
 .. _webgpu-document-lighting:
 
@@ -371,7 +371,7 @@ A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
   beam width.  The occlusion map scales the sum of the lights, the ambient, shininess and specular
   maps are on the channels the GL pass gives them (the light map, the alpha of the metallic-roughness map and
   the specular colour map), and the headlight is on unless a ``NavigationInfo`` turns it off.  A scene with no
-  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are not drawn.
+  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are :ref:`webgpu-texture-layers`.
 * The colours X3D gives as displayed (a ``Material``, an unlit appearance, lines, points and backgrounds) take
   the context's exposure and tone curve, and are lit in linear light only where ``colorSpace`` is ``linear``.
 * ``shading`` (:mod:`OpenGLContext.passes.shading`): ``phong`` multiplies the diffuse colour by the texture;
@@ -395,6 +395,57 @@ A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
   its lines, spaced 8 pixels, in the window's coordinates counted from the bottom row as GL counts them.
 * Vertex colours that are baked light (``bakedLight``) are added to the surface as emission, and their alpha
   scales the ambient light and the environment reflection.
+
+.. _webgpu-texture-layers:
+
+Texture layers, texture projectors and specular-glossiness
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A ``MultiTexture``, a cube map or a 3D texture in an appearance's ``texture`` field is drawn as the stage chain
+of ``texturelayers.texture_layers``, with the arithmetic of ``_layers_inc.glsl`` (``texture_layered`` in
+``pbr_lit.wgsl``).  The chain starts from the diffuse colour (the base colour of a ``PhysicalMaterial``, the
+emissive colour of an ``UnlitMaterial``, the vertex colour where the geometry has one) and ends as the surface's
+diffuse colour, in a ``PhysicalMaterial`` and, as GL has it, in a document's Material: ``phong`` shading multiplies the
+chain into the diffuse colour and ``gouraud`` shading puts the lit colour through it.
+
+* All 20 modes, a different one for the colour and the alpha (``"MODULATE,REPLACE"``), the sources ``DIFFUSE``,
+  ``SPECULAR`` and ``FACTOR`` (the MultiTexture's ``color`` and ``alpha``) and the functions ``COMPLEMENT`` and
+  ``ALPHA_REPLICATE`` are GL's.  The textures and ``FACTOR`` are decoded from sRGB where the frame is lit in linear light.
+* Each layer reads the coordinate set of its position in a ``MultiTextureCoordinate`` (TEXCOORD_0 or TEXCOORD_1) through
+  the entry of a ``MultiTextureTransform`` at its position, or a ``TextureCoordinateGenerator``, which makes the
+  coordinates per fragment in any of its 11 modes (``texgen.MODES``).  A generator that is the geometry's first
+  coordinate set, with or without a MultiTexture, makes it per vertex.  A 3D texture reads the geometry's
+  ``TextureCoordinate3D`` or ``4D``, a generator, or its position across the geometry's bounds.  A cube map layer shows
+  the world-space reflection of the view.
+* At most 4 layers are combined, one cube map and one 3D texture among them, as on GL; the others are reported once and left out.
+  A layer whose texture has no pixels yet is left out until it has.
+* A 2D layer is read through its own texture's filters, edge rules and mip levels.  A cube map has a mip chain of each face and is
+  read through its node's sampler; WebGPU filters across the edges of a cube's faces, which GL does not, and where a
+  reflection is exactly as near to two faces the two APIs choose differently (the pixels on the diagonal of a sphere
+  seen straight on).  A 3D texture is read from its first level; GL minifies one through a mip chain.  The
+  noise generators hash with ``sin``, so a shader compiler that rounds it differently moves the noise.
+
+The chain is 496 bytes at the end of the draw's ``Mapping`` block: a draw with a chain is never part of an instanced group.  Its
+textures are bindings 20 to 29 of group 1: a 2D texture and sampler for each of the four places in the chain, a cube array and a 3D
+texture.  The lit pipelines read more than the 16 textures and 16 samplers a WebGPU stage is guaranteed, so the device asks
+for 24 textures and 20 samplers where its adapter offers them (``device.STAGE_TEXTURES``, ``STAGE_SAMPLERS``).  An adapter that
+offers 16, which wgpu's OpenGL backend does, cannot make the lit pipelines.
+
+A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:
+``projectorpass.cast_projectors`` chooses up to 4, each picture is stretched to 512 by 512 texels with a bilinear
+read at the texel centres (``webgpuscene.blit_linear``, what ``glBlitFramebuffer`` does) into a layer of one array, and
+the projectors' matrices, colours and places are the end of the ``Frame`` block.  A projector multiplies the diffuse
+colour on the faces turned toward it, the Phong diffuse colour of a document and the emissive colour of an unlit surface; its
+scope is a light's and its bit of the scope mask is 16 and up.  It sends its picture's proportions as ``aspectRatio``.  A picture that
+is a ``MovieTexture`` or a texture with no pixels casts nothing.
+
+A ``SpecularGlossinessMaterial`` is drawn by the flag the GL block carries (512): the roughness is 1 less the glossiness
+scaled by the alpha of the specular-glossiness map, there is no metal, and the specular colour, scaled by the map's colour, is the
+reflectance at normal incidence in place of the index of refraction's.  Its diffuse, emissive, occlusion and normal maps are the
+core channels.
+
+The scenes of ``tests/unit/webgpu_scenes.py`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
+``SPECULAR_GLOSSINESS_SCENES``) match desktop GL to 1 of 255 in every channel.
 
 .. _webgpu-backgrounds:
 

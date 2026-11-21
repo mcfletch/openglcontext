@@ -14,7 +14,9 @@
 // A document's Material is lit by X3D's Phong equation (phong_light), with the Gouraud, flat and Phong
 // shadings, light scope, FillProperties hatches and, for the point and wireframe shadings, vertex
 // entry points that read the mesh as storage (vertex_wire_lines, vertex_wire_points).
-// Not here: volume scatter, specular-glossiness materials, texture projectors, MultiTexture.
+// X3D's MultiTexture, a cube map or a 3D texture as a stage chain (texture_layered, _layers_inc.glsl), the texture
+// projectors (projected_color, _projectors_inc.glsl) and specular-glossiness materials (flag bit 512).
+// Not here: volume scatter.
 // brdf_terms.wgsl follows this file in the module.
 //
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
@@ -57,6 +59,13 @@ struct Frame {
     // light, z: 1 where a document's Material is lit without its textures and the result multiplied by its main texture
     x3d: vec4<f32>,
     lights: array<Light, 8>,
+    // The texture projectors: world space to each one's clip space; the colour with its intensity in w; the place with
+    // 1 in w for a perspective; the direction with the bounds in w (bit 0 near, bit 1 far); x of the count: how many cast
+    projector_matrices: array<mat4x4<f32>, 4>,
+    projector_colors: array<vec4<f32>, 4>,
+    projector_places: array<vec4<f32>, 4>,
+    projector_aims: array<vec4<f32>, 4>,
+    projector_count: vec4<u32>,
 }
 
 struct Object {
@@ -111,6 +120,24 @@ struct Mapping {
     x3d: vec4<f32>,
     // rgb: the hatch colour, w: the hatch style, 0 for none
     hatch: vec4<f32>,
+    // The texture layers (webgpulayers.plan_layers): x: how many layers the chain has, 0 for none
+    layer_count: vec4<u32>,
+    // each layer: x the kind (bits 0 and 1: 1 a 2D texture, 2 a cube map, 3 a 3D texture, 0 left out), the coordinate
+    // (bits 2 to 4), the coordinate set (bit 5) and the generator (bits 6 to 9); y the colour mode (bits 0 to 4) and the
+    // alpha mode (bits 5 to 9); z the source (bits 0 and 1) and the function (bits 2 and 3)
+    layer_info: array<vec4<u32>, 4>,
+    // each layer's transform: three rows applied to (s, t, r, q)
+    layer_rows: array<vec4<f32>, 12>,
+    // each layer's generator parameters, eight a layer
+    layer_parameters: array<vec4<f32>, 8>,
+    // the MultiTexture's colour and alpha, which a layer's source FACTOR reads
+    layer_factor: vec4<f32>,
+    // the geometry's bounds in its own space, for a 3D texture with no coordinates
+    layer_box_low: vec4<f32>,
+    layer_box_size: vec4<f32>,
+    // the generator that makes the geometry's first coordinate set (texgen.MODES, 0 for none) and its eight parameters
+    layer_generator: vec4<u32>,
+    layer_generator_parameters: array<vec4<f32>, 2>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -140,6 +167,18 @@ struct Mapping {
 // floats each, and its corner indices.
 @group(1) @binding(18) var<storage, read> wire_vertices: array<f32>;
 @group(1) @binding(19) var<storage, read> wire_indices: array<u32>;
+// The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
+// map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
+@group(1) @binding(20) var layer_texture0: texture_2d<f32>;
+@group(1) @binding(21) var layer_texture1: texture_2d<f32>;
+@group(1) @binding(22) var layer_texture2: texture_2d<f32>;
+@group(1) @binding(23) var layer_texture3: texture_2d<f32>;
+@group(1) @binding(24) var layer_sampler0: sampler;
+@group(1) @binding(25) var layer_sampler1: sampler;
+@group(1) @binding(26) var layer_sampler2: sampler;
+@group(1) @binding(27) var layer_sampler3: sampler;
+@group(1) @binding(28) var layer_cube: texture_cube_array<f32>;
+@group(1) @binding(29) var layer_volume: texture_3d<f32>;
 
 // The shadow maps (webgpushadow.pack_shadows): a layer of the depth array for each
 // spot light and each cascade of a directional one, and what reads them.
@@ -177,6 +216,8 @@ struct Shadows {
 @group(3) @binding(3) var environment_sampler: sampler;
 // The opaque picture of the frame with a mip chain, which a transmissive draw reads (a stand-in of one texel elsewhere).
 @group(3) @binding(4) var backdrop_map: texture_2d<f32>;
+// The pictures of the texture projectors, a layer each.
+@group(3) @binding(5) var projector_images: texture_2d_array<f32>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -194,6 +235,8 @@ struct MappedInput {
     // xyz: the tangent, w: the handedness of the bitangent (0 for none)
     @location(4) tangent: vec4<f32>,
     @location(5) uv1: vec2<f32>,
+    // a 3D texture's coordinates (s, t, r, q)
+    @location(6) uv3: vec4<f32>,
 }
 
 struct VertexOutput {
@@ -207,6 +250,7 @@ struct VertexOutput {
     @location(5) uv1: vec2<f32>,
     // the record of `instances` an instanced draw's fragments read (0 for a draw of one)
     @location(6) @interpolate(flat) instance: u32,
+    @location(7) uv3: vec4<f32>,
 }
 
 fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
@@ -216,6 +260,13 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     out.clip = frame.projection * placed;
     out.normal = (surface.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
     out.uv = input.uv;
+    if (mapping.layer_generator.x > 0u) {
+        // X3D's TextureCoordinateGenerator makes the first coordinate set from the vertex.
+        out.uv = tex_gen_make(mapping.layer_generator.x, mapping.layer_generator_parameters[0],
+                              mapping.layer_generator_parameters[1],
+                              LocalFrame(input.position, input.normal, local_eye(surface)), placed.xyz,
+                              normalize(out.normal)).xy;
+    }
     out.color = input.color;
     // A tangent is a direction along the surface: it turns with the model-view, not the normal matrix.
     let tangent = (surface.model_view * vec4<f32>(input.tangent.xyz, 0.0)).xyz;
@@ -224,13 +275,14 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     if (length_of > 0.0) { unit = tangent / length_of; }
     out.tangent = vec4<f32>(unit, input.tangent.w);
     out.uv1 = input.uv1;
+    out.uv3 = input.uv3;
     out.instance = instance;
     return out;
 }
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
                  object, 0u);
 }
 
@@ -241,7 +293,7 @@ fn vertex_mapped(input: MappedInput) -> VertexOutput {
 
 @vertex
 fn vertex_instanced(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
                  instances[instance], instance);
 }
 
@@ -255,7 +307,7 @@ fn vertex_instanced_mapped(input: MappedInput, @builtin(instance_index) instance
 // lit one does so that it discards where a lit one does (an alpha mask), and the colour is not kept.
 @vertex
 fn vertex_pick(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
                  object, instance);
 }
 
@@ -273,7 +325,7 @@ fn wire_corner(triangle: u32, corner: u32) -> VertexOutput {
     let normal = vec3<f32>(wire_vertices[at + 3u], wire_vertices[at + 4u], wire_vertices[at + 5u]);
     let uv = vec2<f32>(wire_vertices[at + 6u], wire_vertices[at + 7u]);
     let color = vec4<f32>(wire_vertices[at + 8u], wire_vertices[at + 9u], wire_vertices[at + 10u], wire_vertices[at + 11u]);
-    return place(MappedInput(position, normal, uv, color, vec4<f32>(0.0), vec2<f32>(0.0)), object, 0u);
+    return place(MappedInput(position, normal, uv, color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)), object, 0u);
 }
 
 // Whether the triangle is one the draw's culling drops: the winding of the three corners as the eye sees them
@@ -1155,6 +1207,236 @@ fn on_hatch(style: u32, pixel: vec2<f32>) -> bool {
     return false;
 }
 
+// --- X3D's MultiTexture: the stage chain of _layers_inc.glsl and the coordinate generators of _texgen_inc.glsl ---
+
+// The point, normal and camera of a draw in the shape's own space, worked out from the eye-space point and normal and the
+// draw's model-view, whose upper 3 by 3 is a rotation with a scale.
+struct LocalFrame {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    eye: vec3<f32>,
+}
+
+fn inverse3(m: mat3x3<f32>) -> mat3x3<f32> {
+    let r0 = cross(m[1], m[2]);
+    let r1 = cross(m[2], m[0]);
+    let r2 = cross(m[0], m[1]);
+    let det = dot(m[0], r0);
+    return transpose(mat3x3<f32>(r0, r1, r2)) * (1.0 / select(1e-12, det, abs(det) > 1e-12));
+}
+
+fn local_eye(surface: Object) -> vec3<f32> {
+    let linear = mat3x3<f32>(surface.model_view[0].xyz, surface.model_view[1].xyz, surface.model_view[2].xyz);
+    return -(inverse3(linear) * surface.model_view[3].xyz);
+}
+
+fn local_frame(eye_position: vec3<f32>, eye_normal: vec3<f32>, surface: Object) -> LocalFrame {
+    let linear = mat3x3<f32>(surface.model_view[0].xyz, surface.model_view[1].xyz, surface.model_view[2].xyz);
+    let back = inverse3(linear);
+    return LocalFrame(back * (eye_position - surface.model_view[3].xyz), transpose(linear) * eye_normal, local_eye(surface));
+}
+
+// A sphere map of `direction`, a view reflected or refracted at the surface.
+fn tex_gen_sphere(direction: vec3<f32>) -> vec2<f32> {
+    let m = 2.0 * sqrt(direction.x * direction.x + direction.y * direction.y
+                       + (direction.z + 1.0) * (direction.z + 1.0));
+    return direction.xy / max(m, 1e-6) + vec2<f32>(0.5);
+}
+
+fn tex_gen_hash(cell: vec3<f32>) -> f32 {
+    return fract(sin(dot(cell, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
+}
+
+// Value noise in [0, 1], trilinear between the lattice's corners.
+fn tex_gen_noise(p: vec3<f32>) -> f32 {
+    let cell = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let x00 = mix(tex_gen_hash(cell), tex_gen_hash(cell + vec3<f32>(1.0, 0.0, 0.0)), u.x);
+    let x10 = mix(tex_gen_hash(cell + vec3<f32>(0.0, 1.0, 0.0)), tex_gen_hash(cell + vec3<f32>(1.0, 1.0, 0.0)), u.x);
+    let x01 = mix(tex_gen_hash(cell + vec3<f32>(0.0, 0.0, 1.0)), tex_gen_hash(cell + vec3<f32>(1.0, 0.0, 1.0)), u.x);
+    let x11 = mix(tex_gen_hash(cell + vec3<f32>(0.0, 1.0, 1.0)), tex_gen_hash(cell + vec3<f32>(1.0, 1.0, 1.0)), u.x);
+    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+
+// Noise of `p` scaled by p0.xyz (where not zero) and moved by (p0.w, p1.xy): a generator's first six parameters.
+fn tex_gen_noise_at(p: vec3<f32>, p0: vec4<f32>, p1: vec4<f32>) -> vec3<f32> {
+    let scale = p0.xyz;
+    let at = p * select(vec3<f32>(1.0), scale, abs(scale) >= vec3<f32>(1e-6)) + vec3<f32>(p0.w, p1.x, p1.y);
+    return vec3<f32>(tex_gen_noise(at), tex_gen_noise(at + vec3<f32>(17.0, 31.0, 47.0)),
+                     tex_gen_noise(at + vec3<f32>(59.0, 3.0, 23.0)));
+}
+
+// The view direction refracted with p0.x as the index (1 where not given), then blended toward its reflection by p0.y.
+fn tex_gen_refracted(view: vec3<f32>, normal: vec3<f32>, p0: vec4<f32>) -> vec3<f32> {
+    let eta = select(1.0, p0.x, p0.x > 0.0);
+    var bent = refract(view, normal, 1.0 / eta);
+    if (dot(bent, bent) < 1e-12) { bent = reflect(view, normal); }
+    return normalize(mix(bent, reflect(view, normal), clamp(p0.y, 0.0, 1.0)));
+}
+
+// The coordinates generator `mode` (texgen.MODES) makes, with its eight parameters in p0 and p1.
+fn tex_gen_make(mode: u32, p0: vec4<f32>, p1: vec4<f32>, local: LocalFrame, eye_position: vec3<f32>,
+                eye_normal: vec3<f32>) -> vec3<f32> {
+    let view = normalize(eye_position);
+    let local_view = normalize(local.position - local.eye);
+    if (mode == 1u) { return vec3<f32>(tex_gen_sphere(reflect(view, eye_normal)), 0.0); }
+    if (mode == 2u) { return eye_normal; }
+    if (mode == 3u || mode == 7u) { return eye_position; }
+    if (mode == 4u) { return reflect(view, eye_normal); }
+    if (mode == 5u) { return vec3<f32>(tex_gen_sphere(reflect(local_view, normalize(local.normal))), 0.0); }
+    if (mode == 6u) { return local.position; }
+    if (mode == 8u) { return tex_gen_noise_at(local.position, p0, p1); }
+    if (mode == 9u) { return tex_gen_noise_at(eye_position, p0, p1); }
+    if (mode == 10u) { return vec3<f32>(tex_gen_sphere(tex_gen_refracted(view, eye_normal, p0)), 0.0); }
+    if (mode == 11u) {
+        return vec3<f32>(tex_gen_sphere(tex_gen_refracted(local_view, normalize(local.normal), p0)), 0.0);
+    }
+    return vec3<f32>(0.0);
+}
+
+// Layer `i`'s coordinates, transformed: (s, t, r).
+fn layer_coordinate(i: u32, info: vec4<u32>, input: VertexOutput, eye_normal: vec3<f32>, surface: Object) -> vec3<f32> {
+    let coordinate = (info.x >> 2u) & 7u;
+    var raw: vec4<f32>;
+    if (coordinate == 1u) {
+        raw = vec4<f32>(tex_gen_make((info.x >> 6u) & 15u, mapping.layer_parameters[2u * i], mapping.layer_parameters[2u * i + 1u],
+                                     local_frame(input.eye, input.normal, surface), input.eye, eye_normal), 1.0);
+    } else if (coordinate == 2u) {
+        raw = input.uv3;
+    } else if (coordinate == 3u) {
+        let local = local_frame(input.eye, input.normal, surface);
+        raw = vec4<f32>((local.position - mapping.layer_box_low.xyz) / max(mapping.layer_box_size.xyz, vec3<f32>(1e-6)), 1.0);
+    } else {
+        raw = vec4<f32>(select(input.uv, input.uv1, ((info.x >> 5u) & 1u) == 1u), 0.0, 1.0);
+    }
+    let st = vec3<f32>(dot(mapping.layer_rows[3u * i], raw), dot(mapping.layer_rows[3u * i + 1u], raw),
+                       dot(mapping.layer_rows[3u * i + 2u], raw));
+    return st / select(1.0, raw.w, abs(raw.w) > 1e-6);
+}
+
+fn layer_texture_2d(slot: u32, uv: vec2<f32>) -> vec4<f32> {
+    if (slot == 0u) { return textureSample(layer_texture0, layer_sampler0, uv); }
+    if (slot == 1u) { return textureSample(layer_texture1, layer_sampler1, uv); }
+    if (slot == 2u) { return textureSample(layer_texture2, layer_sampler2, uv); }
+    return textureSample(layer_texture3, layer_sampler3, uv);
+}
+
+fn layer_texture_cube(slot: u32, direction: vec3<f32>) -> vec4<f32> {
+    if (slot == 0u) { return textureSample(layer_cube, layer_sampler0, direction, 0); }
+    if (slot == 1u) { return textureSample(layer_cube, layer_sampler1, direction, 0); }
+    if (slot == 2u) { return textureSample(layer_cube, layer_sampler2, direction, 0); }
+    return textureSample(layer_cube, layer_sampler3, direction, 0);
+}
+
+fn layer_texture_volume(slot: u32, at: vec3<f32>) -> vec4<f32> {
+    if (slot == 0u) { return textureSample(layer_volume, layer_sampler0, at); }
+    if (slot == 1u) { return textureSample(layer_volume, layer_sampler1, at); }
+    if (slot == 2u) { return textureSample(layer_volume, layer_sampler2, at); }
+    return textureSample(layer_volume, layer_sampler3, at);
+}
+
+// Layer `i`'s texel, as it is stored.
+fn layer_sample(i: u32, info: vec4<u32>, input: VertexOutput, eye_normal: vec3<f32>, surface: Object) -> vec4<f32> {
+    let kind = info.x & 3u;
+    if (kind == 2u) {
+        // The environment the surface reflects, in world space.
+        return layer_texture_cube(i, to_world(reflect(normalize(input.eye), eye_normal)));
+    }
+    if (kind == 3u) { return layer_texture_volume(i, layer_coordinate(i, info, input, eye_normal, surface)); }
+    return layer_texture_2d(i, layer_coordinate(i, info, input, eye_normal, surface).xy);
+}
+
+// One mode applied to the arguments: the rgb is the colour the mode makes, and the alpha the alpha it makes.
+fn layer_operation(mode: u32, arg1: vec4<f32>, arg2: vec4<f32>, diffuse: vec4<f32>, factor: vec4<f32>) -> vec4<f32> {
+    if (mode == 2u || mode == 18u) { return arg1; }
+    if (mode == 19u || mode == 20u) { return arg2; }
+    if (mode == 3u) { return arg1 * arg2 * 2.0; }
+    if (mode == 4u) { return arg1 * arg2 * 4.0; }
+    if (mode == 5u) { return arg1 + arg2; }
+    if (mode == 6u) { return arg1 + arg2 - 0.5; }
+    if (mode == 7u) { return (arg1 + arg2 - 0.5) * 2.0; }
+    if (mode == 8u) { return arg1 + (1.0 - arg1) * arg2; }
+    if (mode == 9u) { return arg1 - arg2; }
+    if (mode == 10u) { return mix(arg2, arg1, diffuse.a); }
+    if (mode == 11u) { return mix(arg2, arg1, arg1.a); }
+    if (mode == 12u) { return mix(arg2, arg1, factor.a); }
+    if (mode == 13u) { return mix(arg2, arg1, arg2.a); }
+    if (mode == 14u) { return arg1 + arg1.a * arg2; }
+    if (mode == 15u) { return (1.0 - arg1.a) * arg2 + arg1; }
+    if (mode == 16u) {
+        return vec4<f32>((1.0 - arg1.rgb) * arg2.rgb + arg1.a, (1.0 - arg1.a) * arg2.a + arg1.a);
+    }
+    if (mode == 17u) { return vec4<f32>(dot(arg1.rgb * 2.0 - 1.0, arg2.rgb * 2.0 - 1.0)); }
+    return arg1 * arg2;
+}
+
+// The chain applied to `diffuse` (the colour so far as it starts) with `alpha`; `specular` is the colour SPECULAR names.  With
+// `linear` the textures and FACTOR's colour are decoded from sRGB.  Called only where the draw has a chain.
+fn texture_layered(diffuse: vec3<f32>, alpha: f32, specular: vec3<f32>, linear: bool, eye_normal: vec3<f32>,
+                   input: VertexOutput, surface: Object) -> vec4<f32> {
+    let start = vec4<f32>(diffuse, alpha);
+    var factor = mapping.layer_factor;
+    if (linear) { factor = vec4<f32>(srgb_to_linear(factor.rgb), factor.a); }
+    var current = start;
+    let count = min(mapping.layer_count.x, 4u);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let info = mapping.layer_info[i];
+        let source = info.z & 3u;
+        var arg1: vec4<f32>;
+        if (source == 1u) {
+            arg1 = start;
+        } else if (source == 2u) {
+            arg1 = vec4<f32>(specular, alpha);
+        } else if (source == 3u) {
+            arg1 = factor;
+        } else {
+            // A layer with no texture to read is left out of the chain.
+            if ((info.x & 3u) == 0u) { continue; }
+            arg1 = layer_sample(i, info, input, eye_normal, surface);
+            if (linear) { arg1 = vec4<f32>(srgb_to_linear(arg1.rgb), arg1.a); }
+        }
+        let function_code = (info.z >> 2u) & 3u;
+        if (function_code == 1u) {
+            arg1 = vec4<f32>(1.0) - arg1;
+        } else if (function_code == 2u) {
+            arg1.a = current.a;
+        }
+        let colour = layer_operation(info.y & 31u, arg1, current, start, factor);
+        let opacity = layer_operation((info.y >> 5u) & 31u, arg1, current, start, factor);
+        current = clamp(vec4<f32>(colour.rgb, opacity.a), vec4<f32>(0.0), vec4<f32>(1.0));
+    }
+    return current;
+}
+
+// --- X3D's texture projectors: _projectors_inc.glsl ---
+
+// The colour the projectors cast at the eye-space point `eye_position`, whose eye-space normal is `eye_normal`: white where
+// none falls.  A projector is out of reach where its bit (16 and up) of `lights_off` is set.
+fn projected_color(eye_position: vec3<f32>, eye_normal: vec3<f32>, lights_off: u32) -> vec3<f32> {
+    var found = vec3<f32>(1.0);
+    let world = (frame.eye_to_world * vec4<f32>(eye_position, 1.0)).xyz;
+    let normal = (frame.eye_to_world * vec4<f32>(eye_normal, 0.0)).xyz;
+    let count = min(frame.projector_count.x, 4u);
+    for (var i = 0u; i < count; i = i + 1u) {
+        if ((lights_off & (1u << (16u + i))) != 0u) { continue; }
+        let clip = frame.projector_matrices[i] * vec4<f32>(world, 1.0);
+        if (clip.w <= 0.0) { continue; }
+        let ndc = clip.xyz / clip.w;
+        if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) { continue; }
+        let bounds = u32(frame.projector_aims[i].w + 0.5);
+        if ((bounds & 1u) != 0u && ndc.z < -1.0) { continue; }
+        if ((bounds & 2u) != 0u && ndc.z > 1.0) { continue; }
+        var toward = -frame.projector_aims[i].xyz;
+        if (frame.projector_places[i].w > 0.5) { toward = frame.projector_places[i].xyz - world; }
+        if (dot(normal, toward) <= 0.0) { continue; }
+        let texel = textureSample(projector_images, environment_sampler, ndc.xy * 0.5 + vec2<f32>(0.5), i);
+        found = found * mix(vec3<f32>(1.0), texel.rgb * frame.projector_colors[i].rgb,
+                            clamp(texel.a * frame.projector_colors[i].a, 0.0, 1.0));
+    }
+    return found;
+}
+
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.
 fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let exposure = frame.display.x;
@@ -1231,6 +1513,28 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
         if (!baked_light) { albedo = albedo * input.color.rgb; }
         alpha = alpha * input.color.a;
     }
+    // X3D's MultiTexture, a cube map or a 3D texture, in place of the base map: the chain starts from the colour as Phong
+    // reads it, or as the metallic-roughness model does in linear light.
+    let layered = mapping.layer_count.x > 0u;
+    let untextured_alpha = alpha;
+    let facing = select(-normalize(input.normal), normalize(input.normal), front);
+    var eye_facing = facing;
+    if (frame.x3d.x > 0.5) { eye_facing = face_normal; }
+    if (layered) {
+        var start = albedo;
+        var specular_start = vec3<f32>(1.0);
+        if (phong) {
+            start = surface.base_color.rgb;
+            if (surface.params.w > 0.5) { start = input.color.rgb; }
+            specular_start = mapping.specular.rgb;
+        }
+        let staged = texture_layered(start, alpha, specular_start, draw_linear, eye_facing, input, surface);
+        albedo = staged.rgb;
+        alpha = staged.a;
+    }
+    // X3D's texture projectors cast onto the diffuse colour.
+    let projected = projected_color(input.eye, eye_facing, lights_off);
+    if (!phong) { albedo = albedo * select(projected, srgb_to_linear(projected), draw_linear); }
 
     // FillProperties: a pixel on a hatch line is the hatch colour, and an unfilled polygon is drawn only there.
     let hatch_style = u32(mapping.hatch.w + 0.5);
@@ -1281,7 +1585,10 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
         }
         let gouraud = frame.x3d.z > 0.5;
         var diffuse = untextured;
-        if (!gouraud) { diffuse = untextured * main_texture; }
+        if (!gouraud) {
+            if (layered) { diffuse = albedo; } else { diffuse = untextured * main_texture; }
+        }
+        diffuse = select(projected, srgb_to_linear(projected), draw_linear) * diffuse;
         // The Material's ambient, shininess and specular maps are on the channels a Phong draw has no other use for.
         var ambient_material = mapping.x3d.y * diffuse;
         if ((maps & 32u) != 0u) {
@@ -1304,13 +1611,27 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
             lit = lit + phong_light(light, n, v, input.eye, diffuse, ambient_material, specular_material, shininess, shadow);
         }
         var color = surface.emissive.rgb * glow + shade * lit;
-        if (gouraud) { color = color * main_texture; }
+        if (gouraud) {
+            if (layered) {
+                // With Gouraud shading the lit colour goes through the chain.
+                let staged = texture_layered(color, untextured_alpha, specular_material, draw_linear, eye_facing, input, surface);
+                color = staged.rgb;
+                alpha = staged.a;
+            } else {
+                color = color * main_texture;
+            }
+        }
         return vec4<f32>(finish(select(color, color * exposure, document), document, eye_distance, draw_linear), alpha);
     }
 
     var metallic = surface.params.x;
     var roughness_factor = surface.params.y;
-    if ((maps & 2u) != 0u) {
+    let specular_glossiness = (flags & 512u) != 0u;
+    if (specular_glossiness) {
+        // glTF's specular-glossiness workflow: no metal, a roughness of 1 less the glossiness, which the map's alpha scales.
+        metallic = 0.0;
+        roughness_factor = 1.0 - surface.params.y * specular_color_texel.a;
+    } else if ((maps & 2u) != 0u) {
         roughness_factor = roughness_factor * mr_texel.g;
         metallic = metallic * mr_texel.b;
     }
@@ -1355,7 +1676,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let sheen_roughness = mapping.sheen.w * sheen_roughness_texel.a;
     let ior = mapping.glass.y;
     let ior_root = (ior - 1.0) / (ior + 1.0);
-    let diel_f0 = min(ior_root * ior_root * specular_colour, vec3<f32>(1.0));
+    let diel_f0 = min(select(ior_root * ior_root * specular_colour, specular_colour, specular_glossiness), vec3<f32>(1.0));
     var f0 = mix(diel_f0, albedo, metallic);
     let f90 = mix(specular_weight, 1.0, metallic);
     let iridescence = mapping.iridescence.x * iridescence_texel.r;

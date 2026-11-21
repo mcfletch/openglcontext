@@ -134,7 +134,7 @@ class DepthState:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'sampler',
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'texture-3d', 'sampler',
                   'depth-texture-array', 'depth-cube-array', 'comparison-sampler')
 _STAGES = ('vertex', 'fragment', 'both')
 
@@ -258,13 +258,16 @@ class Texture(abc.ABC):
     cube: bool
     #: The mip levels, each half the size of the one before (1 for no chain).
     mip_levels: int
+    #: The slices of a 3D texture, or 0 for a texture that is not one.
+    depth: int
 
     @abc.abstractmethod
     def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0, layer: int = 0) -> None:
         """Copy a ``(height, width, channels)`` array into mip ``level`` of ``layer``, its first texel at ``(x, y)``.
 
         ``ValueError`` where the array does not fit the level or its format, or the level is past the chain,
-        or the layer is past the array.  A level is ``max(size >> level, 1)`` texels on each side.
+        or the layer is past the array.  A level is ``max(size >> level, 1)`` texels on each side.  A 3D
+        texture is written a slice at a time, ``layer`` naming the slice.
         """
 
 
@@ -436,8 +439,11 @@ class Device(abc.ABC):
 
     @abc.abstractmethod
     def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
-                       layers: int = 0, mip_levels: int = 1, cube: bool = False) -> Texture:
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> Texture:
         """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole.
+
+        With ``depth`` of 1 or more the texture is 3D, ``depth`` slices of ``width`` by ``height`` texels,
+        with one mip level and no layers.
 
         With ``cube`` the layers are cube maps, six each, and a bind group sees an array of cubes; a pass
         still draws into one layer at a time.  ``ValueError`` where the layers are not a multiple of six.
@@ -449,13 +455,14 @@ class Device(abc.ABC):
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
                        mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
-                       mip_levels: Optional[int] = None) -> Sampler:
+                       mip_levels: Optional[int] = None, wrap_r: Optional[str] = None) -> Sampler:
         """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``.
 
         ``filter`` is the magnification filter and, unless ``min_filter`` names another, the
         minification one.  ``mipmap`` is the filter between mip levels and defaults to ``filter``;
         ``mip_levels`` is how many levels the sampler reads, so 1 reads level 0 alone.  ``wrap``
-        is the edge behaviour along s, and along t too unless ``wrap_t`` names another.
+        is the edge behaviour along s, and along t too unless ``wrap_t`` names another; ``wrap_r`` is the
+        behaviour along the depth of a 3D texture, ``wrap`` where it is None.
         ``compare`` makes a comparison sampler for depth textures, with the
         comparison that passes (``less-equal``): the lookup is 1 where it does,
         and 0 where it does not, filtered between texels.

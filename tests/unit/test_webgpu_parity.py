@@ -11,7 +11,7 @@ emissive map, which differs by 2 on 0.01% of its pixels.  The 8 instancing scene
 the spheres among glass, which differs by 2 on 0.03% of its pixels.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
-differently (the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 16 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
+differently (the 28 MultiTexture, 13 texture projector and 7 specular-glossiness scenes are within 1, with a mean under 0.22, the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 16 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
 of its pixels.  Line scenes differ at the end pixels of a segment, 1 or 2
 pixels a scene, where the two rasterisers' end rules disagree.  The tolerance
 allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a

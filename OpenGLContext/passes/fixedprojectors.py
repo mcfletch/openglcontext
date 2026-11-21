@@ -35,7 +35,7 @@ import numpy as np
 from OpenGL import GL
 
 from OpenGLContext.passes import lightscope
-from OpenGLContext.passes.projectorpass import MAX_PROJECTORS, _picture, cast_projectors
+from OpenGLContext.passes.projectorpass import MAX_PROJECTORS, cast_projectors, picture_of
 from OpenGLContext.scenegraph.sampler import SMALL_IMAGE
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 
@@ -129,7 +129,7 @@ class FixedProjectorsMixin:
             if unit >= min(units, MAX_PROJECTORS + 1):
                 break
             node = path[-1]
-            picture = _picture(node.texture)
+            picture = picture_of(node.texture)
             image = picture_image(picture) if picture is not None else None
             if image is None:
                 continue
