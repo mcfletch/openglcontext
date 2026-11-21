@@ -166,7 +166,8 @@ class PipelineDescription:
     group's slots, in group order, so the layout does not depend on which of
     them an entry point happens to read.  ``color_format`` and ``depth_format``
     are the formats of the render pass the pipeline is used in; a
-    ``depth_format`` of ``None`` is a pass with no depth buffer.
+    ``depth_format`` of ``None`` is a pass with no depth buffer.  The pipeline writes
+    ``color_format`` and ``extra_color_formats`` as its pass's colour targets, in that order.
     """
 
     shader: str
@@ -181,6 +182,9 @@ class PipelineDescription:
     depth: Optional[DepthState] = None
     color_format: Optional[str] = 'rgba8unorm'
     depth_format: Optional[str] = None
+    #: The formats of further colour targets, which the fragment entry writes to locations 1 and up
+    #: and which blend as the first does.
+    extra_color_formats: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         if self.topology not in _TOPOLOGIES:
@@ -316,6 +320,7 @@ class Frame(abc.ABC):
         self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
+        extra_colors: Sequence[Texture] = (),
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
@@ -325,7 +330,9 @@ class Frame(abc.ABC):
         that writes depth alone; a pass has a colour or a depth target.  A colour
         texture of layers or mip levels is drawn into at ``color_layer`` and
         ``color_level``, and the pass is the size of that level.  With ``keep_depth`` the depth
-        texture keeps what it held, as the colour does for a ``clear`` of None.  Use as
+        texture keeps what it held, as the colour does for a ``clear`` of None.  ``extra_colors``
+        are further plain 2D colour targets of the same size, drawn into beside ``color`` and
+        cleared and kept with it.  Use as
         a ``with`` block; the pass ends when it does.
         """
 

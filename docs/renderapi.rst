@@ -424,6 +424,34 @@ backdrop under an odd side is a bilinear read, which is what GL's drivers do for
 ``glGenerateMipmap``, and a driver that weights those texels differently draws the
 roughest glass slightly differently.
 
+.. _webgpu-oit:
+
+Order-independent transparency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The definition's ``orderIndependentTransparency`` (``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, on
+by default, as on GL) draws blended surfaces through two float targets as ``oit.py`` describes, with the
+weight and the composite of ``_oit_inc.glsl`` and ``oit.py``:
+
+* The first target (``rgba16float``) adds each fragment's colour times its opacity ``a`` and a weight
+  ``w`` and keeps the product of ``1 - a`` in its alpha; the second (``r16float``) adds ``a w``.  Both
+  start as nothing added and all of the light let through, and both are tested against the depth the
+  opaque draws left, which the pass keeps, without writing it.
+* The weight is ``clamp((min(1, 10 a) + 0.01)^3 * 1e8 * (1 - 0.9 z)^3, 0.01, 3000)`` for a fragment of
+  window depth ``z`` from 0 to 1, so nearer and more opaque fragments count for more.
+* The composite draws ``(1 - product) * sum(c a w) / sum(a w)`` over the frame with the coverage as
+  its alpha, blended by (one, one-minus-src-alpha), in a frame of 8-bit channels or of linear HDR under
+  bloom.
+
+The blended draws are sorted farthest first by the eye-space z of each shape's origin, which is
+the GL pass's order, and drawn as runs: a run of surfaces that go through the targets, and a run of draws
+that blend in order, which is text and any shape for which ``Shape.drawsWeighted()`` is false.  A run of
+text after a weighted run is drawn over its composite, so a surface drawn after the text hides it.  Glass
+in the ``blend`` mode and the background's image sides blend in order ahead of the weighted runs.  A
+frame with no blended draw makes no targets, and with the option off the blended draws are one pass in order.
+A shape that is alone in its run is still drawn through the targets, since a surface can cover itself.  The
+targets are made again when the frame changes size.
+
 .. _webgpu-point-shadows:
 
 Point-light shadows

@@ -898,3 +898,68 @@ class TestKeepingDepth:
                 pass_.draw_indexed(6)
         device.submit(frame)
         assert (device.read_texture(color) == [0, 255, 0, 255]).all()
+
+
+TWO_TARGETS = """
+struct Block { colour: vec4<f32>, };
+@group(0) @binding(0) var<uniform> block: Block;
+
+struct Out { @location(0) first: vec4<f32>, @location(1) second: vec4<f32>, };
+
+@vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment fn both() -> Out {
+    var out: Out;
+    out.first = block.colour;
+    out.second = vec4<f32>(block.colour.a * 2.0, 0.0, 0.0, 0.0);
+    return out;
+}
+"""
+
+
+class TestSeveralTargets:
+    """A pass that draws into more than one colour target, blending into each."""
+
+    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC
+
+    def targets(self, device):
+        return (device.create_texture(4, 4, 'rgba16float', self.USAGE), device.create_texture(4, 4, 'r16float', self.USAGE))
+
+    def pipeline(self, device, blend=None):
+        return device.create_pipeline(rhi.PipelineDescription(
+            shader=TWO_TARGETS, vertex_entry='screen', fragment_entry='both', bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),),
+            color_format='rgba16float', extra_color_formats=('r16float',), blend=blend))
+
+    def draw(self, device, pipeline, first, second, colours, clear=(0.0, 0.0, 0.0, 1.0)):
+        frame = device.begin_frame()
+        with frame.render_pass(first, None, clear=clear, extra_colors=(second,)) as pass_:
+            pass_.set_pipeline(pipeline)
+            for colour in colours:
+                buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(colour, np.float32))
+                pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]))
+                pass_.draw(3)
+        device.submit(frame)
+
+    def test_a_fragment_writes_every_target(self, device):
+        first, second = self.targets(device)
+        self.draw(device, self.pipeline(device), first, second, [(0.25, 0.5, 0.75, 0.5)])
+        assert device.read_texture(first)[1, 1].tolist() == [0.25, 0.5, 0.75, 0.5]
+        assert device.read_texture(second)[1, 1].tolist() == [1.0]
+
+    def test_every_target_is_cleared_to_the_colour_given(self, device):
+        first, second = self.targets(device)
+        self.draw(device, self.pipeline(device), first, second, [], clear=(0.0, 0.0, 0.0, 1.0))
+        assert device.read_texture(first)[0, 0].tolist() == [0.0, 0.0, 0.0, 1.0]
+        assert device.read_texture(second)[0, 0].tolist() == [0.0]
+
+    def test_the_blend_applies_to_every_target(self, device):
+        add = rhi.BlendState('one', 'one', 'add', 'zero', 'one-minus-src-alpha')
+        first, second = self.targets(device)
+        self.draw(device, self.pipeline(device, add), first, second, [(0.25, 0.0, 0.0, 0.5), (0.5, 0.0, 0.0, 0.5)])
+        got = device.read_texture(first)[2, 2]
+        assert got[0] == pytest.approx(0.75), 'colours add'
+        assert got[3] == pytest.approx(0.25), 'the alpha keeps the product of what each lets through, 1 * 0.5 * 0.5'
+        assert device.read_texture(second)[2, 2][0] == pytest.approx(2.0), 'the second target adds too'

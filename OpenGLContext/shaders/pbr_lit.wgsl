@@ -726,6 +726,25 @@ fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -
     return shade(input, front, instances[input.instance]);
 }
 
+// A transparent surface drawn into the two targets of order-independent transparency (oit.py): its colour
+// times its opacity a and the weight w, with the opacity for the product of (1 - a), and a * w.  The weight is
+// _oit_inc.glsl's: nearer and more opaque fragments count for more.
+struct WeightedOutput {
+    @location(0) accumulated: vec4<f32>,
+    @location(1) weight: vec4<f32>,
+}
+
+@fragment
+fn fragment_weighted(input: VertexOutput, @builtin(front_facing) front: bool) -> WeightedOutput {
+    let shaded = shade(input, front, object);
+    let a = shaded.a;
+    let w = clamp(pow(min(1.0, a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - input.clip.z * 0.9, 3.0), 1e-2, 3e3);
+    var out: WeightedOutput;
+    out.accumulated = vec4<f32>(shaded.rgb * a * w, a);
+    out.weight = vec4<f32>(a * w, 0.0, 0.0, 0.0);
+    return out;
+}
+
 // The backdrop at the screen position of the eye-space point `at`, as the light the lit side was drawn with.
 fn backdrop_at(at: vec3<f32>, mip: f32) -> vec3<f32> {
     let clip = frame.projection * vec4<f32>(at, 1.0);

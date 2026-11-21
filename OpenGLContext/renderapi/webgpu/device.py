@@ -237,6 +237,7 @@ class _Frame(rhi.Frame):
         self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
+        extra_colors: Sequence[rhi.Texture] = (),
     ) -> Iterator[rhi.RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
@@ -252,6 +253,9 @@ class _Frame(rhi.Frame):
             if clear is not None:
                 attachment['clear_value'] = tuple(float(v) for v in clear)
             attachments.append(attachment)
+            for extra in extra_colors:
+                assert isinstance(extra, _Texture)
+                attachments.append({**attachment, 'view': extra.view})
         depth_attachment = None
         if depth is not None:
             assert isinstance(depth, _Texture)
@@ -404,6 +408,7 @@ class WebGPUDevice(rhi.Device):
         ]
         targets: list[dict[str, Any]] = []
         target: dict[str, Any] = {'format': description.color_format}
+        extras: list[dict[str, Any]] = [{'format': name} for name in description.extra_color_formats]
         if description.blend is not None:
             blend = description.blend
             target['blend'] = {
@@ -412,6 +417,8 @@ class WebGPUDevice(rhi.Device):
                 'alpha': {'src_factor': blend.alpha_source, 'dst_factor': blend.alpha_destination,
                           'operation': blend.operation},
             }
+            for extra in extras:
+                extra['blend'] = target['blend']
         depth_stencil = None
         if description.depth_format is not None:
             state = description.depth or rhi.DepthState(write=False, compare='always')
@@ -424,7 +431,7 @@ class WebGPUDevice(rhi.Device):
             }
         fragment = None
         if description.fragment_entry is not None:
-            targets.append(target)
+            targets.extend([target, *extras])
             fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,

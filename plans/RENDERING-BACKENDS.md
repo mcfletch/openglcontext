@@ -599,7 +599,19 @@ glass over and in front of a blended shape, behind a box, bloom, exposure, the p
 mean under 0.03, and 0 of 255 for 16 of them. The CPU time of a frame of 150 spheres (lavapipe, 32 by 32, median of 40) is 21.9 and 22.1 ms with the change and 22.1 and 23.9 ms before it. Not done: the transmission and thickness maps, diffuse transmission, volume scatter and a view of
 several tiles of one target.
 
-Not drawn on WebGPU: order-independent transparency, the material extensions' maps,
+Increment 2026-11-21 (order-independent transparency, branch `wgpu-parity`): `orderIndependentTransparency` (on by default) draws blended
+surfaces through weighted blended targets (`passes/webgpuoit.py`, `shaders/oit.wgsl`, `fragment_weighted` of `pbr_lit.wgsl`) as `oit.py` does:
+`rgba16float` accumulation of colour times opacity times weight with the product of `1 - a` in alpha, an `r16float` sum of `a w`, the opaque depth kept and
+tested without writes, and a composite over the frame by (one, one-minus-src-alpha). The RHI pipeline gained further colour formats and the render pass
+`extra_colors`. A frame is now a list of steps (colour, backdrop copy, weighted) that `plan_steps` builds, with runs of weighted draws and of draws that blend
+in order (text) as `_weightingRuns` makes them. Blended draws are sorted by the eye-space z of the origin, the GL rule, where they were by the mean of the
+vertices. Thirteen parity scenes (three overlapping veils in two orders, different opacities, in front of and behind a box, a pane that covers itself,
+text between two runs, glass, a clear sky, bloom, exposure, the option off): 0 of 255 for all of them. A tie between the origins of two shapes is ordered by
+the scene on WebGPU and by the GL pass's sort key on GL; the scenes avoid one. GPU frame time (Radeon 8060S, RADV, 1280 by 720, 60 overlapping
+transparent spheres under a sun, completion waited for after each frame, 60 frames a run, GPU idle before each, three alternating runs under the bench
+lock, median of the run medians): 2.15 ms with the option off, 2.20 ms on (runs 2.15, 2.15, 1.99 and 1.93, 2.33, 2.20).
+
+Not drawn on WebGPU: the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

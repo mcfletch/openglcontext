@@ -342,6 +342,8 @@ OpenGLContext/
 │   │                 # vertex and uniform packing, light records, the scene walk
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
+│   ├── webgpuoit.py  # Order-independent transparency on WebGPU: the weighted targets,
+│   │                 # their composite and the runs of draws -- docs/renderapi.rst#webgpu-oit
 │   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it
 │   │                 # is made of, and the irradiance, specular and BRDF textures
 │   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
@@ -576,8 +578,8 @@ OpenGLContext/
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
 │                     # pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
-│                     # ibl.wgsl and transmission.wgsl, its post-process, environment
-│                     # probe and glass backdrop passes
+│                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
+│                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
 │   └── audio.py      # RecordingAudio: an Audio that plays nothing and records

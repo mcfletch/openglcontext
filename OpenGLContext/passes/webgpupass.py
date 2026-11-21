@@ -23,8 +23,10 @@ Transmissive materials (``transmission`` and the volume's thickness, attenuation
 refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, or blend
 in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
 
-What it does not draw: order-independent transparency, the
-material extensions' maps, and the overlay UI.  A shape that needs one of these is
+Transparent surfaces are drawn as the GL pass draws them: order-independently where the definition's
+``orderIndependentTransparency`` is on (:mod:`~OpenGLContext.passes.webgpuoit`), else blended back to front.
+
+What it does not draw: the material extensions' maps, and the overlay UI.  A shape that needs one of these is
 drawn without it.
 """
 from __future__ import annotations
@@ -39,7 +41,7 @@ from typing import Any, NamedTuple, Optional, Union, cast
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import shadowmath, tonemapping, webgpuglass, webgpuibl, webgpuscene, webgpushadow
+from OpenGLContext.passes import shadowmath, tonemapping, webgpuglass, webgpuibl, webgpuoit, webgpuscene, webgpushadow
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -245,8 +247,10 @@ class _Draw:
         self.front_face = front_face
         self.blended = blended
         self.depth = depth
-        #: Whether the draw is glass, drawn after the opaque draws and over their picture.
+        #: Whether the draw is glass, drawn after the opaque draws and over their picture, and whether a blended
+        #: draw goes through the targets of order-independent transparency, as against blending in order.
         self.glass = False
+        self.weighted = False
         #: Whether the shape is drawn into the shadow maps, and its world transform.
         self.caster = False
         #: False for a draw that is never a caster, text's quads, whatever its shape says.
@@ -286,7 +290,6 @@ class _Static:
 
     ``kind`` is ``mesh``, ``line``, ``point``, ``text`` (drawn from the node each frame) or ``none``
     for a shape that draws nothing on WebGPU.  ``tail`` is the material half of the object block.
-    ``centre`` is the point in the shape's own frame its blended order is judged at.
     """
 
     def __init__(self, device: rhi.Device, kind: str) -> None:
@@ -303,7 +306,7 @@ class _Static:
         self.front_face = 'ccw'
         self.blended = False
         self.glass = False
-        self.centre = np.array([0.0, 0.0, 0.0, 1.0])
+        self.weighted = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
         self.pictures: list[tuple[Any, Any]] = []
 
@@ -355,6 +358,18 @@ def _depend_on_fields(holder: Any, node: Any, seen: list[Any]) -> None:
                 _depend_on_fields(holder, held, seen)
 
 
+class _Step(NamedTuple):
+    """One step of a frame's colour passes.
+
+    ``colour`` draws into the frame's target, which keeps what it holds after the first step; ``backdrop``
+    copies the target for the glass that follows; ``weighted`` draws into the targets of order-independent
+    transparency and lays them over the frame.
+    """
+
+    kind: str
+    draws: list[Any]
+
+
 class _Planned:
     """A frame ready to encode: its draws and uniform blocks, and the draws of each shadow map."""
 
@@ -374,8 +389,8 @@ class _Planned:
         self.casters: list[_Draw] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
-        #: Where the glass starts in ``draws`` where it refracts the picture of the draws before it, else None.
-        self.split: Optional[int] = None
+        #: The colour passes of the frame in order, which together draw ``draws``.
+        self.steps: list[_Step] = []
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -473,6 +488,7 @@ class WebGPUPass:
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
         self._no_backdrop: Optional[rhi.Texture] = None
+        self._oit: Optional[webgpuoit.Targets] = None
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -495,17 +511,26 @@ class WebGPUPass:
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
-        split = planned.split
         self._reading_backdrop = None
-        with frame.render_pass(target, system.depth, clear=planned.clear) as encoder:
-            self.encode(device, encoder, planned.draws if split is None else planned.draws[:split], 0, maps, cubes)
-        if split is not None:
-            backdrop = self.backdrop_for(device, target.width, target.height)
-            backdrop.record(frame, target)
-            self._reading_backdrop = backdrop
-            with frame.render_pass(target, system.depth, clear=None, keep_depth=True) as encoder:
-                self.encode(device, encoder, planned.draws[split:], 0, maps, cubes)
-            self._reading_backdrop = None
+        first = True
+        for step in planned.steps:
+            if step.kind == 'backdrop':
+                backdrop = self.backdrop_for(device, target.width, target.height)
+                backdrop.record(frame, target)
+                self._reading_backdrop = backdrop
+                continue
+            if step.kind == 'weighted':
+                targets = self.oit_targets(device, target.width, target.height)
+                with frame.render_pass(targets.accumulated, system.depth, clear=webgpuoit.CLEAR, keep_depth=True,
+                                       extra_colors=(targets.weights,)) as encoder:
+                    self.encode(device, encoder, step.draws, 0, maps, cubes)
+                targets.compose(frame, target)
+            else:
+                with frame.render_pass(target, system.depth, clear=planned.clear if first else None,
+                                       keep_depth=not first) as encoder:
+                    self.encode(device, encoder, step.draws, 0, maps, cubes)
+            first = False
+        self._reading_backdrop = None
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
@@ -552,6 +577,7 @@ class WebGPUPass:
         self._backdrop = None
         self._reading_backdrop = None
         self._no_backdrop = None
+        self._oit = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -613,8 +639,7 @@ class WebGPUPass:
         casters = [d for d in draws if d.caster]
         opaque = self.collapse(device, opaque)
         planned = _Planned(sky_draws + opaque + glass + blended, frame_block)
-        if glass and self.transmission_mode() == 'full':
-            planned.split = len(sky_draws) + len(opaque)
+        planned.steps = self.plan_steps(sky_draws + opaque, glass, blended)
         planned.casters = casters
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
@@ -628,6 +653,41 @@ class WebGPUPass:
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def plan_steps(self, solid: list[_Draw], glass: list[_Draw], blended: list[_Draw]) -> list[_Step]:
+        """The colour passes that draw a frame: ``solid`` first, then the glass, then the blended draws.
+
+        Glass that refracts the opaque picture is drawn after a copy of it.  The blended draws are
+        runs of weighted ones, which go through the targets of order-independent transparency where the
+        definition has it on, and of ones that blend in order; a draw that blends in order after a
+        weighted run is drawn over its composite.
+        """
+        steps = [_Step('colour', list(solid))]
+
+        def add(kind: str, draws: list[_Draw]) -> None:
+            if kind == 'colour' and steps[-1].kind == 'colour':
+                steps[-1].draws.extend(draws)
+            else:
+                steps.append(_Step(kind, list(draws)))
+
+        if glass:
+            if self.transmission_mode() == 'full':
+                add('backdrop', [])
+            add('colour', glass)
+        if blended and self.oit_enabled():
+            for weighted, first, end in webgpuoit.runs_of([d.weighted for d in blended]):
+                add('weighted' if weighted else 'colour', blended[first:end])
+        elif blended:
+            for draw in blended:
+                draw.weighted = False
+            add('colour', blended)
+        return steps
+
+    def oit_enabled(self) -> bool:
+        """Whether blended surfaces are drawn order-independently: the definition's ``orderIndependentTransparency``."""
+        from OpenGLContext.passes import oit  # noqa: PLC0415 the GL pass's module imports GL
+
+        return oit.enabled(self.context)
 
     def plan_shadows(self, planned: '_Planned', context: Any, walked: Any, lamps: list,
                      projection: np.ndarray, model_view: np.ndarray) -> None:
@@ -942,8 +1002,7 @@ class WebGPUPass:
             return []
         stack = np.matmul(np.asarray([e[2] for e in entries], dtype=np.float64), camera)
         heads = webgpuscene.object_heads(stack)
-        centres = np.asarray([e[1].centre for e in entries])
-        depths = np.einsum('ni,nij->nj', centres, stack)[:, 2]
+        depths = stack[:, 3, 2]     # the eye-space z of each shape's origin, which the GL pass orders blended shapes by
         mirrors = webgpuscene.mirrored(stack)
         draws = []
         for index, (shape, static, matrix) in enumerate(entries):
@@ -964,10 +1023,12 @@ class WebGPUPass:
                 made[0].model_view = stack[index]
                 made[0].group_key = static.group_key
                 made[0].glass = static.glass
+                made[0].weighted = static.weighted and static.blended and not static.glass
                 placements = getattr(shape, 'instancePlacements', None)
                 made[0].placements = None if placements is None else placements()
             for each in made:
                 each.world = world
+                each.depth = float(depths[index])
                 each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
                 draws.append(each)
         return draws
@@ -1090,7 +1151,7 @@ class WebGPUPass:
         static.front_face = 'ccw' if bool(getattr(geometry, 'ccw', True)) else 'cw'
         static.blended = routed.blended
         static.glass = routed.glass
-        static.centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
+        static.weighted = bool(shape.drawsWeighted())
         # Glass draws alone, in the order of its origins.
         static.group_key = None if routed.glass else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
@@ -1121,6 +1182,12 @@ class WebGPUPass:
         if not isinstance(source, ChannelMaterial):
             return 0.0
         return float(getattr(source, 'transmission', 0.0) or 0.0)
+
+    def oit_targets(self, device: rhi.Device, width: int, height: int) -> webgpuoit.Targets:
+        """The targets of order-independent transparency for a frame of this size, made again when it changes."""
+        if self._oit is None or self._oit.size != (width, height):
+            self._oit = webgpuoit.Targets(device, width, height)
+        return self._oit
 
     def backdrop_for(self, device: rhi.Device, width: int, height: int) -> webgpuglass.Backdrop:
         """The backdrop for a target of this size, made again when the size changes."""
@@ -1190,7 +1257,6 @@ class WebGPUPass:
         else:
             size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
             static.tail = webgpuscene.point_tail(size)
-        static.centre = np.append(np.frombuffer(data, np.float32).reshape(-1, 6)[:, :3].astype(np.float64).mean(axis=0), 1.0)
         return static
 
     def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> list[_Draw]:
@@ -1304,7 +1370,7 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced)
+               draw.instanced, draw.weighted)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -1350,12 +1416,19 @@ class WebGPUPass:
                            else (webgpuscene.VERTEX_LAYOUT,))
                 groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
                           ENVIRONMENT_GROUP)
+            blend = rhi.BlendState.alpha_over() if draw.blended else None
+            extra: tuple[str, ...] = ()
+            if draw.weighted:
+                # Into the two targets of order-independent transparency, tested against the opaque depth.
+                entries = (entries[0], 'fragment_weighted')
+                blend, color, extra = webgpuoit.ACCUMULATE_BLEND, webgpuoit.ACCUMULATED_FORMAT, (webgpuoit.WEIGHT_FORMAT,)
+                depth = rhi.DepthState(write=False, compare='less-equal')
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=groups,
                 topology=topology, cull=draw.cull, front_face=draw.front_face,
-                blend=rhi.BlendState.alpha_over() if draw.blended else None,
-                depth=depth, color_format=color, depth_format=depth_format))
+                blend=blend, depth=depth, color_format=color, depth_format=depth_format,
+                extra_color_formats=extra))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
@@ -1587,7 +1660,7 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced)
+            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
