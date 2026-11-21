@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from OpenGL import GL as gl
 
+from OpenGLContext.renderapi import glcompat
 from OpenGLContext.passes.gputimer import GpuTimer
 from OpenGLContext.passes.reflectionatlas import LEVELS, ReflectionAtlas, atlas_size
 from OpenGLContext.passes.reflectiontiles import GUTTER
@@ -33,8 +34,7 @@ def test_a_cleared_tile_holds_nothing_and_its_neighbour_is_untouched():
         atlas.end(previous, mipmap=True)
         assert atlas.mipmapped
         gl.glBindTexture(gl.GL_TEXTURE_2D, atlas.texture)
-        texels = np.frombuffer(gl.glGetTexImage(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA,
-                                                gl.GL_FLOAT), np.float32).reshape(32, 64, 4)
+        texels = glcompat.read_texture_rgba(atlas.texture, 64, 32)
         assert texels[12, 12, 3] == 0.0
         assert tuple(texels[2, 40]) == pytest.approx((1.0, 0.5, 0.25, 1.0))
         levels = int(gl.glGetTexParameteriv(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_IMMUTABLE_LEVELS))
@@ -93,11 +93,7 @@ def test_each_reading_is_numbered_and_carries_what_its_frame_was_tagged():
 
 
 def _texels(texture, width, height):
-    gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
-    found = np.frombuffer(gl.glGetTexImage(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA, gl.GL_FLOAT),
-                          np.float32).reshape(height, width, 4)
-    gl.glBindTexture(gl.GL_TEXTURE_2D, 0)
-    return found
+    return glcompat.read_texture_rgba(texture, width, height)
 
 
 def _fill(atlas, colour):

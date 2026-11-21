@@ -176,6 +176,96 @@ class TestReadingPixelsBack:
         assert GL.glGetError() == GL.GL_NO_ERROR
 
 
+class TestReadingATextureBack:
+    def texture_2d(self, levels=1, size=4, rgba=None):
+        texture = GL.glGenTextures(1)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+        GL.glTexStorage2D(GL.GL_TEXTURE_2D, levels, GL.GL_RGBA8, size, size)
+        if rgba is not None:
+            data = np.tile(np.array(rgba, dtype=np.uint8), (size, size, 1))
+            GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, size, size,
+                               GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, data)
+        return texture
+
+    def test_bytes_come_back_as_they_were_written(self, api_context):
+        texture = self.texture_2d(rgba=(10, 20, 30, 255))
+        got = glcompat.read_texture_rgba(texture, 4, 4, floats=False)
+        assert got.dtype == np.uint8
+        assert got.shape == (4, 4, 4)
+        assert (got == [10, 20, 30, 255]).all()
+
+    def test_floats_are_the_bytes_over_255(self, api_context):
+        texture = self.texture_2d(rgba=(255, 0, 51, 255))
+        got = glcompat.read_texture_rgba(texture, 4, 4)
+        assert got.dtype == np.float32
+        assert np.allclose(got, [1.0, 0.0, 0.2, 1.0], atol=1e-6)
+
+    def test_a_mip_level_is_read_at_its_own_size(self, api_context):
+        texture = self.texture_2d(levels=3, size=8, rgba=(200, 100, 50, 255))
+        GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
+        got = glcompat.read_texture_rgba(texture, 2, 2, level=2, floats=False)
+        assert got.shape == (2, 2, 4)
+        assert (got == [200, 100, 50, 255]).all()
+
+    def test_each_face_of_a_cube_map_is_read_by_its_target(self, api_context):
+        texture = GL.glGenTextures(1)
+        GL.glBindTexture(GL.GL_TEXTURE_CUBE_MAP, texture)
+        GL.glTexStorage2D(GL.GL_TEXTURE_CUBE_MAP, 1, GL.GL_RGBA8, 2, 2)
+        for face in range(6):
+            data = np.full((2, 2, 4), face * 10, dtype=np.uint8)
+            GL.glTexSubImage2D(GL.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, 0, 0, 2, 2,
+                               GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, data)
+        for face in range(6):
+            got = glcompat.read_texture_rgba(
+                texture, 2, 2, target=GL.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, floats=False)
+            assert (got == face * 10).all()
+
+    def test_a_layer_of_an_array_texture_is_read_by_its_index(self, api_context):
+        texture = GL.glGenTextures(1)
+        GL.glBindTexture(GL.GL_TEXTURE_2D_ARRAY, texture)
+        GL.glTexStorage3D(GL.GL_TEXTURE_2D_ARRAY, 1, GL.GL_RGBA8, 2, 2, 3)
+        for layer in range(3):
+            data = np.full((2, 2, 4), 40 + layer, dtype=np.uint8)
+            GL.glTexSubImage3D(GL.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 2, 2, 1,
+                               GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, data)
+        for layer in range(3):
+            got = glcompat.read_texture_rgba(
+                texture, 2, 2, target=GL.GL_TEXTURE_2D_ARRAY, layer=layer, floats=False)
+            assert (got == 40 + layer).all()
+
+    def test_a_half_float_texture_comes_back_as_floats(self, api_context):
+        texture = GL.glGenTextures(1)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+        GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA16F, 2, 2)
+        data = np.full((2, 2, 4), 0.5, dtype=np.float32)
+        GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL.GL_RGBA, GL.GL_FLOAT, data)
+        got = glcompat.read_texture_rgba(texture, 2, 2)
+        assert np.allclose(got, 0.5)
+
+    def test_the_callers_bindings_are_as_they_were(self, api_context):
+        texture = self.texture_2d(rgba=(1, 2, 3, 4))
+        before = int(GL.glGetIntegerv(GL.GL_READ_FRAMEBUFFER_BINDING))
+        glcompat.read_texture_rgba(texture, 4, 4, floats=False)
+        assert int(GL.glGetIntegerv(GL.GL_READ_FRAMEBUFFER_BINDING)) == before
+        assert int(GL.glGetIntegerv(GL.GL_TEXTURE_BINDING_2D)) == texture
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_no_framebuffer_is_left_behind(self, api_context):
+        texture = self.texture_2d(rgba=(1, 2, 3, 4))
+        before = GL.glGenFramebuffers(1)
+        GL.glDeleteFramebuffers(1, [before])
+        glcompat.read_texture_rgba(texture, 4, 4, floats=False)
+        after = GL.glGenFramebuffers(1)
+        GL.glDeleteFramebuffers(1, [after])
+        assert after == before, 'a name was taken and not given back'
+
+    def test_a_texture_that_cannot_be_drawn_to_is_refused_in_words(self, api_context, monkeypatch):
+        texture = self.texture_2d(rgba=(1, 2, 3, 4))
+        monkeypatch.setattr(GL, 'glCheckFramebufferStatus', lambda target: 0)
+        with pytest.raises(RuntimeError, match='cannot be drawn to'):
+            glcompat.read_texture_rgba(texture, 4, 4)
+
+
 class TestPolygonMode:
     def test_desktop_gl_draws_lines(self, api_context):
         api, _context = api_context

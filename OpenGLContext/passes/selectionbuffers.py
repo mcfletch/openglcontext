@@ -59,6 +59,10 @@ class SelectionFBO:
         self.fbo: Optional[int] = None
         self.color_texture: Optional[int] = None
         self.depth_renderbuffer: Optional[int] = None
+        #: The depth attachment where the device cannot read depth back (ES): a
+        #: texture that a depth probe samples.  ``None`` where a renderbuffer is read.
+        self.depth_texture: Optional[int] = None
+        self._probe: Optional[DepthProbe] = None
         self.current_width = 0
         self.current_height = 0
         self._initialized = False
@@ -112,14 +116,29 @@ class SelectionFBO:
                 GL_TEXTURE_2D, self.color_texture, 0
             )
 
-            # Create depth renderbuffer
-            self.depth_renderbuffer = glGenRenderbuffers(1)
-            glBindRenderbuffer(GL_RENDERBUFFER, self.depth_renderbuffer)
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height)
-            glFramebufferRenderbuffer(
-                GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                GL_RENDERBUFFER, self.depth_renderbuffer
-            )
+            if RenderCapabilities.detect().has('read_depth'):
+                # Create depth renderbuffer
+                self.depth_renderbuffer = glGenRenderbuffers(1)
+                glBindRenderbuffer(GL_RENDERBUFFER, self.depth_renderbuffer)
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height)
+                glFramebufferRenderbuffer(
+                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                    GL_RENDERBUFFER, self.depth_renderbuffer
+                )
+            else:
+                # ES cannot read a depth renderbuffer; a texture can be sampled.
+                self.depth_texture = glGenTextures(1)
+                glBindTexture(GL_TEXTURE_2D, self.depth_texture)
+                glTexImage2D(
+                    GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0,
+                    GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, None
+                )
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+                glFramebufferTexture2D(
+                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                    GL_TEXTURE_2D, self.depth_texture, 0
+                )
 
             # Check framebuffer completeness
             status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
@@ -169,6 +188,20 @@ class SelectionFBO:
                 pass
             self.depth_renderbuffer = None
 
+        if self.depth_texture is not None:
+            try:
+                glDeleteTextures(1, np.array([self.depth_texture], dtype=np.uint32))
+            except Exception:
+                pass
+            self.depth_texture = None
+
+        if self._probe is not None:
+            try:
+                self._probe.release()
+            except Exception:
+                pass
+            self._probe = None
+
         self._initialized = False
         self.current_width = 0
         self.current_height = 0
@@ -212,6 +245,18 @@ class SelectionFBO:
         pixel = array([0, 0, 0, 0], 'B')
         glReadPixels(local_x, local_y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
         return int(pixel.view('<I')[0])
+
+    def read_depth(self, local_x: int, local_y: int) -> float:
+        """The depth, in 0 to 1, of a pixel of the FBO (the bound framebuffer).
+
+        Read directly where the device can, and through a depth probe of the
+        depth texture where it cannot.
+        """
+        if self.depth_texture is None:
+            return glcompat.read_depth_pixel(local_x, local_y)
+        if self._probe is None:
+            self._probe = DepthProbe()
+        return self._probe.read(self.depth_texture, [(local_x, local_y)])[0]
 
 
 class SelectionBufferFBO:

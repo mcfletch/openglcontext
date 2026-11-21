@@ -378,7 +378,8 @@ class SelectionMixin(_AsyncPickMixin):
                 lpixel = int(pixel.view('<I')[0]) & 0xFFFFFF
                 paths = id_map.get(lpixel, [])
 
-                depth_pixel[0][0] = glcompat.read_depth_pixel(read_x, read_y)
+                depth_pixel[0][0] = (selection_fbo.read_depth(read_x, read_y) if use_fbo
+                                     else glcompat.read_depth_pixel(read_x, read_y))
 
                 for event in eventSet:
                     if missed is not None and not paths:

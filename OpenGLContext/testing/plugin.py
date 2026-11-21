@@ -377,6 +377,21 @@ def pytest_configure(config: Any) -> None:
     _start_open_audit(config)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: Any) -> Iterator[None]:
+    """A test body that raises :class:`GLUnavailable` is skipped with its reason.
+
+    The fixtures already turn it into a skip where they make the context; a
+    test that makes its own (a scene, a window, a probe) raises it from inside
+    the body, and the machine's inability to give the context asked for is not
+    a failure of the test.
+    """
+    try:
+        return (yield)
+    except GLUnavailable as err:
+        pytest.skip(str(err))
+
+
 def glfw_teardown() -> str:
     """``'native'``, ``'neutralised'``, ``'unavailable'`` -- or ``''`` unasked.
 

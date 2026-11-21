@@ -15,6 +15,8 @@ from __future__ import annotations
 import ctypes
 import logging
 
+from typing import Optional
+
 import numpy as np
 from OpenGL import GL
 
@@ -29,6 +31,7 @@ __all__ = [
     'read_buffer',
     'read_depth_pixel',
     'read_pixels_rgb',
+    'read_texture_rgba',
     'reset_warnings',
     'select_no_colour',
     'set_depth_clamp',
@@ -149,6 +152,59 @@ def read_depth_pixel(x: int, y: int) -> float:
         _report_once(device, 'reading the default framebuffer depth')
         return 1.0
     return float(GL.glReadPixels(x, y, 1, 1, GL.GL_DEPTH_COMPONENT, GL.GL_FLOAT)[0][0])
+
+
+def read_texture_rgba(
+    texture: int, width: int, height: int, *, level: int = 0,
+    target: int = GL.GL_TEXTURE_2D, layer: Optional[int] = None, floats: bool = True,
+) -> 'np.ndarray':
+    """One level of a texture, 2D, one cube face or one array layer, as ``(height, width, 4)``.
+
+    ES has no ``glGetTexImage``, so the level is attached to a framebuffer of
+    its own and read as pixels, on both APIs.  ``target`` is
+    ``GL_TEXTURE_2D``, a cube face (``GL_TEXTURE_CUBE_MAP_POSITIVE_X + n``), or
+    an array texture's with ``layer`` naming the layer, where a cube map array
+    counts six faces to a layer.  ``floats`` answers float32 (the texel as the
+    shader sees it) and otherwise uint8.  ``RuntimeError`` where the texture's
+    format cannot be drawn to, which is also what cannot be read this way.
+    The read framebuffer binding is put back.
+    """
+    saved_read = int(GL.glGetIntegerv(GL.GL_READ_FRAMEBUFFER_BINDING))
+    framebuffer = int(GL.glGenFramebuffers(1))
+    try:
+        GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, framebuffer)
+        if layer is None:
+            GL.glFramebufferTexture2D(
+                GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, target, texture, level)
+        else:
+            GL.glFramebufferTextureLayer(
+                GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, texture, level, layer)
+        if GL.glCheckFramebufferStatus(GL.GL_READ_FRAMEBUFFER) != GL.GL_FRAMEBUFFER_COMPLETE:
+            raise RuntimeError(
+                'the texture cannot be drawn to on this device, so it cannot be read back')
+        GL.glReadBuffer(GL.GL_COLOR_ATTACHMENT0)
+        # ES reads floats only from a floating-point attachment; a normalised
+        # one is read as bytes, and a float answer is those bytes over 255.
+        stored_as_float = int(GL.glGetFramebufferAttachmentParameteriv(
+            GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0,
+            GL.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE)) == int(GL.GL_FLOAT)
+        read_floats = floats and stored_as_float
+        alignment = int(GL.glGetIntegerv(GL.GL_PACK_ALIGNMENT))
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
+        try:
+            raw = GL.glReadPixels(
+                0, 0, width, height, GL.GL_RGBA,
+                GL.GL_FLOAT if read_floats else GL.GL_UNSIGNED_BYTE)
+        finally:
+            GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, alignment)
+        pixels = np.frombuffer(
+            raw, dtype=np.float32 if read_floats else np.uint8).reshape(height, width, 4)
+        if floats and not read_floats:
+            return pixels.astype(np.float32) / 255.0
+        return pixels.copy()
+    finally:
+        GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, saved_read)
+        GL.glDeleteFramebuffers(1, [framebuffer])
 
 
 def polygon_mode(mode: int) -> bool:

@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("glfw")
 
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 from OpenGLContext import texture
 from OpenGLContext.loaders import basisu
 from OpenGLContext.loaders.gltf import load_gltf
@@ -144,8 +145,11 @@ def test_the_context_is_asked_what_it_offers(render_scene, monkeypatch):
     found = quadrants(drawn(render_scene, scene))
     for name, colour in QUADRANTS.items():
         assert np.abs(found[name] - colour).max() <= 12, (name, found[name], colour)
-    # What the driver reports decides it: every desktop GL 3.3 driver has S3TC or BPTC.
-    assert [target for target, _format in made] in (['bc7'], ['bc1'], ['astc_4x4'])
+    # What the driver reports decides it: every desktop GL 3.3 driver has S3TC or BPTC,
+    # and ES 3 has ETC2 as core, which an ETC1S file transcodes to.
+    es = RenderCapabilities.detect().api == 'gles'
+    allowed = (['etc1'], ['bc7'], ['bc1'], ['astc_4x4']) if es else (['bc7'], ['bc1'], ['astc_4x4'])
+    assert [target for target, _format in made] in allowed
 
 
 def x3d_quad(texture_node):

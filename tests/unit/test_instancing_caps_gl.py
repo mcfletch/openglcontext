@@ -11,6 +11,7 @@ import OpenGL.GL as GL
 
 
 from OpenGLContext.passes import instancing
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 
 
 @pytest.fixture
@@ -30,7 +31,8 @@ def test_detect_capabilities_reports_live_context():
     caps = instancing.detect_capabilities(force=True)
     # A real GL 3.3+ context reports a plausible version and a non-trivial UBO
     # size, and enumerates at least one extension.
-    assert caps.version >= (3, 3)
+    es = RenderCapabilities.detect().api == 'gles'
+    assert caps.version >= ((3, 0) if es else (3, 3))
     assert caps.max_uniform_block_size >= 16384
     assert len(caps.extensions) > 0
     assert caps.max_materials() >= 1
@@ -52,6 +54,7 @@ def test_detect_capabilities_degrades_on_query_failure(monkeypatch):
         raise RuntimeError("simulated driver query failure")
 
     monkeypatch.setattr(GL, 'glGetIntegerv', boom)
+    monkeypatch.setattr(GL, 'glGetString', boom)
     caps = instancing.detect_capabilities(force=True)
     assert caps.version == (3, 3)
     assert caps.max_uniform_block_size == 16384

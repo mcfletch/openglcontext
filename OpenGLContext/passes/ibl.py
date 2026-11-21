@@ -33,7 +33,7 @@ import numpy as np
 
 from OpenGL.GL import (
     GL_TRIANGLES, GL_TEXTURE_2D, GL_TEXTURE0,
-    GL_RGBA16F, GL_RGB16F, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+    GL_RGBA, GL_RGBA16F, GL_RGB16F, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
     GL_TEXTURE_CUBE_MAP_SEAMLESS,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_LEVEL,
     GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R,
@@ -584,9 +584,11 @@ class IBLProbe(object):
             return                      # nothing built, so nothing to upload into
         glBindTexture(GL_TEXTURE_CUBE_MAP, self.env)
         for offset, arr in faces.items():
+            # The env cube is RGBA16F, and ES takes float data for one only as RGBA.
+            rgba = np.ones((arr.shape[0], arr.shape[1], 4), dtype=np.float32)
+            rgba[..., :3] = arr
             glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + offset, 0, 0, 0,
-                            arr.shape[1], arr.shape[0], GL_RGB, GL_FLOAT,
-                            np.ascontiguousarray(arr, dtype=np.float32))
+                            arr.shape[1], arr.shape[0], GL_RGBA, GL_FLOAT, rgba)
         glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
 
     def _render_equirect_env(self, fbo: int, equirect: np.ndarray) -> None:
@@ -1029,23 +1031,16 @@ class IBLProbe(object):
         irradiance faces, and for each prefilter mip six faces. This is how a
         bake keeps what a capture made (``OpenGLContext_editor.bake.probes``).
         """
-        from OpenGL.GL import glGetTexImage, GL_PACK_ALIGNMENT, glPixelStorei
-        target = GL_TEXTURE_CUBE_MAP_ARRAY if self.arrayed else GL_TEXTURE_CUBE_MAP
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-
         def faces_of(texture: Optional[int], level: int, size: int) -> list[np.ndarray]:
-            glBindTexture(target, texture or 0)
-            try:
-                if self.arrayed:
-                    data = np.asarray(glGetTexImage(target, level, GL_RGB, GL_FLOAT),
-                                      dtype=np.float32).reshape(-1, size, size, 3)
-                    return [data[6 * layer + face].copy() for face in range(6)]
-                return [np.asarray(glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
-                                                 level, GL_RGB, GL_FLOAT),
-                                   dtype=np.float32).reshape(size, size, 3)
-                        for face in range(6)]
-            finally:
-                glBindTexture(target, 0)
+            if texture is None:
+                return []
+            if self.arrayed:
+                return [glcompat.read_texture_rgba(
+                    texture, size, size, level=level, target=GL_TEXTURE_CUBE_MAP_ARRAY,
+                    layer=6 * layer + face)[..., :3] for face in range(6)]
+            return [glcompat.read_texture_rgba(
+                texture, size, size, level=level,
+                target=GL_TEXTURE_CUBE_MAP_POSITIVE_X + face)[..., :3] for face in range(6)]
         irradiance = faces_of(self.irradiance, 0, self.IRR_SIZE)
         mips = [faces_of(self.prefilter, level, max(1, self.PRE_SIZE >> level))
                 for level in range(self.PRE_LEVELS)]
@@ -1053,14 +1048,17 @@ class IBLProbe(object):
 
     def _upload_face(self, target: int, level: int, layer: int, face: int,
                      pixels: np.ndarray) -> None:
-        data = np.ascontiguousarray(pixels, dtype=np.float32)
-        height, width = data.shape[0], data.shape[1]
+        rgb = np.asarray(pixels, dtype=np.float32)
+        height, width = rgb.shape[0], rgb.shape[1]
+        # The textures are RGBA16F, and ES takes float data for one only as RGBA.
+        data = np.ones((height, width, 4), dtype=np.float32)
+        data[..., :3] = rgb
         if target == GL_TEXTURE_CUBE_MAP_ARRAY:
             glTexSubImage3D(target, level, 0, 0, 6 * layer + face, width, height, 1,
-                            GL_RGB, GL_FLOAT, data)
+                            GL_RGBA, GL_FLOAT, data)
         else:
             glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, 0, 0,
-                            width, height, GL_RGB, GL_FLOAT, data)
+                            width, height, GL_RGBA, GL_FLOAT, data)
 
     def grow(self, layers: int) -> None:
         """Make room for at least ``layers`` layers, keeping those already filled.
