@@ -10,6 +10,7 @@ import pytest
 
 glfw = pytest.importorskip("glfw")
 
+from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.multiview.views import View, ViewLayout, ViewStyle
 from tests.unit.glrender import base_env, frames_of
@@ -106,6 +107,8 @@ class TestPerViewStyle:
 
     @pytest.mark.usefixtures('env')
     def test_a_wireframe_view_draws_lines_where_its_twin_draws_faces(self, render_scene):
+        if ContextDefinition().api == 'gles':
+            pytest.skip('ES has no polygon mode: it draws every surface filled')
         wire = ViewStyle(wireframe=True)
         frames = frames_of(
             render_scene, _scene(), frames=3, size=(WIDTH, HEIGHT),

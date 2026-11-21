@@ -13,13 +13,13 @@ import numpy as np
 import pytest
 from OpenGL.GL import (
     glBindTexture,
-    glGetTexImage,
     GL_TEXTURE_CUBE_MAP,
     GL_TEXTURE_CUBE_MAP_POSITIVE_X,
     GL_RGB,
     GL_FLOAT,
 )
 
+from OpenGLContext.renderapi import glcompat
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import _compile
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
@@ -41,11 +41,8 @@ def _striped_equirect(h=64, w=128):
 
 
 def _read_cube_face(tex, face_offset, size):
-    glBindTexture(GL_TEXTURE_CUBE_MAP, tex)
-    raw = glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face_offset, 0,
-                        GL_RGB, GL_FLOAT)
-    arr = np.asarray(raw, dtype=np.float32).reshape(size, size, 3)
-    return arr
+    return glcompat.read_texture_rgba(
+        tex, size, size, target=GL_TEXTURE_CUBE_MAP_POSITIVE_X + face_offset)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')

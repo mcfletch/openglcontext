@@ -2408,7 +2408,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def _endView( self, frame: 'ViewFrame' ) -> None:
         """Undo what :meth:`_beginView` set that the next view must not inherit."""
         if self.polygonMode( frame ) is not None:
-            glPolygonMode( GL_FRONT_AND_BACK, GL_FILL )
+            glcompat.polygon_mode( GL_FILL )
 
     def setupViewLighting( self, matrix: Any, lighting: Optional['Lighting'],
                            fitted: bool = False ) -> None:
