@@ -320,9 +320,10 @@ encoding, as ``bloom.py`` does; a gradient sky and line and point colours keep
 the colour they have without bloom.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
-``tests/unit/test_webgpu_parity.py``.
+``tests/unit/test_webgpu_parity.py``.  A pointer event is resolved to the same shape and window depth as on GL
+(:ref:`webgpu-picking`).
 
-What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, the material
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, picking of lines and points, the material
 extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
 (``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and

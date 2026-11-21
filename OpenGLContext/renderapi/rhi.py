@@ -59,8 +59,8 @@ class TextureUsage(enum.Flag):
     COPY_DST = enum.auto()
 
 
-#: Bytes a pixel of each texture format takes.  Depth formats are not readable
-#: and have no entry.
+#: Bytes a pixel of each texture format takes.  Only ``depth32float`` of the depth formats
+#: is readable and has an entry.
 _PIXEL_BYTES = {
     'r8unorm': 1,
     'rg8unorm': 2,
@@ -71,6 +71,8 @@ _PIXEL_BYTES = {
     'rgba16float': 8,
     'r32float': 4,
     'rgba32float': 16,
+    'r32uint': 4,
+    'depth32float': 4,
 }
 
 
@@ -399,10 +401,12 @@ class Device(abc.ABC):
         """Run what ``frame`` recorded."""
 
     @abc.abstractmethod
-    def read_texture(self, texture: Texture, layer: int = 0, level: int = 0) -> np.ndarray:
+    def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
+                     region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
         """Mip ``level`` of ``layer`` of ``texture`` as a ``(height, width, channels)`` array, top row first.
 
-        8-bit formats read as ``uint8`` and float formats as ``float32``.
+        ``region`` is ``(x, y, width, height)`` of the level to read, the whole level where it is None.
+        8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
         """
 
     @abc.abstractmethod

@@ -26,6 +26,9 @@ in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
 Transparent surfaces are drawn as the GL pass draws them: order-independently where the definition's
 ``orderIndependentTransparency`` is on (:mod:`~OpenGLContext.passes.webgpuoit`), else blended back to front.
 
+A frame that has pointer events draws the pickable surfaces once more into an id and a depth target and
+resolves the events from them (:mod:`~OpenGLContext.passes.webgpupick`).
+
 What it does not draw: the material extensions' maps, and the overlay UI.  A shape that needs one of these is
 drawn without it.
 """
@@ -41,7 +44,8 @@ from typing import Any, NamedTuple, Optional, Union, cast
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import shadowmath, tonemapping, webgpuglass, webgpuibl, webgpuoit, webgpuscene, webgpushadow
+from OpenGLContext.passes import (
+    shadowmath, tonemapping, webgpuglass, webgpuibl, webgpuoit, webgpupick, webgpuscene, webgpushadow)
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -226,6 +230,16 @@ class _Resources:
 class _Draw:
     """One shape ready to draw this frame."""
 
+    #: Whether the draw is glass, drawn after the opaque draws and over their picture, and whether a blended
+    #: draw goes through the targets of order-independent transparency, as against blending in order.
+    glass = False
+    weighted = False
+    #: The path of the shape, set where the frame has pointer events; whether a pick can find it; and whether the
+    #: draw is one into the pick target.
+    path: Any = None
+    pickable = True
+    pick = False
+
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
                  background: bool = False, kind: str = 'mesh', mapping: Optional[bytes] = None,
@@ -247,10 +261,6 @@ class _Draw:
         self.front_face = front_face
         self.blended = blended
         self.depth = depth
-        #: Whether the draw is glass, drawn after the opaque draws and over their picture, and whether a blended
-        #: draw goes through the targets of order-independent transparency, as against blending in order.
-        self.glass = False
-        self.weighted = False
         #: Whether the shape is drawn into the shadow maps, and its world transform.
         self.caster = False
         #: False for a draw that is never a caster, text's quads, whatever its shape says.
@@ -307,6 +317,8 @@ class _Static:
         self.blended = False
         self.glass = False
         self.weighted = False
+        #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
+        self.bounded = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
         self.pictures: list[tuple[Any, Any]] = []
 
@@ -391,6 +403,10 @@ class _Planned:
         self.clear = (0.0, 0.0, 0.0, 1.0)
         #: The colour passes of the frame in order, which together draw ``draws``.
         self.steps: list[_Step] = []
+        #: Where a frame has pointer events: the events, the pick target's draws and the path each id of it names.
+        self.pick_events: list[Any] = []
+        self.pick_draws: list[_Draw] = []
+        self.pick_paths: list[Any] = []
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -489,6 +505,11 @@ class WebGPUPass:
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
+        self._pick: Optional[webgpupick.Targets] = None
+        #: Whether every shape of the frame has bounds, so that its projection is trimmed.
+        self._bounded = False
+        #: Whether the frame being planned has pointer events, so that its draws carry their paths.
+        self._picking = False
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -531,12 +552,42 @@ class WebGPUPass:
                     self.encode(device, encoder, step.draws, 0, maps, cubes)
             first = False
         self._reading_backdrop = None
+        picks = self.pick_targets(device, target.width, target.height) if planned.pick_events else None
+        if picks is not None:
+            with frame.render_pass(picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4,
+                                   extra_colors=(picks.depth,)) as encoder:
+                self.encode(device, encoder, planned.pick_draws, 0, maps, cubes)
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
         device.submit(frame)
+        if picks is not None:
+            self.deliver_picks(context, picks, planned)
         context.presentFrame()
         return True
+
+    def pick_targets(self, device: rhi.Device, width: int, height: int) -> webgpupick.Targets:
+        """The pick target for a frame of this size, made again when it changes."""
+        if self._pick is None or self._pick.size != (width, height):
+            self._pick = webgpupick.Targets(device, width, height)
+        return self._pick
+
+    def deliver_picks(self, context: Any, picks: webgpupick.Targets, planned: _Planned) -> None:
+        """Read what is under each pointer event of the frame and hand the events to the context, as the GL pass does.
+
+        The events carry the path of the nearest pickable surface, or an empty one over nothing, and
+        their view coordinate holds the pointer's pixel and the surface's window depth, with the
+        camera's matrices and the view's rectangle.
+        """
+        from OpenGLContext.passes.asyncpick import _AsyncPickMixin  # noqa: PLC0415 the GL pass's module imports GL
+
+        points = [webgpupick.pick_point(event) for event in planned.pick_events]
+        found = webgpupick.resolve(planned.pick_events, picks.read(points), planned.pick_paths)
+        width, height = picks.size
+        _projection, model_view = self.camera(context)
+        for event, (x, y), (path, depth) in zip(planned.pick_events, points, found):
+            _AsyncPickMixin._dispatchPickEvent(  # noqa: SLF001 the one place a pick event is filled in
+                self, event, [path] if path else [[]], x, y, depth, model_view, self._projection, (0, 0, width, height))
 
     def _forget(self, device: rhi.Device) -> None:
         """Drop what was made on another device: a context that was given a new one starts again."""
@@ -578,6 +629,7 @@ class WebGPUPass:
         self._reading_backdrop = None
         self._no_backdrop = None
         self._oit = None
+        self._pick = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -586,8 +638,12 @@ class WebGPUPass:
             log.info(message)
 
     # -- working out the frame ---------------------------------------------
-    def camera(self, context: Any) -> tuple[np.ndarray, np.ndarray]:
-        """``(projection, model_view)`` of the context's view platform, row-vector."""
+    #: The far plane of a frame whose shapes all have bounds, as the GL pass trims it: past the 100 units of its
+    #: background, a negative depth that the perspective matrix reads as a plane that depth never reaches.
+    TRIMMED_DEPTH = -(101 * 1.01)
+
+    def camera(self, context: Any, trim: Optional[float] = None) -> tuple[np.ndarray, np.ndarray]:
+        """``(projection, model_view)`` of the context's view platform, row-vector, the projection trimmed to ``trim`` where given."""
         getter = getattr(context, 'getViewPlatform', None)
         if getter is None:
             width, height = context.windowsystem.drawableSize()
@@ -596,7 +652,7 @@ class WebGPUPass:
             platform = viewplatform.ViewPlatform(aspect=width / float(height or 1))
         else:
             platform = getter()
-        return (np.asarray(platform.viewMatrix(), dtype=np.float64),
+        return (np.asarray(platform.viewMatrix(trim), dtype=np.float64),
                 np.asarray(platform.modelMatrix(), dtype=np.float64))
 
     def prepare(self, context: Any) -> '_Planned':
@@ -622,24 +678,44 @@ class WebGPUPass:
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
+        sky_draws = self.background_draws(device, walked, model_view, shown.exposure)
+
+        self.stats.reset()
+        self._picking = bool(context.getPickEvents())
+        draws = self.shape_draws(device, walked.shapes, model_view)
+        if self._bounded:
+            # The GL pass trims the projection's far plane where every shape has bounds.
+            projection = self.camera(context, self.TRIMMED_DEPTH)[0]
+            self._projection = projection
         frame_block = webgpuscene.pack_frame(
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom)
-        sky_draws = self.background_draws(device, walked, model_view, shown.exposure)
-
-        self.stats.reset()
-        draws = self.shape_draws(device, walked.shapes, model_view)
-        opaque = [d for d in draws if not d.blended and not d.glass]
+        opaque: list[_Draw] = []
+        glass: list[_Draw] = []
+        blended: list[_Draw] = []
+        casters: list[_Draw] = []
+        for each in draws:
+            if each.glass:
+                glass.append(each)
+            elif each.blended:
+                blended.append(each)
+            else:
+                opaque.append(each)
+            if each.caster:
+                casters.append(each)
         # Glass is drawn farthest first by where its origin is, ahead of the blended draws.
-        glass = sorted((d for d in draws if d.glass), key=lambda d: _origin_depth(d))
-        blended = sorted((d for d in draws if d.blended and not d.glass), key=lambda d: d.depth)
-        casters = [d for d in draws if d.caster]
+        glass.sort(key=_origin_depth)
+        blended.sort(key=lambda d: d.depth)
         opaque = self.collapse(device, opaque)
-        planned = _Planned(sky_draws + opaque + glass + blended, frame_block)
-        planned.steps = self.plan_steps(sky_draws + opaque, glass, blended)
+        solid = sky_draws + opaque
+        planned = _Planned(solid + glass + blended, frame_block)
+        planned.steps = self.plan_steps(solid, glass, blended)
+        planned.pick_events = self.pick_events(context)
+        if planned.pick_events:
+            planned.pick_draws, planned.pick_paths = self.pick_draws(draws)
         planned.casters = casters
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
@@ -662,7 +738,7 @@ class WebGPUPass:
         definition has it on, and of ones that blend in order; a draw that blends in order after a
         weighted run is drawn over its composite.
         """
-        steps = [_Step('colour', list(solid))]
+        steps = [_Step('colour', solid)]
 
         def add(kind: str, draws: list[_Draw]) -> None:
             if kind == 'colour' and steps[-1].kind == 'colour':
@@ -682,6 +758,47 @@ class WebGPUPass:
                 draw.weighted = False
             add('colour', blended)
         return steps
+
+    @staticmethod
+    def pick_events(context: Any) -> list[Any]:
+        """The pointer events to resolve this frame: the context's, without the moves no handler would see and with one for each pixel."""
+        events = context.getPickEvents()
+        if not events:
+            return []
+        from OpenGLContext.passes.selection import optimized_pick_events  # noqa: PLC0415 the GL pass's module imports GL
+
+        kept = list(optimized_pick_events(events, context.hasMouseMoveHandlers()).values())
+        events.clear()
+        return kept
+
+    @staticmethod
+    def pick_draws(draws: list[_Draw]) -> tuple[list[_Draw], list[Any]]:
+        """The draws of the pick target and the table of paths their ids name, from the frame's shape draws.
+
+        Each mesh is drawn on its own, not as part of an instanced group, with its place in the
+        table (from 1) as its first instance, which the shader writes as its id.  A shape of placements is
+        drawn at each, all under its one id.  A shape that cannot be picked is drawn with the id 0, and
+        hides what is behind it.
+        """
+        picks: list[_Draw] = []
+        paths: list[Any] = []
+        for draw in draws:
+            if draw.kind != 'mesh' or draw.path is None:
+                continue
+            if draw.pickable:
+                paths.append(draw.path)
+            if draw.placements is None:
+                blocks = [draw.block]
+            else:
+                assert draw.model_view is not None
+                joined = webgpuscene.placed_blocks(draw.model_view, draw.placements, draw.tail)
+                blocks = [joined[at:at + webgpuscene.OBJECT_BYTES] for at in range(0, len(joined), webgpuscene.OBJECT_BYTES)]
+            for block in blocks:
+                made = _Draw(draw.mesh, block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
+                             kind='mesh', mapping=draw.mapping, extras=draw.extras)
+                made.pick, made.first_instance = True, len(paths) if draw.pickable else webgpupick.NOTHING
+                picks.append(made)
+        return picks, paths
 
     def oit_enabled(self) -> bool:
         """Whether blended surfaces are drawn order-independently: the definition's ``orderIndependentTransparency``."""
@@ -985,6 +1102,7 @@ class WebGPUPass:
         """
         entries = []
         worlds = []
+        bounded = True
         for shape, path in shapes:
             matrix = path.transformMatrix()
             worlds.append(matrix)
@@ -994,10 +1112,12 @@ class WebGPUPass:
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
             if static.kind != 'none' and not getattr(shape, 'drawsNothing', lambda: False)():
-                entries.append((shape, static, matrix))
+                entries.append((shape, static, matrix, path))
+                bounded = bounded and static.bounded
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
         self._held_worlds = worlds
+        self._bounded = bounded
         if not entries:
             return []
         stack = np.matmul(np.asarray([e[2] for e in entries], dtype=np.float64), camera)
@@ -1005,7 +1125,7 @@ class WebGPUPass:
         depths = stack[:, 3, 2]     # the eye-space z of each shape's origin, which the GL pass orders blended shapes by
         mirrors = webgpuscene.mirrored(stack)
         draws = []
-        for index, (shape, static, matrix) in enumerate(entries):
+        for index, (shape, static, matrix, path) in enumerate(entries):
             world = np.asarray(matrix, dtype=np.float64)
             if static.kind == 'text':
                 try:
@@ -1022,13 +1142,19 @@ class WebGPUPass:
                 made[0].tail = static.tail
                 made[0].model_view = stack[index]
                 made[0].group_key = static.group_key
-                made[0].glass = static.glass
-                made[0].weighted = static.weighted and static.blended and not static.glass
+                if static.glass:
+                    made[0].glass = True
+                elif static.weighted and static.blended:
+                    made[0].weighted = True
                 placements = getattr(shape, 'instancePlacements', None)
                 made[0].placements = None if placements is None else placements()
             for each in made:
                 each.world = world
-                each.depth = float(depths[index])
+                if static.kind == 'text':
+                    each.depth = float(depths[index])
+                if self._picking:
+                    each.path = path
+                    each.pickable = bool(getattr(shape, 'pickable', True))
                 each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
                 draws.append(each)
         return draws
@@ -1102,9 +1228,20 @@ class WebGPUPass:
         if held is not None and held.device is device and held.current():
             return cast(_Static, held)
         made = self.build_static(device, shape)
+        made.bounded = self.has_bounds(shape)
         holder = cache.holder(shape, made, _STATIC_KEY)
         _depend_on_fields(holder, shape, [])
         return made
+
+    def has_bounds(self, shape: Any) -> bool:
+        """Whether ``shape`` has a bounding volume with points, which is what the GL pass asks of each shape before it trims its projection."""
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
+
+        try:
+            shape.boundingVolume(self).getPoints()
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return False
+        return True
 
     def build_static(self, device: rhi.Device, shape: Any) -> _Static:
         from OpenGLContext.passes import pbrpass
@@ -1370,7 +1507,7 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced, draw.weighted)
+               draw.instanced, draw.weighted, draw.pick)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -1418,6 +1555,12 @@ class WebGPUPass:
                           ENVIRONMENT_GROUP)
             blend = rhi.BlendState.alpha_over() if draw.blended else None
             extra: tuple[str, ...] = ()
+            if draw.pick:
+                # Ids into the pick target, the nearest surface kept by depth.
+                entries = ('vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
+                blend, color, depth_format = None, webgpupick.ID_FORMAT, webgpupick.Z_FORMAT
+                extra = (webgpupick.DEPTH_FORMAT,)
+                depth = rhi.DepthState(write=True, compare='less')
             if draw.weighted:
                 # Into the two targets of order-independent transparency, tested against the opaque depth.
                 entries = (entries[0], 'fragment_weighted')
@@ -1454,7 +1597,8 @@ class WebGPUPass:
         """
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
-        lists = [[d for d in each if not d.instanced] for each in (planned.draws, *planned.layer_draws)]
+        lists = [[d for d in each if not d.instanced]
+                 for each in (planned.draws, planned.pick_draws, *planned.layer_draws)]
         total = sum(len(each) for each in lists)
         needed = stride * total
         if total:
@@ -1470,7 +1614,7 @@ class WebGPUPass:
                     blocks[at:at + len(draw.block)] = draw.block
                     at += stride
             self._objects.write(bytes(blocks))
-        self.upload_mappings(device, planned.draws)
+        self.upload_mappings(device, planned.draws + planned.pick_draws)
         self._instances = self.upload_instances(
             device, self._instances, planned.draws, webgpuscene.OBJECT_BYTES, rhi.BufferUsage.STORAGE)
         self._caster_views = self.upload_instances(
@@ -1660,7 +1804,8 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted)
+            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
+                    draw.pick)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(

@@ -452,6 +452,38 @@ frame with no blended draw makes no targets, and with the option off the blended
 A shape that is alone in its run is still drawn through the targets, since a surface can cover itself.  The
 targets are made again when the frame changes size.
 
+.. _webgpu-picking:
+
+Picking
+~~~~~~~
+
+A frame that has pointer events (``context.addPickEvent``, as a window's clicks and moves arrive) draws
+the pickable surfaces once more into two targets and delivers the events from them, in the frame that took
+them: ``flushPendingPicks()`` has nothing in flight to wait for.
+
+* The events are the GL pass's: ``optimized_pick_events`` (:mod:`OpenGLContext.passes.selection`) drops the
+  mouse moves no handler hears and keeps one event for each pixel, as ``SelectionMixin`` does.  A frame
+  with none draws nothing extra.
+* The targets are the frame's size: an ``r32uint`` target of ids, an ``r32float`` target of window
+  depths and a ``depth32float`` buffer that keeps the nearest surface.  Each mesh is drawn on its own,
+  never in an instanced group, with its place in the frame's table of paths (from 1) as its first
+  instance, which the fragment writes.  A shape of placements is drawn at each placement under one id.
+  The fragment shades as a lit one does, so an alpha mask discards where it does and a cut-out cell
+  is not picked.  Opaque, glass and blended surfaces are drawn alike: the nearest wins whether or not it blends.
+  A shape whose ``pickable`` is false is drawn with the id 0, and hides what is behind it.
+* The pointer's texel is read from each target: ``(x, y)`` counts up from the bottom left of the view as
+  on GL.  Up to four events are read texel by texel and more from the whole targets.  The depth is a colour
+  target because a depth texture can be copied only whole.
+* An event is given its path (``[[]]`` over nothing or outside the view), the pixel and the window depth
+  as ``viewCoordinate`` (1 where nothing was drawn), the camera's model-view and projection matrices and the
+  view's rectangle, through the same dispatch as the GL pass.
+
+The depth is the GL pass's to within 2e-7 because the projection is the same: where every shape has a
+bounding volume, the pass trims the projection's far plane as the GL pass does
+(``greatestDepth``, a depth of ``-101 * 1.01``, which the perspective matrix reads as a plane depth never
+reaches), and draws with the platform's own far plane where one shape has none.  Lines, points and the
+layers of an X3D layer stack are not picked on WebGPU, and a frame has one view.
+
 .. _webgpu-point-shadows:
 
 Point-light shadows

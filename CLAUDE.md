@@ -342,6 +342,8 @@ OpenGLContext/
 │   │                 # vertex and uniform packing, light records, the scene walk
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
+│   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels
+│   │                 # and the paths they name -- docs/renderapi.rst#webgpu-picking
 │   ├── webgpuoit.py  # Order-independent transparency on WebGPU: the weighted targets,
 │   │                 # their composite and the runs of draws -- docs/renderapi.rst#webgpu-oit
 │   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it

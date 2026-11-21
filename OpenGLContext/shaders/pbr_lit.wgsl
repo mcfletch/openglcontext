@@ -209,6 +209,20 @@ fn vertex_instanced_mapped(input: MappedInput, @builtin(instance_index) instance
     return place(input, instances[instance], instance);
 }
 
+// A draw into the pick targets: the draw's index in the frame's pick table is its first instance, which
+// the fragment writes as the id of the surface it is on, with the surface's window depth.  The fragment shades as a
+// lit one does so that it discards where a lit one does (an alpha mask), and the colour is not kept.
+@vertex
+fn vertex_pick(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+                 object, instance);
+}
+
+@vertex
+fn vertex_pick_mapped(input: MappedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(input, object, instance);
+}
+
 // The coordinates a map is read at: the channel's coordinate set, through its transform.
 fn uv_for(channel: u32, uv0: vec2<f32>, uv1: vec2<f32>) -> vec2<f32> {
     let code = (mapping.codes.x >> (5u * channel)) & 31u;
@@ -724,6 +738,20 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
 @fragment
 fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     return shade(input, front, instances[input.instance]);
+}
+
+struct PickOutput {
+    @location(0) id: u32,
+    @location(1) depth: f32,
+}
+
+@fragment
+fn fragment_pick(input: VertexOutput, @builtin(front_facing) front: bool) -> PickOutput {
+    _ = shade(input, front, object);
+    var out: PickOutput;
+    out.id = input.instance;
+    out.depth = input.clip.z;
+    return out;
 }
 
 // A transparent surface drawn into the two targets of order-independent transparency (oit.py): its colour

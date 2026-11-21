@@ -611,7 +611,19 @@ the scene on WebGPU and by the GL pass's sort key on GL; the scenes avoid one. G
 transparent spheres under a sun, completion waited for after each frame, 60 frames a run, GPU idle before each, three alternating runs under the bench
 lock, median of the run medians): 2.15 ms with the option off, 2.20 ms on (runs 2.15, 2.15, 1.99 and 1.93, 2.33, 2.20).
 
+Increment 2026-11-21 (picking, branch `wgpu-parity`): a frame with pointer events draws the surfaces once more into an `r32uint` id target, an `r32float`
+depth target and a `depth32float` buffer (`passes/webgpupick.py`, `vertex_pick` and `fragment_pick` of `pbr_lit.wgsl`), each mesh on its own with its place in the frame's table
+of paths as its first instance, and delivers the events through `_AsyncPickMixin._dispatchPickEvent` in the frame that took them. The event filter moved out of
+`SelectionMixin` to `optimized_pick_events`. The depth target is a colour target because wgpu copies a depth texture only whole. The pass trims its projection's far plane
+to `-101 * 1.01` where every shape has a bounding volume, as `greatestDepth` does, which makes the window depth the GL pass's (it differed by 0.003 before). The RHI
+reads a region of a texture, `r32uint` and `depth32float`. Eight pick scenes of 25 points (a row of shapes, a veil in front of a box, glass, a shape that cannot be picked, a
+cut-out, eight spheres of one instanced group, placements, text): the shape at every point and the depth within 1.8e-7 of GL's. Not done: lines, points and X3D layers are not picked, and the readback is synchronous (a texel
+is a submit and a wait). Cost (Radeon 8060S, RADV, 1280 by 720, 150 spheres under a sun, shadows on, completion waited for, GPU idle, under the bench lock, median of 40
+frames in each of three runs): 3.36, 3.36 and 3.58 ms a frame, and 7.53, 7.70 and 7.84 ms for a frame that takes one pick (150 draws one by one into the targets and two
+texel reads). A frame with no event is unchanged: `prepare` for 1500 spheres is 16.8, 16.9 and 16.7 ms against 17.0, 16.6 and 16.7 ms before the work of this branch's
+transparency and picking steps (lavapipe, median of 60).
+
 Not drawn on WebGPU: the material extensions' maps,
-X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
+X3D's Phong lighting for a document and the overlay UI. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

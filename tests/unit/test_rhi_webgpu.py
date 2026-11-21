@@ -963,3 +963,68 @@ class TestSeveralTargets:
         assert got[0] == pytest.approx(0.75), 'colours add'
         assert got[3] == pytest.approx(0.25), 'the alpha keeps the product of what each lets through, 1 * 0.5 * 0.5'
         assert device.read_texture(second)[2, 2][0] == pytest.approx(2.0), 'the second target adds too'
+
+
+ID_SHADER = """
+struct Block { id: vec4<u32>, };
+@group(0) @binding(0) var<uniform> block: Block;
+
+@vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(corner * 2.0 - 1.0, 0.25, 1.0);
+}
+
+@fragment fn write_id() -> @location(0) u32 { return block.id.x; }
+"""
+
+
+class TestReadingTexels:
+    """The texels of a texture, all of them or a region: integers, depths and floats."""
+
+    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC
+
+    def drawn_ids(self, device, ident):
+        ids = device.create_texture(4, 4, 'r32uint', self.USAGE)
+        depth = device.create_texture(4, 4, 'depth32float', self.USAGE)
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=ID_SHADER, vertex_entry='screen', fragment_entry='write_id',
+            bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),), color_format='r32uint',
+            depth_format='depth32float', depth=rhi.DepthState(write=True, compare='less')))
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array((ident, 0, 0, 0), np.uint32))
+        frame = device.begin_frame()
+        with frame.render_pass(ids, depth, clear=(0, 0, 0, 0)) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]))
+            pass_.draw(3)
+        device.submit(frame)
+        return ids, depth
+
+    def test_an_integer_texture_reads_as_integers(self, device):
+        ids, _depth = self.drawn_ids(device, 70000)
+        got = device.read_texture(ids)
+        assert got.dtype == np.uint32 and got.shape == (4, 4, 1)
+        assert (got == 70000).all()
+
+    def test_a_depth_texture_reads_as_the_depth_that_was_drawn(self, device):
+        _ids, depth = self.drawn_ids(device, 1)
+        got = device.read_texture(depth)
+        assert got.shape == (4, 4, 1) and (got == 0.25).all()
+
+    def test_a_region_is_read_where_it_is(self, device):
+        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        texels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
+        texture.write(texels)
+        got = device.read_texture(texture, region=(2, 3, 3, 2))
+        assert got.shape == (2, 3, 4)
+        assert (got == texels[3:5, 2:5]).all()
+
+    def test_a_single_texel_is_a_region(self, device):
+        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        texels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
+        texture.write(texels)
+        assert device.read_texture(texture, region=(7, 7, 1, 1))[0, 0].tolist() == texels[7, 7].tolist()
+
+    def test_a_region_past_the_level_is_refused(self, device):
+        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC)
+        with pytest.raises(ValueError, match='region.*8x8'):
+            device.read_texture(texture, region=(6, 0, 3, 1))

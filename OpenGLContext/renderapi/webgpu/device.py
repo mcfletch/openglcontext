@@ -481,7 +481,8 @@ class WebGPUDevice(rhi.Device):
         assert isinstance(frame, _Frame)
         self.wgpu.queue.submit([frame.encoder.finish()])
 
-    def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0) -> np.ndarray:
+    def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0,
+                     region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
         self._alive()
         assert isinstance(texture, _Texture)
         if not 0 <= level < texture.mip_levels:
@@ -489,14 +490,19 @@ class WebGPUDevice(rhi.Device):
         if not 0 <= layer < max(texture.layers, 1):
             raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(texture.layers, 1)))
         pixel = rhi.bytes_per_pixel(texture.format)
-        width, height = max(texture.width >> level, 1), max(texture.height >> level, 1)
+        level_width, level_height = max(texture.width >> level, 1), max(texture.height >> level, 1)
+        x, y, width, height = (0, 0, level_width, level_height) if region is None else region
+        if x < 0 or y < 0 or width < 1 or height < 1 or x + width > level_width or y + height > level_height:
+            raise ValueError('the region %s is not inside the %dx%d level' % ((x, y, width, height), level_width, level_height))
         data = self.wgpu.queue.read_texture(
-            {'texture': texture.wgpu, 'mip_level': level, 'origin': (0, 0, layer)},
+            {'texture': texture.wgpu, 'mip_level': level, 'origin': (x, y, layer)},
             {'bytes_per_row': width * pixel}, (width, height, 1))
         if texture.format.endswith(('unorm', 'unorm-srgb')):
             dtype: Any = np.uint8
         elif texture.format.endswith('16float'):
             dtype = np.float16
+        elif texture.format.endswith('uint'):
+            dtype = np.uint32
         else:
             dtype = np.float32
         flat = np.frombuffer(data, dtype=dtype)

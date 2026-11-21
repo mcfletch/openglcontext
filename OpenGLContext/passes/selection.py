@@ -33,7 +33,52 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-__all__ = ['SelectionFBO', 'SelectionBufferFBO', 'SelectionMixin']
+__all__ = ['SelectionFBO', 'SelectionBufferFBO', 'SelectionMixin', 'optimized_pick_events']
+
+
+def optimized_pick_events(events: dict, has_move_handlers: bool) -> dict:
+    """``events`` without the moves nobody listens to, and one event for each distinct pixel.
+
+    - A mouse-move event is dropped where ``has_move_handlers`` is false: no handler would see it.
+    - Events are kept one for each ``(type, pixel)``, the latest, so a flood of moves costs one
+      pick a pixel.  A button event is also told apart by its pick key: a press and its release
+      share a pixel by definition, as does every notch of a wheel, and dropping either half of
+      a pair loses the whole input.
+    """
+    if not events:
+        return events
+
+    original_count = len(events)
+    optimized: dict[Any, Any] = {}
+    filtered_move_count = 0
+
+    for _key, event in events.items():
+        event_type = getattr(event, 'type', 'unknown')
+
+        if event_type == 'mousemove' and not has_move_handlers:
+            filtered_move_count += 1
+            continue
+
+        # Where the pointer is now is all a move has to say and moves arrive in floods, so one per
+        # pixel is plenty.
+        pick_point = event.getPickPoint()
+        pixel_x, pixel_y = int(pick_point[0]), int(pick_point[1])
+        distinguisher = (None if event_type == 'mousemove'
+                         else event.getPickKey())
+        dedup_key = (event_type, pixel_x, pixel_y, distinguisher)
+        optimized[dedup_key] = event
+
+    final_count = len(optimized)
+    if original_count > 1 and (filtered_move_count > 0 or final_count < original_count):
+        log.debug(
+            "Pick event optimization: %d -> %d events "
+            "(filtered %d moves, deduped %d)",
+            original_count, final_count,
+            filtered_move_count,
+            original_count - filtered_move_count - final_count
+        )
+
+    return optimized
 
 
 class SelectionMixin(_AsyncPickMixin):
@@ -79,70 +124,16 @@ class SelectionMixin(_AsyncPickMixin):
     _has_mousemove_handlers: Optional[bool] = None
 
     def _optimizePickEvents(self, context: Any, events: dict) -> dict:
-        """Optimize pick events by filtering and de-duplicating.
+        """Optimize pick events by filtering and de-duplicating (:func:`optimized_pick_events`).
 
-        Optimizations:
-        1. Skip mouse-move events if no mousemove/mousein/mouseout handlers registered
-        2. De-duplicate events to only keep one per unique pixel coordinate
-
-        Args:
-            context: The rendering context
-            events: Dictionary of pick events
-
-        Returns:
-            Optimized dictionary of pick events (may be empty)
+        Whether mouse-move events have handlers is asked of the context once and kept in
+        ``_has_mousemove_handlers``, which the pass clears each frame.
         """
         if not events:
             return events
-
-        original_count = len(events)
-
-        # Check if we have mouse-move handlers (cache per frame for performance)
         if self._has_mousemove_handlers is None:
             self._has_mousemove_handlers = context.hasMouseMoveHandlers()
-
-        has_move_handlers = self._has_mousemove_handlers
-
-        # Filter and de-duplicate events
-        # Key: (type, pixel_x, pixel_y) -> event (keeps latest)
-        optimized = {}
-        filtered_move_count = 0
-
-        for _key, event in events.items():
-            event_type = getattr(event, 'type', 'unknown')
-
-            # Skip mouse-move events if no handlers are registered
-            if event_type == 'mousemove' and not has_move_handlers:
-                filtered_move_count += 1
-                continue
-
-            # De-duplicate by pixel, but only across events that are genuinely
-            # the same news twice.  Where the pointer is now is all a move has
-            # to say and moves arrive in floods, so one per pixel is plenty.
-            # Button events at one pixel are not redundant: a press and its
-            # release share a pixel by definition, as does every notch of a
-            # wheel, and dropping either half of a pair loses the whole input.
-            pick_point = event.getPickPoint()
-            pixel_x, pixel_y = int(pick_point[0]), int(pick_point[1])
-            distinguisher = (None if event_type == 'mousemove'
-                             else event.getPickKey())
-            dedup_key = (event_type, pixel_x, pixel_y, distinguisher)
-
-            # Always keep the latest event for each unique position
-            optimized[dedup_key] = event
-
-        # Log optimization results if significant
-        final_count = len(optimized)
-        if original_count > 1 and (filtered_move_count > 0 or final_count < original_count):
-            log.debug(
-                "Pick event optimization: %d -> %d events "
-                "(filtered %d moves, deduped %d)",
-                original_count, final_count,
-                filtered_move_count,
-                original_count - filtered_move_count - final_count
-            )
-
-        return optimized
+        return optimized_pick_events(events, self._has_mousemove_handlers)
 
     def processPickEventsFromBuffer(self, mode: Any, events: dict) -> None:
         """Process pick events using the cached MRT selection buffer.
