@@ -23,6 +23,7 @@ from OpenGL.GL import (
     GL_BACK, GL_CCW, GL_CULL_FACE, GL_FRONT, glCullFace, glDisable, glEnable, glFrontFace,
 )
 from OpenGLContext import renderoptions
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha
@@ -941,45 +942,15 @@ def detect_capabilities(force: bool = False) -> GLCapabilities:
     global _CAPS_CACHE
     if _CAPS_CACHE is not None and not force:
         return _CAPS_CACHE
-    try:
-        from OpenGL.GL import (
-            glGetIntegerv, GL_MAX_UNIFORM_BLOCK_SIZE,
-            GL_MAJOR_VERSION, GL_MINOR_VERSION, GL_NUM_EXTENSIONS,
-            GL_EXTENSIONS,
-        )
-        try:
-            major = int(glGetIntegerv(GL_MAJOR_VERSION))
-            minor = int(glGetIntegerv(GL_MINOR_VERSION))
-        except Exception:
-            major, minor = 3, 3
-        try:
-            block = int(glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE))
-        except Exception:
-            block = 16384
-
-        exts = set()
-        try:
-            from OpenGL.GL import glGetStringi
-            n = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-            for i in range(n):
-                s = glGetStringi(GL_EXTENSIONS, i)
-                if s:
-                    exts.add(s.decode('latin-1') if isinstance(s, bytes) else str(s))
-        except Exception:
-            pass
-
-        ver = (major, minor)
-        ge43 = ver >= (4, 3)
-        caps = GLCapabilities(
-            version=ver,
-            max_uniform_block_size=block,
-            ssbo=ge43 or 'GL_ARB_shader_storage_buffer_object' in exts,
-            multi_draw_indirect=ge43 or 'GL_ARB_multi_draw_indirect' in exts,
-            bindless_texture='GL_ARB_bindless_texture' in exts,
-            extensions=exts,
-        )
-    except Exception:
-        caps = GLCapabilities()
+    device = RenderCapabilities.detect(force=force)
+    caps = GLCapabilities(
+        version=device.version,
+        max_uniform_block_size=int(device.limit('max_uniform_block_size', 16384) or 16384),
+        ssbo=device.has('storage_buffers'),
+        multi_draw_indirect=device.has('multi_draw_indirect'),
+        bindless_texture=device.has_extension('GL_ARB_bindless_texture'),
+        extensions=device.extensions,
+    )
     _CAPS_CACHE = caps
     return caps
 
