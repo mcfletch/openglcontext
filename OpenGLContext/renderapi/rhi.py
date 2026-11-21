@@ -287,6 +287,14 @@ class RenderPassEncoder(abc.ABC):
     """The commands of one render pass."""
 
     @abc.abstractmethod
+    def set_area(self, x: int, y: int, width: int, height: int) -> None:
+        """Draw into the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left.
+
+        The viewport and the scissor rectangle are both set to it: clip space maps onto the rectangle, and nothing is
+        written outside it.  A pass draws into the whole target until this is called.
+        """
+
+    @abc.abstractmethod
     def set_pipeline(self, pipeline: Pipeline) -> None:
         """Draw with ``pipeline`` from here."""
 

@@ -40,6 +40,9 @@ light scope, a back material and ``FillProperties`` (``docs/renderapi.rst``, ``w
 X3D's ``MultiTexture``, cube map and 3D texture layers and the texture projectors are drawn as the GL pass draws them
 (:mod:`~OpenGLContext.passes.webgpulayers`), and a ``SpecularGlossinessMaterial`` by the flag of its block.
 
+A scene with a ``LayerSet`` or ``Viewport`` nodes, or a context with several views, is drawn as the parts of
+:mod:`~OpenGLContext.passes.webgpuparts`: each part a rectangle drawn through a camera with its own lights, background and draws.
+
 Materials with a ``VolumeScatterMaterialExtension`` have their light scattered beneath the surface, from a buffer their opaque draws fill
 first (:mod:`~OpenGLContext.passes.webgpuscatter`).
 
@@ -47,6 +50,7 @@ What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the 
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import logging
@@ -61,7 +65,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpuscatter, webgpuscene, webgpushadow)
+    webgpuparts, webgpuscatter, webgpuscene, webgpushadow)
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -358,6 +362,8 @@ class _PickBatch(NamedTuple):
     model_view: np.ndarray
     projection: np.ndarray
     viewport: tuple[int, int, int, int]
+    #: For a frame of several parts, each part with its camera's model-view and projection, bottom first.
+    parts: list[tuple[webgpuparts.Part, np.ndarray, np.ndarray]] = []
 
 
 class _Found:
@@ -494,6 +500,15 @@ class _Planned:
         self.pick_paths: list[Any] = []
         #: The opaque and glass draws whose material scatters light beneath its surface: the draws of the scatter buffer.
         self.scatter_draws: list[_Draw] = []
+        #: The part of the frame this plan draws (None for a frame of one), the shapes' draws before they were collapsed
+        #: into groups, whether the part reads the shadow maps, and for the plan navigation drives, the plans of every part of the frame.
+        self.part: Optional[webgpuparts.Part] = None
+        self.model_view: np.ndarray = np.identity(4)
+        self.projection: np.ndarray = np.identity(4)
+        self.frame_slot = 0
+        self.draws_of_shapes: list[_Draw] = []
+        self.reads_shadows = True
+        self.stack: list[_Planned] = []
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -595,6 +610,8 @@ class WebGPUPass:
         self._cubes: Optional[rhi.Texture] = None
         self._no_cubes: Optional[rhi.Texture] = None
         self._shadow_buffer: Optional[rhi.Buffer] = None
+        #: The ``Shadows`` block of no shadows, which a part that reads no shadow maps is drawn with.
+        self._shadows_off_buffer: Optional[rhi.Buffer] = None
         #: The environment probe, what it was chosen from, the source chosen last and the key it was chosen at,
         #: and the textures a draw binds where there is no probe.
         self._probe: Optional[webgpuibl.Probe] = None
@@ -613,11 +630,15 @@ class WebGPUPass:
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
         self._pick: Optional[webgpupick.Targets] = None
+        #: What the parts of a frame share from one frame to the next.
+        self._part_state = webgpuparts.PartState()
         #: The scatter buffer of the target's size, the one the colour passes being encoded read, whether the pass being
         #: encoded fills it, the buffer of no light that other draws read, and the samples a lit draw reads it by.
         self._scatter: Optional[webgpuscatter.ScatterTargets] = None
         self._reading_scatter: Optional[webgpuscatter.ScatterTargets] = None
         self._scattering = False
+        #: Whether the plan being encoded reads no shadow maps: a layer other than the one navigation drives.
+        self._shadows_off = False
         self._no_scatter: Optional[rhi.Texture] = None
         self._scatter_samples: Optional[rhi.Buffer] = None
         #: The picks the GPU has not finished, oldest first.
@@ -649,48 +670,77 @@ class WebGPUPass:
         cubes = self.shadow_cubes(device, planned.shadows)
         self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
+        stack = planned.stack or [planned]
         for index, layer_draws in enumerate(planned.layer_draws):
             drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
             with frame.render_pass(None, drawn_into, depth_layer=layer) as encoder:
-                self.encode(device, encoder, layer_draws, 1 + index, maps, cubes)
+                self.encode(device, encoder, layer_draws, len(stack) + index, maps, cubes)
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
-        self._reading_backdrop = None
-        self._reading_scatter = None
-        if planned.scatter_draws:
-            scattered = self.scatter_targets(device, target.width, target.height)
-            self._scattering = True
-            with frame.render_pass(scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0)) as encoder:
-                self.encode(device, encoder, planned.scatter_draws, 0, maps, cubes)
-            self._scattering = False
-            self._reading_scatter = scattered
         first = True
-        for step in planned.steps:
-            if step.kind == 'backdrop':
-                backdrop = self.backdrop_for(device, target.width, target.height)
-                backdrop.record(frame, target)
-                self._reading_backdrop = backdrop
-                continue
-            if step.kind == 'weighted':
-                targets = self.oit_targets(device, target.width, target.height)
-                with frame.render_pass(targets.accumulated, system.depth, clear=webgpuoit.CLEAR, keep_depth=True,
-                                       extra_colors=(targets.weights,)) as encoder:
-                    self.encode(device, encoder, step.draws, 0, maps, cubes)
-                targets.compose(frame, target)
-            else:
-                with frame.render_pass(target, system.depth, clear=planned.clear if first else None,
-                                       keep_depth=not first) as encoder:
-                    self.encode(device, encoder, step.draws, 0, maps, cubes)
-            first = False
+        for plan in stack:
+            self._reading_backdrop = None
+            self._reading_scatter = None
+            self._shadows_off = not plan.reads_shadows
+            area = self.part_area(plan, target)
+            if plan.part is not None and plan.part.layer is not None and plan.part.layer.first and not plan.part.layer.bottom:
+                # A layer above the bottom of the stack clears the depth where it is drawn.
+                self.reset_depth(device, frame, system.depth, area)
+            if plan.scatter_draws:
+                scattered = self.scatter_targets(device, target.width, target.height)
+                self._scattering = True
+                with frame.render_pass(scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0)) as encoder:
+                    if area is not None:
+                        encoder.set_area(*area)
+                    self.encode(device, encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
+                self._scattering = False
+                self._reading_scatter = scattered
+            for step in plan.steps:
+                if step.kind == 'backdrop':
+                    backdrop = self.backdrop_for(device, target.width, target.height)
+                    backdrop.record(frame, target)
+                    self._reading_backdrop = backdrop
+                    continue
+                if step.kind == 'weighted':
+                    targets = self.oit_targets(device, target.width, target.height)
+                    with frame.render_pass(targets.accumulated, system.depth, clear=webgpuoit.CLEAR, keep_depth=True,
+                                           extra_colors=(targets.weights,)) as encoder:
+                        if area is not None:
+                            encoder.set_area(*area)
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                    targets.compose(frame, target)
+                else:
+                    with frame.render_pass(target, system.depth, clear=stack[0].clear if first else None,
+                                           keep_depth=not first) as encoder:
+                        if area is not None:
+                            encoder.set_area(*area)
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                first = False
         self._reading_backdrop = None
         self._reading_scatter = None
+        self._shadows_off = False
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events else None
         reading = None
         if picks is not None:
-            with frame.render_pass(picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4,
-                                   extra_colors=(picks.depth,)) as encoder:
-                self.encode(device, encoder, planned.pick_draws, 0, maps, cubes)
+            drawn_first = True
+            for plan in stack:
+                part = plan.part
+                if part is not None and part.layer is not None and not part.layer.plan.pickable:
+                    continue    # a layer that is not pickable writes no ids, so a pick passes through it
+                area = self.part_area(plan, target)
+                if part is not None and part.layer is not None and part.layer.first and not part.layer.bottom:
+                    self.reset_depth(device, frame, picks.z, area)
+                with frame.render_pass(picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4 if drawn_first else None,
+                                       extra_colors=(picks.depth,), keep_depth=not drawn_first) as encoder:
+                    if area is not None:
+                        encoder.set_area(*area)
+                    self.encode(device, encoder, plan.pick_draws, plan.frame_slot, maps, cubes)
+                drawn_first = False
+            if drawn_first:
+                with frame.render_pass(picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4,
+                                       extra_colors=(picks.depth,)):
+                    pass
             reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
@@ -701,6 +751,29 @@ class WebGPUPass:
         self.deliver_ready_picks(context)
         context.presentFrame()
         return True
+
+    @staticmethod
+    def part_area(plan: '_Planned', target: rhi.Texture) -> Optional[tuple[int, int, int, int]]:
+        """The area of ``target`` the plan's part is drawn into, or None for a plan that draws the whole of it."""
+        part = plan.part
+        if part is None:
+            return None
+        area = webgpuparts.area_of(part, target.height)
+        return None if area == (0, 0, target.width, target.height) else area
+
+    def reset_depth(self, device: rhi.Device, frame: rhi.Frame, depth: rhi.Texture,
+                    area: Optional[tuple[int, int, int, int]]) -> None:
+        """Put the far depth in ``area`` of ``depth`` (all of it where None), where a layer clears the depth buffer."""
+        key = ('depth-reset', depth.format)
+        if key not in self._pipelines:
+            self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
+                shader=shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
+                depth_format=depth.format, depth=rhi.DepthState(write=True, compare='always')))
+        with frame.render_pass(None, depth, keep_depth=True) as encoder:
+            if area is not None:
+                encoder.set_area(*area)
+            encoder.set_pipeline(self._pipelines[key])
+            encoder.draw(3)
 
     def scatter_targets(self, device: rhi.Device, width: int, height: int) -> webgpuscatter.ScatterTargets:
         """The scatter buffer for a frame of this size, made again when it changes."""
@@ -739,9 +812,10 @@ class WebGPUPass:
         keeps the camera of the frame it was drawn in.
         """
         _projection, model_view = self.camera(context)
+        parts = [(each.part, each.model_view, each.projection) for each in planned.stack if each.part is not None]
         self._pick_batches.append(_PickBatch(
             planned.pick_events, read, [webgpupick.pick_point(event) for event in planned.pick_events],
-            planned.pick_paths, model_view, self._projection, (0, 0, size[0], size[1])))
+            planned.pick_paths, model_view, self._projection, (0, 0, size[0], size[1]), parts))
         while len(self._pick_batches) > self.MAX_PICKS_IN_FLIGHT:
             self.deliver_batch(self._pick_batches.pop(0))
 
@@ -784,8 +858,34 @@ class WebGPUPass:
 
         found = webgpupick.resolve(batch.events, batch.read.result(), batch.paths)
         for event, (x, y), (path, depth) in zip(batch.events, batch.points, found):
+            matrices, layer = (batch.model_view, batch.projection, batch.viewport), None
+            if batch.parts:
+                depth, matrices, layer = self.resolve_pick(batch.parts, (x, y), path, depth)
             _AsyncPickMixin._dispatchPickEvent(  # noqa: SLF001 the one place a pick event is filled in
-                self, event, [path] if path else [[]], x, y, depth, batch.model_view, batch.projection, batch.viewport)
+                self, event, [path] if path else [[]], x, y, depth, *matrices, layer)
+
+    @staticmethod
+    def resolve_pick(parts: list[tuple[webgpuparts.Part, np.ndarray, np.ndarray]], point: tuple[int, int], path: Any,
+                     depth: float) -> tuple[float, tuple[Any, Any, Any], Any]:
+        """``(depth, (model-view, projection, rectangle), layer)`` a pick at ``point`` is resolved through.
+
+        The parts are those of the view the point is in.  In a layer stack the pick is resolved through the layer that drew the path
+        it hit, and where a layer drawn after it cleared the depth there the depth is measured on the shape
+        (:func:`~OpenGLContext.multiview.layers.resolve_pick`); a hit on nothing goes through the part navigation drives.  In a
+        frame of views the pick is the view's camera with the depth read.
+        """
+        from OpenGLContext.multiview import layers  # noqa: PLC0415 kept with its use
+
+        mine = [each for each in parts if each[0].view.contains(*point)] or parts
+        if all(each[0].layer is not None for each in mine):
+            picked = [layers.PickedPart(cast(layers.LayerPart, each[0].layer), each[1], each[2], each[0].rect)
+                      for each in mine]
+            navigated = next((index for index, each in enumerate(mine) if each[0].navigated), 0)
+            index, found = layers.resolve_pick(picked, navigated, path, point, depth)
+            chosen = picked[index]
+            return found, (chosen.modelview, chosen.projection, chosen.rect), chosen.part.plan.node
+        part, model_view, projection = mine[0]
+        return depth, (model_view, projection, part.rect), None
 
     def _forget(self, device: rhi.Device) -> None:
         """Drop what was made on another device: a context that was given a new one starts again."""
@@ -824,6 +924,7 @@ class WebGPUPass:
         self._cubes = None
         self._no_cubes = None
         self._shadow_buffer = None
+        self._shadows_off_buffer = None
         self._probe = None
         self._probe_failed = None
         self._source = None
@@ -853,21 +954,30 @@ class WebGPUPass:
     #: background, a negative depth that the perspective matrix reads as a plane that depth never reaches.
     TRIMMED_DEPTH = -(101 * 1.01)
 
-    def camera(self, context: Any, trim: Optional[float] = None) -> tuple[np.ndarray, np.ndarray]:
-        """``(projection, model_view)`` of the context's view platform, row-vector, the projection trimmed to ``trim`` where given."""
-        getter = getattr(context, 'getViewPlatform', None)
-        if getter is None:
-            width, height = context.windowsystem.drawableSize()
-            from OpenGLContext.move import viewplatform
+    def camera(self, context: Any, trim: Optional[float] = None, platform: Any = None
+               ) -> tuple[np.ndarray, np.ndarray]:
+        """``(projection, model_view)`` of the view platform, row-vector, the projection trimmed to ``trim`` where given.
 
-            platform = viewplatform.ViewPlatform(aspect=width / float(height or 1))
-        else:
-            platform = getter()
+        The platform is ``platform`` where one is given, else the context's.
+        """
+        if platform is None:
+            getter = getattr(context, 'getViewPlatform', None)
+            if getter is None:
+                width, height = context.windowsystem.drawableSize()
+                from OpenGLContext.move import viewplatform
+
+                platform = viewplatform.ViewPlatform(aspect=width / float(height or 1))
+            else:
+                platform = getter()
         return (np.asarray(platform.viewMatrix(trim), dtype=np.float64),
                 np.asarray(platform.modelMatrix(), dtype=np.float64))
 
     def prepare(self, context: Any) -> '_Planned':
-        """The draws of this frame, in order, with its uniform blocks and its shadow maps' draws."""
+        """The draws of this frame, in order, with its uniform blocks and its shadow maps' draws.
+
+        A frame of several views or an X3D layer stack is drawn as its parts (:mod:`~OpenGLContext.passes.webgpuparts`);
+        the answer is then the plan of the part navigation drives, whose ``stack`` holds the plan of every part, bottom first.
+        """
         device = self._device
         assert device is not None
         self._frames += 1
@@ -875,10 +985,118 @@ class WebGPUPass:
         quality.use(*quality.chosen(context))
         nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = webgpuscene.walk(nodes, self._paths)
-        navigation = self.bind_cameras(context, scene, walked)
-        projection, model_view = self.camera(context)
-        self._projection = projection
+        self.stats.reset()
+        self._picking = bool(context.getPickEvents())
+        window = context.windowsystem.drawableSize()
+        parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
+        if parts is None:
+            navigation = self.bind_cameras(context, scene, walked)
+            self.place_layouts(walked, None, window)
+            planned = self.prepare_part(context, scene, walked, None, navigation, window)
+        else:
+            planned = self.prepare_stack(context, scene, walked, parts, window)
+        planned.pick_events = self.pick_events(context)
+        if planned.pick_events:
+            stack = planned.stack or [planned]
+            paths: list[Any] = []
+            for each in stack:
+                each.pick_draws, found = self.pick_draws(each.draws_of_shapes, len(paths))
+                paths.extend(found)
+            planned.pick_paths = paths
+        return planned
 
+    def prepare_stack(self, context: Any, scene: Any, walked: Any, parts: list[webgpuparts.Part],
+                      window: tuple[int, int]) -> '_Planned':
+        """The plans of the parts of a frame, bottom first, and the one navigation drives with ``stack`` set.
+
+        The viewpoint and navigation the context's camera binds are the navigated layer's.  A layer navigation does not drive is
+        seen from the viewpoint it binds, or from X3D's default.  The layout nodes are placed for the cameras of the parts
+        that draw them, before any part is planned.
+        """
+        navigated = next((part for part in parts if part.navigated), parts[0])
+        active = self._part_state.restrict(walked, navigated)
+        bound = self.bind_cameras(context, scene, active)
+        shadows_for = next((part for part in parts if part.fitted and part.navigated), navigated)
+        for part in parts:
+            if not part.driven:
+                part.camera = self._part_state.cameras.camera(
+                    part.node, [p for p in walked.viewpoints if webgpuparts.layers.layer_of(p) is part.node])
+        self.place_layouts(walked, parts, window)
+        plans = []
+        for part in parts:
+            visible = self._part_state.restrict(walked, part)
+            node = bound if part.driven else None
+            if not part.driven:
+                path = binding.current_path(list(visible.navigations))
+                node = None if path is None else path[-1]
+            plans.append(self.prepare_part(context, scene, visible, part, node, window,
+                                           shadows=part is shadows_for, reads_shadows=self.reads_shadows(parts, part, navigated)))
+        primary = plans[parts.index(shadows_for)]
+        primary.stack = plans
+        return primary
+
+    @staticmethod
+    def reads_shadows(parts: list[webgpuparts.Part], part: webgpuparts.Part, navigated: webgpuparts.Part) -> bool:
+        """Whether ``part`` reads the shadow maps: every part of a frame that is not a stack, and the parts of the navigated layer of one."""
+        return part.layer is None or part.node is navigated.node
+
+    def place_layouts(self, walked: Any, parts: Optional[list[webgpuparts.Part]], window: tuple[int, int]) -> None:
+        """Place the ``LayoutLayer``, ``LayoutGroup`` and ``ScreenGroup`` nodes for the camera and rectangle of the part that draws each.
+
+        A frame of one part (``parts`` None) places them all for the context's camera and the whole target.
+        """
+        if not walked.placed:
+            return
+        from OpenGLContext.multiview import layers
+        from OpenGLContext.scenegraph import layout
+        from vrml.x3d import nodes as x3dnodes
+
+        if parts is None:
+            projection, model_view = self.camera(self.context)
+            whole = layout.LayoutEye(model_view, projection, (int(window[0]), int(window[1])))
+            layout.place_layouts(walked.placed, lambda path: whole)
+            return
+        eyes = []
+        for part in parts:
+            with webgpuparts.camera_context(part, window):
+                projection, model_view = self.camera(self.context, None, part.camera)
+            eyes.append(layout.LayoutEye(model_view, projection, (int(part.rect[2]), int(part.rect[3]))))
+
+        def eye_of(path: Any) -> Any:
+            node = path[-1]
+            chain = layers.clip_chain(path)
+            if isinstance(node, x3dnodes.LayoutGroup) and isinstance(node.viewport, x3dnodes.X3DViewportNode):
+                chain = chain + (node.viewport,)
+            wanted = node if isinstance(node, x3dnodes.X3DLayerNode) else layers.layer_of(path)
+            index = layers.part_of([part.layer for part in parts if part.layer is not None], wanted, chain)
+            if index is None:
+                return next((eye for eye, part in zip(eyes, parts) if part.navigated), eyes[0]) if parts[0].layer is None else None
+            return eyes[index]
+
+        layout.place_layouts(walked.placed, eye_of)
+
+    def prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
+                     window: tuple[int, int], shadows: bool = True, reads_shadows: bool = True) -> '_Planned':
+        """The plan of one part of the frame (all of it, where ``part`` is None): its draws, blocks and, where ``shadows``, its shadow maps.
+
+        ``walked`` is what the part sees, ``navigation`` the NavigationInfo bound for it.  The camera is the part's, or
+        the context's for a frame of one part.
+        """
+        device = self._device
+        assert device is not None
+        platform = None if part is None else part.camera
+        with contextlib.ExitStack() as scope:
+            if part is not None:
+                scope.enter_context(webgpuparts.camera_context(part, window))
+            return self._prepare_part(context, scene, walked, part, navigation, window, platform, shadows, reads_shadows)
+
+    def _prepare_part(self, context: Any, scene: Any, walked: Any, part: Optional[webgpuparts.Part], navigation: Any,
+                      window: tuple[int, int], platform: Any, shadows: bool, reads_shadows: bool) -> '_Planned':
+        device = self._device
+        assert device is not None
+        projection, model_view = self.camera(context, None, platform)
+        self._projection = projection
+        size = window if part is None else (part.rect[2], part.rect[3])
         shown = tonemapping.display(context, scene)
         chosen = renderoptions.choice(context, 'lighting', renderoptions.default_lighting())
         lighting.use(chosen)
@@ -904,20 +1122,19 @@ class WebGPUPass:
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         sky_draws = self.background_draws(device, walked, model_view, shown.exposure)
 
-        self.stats.reset()
-        self._picking = bool(context.getPickEvents())
         draws = self.shape_draws(device, walked.shapes, model_view)
         if self._bounded:
             # The GL pass trims the projection's far plane where every shape has bounds.
-            projection = self.camera(context, self.TRIMMED_DEPTH)[0]
+            projection = self.camera(context, self.TRIMMED_DEPTH, platform)[0]
             self._projection = projection
         frame_block = webgpuscene.pack_frame(
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
-            document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
+            document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
-            projectors=projector_block)
+            projectors=projector_block, view=(0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1]),
+            target=window)
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -938,22 +1155,25 @@ class WebGPUPass:
         solid = sky_draws + opaque
         planned = _Planned(solid + glass + blended, frame_block)
         planned.steps = self.plan_steps(solid, glass, blended)
-        planned.pick_events = self.pick_events(context)
-        if planned.pick_events:
-            planned.pick_draws, planned.pick_paths = self.pick_draws(draws)
+        planned.part = part
+        planned.model_view = model_view
+        planned.projection = projection
+        planned.draws_of_shapes = draws
         planned.casters = casters
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
         planned.scatter_draws = [each for each in opaque + glass if each.scatters]
-        self.stats.shapes = len(draws)
-        self.stats.opaque = len(opaque)
-        self.stats.transparent = len(blended)
-        self.stats.draws = len(opaque) + len(glass) + len(blended)
+        self.stats.shapes += len(draws)
+        self.stats.opaque += len(opaque)
+        self.stats.transparent += len(blended)
+        self.stats.draws += len(opaque) + len(glass) + len(blended)
         planned.bloom = bloom
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
-        self.plan_shadows(planned, context, walked, lamps, projection, model_view)
+        planned.reads_shadows = reads_shadows
+        if shadows:
+            self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
     def projectors(self, device: rhi.Device, walked: Any) -> tuple[bytes, Any]:
@@ -1046,11 +1266,11 @@ class WebGPUPass:
         return kept
 
     @staticmethod
-    def pick_draws(draws: list[_Draw]) -> tuple[list[_Draw], list[Any]]:
+    def pick_draws(draws: list[_Draw], offset: int = 0) -> tuple[list[_Draw], list[Any]]:
         """The draws of the pick target and the table of paths their ids name, from the frame's shape draws.
 
         Each mesh is drawn on its own, not as part of an instanced group, with its place in the
-        table (from 1) as its first instance, which the shader writes as its id.  A shape of placements is
+        table (from 1, after the ``offset`` paths of the parts drawn before it) as its first instance, which the shader writes as its id.  A shape of placements is
         drawn at each, all under its one id.  A shape that cannot be picked is drawn with the id 0, and
         hides what is behind it.
         """
@@ -1063,7 +1283,7 @@ class WebGPUPass:
                 paths.append(draw.path)
             if draw.kind != 'mesh':
                 # Lines and points: the id goes in the block, since a point's instance index is its place in the set.
-                ident = len(paths) if draw.pickable else webgpupick.NOTHING
+                ident = offset + len(paths) if draw.pickable else webgpupick.NOTHING
                 made = _Draw(draw.mesh, webgpuscene.with_pick_id(draw.block, ident), None, 'none', 'ccw', False,
                              draw.depth, kind=draw.kind)
                 made.pick = True
@@ -1078,7 +1298,7 @@ class WebGPUPass:
             for block in blocks:
                 made = _Draw(draw.mesh, block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                              kind='mesh', mapping=draw.mapping, extras=draw.extras)
-                made.pick, made.first_instance = True, len(paths) if draw.pickable else webgpupick.NOTHING
+                made.pick, made.first_instance = True, offset + len(paths) if draw.pickable else webgpupick.NOTHING
                 picks.append(made)
         return picks, paths
 
@@ -1273,6 +1493,11 @@ class WebGPUPass:
         self._probe = built
         self._groups.clear()
         return built
+
+    def shadow_bindings(self, block: rhi.Buffer, maps: rhi.Texture, cubes: rhi.Texture) -> list[Any]:
+        """The bindings of a lit draw's shadows: the ``Shadows`` block, the depth array, the comparison sampler and the cube array."""
+        return [rhi.BufferBinding(0, block), rhi.TextureBinding(1, maps), rhi.SamplerBinding(2, self._samplers['shadow']),
+                rhi.TextureBinding(3, cubes)]
 
     def environment_bindings(self, device: rhi.Device, scatter: rhi.Texture) -> list[Any]:
         """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none.
@@ -2163,8 +2388,9 @@ class WebGPUPass:
         """
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
+        stack = planned.stack or [planned]
         lists = [[d for d in each if not d.instanced]
-                 for each in (planned.draws, planned.pick_draws, *planned.layer_draws)]
+                 for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws)), *planned.layer_draws)]
         total = sum(len(each) for each in lists)
         needed = stride * total
         if total:
@@ -2180,13 +2406,16 @@ class WebGPUPass:
                     blocks[at:at + len(draw.block)] = draw.block
                     at += stride
             self._objects.write(bytes(blocks))
-        self.upload_mappings(device, planned.draws + planned.pick_draws)
+        self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws])
         self._instances = self.upload_instances(
-            device, self._instances, planned.draws, webgpuscene.OBJECT_BYTES, rhi.BufferUsage.STORAGE)
+            device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
+            rhi.BufferUsage.STORAGE)
         self._caster_views = self.upload_instances(
             device, self._caster_views, [d for each in planned.layer_draws for d in each], 64,
             rhi.BufferUsage.STORAGE)
-        frames = [planned.frame_block, *planned.layer_blocks]
+        frames = [plan.frame_block for plan in stack] + planned.layer_blocks
+        for slot, plan in enumerate(stack):
+            plan.frame_slot = slot
         self._frame_stride = -(-webgpuscene.FRAME_BYTES // align) * align
         wanted = self._frame_stride * len(frames)
         if self._frame_buffer is None or self._frame_buffer.size < wanted:
@@ -2201,6 +2430,10 @@ class WebGPUPass:
             self._shadow_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=webgpushadow.SHADOWS_BYTES)
             self._groups.clear()
         self._shadow_buffer.write(planned.shadow_block)
+        if self._shadows_off_buffer is None:
+            self._shadows_off_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=webgpushadow.SHADOWS_BYTES)
+            self._shadows_off_buffer.write(bytes(webgpushadow.SHADOWS_BYTES))
+            self._groups.clear()
 
     def upload_instances(self, device: rhi.Device, held: Optional[rhi.Buffer], draws: list[_Draw], record: int,
                          usage: rhi.BufferUsage) -> Optional[rhi.Buffer]:
@@ -2379,12 +2612,10 @@ class WebGPUPass:
                     lambda: [rhi.BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)], used),
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
+                    block = self._shadows_off_buffer if self._shadows_off and self._shadows_off_buffer is not None else shadows
                     encoder.set_bind_group(2, self.group_for(
-                        device, pipeline, 2, ('shadows', kind, maps, cubes),
-                        lambda: [rhi.BufferBinding(0, shadows),
-                                 rhi.TextureBinding(1, maps),
-                                 rhi.SamplerBinding(2, self._samplers['shadow']),
-                                 rhi.TextureBinding(3, cubes)], used))
+                        device, pipeline, 2, ('shadows', kind, maps, cubes, self._shadows_off),
+                        functools.partial(self.shadow_bindings, block, maps, cubes), used))
                     probe = self._lit_by
                     scatter = self.scatter_texture(device, draw)
                     encoder.set_bind_group(3, self.group_for(

@@ -227,6 +227,10 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(pipeline, _Pipeline)
         self._pass.set_pipeline(pipeline.wgpu)
 
+    def set_area(self, x: int, y: int, width: int, height: int) -> None:
+        self._pass.set_viewport(float(x), float(y), float(width), float(height), 0.0, 1.0)
+        self._pass.set_scissor_rect(int(x), int(y), int(width), int(height))
+
     def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _BindGroupHandle)
         self._pass.set_bind_group(index, group.group, [int(o) for o in offsets])

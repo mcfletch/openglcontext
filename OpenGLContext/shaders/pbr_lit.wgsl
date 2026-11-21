@@ -66,6 +66,10 @@ struct Frame {
     projector_places: array<vec4<f32>, 4>,
     projector_aims: array<vec4<f32>, 4>,
     projector_count: vec4<u32>,
+    // The rectangle this view or layer is drawn into, in pixels of the target from its top left (x, y, width, height), and
+    // the target's size in xy
+    area: vec4<f32>,
+    target_size: vec4<f32>,
 }
 
 struct Object {
@@ -284,6 +288,13 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     out.uv3 = input.uv3;
     out.instance = instance;
     return out;
+}
+
+// Puts the far depth over the area a pass draws into, where a layer clears the depth buffer.
+@vertex
+fn depth_reset_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+    return vec4<f32>(corner * 2.0 - 1.0, 1.0, 1.0);
 }
 
 @vertex
@@ -1014,7 +1025,8 @@ fn fragment_weighted(input: VertexOutput, @builtin(front_facing) front: bool) ->
 fn backdrop_at(at: vec3<f32>, mip: f32) -> vec3<f32> {
     let clip = frame.projection * vec4<f32>(at, 1.0);
     let ndc = clip.xy / clip.w;
-    let uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+    let pixel = frame.area.xy + vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * frame.area.zw;
+    let uv = clamp(pixel / frame.target_size.xy, vec2<f32>(0.0), vec2<f32>(1.0));
     var texel = textureSampleLevel(backdrop_map, environment_sampler, uv, mip).rgb;
     if (frame.display.z > 0.5) { texel = srgb_to_linear(texel); }
     return texel;
@@ -1216,7 +1228,7 @@ fn hatch_line(coordinate: f32) -> bool {
 
 fn on_hatch(style: u32, pixel: vec2<f32>) -> bool {
     // GL counts the rows of the window from the bottom.
-    let at = vec2<f32>(floor(pixel.x), frame.extras.z - 1.0 - floor(pixel.y));
+    let at = vec2<f32>(floor(pixel.x), frame.target_size.y - 1.0 - floor(pixel.y));
     let horizontal = hatch_line(at.y);
     let vertical = hatch_line(at.x);
     let rising = hatch_line(at.x - at.y);
@@ -1466,7 +1478,7 @@ fn projected_color(eye_position: vec3<f32>, eye_normal: vec3<f32>, lights_off: u
 // down where `uv` has GL's, which run up.
 fn scatter_load(uv: vec2<f32>) -> vec4<f32> {
     let size = textureDimensions(scatter_buffer);
-    let at = vec2<f32>(uv.x, 1.0 - uv.y) * vec2<f32>(size);
+    let at = frame.area.xy + vec2<f32>(uv.x, 1.0 - uv.y) * frame.area.zw;
     return textureLoad(scatter_buffer, clamp(vec2<i32>(floor(at)), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1)), 0);
 }
 
@@ -1497,7 +1509,7 @@ fn subsurface_light(multiscatter: vec3<f32>, diffuse_color: vec3<f32>, eye: vec3
     let max_color = max(max(scatter_distance.r, scatter_distance.g), scatter_distance.b);
     let clip = frame.projection * vec4<f32>(eye, 1.0);
     let uv = clip.xy / clip.w * 0.5 + vec2<f32>(0.5);
-    let texel = 1.0 / vec2<f32>(textureDimensions(scatter_buffer));
+    let texel = 1.0 / frame.area.zw;
     let center = scatter_load(uv);
     if (center.a <= 0.0) { return vec3<f32>(0.0); }
     let here = scatter_view_position(uv, center.a);

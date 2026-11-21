@@ -688,8 +688,45 @@ bounding volume, the pass trims the projection's far plane as the GL pass does
 (``greatestDepth``, a depth of ``-101 * 1.01``, which the perspective matrix reads as a plane depth never
 reaches), and draws with the platform's own far plane where one shape has none.  A line is picked where
 it is drawn: GL and Vulkan light the pixels of a line that is not parallel to an axis differently, so a diagonal
-line is picked at pixels a pixel from GL's.  The layers of an X3D layer stack are not drawn on WebGPU, and a
-frame has one view; layers are not picked.
+line is picked at pixels a pixel from GL's.  In a layer stack a pick is resolved through the layer that drew
+what it hit (:ref:`webgpu-parts`).
+
+.. _webgpu-parts:
+
+Layer stacks
+~~~~~~~~~~~~
+
+A scene with a ``LayerSet``, or with ``Viewport`` nodes or ``LayoutGroup`` viewports that clip their children, is drawn as a stack
+of parts (``webgpuparts``, ``multiview/layers.py``), as :mod:`OpenGLContext.passes.layerpass` draws it.  Each part is a rectangle of
+the target drawn through a camera with its own ``Frame`` block, draws, lights, background, fog and bindables:
+
+* The layers of ``order`` are drawn bottom first, each over the one beneath it.  A layer above the bottom clears the depth in its
+  rectangle first, by drawing the far depth there (``depth_reset_vertex``, a depth-only pass with the render pass's ``set_area``
+  viewport and scissor), and draws the background it binds, if any, within the rectangle.  The bottom layer clears the whole target to
+  black, or to transparent where its background blends.  A layer's ``viewport`` and each ``Viewport`` or ``LayoutGroup`` viewport
+  in it confine the draws to part of its rectangle (``layers.stack_parts``); a part of no pixels is left out.
+* A layer is seen from the viewpoint its bind stack has on top, and from X3D's default one where it binds none (``LayerCameras``), except
+  the layer ``activeLayer`` names, which is seen through the context's own camera that navigation moves.  A part projects for its own
+  rectangle's proportions.
+* The lights, background, fog, viewpoints, navigation info, image-based lights and texture projectors of a part are those of its
+  layer where the scene has a ``LayerSet``.  A light lights its own layer; the headlight follows the navigation info bound in the layer.
+* The shadow maps are made for the layer navigation drives and only its parts read them (the other layers are drawn with a ``Shadows`` block
+  of no shadows).  The environment probe is chosen once for the frame.
+* ``LayoutLayer``, ``LayoutGroup`` and ``ScreenGroup`` nodes are placed each frame for the camera and rectangle of the part that draws them
+  (``layout.place_layouts``), before any part is planned, as the GL pass places them.
+* Order-independent transparency, glass, scatter and bloom work in a part.  The OIT targets and the backdrop are the target's size and a part
+  draws into its area of them; a transmissive draw reads the backdrop at the part's area of the target (``Frame.area``).  Bloom is applied
+  once to the finished frame.
+* A pick is drawn into the id and depth targets part by part, a layer that is not ``pickable`` writing none, with one table of paths.  The
+  event is resolved through the part that drew the path it hit (``layers.resolve_pick``): where a layer drawn after it cleared the depth
+  at the point the depth is measured on the shape, and a pick that hit nothing goes through the part navigation drives.  The event's
+  ``layer`` is that layer node.
+
+``Billboard`` nodes are not turned toward the camera on WebGPU, in a stack or out of one.  The scenes of ``LAYER_SCENES`` (17: stack order,
+a layer left out or hidden, a layer's viewport, a viewport group, a layer's background in its viewport, a layer's own and default viewpoint,
+lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``ScreenGroup``, lit physical materials) match desktop GL to
+1 of 255, and ``test_webgpu_parts.py`` resolves a pick through a layer, past a layer that is not pickable and past the layer that did not draw
+the hit.
 
 .. _webgpu-point-shadows:
 

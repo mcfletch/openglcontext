@@ -731,6 +731,17 @@ skinning, impostors, the water wave, zones and planar reflections. CPU time of 2
 (under the bench lock, alternating runs, completion waited for, 1280 by 720): 1.26 and 1.29 ms for 150 spheres (medians of three), 4.0 and 4.0 ms with a sun shadow, 12.4 and 13.7 ms
 for 1500 (seven runs each, 9.0 to 14.8 ms, the spread of the machine).
 
-Not drawn on WebGPU: X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
+Increment 2026-11-21 (layer stacks, branch `wgpu-parity`): a scene with a `LayerSet`, `Viewport` nodes or `LayoutGroup` viewports draws as a stack of parts
+(`passes/webgpuparts.py`, which uses `multiview/layers.py` as `layerpass.py` does): `prepare` answers the plan of the part navigation drives with `stack` holding
+the plan of every part, bottom first, each with its own `Frame` block (the slots of the frame buffer), draws, lights, background, fog, bindables and camera. The RHI render pass
+gained `set_area` (viewport and scissor); a layer above the bottom clears the depth in its rectangle with a depth-only draw of the far plane (`depth_reset_vertex`);
+`Frame` gained the part's area and the target's size, which glass, the scatter buffer and the hatch read; layout nodes are placed per view before its parts are planned;
+shadow maps are made for the navigated layer and the others read a `Shadows` block of none; the pick pass draws part by part, skips a layer that is not `pickable`, shares one table of
+paths, and `resolve_pick` (the GL pass's `layers.resolve_pick`) takes an event through the layer that drew what it hit. Seventeen layer parity scenes: at most 1 of 255 (0 for 13
+of them), and a pick through a layer, past a layer that is not pickable and beyond a layer that cleared the depth, with the shape, the layer and the depth GL's. Without the work
+12 of the 17 scenes differ from GL by up to 255. `Billboard` nodes are not turned on WebGPU. `frame_parts` costs 2.2 microseconds a frame for a scene that is one part. GPU frame time
+was not measured: another job held the GPU (busy 57 to 62%) for the whole of the attempt.
+
+Not drawn on WebGPU: a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

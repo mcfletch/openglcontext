@@ -22,6 +22,7 @@ from OpenGLContext.passes import webgpulayers, webgpumaterial
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+from OpenGLContext.scenegraph.layering import Placed
 from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
@@ -94,7 +95,7 @@ MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES + webgpula
 OBJECT_BYTES = 2 * 64 + 5 * 16
 #: The projection, the fill and display vectors, and the lights: ``Frame``.
 _LIGHT_BYTES = 6 * 16
-FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + MAX_LIGHTS * _LIGHT_BYTES + webgpulayers.PROJECTOR_BYTES
+FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + MAX_LIGHTS * _LIGHT_BYTES + webgpulayers.PROJECTOR_BYTES + 2 * 16
 
 
 def webgpu_clip(projection: Any) -> np.ndarray:
@@ -708,7 +709,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                viewport: Sequence[float] = (1.0, 1.0),
                ibl: tuple[int, float, float, float] = (0, 1.0, 1.0, 0.0), eye_to_world: Any = None,
                hdr: bool = False, x3d: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
-               projectors: bytes = webgpulayers.NO_PROJECTORS) -> bytes:
+               projectors: bytes = webgpulayers.NO_PROJECTORS, view: Sequence[float] = (0.0, 0.0, 0.0, 0.0),
+               target: Sequence[float] = (0.0, 0.0)) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -721,7 +723,9 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     colour for the bloom composite to tone-map.  ``x3d`` is 1 where every face is lit with its own normal,
     1 where the colours X3D gives as displayed are lit in linear light, and 1 where a document's Material
     is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).  ``projectors``
-    is :func:`~OpenGLContext.passes.webgpulayers.pack_projectors`'s answer.
+    is :func:`~OpenGLContext.passes.webgpulayers.pack_projectors`'s answer.  ``view`` is the rectangle of the target the frame is drawn into,
+    ``(x, y, width, height)`` from its top left, and ``target`` the target's size, which a transmissive draw and the scatter buffer
+    are read by; a ``view`` of zeros is the whole target.
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -736,7 +740,11 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     head += np.array([tuple(float(v) for v in x3d)], dtype=np.float32).tobytes()
     packed = b''.join(light.pack() for light in held)
     packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
-    block = matrix_bytes(clip) + head + packed + projectors
+    area = tuple(float(v) for v in view)
+    if not any(area):
+        area = (0.0, 0.0, float(target[0]), float(target[1]))
+    block = matrix_bytes(clip) + head + packed + projectors + np.array(
+        [area, (float(target[0]), float(target[1]), 0.0, 0.0)], dtype=np.float32).tobytes()
     assert len(block) == FRAME_BYTES
     return block
 
@@ -912,6 +920,11 @@ class Walked:
     image_lights: list[tuple[Any, Any]] = field(default_factory=list)
     #: The texture projectors that are on, with their paths.
     projectors: list[tuple[Any, Any]] = field(default_factory=list)
+    #: The paths of the scene's ``LayerSet`` nodes, of its ``Viewport`` nodes, and of the ``LayoutLayer``, ``LayoutGroup`` and
+    #: ``ScreenGroup`` nodes that the pass places each frame.
+    layer_sets: list[Any] = field(default_factory=list)
+    viewports: list[Any] = field(default_factory=list)
+    placed: list[Any] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -951,8 +964,14 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
         root = nodepath.NodePath([])
     fresh: dict = {'root': root}
     for node, path in _children(nodes, root, kept, fresh):
+        if isinstance(node, Placed):
+            found.placed.append(path)
         if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
             found.shapes.append((node, path))
+        elif isinstance(node, x3dnodes.LayerSet):
+            found.layer_sets.append(path)
+        elif isinstance(node, x3dnodes.X3DViewportNode):
+            found.viewports.append(path)
         elif isinstance(node, nodetypes.Background):
             found.backgrounds.append((node, path))
         elif isinstance(node, fognode.Fog):
