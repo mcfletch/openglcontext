@@ -64,10 +64,12 @@ the platform's `GL` library is `None`, so `OpenGL.GL.glClear` raises
 `NullFunctionError` even though ES has `glClear`. A portable GLES backend cannot
 rely on the Linux behaviour (Decision G below).
 
-PyOpenGL's `OpenGL.GLES3` ends at ES 3.1. ES 3.2's core entry points (geometry
-and tessellation shaders, cube map arrays, texture buffers, indexed draw buffers,
-base-vertex draws, `GL_CLAMP_TO_BORDER`) exist only as separate `EXT` and `OES`
-modules.
+ES 3.2's 44 entry points and 213 enums are bound in
+`OpenGL.GLES2.ES.VERSION_3_2`. `OpenGL.GLES3` exports them from pyopengl commit
+88337123 (2026-11-21); before it, `from OpenGL.GLES3 import glDrawElementsBaseVertex`
+raised `ImportError`. The generated stubs describe each API's own declarations, so
+`OpenGL/GLES3/__init__.pyi` omits the GLES2 core and the ES 3.2 names, and a checker
+reads them through the stub's `__getattr__` as `Any`.
 
 ## Vocabulary
 
@@ -207,12 +209,9 @@ Done in PyOpenGL, in this order, each with its own tests there:
 
 1. Decision G: an ES-only platform resolves the `OpenGL.GL` names ES has through
    the ES library.
-2. `OpenGL.GLES3` gains ES 3.2 (`GLES3_3_2`). `pyopengl/src/codegenerator.py` maps
-   only `GL_ES_VERSION_3_0` and `GL_ES_VERSION_3_1` to the `GLES3` package, though the
-   registry in `src/khronosapi/xml/gl.xml` defines `GL_ES_VERSION_3_2`. Adding the name
-   and regenerating produces: geometry and tessellation shaders,
-   cube map arrays, texture buffers, indexed draw buffers, base-vertex draws,
-   border clamp, and the `.pyi` stubs beside them.
+2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 88337123). Open: the `OpenGL.GLES3`
+   stub lists the GLES2 core and ES 3.2 names with their types, which needs
+   `src/cdispatch/generate.py` to compose a namespace from the modules it imports.
 3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
    name's value, checked by a test, so the engine's 598 constants mean one thing.
 
