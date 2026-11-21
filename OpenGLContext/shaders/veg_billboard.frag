@@ -12,7 +12,6 @@ uniform float uSunLevel;   // flat sun term for this billboard set; low for gras
 out vec4 fragColor;
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
-uniform float exposure;
 void main(){
     vec4 t = texture(pine, vUV);
     if(t.a < 0.4) discard;

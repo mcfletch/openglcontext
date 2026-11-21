@@ -27,8 +27,8 @@ from OpenGL.GL import (
     GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_VERTEX_SHADER, glActiveTexture,
     glBindTexture, glClear, glDeleteTextures, glDepthMask, glDisable,
     glDisableVertexAttribArray, glDrawElements, glEnable, glEnableVertexAttribArray,
-    glGenTextures, glGetAttribLocation, glGetUniformLocation, glIsEnabled, glTexImage2D,
-    glTexParameteri, glUniform1f, glUniform1i, glUniformMatrix4fv, glUseProgram,
+    glGenTextures, glGetAttribLocation, glIsEnabled, glTexImage2D,
+    glTexParameteri, glUseProgram,
     glVertexAttribPointer,
 )
 from OpenGLContext.render import shading as GL_shaders
@@ -41,6 +41,7 @@ from vrml.x3d import binding
 
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.loaders import background
 
@@ -263,13 +264,8 @@ class _HDRBackground(object):
             GL_shaders.compileShader(vert, GL_VERTEX_SHADER),
             GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER),
             validate=False)
-        compiled = (program, {
-            'aPosition': glGetAttribLocation(program, 'aPosition'),
-            'mvpMatrix': glGetUniformLocation(program, 'mvpMatrix'),
-            'equirectMap': glGetUniformLocation(program, 'equirectMap'),
-            'exposure': glGetUniformLocation(program, 'exposure'),
-            'hdrOutput': glGetUniformLocation(program, 'hdrOutput'),
-        })
+        uniforms.set_sampler_units(program, {'equirectMap': 0})
+        compiled = (program, {'aPosition': glGetAttribLocation(program, 'aPosition')})
         _shaders[key] = compiled
         return compiled
 
@@ -385,17 +381,13 @@ class _HDRBackground(object):
         glBindVertexArray(vao)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, tex)
-        if locations['equirectMap'] != -1:
-            glUniform1i(locations['equirectMap'], 0)
-        if locations['mvpMatrix'] != -1:
-            glUniformMatrix4fv(locations['mvpMatrix'], 1, GL_FALSE, mvp)
         shown = tonemapping.frame_display(mode)
-        tonemapping.upload_display(program, shown)
-        if locations['exposure'] != -1:
-            glUniform1f(locations['exposure'],
-                        float(self._effective_exposure(mode)) * shown.exposure)
-        if locations['hdrOutput'] != -1:
-            glUniform1i(locations['hdrOutput'], 1 if getattr(mode, '_bloom_active', False) else 0)
+        tonemapping.commit_display(shown)
+        sky = uniforms.shared_blocks().state(blocks.SKY)
+        sky.set('mvpMatrix', mvp)
+        sky.set('skyExposure', float(self._effective_exposure(mode)) * shown.exposure)
+        sky.set('hdrOutput', 1 if getattr(mode, '_bloom_active', False) else 0)
+        sky.commit()
 
         vert_vbo.bind()
         loc = locations['aPosition']

@@ -12,7 +12,6 @@ uniform vec3 uUpEye;                  // world +Y in eye space: hemisphere-ambie
 out vec4 fragColor;
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
-uniform float exposure;
 void main(){
     vec4 t=texture(atlas,vUV);
     if(t.a<0.33) discard;   // alpha CUTOUT (not blend) -> depth-correct, no foliage bleed

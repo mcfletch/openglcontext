@@ -196,7 +196,7 @@ class GroundShading(GLLayer):
         program, U = form
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
         glUseProgram(program)
-        tonemapping.upload_display(program, tonemapping.frame_display(mode))
+        tonemapping.commit_display(tonemapping.frame_display(mode))
         ViewPrograms.apply_views(mode, U)
         upload_fog(U, frame_fog(mode))
         glUniformMatrix4fv(U['uModel'], 1, GL_FALSE,

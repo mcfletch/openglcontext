@@ -638,7 +638,6 @@ OGC151 = [
 "OpenGLContext/passes/shadowmap.py" = ["OGC171"]
 "OpenGLContext/passes/shadowmixin.py" = ["OGC171"]
 "OpenGLContext/passes/texturelayerpass.py" = ["OGC171"]
-"OpenGLContext/passes/tonemapping.py" = ["OGC171"]
 "OpenGLContext/passes/transmission.py" = ["OGC171"]
 "OpenGLContext/passes/volumepass.py" = ["OGC171"]
 "OpenGLContext/passes/zoneprobes.py" = ["OGC171"]

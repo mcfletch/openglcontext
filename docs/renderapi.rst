@@ -236,6 +236,29 @@ index, and the ring starts over with fresh storage after the last record while d
 issued keep reading theirs. The GL backend uses ``glBindBufferRange`` for both; the ES backend
 makes the same calls through ``OpenGL.GLES3`` in a module of its own.
 
+.. list-table::
+   :header-rows: 1
+   :widths: 22 10 68
+
+   * - Block
+     - Binding
+     - Read by
+   * - ``DisplayBlock``
+     - 3
+     - Every program that includes ``_tonemap_inc.glsl``: the tone curve, colour space, document flag
+       and exposure of the frame. ``passes.tonemapping.commit_display`` writes it.
+   * - ``OverlayBlock``
+     - 16
+     - The UI overlay program: the surface size.
+   * - ``SkyBlock``
+     - 16
+     - The panorama sky program: its matrix, exposure and the HDR output flag.
+
+A block from binding 16 up is local to its owner, who commits it before each draw that reads it,
+so local blocks of different owners share the point. A block below 16 is shared: its binding point
+is its own, one buffer per context serves every program, and
+``render.uniforms.shared_blocks().state(block)`` is where the owners write it.
+
 A sampler is not a member of a block, and the ``layout(binding = n)`` qualifier is not in
 desktop GL 3.3 or ES 3.0. ``render.uniforms.set_sampler_units(program, {'name': unit})`` gives a
 program's samplers their units. A program someone else wrote, an X3D ``ComposedShader``, has

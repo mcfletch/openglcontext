@@ -31,7 +31,6 @@ vec3 sRGBToLinear(vec3 c){ return pow(c, vec3(2.2)); }
 vec3 linearToSRGB(vec3 c){ return pow(c, vec3(1.0/2.2)); }
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
-uniform float exposure;
 
 void main(){
     vec4 w = texture(controlMap, (vWorldPos.xz - worldMin)/worldSize);

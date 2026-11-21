@@ -15,12 +15,15 @@ in vec3 vDir;
 out vec4 fragColor;
 
 uniform sampler2D equirectMap;   // linear-radiance equirectangular panorama
-uniform float exposure;          // camera exposure (matches the lit pass)
-uniform bool hdrOutput;          // bloom pass: emit linear HDR, defer tone map
+layout(std140) uniform SkyBlock {
+    mat4 mvpMatrix;
+    float skyExposure;   // the camera's exposure times the display's
+    bool hdrOutput;      // bloom pass: emit linear HDR, defer the tone map
+};
 
 void main() {
     vec3 d = normalize(vDir);
-    vec3 color = texture(equirectMap, dirToEquirect(d)).rgb * exposure;
+    vec3 color = texture(equirectMap, dirToEquirect(d)).rgb * skyExposure;
     if (!hdrOutput) {
         color = toneCurve(color);
         color = frameLinear() ? linearToSRGB(color) : clamp(color, 0.0, 1.0);

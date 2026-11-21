@@ -145,7 +145,7 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
         program, U = form
         prev = mode.current_program() if hasattr(mode, "current_program") else 0
         glUseProgram(program)
-        tonemapping.upload_display(program, tonemapping.frame_display(mode))
+        tonemapping.commit_display(tonemapping.frame_display(mode))
         ViewPrograms.apply_views(mode, U)
         upload_fog(U, frame_fog(mode))
         glUniformMatrix4fv(U["uModelView"], 1, GL_FALSE, np.ascontiguousarray(mode.matrix, np.float32))

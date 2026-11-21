@@ -177,7 +177,7 @@ class _CubeBackground( object ):
             glDepthMask(GL_FALSE)
             glUniformMatrix4fv(mvp_location, 1, GL_FALSE, matrix)
             glUniform1i(image_location, 0)
-            tonemapping.upload_display(program, tonemapping.frame_display(mode))
+            tonemapping.commit_display(tonemapping.frame_display(mode))
             glBindVertexArray(vao)
             try:
                 with vertices:

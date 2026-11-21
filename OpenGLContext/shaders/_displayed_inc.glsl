@@ -5,9 +5,6 @@
 // false, the colour is written as it is.
 #include "_tonemap_inc.glsl"
 
-uniform bool documentDisplay;   // a document (OpenGLContext.passes.tonemapping)
-uniform float exposure;         // the display's exposure
-
 vec3 displayedX3D(vec3 color) {
     return documentDisplay ? clamp(toneCurve(color * exposure), 0.0, 1.0) : color;
 }

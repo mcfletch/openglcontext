@@ -7,7 +7,11 @@ layout(location = 2) in vec3 aPosition;  // required
 
 out vec3 vDir;
 
-uniform mat4 mvpMatrix;
+layout(std140) uniform SkyBlock {
+    mat4 mvpMatrix;
+    float skyExposure;   // the camera's exposure times the display's
+    bool hdrOutput;      // bloom pass: emit linear HDR, defer the tone map
+};
 
 void main() {
     vDir = aPosition;

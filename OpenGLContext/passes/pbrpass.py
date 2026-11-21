@@ -856,7 +856,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         try:
             parts = self._lit_parts(key)
             arguments = ('pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
-            options = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
+            options: dict[str, Any] = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
             thread = self.compile_thread() if self.compile_thread is not None else None
             if thread is not None:
                 try:
@@ -1705,7 +1705,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         """Set the camera exposure multiplier (1.0 = neutral). Scenes lit by
         absolute-unit KHR_lights_punctual lights stop down from here so they don't
         clip to white; everything else stays at 1.0."""
-        self._set_uniform1f('exposure', float(exposure), self.program)
+        self._set_uniform1f('cameraExposure', float(exposure), self.program)
 
     def set_display(self, display: tonemapping.Display, metered: float = 1.0) -> None:
         """Set the tone curve, the colour space and the exposure a frame is written with
@@ -1714,19 +1714,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         display's own exposure multiplies it.
         """
         self.set_exposure(float(metered) * display.exposure)
-        self._set_uniform1i('toneMapping', tonemapping.operator_code(display.operator),
-                            self.program)
-        self._set_uniform1i('colorSpace', tonemapping.color_space_code(display.color_space),
-                            self.program)
-        self._set_uniform1i('documentDisplay', int(display.document), self.program)
-        # The programs drawing colours X3D gives as displayed (_displayed_inc.glsl)
-        values = tonemapping.display_uniforms(display)
-        self._set_on_programs(
-            (self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('toneMapping', int(values['toneMapping']), glUniform1i),
-             ('documentDisplay', int(values['documentDisplay']), glUniform1i),
-             ('exposure', float(values['exposure']), glUniform1f)))
+        tonemapping.commit_display(display)
 
     def set_oit(self, enabled: bool) -> None:
         """Have the scene's programs write the order-independent targets' values (_oit_inc.glsl)"""

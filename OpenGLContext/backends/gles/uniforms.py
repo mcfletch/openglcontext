@@ -43,9 +43,12 @@ class UniformBuffer:
         GLES3.glBufferData(GLES3.GL_UNIFORM_BUFFER, self.stride * records, None, GLES3.GL_DYNAMIC_DRAW)
         GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, 0)
 
-    def update(self, values: UniformValues) -> bool:
+    def holds(self, values: UniformValues) -> bool:
         held = self._held
-        if held is not None and np.array_equal(held, values.data):
+        return held is not None and bool(np.array_equal(held, values.data))
+
+    def update(self, values: UniformValues) -> bool:
+        if self.holds(values):
             return False
         GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
         GLES3.glBufferSubData(GLES3.GL_UNIFORM_BUFFER, 0, self.layout.size, values.pointer)

@@ -502,7 +502,7 @@ class _SphereBackground( object ):
             glDisable(GL_CULL_FACE)
 
             glUseProgram(program)
-            tonemapping.upload_display(program, tonemapping.frame_display(mode))
+            tonemapping.commit_display(tonemapping.frame_display(mode))
 
             # Set matrices. The background is infinitely far away, so it must
             # follow the camera's orientation but not its position -- otherwise

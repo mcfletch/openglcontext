@@ -213,6 +213,46 @@ class TestBlockState:
         state.release()
 
 
+class TestCommit:
+    def test_before_runs_ahead_of_a_write_and_not_ahead_of_a_skipped_one(self, api_context):
+        _registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        state = uniforms.BlockState(block)
+        calls = []
+        try:
+            state.set('v', (1, 2, 3, 4))
+            assert state.commit(before=lambda: calls.append('first')) is True
+            assert state.commit(before=lambda: calls.append('again')) is False
+            state.set('v', (5, 6, 7, 8))
+            assert state.commit(before=lambda: calls.append('changed')) is True
+        finally:
+            state.release()
+        assert calls == ['first', 'changed']
+
+    def test_a_ring_always_writes_and_calls_before(self, api_context):
+        _registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        state = uniforms.BlockState(block, records=2)
+        calls = []
+        try:
+            assert state.commit(before=lambda: calls.append(1)) is True
+            assert state.commit(before=lambda: calls.append(2)) is True
+        finally:
+            state.release()
+        assert calls == [1, 2]
+
+    def test_a_shared_block_is_bound_once(self, api_context):
+        registry, block = make_registry('Shared', 3, [UniformField('v', V4)])
+        state = uniforms.BlockState(block)
+        try:
+            state.set('v', (1, 2, 3, 4))
+            state.commit()
+            state.set('v', (5, 6, 7, 8))
+            state.commit()
+            pixels = probe(registry, 'Shared', '    vec4 v;\n', ['v'], lambda: None)
+        finally:
+            state.release()
+        assert pixels.tolist() == [[5, 6, 7, 8]]
+
+
 class TestLinking:
     def test_the_engine_link_points_a_registered_block_at_its_binding(self, api_context, monkeypatch):
         from OpenGLContext.render import blocks

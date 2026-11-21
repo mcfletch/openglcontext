@@ -15,12 +15,14 @@ is set field by field through :func:`set_foreign` since its uniforms are its aut
 from __future__ import annotations
 
 import ctypes
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional, Protocol
 
 import numpy as np
 
+from OpenGLContext import contextresources
 from OpenGLContext.render import backend as _backend
 from OpenGLContext.render.device import (
     UniformBlockLayout,
@@ -30,8 +32,8 @@ from OpenGLContext.render.device import (
 )
 
 __all__ = [
-    'BlockRegistry', 'BlockState', 'LOCAL_BINDINGS', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
-    'bind_blocks', 'make_buffer', 'set_foreign', 'set_sampler_units',
+    'BlockRegistry', 'BlockState', 'BlockStore', 'LOCAL_BINDINGS', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
+    'bind_blocks', 'make_buffer', 'set_foreign', 'set_sampler_units', 'shared_blocks',
 ]
 
 #: The binding points every API has (OpenGL ES 3.0's floor; desktop OpenGL has 36 or more).
@@ -230,34 +232,107 @@ class BlockState:
     at the first commit, with the context current, and :meth:`release` frees it.
     """
 
-    __slots__ = ('block', 'values', 'records', 'buffer')
+    __slots__ = ('block', 'values', 'records', 'buffer', 'bound')
 
     def __init__(self, block: UniformBlock, records: int = 1) -> None:
         self.block = block
         self.values = block.new_values()
         self.records = records
         self.buffer: Optional[UniformBuffer] = None
+        #: Whether the buffer has been bound at a binding point no other block uses, which keeps it.
+        self.bound = False
 
     def set(self, name: str, value: Any, transpose: bool = False) -> None:
         """Write ``value`` to the member ``name`` of the values; see :meth:`UniformValues.set`."""
         self.values.set(name, value, transpose)
 
-    def commit(self) -> None:
-        """Bind a buffer holding the values at the block's binding point."""
+    def commit(self, before: Optional[Callable[[], None]] = None) -> bool:
+        """Bind a buffer holding the values at the block's binding point; answers whether it wrote.
+
+        ``before`` is called ahead of a write to the buffer, so a caller that holds draws made
+        with the old values can issue them first.  A state of one record that already holds the
+        values writes and calls nothing.
+        """
         buffer = self.buffer
         if buffer is None:
             buffer = self.buffer = make_buffer(self.block.layout, self.records)
+            self.bound = False
+        wrote = False
         if self.records == 1:
-            buffer.update(self.values)
-            buffer.bind(self.block.binding)
+            if not buffer.holds(self.values):
+                if before is not None:
+                    before()
+                buffer.update(self.values)
+                wrote = True
+            # A shared block has a binding point of its own, so it is bound once.
+            if not self.bound or self.block.binding >= LOCAL_BINDINGS:
+                buffer.bind(self.block.binding)
+                self.bound = True
         else:
+            if before is not None:
+                before()
             buffer.push(self.values, self.block.binding)
+            wrote = True
+        return wrote
 
     def release(self) -> None:
         """Free the buffer, with the context it was made in current; a later commit makes it again."""
         buffer, self.buffer = self.buffer, None
+        self.bound = False
         if buffer is not None:
             buffer.delete()
+
+
+class BlockStore:
+    """The shared blocks of one context, one :class:`BlockState` each.
+
+    A shared block has a binding point of its own, so every program that declares it reads the
+    one buffer, whoever wrote it: the frame's display, fog, clip planes and the like are set once
+    for all of a context's programs.  Writing and committing a block is the owner's work, and the
+    buffers are freed when the context is.
+    """
+
+    def __init__(self) -> None:
+        self._states: dict[str, BlockState] = {}
+
+    def state(self, block: UniformBlock, records: int = 1) -> BlockState:
+        """The state of ``block``, made at the first ask with ``records`` records."""
+        found = self._states.get(block.name)
+        if found is None:
+            found = self._states[block.name] = BlockState(block, records)
+        return found
+
+    def release(self) -> None:
+        """Free every buffer, with the context current."""
+        for state in self._states.values():
+            state.release()
+        self._states.clear()
+
+
+_STORES: dict[Any, BlockStore] = {}
+_STORES_LOCK = threading.Lock()
+
+
+def shared_blocks() -> BlockStore:
+    """The current context's :class:`BlockStore`, made at the first ask."""
+    key = contextresources.context_key()
+    store = _STORES.get(key)
+    if store is None:
+        with _STORES_LOCK:
+            store = _STORES.setdefault(key, BlockStore())
+    return store
+
+
+@contextresources.on_context_lost
+def _release_stores() -> None:
+    """Free the context's shared blocks as it is torn down."""
+    with _STORES_LOCK:
+        store = _STORES.pop(contextresources.context_key(), None)
+    if store is not None:
+        if contextresources.deletable():
+            store.release()
+        else:
+            store._states.clear()
 
 
 class UniformBuffer(Protocol):
@@ -266,6 +341,9 @@ class UniformBuffer(Protocol):
     layout: UniformBlockLayout
     #: The records the buffer holds.
     records: int
+
+    def holds(self, values: UniformValues) -> bool:
+        """Whether record 0 is what :meth:`update` last wrote and ``values`` equal it."""
 
     def update(self, values: UniformValues) -> bool:
         """Write ``values`` as record 0 unless the buffer already holds them; answers whether it wrote."""

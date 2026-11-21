@@ -354,10 +354,7 @@ class BloomPass(object):
         self._bind_tex(chain.composite, 'bloom', targets.ping_tex[blurred], 1)
         glUniform1f(glGetUniformLocation(chain.composite, 'strength'), self.STRENGTH)
         shown = display if display is not None else tonemapping.Display()
-        glUniform1i(glGetUniformLocation(chain.composite, 'toneMapping'),
-                    tonemapping.operator_code(shown.operator))
-        glUniform1i(glGetUniformLocation(chain.composite, 'colorSpace'),
-                    tonemapping.color_space_code(shown.color_space))
+        tonemapping.commit_display(shown)
         for tile in tiles:
             region, _full = tile_uniforms(tile, (w, h))
             _half_region, half_bounds = tile_uniforms(
