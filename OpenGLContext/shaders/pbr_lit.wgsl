@@ -70,6 +70,8 @@ struct Frame {
     // the target's size in xy
     area: vec4<f32>,
     target_size: vec4<f32>,
+    // the colour a view is cleared to (ViewStyle.background), which `fill_fragment` draws over the view's area
+    fill: vec4<f32>,
 }
 
 struct Object {
@@ -295,6 +297,12 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
 fn depth_reset_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let corner = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
     return vec4<f32>(corner * 2.0 - 1.0, 1.0, 1.0);
+}
+
+// Clears the area a pass draws into to the frame's fill colour and the far depth, where a view is styled with a background colour.
+@fragment
+fn fill_fragment() -> @location(0) vec4<f32> {
+    return frame.fill;
 }
 
 @vertex

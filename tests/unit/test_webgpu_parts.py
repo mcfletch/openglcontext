@@ -153,3 +153,66 @@ class TestThePartsOfAFrame:
         assert len(planned.pick_paths) == 2
         assert [len(plan.pick_draws) for plan in planned.stack] == [1, 1]
         assert sorted(draw.first_instance for plan in planned.stack for draw in plan.pick_draws) == [1, 2]
+
+
+class TestSeveralViews:
+    @pytest.fixture(autouse=True)
+    def webgpu_is_available(self):
+        reason = api_unavailable('webgpu')
+        if reason:
+            pytest.skip(reason)
+
+    def drawn(self, scene, base, **definition):
+        with scene_context(scene, size=(128, 128), api='webgpu', ibl='off', base=base, **definition) as context:
+            for _ in range(3):
+                image = drawn_image(context)
+        return image.astype(int)
+
+    def test_the_views_that_face_the_sphere_blend_it_over_the_box(self):
+        image = self.drawn(scenes.BLENDED_VIEW_SCENE(), scenes.quad_views_context())
+        # The front view and the perspective view: the sphere's red over the box's green.
+        for row, column in ((32, 96), (96, 96)):
+            red, green, _blue = image[row, column]
+            assert red > 40 and green > 25, (row, column, image[row, column])
+
+    def test_a_view_styled_with_a_background_colour_is_cleared_to_it(self):
+        image = self.drawn(scenes.views_of_a_lit_scene(), scenes.quad_views_context())
+        # The three orthographic views have the editor's grey, the window's own view the scene's black.
+        assert image[2, 2].tolist() == [82, 84, 89] and image[2, 66].tolist() == [82, 84, 89]
+        assert image[66, 2].tolist() == [82, 84, 89] and image[66, 66].tolist() == [0, 0, 0]
+
+
+def clicked_in_views(api, children, points, base):
+    """For each point, the index among the scene's shapes of the one picked (None for none) and the window depth."""
+    shapes = scenes.shapes_of(children)
+    found = {}
+
+    def hit(event):
+        paths = event.getObjectPaths()
+        node = paths[0][-1] if paths and paths[0] else None
+        index = None if node is None else next(i for i, shape in enumerate(shapes) if shape is node)
+        found[tuple(int(v) for v in event.getPickPoint())] = (index, float(event.viewCoordinate[2]))
+
+    with scene_context(children, size=(128, 128), api=api, ibl='off', base=base) as context:
+        context.addEventHandler('mousebutton', button=0, state=1, function=hit)
+        context.OnDraw(force=1)
+        for x, y in points:
+            event = MouseButtonEvent()
+            event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (x, y)
+            context.addPickEvent(event)
+            context.OnDraw(force=1)
+            context.flushPendingPicks()
+    return found
+
+
+@pytest.mark.usefixtures('both_apis_are_available')
+def test_a_pick_in_each_view_finds_the_shape_and_depth_it_finds_on_desktop_gl():
+    # Points over the box and the sphere in each of the four views, and over nothing.
+    points = [(x, y) for y in (20, 44, 84, 108) for x in (10, 30, 50, 74, 94, 114)]
+    desktop = clicked_in_views('gl', scenes.views_of_a_lit_scene(), points, scenes.quad_views_context())
+    webgpu = clicked_in_views('webgpu', scenes.views_of_a_lit_scene(), points, scenes.quad_views_context())
+    assert desktop.keys() == set(points) and webgpu.keys() == set(points), 'every event was delivered'
+    assert {index for index, _depth in desktop.values()} >= {0, 1}, 'both shapes are picked somewhere'
+    for point in points:
+        assert webgpu[point][0] == desktop[point][0], 'the shape at %s' % (point,)
+        assert webgpu[point][1] == pytest.approx(desktop[point][1], abs=1e-5), 'the depth at %s' % (point,)

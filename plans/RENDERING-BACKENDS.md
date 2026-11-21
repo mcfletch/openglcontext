@@ -742,6 +742,15 @@ of them), and a pick through a layer, past a layer that is not pickable and beyo
 12 of the 17 scenes differ from GL by up to 255. `Billboard` nodes are not turned on WebGPU. `frame_parts` costs 2.2 microseconds a frame for a scene that is one part. GPU frame time
 was not measured: another job held the GPU (busy 57 to 62%) for the whole of the attempt.
 
+Increment 2026-11-21 (several views, branch `wgpu-parity`): each view of the context's `ViewLayout` is a part of the same machinery (`webgpuparts.frame_parts`): the view's rectangle,
+its camera or the context's, the tile projection, a `background` colour as a fill (`fill_fragment`, depth included) in place of the scene's background, `wireframe` as the wireframe shading, `layers`
+false as the navigated layer alone, layout nodes placed for each view before its parts are planned. The scene is drawn once for each view, GL's per-view strategy. The directional shadow cascades are
+fitted to the active view, and each view reads them through a `Shadows` block of its own (the eye-to-light matrices of its camera; the `Shadows` binding takes a dynamic offset); before that a
+view other than the fitted one was shadowed wrongly (the parity scene of a lit scene differed by 162 on 4% of its pixels). A pick resolves through the view that holds the pointer. Six parity scenes
+and a pick in each of four views (24 points of shape and depth): at most 1 of 255 and the same shapes and depths as desktop GL. `ViewStyle.grid` and the views' chrome are not drawn. Desktop GL
+draws no blended shape in a window of several views (a veil sphere in front of a box is absent in all four views; it is drawn in a window of one), which is a defect in the GL pass left for its
+own change; WebGPU blends them and a test of its own holds that.
+
 Not drawn on WebGPU: a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

@@ -62,14 +62,14 @@ class _Errors(logging.Handler):
         self.messages.append('%s: %s' % (record.name, record.getMessage()[:400]))
 
 
-def render(api, children, **definition):
+def render(api, children, size=scenes.SIZE, base=None, **definition):
     """The last of three frames as ints, and the errors the engine logged drawing them."""
     errors = _Errors()
     root = logging.getLogger('OpenGLContext')
     root.addHandler(errors)
     definition = {'ibl': 'off', 'shadowCascades': 2, **definition}
     try:
-        with scene_context(children, size=scenes.SIZE, api=api, **definition) as context:
+        with scene_context(children, size=size, api=api, base=base, **definition) as context:
             image = None
             for _ in range(3):
                 image = drawn_image(context)
@@ -101,8 +101,10 @@ CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES}
 @pytest.mark.parametrize('name', sorted(CASES))
 def test_the_picture_matches_desktop_gl(name):
     definition = scenes.DEFINITIONS.get(name, {})
-    desktop, desktop_errors = render('gl', CASES[name](), **definition)
-    webgpu, webgpu_errors = render('webgpu', CASES[name](), **definition)
+    made = scenes.CONTEXTS.get(name)
+    where = {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None}
+    desktop, desktop_errors = render('gl', CASES[name](), **where, **definition)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert_the_pictures_match(name, desktop, webgpu)

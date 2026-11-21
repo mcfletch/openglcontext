@@ -186,12 +186,12 @@ class TestInAFrame:
         from OpenGLContext.passes import webgpuscene
 
         with prepared(scenes.two_projectors()) as (_context, _pass, planned):
-            assert words(planned.frame_block, webgpuscene.FRAME_BYTES - 48, 1)[0] == 2
+            assert words(planned.frame_block, webgpuscene.FRAME_BYTES - 64, 1)[0] == 2
 
     @pytest.mark.parametrize('scene', ['a_projector_that_is_off', 'a_projector_without_a_picture'])
     def test_a_frame_with_no_projector_that_casts_has_none_in_its_block(self, scene):
         with prepared(getattr(scenes, scene)()) as (_context, _pass, planned):
-            assert planned.frame_block[-webgpulayers.PROJECTOR_BYTES - 32:-32] == webgpulayers.NO_PROJECTORS
+            assert planned.frame_block[-webgpulayers.PROJECTOR_BYTES - 48:-48] == webgpulayers.NO_PROJECTORS
 
     def test_a_projector_sends_its_pictures_proportions(self):
         wide = scenes.pixels([[0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]] * 2)

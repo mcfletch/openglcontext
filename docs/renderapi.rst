@@ -693,10 +693,10 @@ what it hit (:ref:`webgpu-parts`).
 
 .. _webgpu-parts:
 
-Layer stacks
-~~~~~~~~~~~~
+Layer stacks and views
+~~~~~~~~~~~~~~~~~~~~~~~
 
-A scene with a ``LayerSet``, or with ``Viewport`` nodes or ``LayoutGroup`` viewports that clip their children, is drawn as a stack
+A context with several views (:doc:`multiview`) draws each view of its ``ViewLayout`` as parts too, and a scene with a ``LayerSet``, or with ``Viewport`` nodes or ``LayoutGroup`` viewports that clip their children, is drawn as a stack
 of parts (``webgpuparts``, ``multiview/layers.py``), as :mod:`OpenGLContext.passes.layerpass` draws it.  Each part is a rectangle of
 the target drawn through a camera with its own ``Frame`` block, draws, lights, background, fog and bindables:
 
@@ -722,11 +722,23 @@ the target drawn through a camera with its own ``Frame`` block, draws, lights, b
   at the point the depth is measured on the shape, and a pick that hit nothing goes through the part navigation drives.  The event's
   ``layer`` is that layer node.
 
+A window of several views draws the scene once for each view, which is the GL pass's strategy of one draw per view (the vertex-stage
+and geometry-stage routing that serves every view with one submission are GL's).  Each view is a part of its rectangle through its
+camera (its own, or the context's for the window's view), projecting for the view's tile.  A view styled with a ``background`` colour is
+cleared to it, depth included, in place of the scene's background (``fill_fragment``); ``wireframe`` draws its polygons as edges (the
+``wireframe`` shading); ``layers`` false draws the layer navigation drives alone.  Lights are placed in each view's eye space, and the
+directional shadow cascades are fitted to the active view and read by every view through a ``Shadows`` block of its own, which holds the
+eye-to-light matrices of that view's camera (a dynamic offset into one buffer).  A pick is drawn into the id target view by view and resolved
+through the view that contains the pointer.  ``ViewStyle.grid`` and the views' chrome are not drawn.  Desktop GL draws no blended shape in a
+window of several views; WebGPU blends them (``test_webgpu_parts.py``), so the parity scenes leave blending out of the views.
+
 ``Billboard`` nodes are not turned toward the camera on WebGPU, in a stack or out of one.  The scenes of ``LAYER_SCENES`` (17: stack order,
 a layer left out or hidden, a layer's viewport, a viewport group, a layer's background in its viewport, a layer's own and default viewpoint,
-lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``ScreenGroup``, lit physical materials) match desktop GL to
-1 of 255, and ``test_webgpu_parts.py`` resolves a pick through a layer, past a layer that is not pickable and past the layer that did not draw
-the hit.
+lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``ScreenGroup``, lit physical materials) and the six scenes of
+``VIEW_SCENES`` (a quad of views of a lit scene, of a shadow, of a ``ScreenGroup``, of a ``LayoutLayer`` heads-up display, with the heads-up
+display styled out of the orthographic views, and in wireframe) match desktop GL to 1 of 255 (wireframe by the coverage of its edges).
+``test_webgpu_parts.py`` resolves a pick through a layer, past a layer that is not pickable and past the layer that did not draw the hit, and in
+each of four views, with the shape and depth desktop GL answers.
 
 .. _webgpu-point-shadows:
 
