@@ -152,6 +152,18 @@ imports ``OpenGL.GLES3`` and loads no desktop binding, and ``common`` is pure
 Python that both use. A backend imports its own binding and ``common`` and never
 another backend, so the two OpenGL backends share logic only through ``common``.
 
+Ruff's banned-api rule (``TID251`` in ``pyproject.toml``) refuses ``OpenGL`` and
+``wgpu`` imports in ``OpenGLContext/`` outside ``backends/``. The modules that
+still import one are the ``per-file-ignores`` lines between the
+``graphics-api imports`` markers, one path to a line. ``python tools/gl_surface.py``
+reports the calls those modules still make, by package, and ``--ruff`` writes the
+lines. ``tests/unit/test_backend_boundary.py`` fails when a module off the list
+imports an API or a module on it no longer does, when ``render/`` or
+``backends/common`` imports an API, when a backend imports another backend, and
+when ``backends/gles`` imports a desktop binding. Tests and tutorials that are
+about desktop OpenGL keep importing ``OpenGL.GL``; the rule covers the engine's
+package only.
+
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context activates its backend when it is made and each time
 it becomes current, and ``context.backend`` is that object. A thread that
