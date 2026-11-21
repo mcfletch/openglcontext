@@ -432,6 +432,25 @@ def test_a_view_drawn_without_a_mirrors_reflection_is_drawn_again_once_it_has_on
     assert not {c.key: c for c in third.candidates}[outer.key].valid
 
 
+def test_a_still_scene_asks_for_the_frame_that_redraws_a_view_for_the_reflection_just_drawn():
+    """The frame that draws the inner reflection is not the last: the outer view
+    was drawn without it, and the next frame draws that view again."""
+    planner = _settled_planner()
+    front, back = _mirror(reflector=PlanarReflector(interval=100)), _behind()
+    one = Budget(views=1, separate_views=1, texels=10 ** 9)
+
+    def plan(budget):
+        return planner.plan([_frame([front])], ATLAS, budget, inside=lambda _frame: [back])
+
+    [outer] = plan(one).draws
+    planner.drawn_without(outer.key, [lookup_key(outer.view, back[4])])
+    inner_frame = plan(one)
+    assert inner_frame.unfinished
+    outer_frame = plan(one)
+    assert [draw.key for draw in outer_frame.draws] == [outer.key]
+    assert not plan(one).unfinished
+
+
 def test_a_mirror_in_a_mirror_is_allowed_by_where_the_viewer_stands():
     """Zones switch mirrors on and off for the camera inside them; a mirror
     seen in a mirror is asked about the viewer, not the reflected camera."""

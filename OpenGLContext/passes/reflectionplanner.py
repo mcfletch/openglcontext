@@ -585,7 +585,12 @@ class ReflectionPlanner:
         # A mirror crowded out of the atlas finds no more room next frame.
         # So does one the whole budget cannot draw.
         passed = self._crowded | chosen.unaffordable
+        # A view drawn without a reflection that this frame has now drawn is
+        # drawn again by the next one, unless the budget cannot draw it.
+        arriving = {key for key, each in held.items() if not each.provisional}
         plan.unfinished = settling and bool(plan.draws) or any(
+            key not in passed and each.missing & arriving
+            for key, each in held.items()) or any(
             candidate.key not in decisions and candidate.key not in passed
             and (not candidate.valid or candidate.drift > DRIFT_TEXELS)
             for candidate in candidates)
