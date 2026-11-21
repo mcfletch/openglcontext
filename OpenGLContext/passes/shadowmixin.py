@@ -631,13 +631,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         frusta = self._shadowFrusta()
         if frusta is None:
             return True
-        center = np.array([world_pos[0], world_pos[1], world_pos[2], 1.0])
         for frust in frusta:
             planes = getattr(frust, 'planes', None)
             if planes is None:
                 return True
-            if all(float(np.dot(np.asarray(plane, dtype='d'), center)) >= -rng
-                   for plane in planes):
+            if shadowmath.sphere_reaches_frustum(world_pos, rng, planes):
                 return True   # the sphere reaches into this view
         return False
 

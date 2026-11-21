@@ -75,6 +75,19 @@ def _resolve_includes(src: str, seen: set) -> str:
     return '\n'.join(out)
 
 
+def wgsl_source(*names: str) -> str:
+    """The WGSL of the files ``names`` in the shader directory, joined into one module.
+
+    WGSL has no include; a module is the text of its files, and a declaration is visible in
+    the whole of it whatever its place.
+    """
+    parts = []
+    for name in names:
+        with open(os.path.join(SHADER_DIR, name), encoding='utf-8') as handle:
+            parts.append(handle.read())
+    return '\n'.join(parts)
+
+
 def resolve_includes(src: str) -> str:
     """``src``, a shader's text held in Python, with its ``#include`` lines spliced in"""
     return _resolve_includes(src, set())

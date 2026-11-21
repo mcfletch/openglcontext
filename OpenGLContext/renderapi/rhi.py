@@ -25,8 +25,8 @@ import numpy as np
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
-    'Frame', 'Pipeline', 'PipelineDescription', 'RenderPassEncoder', 'Sampler',
-    'SamplerBinding', 'Texture', 'TextureBinding', 'TextureUsage',
+    'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
+    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
 
@@ -59,18 +59,21 @@ class TextureUsage(enum.Flag):
     COPY_DST = enum.auto()
 
 
-#: Bytes a pixel of each texture format takes.  Depth formats are not readable
-#: and have no entry.
+#: Bytes a pixel of each texture format takes.  Only ``depth32float`` of the depth formats
+#: is readable and has an entry.
 _PIXEL_BYTES = {
     'r8unorm': 1,
     'rg8unorm': 2,
     'rgba8unorm': 4,
     'rgba8unorm-srgb': 4,
     'bgra8unorm': 4,
+    'bgra8unorm-srgb': 4,
     'r16float': 2,
     'rgba16float': 8,
     'r32float': 4,
     'rgba32float': 16,
+    'r32uint': 4,
+    'depth32float': 4,
 }
 
 
@@ -131,7 +134,8 @@ class DepthState:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler', 'depth-texture-array', 'comparison-sampler')
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'sampler',
+                  'depth-texture-array', 'depth-cube-array', 'comparison-sampler')
 _STAGES = ('vertex', 'fragment', 'both')
 
 
@@ -165,7 +169,8 @@ class PipelineDescription:
     group's slots, in group order, so the layout does not depend on which of
     them an entry point happens to read.  ``color_format`` and ``depth_format``
     are the formats of the render pass the pipeline is used in; a
-    ``depth_format`` of ``None`` is a pass with no depth buffer.
+    ``depth_format`` of ``None`` is a pass with no depth buffer.  The pipeline writes
+    ``color_format`` and ``extra_color_formats`` as its pass's colour targets, in that order.
     """
 
     shader: str
@@ -180,6 +185,9 @@ class PipelineDescription:
     depth: Optional[DepthState] = None
     color_format: Optional[str] = 'rgba8unorm'
     depth_format: Optional[str] = None
+    #: The formats of further colour targets, which the fragment entry writes to locations 1 and up
+    #: and which blend as the first does.
+    extra_color_formats: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         if self.topology not in _TOPOLOGIES:
@@ -208,10 +216,16 @@ class BufferBinding:
 
 @dataclass(frozen=True)
 class TextureBinding:
-    """A texture in slot ``index`` of a bind group."""
+    """A texture in slot ``index`` of a bind group.
+
+    ``levels`` is ``(first, count)`` of the mip levels the group shows the shader, every level
+    where it is None.  A pass that draws into one level and reads another of the same texture binds
+    only the levels it reads.
+    """
 
     index: int
     texture: 'Texture'
+    levels: Optional[tuple[int, int]] = None
 
 
 @dataclass(frozen=True)
@@ -240,12 +254,17 @@ class Texture(abc.ABC):
     format: str
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
+    #: Whether a bind group sees the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
+    cube: bool
+    #: The mip levels, each half the size of the one before (1 for no chain).
+    mip_levels: int
 
     @abc.abstractmethod
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
-        """Copy a ``(height, width, channels)`` array into mip level 0, its first texel at ``(x, y)``.
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0, layer: int = 0) -> None:
+        """Copy a ``(height, width, channels)`` array into mip ``level`` of ``layer``, its first texel at ``(x, y)``.
 
-        ``ValueError`` where the array does not fit the texture or its format.
+        ``ValueError`` where the array does not fit the level or its format, or the level is past the chain,
+        or the layer is past the array.  A level is ``max(size >> level, 1)`` texels on each side.
         """
 
 
@@ -285,30 +304,116 @@ class RenderPassEncoder(abc.ABC):
         """Read 32-bit indices from ``buffer``."""
 
     @abc.abstractmethod
-    def draw(self, vertex_count: int, instance_count: int = 1) -> None:
-        """Draw ``vertex_count`` vertices in order."""
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        """Draw ``vertex_count`` vertices in order, ``instance_count`` times.
+
+        A shader's instance index starts at ``first_instance`` and counts up from there.
+        """
 
     @abc.abstractmethod
-    def draw_indexed(self, index_count: int, instance_count: int = 1) -> None:
-        """Draw ``index_count`` indices of the bound index buffer."""
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        """Draw ``index_count`` indices of the bound index buffer, ``instance_count`` times from ``first_instance``."""
+
+
+class Readback(abc.ABC):
+    """Texels a frame copies out of textures, to be read once the GPU has finished the frame.
+
+    :meth:`Frame.read_texels` records the copies; the device starts the read when the frame is submitted.
+    The CPU does not wait for the GPU until :meth:`result` is called, so a caller polls :meth:`ready`
+    on the frames that follow, or asks for the result at once where it must have it.
+    """
+
+    @abc.abstractmethod
+    def ready(self) -> bool:
+        """Whether :meth:`result` returns without waiting for the GPU."""
+
+    @abc.abstractmethod
+    def result(self) -> list[np.ndarray]:
+        """For each read of :meth:`Frame.read_texels`, a ``(points, channels)`` array of its texels, waiting if need be.
+
+        8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as
+        ``uint32``.  The staging memory goes back to the device, so the result is asked for once.
+        """
+
+    @abc.abstractmethod
+    def release(self) -> None:
+        """Give the staging memory back without reading it; safe after :meth:`result`."""
 
 
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
 
     @abc.abstractmethod
+    def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
+        """Copy single texels out of textures, after the passes recorded so far.
+
+        Each read is a texture and the ``(x, y)`` texels of its level 0, first row at the top.  The
+        texels must be inside the texture and of a 4-byte format, and the texture must be a copy
+        source.  Nothing is read until the frame is submitted; see :class:`Readback`.
+        """
+
+    @abc.abstractmethod
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
+        color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
+        extra_colors: Sequence[Texture] = (),
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
         ``clear`` is the colour the target starts as, and ``None`` keeps what
         it held.  Depth, where there is a texture, starts at 1 and is
         layer ``depth_layer`` of an array.  ``color`` may be None for a pass
-        that writes depth alone; a pass has a colour or a depth target.  Use as
+        that writes depth alone; a pass has a colour or a depth target.  A colour
+        texture of layers or mip levels is drawn into at ``color_layer`` and
+        ``color_level``, and the pass is the size of that level.  With ``keep_depth`` the depth
+        texture keeps what it held, as the colour does for a ``clear`` of None.  ``extra_colors``
+        are further plain 2D colour targets of the same size, drawn into beside ``color`` and
+        cleared and kept with it.  Use as
         a ``with`` block; the pass ends when it does.
         """
+
+
+class SurfaceLost(RuntimeError):
+    """A surface could not hand out a texture: it is outdated by a resize, or the platform has lost it."""
+
+
+@dataclass(frozen=True)
+class SurfaceCapabilities:
+    """What a surface can be configured with: its texture ``formats`` and the ``present_modes`` it offers."""
+
+    formats: tuple[str, ...]
+    present_modes: tuple[str, ...]
+
+
+class Surface(abc.ABC):
+    """Where a window's frames are presented: a texture to draw into for each frame, and a swap.
+
+    A surface is configured with a format, a size and a present mode (``fifo`` waits for the display's
+    refresh, ``mailbox`` presents the newest frame at the refresh, ``immediate`` presents at once), asked
+    for the texture of the next frame, and told to present it.  It is configured again when the window's
+    size changes or the present mode does.
+    """
+
+    @abc.abstractmethod
+    def capabilities(self) -> SurfaceCapabilities:
+        """The formats and present modes this surface supports."""
+
+    @abc.abstractmethod
+    def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
+        """Make the textures the surface hands out ``format``, ``size`` pixels, presented in ``present_mode``."""
+
+    @abc.abstractmethod
+    def acquire(self) -> Texture:
+        """The texture of the next frame, a render target; :class:`SurfaceLost` where there is none."""
+
+    @abc.abstractmethod
+    def present(self) -> None:
+        """Show the texture last acquired."""
+
+    @abc.abstractmethod
+    def close(self) -> None:
+        """Let the surface go."""
 
 
 class Device(abc.ABC):
@@ -318,8 +423,12 @@ class Device(abc.ABC):
     api: str
     #: A line naming the adapter, for a log.
     description: str
+    #: Whether the adapter is a CPU rasteriser.
+    software: bool = False
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
+    #: The most bytes of one storage buffer a bind group can show a shader.
+    storage_limit: int
 
     @abc.abstractmethod
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:
@@ -327,14 +436,26 @@ class Device(abc.ABC):
 
     @abc.abstractmethod
     def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
-                       layers: int = 0) -> Texture:
-        """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole."""
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False) -> Texture:
+        """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole.
+
+        With ``cube`` the layers are cube maps, six each, and a bind group sees an array of cubes; a pass
+        still draws into one layer at a time.  ``ValueError`` where the layers are not a multiple of six.
+
+        ``mip_levels`` levels are allocated, and each is written with :meth:`Texture.write`.
+        """
 
     @abc.abstractmethod
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
-                       compare: Optional[str] = None) -> Sampler:
+                       compare: Optional[str] = None, *, min_filter: Optional[str] = None,
+                       mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
+                       mip_levels: Optional[int] = None) -> Sampler:
         """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``.
 
+        ``filter`` is the magnification filter and, unless ``min_filter`` names another, the
+        minification one.  ``mipmap`` is the filter between mip levels and defaults to ``filter``;
+        ``mip_levels`` is how many levels the sampler reads, so 1 reads level 0 alone.  ``wrap``
+        is the edge behaviour along s, and along t too unless ``wrap_t`` names another.
         ``compare`` makes a comparison sampler for depth textures, with the
         comparison that passes (``less-equal``): the lookup is 1 where it does,
         and 0 where it does not, filtered between texels.
@@ -357,8 +478,13 @@ class Device(abc.ABC):
         """Run what ``frame`` recorded."""
 
     @abc.abstractmethod
-    def read_texture(self, texture: Texture) -> np.ndarray:
-        """``texture`` as a ``(height, width, channels)`` array, top row first."""
+    def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
+                     region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
+        """Mip ``level`` of ``layer`` of ``texture`` as a ``(height, width, channels)`` array, top row first.
+
+        ``region`` is ``(x, y, width, height)`` of the level to read, the whole level where it is None.
+        8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
+        """
 
     @abc.abstractmethod
     def close(self) -> None:

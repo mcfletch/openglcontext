@@ -521,8 +521,8 @@ The pure parts of `shadowmixin` (`casts_shadow`, `light_depth_bias`, `shadow_int
 the caster geometry, the spot fit) moved to `shadowmath` for the planner to share. The RHI gained depth array
 textures, a depth-only pass into one layer, comparison samplers, a pipeline depth bias and a dynamic frame binding.
 Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity over the 40 scenes: 30 identical, the
-nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
-one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
+nine shadow scenes at most 1 of 255 (mean under 0.001). Point-light shadows and a spot wider than
+one perspective map (a cube map on GL) came after. Not drawn: shadows of lines, points and text, the far-interval option.
 
 Increment 2026-11-21 (analytic sky): `ibl` `analytic`, `auto` and `full` draw `pbr.frag`'s iblMode 1 (the studio
 gradient for diffuse and reflection, Karis' split-sum fit, `iblIntensity`, `iblStudioFill`; off for a document's own lighting), with the
@@ -561,8 +561,144 @@ the window system's frame where it does not draw with GL; the F2 screenshot, `On
 pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
 including a subprocess run of a context under the loop).
 
-Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
-transmission, order-independent transparency, instancing, normal and other material maps,
-X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
+Increment 2026-11-21 (material maps, branch `wgpu-parity`): a lit draw samples the base colour, metallic-roughness, normal,
+occlusion, emissive and light maps of its material (`pbrpass.drawn_material`'s `textures`, so a PhysicalMaterial's own maps and an
+appearance's `texture` both read), each through `texturemapping`'s coordinate set and transform and the texture's own
+filters, edge rules and mip levels (`sampler.sampler_of`; the RHI texture and sampler gained mip levels, a minification
+filter and a wrap for t). Six textures and six samplers sit in the object group (7 of the 16 a stage allows with the shadow array);
+lines, points, backgrounds and depth passes bind a group of the object block alone. Tangents and the second coordinate set are a
+second vertex buffer, bound only for a draw with a normal map or a channel on TEXCOORD_1, and `PBRMesh.meshArrays()` now answers them.
+The appearance's `alphaMode` is read as GL reads it: `BLEND` sorts and blends, `MASK` discards under `alphaCutoff`, `OPAQUE` ignores
+the material's transparency. Nineteen parity scenes (each map alone, all together, texture transforms by label, a second
+coordinate set, clamped and repeated edges, a minified noise map, four alpha modes): at most 2 of 255, mean under 0.04. A sphere with a point light and a normal map differs
+from GL at the terminator (up to 18 of 255) because GL shadows it from the point light.
+
+Increment 2026-11-21 (instancing, branch `wgpu-parity`): opaque shapes that share a mesh, textures, mapping, culling and winding draw
+as one instanced draw (`instancing.build_instance_groups`, `OPENGLCONTEXT_INSTANCE_MIN`, the `instancing` field). Each instance is
+a 192-byte record (model-view, normal matrix, material factors) of a storage buffer read by `instance_index`, so a group takes any
+number of materials; shadow casters of one mesh are one draw per map from a table of matrices. Geometries with equal triangles share
+one device mesh (`webgpuscene.content_key`). `InstancedShape` draws its placements, an empty one draws nothing, and a shape under a
+mirroring matrix has its winding turned (a group splits by it). Eight parity scenes, at most 2 of 255.
+
+Frame cost with instancing, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL, surfaceless EGL, 1280 by 720, spheres of one radius
+and a floor under a sun, image-based light off, completion waited for after each frame, 60 frames a run, three alternating runs under the
+bench lock with the GPU idle before each, median of the run medians in ms):
+
+| Scene | GL, instancing off | WebGPU, off | GL, on | WebGPU, on |
+|---|---|---|---|---|
+| 150 spheres, no shadows | 9.97 | 1.37 | 4.95 | 1.14 |
+| 150 spheres, sun shadow (2 cascades, 2048) | 13.04 | 4.41 | 8.42 | 3.13 |
+| 1500 spheres, no shadows | | | 49.73 | 9.84 |
+| 1500 spheres, sun shadow | | | 65.06 | 24.96 |
+
+WebGPU without instancing draws one shape at a time at 1.37 ms against 1.56 ms before the maps and instancing work (CPU time of a frame 1.30 ms against
+1.43 ms); the 150 shapes are 2 draws with it.
+
+Increment 2026-11-21 (backgrounds, branch `wgpu-parity`): `Background`, `TextureBackground` and `CubeBackground` draw their image sides (a quad each, blended
+over the gradient, X3D or cube-map layout, mip levels), `HDRBackground` draws its panorama from an `rgba16float` texture at the node's, the context's and the
+frame's exposure, and `transparency` blends the gradient at `1 - transparency` over a target cleared to transparent black. The sides and the panorama are drawn
+at the far plane, so a view whose far plane is nearer than the GL pass's cube of 100 units still sees them. Eleven parity scenes, at most 1 of 255; the three
+that blend at a fraction or tone-map a half float differ by 1 over much of the picture (mean up to 0.9). The panorama does not light the scene on WebGPU.
+
+Increment 2026-11-21 (point-light shadows, branch `wgpu-parity`): a point light, and a spot wider than one perspective map, cast through a cube
+(`texture_depth_cube_array`, six layers a cube, half the resolution of the other maps, near and far fitted to the caster distances as in `shadowmixin`,
+one comparison tap). A face is drawn with the projection's y negated so that its first row is GL's, which made the six GL face views usable as they
+are. The RHI gained textures of cubes and the `depth-cube-array` binding. Every shadow map, spot and cascade included, now draws only the casters whose
+bounding boxes are in its frustum (`inside_frustum`), instanced casters by their matrices that are. Eight parity scenes (a point light, with a sun,
+at half intensity, a wide spot, a light in a room of six walls, instanced casters, four lights, one without a shadow), at most 1 of 255, and the sphere with
+a point light and a normal map that differed from GL at the terminator now matches with shadows on.
+GPU frame time of the cube passes was not measured: another job held the GPU (busy 71%). CPU time of `prepare` for 150 spheres under a sun shadow is 2.83 ms against 2.48 ms before the culling, and 38.3 ms against 38.8 ms for 1500.
+
+Increment 2026-11-21 (environment probe, branch `wgpu-parity`): `ibl` `full`, and `auto` on a hardware adapter, light a surface from a
+prefiltered probe built on the device (`passes/webgpuibl.py`, `shaders/ibl.wgsl`, group 3 of `pbr_lit.wgsl`): a 32 texel irradiance cube, a
+128 texel specular cube of 5 roughness levels and a 256 texel BRDF table, drawn as full-screen passes into one face and level at a time.
+The environment is chosen as `IBLProbe` chooses it: the scene's ImageBasedLight or EnvironmentLight (convolved chains read at each
+roughness's level, a single image filtered, rotation and intensity applied), the registered panorama, the `OPENGLCONTEXT_ENV_CUBEMAP`
+face set, then the studio. The RHI gained write by layer, a pass into one layer and mip level, bindings of float cube arrays, 2D arrays
+and a range of levels, and float read-back by layer and level. Twelve parity scenes (panorama with and without a sun, half strength,
+exposure 2, the studio with and without a sun, an image light, turned, with a sun, of one level, an EnvironmentLight, a face set): at most 1 of
+255, mean under 0.01. Not done: the sheen albedo channel of the table (sheen is not drawn), a `GeneratedCubeMapTexture` environment, the
+`global` false scope of an EnvironmentLight, zone probes, and the frame-rate adaptation of `auto`. A CubeBackground does not light on GL
+either. Building the probe takes 1.5 to 2.1 s on lavapipe, and on the Radeon 8060S (RADV, GPU idle, under the bench lock) 311 ms for the
+first build, which compiles the 7 pipelines, then 30 ms for the studio and 42 ms for a 1024 by 512 panorama. The CPU cost of a frame of 150 spheres
+(lavapipe, 32 by 32, median of 40) is 22.0 to 22.8 ms with the change and 22.4 to 22.6 ms before it.
+
+Increment 2026-11-21 (transmission, branch `wgpu-parity`): `PhysicalMaterial` glass draws as the GL pass draws it (`passes/webgpuglass.py`,
+`shaders/transmission.wgsl`, `transmitted_light` of `pbr_lit.wgsl`). `transmission` `full` ends the colour pass after the opaque draws, copies the
+target into an 8-bit backdrop with a mip chain (each level one bilinear read of the one above, which is what llvmpipe's `glGenerateMipmap` does
+and matched GL exactly where a 2 by 2 box average and a weighted average of an odd side did not), and draws the glass in a second pass that keeps
+colour and depth (the RHI render pass gained `keep_depth`), farthest first by origin depth; `blend` blends at opacity `1 - transmission` (at least 0.08);
+`off` draws solid. The volume's thickness (times the draw's scale), attenuation and dispersion, the roughness and index blur of the mip level and the
+index's F0 are `pbr.frag`'s. The glass is 32 bytes at the end of the `Mapping` block (176 bytes), so a glass draw is not instanced. The target
+gained the sampled usage. Twenty parity scenes (clear, rough, full roughness, tinted, absorbing, half, high and low index, dispersive, scaled, two panes,
+glass over and in front of a blended shape, behind a box, bloom, exposure, the probe, `blend`, `off`, a dielectric of index 2.4): at most 1 of 255,
+mean under 0.03, and 0 of 255 for 16 of them. The CPU time of a frame of 150 spheres (lavapipe, 32 by 32, median of 40) is 21.9 and 22.1 ms with the change and 22.1 and 23.9 ms before it. Not done: the transmission and thickness maps, diffuse transmission, volume scatter and a view of
+several tiles of one target.
+
+Increment 2026-11-21 (order-independent transparency, branch `wgpu-parity`): `orderIndependentTransparency` (on by default) draws blended
+surfaces through weighted blended targets (`passes/webgpuoit.py`, `shaders/oit.wgsl`, `fragment_weighted` of `pbr_lit.wgsl`) as `oit.py` does:
+`rgba16float` accumulation of colour times opacity times weight with the product of `1 - a` in alpha, an `r16float` sum of `a w`, the opaque depth kept and
+tested without writes, and a composite over the frame by (one, one-minus-src-alpha). The RHI pipeline gained further colour formats and the render pass
+`extra_colors`. A frame is now a list of steps (colour, backdrop copy, weighted) that `plan_steps` builds, with runs of weighted draws and of draws that blend
+in order (text) as `_weightingRuns` makes them. Blended draws are sorted by the eye-space z of the origin, the GL rule, where they were by the mean of the
+vertices. Thirteen parity scenes (three overlapping veils in two orders, different opacities, in front of and behind a box, a pane that covers itself,
+text between two runs, glass, a clear sky, bloom, exposure, the option off): 0 of 255 for all of them. A tie between the origins of two shapes is ordered by
+the scene on WebGPU and by the GL pass's sort key on GL; the scenes avoid one. GPU frame time (Radeon 8060S, RADV, 1280 by 720, 60 overlapping
+transparent spheres under a sun, completion waited for after each frame, 60 frames a run, GPU idle before each, three alternating runs under the bench
+lock, median of the run medians): 2.15 ms with the option off, 2.20 ms on (runs 2.15, 2.15, 1.99 and 1.93, 2.33, 2.20).
+
+Increment 2026-11-21 (picking, branch `wgpu-parity`): a frame with pointer events draws the surfaces once more into an `r32uint` id target, an `r32float`
+depth target and a `depth32float` buffer (`passes/webgpupick.py`, `vertex_pick` and `fragment_pick` of `pbr_lit.wgsl`), each mesh on its own with its place in the frame's table
+of paths as its first instance, and delivers the events through `_AsyncPickMixin._dispatchPickEvent` in the frame that took them. The event filter moved out of
+`SelectionMixin` to `optimized_pick_events`. The depth target is a colour target because wgpu copies a depth texture only whole. The pass trims its projection's far plane
+to `-101 * 1.01` where every shape has a bounding volume, as `greatestDepth` does, which makes the window depth the GL pass's (it differed by 0.003 before). The RHI
+reads a region of a texture, `r32uint` and `depth32float`. Eight pick scenes of 25 points (a row of shapes, a veil in front of a box, glass, a shape that cannot be picked, a
+cut-out, eight spheres of one instanced group, placements, text): the shape at every point and the depth within 1.8e-7 of GL's. Not done: lines, points and X3D layers are not picked, and the readback is synchronous (a texel
+is a submit and a wait). Cost (Radeon 8060S, RADV, 1280 by 720, 150 spheres under a sun, shadows on, completion waited for, GPU idle, under the bench lock, median of 40
+frames in each of three runs): 3.36, 3.36 and 3.58 ms a frame, and 7.53, 7.70 and 7.84 ms for a frame that takes one pick (150 draws one by one into the targets and two
+texel reads). A frame with no event is unchanged: `prepare` for 1500 spheres is 16.8, 16.9 and 16.7 ms against 17.0, 16.6 and 16.7 ms before the work of this branch's
+transparency and picking steps (lavapipe, median of 60).
+
+Increment 2026-11-21 (material extensions, branch `wgpu-parity`): clearcoat (with its roughness and normal map), sheen, specular and `ior`,
+iridescence, anisotropy, diffuse transmission, retroreflection, emissive strength, and the transmission and thickness maps are drawn with the
+formulas of `pbr.frag` (`shaders/pbr_lit.wgsl`, `shaders/brdf_terms.wgsl` for the terms `ibl.wgsl` shares, `passes/webgpumaterial.py`). The factors
+are at the end of the `Mapping` block; the 14 extension maps are the layers of one `rgba8unorm` array texture with mips, resampled bilinearly to the largest
+map and read through the first map's sampler (GL reads each with its own; parity holds where the maps agree in size, and differs by up to 13 of 255 where one is
+resampled by 4). The BRDF table's blue channel is the sheen directional albedo, 512 uniform samples of the Charlie lobe. Thirty-six parity scenes
+(factors, each map alone, maps through a transform and a second coordinate set, instanced groups of one coat and of twelve): at most 1 of 255, mean under 0.08,
+apart from the two sizes. `pbr.frag`'s `irF0FromIor` squares its ratio, since `pow` of a negative ratio is undefined and gave NaN on a GPU. Not done: volume scatter,
+the retroreflection and scatter maps, `SpecularGlossinessMaterial`.
+
+Increment 2026-11-21 (document lighting, branch `wgpu-parity`): a document's Material is drawn by X3D's Phong equation (per-light ambient intensity, X3D attenuation,
+radius and linear spot cone, `shininess * 128`), with the `flat`, `gouraud` and `phong` shadings, the display values of a document (exposure, tone curve, linear light
+only for `colorSpace` linear), light scope per draw, `TwoSidedMaterial` and back materials, `FillProperties` hatches and unfilled polygons, unlit documents, and baked
+vertex light. The `point` and `wireframe` shadings draw the triangles' corners and edges: one instance a triangle, the vertices read from storage buffers of the mesh, a triangle
+the draw's culling drops put beyond the far plane. `Object` grew to 208 bytes (the scope vector) and `Mapping` to 320. Thirty-three parity scenes: at most 1 of 255, mean under 0.08; points and
+box edges identical; the edges of other meshes light pixels that differ from GL's by up to a pixel (coverage compared: no lit pixel is without a lit pixel of the other picture beside it,
+counts of lit pixels within 12%). Not drawn: texture projectors, `MultiTexture`, cube and 3D textures, shading modes in the compatibility sense for lines and points.
+
+Increment 2026-11-21 (shadow casters, branch `wgpu-parity`): `IndexedLineSet` and `PointSet` cast shadows as GL draws them into its depth maps (a one texel line list, point squares in map texels, no depth bias), and the four
+shadow slots go to the spot and point lights whose `effectiveRange` reaches the camera frustum (`shadowmath.sphere_reaches_frustum`, which `shadowmixin._lightInView` calls as well). A `Text` casts nothing on GL and does not on WebGPU. Five parity scenes
+(a line, points, a line beside a sphere, a line that does not cast, five lights of which three cannot reach the view): at most 1 of 255 for the points and the lights, 154 on at most 6 pixels for the lines, whose texels GL and Vulkan choose differently at a line's end.
+
+Increment 2026-11-21 (picking, branch `wgpu-parity`): the pick readback is asynchronous. `Frame.read_texels` copies the texel under each event of both targets into a pooled `MAP_READ` buffer in the frame
+that drew them, the device maps it when the frame is submitted, and `WebGPUPass.deliver_ready_picks` delivers the batches whose map has completed (`Readback.ready` reads the event wgpu-native's polling
+thread sets on the buffer-map promise, a private attribute of wgpu-py 0.33) on the frames that follow, as `asyncpick` does with its fences; `flushAsyncPicks` (`Context.flushPendingPicks`) waits. Lines and points
+are picked: `pick_line_vertex`, `pick_point_vertex` and `fragment_pick_stream` write the id kept in the draw's block. Ten pick scenes over a 5 by 5 grid, and 58 pixels across a line and 120 across a point set: the same
+shape at every pixel as GL, depth within 1.2e-7. Not done: X3D layers, which are not drawn on WebGPU, so there is no layer to resolve a pick through.
+
+Increment 2026-11-21 (environment scope and adaptation, branch `wgpu-parity`): an `EnvironmentLight` whose `global` is false lights only its group (`Object.scope.z`, read as `ibl_mode()` in `pbr_lit.wgsl`), and `ibl` `auto`
+moves between `full` and `analytic` by the frame rate through `ibl.IBLController`, pinned for a named mode and a capture. Three parity scenes (scoped, global in a group, scoped under the analytic sky):
+at most 1 of 255 against 51 and 164 before. Not done: a `GeneratedCubeMapTexture` environment and zone probes, which need the scene drawn into cubes (six frames from a point, with update modes and the wearer left out)
+and the zones' weighting per draw; neither is drawn on WebGPU.
+
+Increment 2026-11-21 (window, branch `wgpu-parity`): `Context(api='webgpu', windowsystem='glfw')` opens `webgpu-glfw` (`windowsystem/webgpuwindow.py`), a `GLFWWindowSystem` made with `CLIENT_API NO_API` that draws into
+the offscreen targets of `WebGPUTargets` at the framebuffer's size and presents through `webgpupresent.Presenter` into an `rhi.Surface` (`renderapi/webgpu/surface.py` over wgpu's canvas context, made from the native
+handles of the GLFW window). The Presenter chooses the format (`rgba8unorm`, `bgra8unorm`, other non-sRGB, sRGB decoded by `present.wgsl`) and the present mode (`fifo`, `mailbox`, `immediate` by `vsync`), configures
+again on a resize or a changed mode or a lost surface, and copies by pixel with one full-screen draw. 59 tests cover the choices, the copy's pixels, resize, minimise, a lost surface, vsync, the window system's hints, sizes,
+callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened: the real GLFW window and wgpu surface path has not been shown on a display.** Input events are
+the GL GLFW window system's own callbacks.
+
+Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture`, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

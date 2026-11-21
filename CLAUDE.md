@@ -340,6 +340,18 @@ OpenGLContext/
 │   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
+│   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
+│   │                 # block, the array of maps, the winding of a wireframe draw, with no
+│   │                 # device -- docs/renderapi.rst#webgpu-material-extensions
+│   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
+│   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
+│   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels
+│   │                 # and the paths they name -- docs/renderapi.rst#webgpu-picking
+│   ├── webgpuoit.py  # Order-independent transparency on WebGPU: the weighted targets,
+│   │                 # their composite and the runs of draws -- docs/renderapi.rst#webgpu-oit
+│   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it
+│   │                 # is made of, and the irradiance, specular and BRDF textures
+│   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
 │   └── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
@@ -423,7 +435,8 @@ OpenGLContext/
 │   │                 # depth texture into colour pixels
 │   ├── rhi.py        # The render device interface: buffers, textures, pipelines,
 │   │                 # bind groups, render passes -- no GL
-│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, and its adapter choice
+│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
+│                     # and WgpuSurface, a window's surface
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes
@@ -570,7 +583,9 @@ OpenGLContext/
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # pbr_lit.wgsl, the WebGPU pass's lit surface
+│                     # pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
+│                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
 │   └── audio.py      # RecordingAudio: an Audio that plays nothing and records
@@ -606,8 +621,12 @@ OpenGLContext/
 │   ├── base.py       # WindowSystem: the protocol, and the shared main loop
 │   ├── glfw.py, glut.py, pygame.py, tk.py, wx.py   # A window through each toolkit
 │   ├── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
-│   └── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
-│                     # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
+│   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
+│   │                 # surface -- docs/renderapi.rst#webgpu-window
+│   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
+│                     # keeping it configured: a plain object over rhi.Surface, no device
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one

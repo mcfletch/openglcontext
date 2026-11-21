@@ -249,4 +249,437 @@ WebGPU
 ------
 
 ``api='webgpu'`` is described with the window systems, in
-:ref:`webgpu-window-system`.
+:ref:`webgpu-window-system`, which lists what the WebGPU pass draws.  The
+sections below give the rules it follows where a feature takes a decision.
+
+.. _webgpu-material-maps:
+
+Material maps
+~~~~~~~~~~~~~
+
+A lit surface samples the base colour, metallic-roughness, normal, occlusion,
+emissive and light maps of its material, the six channels
+``webgpuscene.MAP_CHANNELS`` names, with the arithmetic of ``pbr.frag``:
+
+* The base colour and emissive texels are decoded from sRGB where the frame is
+  lit in linear light, and the metallic-roughness map scales roughness by its
+  green channel and metallic by its blue.
+* A normal map turns the shading normal in the frame of the vertex's tangent
+  and the handedness in its fourth component, scaled by ``normalScale`` along the
+  surface.  A geometry that has no tangents is given the estimate the GL mesh
+  makes from its first coordinate set; a vertex whose tangent is zero is shaded
+  with its own normal.
+* An occlusion map scales the ambient light and the environment reflection by
+  ``1 + occlusionStrength * (texel - 1)``, and a light map adds baked light, times
+  ``lightmapStrength``, to both.  Neither touches the light of a lamp.
+* Each map reads the coordinate set its mapping label names (``TEXCOORD_0`` or
+  ``TEXCOORD_1``) through the appearance's texture transform for that label, as
+  ``texturemapping.texture_mapping`` works it out for GL.  A draw uses up to four
+  distinct transforms.
+* Each texture node's ``repeatS`` and ``repeatT``, or its ``TextureProperties``,
+  and the texture quality choose the filters and edge rules
+  (``sampler.sampler_of``), and a texture that is minified has mip levels, the
+  2 by 2 box average of the level before.  ``CLAMP_TO_BOUNDARY`` clamps to the
+  edge, since WebGPU has no border colour.  A texture whose sides are not powers of
+  two takes its coarser levels from a box average that gives the last texel of an
+  odd side the extra source texel; GL's driver may weight those texels
+  differently.
+
+The appearance's ``alphaMode`` is GL's: ``BLEND`` draws the shape blended, back
+to front, ``MASK`` discards the fragments whose alpha (the material's opacity times
+the base colour texel's and the vertex colour's) is under ``alphaCutoff``, and
+``OPAQUE`` draws it solid whatever its ``transparency``; ``AUTO`` blends a shape
+with a ``transparency`` or a base colour image that has an alpha channel.
+
+A draw binds six textures and six samplers for the maps, a white texture standing
+in for each map the material lacks, and the array of extension maps with its sampler
+(:ref:`webgpu-material-extensions`).  The shadow maps add two textures (the map array and
+the cube array) and a comparison sampler, the environment probe three textures and a
+sampler, and the glass backdrop a texture: 13 of the 16 sampled textures and 9 of
+the 16 samplers WebGPU allows a stage by default.  Lines, points, the background and shadow depth passes
+bind none of them.  A draw reads a map's pixels as ``rgba8unorm`` texels, a Basis
+Universal image as its first level decoded.
+
+.. _webgpu-material-extensions:
+
+Material extensions
+~~~~~~~~~~~~~~~~~~~
+
+A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.frag``:
+
+* ``clearcoat``, ``clearcoatRoughness`` and the clearcoat normal map: a second GGX lobe
+  of fixed F0 0.04 over the surface, driven by the geometric normal (the clearcoat
+  normal map turns it, the base normal map does not), which takes the energy it reflects
+  from the diffuse and specular terms below it and reflects the environment too.
+* ``sheenColor`` and ``sheenRoughness``: the Charlie distribution with the Estevez-Kulla
+  visibility for each light, and for the environment the sheen's directional albedo, which
+  the base layer gives up.  The albedo is the blue channel of the BRDF table in the
+  ``full`` probe, built with ``shaders/ibl.wgsl``, and ``pbr.frag``'s fit of the roughness
+  and the view cosine in the analytic sky and with image-based light off.
+* ``specular`` and ``specularColor``: the colour tints the dielectric F0 that ``ior``
+  gives, and the factor is the reflectance at grazing angles.  A metal keeps a grazing
+  reflectance of 1.
+* ``ior``: the dielectric F0 of every draw, glass or not.
+* ``iridescence``, ``iridescenceIor`` and the thickness range with its map: the thin-film
+  Fresnel of the Khronos reference, turned back into an F0 that the lobes' Schlick term
+  reproduces.
+* ``anisotropyStrength``, ``anisotropyRotation`` and the anisotropy map: the specular lobe
+  stretched along a direction in the tangent plane, and the reflection of the environment
+  bent toward the bitangent.  A vertex with no tangent is lit without it.
+* ``emissiveStrength``: a multiplier on the emissive colour.
+* ``diffuseTransmission`` and its colour: light on the far side of the surface, by the
+  back-facing cosine, and the environment behind it, take the colour (times the volume's
+  ``attenuationColor`` where it has an attenuation distance) in proportion to the factor,
+  which the reflected diffuse light gives up.
+* ``retroreflection``: the specular lobes evaluated with the view mirrored about the normal,
+  blended in by the factor.
+* ``transmission``, ``thickness``, ``attenuationColor``, ``attenuationDistance`` and
+  ``dispersion`` are :ref:`webgpu-transmission`; the transmission and thickness maps scale
+  the factors.
+
+The maps of the extensions (14 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
+layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
+has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
+block (288 bytes), so two draws with different extension factors are separate instanced groups.
+Each map reads the coordinate set and transform of its channel, as the core maps do.  The
+maps of one material are resampled bilinearly to the largest width and height among them,
+and are read through the first of their sampler states (filters and edge rules), where GL
+reads each with its own.  Where a material's extension maps agree in size, the picture is GL's.
+Colour maps (specular colour, sheen colour, diffuse transmission colour) are decoded from sRGB
+where the frame is lit in linear light.  The tangents an anisotropic material or a clearcoat
+normal map reads are the geometry's, or the estimate of the core normal map.
+
+Not drawn: volume scatter and its maps, the retroreflection and scatter maps (the factor is
+read), and ``SpecularGlossinessMaterial``.
+
+.. _webgpu-document-lighting:
+
+Document lighting and shading
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
+(``lighting``, :mod:`OpenGLContext.lighting`); a scene built in code is lit by the engine's.
+``pbr_lit.wgsl`` reads the draw's flag bits (``pbrpass.PHONG_BIT``, ``DISPLAYED_BIT``,
+``BAKED_LIGHT_BIT``) from its ``Mapping`` block and does what ``pbr.frag`` does for each.
+
+* A document's ``Material`` is drawn by X3D's equation (19775-1, 17.2.2.5) on the colour values as
+  given: the emissive colour plus, for each light, ``shadow * attenuation * (ambient + diffuse + specular)``.
+  The ambient term is the light's ``ambientIntensity`` times its colour times the Material's
+  ``ambientIntensity`` and diffuse colour, the specular term has no ``N.L`` condition, and the exponent
+  is ``128 * shininess`` (1 where ``shininess`` is 0).  The attenuation is ``1 / max(c0 + c1 d + c2 d^2, 1)``
+  and 0 past a light's ``radius``; a spot's cone is a ramp linear in the cosine from the cut-off angle to the
+  beam width.  The occlusion map scales the sum of the lights, the ambient, shininess and specular
+  maps are on the channels the GL pass gives them (the light map, the alpha of the metallic-roughness map and
+  the specular colour map), and the headlight is on unless a ``NavigationInfo`` turns it off.  A scene with no
+  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are not drawn.
+* The colours X3D gives as displayed (a ``Material``, an unlit appearance, lines, points and backgrounds) take
+  the context's exposure and tone curve, and are lit in linear light only where ``colorSpace`` is ``linear``.
+* ``shading`` (:mod:`OpenGLContext.passes.shading`): ``phong`` multiplies the diffuse colour by the texture;
+  ``gouraud``, which ``auto`` chooses for a document, lights the Material without its textures and multiplies
+  the result by the main texture; ``flat`` lights each face with the normal worked out from the derivatives
+  of its eye-space position, which is the vertex normal's replacement for every material.
+* ``point`` and ``wireframe`` draw each triangle's three corners or three edges: a vertex shader reads the
+  mesh from storage buffers, one instance for each triangle, and a triangle the draw's culling would drop
+  (the winding of its corners as the eye sees them against the geometry's ``solid`` and ``ccw``) is put beyond
+  the far plane.  The edges are shaded as the filled triangles are, lit and fogged, one pixel wide.  GL rasterises
+  a line by the diamond-exit rule and Vulkan as a rectangle, so a diagonal edge lights different pixels: the
+  pictures agree to within a pixel (``tests/unit/test_webgpu_parity.py`` compares coverage), and points
+  are the same pixels.  These draws are not instanced and read no tangents; a shadow map and a pick still
+  draw the triangles.
+* A light whose ``global`` is false (X3D's default for a ``DirectionalLight``) lights only the descendants of
+  its parent group (:mod:`OpenGLContext.passes.lightscope`): each draw carries a bit for each light it is
+  outside, in the last vector of its ``Object`` block, and the shader skips those lights.
+* ``TwoSidedMaterial``, and an appearance's back material, on a geometry that is not ``solid``: the front
+  faces are drawn with the material and the back faces with the back material, each draw culling the other.
+* ``FillProperties``: ``filled`` false draws only the hatch, and a hatch style 1 to 6 colours the pixels of
+  its lines, spaced 8 pixels, in the window's coordinates counted from the bottom row as GL counts them.
+* Vertex colours that are baked light (``bakedLight``) are added to the surface as emission, and their alpha
+  scales the ambient light and the environment reflection.
+
+.. _webgpu-backgrounds:
+
+Backgrounds
+~~~~~~~~~~~
+
+The bound Background is drawn first, at the far plane around the camera, so the
+camera's position does not move it.  Each kind draws what the GL pass draws:
+
+* ``Background``, ``TextureBackground`` and ``SphereBackground``: the sky and ground
+  colours as a gradient sphere, blended at ``1 - transparency``.  A transparency
+  above 0 clears the target to transparent black first, and a transparency of 1
+  draws no gradient.  The colours are the displayed colours a document gives, as
+  for lines and points.
+* ``Background`` and ``TextureBackground`` with images, and ``CubeBackground``: a
+  quad for each side that has an image, drawn over the gradient with the image's own
+  alpha.  A side is read as X3D turns it, or as a GL cube map face where
+  ``faceLayout`` is ``CUBEMAP``; its image has mip levels and clamps at its edges.  A
+  side with no image yet shows the sky, and is drawn once its image loads.  The
+  images are read as ``rgba8unorm`` texels, a PixelTexture's included.
+* ``HDRBackground``: the equirectangular panorama on a cube about the viewer, read
+  by longitude and latitude (the ``dirToEquirect`` of the GL pass) from a
+  half-float texture, so a value above 1 is kept up to 65504.  The node's
+  ``exposure``, the context's ``gltf_exposure`` and the frame's exposure scale it, and
+  the tone curve and sRGB encoding follow unless bloom is on, as for lit surfaces.
+  The panorama also registers as the image-based light's environment, on WebGPU
+  as on GL, where ``ibl`` is ``full`` (:ref:`webgpu-environment-probe`).
+
+Several bound backgrounds follow X3D's binding: the one on top of the stack is
+drawn.
+
+.. _webgpu-environment-probe:
+
+Environment probe
+~~~~~~~~~~~~~~~~~
+
+``ibl='full'`` (and ``auto`` on a hardware adapter, where GL chooses the same) lights a
+surface from a probe built on the device with render passes, as ``IBLProbe`` builds it
+for GL.  ``shaders/ibl.wgsl`` holds the passes, ``passes/webgpuibl.py`` the choice of
+environment and the build, and ``pbr_lit.wgsl`` reads the result as ``pbr.frag``'s
+``iblMode`` 2 does.  The probe is three textures of half floats:
+
+* the irradiance map, a cube of 32 texels a side: the cosine-weighted hemisphere
+  about each direction (steps of 0.025 radian), which is the irradiance over pi and
+  multiplies the albedo directly;
+* the specular map, a cube of 128 texels a side with 5 mip levels: level ``j`` is the
+  environment filtered by the GGX lobe of roughness ``j / 4`` (128 importance samples,
+  each read from the mip level of the environment cube its solid angle asks for),
+  and a surface of roughness ``r`` reads level ``4 r`` between levels;
+* the BRDF table, 256 texels a side: the split-sum scale in red and bias in green at
+  (cosine of the view angle, roughness), and in blue the sheen lobe's directional albedo
+  at (cosine, sheen roughness), 512 uniform samples of the Charlie lobe times the cosine.
+
+The environment is the first of these that exists:
+
+#. The scene's image-based light: its first ``ImageBasedLight``, else the first
+   ``EnvironmentLight`` that has one.  The irradiance is the light's nine coefficients
+   evaluated into the six faces.  A light whose images are convolved already is read at
+   the mip level of its chain that each of the probe's roughness levels falls on, turned
+   by its ``rotation`` and scaled by its ``intensity``; a light of one image (an
+   ``EnvironmentLight``'s ``specularTexture``) is filtered for each roughness.  A light
+   with no images, or fewer than nine coefficients, is not an environment, and neither is
+   an ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture``
+   (the scene drawn into a cube, which WebGPU does not draw).  An ``EnvironmentLight``
+   whose ``global`` is false lights only the descendants of its parent group: a draw outside
+   it is lit as with ``ibl`` off, by the flat ambient fill, through a flag in the draw's block
+   (``Object.scope.z``), as GL does with the ``lightsOff`` bit ``ENVIRONMENT_SCOPE_BIT``.  A scene with an
+   ``ImageBasedLight`` has no scope; the light lights all of it.
+#. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
+   It is projected onto the 128 texel faces of an environment cube, with the mip chain
+   of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
+   averages.
+#. A face set, ``OPENGLCONTEXT_ENV_CUBEMAP``: the six faces ``<prefix>RT``, ``LF``,
+   ``UP``, ``DN``, ``FR`` and ``BK`` as 128 texel cubes decoded from sRGB.
+#. The built-in studio: the gradient and soft panels of ``ibl_env.frag``.
+
+A ``CubeBackground`` is drawn but does not light the scene, on either API.  A probe of
+the studio is scaled by ``iblStudioFill`` for a non-metal in a scene with lights, and a
+document's own lighting turns the studio off and keeps any other environment.  A radiance
+is clamped to 50 for each sample of a convolution, so a panorama's sun that is infinite
+does not give a black probe.  The probe is built on the first frame that asks for it, in
+one submission of 85 passes, and again when the light or its fields, the registered
+panorama or the face set changes.  A build that fails is logged once and the frame is lit
+by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``full``, the mode drops to
+``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
+after 45 frames over 75 and a cooldown of 60 frames (:class:`OpenGLContext.passes.ibl.IBLController`, which the GL pass
+uses); a named mode, and every frame of a capture (``renderingForCapture``), are drawn as they are.  A
+zone's own probe is not drawn on WebGPU.
+
+A draw binds the probe as group 3: two cube-array textures, the table and a sampler, or
+one-texel stand-ins where the frame has no probe, and the glass backdrop beside them.
+
+.. _webgpu-transmission:
+
+Transmission
+~~~~~~~~~~~~
+
+A ``PhysicalMaterial`` with a ``transmission`` above 0 is drawn as glass, in the mode the
+definition's ``transmission`` field names (``OPENGLCONTEXT_TRANSMISSION``), which is chosen as
+on GL: ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software one, and the
+answer is kept for the life of the device.
+
+* ``full``: the opaque draws and the background are drawn first.  The picture is then copied
+  into a backdrop, a texture of 8-bit channels with a mip chain down to one texel on its
+  longer side, and the glass is drawn over the same colour and depth targets, farthest
+  first by the eye-space depth of each draw's origin.  Level 0 is the picture clamped to 0 to
+  1 (a linear HDR frame under bloom is clamped as GL's 8-bit copy is), and each level is one bilinear
+  read of the level above at the middle of its texels, which is how a GPU blit
+  makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
+  again only when the target changes size, and a frame with no glass makes none.
+* ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
+  after the opaque draws and before the other blended ones, farthest first.
+* ``off``: the glass is solid.
+
+A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
+material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
+matrix), at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
+The texel is decoded from sRGB where the frame is lit in linear light, multiplied by the base
+colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
+``attenuationDistance``) and by the light the surface did not reflect, and it replaces the
+diffuse term in proportion to ``transmission``; the specular term stays.  A ``dispersion``
+above 0 reads the three channels at three indices of refraction.  A draw of any material has
+its dielectric F0 from ``ior``.
+
+The glass lives in the ``Mapping`` block of a draw, so a glass draw is never part of an
+instanced group.  A draw whose appearance blends (``alphaMode`` ``BLEND``, a ``transparency``)
+is drawn with the blended draws and transmits nothing, in every mode.  The transmission
+and thickness maps scale the factors (:ref:`webgpu-material-extensions`); volume scatter is
+not read.  A level of the
+backdrop under an odd side is a bilinear read, which is what GL's drivers do for
+``glGenerateMipmap``, and a driver that weights those texels differently draws the
+roughest glass slightly differently.
+
+.. _webgpu-oit:
+
+Order-independent transparency
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The definition's ``orderIndependentTransparency`` (``OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY``, on
+by default, as on GL) draws blended surfaces through two float targets as ``oit.py`` describes, with the
+weight and the composite of ``_oit_inc.glsl`` and ``oit.py``:
+
+* The first target (``rgba16float``) adds each fragment's colour times its opacity ``a`` and a weight
+  ``w`` and keeps the product of ``1 - a`` in its alpha; the second (``r16float``) adds ``a w``.  Both
+  start as nothing added and all of the light let through, and both are tested against the depth the
+  opaque draws left, which the pass keeps, without writing it.
+* The weight is ``clamp((min(1, 10 a) + 0.01)^3 * 1e8 * (1 - 0.9 z)^3, 0.01, 3000)`` for a fragment of
+  window depth ``z`` from 0 to 1, so nearer and more opaque fragments count for more.
+* The composite draws ``(1 - product) * sum(c a w) / sum(a w)`` over the frame with the coverage as
+  its alpha, blended by (one, one-minus-src-alpha), in a frame of 8-bit channels or of linear HDR under
+  bloom.
+
+The blended draws are sorted farthest first by the eye-space z of each shape's origin, which is
+the GL pass's order, and drawn as runs: a run of surfaces that go through the targets, and a run of draws
+that blend in order, which is text and any shape for which ``Shape.drawsWeighted()`` is false.  A run of
+text after a weighted run is drawn over its composite, so a surface drawn after the text hides it.  Glass
+in the ``blend`` mode and the background's image sides blend in order ahead of the weighted runs.  A
+frame with no blended draw makes no targets, and with the option off the blended draws are one pass in order.
+A shape that is alone in its run is still drawn through the targets, since a surface can cover itself.  The
+targets are made again when the frame changes size.
+
+.. _webgpu-picking:
+
+Picking
+~~~~~~~
+
+A frame that has pointer events (``context.addPickEvent``, as a window's clicks and moves arrive) draws
+the pickable surfaces once more into two targets and delivers the events from them on a frame that follows,
+once the GPU has finished: the frame that took them does not wait.  ``flushPendingPicks()`` delivers what is
+in flight, waiting for the GPU, as it does on GL.
+
+* The events are the GL pass's: ``optimized_pick_events`` (:mod:`OpenGLContext.passes.selection`) drops the
+  mouse moves no handler hears and keeps one event for each pixel, as ``SelectionMixin`` does.  A frame
+  with none draws nothing extra.
+* The targets are the frame's size: an ``r32uint`` target of ids, an ``r32float`` target of window
+  depths and a ``depth32float`` buffer that keeps the nearest surface.  Each mesh is drawn on its own,
+  never in an instanced group, with its place in the frame's table of paths (from 1) as its first
+  instance, which the fragment writes.  A shape of placements is drawn at each placement under one id.
+  A line set and a point set are drawn as in the lit pass (one pixel lines, squares of the point's size),
+  with the id in the draw's block, since a point's instance index is its place in the set.
+  The fragment shades as a lit one does, so an alpha mask discards where it does and a cut-out cell
+  is not picked.  Opaque, glass and blended surfaces are drawn alike: the nearest wins whether or not it blends.
+  A shape whose ``pickable`` is false is drawn with the id 0, and hides what is behind it.
+* The pointer's texel is read from each target: ``(x, y)`` counts up from the bottom left of the view as
+  on GL.  The frame that drew the targets copies the texel under each event into a pooled staging buffer
+  (``Frame.read_texels``, a copy of 4 bytes from each target for each event), and the buffer is mapped
+  when the frame is submitted.  Nothing waits: the pass asks each batch whether the GPU has finished it
+  (``Readback.ready``) after each frame and delivers those that have, oldest first, asking the context for
+  another frame while any is in flight so that an application which draws only on change is not left holding a
+  click.  A batch keeps the camera of the frame it was drawn in.  Past 4 batches in flight the oldest is
+  waited for.  The depth is a colour target because a depth texture can be copied only whole.
+* An event is given its path (``[[]]`` over nothing or outside the view), the pixel and the window depth
+  as ``viewCoordinate`` (1 where nothing was drawn), the camera's model-view and projection matrices and the
+  view's rectangle, through the same dispatch as the GL pass.
+
+The depth is the GL pass's to within 2e-7 because the projection is the same: where every shape has a
+bounding volume, the pass trims the projection's far plane as the GL pass does
+(``greatestDepth``, a depth of ``-101 * 1.01``, which the perspective matrix reads as a plane depth never
+reaches), and draws with the platform's own far plane where one shape has none.  A line is picked where
+it is drawn: GL and Vulkan light the pixels of a line that is not parallel to an axis differently, so a diagonal
+line is picked at pixels a pixel from GL's.  The layers of an X3D layer stack are not drawn on WebGPU, and a
+frame has one view; layers are not picked.
+
+.. _webgpu-point-shadows:
+
+Point-light shadows
+~~~~~~~~~~~~~~~~~~~
+
+A point light, and a spot whose ``cutOffAngle`` makes its cone wider than one
+perspective map can hold (the GL pass's limit of 2 pi / 3 of field of view, with its 10%
+margin), cast their shadow through a cube map, as on GL.  Six faces are drawn from the
+light's position under a 90 degree perspective whose near and far planes are fitted to
+the distances of the casters (half the nearest, and 1.1 times the farthest), at half
+the resolution of the other maps (1024 where they are 2048, never under 256).  A fragment
+reads the cube along the direction from the light with a depth comparison filtered
+between texels and the bias, in texels of the cube, that ``shadowBias`` gives, so
+a light's shadow looks as it does on GL.
+
+The cubes are the layers of one texture of cubes, six layers for each light that has one,
+read with a cube-array view.  A frame with none binds a texture of one cube of one
+texel.  Cubes and the other maps share the four shadow slots, in the order of the
+lights.  A cube face is drawn with its picture turned over in y, since a cube map is read from
+the first row of a face, which is GL's bottom row and WebGPU's top.
+
+Each shadow map, of any kind, draws the casters whose bounding boxes are in its view: a
+box is left out when all its corners are beyond one side of the map's frustum.  A caster
+off the screen still casts into the map of a light that sees it, and a cube face draws a
+caster only where that face sees it.  Instanced casters are drawn from the matrices of
+those that are in view.  The near and far planes are not tested, since a map's depth range
+is fitted to its casters.
+
+.. _webgpu-shadow-casters:
+
+Shadow casters and the lights that cast
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The four shadow slots go to the lights that can light something in view.  A spot or point light
+whose ``effectiveRange`` (the distance at which its attenuated intensity falls under 1/255; a light with
+no attenuation has none) does not reach into the camera's frustum is passed over, and the slot goes to
+the next light, as ``shadowmixin`` decides it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
+light always casts.
+
+A ``IndexedLineSet`` and a ``PointSet`` cast shadows as the GL pass draws them into its depth maps: the
+line list is drawn one texel wide, and each point is a square of the size it has in the lit pass, in
+texels of the map.  Neither takes a depth bias, which is a polygon's offset on GL and in WebGPU.  They are
+drawn singly, never instanced, and into a map only where their bounding box is in its view.
+A line is rasterised by the diamond-exit rule on GL and as a rectangle by Vulkan, so a line that is not
+parallel to an axis of the map lights different texels; the parity scenes put the lines along the axes of
+a sun's map.  A shape with ``castShadow`` false casts nothing.  A ``Text`` casts no shadow on either API.
+
+.. _webgpu-window:
+
+Presenting into a window
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``Context(api='webgpu', windowsystem='glfw')`` opens the ``webgpu-glfw`` window system
+(``windowsystem/webgpuwindow.py``): a GLFW window made with no client API, so it has no GL context, and a
+wgpu surface for it.  A context class that pins a window system (``GLFWContext``) and a context that names
+none stay offscreen, as the suite needs them to.
+
+* The window's keyboard, pointer, wheel, focus, resize and close callbacks are those of the GL GLFW window
+  system, unchanged: it is the same class underneath, so key repeats, wheel notches, pointer capture and
+  full screen behave as they do there.
+* Each frame is drawn into a colour and a depth target of the size of the window's *framebuffer*, which a
+  scaled display makes larger than the window.  The swap copies the colour target into the surface's texture
+  with one full-screen draw (``shaders/present.wgsl``) and presents it.  The target stays what a capture and
+  the screenshot key read.
+* The surface's format is the target's ``rgba8unorm`` where the surface has it, else ``bgra8unorm``, else any
+  other that is not sRGB; a surface that offers only sRGB formats is given linear light, since it encodes
+  what is written (``Presenter.decodes``).  The target is not sRGB because the shaders write display values.
+* ``vsync`` (``OPENGLCONTEXT_NO_VSYNC``) chooses the present mode: ``fifo``, then ``mailbox`` waiting for the
+  refresh; ``immediate``, then ``mailbox``, then ``fifo`` otherwise.  ``fifo`` is the one every surface has.
+  A change in ``settingsChanged`` configures the surface again only where the mode changes.
+* A resize makes new targets and configures the surface at the new size; a window with a side of 0 (a
+  minimised one) draws and presents nothing and keeps its targets, and a surface the platform reports outdated or
+  lost is configured again and the frame skipped.
+* ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
+  ``rhi.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
+  is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
+  GLFW gives (X11, Wayland, Windows, macOS).  A device made without the surface in view is used, which Vulkan
+  allows; an adapter that cannot present to the surface is not chosen differently.
+
+Tested without a display: the presenter against a surface made of an offscreen texture (formats, present
+modes, the copy's pixels, resize, a lost surface, vsync), and the window system against a stand-in for the GLFW
+module (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release,
+a failed open).  **The path through a real GLFW window and wgpu's surface has not been run on a display**: nothing in
+this suite opens a window, so the native handles, wgpu's surface capabilities for them and the compositor's
+behaviour at present are untried.

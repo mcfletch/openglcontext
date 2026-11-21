@@ -111,3 +111,29 @@ def test_a_composed_geometry_names_the_coordinate_of_each_vertex(geometry):
     points = np.asarray(QUAD.point)
     np.testing.assert_allclose(found.attributes['POSITION'], points[found.sources])
     assert set(found.sources.tolist()) == {0, 1, 2, 3}
+
+
+def test_a_mesh_answers_its_tangents_and_second_coordinate_set():
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    quad = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], np.float32)
+    tangents = np.array([(1, 0, 0, 1)] * 4, np.float32)
+    second = np.array([(1, 0), (0, 0), (0, 1), (1, 1)], np.float32)
+    mesh = PBRMesh(positions=quad, texcoords=quad[:, :2], texcoords1=second, tangents=tangents,
+                   indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
+    found = mesh.meshArrays()
+    assert found.attributes['TANGENT'].tolist() == tangents.tolist()
+    assert found.attributes['TEXCOORD_1'].tolist() == second.tolist()
+
+
+def test_a_primitive_answers_the_tangents_its_mesh_draws_with():
+    found = meshdata.geometry_arrays(basenodes.Sphere(radius=1.0))
+    assert found.attributes['TANGENT'].shape == (len(found.attributes['POSITION']), 4)
+
+
+def test_a_mesh_without_them_answers_neither():
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    quad = np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], np.float32)
+    found = PBRMesh(positions=quad, indices=np.array([0, 1, 2, 0, 2, 3], np.uint32)).meshArrays()
+    assert 'TANGENT' not in found.attributes and 'TEXCOORD_1' not in found.attributes

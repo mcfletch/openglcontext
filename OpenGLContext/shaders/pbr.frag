@@ -258,8 +258,10 @@ const mat3 XYZ_TO_REC709 = mat3(
     -1.5371385,  1.8760108, -0.2040259,
     -0.4985314,  0.0415560,  1.0572252);
 
-float irF0FromIor(float t, float i) { return pow((t - i) / (t + i), 2.0); }
-vec3  irF0FromIor(vec3 t, float i)  { return pow((t - i) / (t + i), vec3(2.0)); }
+// Squared, not pow(x, 2.0): a film or base index below the next layer's makes the ratio negative, which
+// pow leaves undefined and a GPU answers with NaN.
+float irF0FromIor(float t, float i) { float r = (t - i) / (t + i); return r * r; }
+vec3  irF0FromIor(vec3 t, float i)  { vec3 r = (t - vec3(i)) / (t + vec3(i)); return r * r; }
 vec3  irIorFromF0(vec3 f) { vec3 s = sqrt(f); return (1.0 + s) / (1.0 - s); }
 float irSchlick(float f0, float vh) { return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); }
 vec3  irSchlick(vec3 f0, float vh)  { return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); }

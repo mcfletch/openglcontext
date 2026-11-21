@@ -30,6 +30,11 @@ _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'
 #: The spellings of an environment variable that mean no.
 _OFF = ('', '0', 'false', 'no', 'off')
 _STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT'}
+#: The view of a texture each kind of texture binding reads.
+_VIEW_DIMENSION = {
+    'texture': '2d', 'texture-array': '2d-array', 'texture-cube-array': 'cube-array',
+    'depth-texture-array': '2d-array', 'depth-cube-array': 'cube-array',
+}
 
 
 def _wgpu() -> Any:
@@ -100,16 +105,23 @@ class _Buffer(rhi.Buffer):
 
 class _Texture(rhi.Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
-                 width: int, height: int, format: str, layers: int = 0) -> None:
+                 width: int, height: int, format: str, layers: int = 0, mip_levels: int = 1,
+                 cube: bool = False) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
         self.height = height
         self.format = format
         self.layers = layers
-        #: What a bind group reads: the whole array where there are layers.
-        self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
+        self.mip_levels = mip_levels
+        self.cube = cube
+        #: What a bind group reads: the whole array where there are layers, as cubes where they are.
+        if cube:
+            self.view = wgpu_texture.create_view(dimension='cube-array')
+        else:
+            self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
         self._layer_views: dict[int, Any] = {}
+        self._views: dict[tuple, Any] = {}
 
     def layer_view(self, layer: int) -> Any:
         """A view of one layer, as a pass draws into it."""
@@ -120,29 +132,71 @@ class _Texture(rhi.Texture):
                 dimension='2d', base_array_layer=layer, array_layer_count=1)
         return self._layer_views[layer]
 
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
+    def target_view(self, layer: int, level: int) -> Any:
+        """A view of one mip level of one layer, as a pass draws into it."""
+        if not 0 <= level < self.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
+        if not 0 <= layer < max(self.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(self.layers, 1)))
+        key = ('target', layer, level)
+        if key not in self._views:
+            self._views[key] = self.wgpu.create_view(
+                dimension='2d', base_array_layer=layer, array_layer_count=1,
+                base_mip_level=level, mip_level_count=1)
+        return self._views[key]
+
+    def view_as(self, dimension: str, levels: Optional[tuple[int, int]] = None) -> Any:
+        """The view a bind group reads: ``dimension`` over every layer and over ``levels`` (first, count) or all."""
+        if levels is None:
+            if dimension == self.view_dimension():
+                return self.view
+            levels = (0, self.mip_levels)
+        first, count = levels
+        if first < 0 or count < 1 or first + count > self.mip_levels:
+            raise ValueError('mip levels %d to %d are not in a texture of %d levels'
+                             % (first, first + count - 1, self.mip_levels))
+        key = (dimension, first, count)
+        if key not in self._views:
+            self._views[key] = self.wgpu.create_view(
+                dimension=dimension, base_mip_level=first, mip_level_count=count)
+        return self._views[key]
+
+    def view_dimension(self) -> str:
+        """The dimension of :attr:`view`, the view of the whole texture."""
+        if self.cube:
+            return 'cube-array'
+        return '2d-array' if self.layers else '2d'
+
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0, layer: int = 0) -> None:
         self._device._alive()
         array = np.ascontiguousarray(texels)
         if array.ndim != 3:
             raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (array.shape,))
+        if not 0 <= level < self.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
+        if not 0 <= layer < max(self.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(self.layers, 1)))
         height, width, channels = array.shape
         pixel = rhi.bytes_per_pixel(self.format)
+        level_width, level_height = max(self.width >> level, 1), max(self.height >> level, 1)
         if channels * array.dtype.itemsize != pixel or x < 0 or y < 0 \
-                or x + width > self.width or y + height > self.height:
+                or x + width > level_width or y + height > level_height:
             raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
                              'or does not match its %s texels'
-                             % (array.shape, x, y, self.width, self.height, self.format))
+                             % (array.shape, x, y, level_width, level_height, self.format))
         self._device.wgpu.queue.write_texture(
-            {'texture': self.wgpu, 'origin': (x, y, 0)},
+            {'texture': self.wgpu, 'origin': (x, y, layer), 'mip_level': level},
             array,
             {'bytes_per_row': width * pixel},
             (width, height, 1))
 
 
 class _Pipeline(rhi.Pipeline):
-    def __init__(self, wgpu_pipeline: Any, layouts: list[Any]) -> None:
+    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], kinds: list[dict[int, str]]) -> None:
         self.wgpu = wgpu_pipeline
         self.layouts = layouts
+        #: For each group, the kind of each of its slots.
+        self.kinds = kinds
 
 
 class _RenderPass(rhi.RenderPassEncoder):
@@ -165,11 +219,78 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(buffer, _Buffer)
         self._pass.set_index_buffer(buffer.wgpu, 'uint32')
 
-    def draw(self, vertex_count: int, instance_count: int = 1) -> None:
-        self._pass.draw(vertex_count, instance_count)
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        self._pass.draw(vertex_count, instance_count, first_instance=first_instance)
 
-    def draw_indexed(self, index_count: int, instance_count: int = 1) -> None:
-        self._pass.draw_indexed(index_count, instance_count)
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        self._pass.draw_indexed(index_count, instance_count, first_instance=first_instance)
+
+
+def _dtype_of(format: str) -> Any:
+    """The NumPy type a texel of ``format`` reads as."""
+    if format.endswith(('unorm', 'unorm-srgb')):
+        return np.uint8
+    if format.endswith('16float'):
+        return np.float16
+    if format.endswith('uint'):
+        return np.uint32
+    return np.float32
+
+
+def _transferred(promise: Any) -> bool:
+    """Whether the GPU has finished the work behind a buffer-map ``promise``, without waiting.
+
+    wgpu-native polls on a thread of its own and sets the promise's event from there.  A wgpu that does not
+    have the event is taken to be ready, and :meth:`Readback.result` waits for it.
+    """
+    event = getattr(promise, '_thread_event', None)
+    return True if event is None else bool(event.is_set())
+
+
+class _Readback(rhi.Readback):
+    """Single texels copied into a pooled staging buffer, mapped for reading once the frame is submitted."""
+
+    def __init__(self, device: 'WebGPUDevice', buffer: Any, reads: list[tuple[str, int]]) -> None:
+        self._device = device
+        self._buffer: Optional[Any] = buffer
+        #: The format and texel count of each read, in the order of the copies.
+        self._reads = reads
+        self._promise: Optional[Any] = None
+
+    def start(self) -> None:
+        """Ask for the buffer to be mapped, which the GPU does when it has finished the frame."""
+        assert self._buffer is not None and self._promise is None
+        self._promise = self._buffer.map_async('READ')
+
+    def ready(self) -> bool:
+        return self._buffer is None or (self._promise is not None and _transferred(self._promise))
+
+    def result(self) -> list[np.ndarray]:
+        buffer, promise = self._buffer, self._promise
+        if buffer is None or promise is None:
+            raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
+        promise.sync_wait()
+        data = bytes(buffer.read_mapped())
+        found, at = [], 0
+        for format, count in self._reads:
+            found.append(np.frombuffer(data, dtype=_dtype_of(format), count=count, offset=at).reshape(count, -1).copy()
+                        )
+            at += 4 * count
+        self.release()
+        return found
+
+    def release(self) -> None:
+        buffer, self._buffer = self._buffer, None
+        promise, self._promise = self._promise, None
+        if buffer is None:
+            return
+        if promise is not None:
+            try:
+                promise.sync_wait()
+                buffer.unmap()
+            except Exception:  # noqa: BLE001 a buffer that could not be mapped has nothing to unmap
+                log.debug('unmapping a readback buffer failed', exc_info=True)
+        self._device.pool_readback(buffer)
 
 
 class _Frame(rhi.Frame):
@@ -177,11 +298,38 @@ class _Frame(rhi.Frame):
         self._device = device
         self.encoder = device.wgpu.create_command_encoder()
         self.commands: Optional[Any] = None
+        #: The reads this frame copies out, which the device starts mapping once it is submitted.
+        self.readbacks: list[_Readback] = []
+
+    def read_texels(self, reads: Sequence[tuple[rhi.Texture, Sequence[tuple[int, int]]]]) -> rhi.Readback:
+        self._device._alive()
+        total = sum(4 * len(points) for _texture, points in reads)
+        buffer = self._device.take_readback(max(total, 4))
+        at = 0
+        described: list[tuple[str, int]] = []
+        for texture, points in reads:
+            assert isinstance(texture, _Texture)
+            if rhi.bytes_per_pixel(texture.format) != 4:
+                raise ValueError('a texel of %s is not 4 bytes, which a readback takes' % (texture.format,))
+            for x, y in points:
+                if not (0 <= x < texture.width and 0 <= y < texture.height):
+                    raise ValueError('the texel (%d, %d) is not in a %dx%d texture' % (x, y, texture.width, texture.height))
+                self.encoder.copy_texture_to_buffer(
+                    {'texture': texture.wgpu, 'origin': (x, y, 0), 'mip_level': 0},
+                    {'buffer': buffer, 'offset': at, 'bytes_per_row': 256},
+                    (1, 1, 1))
+                at += 4
+            described.append((texture.format, len(points)))
+        found = _Readback(self._device, buffer, described)
+        self.readbacks.append(found)
+        return found
 
     @contextmanager
     def render_pass(
         self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
+        color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
+        extra_colors: Sequence[rhi.Texture] = (),
     ) -> Iterator[rhi.RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
@@ -189,18 +337,24 @@ class _Frame(rhi.Frame):
         if color is not None:
             assert isinstance(color, _Texture)
             attachment: dict[str, Any] = {
-                'view': color.view, 'store_op': 'store',
+                'view': color.target_view(color_layer, color_level) if (color.layers or color.mip_levels > 1)
+                else color.view,
+                'store_op': 'store',
                 'load_op': 'load' if clear is None else 'clear',
             }
             if clear is not None:
                 attachment['clear_value'] = tuple(float(v) for v in clear)
             attachments.append(attachment)
+            for extra in extra_colors:
+                assert isinstance(extra, _Texture)
+                attachments.append({**attachment, 'view': extra.view})
         depth_attachment = None
         if depth is not None:
             assert isinstance(depth, _Texture)
             depth_attachment = {
                 'view': depth.layer_view(depth_layer) if depth.layers else depth.view,
-                'depth_clear_value': 1.0, 'depth_load_op': 'clear', 'depth_store_op': 'store',
+                'depth_clear_value': 1.0, 'depth_load_op': 'load' if keep_depth else 'clear',
+                'depth_store_op': 'store',
             }
         encoder = self.encoder.begin_render_pass(
             color_attachments=attachments, depth_stencil_attachment=depth_attachment)
@@ -220,9 +374,12 @@ class WebGPUDevice(rhi.Device):
         info = adapter.info
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
+        self.software = str(info.get('adapter_type')) == 'CPU'
         self.wgpu: Any = adapter.request_device_sync()
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
+        self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self._open = True
+        self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)
 
     @classmethod
@@ -259,8 +416,10 @@ class WebGPUDevice(rhi.Device):
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
     def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage,
-                       layers: int = 0) -> rhi.Texture:
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False) -> rhi.Texture:
         self._alive()
+        if cube and (layers < 6 or layers % 6):
+            raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
         wgpu = _wgpu()
         flags = 0
         for flag, name in ((rhi.TextureUsage.SAMPLED, 'TEXTURE_BINDING'),
@@ -269,21 +428,32 @@ class WebGPUDevice(rhi.Device):
                            (rhi.TextureUsage.COPY_DST, 'COPY_DST')):
             if flag in usage:
                 flags |= getattr(wgpu.TextureUsage, name)
-        texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags)
-        return _Texture(self, texture, width, height, format, layers)
+        if not 1 <= mip_levels <= max(width, height).bit_length():
+            raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
+        texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags,
+                                           mip_level_count=mip_levels)
+        return _Texture(self, texture, width, height, format, layers, mip_levels, cube)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
-                       compare: Optional[str] = None) -> rhi.Sampler:
+                       compare: Optional[str] = None, *, min_filter: Optional[str] = None,
+                       mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
+                       mip_levels: Optional[int] = None) -> rhi.Sampler:
         self._alive()
-        if filter not in ('nearest', 'linear'):
-            raise ValueError("filter %r is not 'nearest' or 'linear'" % (filter,))
-        if wrap not in _WRAP:
-            raise ValueError('wrap %r is not one of %s' % (wrap, ', '.join(map(repr, _WRAP))))
-        address = _WRAP[wrap]
-        extra = {} if compare is None else {'compare': compare}
+        for name, value in (('filter', filter), ('min_filter', min_filter or filter), ('mipmap', mipmap or filter)):
+            if value not in ('nearest', 'linear'):
+                raise ValueError("%s %r is not 'nearest' or 'linear'" % (name, value))
+        for value in (wrap, wrap_t or wrap):
+            if value not in _WRAP:
+                raise ValueError('wrap %r is not one of %s' % (value, ', '.join(map(repr, _WRAP))))
+        extra: dict[str, Any] = {} if compare is None else {'compare': compare}
+        if mip_levels is not None:
+            if mip_levels < 1:
+                raise ValueError('a sampler reads at least one mip level, not %d' % (mip_levels,))
+            extra['lod_max_clamp'] = float(mip_levels - 1)
         made = _SamplerHandle(self.wgpu.create_sampler(
-            mag_filter=filter, min_filter=filter, mipmap_filter=filter,
-            address_mode_u=address, address_mode_v=address, address_mode_w=address, **extra))
+            mag_filter=filter, min_filter=min_filter or filter, mipmap_filter=mipmap or filter,
+            address_mode_u=_WRAP[wrap], address_mode_v=_WRAP[wrap_t or wrap],
+            address_mode_w=_WRAP[wrap], **extra))
         return made
 
     def _stage(self, name: str) -> int:
@@ -305,10 +475,12 @@ class WebGPUDevice(rhi.Device):
                     entry['buffer'] = {'type': 'uniform', 'has_dynamic_offset': slot.dynamic}
                 elif slot.kind == 'storage':
                     entry['buffer'] = {'type': 'read-only-storage'}
-                elif slot.kind == 'texture':
-                    entry['texture'] = {'sample_type': 'float', 'view_dimension': '2d'}
+                elif slot.kind in ('texture', 'texture-array', 'texture-cube-array'):
+                    entry['texture'] = {'sample_type': 'float', 'view_dimension': _VIEW_DIMENSION[slot.kind]}
                 elif slot.kind == 'depth-texture-array':
                     entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
+                elif slot.kind == 'depth-cube-array':
+                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': 'cube-array'}
                 elif slot.kind == 'comparison-sampler':
                     entry['sampler'] = {'type': 'comparison'}
                 else:
@@ -329,6 +501,7 @@ class WebGPUDevice(rhi.Device):
         ]
         targets: list[dict[str, Any]] = []
         target: dict[str, Any] = {'format': description.color_format}
+        extras: list[dict[str, Any]] = [{'format': name} for name in description.extra_color_formats]
         if description.blend is not None:
             blend = description.blend
             target['blend'] = {
@@ -337,6 +510,8 @@ class WebGPUDevice(rhi.Device):
                 'alpha': {'src_factor': blend.alpha_source, 'dst_factor': blend.alpha_destination,
                           'operation': blend.operation},
             }
+            for extra in extras:
+                extra['blend'] = target['blend']
         depth_stencil = None
         if description.depth_format is not None:
             state = description.depth or rhi.DepthState(write=False, compare='always')
@@ -349,7 +524,7 @@ class WebGPUDevice(rhi.Device):
             }
         fragment = None
         if description.fragment_entry is not None:
-            targets.append(target)
+            targets.extend([target, *extras])
             fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
@@ -360,7 +535,8 @@ class WebGPUDevice(rhi.Device):
             multisample={'count': 1},
             fragment=fragment,
         )
-        return _Pipeline(pipeline, group_layouts)
+        return _Pipeline(pipeline, group_layouts, [{slot.index: slot.kind for slot in group}
+                                                   for group in description.bind_groups])
 
     def create_bind_group(self, pipeline: rhi.Pipeline, index: int, entries: Sequence[Any]) -> rhi.BindGroup:
         self._alive()
@@ -376,7 +552,10 @@ class WebGPUDevice(rhi.Device):
             elif isinstance(entry, rhi.TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, _Texture)
-                made.append({'binding': entry.index, 'resource': texture.view})
+                kind = pipeline.kinds[index].get(entry.index, 'texture')
+                made.append({'binding': entry.index,
+                             'resource': texture.view_as(_VIEW_DIMENSION.get(kind, texture.view_dimension()),
+                                                         entry.levels)})
             elif isinstance(entry, rhi.SamplerBinding):
                 sampler = entry.sampler
                 assert isinstance(sampler, _SamplerHandle)
@@ -394,22 +573,72 @@ class WebGPUDevice(rhi.Device):
         self._alive()
         assert isinstance(frame, _Frame)
         self.wgpu.queue.submit([frame.encoder.finish()])
+        for readback in frame.readbacks:
+            readback.start()
+        frame.readbacks = []
 
-    def read_texture(self, texture: rhi.Texture) -> np.ndarray:
+    def wrap_texture(self, texture: Any, width: int, height: int, format: str) -> rhi.Texture:
+        """A texture some other object owns (a surface's) as a render target of this device.
+
+        The wrapper does not own the texture: it is used for the one frame it was acquired for.
+        """
+        self._alive()
+        return _Texture(self, texture, width, height, format)
+
+    def take_readback(self, size: int) -> Any:
+        """A staging buffer of at least ``size`` bytes for a readback: one given back to the pool, or a new one."""
+        for index, held in enumerate(self._readback_pool):
+            if held.size >= size:
+                return self._readback_pool.pop(index)
+        wgpu = _wgpu()
+        return self.wgpu.create_buffer(
+            size=max(size + (-size) % 4, 256), usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+
+    def pool_readback(self, buffer: Any) -> None:
+        """Keep an unmapped staging buffer for the next readback; the pool holds a few."""
+        if not self._open or len(self._readback_pool) >= 8:
+            buffer.destroy()
+            return
+        self._readback_pool.append(buffer)
+
+    def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0,
+                     region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
         self._alive()
         assert isinstance(texture, _Texture)
+        if not 0 <= level < texture.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, texture.mip_levels))
+        if not 0 <= layer < max(texture.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(texture.layers, 1)))
         pixel = rhi.bytes_per_pixel(texture.format)
+        level_width, level_height = max(texture.width >> level, 1), max(texture.height >> level, 1)
+        x, y, width, height = (0, 0, level_width, level_height) if region is None else region
+        if x < 0 or y < 0 or width < 1 or height < 1 or x + width > level_width or y + height > level_height:
+            raise ValueError('the region %s is not inside the %dx%d level' % ((x, y, width, height), level_width, level_height))
         data = self.wgpu.queue.read_texture(
-            {'texture': texture.wgpu}, {'bytes_per_row': texture.width * pixel},
-            (texture.width, texture.height, 1))
-        dtype = np.uint8 if texture.format.endswith(('unorm', 'unorm-srgb')) else np.float32
+            {'texture': texture.wgpu, 'mip_level': level, 'origin': (x, y, layer)},
+            {'bytes_per_row': width * pixel}, (width, height, 1))
+        if texture.format.endswith(('unorm', 'unorm-srgb')):
+            dtype: Any = np.uint8
+        elif texture.format.endswith('16float'):
+            dtype = np.float16
+        elif texture.format.endswith('uint'):
+            dtype = np.uint32
+        else:
+            dtype = np.float32
         flat = np.frombuffer(data, dtype=dtype)
-        return flat.reshape(texture.height, texture.width, -1).copy()
+        shaped = flat.reshape(height, width, -1)
+        return shaped.astype(np.float32) if dtype is np.float16 else shaped.copy()
 
     def close(self) -> None:
         if not self._open:
             return
         self._open = False
+        pool, self._readback_pool = self._readback_pool, []
+        for held in pool:
+            try:
+                held.destroy()
+            except Exception:  # noqa: BLE001 a buffer of a lost device has nothing to destroy
+                log.debug('destroying a readback buffer failed', exc_info=True)
         try:
             self.wgpu.destroy()
         except Exception:  # noqa: BLE001 a device that is already lost has nothing left to destroy

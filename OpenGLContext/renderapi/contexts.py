@@ -47,8 +47,9 @@ ES_CEILING: tuple[int, int] = (3, 2)
 ES_WINDOW_SYSTEMS = frozenset(['egl', 'glfw'])
 
 #: The window systems that can make a WebGPU context.  The GL toolkits make GL
-#: contexts and nothing else, so WebGPU has a window system of its own.
-WEBGPU_WINDOW_SYSTEMS = frozenset(['webgpu'])
+#: contexts and nothing else, so WebGPU has window systems of its own: ``webgpu``
+#: draws offscreen and ``webgpu-glfw`` presents into a GLFW window.
+WEBGPU_WINDOW_SYSTEMS = frozenset(['webgpu', 'webgpu-glfw'])
 
 #: The windowless defaults, which ``api='webgpu'`` takes the place of where a
 #: context class pinned one (``EGLContext`` pins ``egl``).
@@ -79,7 +80,8 @@ def settle(definition: Any, profile_named: bool = False) -> None:
     not in :data:`APIS`, and for ``gles`` or ``webgpu`` with the compatibility
     profile named.  Both take the core profile, since they have no other.  A
     ``webgpu`` definition that names no window system, or the windowless GL
-    default a context class pinned, takes the ``webgpu`` window system.
+    default a context class pinned, takes the ``webgpu`` window system; one that
+    names ``glfw`` takes ``webgpu-glfw``, which presents into a GLFW window.
     """
     api = str(definition.api)
     if api not in APIS:
@@ -93,6 +95,8 @@ def settle(definition: Any, profile_named: bool = False) -> None:
     definition.profile = 'core'
     if api == 'webgpu' and str(definition.windowsystem or '') in _GL_OFFSCREEN:
         definition.windowsystem = 'webgpu'
+    elif api == 'webgpu' and str(definition.windowsystem or '') == 'glfw':
+        definition.windowsystem = 'webgpu-glfw'
 
 
 def require_window_system(api: str, name: str) -> None:

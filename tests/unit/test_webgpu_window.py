@@ -1,0 +1,341 @@
+"""The WebGPU window system that presents into a GLFW window, against a stand-in for GLFW and a surface made of a texture.
+
+No window is made and no display is used: the GLFW module is replaced by an object that records what the window
+system asks of it, and the surface by an offscreen texture.  What this holds is the window system's own
+behaviour: the window it asks GLFW for, the sizes it draws at, the callbacks it binds, what its swap does.  The
+route through a real GLFW window and wgpu's surface for it has not been run on a display.
+"""
+
+import numpy as np
+import pytest
+
+from OpenGLContext import windowsystem
+from OpenGLContext.renderapi import rhi
+from OpenGLContext.testing.glcontext import webgpu_unavailable
+from tests.unit.test_webgpu_present import FakeSurface
+
+
+class FakeGLFW:
+    """What the GLFW window systems ask of the glfw module, recorded."""
+
+    CLIENT_API, NO_API, RESIZABLE, VISIBLE, DECORATED, TRUE, FALSE = 1, 2, 3, 4, 5, 1, 0
+    PLATFORM_WAYLAND, PLATFORM_X11 = 1, 2
+
+    def __init__(self):
+        self.hints = []
+        self.created = []
+        self.callbacks = {}
+        self.framebuffer = (32, 24)
+        self.destroyed = []
+        self.terminated = False
+        self.closing = False
+
+    def init(self):
+        return True
+
+    def terminate(self):
+        self.terminated = True
+
+    def default_window_hints(self):
+        self.hints.clear()
+
+    def window_hint(self, hint, value):
+        self.hints.append((hint, value))
+
+    def get_primary_monitor(self):
+        return None
+
+    def create_window(self, width, height, title, monitor, share):
+        self.created.append((width, height, title))
+        return 'the-window'
+
+    def destroy_window(self, window):
+        self.destroyed.append(window)
+
+    def get_framebuffer_size(self, window):
+        return self.framebuffer
+
+    def window_should_close(self, window):
+        return self.closing
+
+    def set_window_should_close(self, window, flag):
+        self.closing = flag
+
+    def poll_events(self):
+        pass
+
+    def get_platform(self):
+        return self.PLATFORM_X11
+
+    def get_x11_window(self, window):
+        return 1
+
+    def get_x11_display(self):
+        return 2
+
+    def destroy_cursor(self, cursor):
+        pass
+
+    def __getattr__(self, name):
+        if name.startswith('set_') and name.endswith('_callback'):
+            def record(window, function):
+                self.callbacks[name] = function
+            return record
+        raise AttributeError(name)
+
+
+class StubContext:
+    def __init__(self):
+        self.resized = []
+        self.system = None
+
+    def getApplicationName(self):
+        return 'a test'
+
+    def OnResize(self, width, height):
+        self.resized.append((width, height))
+        self.system.resize(width, height)
+
+    def OnQuit(self):
+        self.system.quit()
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    surfaces = []
+
+    def make_surface(device, info):
+        made = FakeSurface(device, formats=('bgra8unorm',))
+        made.info = info
+        surfaces.append(made)
+        return made
+
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory', staticmethod(make_surface))
+    context = StubContext()
+    system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    context.system = system
+    definition = ContextDefinition(api='webgpu', size=(32, 24), windowsystem='webgpu-glfw', vsync=True)
+    system.open(definition)
+    yield system, fake, surfaces[0], context
+    system.release()
+
+
+def test_the_window_system_is_registered_and_a_webgpu_context_that_names_glfw_takes_it():
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.renderapi import contexts
+
+    assert 'webgpu-glfw' in windowsystem.registered()
+    definition = ContextDefinition(api='webgpu', windowsystem='glfw')
+    contexts.settle(definition)
+    assert definition.windowsystem == 'webgpu-glfw'
+    contexts.require_window_system('webgpu', 'webgpu-glfw')
+    with pytest.raises(windowsystem.WindowSystemUnavailable):
+        contexts.require_window_system('gl', 'webgpu-glfw')
+
+
+def test_a_webgpu_context_that_names_nothing_stays_offscreen():
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.renderapi import contexts
+
+    definition = ContextDefinition(api='webgpu')
+    contexts.settle(definition)
+    assert definition.windowsystem == 'webgpu'
+
+
+def test_an_empty_request_for_a_gl_window_never_falls_back_to_it():
+    assert 'webgpu-glfw' in windowsystem.OFFSCREEN_SYSTEMS
+
+
+def test_the_window_is_asked_for_with_no_client_api_so_that_no_gl_context_is_made(opened):
+    _system, fake, _surface, _context = opened
+    assert (fake.CLIENT_API, fake.NO_API) in fake.hints
+    assert (fake.RESIZABLE, fake.TRUE) in fake.hints
+    assert fake.created == [(32, 24, 'a test')]
+
+
+def test_a_hidden_run_asks_for_a_window_that_is_never_mapped(monkeypatch):
+    from OpenGLContext import renderoptions
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(renderoptions, 'hidden_window', lambda: True)
+    assert (fake.VISIBLE, fake.FALSE) in webgpuwindow.window_hints()
+    assert (fake.DECORATED, fake.FALSE) in webgpuwindow.window_hints()
+
+
+def test_the_surface_is_made_from_the_native_handles_of_the_window(opened):
+    _system, _fake, surface, _context = opened
+    assert surface.info['platform'] in ('x11', 'wayland', 'windows', 'cocoa')
+
+
+def test_it_draws_with_no_gl_and_binds_no_context(opened):
+    system, _fake, _surface, _context = opened
+    assert system.drawsWithGL is False
+    assert system.makeCurrent() is None
+    assert system.sharedContext() is None
+
+
+def test_the_drawable_is_the_windows_framebuffer_and_the_targets_are_that_size(opened):
+    system, fake, _surface, _context = opened
+    assert system.drawableSize() == (32, 24)
+    assert (system.color.width, system.color.height) == (32, 24)
+    assert (system.depth.width, system.depth.height) == (32, 24)
+    assert system.window == 'the-window'
+
+
+def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkeypatch):
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    fake.framebuffer = (64, 48)
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
+                        staticmethod(lambda device, info: FakeSurface(device)))
+    context = StubContext()
+    system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    system.open(ContextDefinition(api='webgpu', size=(32, 24), vsync=True))
+    try:
+        assert fake.created[0][:2] == (32, 24)
+        assert system.drawableSize() == (64, 48)
+        assert (system.color.width, system.color.height) == (64, 48)
+    finally:
+        system.release()
+
+
+def test_the_surface_is_configured_at_the_framebuffer_when_the_window_opens(opened):
+    _system, _fake, surface, _context = opened
+    assert surface.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+
+
+def test_the_swap_presents_the_frame_just_drawn(opened):
+    system, _fake, surface, _context = opened
+    device = system.device
+    frame = device.begin_frame()
+    with frame.render_pass(system.color, system.depth, clear=(0.2, 0.4, 0.6, 1.0)):
+        pass
+    device.submit(frame)
+    system.swap()
+    assert surface.presented == 1
+    blue, green, red, _alpha = device.read_texture(surface.texture)[10, 10].tolist()
+    assert (red, green, blue) == pytest.approx((51, 102, 153), abs=1)
+    assert system.readFrame()[10, 10].tolist() == pytest.approx([51, 102, 153], abs=1)
+
+
+def test_a_resize_of_the_framebuffer_reaches_the_context_and_remakes_the_targets_and_the_surface(opened):
+    system, fake, surface, context = opened
+    system.onFramebufferSize('the-window', 48, 36)
+    assert context.resized == [(48, 36)]
+    assert system.size == (48, 36)
+    assert (system.color.width, system.color.height) == (48, 36)
+    assert surface.configurations[-1] == ('bgra8unorm', (48, 36), 'fifo')
+
+
+def test_a_minimised_window_keeps_its_targets_and_presents_nothing(opened):
+    system, _fake, surface, context = opened
+    system.onFramebufferSize('the-window', 0, 0)
+    assert context.resized == []
+    assert system.size == (32, 24)
+    system.swap()
+    assert surface.presented == 0
+    system.onFramebufferSize('the-window', 32, 24)
+    system.swap()
+    assert surface.presented == 1
+
+
+def test_turning_vsync_off_changes_the_present_mode(opened):
+    from OpenGLContext.contextdefinition import ContextDefinition
+
+    system, _fake, surface, _context = opened
+    assert system.applyVSync(ContextDefinition(api='webgpu', vsync=False))
+    assert surface.configurations[-1][2] == 'immediate'
+    assert not system.applyVSync(ContextDefinition(api='webgpu', vsync=False))
+    assert system.applyVSync(ContextDefinition(api='webgpu', vsync=True))
+    assert surface.configurations[-1][2] == 'fifo'
+
+
+def test_the_input_callbacks_are_the_glfw_window_systems(opened):
+    from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
+
+    system, fake, _surface, _context = opened
+    system.bindCallbacks()
+    assert set(fake.callbacks) >= {'set_key_callback', 'set_mouse_button_callback', 'set_cursor_pos_callback',
+                                   'set_scroll_callback', 'set_framebuffer_size_callback', 'set_window_close_callback',
+                                   'set_window_focus_callback', 'set_char_callback'}
+    assert fake.callbacks['set_key_callback'] == system.onKey
+    assert type(system).onKey is GLFWWindowSystem.onKey
+
+
+def test_a_close_request_ends_the_loop(opened):
+    system, fake, _surface, _context = opened
+    assert system.running()
+    fake.closing = True
+    assert not system.running()
+
+
+def test_releasing_destroys_the_window_and_closes_the_surface_and_the_device(opened):
+    system, fake, surface, _context = opened
+    device = system.device
+    system.release()
+    assert fake.destroyed == ['the-window']
+    assert surface.closed
+    assert not system.isOpen()
+    with pytest.raises(rhi.DeviceClosed):
+        device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+    system.release()
+    assert fake.destroyed == ['the-window']
+
+
+def test_a_window_that_cannot_be_made_gives_the_device_back(monkeypatch):
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    fake.create_window = lambda *args: None
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    system = webgpuwindow.WebGPUGLFWWindowSystem(StubContext())
+    with pytest.raises(RuntimeError, match='GLFW window'):
+        system.open(ContextDefinition(api='webgpu'))
+    assert fake.terminated
+    assert not system.isOpen()
+
+
+def test_a_surface_that_cannot_be_made_gives_the_window_and_the_device_back(monkeypatch):
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    def refuse(device, info):
+        raise RuntimeError('no surface')
+
+    fake = FakeGLFW()
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory', staticmethod(refuse))
+    system = webgpuwindow.WebGPUGLFWWindowSystem(StubContext())
+    with pytest.raises(RuntimeError, match='no surface'):
+        system.open(ContextDefinition(api='webgpu'))
+    assert fake.destroyed == ['the-window']
+    assert system.device is None
