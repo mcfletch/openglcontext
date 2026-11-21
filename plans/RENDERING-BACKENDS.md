@@ -416,12 +416,6 @@ light or picking), so its row compares the work it does and no more.
 
 ### Known issues and limits
 
-- Planar reflections on ES (and on desktop with `OPENGLCONTEXT_MULTIVIEW=sequential`): a still
-  scene stops asking for frames one frame before the second bounce is drawn. ES takes the
-  sequential strategy because it has no `gl_ViewportIndex`. `test_planar_mirror_gl.py::
-  test_a_still_scene_settles_with_each_mirror_in_the_other` fails on an ES run for this reason;
-  the cause is in `ReflectionPlanner.plan`'s `unfinished` rule, which counts only the first
-  `SETTLE_FRAMES` frames.
 - ES draws wireframe and point shading, and the teapot's unsolid look, filled.
 - A pick with no selection buffer reports depth 1.0 on ES.
 - The `OpenGL.GL` names resolve on Linux (Mesa routes both libraries to the current context). On an

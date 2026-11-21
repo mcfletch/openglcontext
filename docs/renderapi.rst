@@ -217,8 +217,13 @@ What differs on ES
   framebuffer's depth cannot be read.
 - Multi-view strategies that route views with ``gl_ViewportIndex`` are
   desktop-only. ES draws each view in turn, so planar reflections draw two
-  mirror views a frame and a still scene settles a frame or two later than on
+  mirror views a frame and a still scene settles a few frames later than on
   desktop.
+- Movie textures and hardware video recording are not offered: ``pyopengl_video``'s
+  conversion pass is GLSL 330 core, so its decoders and encoders list no backend
+  while an ES context is current.
+- Depth and stencil read-back (``glReadPixels`` of either) is not available; picking
+  depth comes from the selection buffer's depth probe.
 - The compatibility profile and everything that needs it (``glBegin``, the
   matrix stack, display lists) are desktop GL's.
 
