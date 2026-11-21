@@ -76,11 +76,6 @@ from OpenGLContext.passes.texturelayerpass import LayerUnits, TextureLayersMixin
 from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
 
 
-def _upload_view_list(location: int, indices: tuple[int, ...]) -> None:
-    """``viewList``: sixteen view indices as four ``ivec4``."""
-    glUniform4iv(location, len(indices) // 4, np.asarray(indices, 'i'))
-
-
 #: The programs :func:`link_program` gave a geometry stage, by GL name.
 GEOMETRY_STAGE_PROGRAMS: set[int] = set()
 
@@ -513,13 +508,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         """Set the mask on ``program``, which is bound: as a mask, or as a list."""
         if program is None or not self.program_set:
             return
-        if self.program_strategy == 'vertex':
-            from OpenGLContext.multiview.strategy import view_list
-            count, indices = view_list(self._view_mask)
-            self._set_uniform('viewCount', count, program, glUniform1i)
-            self._set_uniform('viewList', tuple(indices), program, _upload_view_list)
-        else:
-            self._set_uniform('viewMask', self._view_mask, program, glUniform1ui)
+        frameblocks.commit_view_route(self._view_mask, self.program_strategy, before=self.flushDraws)
 
     # Every GL program handle the pass may bind; cleared together on failure.
     _PROGRAM_ATTRS: tuple[str, ...] = (

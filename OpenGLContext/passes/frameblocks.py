@@ -16,7 +16,7 @@ import numpy as np
 
 from OpenGLContext.render import blocks, uniforms
 
-__all__ = ['commit_clip_planes', 'commit_fog', 'commit_oit']
+__all__ = ['commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route']
 
 Before = Optional[Callable[[], None]]
 
@@ -51,4 +51,21 @@ def commit_oit(enabled: bool, before: Before = None) -> None:
     """Have the programs write the order-independent transparency targets' values, or stop."""
     state = uniforms.shared_blocks().state(blocks.PASS)
     state.set('oitPass', int(bool(enabled)))
+    state.commit(before)
+
+
+def commit_view_route(mask: int, strategy: str, before: Before = None) -> None:
+    """Say which views the shared draws that follow reach: ``mask`` is a bit mask of view indices.
+
+    The ``'vertex'`` strategy reads the views as a count and a list, which
+    :func:`OpenGLContext.multiview.strategy.view_list` makes of the mask; any other reads the mask.
+    """
+    state = uniforms.shared_blocks().state(blocks.ROUTE)
+    if strategy == 'vertex':
+        from OpenGLContext.multiview.strategy import view_list  # noqa: PLC0415 multiview imports the passes
+        count, indices = view_list(int(mask))
+        state.set('viewCount', count)
+        state.set('viewList', np.asarray(indices, np.int32))
+    else:
+        state.set('viewMask', int(mask))
     state.commit(before)

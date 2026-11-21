@@ -382,7 +382,6 @@ def geometry_stage_source(vertex_source: str, views: int,
         '#include "_multiview_inc.glsl"',
         'layout(triangles, invocations = %d) in;' % int(views),
         'layout(triangle_strip, max_vertices = 3) out;',
-        'uniform uint viewMask;',
     ]
     for output in outputs:
         qualifiers = output.qualifiers + ' ' if output.qualifiers else ''

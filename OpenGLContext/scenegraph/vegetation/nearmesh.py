@@ -22,9 +22,9 @@ from OpenGL.GL import (
     GL_TRUE, GL_UNSIGNED_INT, glActiveTexture, glBindBuffer, glBindTexture,
     glBindVertexArray, glBufferData, glDepthMask, glDisable, glDrawElementsInstanced,
     glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f,
-    glUniformMatrix4fv, glUseProgram, glVertexAttribPointer,
+    glUseProgram, glVertexAttribPointer,
 )
+from OpenGLContext.render import uniforms
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     load_program, texture_rgba, delete_gl, setup_instance_attribs,
@@ -171,8 +171,7 @@ class InstancedMeshLOD(InstancedVegBase):
         self._prog = load_program("veg_mesh.vert", "veg_mesh.frag")
         #: The program a shadow map is drawn with: the same vertices, and only the cutout.
         self._depth_prog = load_program("veg_mesh.vert", "veg_depth.frag")
-        self._depth_U = {name: glGetUniformLocation(self._depth_prog, name)
-                         for name in ("uModelView", "uProjection", "atlas")}
+        uniforms.set_sampler_units(self._depth_prog, self.SAMPLERS)
         # Retain every generated handle so dispose() can free it -- the mesh/index
         # VBOs would otherwise be unreachable the moment _mkvao returns.
         self._vaos: "list[Any]" = []
@@ -201,20 +200,19 @@ class InstancedMeshLOD(InstancedVegBase):
                     if gpu_cull_is_available() else None)
             self._sp.append(dict(buf=ibuf, cull=cull, o=(ov, onc, tex(sd["o_tex"])),
                                  b=(bv, bnc, tex(sd["b_tex"]))))
-        self.U = {x: glGetUniformLocation(self._prog, x) for x in
-                  ("uModelView", "uProjection", "atlas", "sunDirEye", "sunColor",
-                   "skyAmbient", "groundAmbient",
-                   "uLodStart", "uLodEnd", "uUpEye")}
         self._commit_constants("veg_mesh.vert", "veg_mesh.frag")
         self._gl = self._prog
 
-    def _upload_constants(self, U: "dict[str, int]") -> None:
-        glUniform1i(U["atlas"], 0)
-        glUniform3f(U["sunColor"], 1.25, 1.18, 1.02)
-        glUniform3f(U["skyAmbient"], 0.5, 0.58, 0.66)
-        glUniform3f(U["groundAmbient"], 0.14, 0.16, 0.11)
-        glUniform1f(U["uLodStart"], LOD_NEAR)
-        glUniform1f(U["uLodEnd"], LOD_FAR)
+    SAMPLERS = {"atlas": 0}
+
+    def _constants(self) -> "dict[str, Any]":
+        return {
+            "sunColor": (1.25, 1.18, 1.02),
+            "skyAmbient": (0.5, 0.58, 0.66),
+            "groundAmbient": (0.14, 0.16, 0.11),
+            "uLodStart": LOD_NEAR,
+            "uLodEnd": LOD_FAR,
+        }
 
     def dispose(self) -> None:
         """Free this node's GL objects (VAOs, buffers, textures, program). GL thread."""
@@ -223,6 +221,7 @@ class InstancedMeshLOD(InstancedVegBase):
         for held in self._sp:
             if held["cull"] is not None:
                 held["cull"].release()
+        self._block.release()
         delete_gl(vaos=self._vaos, buffers=self._buffers, textures=self._textures,
                   programs=[*self.programs.programs(), self._depth_prog])
         self._vaos = []
@@ -271,11 +270,9 @@ class InstancedMeshLOD(InstancedVegBase):
         self._cull(mode)
         previous = mode.current_program() if hasattr(mode, "current_program") else 0
         glUseProgram(self._depth_prog)
-        glUniformMatrix4fv(self._depth_U["uModelView"], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.matrix, np.float32))
-        glUniformMatrix4fv(self._depth_U["uProjection"], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.projection, np.float32))
-        glUniform1i(self._depth_U["atlas"], 0)
+        self._block.set("uModelView", mode.matrix)
+        self._block.set("uProjection", mode.projection)
+        self._block.commit()
         self._draw(mode)
         glUseProgram(previous)
         return 1

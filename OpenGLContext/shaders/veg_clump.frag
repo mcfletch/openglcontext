@@ -2,13 +2,10 @@
 in vec2 vUV; in vec3 vEyePos; in vec3 vEyeN; in float vShade;
 // The camera each fragment is drawn for, in a shared draw of several views.
 #include "_viewer_inc.glsl"
+#include "_veg_inc.glsl"
 // fogMode, fogDensity, fogColor and x3dFogged().
 #include "_x3d_fog_inc.glsl"
 uniform sampler2D atlas;
-uniform vec3 sunDirEye, sunColor, skyAmbient, groundAmbient;
-uniform float uFadeStart, uFadeEnd;   // dither-dissolve the clump out across this eye-distance window
-uniform float uCutStart, uCutEnd;     // dither the clump IN across this inner window (uCutEnd<=0 disables)
-uniform vec3 uUpEye;                  // world +Y in eye space: hemisphere-ambient split axis
 out vec4 fragColor;
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"

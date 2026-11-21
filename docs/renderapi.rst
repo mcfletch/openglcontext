@@ -259,12 +259,24 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
      - 6
      - Every program that includes ``_oit_inc.glsl``: whether the draw writes the
        order-independent transparency targets. ``frameblocks.commit_oit`` writes it.
+   * - ``RouteBlock``
+     - 7
+     - Every program compiled for a shared draw of several views (``_multiview_inc.glsl``): the view
+       mask of the geometry strategy and the count and list of the vertex strategy.
+       ``frameblocks.commit_view_route`` writes it.
    * - ``OverlayBlock``
      - 16
      - The UI overlay program: the surface size.
    * - ``SkyBlock``
      - 16
      - The panorama sky program: its matrix, exposure and the HDR output flag.
+   * - ``GroundBlock``
+     - 16
+     - The terrain splat program: matrices, sun, ambient and constants, one ring record for each patch.
+   * - ``VegBlock``
+     - 16
+     - The instanced vegetation programs (mesh, clump and card): matrices, sun, ambient, fades and
+       the LOD window, one ring record for each draw.
    * - ``BloomBlock``
      - 16
      - The bloom chain's three programs: the tile, the clamp, the blur step and the pass's own value,

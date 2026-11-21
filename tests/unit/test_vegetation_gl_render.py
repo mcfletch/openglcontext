@@ -23,6 +23,11 @@ from OpenGLContext.scenegraph.terrain.splat import SplatTerrain
 from OpenGLContext.scenegraph.vegetation.cover import CoverSpecies, GroundCover
 
 
+def _member(node, name):
+    """The value of ``name`` in the record the node's last draw wrote to its block."""
+    return float(node._block.values.get(name)[0])  # noqa: SLF001 the values a vegetation node draws from
+
+
 def _uniformf(prog, name):
     """Read back a single float uniform's current value from ``prog``."""
     loc = glGetUniformLocation(prog, name)
@@ -156,7 +161,8 @@ def test_far_clump_renders_with_inner_cut_window():
     node.update_instances(np.array([[0, 0, 0]], 'f4'), np.zeros(1, 'f4'), np.ones(1, 'f4'))
     node.render(_mode())
     assert glGetError() == GL_NO_ERROR
-    assert node.U["uCutStart"] != -1 and node.U["uCutEnd"] != -1   # uniforms are live
+    held = node._block.values  # noqa: SLF001 the values the draw's block record was made from
+    assert (float(held.get("uCutStart")[0]), float(held.get("uCutEnd")[0])) == (8.0, 13.0)
     assert (node.cut_start, node.cut_end) == (8.0, 13.0)
     node.dispose()
 
@@ -184,8 +190,8 @@ def test_lod_window_shared_by_impostor_and_near_mesh(tmp_path):
                               _tex_png(tmp_path), near_fade=True)
     imp.render(_mode())
     assert glGetError() == GL_NO_ERROR
-    assert _uniformf(imp._prog, "uLodStart") == pytest.approx(LOD_NEAR)
-    assert _uniformf(imp._prog, "uLodEnd") == pytest.approx(LOD_FAR)
+    assert _member(imp, "uLodStart") == pytest.approx(LOD_NEAR)
+    assert _member(imp, "uLodEnd") == pytest.approx(LOD_FAR)
 
     mesh = InstancedMeshLOD(np.array([[0, 0, 0]], 'f4'), np.zeros(1, 'f4'),
                             np.ones(1, 'f4'), [_species_npz(tmp_path)])
@@ -193,8 +199,8 @@ def test_lod_window_shared_by_impostor_and_near_mesh(tmp_path):
     mesh.render(_mode())
     assert glGetError() == GL_NO_ERROR
     # identical window on both sides -> complementary dither, no seam/double-draw
-    assert _uniformf(mesh._prog, "uLodStart") == _uniformf(imp._prog, "uLodStart")
-    assert _uniformf(mesh._prog, "uLodEnd") == _uniformf(imp._prog, "uLodEnd")
+    assert _member(mesh, "uLodStart") == _member(imp, "uLodStart")
+    assert _member(mesh, "uLodEnd") == _member(imp, "uLodEnd")
 
     imp.dispose()
     mesh.dispose()
@@ -282,7 +288,8 @@ def test_a_cover_retuned_after_it_is_drawn_sends_its_new_windows(tmp_path):
     assert cards._gl is not None
     cover.card_radius = 60.0
     cover.retune()
-    assert _uniformf(cards._prog, "uFarFade") == pytest.approx(60.0)
+    cards.render(_mode())
+    assert _member(cards, "uFarFade") == pytest.approx(60.0)
     for node in cover.rungs[0].nodes:
         node.dispose()
 

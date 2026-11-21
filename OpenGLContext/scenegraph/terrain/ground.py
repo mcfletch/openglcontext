@@ -35,14 +35,14 @@ from OpenGL.GL import (
     glBufferData, glCullFace, glDrawElements, glEnable,
     glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
     glGenerateMipmap, glTexImage2D, glTexImage3D, glTexParameteri,
-    glTexSubImage3D, glUniform1f, glUniform1i, glUniform2f, glUniform3f,
-    glUniformMatrix3fv, glUniformMatrix4fv, glUseProgram,
+    glTexSubImage3D, glUseProgram,
     glVertexAttribPointer,
 )
 from PIL import Image
 from vrml.vrml97 import basenodes as vnodes
 
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     ViewPrograms,
@@ -83,14 +83,11 @@ SUN_COLOR = (1.3, 1.22, 1.05)
 SKY_COLOR = (0.42, 0.52, 0.66)
 GROUND_AMBIENT = (0.18, 0.17, 0.15)
 
-#: Every uniform the ground's program takes. Looked up once, by name, so a
-#: shader that gains one needs nothing here but the name.
-UNIFORMS = (
-    'layerColor', 'layerNormal', 'layerRough', 'controlMap', 'sunShadow',
-    'numLayers', 'worldMin', 'worldSize', 'detailScale', 'macroScale',
-    'normalStrength', 'uModel', 'uModelView', 'uProjection', 'uNormalMatrix',
-    'sunDirEye', 'sunColor', 'skyColor', 'groundAmbient',
-)
+#: The texture unit each sampler of the ground's program reads.
+SAMPLER_UNITS = {'layerColor': 0, 'layerNormal': 1, 'layerRough': 2, 'controlMap': 3, 'sunShadow': 4}
+
+#: Patches a frame may draw before the block's ring starts over.
+RING_RECORDS = 256
 
 
 class GroundShading(GLLayer):
@@ -154,25 +151,24 @@ class GroundShading(GLLayer):
                    rgh=_array_texture('roughness', self.layers, self.material_fn),
                    ctl=texture_rgba(self.control, clamp=True, mipmap=False),
                    sun=_shadow_texture(self.shading))
-        views = ViewPrograms('terrain_splat.vert', 'terrain_splat.frag',
-                             UNIFORMS, prog, setup=self._constants)
-        self._gl = dict(prog=prog, tex=tex, views=views)
-        views.resend()
+        uniforms.set_sampler_units(prog, SAMPLER_UNITS)
+        views = ViewPrograms('terrain_splat.vert', 'terrain_splat.frag', prog,
+                             setup=lambda program: uniforms.set_sampler_units(program, SAMPLER_UNITS))
+        block = uniforms.BlockState(blocks.GROUND, records=RING_RECORDS)
+        self._constants(block)
+        self._gl = dict(prog=prog, tex=tex, views=views, block=block)
 
-    def _constants(self, U: "dict[str, int]") -> None:
-        """Set the uniforms every patch shares, on the bound program."""
-        for unit, name in enumerate(('layerColor', 'layerNormal', 'layerRough',
-                                     'controlMap', 'sunShadow')):
-            glUniform1i(U[name], unit)
-        glUniform1i(U['numLayers'], len(self.layers))
-        glUniform2f(U['worldMin'], *self.world_min)
-        glUniform2f(U['worldSize'], *self.world_size)
-        glUniform1f(U['detailScale'], DETAIL_SCALE)
-        glUniform1f(U['macroScale'], MACRO_SCALE)
-        glUniform1f(U['normalStrength'], NORMAL_STRENGTH)
-        glUniform3f(U['sunColor'], *SUN_COLOR)
-        glUniform3f(U['skyColor'], *SKY_COLOR)
-        glUniform3f(U['groundAmbient'], *GROUND_AMBIENT)
+    def _constants(self, block: uniforms.BlockState) -> None:
+        """Write what every patch shares into the values of ``block``."""
+        block.set('numLayers', len(self.layers))
+        block.set('worldMin', self.world_min)
+        block.set('worldSize', self.world_size)
+        block.set('detailScale', DETAIL_SCALE)
+        block.set('macroScale', MACRO_SCALE)
+        block.set('normalStrength', NORMAL_STRENGTH)
+        block.set('sunColor', SUN_COLOR)
+        block.set('skyColor', SKY_COLOR)
+        block.set('groundAmbient', GROUND_AMBIENT)
 
     def ready(self) -> bool:
         """Whether the ground can be drawn, building its GL objects if need be."""
@@ -189,32 +185,28 @@ class GroundShading(GLLayer):
         compile and nothing should be drawn.
         """
         g = self._gl
-        form = g['views'].for_mode(mode)
-        if form is None:
+        program = g['views'].for_mode(mode)
+        if program is None:
             return None
-        program, U = form
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
         glUseProgram(program)
         tonemapping.commit_display(tonemapping.frame_display(mode))
-        ViewPrograms.apply_views(mode, U)
+        ViewPrograms.apply_views(mode)
         upload_fog(frame_fog(mode))
-        glUniformMatrix4fv(U['uModel'], 1, GL_FALSE,
-                           np.ascontiguousarray(model, np.float32))
-        glUniformMatrix4fv(U['uModelView'], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.matrix, np.float32))
-        glUniformMatrix4fv(U['uProjection'], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.projection, np.float32))
+        block = g['block']
+        block.set('uModel', model)
+        block.set('uModelView', mode.matrix)
+        block.set('uProjection', mode.projection)
         # The normal matrix is the plain modelview upper-3x3, correct while that
         # block is orthonormal (rotation only). Ground carries no scale, so no
         # inverse-transpose is needed; a scaled transform would skew normals.
-        glUniformMatrix3fv(U['uNormalMatrix'], 1, GL_FALSE,
-                           np.ascontiguousarray(np.asarray(mode.matrix)[:3, :3],
-                                                np.float32))
+        block.set('uNormalMatrix', np.asarray(mode.matrix)[:3, :3])
         # The light's direction of travel in eye space; the shader lights by
         # its reverse, the direction to the sun.
         light = np.asarray(mode.matrix)[:3, :3].T @ self.sun
         light /= np.linalg.norm(light)
-        glUniform3f(U['sunDirEye'], *light.astype(np.float32))
+        block.set('sunDirEye', light)
+        block.commit()
         tex = g['tex']
         for unit, (target, name) in enumerate((
                 (GL_TEXTURE_2D_ARRAY, 'col'), (GL_TEXTURE_2D_ARRAY, 'nrm'),
@@ -243,6 +235,7 @@ class GroundShading(GLLayer):
         g = self._gl
         if not g:
             return
+        g['block'].release()
         delete_gl(textures=list(g['tex'].values()), programs=list(g['views'].programs()))
         self._gl = None
 

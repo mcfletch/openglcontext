@@ -2,6 +2,7 @@
 in vec3 vEyePos;
 // The camera each fragment is drawn for, in a shared draw of several views.
 #include "_viewer_inc.glsl"
+#include "_ground_inc.glsl"
 in vec3 vWorldPos;
 in vec3 vWorldNormal;
 
@@ -10,18 +11,7 @@ uniform sampler2DArray layerNormal;  // N detail normal-GL layers
 uniform sampler2DArray layerRough;   // N detail roughness layers
 uniform sampler2D      controlMap;   // RGBA splat weights over the whole terrain
 uniform sampler2D      sunShadow;     // baked sun shadow (1 lit, 0 shadowed)
-uniform int   numLayers;
-uniform vec2  worldMin;              // terrain XZ origin
-uniform vec2  worldSize;            // terrain XZ size
-uniform float detailScale;         // detail-texture repeats per world unit
-uniform float macroScale;          // second, larger tiling to break repetition
-uniform float normalStrength;
-uniform mat3  uNormalMatrix;
 
-uniform vec3  sunDirEye;            // normalized, eye space (points FROM surface TO sun is -this)
-uniform vec3  sunColor;
-uniform vec3  skyColor;            // hemispheric ambient (up)
-uniform vec3  groundAmbient;      // hemispheric ambient (down)
 // fogMode, fogDensity, fogColor and x3dFogged().
 #include "_x3d_fog_inc.glsl"
 
