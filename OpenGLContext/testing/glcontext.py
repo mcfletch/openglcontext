@@ -51,7 +51,7 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NoReturn, Optional
 
-from OpenGLContext import contextresources
+from OpenGLContext import contextresources, renderoptions
 
 #: The profile names :func:`hidden_window` accepts. ``'core'`` is the profile
 #: the shader passes want; ``'compatibility'`` additionally has the
@@ -652,8 +652,13 @@ def hidden_window(title: str = 'OpenGLContext test',
                   version: Sequence[int] = DEFAULT_VERSION,
                   forward_compatible: bool = False,
                   hints: Mapping[str, int] | None = None,
-                  api: str = 'gl') -> Iterator[Any]:
+                  api: str | None = None) -> Iterator[Any]:
     """A GL context, current for the body, gone afterwards.
+
+    ``api`` defaults to ``OPENGLCONTEXT_API`` (``gl`` where unset), so a run of
+    the suite with ``OPENGLCONTEXT_API=gles`` makes OpenGL ES contexts; a test
+    that asks for the compatibility profile is then refused with
+    :class:`GLUnavailable`, which is a skip.
 
     ``api='gles'`` is an OpenGL ES context, made on the EGL device with no
     window (``version`` is then the highest ES version to ask for, and ``profile``
@@ -688,6 +693,10 @@ def hidden_window(title: str = 'OpenGLContext test',
     window.
     """
     global _BACKEND
+    if api is None:
+        api = renderoptions.env_choice('OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
+    if api == 'gles' and profile == 'compatibility':
+        raise GLUnavailable('OpenGL ES has no compatibility profile')
     if api == 'gles':
         with offscreen_window(title, size, 'core', version, False, hints,
                               api='gles') as context:

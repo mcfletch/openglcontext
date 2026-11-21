@@ -55,11 +55,19 @@ _PRECISION_TYPES_BY_FEATURE = (
     ('cube_map_array', ('samplerCubeArray', 'samplerCubeArrayShadow')),
 )
 
+#: Extensions whose features every ES 3 context has as core.
+_CORE_IN_ES30 = frozenset([
+    'GL_ARB_explicit_attrib_location',
+    'GL_ARB_uniform_buffer_object',
+    'GL_ARB_draw_instanced',
+])
+
 #: Extensions that ES 3.1 and later have as core features.
 _CORE_IN_ES31 = frozenset([
     'GL_ARB_compute_shader',
     'GL_ARB_shader_storage_buffer_object',
     'GL_ARB_shader_image_load_store',
+    'GL_ARB_explicit_uniform_location',
 ])
 
 #: Extensions whose features are core in ES 3.2.
@@ -83,6 +91,7 @@ _GEOMETRY_EXTENSIONS = ('GL_EXT_geometry_shader', 'GL_OES_geometry_shader')
 _CACHE: dict[tuple, 'ShaderDialect'] = {}
 
 
+_LINE = re.compile(r'^\s*#\s*line\s+(\d+)')
 _DEFINE = re.compile(r'^\s*#\s*define\s+(\w+)')
 _UNDEF = re.compile(r'^\s*#\s*undef\s+(\w+)')
 _IFDEF = re.compile(r'^\s*#\s*ifdef\s+(\w+)')
@@ -147,6 +156,19 @@ def active_text(source: str) -> str:
     return '\n'.join(kept)
 
 
+def _next_number(lines: list[str], start: int) -> int:
+    """The number the compiler gives the line after ``lines``, whose first is numbered ``start``.
+
+    A ``#line N`` in the text makes the line after it number ``N``, so a count
+    of physical lines is wrong for text that carries its own.
+    """
+    current = start
+    for line in lines:
+        match = _LINE.match(line)
+        current = int(match.group(1)) if match else current + 1
+    return current
+
+
 def _directive(name: str) -> str:
     return '#extension %s : require' % (name,)
 
@@ -192,10 +214,14 @@ class ShaderDialect:
         number = min(max(self.device.glsl_version, 300), 320)
         added = self._requested_extensions(source, stage)
         tail = self._rewrite_extensions(tail)
+        after_version = _next_number(head.split('\n')[:-1] + ['#version'], 1)
         text = '%s#version %d es' % (head, number)
         for name in added:
             text += '\n' + _directive(name)
-        return text + self._with_precision(tail)
+        if added:
+            # What follows is the author's text: keep the compiler's line numbers theirs.
+            text += '\n#line %d' % (after_version,)
+        return text + self._with_precision(tail, after_version)
 
     def _requested_extensions(self, source: str, stage: Optional[str]) -> list[str]:
         """The extensions this source needs on this device, or a refusal."""
@@ -233,6 +259,8 @@ class ShaderDialect:
 
         def replace(match: 're.Match[str]') -> str:
             name = match.group(1)
+            if name in _CORE_IN_ES30 and device.version >= (3, 0):
+                return ''
             if name in _CORE_IN_ES31 and device.version >= (3, 1):
                 return ''
             if name in _CORE_IN_ES32 and device.version >= (3, 2):
@@ -254,7 +282,7 @@ class ShaderDialect:
 
         return _EXTENSION.sub(replace, text)
 
-    def _with_precision(self, tail: str) -> str:
+    def _with_precision(self, tail: str, first_number: int = 2) -> str:
         """``tail`` with the precision defaults after its leading preprocessor lines.
 
         The defaults go before the first declaration and after every
@@ -280,5 +308,8 @@ class ShaderDialect:
                 stripped.startswith('/*') and stripped.endswith('*/')
             ):
                 continue
-            return '\n'.join(out[:index]) + block + '\n' + '\n'.join(out[index:])
+            # The block adds lines; `#line` puts the compiler back on the author's.
+            return ('\n'.join(out[:index]) + block
+                    + '\n#line %d\n' % _next_number(out[1:index], first_number)
+                    + '\n'.join(out[index:]))
         return tail + block + '\n'

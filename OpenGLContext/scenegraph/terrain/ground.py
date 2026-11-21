@@ -29,7 +29,8 @@ from OpenGL.GL import (
     GL_LINEAR_MIPMAP_LINEAR, GL_R8, GL_RED, GL_REPEAT, GL_RGBA, GL_RGBA8,
     GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY,
     GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_S,
-    GL_TEXTURE_WRAP_T, GL_TRIANGLES, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
+    GL_TEXTURE_WRAP_T, GL_TRIANGLES, GL_UNPACK_ALIGNMENT, GL_UNSIGNED_BYTE,
+    GL_UNSIGNED_INT, glGetIntegerv, glPixelStorei,
     glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray,
     glBufferData, glCullFace, glDrawElements, glEnable,
     glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
@@ -274,11 +275,19 @@ def _array_texture(kind: str, layers: "list[str]",
 
 def _shadow_texture(shading: Any) -> int:
     """The baked light as a single-channel texture over the world's square."""
-    lit = np.ascontiguousarray(np.asarray(shading, np.float32))
+    # Eight bits a texel, written as bytes: ES takes an R8 texture from bytes
+    # only, and the driver's float to byte conversion is this rounding.
+    lit = np.ascontiguousarray(
+        np.rint(np.clip(np.asarray(shading, np.float32), 0.0, 1.0) * 255.0), np.uint8)
     found = glGenTextures(1)
     glBindTexture(GL_TEXTURE_2D, found)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, lit.shape[1], lit.shape[0], 0,
-                 GL_RED, GL_FLOAT, lit)
+    packing = int(glGetIntegerv(GL_UNPACK_ALIGNMENT))
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+    try:
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, lit.shape[1], lit.shape[0], 0,
+                     GL_RED, GL_UNSIGNED_BYTE, lit)
+    finally:
+        glPixelStorei(GL_UNPACK_ALIGNMENT, packing)
     for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR),
                         (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
                         (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),

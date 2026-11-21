@@ -67,8 +67,54 @@ class TestEsHeader:
 
     def test_the_rest_of_the_source_follows_in_order(self):
         out = ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(FRAGMENT)
-        body = [l for l in lines(out) if not l.startswith('precision')]
+        body = [l for l in lines(out) if not l.startswith(('precision', '#line'))]
         assert body[1:] == lines(FRAGMENT)[1:]
+
+
+def numbered(text):
+    """``{line number: text}`` as a compiler counts them, following ``#line``."""
+    current = 1
+    found = {}
+    for line in lines(text):
+        if line.startswith('#line '):
+            current = int(line.split()[1])
+            continue
+        found[current] = line
+        current += 1
+    return found
+
+
+class TestLineNumbers:
+    """A compiler's line numbers still name the author's lines."""
+
+    SOURCE = (
+        '#version 330 core\n#define A 1\n#extension GL_ARB_explicit_attrib_location : enable\n'
+        '// note\nuniform sampler2D tex;\nin vec2 uv;\nout vec4 colour;\n'
+        'void main() { colour = texture(tex, uv); }\n'
+    )
+
+    @pytest.mark.parametrize('es', ['OpenGL ES 3.2', 'OpenGL ES 3.1', 'OpenGL ES 3.0'])
+    def test_every_source_line_keeps_its_number(self, es):
+        out = numbered(ShaderDialect.for_device(device(es)).translate(self.SOURCE))
+        for number, text in enumerate(lines(self.SOURCE), start=1):
+            if number == 1 or text.startswith('#extension') or not text:
+                continue
+            assert out[number] == text, (number, text)
+
+    def test_a_source_with_its_own_line_directives_keeps_the_numbers_it_gave(self):
+        source = '#version 330 core\n#line 100\nuniform sampler2D tex;\nin vec2 uv;\nvoid main() {}\n'
+        out = numbered(ShaderDialect.for_device(device('OpenGL ES 3.2')).translate(source))
+        assert out[100] == 'uniform sampler2D tex;'
+        assert out[101] == 'in vec2 uv;'
+
+    def test_a_requested_extension_does_not_move_the_lines_after_it(self):
+        source = FRAGMENT.replace('void main() {', 'void main() { gl_ClipDistance[0] = 1.0;')
+        out = numbered(ShaderDialect.for_device(
+            device('OpenGL ES 3.2', ['GL_EXT_clip_cull_distance'])
+        ).translate(source))
+        for number, text in enumerate(lines(source), start=1):
+            if number > 1 and text:
+                assert out[number] == text
 
 
 class TestPrecision:
@@ -117,6 +163,25 @@ class TestExtensions:
             self.with_extension(name)
         )
         assert '#extension' not in out
+
+    @pytest.mark.parametrize(
+        'name',
+        [
+            'GL_ARB_explicit_attrib_location',
+            'GL_ARB_uniform_buffer_object',
+            'GL_ARB_draw_instanced',
+        ],
+    )
+    def test_extensions_that_es_30_has_as_core_are_dropped_on_every_es_device(self, name):
+        for es in ('OpenGL ES 3.0', 'OpenGL ES 3.1', 'OpenGL ES 3.2'):
+            out = ShaderDialect.for_device(device(es)).translate(self.with_extension(name))
+            assert '#extension' not in out
+
+    def test_explicit_uniform_locations_are_core_from_es_31(self):
+        text = self.with_extension('GL_ARB_explicit_uniform_location')
+        assert '#extension' not in ShaderDialect.for_device(device('OpenGL ES 3.1')).translate(text)
+        with pytest.raises(ShaderDialectError, match='GL_ARB_explicit_uniform_location'):
+            ShaderDialect.for_device(device('OpenGL ES 3.0')).translate(text)
 
     def test_cube_map_arrays_are_core_in_es_32_and_an_extension_before(self):
         text = self.with_extension('GL_ARB_texture_cube_map_array')
