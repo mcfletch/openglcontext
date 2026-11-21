@@ -319,7 +319,8 @@ class WindowSystem(abc.ABC):
 
         context = self.context
         trace = context.loopTrace or LoopTrace()
-        frames = max(1, int(context.frameCount))
+        # A bounded run (OPENGLCONTEXT_AUTO_EXIT_FRAMES) draws the frames it asks for, the last of which it captures
+        frames = max(1, int(context.frameCount), int(getattr(context, '_autoExitFrames', None) or 0))
         drawn = 0
         while self.running():
             driven = bool(context.wantsMoreFrames())

@@ -43,7 +43,7 @@ class SettleCaptureMixin(object):
             self.settleCapture = None
             return
         from OpenGLContext.capture import SettleCapture
-        self.settleCapture = SettleCapture(path, delay=delay, min_frames=frames)
+        self.settleCapture = SettleCapture(path, delay=delay, min_frames=frames, context=self)
         # Tell the renderer to stop adapting, as a bounded run does: a settle
         # capture draws until the scene converges and then reads one frame.
         self._capturing = True

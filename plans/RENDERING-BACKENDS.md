@@ -436,9 +436,13 @@ are kept between frames so their transforms hit the scenegraph's cache; model-vi
 all shapes in one NumPy call. Before that the same scene cost 11.8 ms on WebGPU (CPU bound, per-shape matrix, material and
 array work).
 
+Increment 2026-11-21 (capture): `capture.read_back_buffer`, `capture_to_png` and `SettleCapture` take the context and read
+the window system's frame where it does not draw with GL; the F2 screenshot, `OnSaveImage` and the auto-exit capture
+pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
+including a subprocess run of a context under the loop).
+
 Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, image-based light,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
-X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
-capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.
+X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

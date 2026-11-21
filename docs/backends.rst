@@ -300,9 +300,12 @@ What it does not draw yet: textured and cube backgrounds, transparent background
 image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A
-shape that needs one of these is drawn without it.  Capturing a frame through
-the screenshot key or the auto-exit capture reads the GL framebuffer and is not
-available; use ``readFrame()``.
+shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
+(``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
+the settle capture write the frame the window system reads back
+(``readFrame()``), through :func:`OpenGLContext.capture.read_back_buffer`'s
+``context`` argument.  A bounded run draws its frames in the window system's
+loop and captures the last.
 
 .. _backend-capabilities:
 
