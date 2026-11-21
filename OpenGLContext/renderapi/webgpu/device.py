@@ -108,18 +108,23 @@ class _Texture(rhi.Texture):
         self.format = format
         self.view = wgpu_texture.create_view()
 
-    def write(self, texels: np.ndarray) -> None:
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
         self._device._alive()
         array = np.ascontiguousarray(texels)
-        wanted = (self.height, self.width, rhi.bytes_per_pixel(self.format) // array.dtype.itemsize)
-        if array.shape != wanted:
-            raise ValueError('a %dx%d %s texture takes an array of shape %s, not %s'
-                             % (self.width, self.height, self.format, wanted, array.shape))
+        if array.ndim != 3:
+            raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (array.shape,))
+        height, width, channels = array.shape
+        pixel = rhi.bytes_per_pixel(self.format)
+        if channels * array.dtype.itemsize != pixel or x < 0 or y < 0 \
+                or x + width > self.width or y + height > self.height:
+            raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
+                             'or does not match its %s texels'
+                             % (array.shape, x, y, self.width, self.height, self.format))
         self._device.wgpu.queue.write_texture(
-            {'texture': self.wgpu},
+            {'texture': self.wgpu, 'origin': (x, y, 0)},
             array,
-            {'bytes_per_row': self.width * rhi.bytes_per_pixel(self.format)},
-            (self.width, self.height, 1))
+            {'bytes_per_row': width * pixel},
+            (width, height, 1))
 
 
 class _Pipeline(rhi.Pipeline):

@@ -3,13 +3,15 @@
 Both draw the scene with the engine's own camera, lights and material factors,
 with image-based light off (the WebGPU pass has no environment).  The two
 pictures are compared pixel by pixel.  Measured in this suite on the CPU
-rasterisers (llvmpipe for GL, lavapipe for WebGPU), 15 of the 21 cases are
-identical, the largest difference of any channel in any case is 2 of 255 (the
-moved shapes, on 0.03% of their pixels) and the mean is under 0.08: two shader
-compilers round the last bit of a float differently, and a sky's gradient is
-interpolated at 1 level apart on about 6% of its pixels.  The tolerance allows
-2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a change in
-the lighting maths fails and a compiler's rounding does not.
+rasterisers (llvmpipe for GL, lavapipe for WebGPU), 21 of the 31 cases are
+identical, text among them.  Outside the line scenes the largest difference of
+any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
+mean is under 0.08: two shader compilers round the last bit of a float
+differently, and a sky's gradient is interpolated at 1 level apart on about 6%
+of its pixels.  Line scenes differ at the end pixels of a segment, 1 or 2
+pixels a scene, where the two rasterisers' end rules disagree.  The tolerance
+allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a
+change in the lighting maths fails and a compiler's rounding does not.
 """
 
 import logging
@@ -24,6 +26,10 @@ from tests.unit import webgpu_scenes as scenes
 MAX_DIFFERENCE = 2
 MAX_MEAN = 0.1
 MAX_SHARE_OVER_ONE = 0.001
+#: Scenes of lines, and how many pixels may differ by more than MAX_DIFFERENCE.  GL ends a
+#: line by the diamond-exit rule and Vulkan by its own, so a segment's end pixel is lit
+#: by one and not the other: measured 1 to 2 pixels per scene, at segment ends only.
+LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4}
 
 
 class _Errors(logging.Handler):
@@ -73,6 +79,11 @@ def test_the_picture_matches_desktop_gl(name):
     assert desktop.any(), 'the desktop picture is empty'
     assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
     difference = np.abs(desktop - webgpu).max(axis=2)
+    if name in LINE_END_PIXELS:
+        assert int((difference > MAX_DIFFERENCE).sum()) <= LINE_END_PIXELS[name], (
+            '%s: %d pixels differ by more than %d' % (name, (difference > MAX_DIFFERENCE).sum(), MAX_DIFFERENCE))
+        assert float(difference.mean()) <= MAX_MEAN
+        return
     assert difference.max() <= MAX_DIFFERENCE, (
         '%s: the largest channel difference is %d' % (name, difference.max()))
     assert float((difference > 1).mean()) <= MAX_SHARE_OVER_ONE

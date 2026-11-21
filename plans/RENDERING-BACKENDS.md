@@ -395,6 +395,7 @@ Measured (llvmpipe for GL, lavapipe for WebGPU, 96 by 96, image-based light off)
 |---|---|---|
 | box, sphere, cone, cylinder, two lights, spot light, headlight, textured, image texture, vertex colours, transparency, moved shapes | 1 of 255 | under 0.02 |
 | the sphere with exposure 2.5 and with the hill, neutral and no tone curve | 1 of 255 | under 0.02 |
+| points, text (5 scenes, identical) | 1 of 255 | under 0.02 |
 
 CPU cost of a frame of unique shapes on a 32 by 32 target (WebGPU over GL, median of 40
 frames, instancing off in GL): 0.96 at 25 shapes, 1.02 at 100, 1.05 at 400. GPU frame time
@@ -406,7 +407,16 @@ Increment 2026-11-21: the bound gradient `Background` and `Fog` (linear, exponen
 match desktop GL to 1 of 255 (mean under 0.08). The background is a sphere of strips drawn at the far plane
 with the view's rotation; fog is applied in the order `pbr.frag`'s `finished()` has it.
 
-Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, lines, points and text, shadows, image-based light,
+Increment 2026-11-21 (lines, points, text): `IndexedLineSet` is a line list (one pixel wide), `PointSet` is
+instanced quads sized by `x3dPointSize`, and `Text` in the `texture` font is quads over an atlas of lines drawn by
+Pillow (`passes/webgputext.py`; the packing and the drawing are the GL font's own, the page textures are
+device textures). Fog and the display step are applied in the GL line and point shaders' order. The RHI texture
+`write` takes a region. Parity over the 31 scenes: 21 identical, text in all 5 scenes identical, points within 1
+of 255, line scenes differ at 1 or 2 end pixels (up to 255 there; the diamond-exit rule of GL and Vulkan's end
+rule disagree), the rest as before. Not drawn: line width and dashes, point textures, text in the other fonts,
+X3D's `LineSet`, `Polyline2D`, `Arc2D` and the other line and point nodes.
+
+Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, shadows, image-based light,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
 capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.

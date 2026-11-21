@@ -28,7 +28,8 @@ __all__ = [
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
-    'strip_triangles', 'without_translation',
+    'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
+    'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -51,6 +52,13 @@ VERTEX_LAYOUT = rhi.VertexLayout(
 BACKGROUND_LAYOUT = rhi.VertexLayout(
     stride=24,
     attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
+)
+
+#: A point's or line's vertex: position and colour, one per point for an instanced quad.
+POINT_LAYOUT = rhi.VertexLayout(
+    stride=24,
+    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
+    step='instance',
 )
 
 #: Two matrices and four vectors: the shader's ``Object``.
@@ -242,12 +250,14 @@ def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool) -> lis
 
 def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float],
                exposure: float, tone_curve: int, linear: bool, document: bool = False,
-               fog: Optional[tuple[int, float, Sequence[float]]] = None) -> bytes:
+               fog: Optional[tuple[int, float, Sequence[float]]] = None,
+               viewport: Sequence[float] = (1.0, 1.0)) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
     document gives as displayed colours (a background's).  ``fog`` is
-    :func:`fog_parameters`'s answer; none is no fog.
+    :func:`fog_parameters`'s answer; none is no fog.  ``viewport`` is the target's
+    size in pixels, which a point's size in pixels is placed against.
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -255,12 +265,72 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
         (float(ambient[0]), float(ambient[1]), float(ambient[2]), 1.0 if document else 0.0),
         (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
-        (float(mode), 0.0, 0.0, 0.0),
+        (float(mode), float(viewport[0]), float(viewport[1]), 0.0),
     ], dtype=np.float32).tobytes()
     packed = b''.join(light.pack() for light in held)
     packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
     block = matrix_bytes(clip) + head + packed
     assert len(block) == FRAME_BYTES
+    return block
+
+
+def solid_colour(shape: Any) -> tuple[float, float, float]:
+    """The one colour a shape's lines or points are drawn in where they carry none: the GL pass's own."""
+    from OpenGLContext import lighting
+    from OpenGLContext.passes.shaderpass import appearance_solid_color
+
+    colour = appearance_solid_color(getattr(shape, 'drawnAppearance', None) or shape.appearance or None,
+                                    lighting.x3d_lit(shape.geometry))
+    return (float(colour[0]), float(colour[1]), float(colour[2]))
+
+
+def line_vertices(node: Any, solid: Sequence[float]) -> Optional[tuple[bytes, int]]:
+    """An IndexedLineSet as line-list vertices, position then colour, and their count; None where it has none.
+
+    Each polyline becomes a pair of vertices per segment, in the node's own
+    colours or in ``solid`` where it has none.
+    """
+    positions, colours = node._expand_line_vertices()
+    if not len(positions):
+        return None
+    if not (node.color and len(node.color.color)):
+        colours = np.tile(np.asarray(solid, dtype=np.float32), (len(positions), 1))
+    rows = np.concatenate([positions, colours], axis=1).astype(np.float32)
+    return rows.tobytes(), len(rows)
+
+
+def point_vertices(node: Any, solid: Sequence[float]) -> Optional[tuple[bytes, int]]:
+    """A PointSet as one position and colour per point, and their count; None where it has none."""
+    from OpenGLContext.scenegraph import coordinates
+
+    if not node.coord:
+        return None
+    positions = np.asarray(coordinates.points(node.coord), dtype=np.float32).reshape(-1, 3)
+    if not len(positions):
+        return None
+    colours = (np.asarray(node.pointColours(), dtype=np.float32).reshape(len(positions), -1)[:, :3]
+               if node.hasPointColours()
+               else np.tile(np.asarray(solid, dtype=np.float32), (len(positions), 1)))
+    return np.concatenate([positions, colours], axis=1).astype(np.float32).tobytes(), len(positions)
+
+
+def point_size_of(node: Any, properties: Any) -> Any:
+    """The :class:`~OpenGLContext.scenegraph.drawproperties.PointSize` a point set draws at."""
+    return node.pointSize(properties)
+
+
+def point_block(size: Any) -> bytes:
+    """A point draw's size rows for the object block: scale, minimum, maximum; then attenuation."""
+    a, b, c = size.attenuation
+    return np.array([(size.scale, size.minimum, size.maximum, 0.0), (a, b, c, 0.0)],
+                    dtype=np.float32).tobytes()
+
+
+def pack_point_object(model_view: Any, size: Any) -> bytes:
+    """A point draw's ``Object`` block: the matrices, with the size rows where the shader reads them."""
+    block = (matrix_bytes(model_view) + normal_matrix_bytes(model_view)
+             + bytes(16) + point_block(size) + bytes(16))
+    assert len(block) == OBJECT_BYTES
     return block
 
 

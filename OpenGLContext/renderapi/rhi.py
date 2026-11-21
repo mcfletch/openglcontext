@@ -235,8 +235,11 @@ class Texture(abc.ABC):
     format: str
 
     @abc.abstractmethod
-    def write(self, texels: np.ndarray) -> None:
-        """Copy a ``(height, width, channels)`` array into mip level 0."""
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
+        """Copy a ``(height, width, channels)`` array into mip level 0, its first texel at ``(x, y)``.
+
+        ``ValueError`` where the array does not fit the texture or its format.
+        """
 
 
 class Sampler:

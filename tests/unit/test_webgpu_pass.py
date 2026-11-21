@@ -66,15 +66,24 @@ class TestMeshes:
 
 
 class TestWhatItCannotDraw:
-    def test_a_line_set_is_skipped_without_an_error_and_what_else_is_there_is_drawn(self, caplog):
-        lines = basenodes.Shape(geometry=basenodes.IndexedLineSet(
-            coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 1, 0)]), coordIndex=[0, 1, -1]))
+    def test_a_geometry_of_no_triangles_is_skipped_without_an_error_and_what_else_is_there_is_drawn(self, caplog):
+        lines = basenodes.Shape(geometry=basenodes.Arc2D(radius=1.5))
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
             image = drawn([scenes.sun(), lines, scenes.lit(basenodes.Sphere(radius=1.8))])
         assert image.any()
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-        said = [r for r in caplog.records if 'IndexedLineSet' in r.getMessage()]
+        said = [r for r in caplog.records if 'Arc2D' in r.getMessage()]
         assert len(said) == 1, 'said once, not every frame'
+
+    def test_wide_lines_are_drawn_one_pixel_and_said_once(self, caplog):
+        lines = scenes.solid_lines()[0]
+        lines.appearance.lineProperties = basenodes.LineProperties(
+            applied=True, linewidthScaleFactor=4.0)
+        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
+            image = drawn([lines], frames=3)
+        assert image.any()
+        said = [r for r in caplog.records if 'line width' in r.getMessage()]
+        assert len(said) == 1
 
     def test_image_based_light_that_is_asked_for_is_said_not_drawn_once(self, caplog):
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):

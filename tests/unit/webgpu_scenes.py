@@ -142,6 +142,80 @@ def fog_over_a_sky():
     ]
 
 
+def coloured_lines():
+    geometry = basenodes.IndexedLineSet(
+        coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)]),
+        coordIndex=[0, 1, 2, 3, 0, -1],
+        color=basenodes.Color(color=[(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0)]),
+        colorPerVertex=True)
+    return [basenodes.Shape(geometry=geometry)]
+
+
+def solid_lines():
+    geometry = basenodes.IndexedLineSet(
+        coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, 2, 0), (-2, 2, 0), (2, -2, 0)]),
+        coordIndex=[0, 1, -1, 2, 3, -1])
+    appearance = basenodes.Appearance(material=basenodes.Material(emissiveColor=(0.9, 0.6, 0.1)))
+    return [basenodes.Shape(appearance=appearance, geometry=geometry)]
+
+
+def coloured_points():
+    positions = [(x * 0.5 - 2, y * 0.5 - 2, 0) for x in range(9) for y in range(9)]
+    geometry = basenodes.PointSet(
+        coord=basenodes.Coordinate(point=positions), size=4.0,
+        color=basenodes.Color(color=[(1.0, (i % 9) / 9.0, 0.2) for i in range(81)]))
+    return [basenodes.Shape(geometry=geometry)]
+
+
+def solid_points():
+    positions = [(x * 0.7 - 2, y * 0.7 - 2, -x * 0.1) for x in range(7) for y in range(7)]
+    geometry = basenodes.PointSet(coord=basenodes.Coordinate(point=positions), size=5.0)
+    appearance = basenodes.Appearance(material=basenodes.Material(emissiveColor=(0.2, 0.9, 0.9)))
+    return [basenodes.Shape(appearance=appearance, geometry=geometry)]
+
+
+def lines_in_front_of_a_box():
+    geometry = basenodes.IndexedLineSet(
+        coord=basenodes.Coordinate(point=[(-2.5, -2.5, 2), (2.5, 2.5, 2), (-2.5, 2.5, -2), (2.5, -2.5, -2)]),
+        coordIndex=[0, 1, -1, 2, 3, -1])
+    appearance = basenodes.Appearance(material=basenodes.Material(emissiveColor=(1.0, 1.0, 0.2)))
+    return [sun(), lit(basenodes.Box(size=(2.5, 2.5, 2.5))),
+            basenodes.Shape(appearance=appearance, geometry=geometry)]
+
+
+def lettering(strings=('Engine',), colour=(1.0, 1.0, 1.0), **style):
+    style.setdefault('justify', ['MIDDLE', 'MIDDLE'])
+    return basenodes.Shape(
+        geometry=basenodes.Text(string=list(strings), fontStyle=basenodes.FontStyle(**style)),
+        appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=colour)))
+
+
+def text():
+    return [lettering(size=1.5)]
+
+
+def text_in_lines():
+    return [sun(), lettering(('one', 'two', 'three'), (1.0, 0.7, 0.2), size=0.9)]
+
+
+def text_turned_away():
+    turned = basenodes.Transform(rotation=(0, 1, 0, 0.9), children=[lettering(size=1.5)])
+    return [sun(), turned]
+
+
+def text_in_front_of_a_box():
+    nearer = basenodes.Transform(translation=(0, 0, 2.5), children=[lettering(size=1.2, colour=(0.2, 1.0, 0.4))])
+    return [sun(), lit(basenodes.Box(size=(2.5, 2.5, 2.5))), nearer]
+
+
+def screen_text():
+    from OpenGLContext.scenegraph.text.fontstyle3d import ScreenFontStyle
+
+    shape = lettering(('pixels',))
+    shape.geometry.fontStyle = ScreenFontStyle(pointSize=14, justify=['MIDDLE', 'MIDDLE'])
+    return [shape]
+
+
 SCENES = {
     'box': box,
     'sphere': sphere,
@@ -160,6 +234,16 @@ SCENES = {
     'linear fog': linear_fog,
     'exponential fog': exponential_fog,
     'fog over a sky': fog_over_a_sky,
+    'coloured lines': coloured_lines,
+    'solid lines': solid_lines,
+    'coloured points': coloured_points,
+    'solid points': solid_points,
+    'lines in front of a box': lines_in_front_of_a_box,
+    'text': text,
+    'text in lines': text_in_lines,
+    'text turned away': text_turned_away,
+    'text in front of a box': text_in_front_of_a_box,
+    'screen text': screen_text,
 }
 
 #: Definition fields a scene is drawn with, beside the image-based light being off.

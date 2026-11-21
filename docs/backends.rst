@@ -278,12 +278,16 @@ headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
 pass converts it), vertex colours, a PixelTexture or ImageTexture base colour,
 the context's exposure and tone curve, the bound gradient ``Background`` (sky and
 ground colours) and ``Fog`` (linear and exponential, as X3D's equations are
-applied to the displayed colour), and blended shapes back to front.  The
+applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
+or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
+points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
+the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
+``ScreenFontStyle`` too), and blended shapes back to front.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: textured and cube backgrounds, transparent backgrounds, lines, points and text, shadows,
+What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows,
 image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A

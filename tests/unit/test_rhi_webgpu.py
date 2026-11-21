@@ -288,8 +288,23 @@ class TestTheDeviceItself:
     def test_a_texture_upload_of_the_wrong_shape_is_refused(self, device):
         texture = device.create_texture(2, 2, 'rgba8unorm',
                                         rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
-        with pytest.raises(ValueError, match=r'\(2, 2, 4\).*\(3, 3, 4\)'):
+        with pytest.raises(ValueError, match=r'\(3, 3, 4\).*2x2 texture'):
             texture.write(np.zeros((3, 3, 4), np.uint8))
+
+    def test_a_region_of_a_texture_can_be_written(self, device):
+        texture = device.create_texture(4, 4, 'rgba8unorm',
+                                        rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC)
+        texture.write(np.zeros((4, 4, 4), np.uint8))
+        texture.write(np.full((2, 3, 4), 200, np.uint8), x=1, y=2)
+        picture = device.read_texture(texture)
+        assert (picture[2:4, 1:4] == 200).all()
+        assert int(picture.sum()) == 200 * 4 * 6
+
+    def test_a_region_past_the_texture_edge_is_refused(self, device):
+        texture = device.create_texture(4, 4, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        with pytest.raises(ValueError, match='past the 4x4 texture'):
+            texture.write(np.zeros((2, 2, 4), np.uint8), x=3, y=0)
 
     def test_a_closed_device_refuses_work(self):
         from OpenGLContext.renderapi.webgpu import device as webgpudevice

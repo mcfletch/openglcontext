@@ -377,3 +377,79 @@ class TestFog:
         assert head[0][3] == 1.0
         assert tuple(head[2]) == pytest.approx((0.1, 0.2, 0.3, 0.25))
         assert head[3][0] == 3.0
+
+
+class TestLinesAndPoints:
+    def lines(self, **named):
+        return basenodes.IndexedLineSet(
+            coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 0, 0), (1, 1, 0)]),
+            coordIndex=[0, 1, 2, -1], **named)
+
+    def test_a_polyline_is_a_pair_of_vertices_for_each_segment(self):
+        data, count = scene.line_vertices(self.lines(), (1.0, 1.0, 1.0))
+        assert count == 4
+        rows = np.frombuffer(data, np.float32).reshape(4, 6)
+        assert rows[0, :3].tolist() == [0, 0, 0] and rows[1, :3].tolist() == [1, 0, 0]
+        assert rows[2, :3].tolist() == [1, 0, 0] and rows[3, :3].tolist() == [1, 1, 0]
+
+    def test_lines_with_no_colours_take_the_solid_colour(self):
+        data, _count = scene.line_vertices(self.lines(), (0.2, 0.4, 0.6))
+        rows = np.frombuffer(data, np.float32).reshape(-1, 6)
+        assert (rows[:, 3:6] == np.float32([0.2, 0.4, 0.6])).all()
+
+    def test_lines_with_colours_keep_them(self):
+        node = self.lines(color=basenodes.Color(color=[(1, 0, 0), (0, 1, 0), (0, 0, 1)]),
+                          colorPerVertex=True)
+        data, _count = scene.line_vertices(node, (0.2, 0.4, 0.6))
+        rows = np.frombuffer(data, np.float32).reshape(-1, 6)
+        assert rows[0, 3:6].tolist() == [1, 0, 0] and rows[3, 3:6].tolist() == [0, 0, 1]
+
+    def test_a_line_set_with_no_coordinates_has_no_vertices(self):
+        assert scene.line_vertices(basenodes.IndexedLineSet(), (1, 1, 1)) is None
+
+    def points(self, **named):
+        return basenodes.PointSet(
+            coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 0, 0), (0, 1, 0)]), **named)
+
+    def test_a_point_is_a_position_and_a_colour(self):
+        data, count = scene.point_vertices(self.points(), (0.3, 0.3, 0.3))
+        assert count == 3
+        rows = np.frombuffer(data, np.float32).reshape(3, 6)
+        assert rows[1, :3].tolist() == [1, 0, 0]
+        assert (rows[:, 3:6] == np.float32([0.3, 0.3, 0.3])).all()
+
+    def test_points_with_a_colour_each_keep_them(self):
+        node = self.points(color=basenodes.Color(color=[(1, 0, 0), (0, 1, 0), (0, 0, 1)]))
+        data, _count = scene.point_vertices(node, (0.3, 0.3, 0.3))
+        rows = np.frombuffer(data, np.float32).reshape(3, 6)
+        assert rows[2, 3:6].tolist() == [0, 0, 1]
+
+    def test_fewer_colours_than_points_leave_the_solid_colour(self):
+        node = self.points(color=basenodes.Color(color=[(1, 0, 0)]))
+        data, _count = scene.point_vertices(node, (0.3, 0.3, 0.3))
+        rows = np.frombuffer(data, np.float32).reshape(3, 6)
+        assert (rows[:, 3:6] == np.float32([0.3, 0.3, 0.3])).all()
+
+    def test_a_point_sets_size_is_its_own_unless_the_appearance_has_properties(self):
+        size = scene.point_size_of(self.points(size=5.0), None)
+        assert (size.scale, size.minimum, size.maximum) == (5.0, 5.0, 5.0)
+
+    def test_the_point_size_block_is_scale_limits_attenuation_and_the_viewport(self):
+        from OpenGLContext.scenegraph.drawproperties import PointSize
+
+        rows = np.frombuffer(scene.point_block(PointSize(8.0, 2.0, 12.0, (1.0, 0.5, 0.0))),
+                             np.float32).reshape(2, 4)
+        assert rows[0].tolist() == [8.0, 2.0, 12.0, 0.0]
+        assert rows[1].tolist() == [1.0, 0.5, 0.0, 0.0]
+
+    def test_the_viewport_is_in_the_frame_block(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True, viewport=(96, 48))
+        head = np.frombuffer(block[64:128], np.float32).reshape(4, 4)
+        assert head[3][1:3].tolist() == [96.0, 48.0]
+
+    def test_a_shapes_solid_colour_is_the_gl_passes(self):
+        appearance = basenodes.Appearance(material=basenodes.Material(
+            diffuseColor=(0.1, 0.2, 0.3), emissiveColor=(0.9, 0.8, 0.7)))
+        shape = basenodes.Shape(appearance=appearance, geometry=self.lines())
+        assert scene.solid_colour(shape) == pytest.approx((0.9, 0.8, 0.7))
+        assert scene.solid_colour(basenodes.Shape(geometry=self.lines())) == (1.0, 1.0, 1.0)

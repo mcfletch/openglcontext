@@ -218,13 +218,68 @@ fn background_vertex(@location(0) position: vec3<f32>, @location(1) color: vec3<
     return out;
 }
 
+// A colour X3D gives as displayed (a background, a line, a point): as it is in the
+// engine's own scenes, and exposed and tone-mapped in a document (_displayed_inc.glsl).
+fn displayed_x3d(color: vec3<f32>) -> vec3<f32> {
+    if (frame.ambient.w > 0.5) {
+        return clamp(tone_curve(color * frame.display.x), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return color;
+}
+
 @fragment
 fn background_fragment(input: BackgroundOutput) -> @location(0) vec4<f32> {
-    var shown = input.color;
-    if (frame.ambient.w > 0.5) {
-        shown = clamp(tone_curve(input.color * frame.display.x), vec3<f32>(0.0), vec3<f32>(1.0));
-    }
-    return vec4<f32>(shown, 1.0);
+    return vec4<f32>(displayed_x3d(input.color), 1.0);
+}
+
+struct LineOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec3<f32>,
+    @location(1) eye: vec3<f32>,
+}
+
+@vertex
+fn line_vertex(@location(0) position: vec3<f32>, @location(1) color: vec3<f32>) -> LineOutput {
+    var out: LineOutput;
+    let placed = object.model_view * vec4<f32>(position, 1.0);
+    out.clip = frame.projection * placed;
+    out.color = color;
+    out.eye = placed.xyz;
+    return out;
+}
+
+const QUAD_CORNERS = array<vec2<f32>, 6>(
+    vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
+    vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, 0.5), vec2<f32>(-0.5, 0.5));
+
+// A point is a square of `size` pixels about its position, the size from
+// _pointsize_inc.glsl: object.emissive holds the scale, minimum and maximum and
+// object.params the attenuation.
+@vertex
+fn point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<f32>,
+                @location(1) color: vec3<f32>) -> LineOutput {
+    var out: LineOutput;
+    let placed = object.model_view * vec4<f32>(position, 1.0);
+    var clip = frame.projection * placed;
+    let distance = length(placed.xyz);
+    let a = object.params.xyz;
+    let divisor = a.x + a.y * distance + a.z * distance * distance;
+    var size = object.emissive.z;
+    if (divisor > 0.0) { size = object.emissive.x / divisor; }
+    size = clamp(size, object.emissive.y, object.emissive.z);
+    let offset = QUAD_CORNERS[corner] * size * 2.0 / frame.extras.yz;
+    clip = vec4<f32>(clip.xy + offset * clip.w, clip.z, clip.w);
+    out.clip = clip;
+    out.color = color;
+    out.eye = placed.xyz;
+    return out;
+}
+
+// Lines and points: fogged, then displayed as X3D displays a given colour
+// (vrml97_line.frag, vrml97_point.frag).
+@fragment
+fn line_fragment(input: LineOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(displayed_x3d(x3d_fogged(input.color, length(input.eye))), 1.0);
 }
 
 @fragment

@@ -23,14 +23,17 @@ from __future__ import annotations
 
 import logging
 import os
+import collections
 import weakref
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import numpy as np
 
 from OpenGLContext.passes import tonemapping, webgpuscene
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.passes import webgputext
+from OpenGLContext.scenegraph import drawproperties
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from vrml.x3d import binding
 
@@ -64,9 +67,10 @@ class _Mesh:
     def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None) -> None:
         self.arrays = arrays
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
-        self.index_count = len(self.indices)
+        self.index_count = 0 if self.indices is None else len(self.indices)
         self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX, data=data)
-        self.index_buffer = device.create_buffer(rhi.BufferUsage.INDEX, data=self.indices)
+        self.index_buffer = (None if self.indices is None
+                             else device.create_buffer(rhi.BufferUsage.INDEX, data=self.indices))
 
     def matches(self, arrays: Any) -> bool:
         """Whether ``arrays`` are the ones this was made from: every attribute and every index."""
@@ -80,12 +84,23 @@ class _Mesh:
         return held.indices is None or bool(np.array_equal(held.indices, arrays.indices))
 
 
+class _TextMode:
+    """What a Text node's compile and layout ask of the render pass: the context and the font providers' mode."""
+
+    shader_mode = True
+
+    def __init__(self, context: Any) -> None:
+        self.context = context
+
+
 class _Draw:
     """One shape ready to draw this frame."""
 
     def __init__(self, mesh: _Mesh, block: bytes, texture: Any, sampler: Any,
                  cull: str, front_face: str, blended: bool, depth: float,
-                 background: bool = False) -> None:
+                 background: bool = False, kind: str = 'mesh') -> None:
+        #: ``mesh``, ``background``, ``line`` or ``point``.
+        self.kind = 'background' if background else kind
         self.background = background
         self.mesh = mesh
         self.block = block
@@ -109,6 +124,9 @@ class WebGPUPass:
             weakref.WeakKeyDictionary())
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
             weakref.WeakKeyDictionary())
+        #: Line and point vertices on the device, with the bytes they were made from.
+        self._streams: 'weakref.WeakKeyDictionary[Any, tuple[bytes, _Mesh]]' = (
+            weakref.WeakKeyDictionary())
         self._samplers: dict[str, rhi.Sampler] = {}
         self._white: Optional[rhi.Texture] = None
         self._frame_buffer: Optional[rhi.Buffer] = None
@@ -116,6 +134,11 @@ class WebGPUPass:
         self._objects: Optional[rhi.Buffer] = None
         self._groups: dict[tuple, rhi.BindGroup] = {}
         self._noted: set[str] = set()
+        #: The atlas of drawn lines, and the quads of texts already laid out.
+        self._pages: Optional[webgputext.TextPages] = None
+        self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
+        self._frames = 0
+        self._projection = np.identity(4)
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -138,11 +161,14 @@ class WebGPUPass:
         self._meshes = weakref.WeakKeyDictionary()
         self._textures = weakref.WeakKeyDictionary()
         self._skies = weakref.WeakKeyDictionary()
+        self._streams = weakref.WeakKeyDictionary()
         self._samplers.clear()
         self._white = None
         self._frame_buffer = None
         self._objects = None
         self._groups.clear()
+        self._pages = None
+        self._layouts.clear()
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -169,6 +195,8 @@ class WebGPUPass:
         device = self._device
         assert device is not None
         projection, model_view = self.camera(context)
+        self._projection = projection
+        self._frames += 1
         scene = context.getSceneGraph()
         nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = webgpuscene.walk(nodes)
@@ -187,7 +215,7 @@ class WebGPUPass:
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
-            document=shown.document, fog=fog)
+            document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize())
         sky = self.sky_draw(device, walked, model_view)
 
         draws = []
@@ -197,7 +225,9 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
-            if made is not None:
+            if isinstance(made, list):
+                draws.extend(made)
+            elif made is not None:
                 draws.append(made)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
@@ -230,13 +260,19 @@ class WebGPUPass:
         return _Draw(held[1], block, self.white(device), self.sampler_for(device, None),
                      'none', 'ccw', False, 0.0, background=True)
 
-    def draw_for(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
-        """The draw for ``shape`` under ``model_view``, or None where it has no triangles."""
+    def draw_for(self, device: rhi.Device, shape: Any,
+                 model_view: np.ndarray) -> Union[_Draw, list[_Draw], None]:
+        """The draw for ``shape`` under ``model_view``: a list for text, one for each atlas page; None where it draws nothing."""
         from OpenGLContext.passes import pbrpass
 
         geometry = shape.geometry
+        if hasattr(geometry, 'effectiveFontStyle'):
+            return self.text_draws(device, shape, model_view)
         arrays = geometry_arrays(geometry)
         if arrays is None:
+            stream = self.stream_draw(device, shape, model_view)
+            if stream is not None:
+                return stream
             self.note('geometry:%s' % type(geometry).__name__,
                       '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
             return None
@@ -261,6 +297,92 @@ class WebGPUPass:
                      'ccw' if ccw else 'cw',
                      blended=opacity < 1.0 or (texels is not None and bool((texels[..., 3] < 255).any())),
                      depth=depth)
+
+    def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> list[_Draw]:
+        """A Text node's draws, one for each atlas page its lines are on; none where it has no ink."""
+        from OpenGLContext.passes import pbrpass
+        from OpenGLContext.scenegraph import layout
+        from OpenGLContext.scenegraph.text import pillowfont, pillowtext
+
+        geometry = shape.geometry
+        mode = _TextMode(self.context)
+        cached = self.context.cache.getData(geometry)
+        provider, font, lines = cached or geometry.compile(mode=mode)
+        if not (provider and font and lines):
+            return []
+        if not isinstance(font, pillowfont.PillowTextFont):
+            self.note('font:%s' % provider.format,
+                      'the %r font is not drawn on WebGPU; only the texture font is' % provider.format)
+            return []
+        style = geometry.effectiveFontStyle()
+        width, height = self.context.windowsystem.drawableSize()
+        if getattr(style, 'screen', False):
+            model_view = layout.screen_modelview(model_view, self._projection, (width, height))
+        if self._pages is None:
+            self._pages = webgputext.TextPages(device)
+        pages = self._pages
+        pages.begin(self._frames)
+        em = pillowtext.em_pixels(
+            pillowtext.pixels_per_unit(model_view, self._projection, height) * font.size)
+        placed = []
+        for line, x, y in font.layout(lines, style, mode=mode):
+            found = pages.snippet(font.face, line.base, em)
+            if found is not None:
+                placed.append((found[0], found[1], x, y))
+        if not placed:
+            return []
+        key = (font.size,) + tuple((where, x, y) for where, _box, x, y in placed)
+        quads = self._layouts.get(key)
+        if quads is None:
+            quads = [(page, _Mesh(device, arrays)) for page, arrays in
+                     webgputext.layout_quads(placed, font.size, pages.page_size).items()]
+            self._layouts[key] = quads
+            while len(self._layouts) > webgputext.KEPT_LAYOUTS:
+                self._layouts.popitem(last=False)
+        else:
+            self._layouts.move_to_end(key)
+        appearance = shape.appearance or None
+        factors = pbrpass._material_factors(pbrpass.drawn_material(appearance, geometry))
+        opacity = self.opacity(appearance)
+        block = webgpuscene.pack_object(model_view, factors, opacity, True, False)
+        depth = float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2])
+        sampler = self.sampler_for(device, None)
+        return [_Draw(mesh, block, pages.texture(page), sampler, 'none', 'ccw', True, depth)
+                for page, mesh in quads]
+
+    def stream_draw(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
+        """The draw of a shape's lines or points, or None where its geometry is neither."""
+        geometry = shape.geometry
+        solid = webgpuscene.solid_colour(shape)
+        if getattr(geometry, '_expand_line_vertices', None) is not None:
+            made = webgpuscene.line_vertices(geometry, solid)
+            kind = 'line'
+            appearance = shape.drawnAppearance
+            if made is not None and not drawproperties.line_style(
+                    getattr(appearance, 'lineProperties', None)).plain:
+                self.note('lines:wide', 'line width and style are not drawn on WebGPU; lines are one pixel')
+        elif getattr(geometry, 'hasPointColours', None) is not None:
+            made = webgpuscene.point_vertices(geometry, solid)
+            kind = 'point'
+        else:
+            return None
+        if made is None:
+            return None
+        data, count = made
+        held = self._streams.get(geometry)
+        if held is None or held[0] != data:
+            held = self._streams[geometry] = (data, _Mesh(device, None, (data, count, None)))
+        if kind == 'line':
+            factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0),
+                       'metallic': 0.0, 'roughness': 1.0}
+            block = webgpuscene.pack_object(model_view, factors, 1.0, False, False)
+        else:
+            size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
+            block = webgpuscene.pack_point_object(model_view, size)
+        centre = np.append(np.asarray(held[1].vertex_count and np.frombuffer(
+            data, np.float32).reshape(-1, 6)[:, :3].mean(axis=0), dtype=np.float64), 1.0)
+        return _Draw(held[1], block, self.white(device), self.sampler_for(device, None),
+                     'none', 'ccw', False, float((centre @ model_view)[2]), kind=kind)
 
     @staticmethod
     def opacity(appearance: Any) -> float:
@@ -300,23 +422,31 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
-        key = (draw.background, draw.blended, draw.cull, draw.front_face)
+        key = (draw.kind, draw.blended, draw.cull, draw.front_face)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
-            if draw.background:
+            topology = 'triangle-list'
+            depth = rhi.DepthState(write=not draw.blended, compare='less')
+            if draw.kind == 'background':
                 entries = ('background_vertex', 'background_fragment')
                 layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                 depth = rhi.DepthState(write=False, compare='always')
+            elif draw.kind == 'line':
+                entries = ('line_vertex', 'line_fragment')
+                layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                topology = 'line-list'
+            elif draw.kind == 'point':
+                entries = ('point_vertex', 'line_fragment')
+                layouts = (webgpuscene.POINT_LAYOUT,)
             else:
                 entries = ('vertex_main', 'fragment_main')
                 layouts = (webgpuscene.VERTEX_LAYOUT,)
-                depth = rhi.DepthState(write=not draw.blended, compare='less')
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts,
                 bind_groups=(FRAME_GROUP, OBJECT_GROUP),
-                cull=draw.cull, front_face=draw.front_face,
+                topology=topology, cull=draw.cull, front_face=draw.front_face,
                 blend=rhi.BlendState.alpha_over() if draw.blended else None,
                 depth=depth, color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
         return self._pipelines[key]
@@ -365,7 +495,7 @@ class WebGPUPass:
         current: Optional[rhi.Pipeline] = None
         for index, draw in enumerate(draws):
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.background, draw.blended, draw.cull, draw.front_face)
+            kind = (draw.kind, draw.blended, draw.cull, draw.front_face)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
@@ -379,6 +509,12 @@ class WebGPUPass:
                  rhi.SamplerBinding(2, draw.sampler)], used),
                 offsets=(index * stride,))
             encoder.set_vertex_buffer(0, draw.mesh.vertices)
-            encoder.set_index_buffer(draw.mesh.index_buffer)
-            encoder.draw_indexed(draw.mesh.index_count)
+            if draw.kind == 'line':
+                encoder.draw(draw.mesh.vertex_count)
+            elif draw.kind == 'point':
+                encoder.draw(6, draw.mesh.vertex_count)
+            else:
+                assert draw.mesh.index_buffer is not None
+                encoder.set_index_buffer(draw.mesh.index_buffer)
+                encoder.draw_indexed(draw.mesh.index_count)
         self._groups = used
