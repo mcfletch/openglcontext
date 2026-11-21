@@ -328,6 +328,12 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
 8. Compatibility profile into `backends/gl/compat/`.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
 
+The WebGPU gaps that remain (vegetation, terrain, particles, volumes, Gaussian splats, the
+overlay UI, and the lit shader's local state on lines, points and text) are the nodes whose
+draws seams 6 and 7 move behind the device interface. They are not ported to WebGPU one by one
+against the GL code: each node's draw is written once against the interface, with a shader for
+each backend, and WebGPU gets it from there.
+
 The ES-only platform item (Decision G, and phase 11 below) is the by-product: once `backends/gles`
 imports `OpenGL.GLES3` only, an ES-only platform needs no desktop library.
 
