@@ -256,7 +256,7 @@ class SelectionFBO:
         if self.depth_texture is None:
             return immediate.read_depth_pixel(local_x, local_y)
         if self._probe is None:
-            self._probe = render_backend.current().depth_probe()
+            self._probe = render_backend.current_gl().depth_probe()
         return self._probe.read(self.depth_texture, [(local_x, local_y)])[0]
 
 
@@ -536,7 +536,7 @@ class SelectionBufferFBO:
     def depth_probe(self) -> DepthProbe:
         """The probe that reads this buffer's depth texture, made on first use."""
         if self._probe is None:
-            self._probe = render_backend.current().depth_probe()
+            self._probe = render_backend.current_gl().depth_probe()
         return self._probe
 
     def blit_to_screen(self, target_width: int, target_height: int) -> None:

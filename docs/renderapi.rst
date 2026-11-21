@@ -148,8 +148,8 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.device` (the device interface).
 ``OpenGLContext.backends`` holds the code that names an API's own calls and
 constants, one package for each API: ``gl`` imports ``OpenGL.GL``, ``gles``
-imports ``OpenGL.GLES3`` and loads no desktop binding, and ``common`` is pure
-Python that both use. A backend imports its own binding and ``common`` and never
+imports ``OpenGL.GLES3`` and loads no desktop binding, ``webgpu`` makes the WebGPU
+device, and ``common`` is pure Python that the OpenGL backends use. A backend imports its own binding and ``common`` and never
 another backend, so the two OpenGL backends share logic only through ``common``.
 
 Ruff's banned-api rule (``TID251`` in ``pyproject.toml``) refuses ``OpenGL`` and
@@ -166,10 +166,16 @@ package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context activates its backend when it is made and each time
-it becomes current, and ``context.backend`` is that object. A thread that
+it becomes current, and ``context.backend`` is that object. ``context.capabilities``
+is the :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the
+context's driver, read at the first ask while the context is current; a WebGPU
+context raises ``DeviceUnavailable``, since it has no GL-family driver to read. A thread that
 activated none (a loader thread) takes the backend of the last activation, and a
 process that has activated none takes the backend ``OPENGLCONTEXT_API`` names.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
+``render.backend.current_gl()`` answers the current backend as one driven by
+calls on the current context (``gl`` and ``gles``), and raises for ``webgpu``,
+whose backend makes a device (``backends.for_api('webgpu').create_device()``).
 ``RenderCapabilities.detect()``, ``render.shading`` and ``render.immediate`` act
 through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its

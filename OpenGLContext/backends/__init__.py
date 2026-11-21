@@ -2,7 +2,8 @@
 
 ``gl`` is desktop OpenGL (core and compatibility profiles) and imports ``OpenGL.GL``.
 ``gles`` is OpenGL ES 3 and imports ``OpenGL.GLES3`` only, so a platform that has ES and
-no desktop library runs it.  ``webgpu`` is WebGPU.  ``common`` is pure Python they share.
+no desktop library runs it.  ``webgpu`` is WebGPU, a stub that makes the device of
+:mod:`OpenGLContext.renderapi.webgpu`.  ``common`` is pure Python they share.
 A backend imports its own API binding and ``common``, and never another backend.
 
 :func:`for_api` answers the one backend object of an API, made at its first use.
@@ -46,4 +47,8 @@ def _make(api: str) -> Backend:
         from OpenGLContext.backends.gles import GLESBackend
 
         return GLESBackend()
-    raise ValueError('api %r has no backend; the backends are gl and gles' % (api,))
+    if api == 'webgpu':
+        from OpenGLContext.backends.webgpu import WebGPUBackend
+
+        return WebGPUBackend()
+    raise ValueError('api %r has no backend; the backends are gl, gles and webgpu' % (api,))

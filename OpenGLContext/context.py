@@ -40,6 +40,8 @@ from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
 from OpenGLContext import backends as _backends
 from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
@@ -489,8 +491,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.setupLogging()
         definition = self.setDefinition(definition, **named)
         self.backend = self.chooseBackend(definition)
-        if self.backend is not None:
-            render_backend.activate(self.backend)
+        render_backend.activate(self.backend)
         self.windowsystem = self.createWindowSystem(definition)
         if parent is not None and not self.windowsystem.acceptsParent:
             raise TypeError(
@@ -525,13 +526,26 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 self.completeInit()
         except BaseException:
             self.windowsystem.abandon()
+            render_backend.deactivate(self.backend)
             raise
 
     @staticmethod
-    def chooseBackend(definition: ContextDefinition) -> Optional[render_backend.Backend]:
-        """The backend of the definition's ``api``, or None for an API that has none yet."""
-        api = str(definition.api)
-        return _backends.for_api(api) if api in ('gl', 'gles') else None
+    def chooseBackend(definition: ContextDefinition) -> render_backend.Backend:
+        """The backend of the definition's ``api`` (``gl``, ``gles`` or ``webgpu``)."""
+        return _backends.for_api(str(definition.api))
+
+    @property
+    def capabilities(self) -> RenderCapabilities:
+        """What the device this context draws with can do, read from the driver at the first ask.
+
+        The context must be current.  Raises
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` for a WebGPU context, which
+        has no GL-family driver to read.
+        """
+        if self.backend.api == 'webgpu':
+            raise DeviceUnavailable('a WebGPU context has no GL-family driver to read; ask its device')
+        with render_backend.use(self.backend):
+            return RenderCapabilities.detect()
 
     @classmethod
     def chooseWindowSystem(cls, definition: ContextDefinition) -> str:
@@ -2008,6 +2022,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             loader.close()
         self.closeServices()
         self.windowsystem.release()
+        backend = getattr(self, 'backend', None)
+        if backend is not None:
+            render_backend.deactivate(backend)
 
     def pumpWindowEvents(self) -> bool:
         """Let the window system deliver whatever it has queued; False if it

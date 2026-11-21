@@ -103,8 +103,9 @@ OpenGLContext/
 │   │                 # probe shaders, the driver's limit names
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe
-│   └── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
-│                     # ShaderDialect, the ES compile and the ES forms of each call
+│   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
+│   │                 # ShaderDialect, the ES compile and the ES forms of each call
+│   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -435,7 +436,8 @@ OpenGLContext/
 │   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
 │                     # and WgpuSurface, a window's surface
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
-│   ├── backend.py    # Backend (one API's object) and the backend a thread draws with
+│   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
+│   │                 # a thread draws with
 │   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
 │   │                 # language, extensions, limits and named features, from the
 │   │                 # driver's strings; detect() reads through the backend

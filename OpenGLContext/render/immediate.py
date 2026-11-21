@@ -59,17 +59,17 @@ def report_once(device: RenderCapabilities, what: str) -> None:
 
 def depth_range(near: float, far: float) -> None:
     """Set the window-space range the depth values map to."""
-    _backend.current().depth_range(near, far)
+    _backend.current_gl().depth_range(near, far)
 
 
 def select_no_colour() -> None:
     """Point the framebuffer's draw and read buffers at nothing, for a depth-only framebuffer, which is incomplete otherwise."""
-    _backend.current().select_no_colour()
+    _backend.current_gl().select_no_colour()
 
 
 def draw_to_attachments(*attachments: int) -> None:
     """Draw to exactly these colour attachments, by number, of the bound framebuffer; at least one."""
-    _backend.current().draw_to_attachments(*attachments)
+    _backend.current_gl().draw_to_attachments(*attachments)
 
 
 def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
@@ -79,17 +79,17 @@ def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
     it; the caller issues the memory barrier a compute shader's writes need first.
     ``ValueError`` where the range runs past the buffer.
     """
-    return _backend.current().read_buffer(target, offset, nbytes)
+    return _backend.current_gl().read_buffer(target, offset, nbytes)
 
 
 def read_pixels_rgb(x: int, y: int, width: int, height: int) -> np.ndarray:
     """The colour buffer's pixels as a ``(height, width, 3)`` uint8 array, the first row at ``y``."""
-    return _backend.current().read_pixels_rgb(x, y, width, height)
+    return _backend.current_gl().read_pixels_rgb(x, y, width, height)
 
 
 def read_depth_pixel(x: int, y: int) -> float:
     """The depth of one pixel of the bound framebuffer, in 0 to 1; 1.0 where the API cannot read depth."""
-    return _backend.current().read_depth_pixel(x, y)
+    return _backend.current_gl().read_depth_pixel(x, y)
 
 
 def read_texture_rgba(
@@ -105,13 +105,13 @@ def read_texture_rgba(
     ``RuntimeError`` where the texture's format cannot be drawn to, which is also what
     cannot be read this way.  The read framebuffer binding is put back.
     """
-    return _backend.current().read_texture_rgba(
+    return _backend.current_gl().read_texture_rgba(
         texture, width, height, level=level, target=target, layer=layer, floats=floats)
 
 
 def polygon_mode(mode: int) -> bool:
     """Draw front and back faces as ``mode`` (``GL_FILL``, ``GL_LINE`` or ``GL_POINT``); answers whether it was done."""
-    return _backend.current().polygon_mode(mode)
+    return _backend.current_gl().polygon_mode(mode)
 
 
 def set_depth_clamp(enabled: bool) -> bool:
@@ -120,14 +120,14 @@ def set_depth_clamp(enabled: bool) -> bool:
     Without it a caller that needs geometry past the near plane (a shadow caster behind
     the camera) clamps the depth in its vertex shader instead.
     """
-    return _backend.current().set_depth_clamp(enabled)
+    return _backend.current_gl().set_depth_clamp(enabled)
 
 
 def set_program_point_size(enabled: bool) -> bool:
     """Let the vertex shader's ``gl_PointSize`` set the size of a point, or stop it; always ``True``."""
-    return _backend.current().set_program_point_size(enabled)
+    return _backend.current_gl().set_program_point_size(enabled)
 
 
 def set_seamless_cube_maps(enabled: bool) -> bool:
     """Filter across the edges of a cube map's faces, or stop; answers whether cube maps are seamless now."""
-    return _backend.current().set_seamless_cube_maps(enabled)
+    return _backend.current_gl().set_seamless_cube_maps(enabled)

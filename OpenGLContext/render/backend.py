@@ -25,12 +25,13 @@ import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
+from OpenGLContext.render.device import DeviceUnavailable
 
-__all__ = ['Backend', 'activate', 'current', 'default_api', 'deactivate', 'use']
+__all__ = ['Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'default_api', 'deactivate', 'use']
 
 
 class Backend(Protocol):
-    """One graphics API's implementation of what the engine asks of it."""
+    """One graphics API's backend: its name, and what its current context reports about itself."""
 
     #: ``'gl'``, ``'gles'`` or ``'webgpu'``.
     api: str
@@ -40,6 +41,16 @@ class Backend(Protocol):
 
     def read_driver(self) -> DriverReport:
         """What the current context reports about itself; raises where no context is current."""
+
+
+
+class GLFamilyBackend(Backend, Protocol):
+    """A backend whose API is driven by calls on the current context: desktop OpenGL and OpenGL ES.
+
+    A WebGPU backend is not one; it makes a device (see :mod:`OpenGLContext.render.device`)
+    and records commands through it.  :func:`current_gl` answers the current backend as one of
+    these, or raises where it is not.
+    """
 
     # -- shader text and compiling: see OpenGLContext.render.shading
 
@@ -126,6 +137,15 @@ def current() -> Backend:
     if _process is not None:
         return _process
     return _named(default_api())
+
+
+def current_gl() -> GLFamilyBackend:
+    """The current backend as a call-driven one; :class:`~OpenGLContext.render.device.DeviceUnavailable` where it is WebGPU's."""
+    backend = current()
+    if backend.api not in ('gl', 'gles'):
+        raise DeviceUnavailable(
+            'the %s backend is not driven by calls on the current context' % (backend.api,))
+    return backend  # type: ignore[return-value]  # the gl and gles backends implement GLFamilyBackend
 
 
 def _named(api: str) -> Backend:

@@ -29,7 +29,7 @@ def translate(source: str, stage: Optional[str] = None) -> str:
     ``stage`` is ``'vertex'``, ``'fragment'``, ``'geometry'`` or ``'compute'``.
     Raises :class:`ShaderDialectError` where the source names something the device lacks.
     """
-    return _backend.current().translate_shader(source, stage)
+    return _backend.current_gl().translate_shader(source, stage)
 
 
 def compileShader(source: Any, shaderType: int) -> int:
@@ -42,7 +42,7 @@ def compileShader(source: Any, shaderType: int) -> int:
     :class:`ShaderDialectError` where the source names something the device lacks, and
     ``RuntimeError`` where the driver refuses it.
     """
-    return _backend.current().compile_shader(source, shaderType)
+    return _backend.current_gl().compile_shader(source, shaderType)
 
 
 def compileProgram(*shaders: int, **named: Any) -> int:
@@ -51,4 +51,4 @@ def compileProgram(*shaders: int, **named: Any) -> int:
     ``validate=False`` skips the validation against the current state.  Raises
     ``RuntimeError`` where the program does not link.
     """
-    return _backend.current().compile_program(*shaders, **named)
+    return _backend.current_gl().compile_program(*shaders, **named)

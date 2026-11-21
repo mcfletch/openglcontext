@@ -8,6 +8,7 @@ exercised end-to-end by test_passes_render_gl.
 
 import pytest
 import OpenGL.GL as GL
+import OpenGL.GLES3 as GLES3
 
 
 from OpenGLContext.passes import instancing
@@ -53,8 +54,10 @@ def test_detect_capabilities_degrades_on_query_failure(monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("simulated driver query failure")
 
-    monkeypatch.setattr(GL, 'glGetIntegerv', boom)
-    monkeypatch.setattr(GL, 'glGetString', boom)
+    # The backend of the context under test reads through its own binding.
+    for binding in (GL, GLES3):
+        monkeypatch.setattr(binding, 'glGetIntegerv', boom)
+        monkeypatch.setattr(binding, 'glGetString', boom)
     caps = instancing.detect_capabilities(force=True)
     assert caps.version == (3, 3)
     assert caps.max_uniform_block_size == 16384
