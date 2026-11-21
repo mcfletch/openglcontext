@@ -34,7 +34,7 @@ from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, tonemapping
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
     SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
@@ -1718,10 +1718,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def set_oit(self, enabled: bool) -> None:
         """Have the scene's programs write the order-independent targets' values (_oit_inc.glsl)"""
-        self._set_on_programs(
-            (self.program, self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('oitPass', int(bool(enabled)), glUniform1i),))
+        frameblocks.commit_oit(enabled, before=self.flushDraws)
 
     def set_shading(self, shading: str) -> None:
         """Shade the frame by ``shading``, one of :data:`OpenGLContext.passes.shading.SHADINGS`

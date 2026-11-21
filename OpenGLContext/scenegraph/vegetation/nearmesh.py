@@ -27,7 +27,7 @@ from OpenGL.GL import (
 )
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
@@ -203,7 +203,7 @@ class InstancedMeshLOD(InstancedVegBase):
                                  b=(bv, bnc, tex(sd["b_tex"]))))
         self.U = {x: glGetUniformLocation(self._prog, x) for x in
                   ("uModelView", "uProjection", "atlas", "sunDirEye", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS,
+                   "skyAmbient", "groundAmbient",
                    "uLodStart", "uLodEnd", "uUpEye")}
         self._commit_constants("veg_mesh.vert", "veg_mesh.frag")
         self._gl = self._prog

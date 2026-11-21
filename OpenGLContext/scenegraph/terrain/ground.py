@@ -45,7 +45,6 @@ from vrml.vrml97 import basenodes as vnodes
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS,
     ViewPrograms,
     delete_gl,
     frame_fog,
@@ -90,7 +89,7 @@ UNIFORMS = (
     'layerColor', 'layerNormal', 'layerRough', 'controlMap', 'sunShadow',
     'numLayers', 'worldMin', 'worldSize', 'detailScale', 'macroScale',
     'normalStrength', 'uModel', 'uModelView', 'uProjection', 'uNormalMatrix',
-    'sunDirEye', 'sunColor', 'skyColor', 'groundAmbient', *FOG_UNIFORMS,
+    'sunDirEye', 'sunColor', 'skyColor', 'groundAmbient',
 )
 
 
@@ -198,7 +197,7 @@ class GroundShading(GLLayer):
         glUseProgram(program)
         tonemapping.commit_display(tonemapping.frame_display(mode))
         ViewPrograms.apply_views(mode, U)
-        upload_fog(U, frame_fog(mode))
+        upload_fog(frame_fog(mode))
         glUniformMatrix4fv(U['uModel'], 1, GL_FALSE,
                            np.ascontiguousarray(model, np.float32))
         glUniformMatrix4fv(U['uModelView'], 1, GL_FALSE,

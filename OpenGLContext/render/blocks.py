@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['DISPLAY', 'OVERLAY', 'REGISTRY', 'SKY']
+__all__ = ['CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -36,6 +36,25 @@ DISPLAY = REGISTRY.define('DisplayBlock', 3, [
 #: ``ui/draw.py``: the size of the surface the overlay draws in, in pixels.
 OVERLAY = REGISTRY.define('OverlayBlock', LOCAL_BINDINGS, [
     UniformField('viewport', UniformType.VEC2),
+])
+
+#: The frame's fog, read by every program that includes ``_x3d_fog_inc.glsl``.
+FOG = REGISTRY.define('FogBlock', 4, [
+    UniformField('fogMode', _I),
+    UniformField('fogDensity', _F),
+    UniformField('fogColor', UniformType.VEC3),
+])
+
+#: The planes clipping the draw (X3D's ClipPlane), read by every program that includes ``_clipplane_inc.glsl``.
+MAX_CLIP_PLANES = 8
+CLIP = REGISTRY.define('ClipBlock', 5, [
+    UniformField('clipPlaneCount', _I),
+    UniformField('clipPlanes', UniformType.VEC4, count=MAX_CLIP_PLANES),
+])
+
+#: What the pass in progress asks of every program that includes ``_oit_inc.glsl``.
+PASS = REGISTRY.define('PassBlock', 6, [
+    UniformField('oitPass', _I),
 ])
 
 #: ``scenegraph/hdrbackground.py``: the panorama sky's matrix and exposure.

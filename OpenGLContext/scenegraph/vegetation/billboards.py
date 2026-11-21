@@ -27,7 +27,7 @@ from OpenGL.GL import (
     glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f, glVertexAttribPointer,
 )
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
@@ -110,7 +110,7 @@ class InstancedBillboards(InstancedVegBase):
         self.U = {n: glGetUniformLocation(self._prog, n) for n in
                   ("uModelView", "uProjection", "pine", "uWidth", "uNearFade", "uFarFade",
                    "uNearCut", "uSunLevel", "uLodStart", "uLodEnd", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS)}
+                   "skyAmbient", "groundAmbient")}
         self._commit_constants("veg_billboard.vert", "veg_billboard.frag")
         self._gl = self._prog
 

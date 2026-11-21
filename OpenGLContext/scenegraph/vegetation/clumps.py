@@ -32,7 +32,7 @@ from OpenGLContext.loaders.documentvalues import (
     require_item, require_object, require_text, require_whole,
 )
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import InstancedVegBase, _BIG
 from OpenGLContext.scenegraph.vegetation.gpucull import rows_culler
@@ -302,7 +302,7 @@ class InstancedClumps(InstancedVegBase):
         self._pending = True
         self.U = {x: glGetUniformLocation(self._prog, x) for x in
                   ("uModelView", "uProjection", "atlas", "sunDirEye", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS,
+                   "skyAmbient", "groundAmbient",
                    "uFadeStart", "uFadeEnd", "uCutStart", "uCutEnd", "uUpEye")}
         self._commit_constants("veg_mesh.vert", "veg_clump.frag")
         self._gl = self._prog

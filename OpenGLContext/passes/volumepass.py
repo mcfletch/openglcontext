@@ -24,7 +24,7 @@ import numpy as np
 from OpenGL import GL
 from OpenGLContext.render.shading import compileProgram, compileShader
 
-from OpenGLContext.passes import tonemapping
+from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
 
@@ -145,7 +145,7 @@ Program = tuple[int, dict[str, int]]
 #: The uniforms every volume program has.
 _COMMON = ('uModelView', 'uProjection', 'uInverseModelView', 'uInverseProjection',
            'uDimensions', 'uVoxels', 'uViewport', 'uHasSceneDepth', 'uStep', 'uMaxSteps',
-           'hdrOutput', 'objectId', 'uPickPass', 'fogMode', 'fogDensity', 'fogColor', 'numLights',
+           'hdrOutput', 'objectId', 'uPickPass', 'numLights',
            'lightsOff')
 #: The per-light uniform arrays of ``_lights_inc.glsl``.
 LIGHT_UNIFORMS = ('lightType', 'lightColor', 'lightPosition', 'lightDirection',
@@ -479,9 +479,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         shader = getattr(mode, 'shader_program', None)
         GL.glUniform1ui(at['objectId'], int(getattr(shader, '_current_object_id', 0) or 0))
         fog_mode, density, colour = _fog(mode)
-        GL.glUniform1i(at['fogMode'], int(fog_mode))
-        GL.glUniform1f(at['fogDensity'], float(density))
-        GL.glUniform3f(at['fogColor'], *(float(value) for value in tuple(colour)[:3]))
+        frameblocks.commit_fog(fog_mode, density, colour)
         if plan.lights:
             upload_frame_lights(at, mode)
         for name, value in plan.values().items():

@@ -54,7 +54,8 @@ Matrix3 = npt.NDArray[np.float32]
 # Shader-text assembly (#include resolution, define injection, shadow budget)
 # lives in shadersource; SHADER_DIR / preprocess_shader are re-exported here
 # because tests and sibling passes import them from shaderpass.
-from OpenGLContext.passes import glstate
+from OpenGLContext.passes import frameblocks, glstate
+from OpenGLContext.render import blocks
 from OpenGLContext.passes.shadersource import (
     SHADER_DIR,
     SHADOW_INCLUDE_MARKER,
@@ -853,16 +854,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         :data:`MAX_CLIP_PLANES` of them enabled as clip distances. An empty
         array draws unclipped.
         """
-        found = np.asarray(planes, dtype=np.float32).reshape(-1, 4)[:MAX_CLIP_PLANES]
-        count = len(found)
-        values: list[tuple[str, Any, Upload]] = [('clipPlaneCount', count, glUniform1i)]
-        if count:
-            padded = np.zeros((MAX_CLIP_PLANES, 4), dtype=np.float32)
-            padded[:count] = found
-            values.append(('clipPlanes', tuple(padded.ravel().tolist()), _UPLOAD_CLIP_PLANES))
-        self._set_on_programs((self.program, self.unlit_program, self.vertex_color_program,
-                               self.point_program, self.line_program,
-                               self.wide_line_program, self.depth_program), values)
+        count = frameblocks.commit_clip_planes(planes, before=self.flushDraws)
         self._enable_clip_distances(count)
 
     def enable_clip_distances(self, count: int) -> None:
@@ -1022,13 +1014,8 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         (``_x3d_fog_inc.glsl``).
         """
         self.fog = (int(mode), float(density), _as_floats(color))
-        values = (('fogMode', int(mode), glUniform1i),
-                  ('fogDensity', float(density), glUniform1f),
-                  ('fogColor', _as_floats(color), _UPLOAD_3FV))
         # Set before each draw a LocalFog covers
-        self._set_on_programs((self.program, self.unlit_program, self.vertex_color_program,
-                               self.point_program, self.line_program,
-                               self.wide_line_program), values)
+        frameblocks.commit_fog(mode, density, color, before=self.flushDraws)
 
     def set_fill_style(self, style: Any) -> None:
         """Draw the next polygons in `style`, a
@@ -1399,11 +1386,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
 MAX_DASHES = 8
 
 #: The planes one draw is clipped by: the clip distances every GL implementation has.
-MAX_CLIP_PLANES = 8
-
-
-def _UPLOAD_CLIP_PLANES(location: int, value: Any) -> None:
-    glUniform4fv(location, MAX_CLIP_PLANES, np.asarray(value, dtype=np.float32))
+MAX_CLIP_PLANES = blocks.MAX_CLIP_PLANES
 
 
 def _UPLOAD_DASHES(location: int, value: Any) -> None:

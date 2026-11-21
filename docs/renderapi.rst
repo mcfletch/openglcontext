@@ -247,6 +247,18 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
      - 3
      - Every program that includes ``_tonemap_inc.glsl``: the tone curve, colour space, document flag
        and exposure of the frame. ``passes.tonemapping.commit_display`` writes it.
+   * - ``FogBlock``
+     - 4
+     - Every program that includes ``_x3d_fog_inc.glsl``: the fog mode, density and colour.
+       ``passes.frameblocks.commit_fog`` writes it.
+   * - ``ClipBlock``
+     - 5
+     - Every program that includes ``_clipplane_inc.glsl``: the count and the eight planes of
+       X3D's ClipPlane. ``frameblocks.commit_clip_planes`` writes it.
+   * - ``PassBlock``
+     - 6
+     - Every program that includes ``_oit_inc.glsl``: whether the draw writes the
+       order-independent transparency targets. ``frameblocks.commit_oit`` writes it.
    * - ``OverlayBlock``
      - 16
      - The UI overlay program: the surface size.

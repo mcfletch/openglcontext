@@ -56,6 +56,7 @@ from OpenGL.GL import (
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
+from OpenGLContext.passes import frameblocks
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
@@ -121,7 +122,7 @@ _UNIFORMS = ('uModelView', 'uProjection', 'uShape', 'uSize', 'uSizeRange',
              'uStartColor', 'uEndColor', 'uFrameCount', 'uFrames', 'uPointSize',
              'uPointAttenuation', 'uTexture', 'uHasTexture', 'uRound', 'uCutoff',
              'uLineWidth', 'uViewport', 'uNormalMatrix', 'uTexRows', 'uLit', 'uEmissive',
-             'uSpecular', 'uAmbientIntensity', 'uShininess', 'clipPlaneCount', 'clipPlanes')
+             'uSpecular', 'uAmbientIntensity', 'uShininess')
 
 Color4 = tuple[float, float, float, float]
 
@@ -318,13 +319,8 @@ class ParticleRenderer:
 
     def _clip(self, mode: Any) -> None:
         """The clip planes reaching the system, in eye space (X3D's ClipPlane)"""
-        uniforms = self.uniforms
         planes = clip_planes_in_eye(mode)
-        glUniform1i(uniforms['clipPlaneCount'], len(planes))
-        if len(planes):
-            padded = np.zeros((8, 4), np.float32)
-            padded[:len(planes)] = planes
-            glUniform4fv(uniforms['clipPlanes'], 8, padded)
+        frameblocks.commit_clip_planes(planes)
         shader = getattr(mode, 'shader_program', None)
         enable = getattr(shader, 'enable_clip_distances', None)
         if enable is not None:

@@ -34,6 +34,7 @@ from OpenGL.GL import (
 from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext import contextresources
+from OpenGLContext.passes import frameblocks
 from OpenGLContext.scenegraph.fog import FOG_DENSITY
 from OpenGLContext.scenegraph.walk import reachable
 
@@ -42,10 +43,6 @@ log = logging.getLogger(__name__)
 # OpenGLContext/shaders (this file lives in OpenGLContext/scenegraph/).
 SHADER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'shaders')
 
-
-#: The uniforms the fragment shaders of the instanced layers take their fog from
-#: (``_x3d_fog_inc.glsl``).
-FOG_UNIFORMS = ("fogMode", "fogDensity", "fogColor")
 
 #: The fog a layer is drawn in where the scene binds no Fog node: the engine's aerial
 #: haze, as a (mode, density per metre, colour in linear light).
@@ -71,12 +68,9 @@ def frame_fog(mode: Any) -> "tuple[int, float, Sequence[float]]":
     return found
 
 
-def upload_fog(U: "dict[str, int]", fog: "tuple[int, float, Sequence[float]]") -> None:
-    """Send ``fog``, a :func:`frame_fog` answer, to the bound program's :data:`FOG_UNIFORMS`."""
-    fog_mode, density, colour = fog
-    glUniform1i(U["fogMode"], int(fog_mode))
-    glUniform1f(U["fogDensity"], float(density))
-    glUniform3f(U["fogColor"], *(float(value) for value in tuple(colour)[:3]))
+def upload_fog(fog: "tuple[int, float, Sequence[float]]") -> None:
+    """Make ``fog``, a :func:`frame_fog` answer, the fog the programs that follow read."""
+    frameblocks.commit_fog(*fog)
 
 
 def load_program(vert_name: str, frag_name: str) -> int:
