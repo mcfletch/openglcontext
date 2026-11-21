@@ -89,7 +89,9 @@ reads them through the stub's `__getattr__` as `Any`.
 - **A.** `api='gles'` implies the shader path (`use_shaders`). The fixed-function
   pipeline has no ES equivalent, so `api='gles'` with `profile='compatibility'`
   fails at `resolveDefinition` with an error naming both fields. The
-  compatibility profile stays on `api='gl'`.
+  compatibility profile exists to catch regressions in desktop OpenGL and is used
+  by tests and tutorials only. No other API gets a fixed-function path, now or
+  later, and the engine's normal use is the core profile.
 - **B.** The ES floor is 3.0 for the VRML97 and base PBR path, the same role GL
   3.3 has today. Compute, storage buffers and indirect draws need 3.1. Geometry
   stages, texture buffers and cube map arrays need 3.2 or the matching `EXT`.
@@ -340,8 +342,6 @@ that WebGPU does not serve. The interface from phase 7 is the same one.
 
 - Whether `mediump` precision is worth a per-shader override on phones. It needs a
   device to measure on.
-- Whether the compatibility profile's fixed-function pipeline stays a GL-only
-  feature indefinitely. The engine documents it as test and tutorial support only.
 - Which of the geometry-shader-free replacements (instanced quads, compute
   expansion) the multiview strategy takes under WebGPU.
 
