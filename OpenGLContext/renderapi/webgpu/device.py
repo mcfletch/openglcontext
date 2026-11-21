@@ -553,7 +553,9 @@ class WebGPUDevice(rhi.Device):
             }
         fragment = None
         if description.fragment_entry is not None:
-            targets.extend([target, *extras])
+            # A fragment stage that only discards writes no colour.
+            if description.color_format is not None:
+                targets.extend([target, *extras])
             fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,

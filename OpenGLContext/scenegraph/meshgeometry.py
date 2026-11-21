@@ -234,6 +234,11 @@ class MeshDrawn:
             ).astype(np.float32)
         return arrays
 
+    def fogDepths(self) -> Optional[np.ndarray]:
+        """The FogCoordinate depth of each vertex of :meth:`meshArrays`, or None for a set with no FogCoordinate"""
+        found = self.mesh()
+        return None if found is None else found.fog_depths
+
     def render(self, visible: int = 1, lit: int = 1, textured: int = 1,
                transparent: int = 0, mode: Any = None) -> int:
         """Draw the mesh, in whichever profile is in use"""

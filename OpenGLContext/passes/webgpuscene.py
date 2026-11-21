@@ -72,13 +72,13 @@ POINT_LAYOUT = rhi.VertexLayout(
     step='instance',
 )
 
-#: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set
-#: and a 3D texture's coordinates (s, t, r, q), bound for a draw whose material has a normal map or reads
-#: TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates.
+#: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set,
+#: a 3D texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal
+#: map or reads TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates, or whose geometry has a FogCoordinate.
 EXTRAS_LAYOUT = rhi.VertexLayout(
-    stride=40,
+    stride=44,
     attributes=(rhi.VertexAttribute('float32x4', 0, 4), rhi.VertexAttribute('float32x2', 16, 5),
-                rhi.VertexAttribute('float32x4', 24, 6)),
+                rhi.VertexAttribute('float32x4', 24, 6), rhi.VertexAttribute('float32', 40, 9)),
 )
 
 #: The material maps a lit draw reads, in the order the shader numbers them (``CH_*`` in pbr.frag).
@@ -400,18 +400,18 @@ def wants_extras(maps: int, mapping: Any, tangents: bool = False, layers: bool =
                for word in mapping.codes for index in range(texturemapping.PER_WORD))
 
 
-def vertex_extras(arrays: Any) -> bytes:
-    """The tangent, second coordinate set and 3D coordinates of every vertex of ``arrays``, for :data:`EXTRAS_LAYOUT`.
+def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None) -> bytes:
+    """The tangent, second coordinate set, 3D coordinates and fog depth of every vertex of ``arrays``, for :data:`EXTRAS_LAYOUT`.
 
     The tangent is the geometry's own, or Lengyel's estimate from the first
     coordinate set and the normals where it has none, which is what the GL
     mesh does; zero where there are no coordinates, which switches normal
     mapping off for the vertex.  The second coordinate set is zero where the
-    geometry has none.
+    geometry has none.  The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
     """
     positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
     count = len(positions)
-    rows = np.zeros((count, 10), dtype=np.float32)
+    rows = np.zeros((count, 11), dtype=np.float32)
     tangents = arrays.attributes.get('TANGENT')
     first = arrays.attributes.get('TEXCOORD_0')
     if tangents is None and first is not None:
@@ -427,6 +427,8 @@ def vertex_extras(arrays: Any) -> bytes:
     volume = arrays.attributes.get('TEXCOORD_3D')
     if volume is not None:
         rows[:, 6:10] = np.asarray(volume, dtype=np.float32).reshape(count, 4)
+    if fog_depths is not None:
+        rows[:, 10] = np.asarray(fog_depths, dtype=np.float32).reshape(count)
     return rows.tobytes()
 
 
@@ -925,6 +927,11 @@ class Walked:
     layer_sets: list[Any] = field(default_factory=list)
     viewports: list[Any] = field(default_factory=list)
     placed: list[Any] = field(default_factory=list)
+    #: The paths of the scene's Billboards, ``LocalFog``s, ``ClipPlane``s and ``LightGrid``s, outermost first.
+    billboards: list[Any] = field(default_factory=list)
+    local_fogs: list[Any] = field(default_factory=list)
+    clip_planes: list[Any] = field(default_factory=list)
+    light_grids: list[Any] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -954,8 +961,8 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     its lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
     ``image_lights`` for the environment probe.
     """
+    from OpenGLContext.scenegraph import billboard, lightgrid, nodepath
     from OpenGLContext.scenegraph import fog as fognode
-    from OpenGLContext.scenegraph import nodepath
 
     found = Walked()
     kept = paths if paths is not None else {}
@@ -968,6 +975,14 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
             found.placed.append(path)
         if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
             found.shapes.append((node, path))
+        elif isinstance(node, x3dnodes.LocalFog):
+            found.local_fogs.append(path)
+        elif isinstance(node, x3dnodes.ClipPlane):
+            found.clip_planes.append(path)
+        elif isinstance(node, lightgrid.LightGrid):
+            found.light_grids.append(path)
+        elif isinstance(node, billboard.Billboard):
+            found.billboards.append(path)
         elif isinstance(node, x3dnodes.LayerSet):
             found.layer_sets.append(path)
         elif isinstance(node, x3dnodes.X3DViewportNode):

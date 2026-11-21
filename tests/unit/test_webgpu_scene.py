@@ -413,37 +413,38 @@ class TestMaterialMaps:
         return ComposedArrays(attributes=found, indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
 
     def test_the_extras_hold_an_estimated_tangent_along_the_first_coordinate_set(self):
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays()), np.float32).reshape(4, 10)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays()), np.float32).reshape(4, 11)
         assert rows[:, :3].tolist() == [[1.0, 0.0, 0.0]] * 4
         assert (np.abs(rows[:, 3]) == 1.0).all()
 
     def test_the_extras_hold_the_geometrys_own_tangent_where_it_has_one(self):
         own = np.array([(0, 1, 0, -1)] * 4, np.float32)
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TANGENT=own)), np.float32).reshape(4, 10)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TANGENT=own)), np.float32).reshape(4, 11)
         assert rows[:, :4].tolist() == own.tolist()
 
     def test_the_extras_hold_the_second_coordinate_set(self):
         second = np.array([(1, 0), (0, 0), (0, 1), (1, 1)], np.float32)
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_1=second)), np.float32).reshape(4, 10)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_1=second)), np.float32).reshape(4, 11)
         assert rows[:, 4:6].tolist() == second.tolist()
-        assert not rows[:, 6:].any()
+        assert not rows[:, 6:].any(), 'no volume coordinates and no fog depth'
 
     def test_the_extras_hold_a_3d_texture_s_coordinates(self):
         volume = np.array([(0, 0, 0, 1), (1, 0, 0.5, 1), (1, 1, 1, 1), (0, 1, 0.5, 1)], np.float32)
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_3D=volume)), np.float32).reshape(4, 10)
-        assert rows[:, 6:].tolist() == volume.tolist()
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_3D=volume)), np.float32).reshape(4, 11)
+        assert rows[:, 6:10].tolist() == volume.tolist()
+        assert not rows[:, 10].any()
 
     def test_with_no_coordinates_the_tangent_is_zero_so_normal_mapping_is_off(self):
         arrays = self.quad_arrays()
         del arrays.attributes['TEXCOORD_0']
-        rows = np.frombuffer(scene.vertex_extras(arrays), np.float32).reshape(4, 10)
+        rows = np.frombuffer(scene.vertex_extras(arrays), np.float32).reshape(4, 11)
         assert not rows.any()
 
     def test_the_extras_layout_reads_what_the_extras_hold(self):
         layout = scene.EXTRAS_LAYOUT
-        assert layout.stride == 40
+        assert layout.stride == 44
         assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
-            (4, 0, 'float32x4'), (5, 16, 'float32x2'), (6, 24, 'float32x4')]
+            (4, 0, 'float32x4'), (5, 16, 'float32x2'), (6, 24, 'float32x4'), (9, 40, 'float32')]
 
     def test_a_texture_layer_that_reads_more_coordinates_wants_the_extras(self):
         from OpenGLContext.scenegraph import texturemapping

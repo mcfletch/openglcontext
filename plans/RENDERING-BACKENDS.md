@@ -901,6 +901,15 @@ when `PBRMesh.skin_version` moves, freed with the mesh, doubled with a CPU copy)
 Not done: the wireframe and point shadings and `InstancedShape` placements draw a skinned shape at rest, shapes sharing one skinned mesh are not collapsed, and GL's compute skeleton is not run.
 A `PBRMesh` with no `tangents` and a normal map is drawn with estimated tangents on WebGPU and without the map on GL.
 
+Increment 2026-11-21 (local fog, clip planes, fog coordinates, light grid, billboards, branch `wgpu-parity`): each draw that has one of them carries an index into a
+table of states (`passes/webgpustate.py`, `DrawState` in `pbr_lit.wgsl`, storage binding 31, `Object.scope.y`); the lit fragment reads the draw's LocalFog in place of the frame's
+(`fog_mode`, `x3d_fogged`), discards where a plane of the shape's own space is negative (the vertex stage passes the vertex's position; WGSL has no clip distances, and the
+test is the distance GL interpolates), adds the grid's light beside the lightmap's, and fogs by the vertex's FogCoordinate depth (the last float of the second vertex buffer, 44 bytes
+a vertex now). Clipped casters are drawn alone into each map by a depth pass with a discarding fragment stage (`RHI` pipelines may have a fragment entry and no colour target now).
+Billboards are turned once a frame by the GL pass's `billboard.Facing`, per layer for a `LayerSet` (the context's camera first, for the generated textures drawn before the camera
+is bound). Without the work the scenes with an effect differed from GL by up to 255 (the fog, clip and grid scenes by 148 to 253, with a mean up to 139); now the 30 scenes are within 1 of 255, mean under 0.3.
+X3D's `DirectionalLight.shadows` is false by default, so the shadow scenes say `shadows='true'`.
+
 Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
 record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
 weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.

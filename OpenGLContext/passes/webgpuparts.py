@@ -97,6 +97,9 @@ class PartState:
         found.image_lights = of(walked.image_lights) if by_layer else walked.image_lights
         found.projectors = of(walked.projectors) if by_layer else walked.projectors
         found.layer_sets, found.viewports, found.placed = walked.layer_sets, walked.viewports, walked.placed
+        found.billboards, found.local_fogs = walked.billboards, of(walked.local_fogs) if by_layer else walked.local_fogs
+        found.clip_planes = of(walked.clip_planes) if by_layer else walked.clip_planes
+        found.light_grids = of(walked.light_grids) if by_layer else walked.light_grids
         return found
 
 

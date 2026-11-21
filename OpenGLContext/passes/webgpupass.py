@@ -67,14 +67,14 @@ import numpy as np
 
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
-    lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin)
+    clipscope, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate)
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.scenegraph import drawproperties, texturemapping
+from OpenGLContext.scenegraph import billboard, drawproperties, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
@@ -118,6 +118,8 @@ OBJECT_GROUP = (
     *(rhi.BindingLayout(20 + MAX_LAYERS + index, 'sampler', 'fragment') for index in range(MAX_LAYERS)),
     rhi.BindingLayout(28, 'texture-cube-array', 'fragment'),
     rhi.BindingLayout(29, 'texture-3d', 'fragment'),
+    # The table of states: a draw's LocalFog, ClipPlanes and baked light (webgpustate.py).
+    rhi.BindingLayout(31, 'storage', 'fragment'),
 )
 
 
@@ -128,6 +130,9 @@ WIRE_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(18, 'storage', 'vertex'), rhi.Bin
 SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 #: A skinned shadow caster reads its object block and the palette.
 SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+#: A shadow caster that ClipPlanes clip reads its planes from the table of states.
+CLIPPED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
+SKINNED_CLIPPED_PLAIN_GROUP = (*SKINNED_PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
 
 #: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
 INSTANCED_OBJECT_GROUP = (
@@ -206,8 +211,11 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
-    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Any = None) -> None:
+    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Any = None,
+                 fog: Optional[np.ndarray] = None) -> None:
         self.arrays = arrays
+        #: A FogCoordinate's depth for each vertex, which is part of the second vertex buffer; None for a mesh with none.
+        self.fog = fog
         #: The skinned geometry whose joints and weights are the mesh's third vertex buffer; None for a mesh that is not posed.
         self.skin_source = skin
         self._skin_buffer: Optional[rhi.Buffer] = None
@@ -238,7 +246,7 @@ class _Mesh:
         """The tangents and second coordinate set, made when a draw first reads them."""
         if self._extras is None:
             self._extras = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays))
+                rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog))
         return self._extras
 
     def skin_buffer(self) -> rhi.Buffer:
@@ -248,8 +256,13 @@ class _Mesh:
                 rhi.BufferUsage.VERTEX, data=webgpuskin.skin_vertex_data(self.skin_source))
         return self._skin_buffer
 
-    def matches(self, arrays: Any) -> bool:
-        """Whether ``arrays`` are the ones this was made from: every attribute and every index."""
+    def matches(self, arrays: Any, fog: Optional[np.ndarray] = None) -> bool:
+        """Whether ``arrays`` and the fog depths ``fog`` are the ones this was made from: every attribute and every index."""
+        if self.fog is None or fog is None:
+            if self.fog is not fog:
+                return False
+        elif not np.array_equal(self.fog, fog):
+            return False
         held = self.arrays
         if held.attributes.keys() != arrays.attributes.keys():
             return False
@@ -322,6 +335,8 @@ class _Draw:
     scatters = False
     #: The skinned geometry the draw poses by the joint palette, None for a draw of a mesh that is not skinned.
     skin: Any = None
+    #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
+    clipped = False
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -431,6 +446,8 @@ class _Static:
         self.generated: list[Any] = []
         #: The geometry, where its mesh is skinned and the vertex stage poses it.
         self.skin: Any = None
+        #: Whether the geometry has a FogCoordinate, whose depths are in the second vertex buffer.
+        self.fog_depths = False
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
@@ -552,12 +569,14 @@ def _origin_depth(draw: _Draw) -> float:
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view.
 
-    A skinned caster keeps the first joint of its range, the last float of its own block, and is posed as it is drawn.
+    A skinned caster keeps the first joint of its range and a clipped one the index of its state, which are in the scope row of
+    its own block, and is posed and clipped as it is drawn.
     """
-    if caster.skin is not None:
-        block = block[:-4] + caster.tail[-4:]
+    if caster.skin is not None or caster.clipped:
+        block = block[:-12] + caster.tail[-12:]
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
     draw.skin = caster.skin
+    draw.clipped = caster.clipped
     return draw
 
 
@@ -674,6 +693,15 @@ class WebGPUPass:
         self._pick: Optional[webgpupick.Targets] = None
         #: The joint matrices of the skinned meshes, in one buffer; made when the first is drawn.
         self._skin: Optional[webgpuskin.SkinPalette] = None
+        #: The states of the frame's draws (a LocalFog, ClipPlanes, a baked light, a fog depth for each vertex) and the buffer they are written to,
+        #: and for the part being planned the LocalFogs, ClipPlanes and light grid that reach its draws, which are empty for a scene with none.
+        self._states = webgpustate.StateTable()
+        self._state_buffer: Optional[rhi.Buffer] = None
+        self._sources: Optional[tuple[Any, Any, Any]] = None
+        #: What turns the Billboards of each layer, and of the scene's own, holding what each was last turned for.
+        self._facings: 'weakref.WeakKeyDictionary[Any, billboard.Facing]' = weakref.WeakKeyDictionary()
+        self._bottom_facing: Optional[billboard.Facing] = None
+        self._clips = clipscope.ClipPlanes()
         #: What the parts of a frame share from one frame to the next.
         self._part_state = webgpuparts.PartState()
         #: The target each generated texture is drawn into, the schedule that says which are drawn this frame, and whether
@@ -1026,6 +1054,7 @@ class WebGPUPass:
         self._oit = None
         self._pick = None
         self._skin = None
+        self._state_buffer = None
         self._scatter = None
         self._reading_scatter = None
         self._no_scatter = None
@@ -1074,12 +1103,18 @@ class WebGPUPass:
         nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = webgpuscene.walk(nodes, self._paths)
         self.stats.reset()
+        self._states.reset()
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
+        # The generated textures are drawn before the camera of the frame is bound, from the one the last frame left; the
+        # layers of a stack each turn their own from their own cameras.
+        if not walked.layer_sets:
+            self.face_billboards(walked, None, window)
         captures = self.plan_generated(context, scene, walked)
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
+            self.face_billboards(walked, None, window)
             self.place_layouts(walked, None, window)
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
         else:
@@ -1169,6 +1204,7 @@ class WebGPUPass:
             if not part.driven:
                 part.camera = self._part_state.cameras.camera(
                     part.node, [p for p in walked.viewpoints if webgpuparts.layers.layer_of(p) is part.node])
+        self.face_billboards(walked, parts, window)
         plans = []
         placed_for = None
         for part in parts:
@@ -1190,6 +1226,40 @@ class WebGPUPass:
                     plan.shadow_block = webgpushadow.pack_shadows(primary.shadows, plan.model_view)
         primary.stack = plans
         return primary
+
+    def face_billboards(self, walked: Any, parts: Optional[list[webgpuparts.Part]], window: tuple[int, int]) -> None:
+        """Turn the scene's Billboards toward the camera, as the GL pass turns them once a frame.
+
+        A frame of one part turns them toward the context's camera.  A frame of parts turns those of each layer toward the
+        camera of the first part that draws the layer, and those of no layer toward the first part's; a window of
+        several views turns them toward the first view's.
+        """
+        if not walked.billboards:
+            return
+        if parts is None:
+            self.facing_of(None).face(walked.billboards, self.camera(self.context)[1])
+            return
+        done: list[Any] = []
+        for part in parts:
+            node = part.node if walked.layer_sets else None
+            if any(node is each for each in done):
+                continue
+            done.append(node)
+            mine = [path for path in walked.billboards if not walked.layer_sets or webgpuparts.layers.layer_of(path) is node]
+            with webgpuparts.camera_context(part, window):
+                model_view = self.camera(self.context, None, part.camera)[1]
+            self.facing_of(node).face(mine, model_view)
+
+    def facing_of(self, layer: Any) -> billboard.Facing:
+        """What turns the Billboards of ``layer`` (None for the scene's own)."""
+        if layer is None:
+            if self._bottom_facing is None:
+                self._bottom_facing = billboard.Facing()
+            return self._bottom_facing
+        found = self._facings.get(layer)
+        if found is None:
+            found = self._facings[layer] = billboard.Facing()
+        return found
 
     @staticmethod
     def reads_shadows(parts: list[webgpuparts.Part], part: webgpuparts.Part, navigated: webgpuparts.Part) -> bool:
@@ -1282,7 +1352,9 @@ class WebGPUPass:
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
+        self._sources = self.local_sources(walked)
         draws = self.shape_draws(device, walked.shapes, model_view)
+        self._sources = None
         self._flip_winding = False
         if self._bounded:
             # The GL pass trims the projection's far plane where every shape has bounds.
@@ -1338,6 +1410,17 @@ class WebGPUPass:
         if shadows:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any]]:
+        """The LocalFogs, ClipPlanes and light grid a part's draws are given, or None where the part has none of them."""
+        from OpenGLContext.scenegraph import lightgrid  # noqa: PLC0415 kept with its use
+
+        fogs = localfog.local_fogs(walked.local_fogs)
+        self._clips = self._clips.following(walked.clip_planes)
+        grid = lightgrid.bound_grid(walked.light_grids)
+        if not fogs and not self._clips and grid is None:
+            return None
+        return fogs, self._clips, grid
 
     def projectors(self, device: rhi.Device, walked: Any) -> tuple[bytes, Any]:
         """The frame's texture projectors: their fields of the ``Frame`` block and the scope bits of the scoped ones.
@@ -1500,11 +1583,12 @@ class WebGPUPass:
         streams = [d for d in planned.casters if d.kind != 'mesh']
         casters = [d for d in planned.casters if d.kind == 'mesh']
         # A skinned caster is posed by its own range of the palette, so it is drawn alone.
-        posed = [d for d in casters if d.skin is not None]
-        casters = [d for d in casters if d.skin is None]
+        # A clipped one reads its planes, and a posed one its joints.
+        alone = [d for d in casters if d.skin is not None or d.clipped]
+        casters = [d for d in casters if d.skin is None and not d.clipped]
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
-        casters = [*casters, *posed]
+        casters = [*casters, *alone]
         group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
                         for _mesh, members in groups]
         group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
@@ -1896,10 +1980,10 @@ class WebGPUPass:
                     log.exception('the shape %r could not be prepared for WebGPU', shape)
                     continue
             else:
-                made = [self.mesh_draw(static, heads[index], stack[index], depths[index], bool(mirrors[index]), shape, path)]
+                made = [self.mesh_draw(static, heads[index], stack[index], depths[index], bool(mirrors[index]), shape, path, world)]
                 if static.back is not None:
                     made.append(self.mesh_draw(
-                        static.back, heads[index], stack[index], depths[index], bool(mirrors[index]), shape, path))
+                        static.back, heads[index], stack[index], depths[index], bool(mirrors[index]), shape, path, world))
             for each in made:
                 each.world = world
                 if static.kind == 'text':
@@ -1912,13 +1996,18 @@ class WebGPUPass:
         return draws
 
     def mesh_draw(self, static: _Static, head: bytes, model_view: np.ndarray, depth: float, mirrored: bool,
-                  shape: Any, path: Any) -> _Draw:
-        """The draw of a shape's triangles placed by ``model_view``, whose matrices are ``head``."""
+                  shape: Any, path: Any, world: Optional[np.ndarray] = None) -> _Draw:
+        """The draw of a shape's triangles placed by ``model_view`` (and ``world``, its object's place in the world), whose matrices are ``head``."""
         tail = webgpuscene.scoped_tail(
             static.tail, self._scopes.mask(path) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
         if static.skin is not None and self._wire is None:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
+        planes = None
+        if self._sources and path is not None:
+            tail, planes = self.stated_tail(tail, static, shape, path, world)
+        elif static.fog_depths:
+            tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
                      webgpuscene.turned_front_face(static.front_face, mirrored != self._flip_winding),
                      static.blended, float(depth), kind=static.kind,
@@ -1926,6 +2015,7 @@ class WebGPUPass:
         made.tail = tail
         made.model_view = model_view
         made.skin = static.skin if self._wire is None else None
+        made.clipped = planes is not None and len(planes) > 0
         made.group_key = static.group_key
         made.scatters = static.scatters
         if static.glass:
@@ -1940,6 +2030,39 @@ class WebGPUPass:
             made.group_key = None
             made.extras = False
         return made
+
+    def stated_tail(self, tail: bytes, static: _Static, shape: Any, path: Any, world: Optional[np.ndarray]
+                    ) -> tuple[bytes, Optional[np.ndarray]]:
+        """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes or a light grid, and the planes that clip it.
+
+        The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the shape's own
+        space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own.
+        """
+        assert self._sources is not None
+        fogs, clips, grid = self._sources
+        fog = None
+        found = localfog.fog_for(fogs, path) if fogs else None
+        if found is not None:
+            fog = found[-1].fogParameters(found.transformMatrix())
+        planes = None
+        if clips and clipscope.clipped_by_pass(shape):
+            planes = clips.object_planes(path, world if world is not None else path.transformMatrix())
+        light = None
+        if grid is not None and not webgpustate.carries_lightmap(shape):
+            light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
+        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None:
+            return tail, planes
+        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light)
+        return webgpustate.state_scope(tail, self._states.add(block)), planes
+
+    def bounds_of(self, shape: Any) -> Any:
+        """``shape``'s bounding volume, or None for a shape with none."""
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
+
+        try:
+            return shape.boundingVolume(self)
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return None
 
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
@@ -2053,10 +2176,11 @@ class WebGPUPass:
                       '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
-        if mesh is None or not mesh.matches(arrays):
-            if webgpuskin.is_skinned(geometry):
-                # Joints and weights belong to the geometry, so its mesh is not shared with one that has the same triangles.
-                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry)
+        fog = webgpustate.fog_depths_of(geometry)
+        if mesh is None or not mesh.matches(arrays, fog):
+            if webgpuskin.is_skinned(geometry) or fog is not None:
+                # Joints, weights and fog depths belong to the geometry, so its mesh is not shared with one that has the same triangles.
+                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry if webgpuskin.is_skinned(geometry) else None, fog=fog)
             else:
                 key = webgpuscene.content_key(geometry, arrays)
                 shared = self._contents.get(key)
@@ -2111,6 +2235,9 @@ class WebGPUPass:
         if mesh.skin_source is not None:
             # A posed vertex turns its tangent too, so the second buffer is always bound; the draw reads the palette.
             static.skin, static.extras = geometry, True
+        if mesh.fog is not None:
+            # The fog depths are in the second buffer.
+            static.fog_depths, static.extras = True, True
         lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0)
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
@@ -2249,7 +2376,8 @@ class WebGPUPass:
                 if texels is None and isinstance(node, x3dnodes.RenderedTexture):
                     picture = self.generated_target(device, node, static)
                     textures[index] = picture.texture
-                    samplers[index] = self.sampler_for(device, webgpuscene.sampler_state(node, picture.size))
+                    state = webgpuscene.sampler_state(node, picture.size)
+                    samplers[index] = self.sampler_for(device, state)
                     made = True
                 elif texels is not None:
                     state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
@@ -2547,7 +2675,8 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None)
+               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
+               draw.clipped and draw.kind == 'shadow')
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -2588,6 +2717,11 @@ class WebGPUPass:
                     entries = ('shadow_skinned_vertex', None)
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuskin.SKIN_LAYOUT)
                     groups = (FRAME_GROUP, SKINNED_PLAIN_GROUP)
+                if draw.clipped and draw.stream is None:
+                    # The planes of ClipPlanes discard fragments of a depth pass of its own, since a vertex stage has no clip distances.
+                    entries = ('shadow_skinned_clipped_vertex' if draw.skin is not None else 'shadow_clipped_vertex',
+                               'shadow_clipped_fragment')
+                    groups = (FRAME_GROUP, SKINNED_CLIPPED_PLAIN_GROUP if draw.skin is not None else CLIPPED_PLAIN_GROUP)
                 if draw.stream == 'line':
                     layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                     topology = 'line-list'
@@ -2687,6 +2821,7 @@ class WebGPUPass:
                     at += stride
             self._objects.write(bytes(blocks))
         self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws])
+        self.upload_states(device)
         self._instances = self.upload_instances(
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
             rhi.BufferUsage.STORAGE)
@@ -2718,6 +2853,19 @@ class WebGPUPass:
             blocks_packed[slot * self._shadow_stride:slot * self._shadow_stride + len(plan.shadow_block)] = plan.shadow_block
         self._shadow_off_slot = len(stack)
         self._shadow_buffer.write(bytes(blocks_packed))
+
+    def upload_states(self, device: rhi.Device) -> None:
+        """Write the frame's table of states: the draws that have a LocalFog, planes or a baked light index it.
+
+        The buffer holds the empty state at least, which a draw with none reads, and is written only for a frame that has more.
+        """
+        data = self._states.data()
+        if self._state_buffer is None or self._state_buffer.size < len(data):
+            held = 0 if self._state_buffer is None else self._state_buffer.size
+            self._state_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(data), 2 * held))
+            self._groups.clear()
+        if len(self._states) > 1:
+            self._state_buffer.write(data)
 
     def upload_instances(self, device: rhi.Device, held: Optional[rhi.Buffer], draws: list[_Draw], record: int,
                          usage: rhi.BufferUsage) -> Optional[rhi.Buffer]:
@@ -2888,7 +3036,7 @@ class WebGPUPass:
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire, self._scattering, draw.skin is not None)
+                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow')
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
@@ -2953,9 +3101,10 @@ class WebGPUPass:
         assert objects is not None
         palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
+            states = self._state_buffer if draw.clipped and draw.kind == 'shadow' else None
             encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('object', kind, palette),
-                lambda: self.skin_bindings([rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette), used),
+                device, pipeline, 1, ('object', kind, palette, states),
+                lambda: self.skin_bindings([rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states), used),
                 offsets=(draw.offset,))
             return
         if draw.wire is not None:
@@ -2975,15 +3124,21 @@ class WebGPUPass:
             used), offsets=(draw.offset, draw.mapping_offset))
 
     @staticmethod
-    def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer]) -> list[Any]:
-        """``bindings`` with the joint palette beside them, for a draw that is skinned."""
-        return bindings if palette is None else [*bindings, rhi.BufferBinding(30, palette)]
+    def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer], states: Optional[rhi.Buffer] = None) -> list[Any]:
+        """``bindings`` with the joint palette beside them for a draw that is skinned, and the table of states for a shadow caster that is clipped."""
+        found = list(bindings)
+        if palette is not None:
+            found.append(rhi.BufferBinding(30, palette))
+        if states is not None:
+            found.append(rhi.BufferBinding(31, states))
+        return found
 
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
-        assert self._mappings is not None
+        assert self._mappings is not None and self._state_buffer is not None
         count = len(resources.textures)
         return [*extra, rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
+                rhi.BufferBinding(31, self._state_buffer),
                 *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
                 *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers)),
                 rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1]),

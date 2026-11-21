@@ -164,8 +164,8 @@ class PipelineDescription:
     """Everything a draw fixes before it starts: shaders, vertex inputs, state, targets.
 
     ``shader`` is the source of one module holding both entry points, in the
-    language the device takes (WGSL for WebGPU).  A pipeline with no
-    ``fragment_entry`` and a ``color_format`` of ``None`` writes depth only.  ``bind_groups`` declares each
+    language the device takes (WGSL for WebGPU).  A pipeline with a
+    ``color_format`` of ``None`` writes depth only, and has a ``fragment_entry`` where its fragments may be discarded.  ``bind_groups`` declares each
     group's slots, in group order, so the layout does not depend on which of
     them an entry point happens to read.  ``color_format`` and ``depth_format``
     are the formats of the render pass the pipeline is used in; a

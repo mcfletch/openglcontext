@@ -91,6 +91,21 @@ struct Object {
 }
 // emissive.w is the light map's strength.
 
+// A draw's LocalFog, ClipPlanes and baked light grid sample.
+struct DrawState {
+    // rgb: the fog colour of a LocalFog, w: its density (the reciprocal of its visibility range)
+    fog: vec4<f32>,
+    // x: the LocalFog's mode plus one, 0 where the draw is fogged by the scene's Fog, y: 1 where its geometry has a FogCoordinate,
+    // z: how many planes clip it, w: 1 where the grid lights it
+    flags: vec4<f32>,
+    // the grid's light at the object's centre: arriving from every direction, arriving from the direction, and the direction to the light
+    grid_ambient: vec4<f32>,
+    grid_directional: vec4<f32>,
+    grid_direction: vec4<f32>,
+    // the planes that clip the draw, in the object's own space: kept where a*x + b*y + c*z + d is zero or more
+    planes: array<vec4<f32>, 8>,
+}
+
 // Where each map reads its texture coordinates, and the transforms (pbr.frag's channelCodes and
 // uvTransformRows).  codes.x holds five bits for each channel in the order of the bits above: bits
 // 0 and 1 the coordinate set, bits 2 to 4 the transform slot, 0 for none.  Slot k is rows 2k-2 and 2k-1,
@@ -177,6 +192,9 @@ struct Mapping {
 @group(1) @binding(19) var<storage, read> wire_indices: array<u32>;
 // The joint matrices of every skinned mesh (webgpuskin.py), the column-vector transposes of the engine's row-vector matrices.
 @group(1) @binding(30) var<storage, read> joint_palette: array<mat4x4<f32>>;
+// What a few draws have that the rest do not (webgpustate.py): the table of states `Object.scope.y` indexes; the state at 0 is the
+// zero one, which a draw with none reads.
+@group(1) @binding(31) var<storage, read> draw_states: array<DrawState>;
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
 @group(1) @binding(20) var layer_texture0: texture_2d<f32>;
@@ -251,6 +269,8 @@ struct MappedInput {
     @location(5) uv1: vec2<f32>,
     // a 3D texture's coordinates (s, t, r, q)
     @location(6) uv3: vec4<f32>,
+    // the depth of a FogCoordinate at the vertex (0 for a mesh with none)
+    @location(9) fog_depth: f32,
 }
 
 struct VertexOutput {
@@ -265,6 +285,9 @@ struct VertexOutput {
     // the record of `instances` an instanced draw's fragments read (0 for a draw of one)
     @location(6) @interpolate(flat) instance: u32,
     @location(7) uv3: vec4<f32>,
+    // the vertex's own position, which a ClipPlane's planes are in the space of, and a FogCoordinate's depth
+    @location(8) local: vec3<f32>,
+    @location(9) fog_depth: f32,
 }
 
 fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
@@ -295,6 +318,8 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     out.uv1 = input.uv1;
     out.uv3 = input.uv3;
     out.instance = instance;
+    out.local = input.position;
+    out.fog_depth = input.fog_depth;
     return out;
 }
 
@@ -313,7 +338,7 @@ fn fill_fragment() -> @location(0) vec4<f32> {
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0),
                  object, 0u);
 }
 
@@ -324,7 +349,7 @@ fn vertex_mapped(input: MappedInput) -> VertexOutput {
 
 @vertex
 fn vertex_instanced(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0),
                  instances[instance], instance);
 }
 
@@ -338,7 +363,7 @@ fn vertex_instanced_mapped(input: MappedInput, @builtin(instance_index) instance
 // lit one does so that it discards where a lit one does (an alpha mask), and the colour is not kept.
 @vertex
 fn vertex_pick(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)),
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0),
                  object, instance);
 }
 
@@ -356,6 +381,7 @@ struct SkinnedInput {
     @location(4) tangent: vec4<f32>,
     @location(5) uv1: vec2<f32>,
     @location(6) uv3: vec4<f32>,
+    @location(9) fog_depth: f32,
     @location(7) joints: vec4<f32>,
     @location(8) weights: vec4<f32>,
 }
@@ -368,7 +394,7 @@ fn skin_of(joints: vec4<f32>, weights: vec4<f32>, first: u32) -> mat4x4<f32> {
 }
 
 fn pose_of(input: SkinnedInput, surface: Object) -> MappedInput {
-    var posed = MappedInput(input.position, input.normal, input.uv, input.color, input.tangent, input.uv1, input.uv3);
+    var posed = MappedInput(input.position, input.normal, input.uv, input.color, input.tangent, input.uv1, input.uv3, input.fog_depth);
     if (surface.scope.w > 0.0) {
         let skin = skin_of(input.joints, input.weights, u32(surface.scope.w) - 1u);
         let rotation = mat3x3<f32>(skin[0].xyz, skin[1].xyz, skin[2].xyz);
@@ -398,7 +424,7 @@ fn wire_corner(triangle: u32, corner: u32) -> VertexOutput {
     let normal = vec3<f32>(wire_vertices[at + 3u], wire_vertices[at + 4u], wire_vertices[at + 5u]);
     let uv = vec2<f32>(wire_vertices[at + 6u], wire_vertices[at + 7u]);
     let color = vec4<f32>(wire_vertices[at + 8u], wire_vertices[at + 9u], wire_vertices[at + 10u], wire_vertices[at + 11u]);
-    return place(MappedInput(position, normal, uv, color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0)), object, 0u);
+    return place(MappedInput(position, normal, uv, color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0), object, 0u);
 }
 
 // Whether the triangle is one the draw's culling drops: the winding of the three corners as the eye sees them
@@ -632,10 +658,29 @@ fn spot_attenuation(light: Light, to_light: vec3<f32>) -> f32 {
     return t * t;
 }
 
+// The fog of the draw being shaded: a LocalFog's where the draw is in one (`local_fog_mode` is its mode plus one, 0 for none),
+// else the scene's.  A FogCoordinate's depth is the share of the fog colour in place of the distance's (`vertex_fog_depth`).
+var<private> local_fog_mode: f32 = 0.0;
+var<private> local_fog: vec4<f32> = vec4<f32>(0.0);
+var<private> has_fog_depth: bool = false;
+var<private> vertex_fog_depth: f32 = 0.0;
+
+fn fog_mode() -> i32 {
+    if (local_fog_mode > 0.5) { return i32(local_fog_mode + 0.5) - 1; }
+    return i32(frame.extras.x + 0.5);
+}
+
+fn fog_colour_density() -> vec4<f32> {
+    if (local_fog_mode > 0.5) { return local_fog; }
+    return frame.fog;
+}
+
 fn x3d_fogged(color: vec3<f32>, eye_distance: f32) -> vec3<f32> {
-    let mode = i32(frame.extras.x + 0.5);
-    let density = frame.fog.w;
+    let mode = fog_mode();
+    let fog_state = fog_colour_density();
+    let density = fog_state.w;
     if (mode <= 0 || density <= 0.0) { return color; }
+    if (has_fog_depth) { return mix(color, fog_state.rgb, clamp(vertex_fog_depth, 0.0, 1.0)); }
     let reach = density * eye_distance;
     var fog: f32;
     if (mode == 1) {
@@ -646,14 +691,14 @@ fn x3d_fogged(color: vec3<f32>, eye_distance: f32) -> vec3<f32> {
         let clear = 1.0 - reach;
         fog = select(1.0, 1.0 - exp(-reach / max(clear, 1e-6)), clear > 0.0);
     }
-    return mix(color, frame.fog.rgb, clamp(fog, 0.0, 1.0));
+    return mix(color, fog_state.rgb, clamp(fog, 0.0, 1.0));
 }
 
 // A colour as it is written out: fogged, through the tone curve where `toned`,
 // and encoded to sRGB where the draw is lit in linear light, in the order pbr.frag's
 // finished() has them.
 fn finish(color_in: vec3<f32>, toned: bool, eye_distance: f32, draw_linear: bool) -> vec3<f32> {
-    let mode = i32(frame.extras.x + 0.5);
+    let mode = fog_mode();
     let hdr = frame.extras.w > 0.5;
     var color = color_in;
     if (mode == 1 || (mode > 1 && !draw_linear)) { color = x3d_fogged(color, eye_distance); }
@@ -981,15 +1026,52 @@ fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_i
     return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
 }
 
+// The position of a skinned caster in its pose.
+fn posed_position(position: vec3<f32>, joints: vec4<f32>, weights: vec4<f32>) -> vec3<f32> {
+    if (object.scope.w > 0.0) {
+        return (skin_of(joints, weights, u32(object.scope.w) - 1u) * vec4<f32>(position, 1.0)).xyz;
+    }
+    return position;
+}
+
 // A skinned caster: its pose, placed in the light's view.
 @vertex
 fn shadow_skinned_vertex(@location(0) position: vec3<f32>, @location(7) joints: vec4<f32>, @location(8) weights: vec4<f32>
                          ) -> @builtin(position) vec4<f32> {
-    var posed = position;
-    if (object.scope.w > 0.0) {
-        posed = (skin_of(joints, weights, u32(object.scope.w) - 1u) * vec4<f32>(position, 1.0)).xyz;
+    return frame.projection * object.model_view * vec4<f32>(posed_position(position, joints, weights), 1.0);
+}
+
+// A caster that ClipPlanes clip: the vertex's own position goes to the fragment, which discards beyond a plane.
+struct ShadowClipped {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) local: vec3<f32>,
+}
+
+@vertex
+fn shadow_clipped_vertex(@location(0) position: vec3<f32>) -> ShadowClipped {
+    var out: ShadowClipped;
+    out.clip = frame.projection * object.model_view * vec4<f32>(position, 1.0);
+    out.local = position;
+    return out;
+}
+
+@vertex
+fn shadow_skinned_clipped_vertex(@location(0) position: vec3<f32>, @location(7) joints: vec4<f32>, @location(8) weights: vec4<f32>
+                                 ) -> ShadowClipped {
+    var out: ShadowClipped;
+    let posed = posed_position(position, joints, weights);
+    out.clip = frame.projection * object.model_view * vec4<f32>(posed, 1.0);
+    out.local = posed;
+    return out;
+}
+
+@fragment
+fn shadow_clipped_fragment(input: ShadowClipped) {
+    let state = draw_states[u32(object.scope.y + 0.5)];
+    let plane_count = u32(state.flags.z + 0.5);
+    for (var plane = 0u; plane < plane_count; plane = plane + 1u) {
+        if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
     }
-    return frame.projection * object.model_view * vec4<f32>(posed, 1.0);
 }
 
 // The clip position of a corner of the square a point is drawn as: `size` pixels about the point, from
@@ -1618,6 +1700,16 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     let unlit = surface.flags.x > 0.5;
     let lights_off = u32(surface.scope.x + 0.5);
     environment_scoped_out = surface.scope.z > 0.5;
+    let state = draw_states[u32(surface.scope.y + 0.5)];
+    // The planes of X3D's ClipPlane: a fragment beyond one is where the clip distance of the vertices' interpolation is negative.
+    let plane_count = u32(state.flags.z + 0.5);
+    for (var plane = 0u; plane < plane_count; plane = plane + 1u) {
+        if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
+    }
+    local_fog_mode = state.flags.x;
+    local_fog = state.fog;
+    has_fog_depth = state.flags.y > 0.5;
+    vertex_fog_depth = input.fog_depth;
     // A document's Material and unlit colours are display values, lit in linear light only where the colour space is.
     var draw_linear = frame.display.z > 0.5;
     if (phong || (flags & 1024u) != 0u || (unlit && document)) { draw_linear = frame.x3d.y > 0.5; }
@@ -2030,6 +2122,14 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
         ambient = ambient + baked * albedo * (1.0 - metallic) * shade;
         reflection = reflection + baked * (f0 * baked_ab.x + f90 * baked_ab.y) * shade;
         irradiance_back = irradiance_back + baked;
+    }
+    // The baked grid lights what a lightmap does not reach (pbr.frag: the directional half is shaded by the normal).
+    if (state.flags.w > 0.5 && (maps & 32u) == 0u) {
+        let grid_light = state.grid_ambient.rgb + state.grid_directional.rgb * max(dot(n_world, state.grid_direction.xyz), 0.0);
+        let grid_ab = env_brdf_approx(n_dot_v, roughness);
+        ambient = ambient + grid_light * albedo * (1.0 - metallic) * shade;
+        reflection = reflection + grid_light * (f0 * grid_ab.x + f90 * grid_ab.y) * shade;
+        irradiance_back = irradiance_back + grid_light;
     }
     if (translucency > 0.0) {
         // The environment behind the surface comes through in place of some of the reflected diffuse light.

@@ -407,19 +407,60 @@ The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet pos
 a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255; a pick over the bent bar finds the same shape and depth
 as GL.
 
+.. _webgpu-local-state:
+
+Local fog, clip planes, fog coordinates, baked light and billboards
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A lit draw reads four things that belong to the draw and not to the frame, as ``pbr.frag`` and ``pbr.vert`` read them
+(``webgpustate``).  The draws of a frame that have any of them are given an index into a table of states (a storage buffer, binding 31 of
+group 1) in ``Object.scope.y``; the state at index 0 is all zeros, which a draw with none reads, and equal states are one entry.  A state
+is 13 vectors of four floats (208 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light and up to 8 planes.
+A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
+
+* ``LocalFog`` fogs the siblings in its parent group and their descendants in place of the scene's ``Fog``, the deepest group's where
+  they nest, with the fog's own mode, density (the reciprocal of ``visibilityRange`` scaled by the group's matrix) and colour
+  (``localfog.fog_for``).  A LocalFog of no range gives its group no fog.  The fragment stage reads the draw's fog in place of the frame's
+  (``fog_mode``, ``fog_colour_density`` in the shader).
+* ``ClipPlane`` clips the siblings in its parent group and their descendants (``clipscope.ClipPlanes``, the GL pass's own scope rules),
+  the nearest 8 planes of each draw, in the drawn shape's own space.  WGSL has no clip distances, so the vertex stage hands the fragment the
+  vertex's position in that space and a fragment is discarded where ``a*x + b*y + c*z + d`` is negative.  That is the distance GL
+  interpolates, so a pixel is kept where GL keeps it, except for a pixel centre exactly on a plane, which either picture may keep.  A
+  shadow caster that is clipped is drawn into each shadow map alone, by a depth pass with a fragment stage of its own that discards the same
+  way (``shadow_clipped_vertex``, ``shadow_clipped_fragment``), and the pick pass discards where the lit draw does.  Lines, points and text
+  are not clipped.  A shape whose appearance brings its own program or whose geometry draws with one of its own is not clipped, as on GL
+  (``clipscope.clipped_by_pass``).
+* ``FogCoordinate`` gives each vertex of its geometry a fog depth, the share of the fog colour in place of the one the distance gives, where
+  the draw is fogged by the scene's Fog or a LocalFog.  The depths are the last float of each vertex of the second vertex buffer
+  (``EXTRAS_LAYOUT`` is 44 bytes), which a geometry with a FogCoordinate always binds; the mesh is not shared with another that has the
+  same triangles.  A depth list shorter than the coordinates gives its last to the rest, as on GL (``fogcoordinate.vertex_depths``).
+* ``LightGrid`` lights a shape that has no lightmap of its own from the grid's sample at the middle of its bounds in the world
+  (``LightGrid.sample``, once a frame for each shape): the ambient term and the directional term shaded by the normal join the environment
+  terms of the PBR branch as a lightmap does.  A shape with a lightmap is left to it, and a document's Phong and unlit draws take no grid
+  light, as on GL.
+* ``Billboard`` turns toward the camera once a frame (``billboard.Facing``, the GL pass's own): about its ``axisOfRotation``, or with the
+  viewer's up where that is zero.  The frame's Billboards are turned for the context's camera before the generated textures are drawn and for
+  the bound camera again once it is known.  Each layer of a ``LayerSet`` turns its own toward the camera of its first part, and a window of
+  several views turns them toward the first view's.  The shadow maps and the pick pass see the turned shape.
+
+Not the same as GL: an instanced draw of shapes that share a mesh keeps a state for each instance, so none of these keeps shapes out of
+an instanced group, where GL draws a clipped shape alone; a LocalFog, ClipPlane or FogCoordinate does not reach a draw of lines or points
+or a text; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
+for the previous frame's camera in a scene with a ``LayerSet``.
+
+The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES`` (7: a group, a moved and scaled group, nested planes, a
+disabled plane, a metal, glass, a shadow), ``GRID_SCENES`` (5), ``BILLBOARD_SCENES`` (4) and ``STACK_SCENES`` (2) match desktop GL to 1 of
+255; a pick past a clipped ball finds the shape and depth GL does.
+
 .. _webgpu-gaps:
 
 What GL's lit programs read that WebGPU does not
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``pbr.frag``, ``pbr.vert`` and the pass that feeds them read these, and the WebGPU pass does not.  Each needs a piece the
-WebGPU pass has not been given, and a shape that uses one is drawn without it.
+WebGPU pass has not been given, and a shape that uses one is drawn without it.  (Skinning, ``FogCoordinate``, ``LocalFog``,
+``ClipPlane`` and ``LightGrid`` are drawn: :ref:`webgpu-skinning`, :ref:`webgpu-local-state`.)
 
-* ``FogCoordinate`` (``hasFogDepths``): a fog depth for each vertex, read by the fog in the fragment stage, which needs
-  a vertex buffer of them beside the mesh's.
-* ``LocalFog`` and ``ClipPlane`` scopes (``localfog``, ``clippass``): per-draw fog and planes.  GL clips with clip distances
-  in the vertex stage, which WGSL has no counterpart of; the draw would discard in the fragment stage.
-* ``LightGrid`` (``hasLightGrid``): the baked irradiance sampled for each draw.
 * Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
   through their own GL programs and have no WebGPU draw.
 * Zone lights, zone probes, a zone's camera and layering: the zones' arithmetic (``zonelayers``, 720 lines) and their
@@ -766,7 +807,7 @@ eye-to-light matrices of that view's camera (a dynamic offset into one buffer). 
 through the view that contains the pointer.  ``ViewStyle.grid`` and the views' chrome are not drawn.  Desktop GL draws no blended shape in a
 window of several views; WebGPU blends them (``test_webgpu_parts.py``), so the parity scenes leave blending out of the views.
 
-``Billboard`` nodes are not turned toward the camera on WebGPU, in a stack or out of one.  The scenes of ``LAYER_SCENES`` (17: stack order,
+The scenes of ``LAYER_SCENES`` (17: stack order,
 a layer left out or hidden, a layer's viewport, a viewport group, a layer's background in its viewport, a layer's own and default viewpoint,
 lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``ScreenGroup``, lit physical materials) and the six scenes of
 ``VIEW_SCENES`` (a quad of views of a lit scene, of a shadow, of a ``ScreenGroup``, of a ``LayoutLayer`` heads-up display, with the heads-up
