@@ -1,57 +1,352 @@
-# Pluggable rendering backends
+# Swappable rendering backends
 
-**Status:** 📋 Placeholder, 2026-09-26. Not started, and not scheduled; this
-records the intent so later design work has somewhere to start.
+**Status:** 📋 Designed 2026-11-21, not started. The first backend is OpenGL ES.
+Later backends are WebGPU (through wgpu, the Rust implementation Firefox ships),
+then native Metal, Direct3D 12 or Vulkan if WebGPU's numbers or reach fall short.
 
-## Intent
+## Decision
 
-Introduce pluggable rendering backends, so the engine can render through
-desktop OpenGL, OpenGL ES, Vulkan, Metal or Direct3D.
+The engine reaches other graphics APIs in two layers, built in this order.
 
-A backend API isolates all of the logic for rendering the scene with respect
-to the rendering API used. The backend is the only point in the engine that
-imports a specific API; the scenegraph, the passes and everything above them
-talk to the backend, never to GL (or any other API) directly. The desired API
-is configured in the context definition, alongside the other
-`ContextDefinition` fields.
+1. **The GL family.** Desktop OpenGL and OpenGL ES are one backend with two
+   dialects. They share the call surface, so ES comes from a capability model, a
+   shader dialect and a short list of replaced calls. The passes keep calling GL.
+   This is phases 1 to 6 and delivers GLES.
+2. **A render device interface.** Metal, Direct3D 12, Vulkan and WebGPU share a
+   shape that GL does not: explicit resource objects, pipeline-state objects,
+   render passes with load and store actions, uniforms in buffers and no global
+   state. The interface is extracted from the GL code in phase 7, one seam at a
+   time, and proven by a WebGPU backend in phase 8.
 
-## Why
+The interface is extracted after GLES and not designed before it. About 2,670 GL
+call sites in 129 files would move behind it, and an interface designed against a
+single API reflects that API. GLES is a cheap second dialect of the first one, so
+it costs little and teaches the interface nothing. WebGPU is the first API that
+disagrees with GL, and phase 7 is shaped by what that disagreement shows.
 
-- Embedded platforms, where OpenGL ES is what is available.
-- Recent Macs, where OpenGL is deprecated and Metal is the native API.
-- The goal behind both: the engine should be the default 3D tool people reach
-  for when working in client-side Python, and that means running wherever
-  that Python runs.
+The API is chosen by the context definition, as the window system is:
+`ContextDefinition.api` is `'gl'` (the default), `'gles'`, and later `'webgpu'`.
+The window system and the API are independent choices on one definition. A
+window system supplies a surface, and the API draws into it.
 
-## Scale
+## What was measured (2026-11-21)
 
-This is an enormous change-set: it rewrites a significant subset of the
-project. Today GL calls are made directly from geometry nodes' `render()`
-methods, the render passes, the instancing and vegetation/terrain layers, the
-overlay UI renderer, capture and video, and the shaders are GLSL 330 core.
-All of that moves behind the backend API.
+All numbers are from this tree, on the container's Radeon 8060S through Mesa
+25.2.8 with EGL's device platform.
+
+| Fact | Value |
+|---|---|
+| `gl*` call sites in the engine, excluding tests and demos | about 2,670 in 129 files |
+| of those, in `scenegraph/` and `passes/` | 1,333 in 61 files and 1,043 in 33 files |
+| distinct `gl*` functions, distinct `GL_*` constants | 227 and 598 |
+| draw call sites | 60: `glDrawArrays` 33, `glDrawElements` 12, instanced 11, indirect 2, base vertex 2 |
+| files creating buffers, files using VAOs | 40 and 35 |
+| loose `glUniform*` calls | 197 in 29 files |
+| files using uniform buffers | 6 |
+| shader compile units | 47 (25 fragment, 17 vertex, 4 compute, 1 geometry), plus 23 include files |
+| `#version` lines | 58: 55 at `330 core`, 2 at `410 core`, 1 at `400 core` |
+| `glDispatchCompute` sites | 4 in 2 files (`vegetation/gpucull.py`, `character/gpuskeleton.py`) |
+| fixed-function call sites (`glBegin` 21, `glMatrixMode` 32, `glMaterial*` 13, display lists) | confined to the compatibility profile |
+
+The probes behind the next four rows were scratch scripts. Phase 2 and phase 3
+turn them into tests.
+
+| Probe | Result |
+|---|---|
+| ES context through the engine's own EGL device selection | ES 3.2 Mesa 25.2.8, GLSL ES 3.20, pbuffer current |
+| ES 3.2 extensions on that context | 161, including `EXT_color_buffer_float`, `EXT_clip_cull_distance`, `EXT_disjoint_timer_query`, `EXT_depth_clamp`, `EXT_geometry_shader`, `EXT_texture_cube_map_array`; `OVR_multiview2` absent |
+| Every shader compiled on ES 3.2 after three text changes (header to `#version 320 es`, precision statements, `GL_ARB_*` `#extension` lines removed, `GL_EXT_clip_cull_distance` enabled where `gl_ClipDistance` appears) | 46 of 47. The one failure, `volume.frag`, needs the `volumeStyle` function its generator appends, so the probe's input was incomplete |
+| `OpenGL.GL` entry points called with an ES context current | framebuffer clear and readback work through `OpenGL.GL` and through `OpenGL.GLES3` alike; `glPolygonMode` raises `GLError(1282)` |
+
+The last row holds on Linux, where Mesa's GL dispatch routes both libraries to
+the current context. PyOpenGL's ANGLE page documents the opposite on Windows:
+the platform's `GL` library is `None`, so `OpenGL.GL.glClear` raises
+`NullFunctionError` even though ES has `glClear`. A portable GLES backend cannot
+rely on the Linux behaviour (Decision G below).
+
+PyOpenGL's `OpenGL.GLES3` ends at ES 3.1. ES 3.2's core entry points (geometry
+and tessellation shaders, cube map arrays, texture buffers, indexed draw buffers,
+base-vertex draws, `GL_CLAMP_TO_BORDER`) exist only as separate `EXT` and `OES`
+modules.
+
+## Vocabulary
+
+`docs/backends.rst` already uses "backend" for window systems. Here the word
+"window system" keeps that meaning, and the new axis is the **render API**:
+
+- `OpenGLContext/renderapi/`, a new package, holds everything that names one API.
+- `plugins.RenderAPI` is a new plug-in kind beside `plugins.WindowSystem`, with the
+  entry-point group `openglcontext.renderapis`, so a third party can ship one.
+- `OPENGLCONTEXT_API` is the start-up default, read once through
+  `renderoptions` like the other switches. The field outranks it.
+
+## Layer 1: the GL family, phases 1 to 6
+
+### Decisions
+
+- **A.** `api='gles'` implies the shader path (`use_shaders`). The fixed-function
+  pipeline has no ES equivalent, so `api='gles'` with `profile='compatibility'`
+  fails at `resolveDefinition` with an error naming both fields. The
+  compatibility profile stays on `api='gl'`.
+- **B.** The ES floor is 3.0 for the VRML97 and base PBR path, the same role GL
+  3.3 has today. Compute, storage buffers and indirect draws need 3.1. Geometry
+  stages, texture buffers and cube map arrays need 3.2 or the matching `EXT`.
+  The capability model (Decision C) states which, and a feature absent on a
+  device takes its fallback or turns off. No code compares a version number.
+- **C.** One `RenderCapabilities` object holds the API, the version, the GLSL
+  dialect, named features and numeric limits. It absorbs
+  `passes/shadowcaps.ShadowCapabilities`, `extensionmanager.ExtensionManager` and
+  the extension scan in `passes/instancing.py`, which are three readings of the
+  same driver. It is plain Python built from a dictionary of strings and integers,
+  so tests construct a device with no GL.
+- **D.** Shader sources stay GLSL 330 core as authored. A `ShaderDialect` rewrites
+  the header and extensions per target when the source is assembled, at the point
+  `shadersource.inject_defines` already edits the `#version` line.
+- **E.** Desktop-only calls are replaced by a form both dialects have. Where none
+  exists, the capability says so and the pass takes a fallback. The table below
+  lists them.
+- **F.** `api` is per context, and the shared GL objects, pass caches and
+  disposal chains keep their existing context keys.
+- **G.** `OpenGL.GL` names resolve through the ES library on an ES-only platform,
+  fixed in PyOpenGL. The engine's 167 `from OpenGL.GL import` lines stay. An
+  entry point ES lacks raises `NullFunctionError` naming the function, as the ANGLE
+  page documents. The alternative is an `OpenGLContext.gl` namespace the engine
+  imports from, which moves 167 lines and leaves every other PyOpenGL user to solve
+  the same problem. Spike S1 confirms the platform route works on Windows with
+  ANGLE before it is committed to.
+
+### Desktop-only GL in the engine
+
+| Use | Where | ES form |
+|---|---|---|
+| `glPolygonMode` (7 calls) | `teapot.py`, `nurbs.py`, `_flat.py` (wireframe shading) | a line index buffer built from the triangles, or barycentric edge distance in the fragment shader |
+| `glGetTexImage` (2) | `passes/ibl.py` | attach the level to a framebuffer and `glReadPixels` |
+| `glGetBufferSubData` (2) | `vegetation/gpucull.py` | `glMapBufferRange` for read |
+| `glDrawBuffer(GL_NONE)` (3) | `passes/shadowmap.py` | `glDrawBuffers([GL_NONE])`, valid in both |
+| `glPointSize` (3) | `pointset.py`, `text/toolsfont.py` | `gl_PointSize` written by the vertex shader; `shaders/_pointsize_inc.glsl` exists |
+| `glDepthRange` (2) | `scenegraph/rendermodes.py` | `glDepthRangef` |
+| `glBindFragDataLocation` (1) | `scenegraph/x3dshaders.py`, for an X3D shader's outputs | `x3dglsl.py` writes `layout(location = N) out` into the translated text |
+| `GL_PROGRAM_POINT_SIZE`, `GL_TEXTURE_CUBE_MAP_SEAMLESS` | 3 and 2 files | skip the `glEnable`; ES always has both |
+| `GL_FRAMEBUFFER_SRGB`, `GL_POLYGON_SMOOTH`, `GL_LINE_SMOOTH` | 1 file each | capability off; sRGB conversion by shader |
+| `GL_DEPTH_CLAMP` | `shadowmixin.py`, `spherebackground.py` | `EXT_depth_clamp` where present, else clamp `gl_Position.z` in the shader |
+| `GL_CLAMP_TO_BORDER`, `GL_TEXTURE_BORDER_COLOR` | 3 and 2 files | ES 3.2 or `EXT_texture_border_clamp`, else clamp-to-edge |
+| `GL_TEXTURE_BUFFER` | 4 files (Gaussian splats) | ES 3.2 or `EXT_texture_buffer`, else a 2D data texture |
+| `GL_TEXTURE_CUBE_MAP_ARRAY` | 4 files (shadow cube arrays) | ES 3.2 or `EXT_texture_cube_map_array`; the shadow code already has a non-array tier |
+| `GL_TIME_ELAPSED` | `passes/gputimer.py` | `EXT_disjoint_timer_query`, else no GPU timing |
+| `glPatchParameteri` | `scenegraph/x3dshaders.py`, an X3D shader's tessellation stages | ES 3.2 or `EXT_tessellation_shader`, else the node reports its stage unsupported |
+| `glDrawElementsInstancedBaseVertex`, `glMultiDrawElementsBaseVertex` | `scenegraph/meshpool.py` | ES 3.2 or `EXT_draw_elements_base_vertex`; else indices rebased at upload, or one draw per mesh |
+| `GL_LUMINANCE` family | 5 files | audited per use; sized `R8` with a swizzle where the call is a data texture |
+| Float render targets (`GL_RGBA16F`, `GL_RGBA32F`, `GL_R32F`) | 6, 3 and 1 files | `EXT_color_buffer_float` on ES 3.0 and 3.1, core in 3.2 |
+| `GL_QUADS`, `glBegin`, matrix stack, lists | compatibility paths | stay on `api='gl'` |
+
+### Shader dialect
+
+The probe row above is the evidence that text rewriting is enough for the files
+on disk. Eight Python files carry inline sources (`ui/draw.py`,
+`scenegraph/x3dglsl.py`, `scenegraph/shaders.py`, `passes/oit.py`, `passes/bloom.py`,
+`passes/shadersource.py`, and the two generated `resources/simpleshader_*`
+modules) and go through the same function. `x3dglsl.py` already translates
+GLSL 1.x for X3D's shader nodes and gains an ES target.
+
+`ShaderDialect` carries:
+
+- the `#version` text (`320 es`, `310 es`, `300 es`, `330 core`) chosen from the
+  capability's GLSL version;
+- the precision block an ES fragment shader needs, `highp` throughout, with a
+  per-shader `mediump` override left to the mobile phase;
+- an extension table: `GL_ARB_compute_shader`, `GL_ARB_shader_storage_buffer_object`
+  and `GL_ARB_shader_image_load_store` are core in ES 3.1 and are dropped;
+  `GL_ARB_texture_cube_map_array` becomes `GL_EXT_texture_cube_map_array` below
+  3.2; `gl_ClipDistance` adds `GL_EXT_clip_cull_distance`;
+- the geometry stage's header. `shadersource.geometry_stage_source` already picks
+  one by GL version, and gains the `EXT_geometry_shader` form below ES 3.2.
+
+A mechanical rewrite passes Mesa, which is lenient. Adreno, Mali, PowerVR and
+ANGLE's translator reject more, so the compile gate runs on every ES device the
+project can reach, and a rewrite rule added for one device is tested on all.
+
+### Windowing
+
+The window system creates an ES context when `api='gles'`:
+
+| Window system | ES context | Work |
+|---|---|---|
+| `egl` | yes | `chooseConfig` binds `EGL_OPENGL_API` and `configAttributes` asks for `EGL_OPENGL_BIT` (`windowsystem/egl.py`, two lines); both take the API from the definition |
+| `glfw` | yes, through `CLIENT_API` and `CONTEXT_CREATION_API=EGL` hints | the hint block in `windowsystem/glfw.py` |
+| `qt` | yes, `QSurfaceFormat.OpenGLES` | the `openglcontext-qt` format builder |
+| `pygame` | yes, SDL's `GL_CONTEXT_PROFILE_ES` | the context-attribute block |
+| `glut`, `tk`, `wx`, `wgl` | no | a definition naming one raises at `resolveDefinition` |
+| ANGLE on Windows | yes, through PyOpenGL's `angle` platform | spike S1 |
+
+### Phases
+
+| Phase | Work | Exit gate |
+|---|---|---|
+| 0 | Spikes S1 to S4 below | each answered in this file |
+| 1 | `RenderCapabilities` in `renderapi/capabilities.py`; the three existing readers become views of it | `tests/unit` green; a `RenderCapabilities.from_strings` fixture builds an ES 3.0, ES 3.1 and ES 3.2 device with no GL |
+| 2 | `ContextDefinition.api`, `plugins.RenderAPI`, ES in `egl` then `glfw`; an `es_context` fixture beside `gl_context` | `describe_gl()` reports ES 3.2 on this machine; a clear-and-readback test passes on `es_context` |
+| 3 | `ShaderDialect`; every shader assembled for ES in a unit test | all 47 compile units compile on ES 3.0, 3.1 and 3.2 contexts that support them, and on llvmpipe |
+| 4 | The desktop-only table, one row per commit, each with a test on both dialects | no call from the table reaches an ES context; a frame drawn with `PYOPENGL_CHECK_ERRORS` raises no GL error |
+| 5 | ES fallbacks for each absent feature in the table | a capability set with every optional feature off draws the base PBR scene |
+| 6 | Visual parity: the reference-image suite on ES, `oglc-view --api gles`, docs, frame-time A/B | below |
+
+Phase 6 gates:
+
+- the 145 demo scripts render on ES with the existing percentage tolerance; each
+  script that differs is a defect or an entry in a recorded list with its reason;
+- frame time on the hill-runner and towns scenes, `api='gl'`, is within 2% of the
+  commit before phase 1, measured on real data with settled captures (a render
+  change is a default-off change until this A/B passes);
+- `docs/profiles.rst` or a new `docs/renderapi.rst` states the field, the ES
+  floors, the feature table and the window-system matrix, and `docs/structure.rst`
+  and the directory map in `CLAUDE.md` list `renderapi/`.
+
+### PyOpenGL work
+
+Done in PyOpenGL, in this order, each with its own tests there:
+
+1. Decision G: an ES-only platform resolves the `OpenGL.GL` names ES has through
+   the ES library.
+2. `OpenGL.GLES3` gains ES 3.2 (`GLES3_3_2`): geometry and tessellation shaders,
+   cube map arrays, texture buffers, indexed draw buffers, base-vertex draws,
+   border clamp, and the `.pyi` stubs beside them.
+3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
+   name's value, checked by a test, so the engine's 598 constants mean one thing.
+
+## Layer 2: the render device interface, phases 7 to 9
+
+### Shape
+
+The interface sits at the level every modern API has in common. The scene, the
+passes and the materials stay above it and stay API-free.
+
+- **Resources.** Buffer, texture (2D, 3D, cube, array; storage format named by the
+  interface, not by a GL enum), sampler.
+- **Pipelines.** One immutable object per combination of program, vertex layout,
+  primitive topology, blend, depth, stencil, cull and colour formats. GL implements
+  a pipeline as a program, a VAO and a state record applied with a redundancy
+  filter. The other APIs need the object to exist before the draw.
+- **Render passes.** Attachments with load and store actions, replacing
+  `glBindFramebuffer` plus `glClear` plus `glInvalidateFramebuffer`. Tiled GPUs
+  (Apple, most phones) need the load and store actions to avoid copies.
+- **Bindings.** Uniforms, textures and storage buffers grouped into sets bound
+  together. Loose `glUniform*` has no counterpart outside GL.
+- **Commands.** Draw, draw instanced, draw indirect, dispatch, copy, readback, and
+  a timestamp where the device has one.
+
+### Constraints that shape it
+
+- **Python cost.** The towns and hill-runner work found the frame CPU-bound by
+  per-shape Python. The interface must not add a call per GL call. A draw is one
+  call that takes a prebuilt pipeline and a prebuilt binding set, and
+  `passes/glstate.py`, `passes/instancing.py` and `scenegraph/meshpool.py` already
+  collapse state and draws this way. Phase 7 reports the per-frame Python call
+  count before and after each seam.
+- **Uniforms.** The 197 loose `glUniform*` calls in 29 files become uniform-buffer
+  blocks (6 files use them today). That change benefits the GL backend too, since
+  one buffer update replaces many calls, and it lands first inside phase 7.
+- **Clip space and origin.** Metal, Direct3D and WebGPU use clip depth 0 to 1 and a
+  top-left framebuffer origin; GL uses -1 to 1 and bottom-left. One projection helper
+  and one flip flag carry the difference. Both appear in the shadow and
+  reflection passes, which build their own matrices.
+- **Features without an equivalent.** WebGPU has no geometry stage, no
+  `glPolygonMode`, no point size, no triangle fans and no loose uniforms. The wide-line
+  geometry shader (`vrml97_wide_line.geom`) and the multiview geometry stage become
+  instanced quads and instanced draws. Gaussian splats' buffer texture becomes a
+  storage buffer. Each is in the capability model as a feature the API either
+  has or replaces.
+- **Binding limits.** WebGPU's default per-stage limit on sampled textures is 16.
+  The PBR uber-shader's unit count is measured in phase 7 against that limit
+  before the pass is moved.
+
+### Seams, in order of how ready they are
+
+1. `passes/glstate.py`, the context managers that set and restore state, which
+   becomes the GL implementation of pipeline state.
+2. Texture and buffer upload: `texture.py` (57 calls), `gpuupload.py`,
+   `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
+3. Programs: `passes/shaderpass.py` compile and link, and the uniform blocks above.
+4. Render targets: the shadow, reflection, bloom, OIT, IBL and transmission passes,
+   which are the most self-contained users of framebuffers.
+5. The geometry nodes' draws, 1,333 call sites in 61 files, last, because they go
+   through `ArrayGeometry`, `MeshDrawn` and `LevelledMesh`, and moving those three
+   moves most of them.
+
+Each seam lands with the GL implementation passing the whole suite and with the
+frame-time A/B of phase 6.
+
+### Shaders across APIs
+
+Shaders stay in one source language, GLSL, with the existing `#include` and define
+injection. They are not hand-written per API, because 47 compile units written 4
+times is 188 files to keep in step. A target is reached by translation:
+
+- GL and ES, text rewrite (above).
+- WebGPU, Metal and Direct3D, GLSL to SPIR-V to the target language. The tools are
+  naga (inside wgpu, MIT or Apache-2.0), glslang (BSD-3) and SPIRV-Cross
+  (Apache-2.0). All are permissive. Spike S2 settles which and how it ships.
+
+The `layout(location = N)` attribute numbering in `scenegraph/vertexsemantics.py`
+is the vertex-layout contract the pipeline objects reuse.
+
+### WebGPU through wgpu, phase 8
+
+wgpu is the Rust WebGPU implementation Firefox uses for its own WebGPU. It
+reaches Vulkan, Metal and Direct3D 12 from one code base, and has an OpenGL ES
+backend of its own for machines without those. wgpu-native exposes it through a C
+API, and `wgpu` on PyPI (wgpu-py, pygfx) binds that API and bundles the binaries
+in its wheels. The project is MIT licensed. Using it adds Metal and Direct3D 12
+to the engine without writing either, and it adds one runtime dependency, which
+stays optional in the way `opengl_basisu` and Qt are.
+
+What the sources confirm: wgpu-py wraps wgpu-native, runs on Vulkan, Metal and
+D3D12, and takes its API shape from the WebGPU specification. What they do not
+confirm: whether wgpu-py accepts GLSL or only WGSL and SPIR-V, how it presents to
+a GLFW or Qt window, and its threading rules against the engine's background
+upload thread. Spikes S2 and S3 answer those.
+
+### Native APIs, phase 9
+
+A native Metal, Direct3D 12 or Vulkan backend is a decision after phase 8
+reports: its frame time against the GL backend on the hill-runner scene, the
+bindings available for each API from Python, and which platforms users report
+that WebGPU does not serve. The interface from phase 7 is the same one.
+
+## Spikes (phase 0)
+
+| | Question | Done when |
+|---|---|---|
+| S1 | Does an ES-only PyOpenGL platform (ANGLE on Windows) run the engine's `OpenGL.GL` names through the ES library, and does Decision G need more than a platform change? | a clear, an FBO readback and one engine shader draw on ANGLE, or a recorded reason it needs the shim |
+| S2 | Which GLSL to SPIR-V to WGSL path ships as a pip dependency, and does wgpu-py take GLSL directly? | `shaders/pbr.vert` and `pbr.frag` compiled for wgpu, with licences and wheel sizes listed |
+| S3 | Does wgpu-py present into the engine's GLFW and Qt windows, and from which threads can it be called? | a window clears to a colour; thread rules written down |
+| S4 | What ES level does ANGLE's Metal backend reach on macOS, and which ES devices can the project reach for the compile gate (Raspberry Pi 4 and 5 through Mesa, an Android device, llvmpipe)? | each device's ES version and the shader gate run on it |
+
+## Open questions
+
+- Whether `mediump` precision is worth a per-shader override on phones. It needs a
+  device to measure on.
+- Whether the compatibility profile's fixed-function pipeline stays a GL-only
+  feature indefinitely. The engine documents it as test and tutorial support only.
+- Which of the geometry-shader-free replacements (instanced quads, compute
+  expansion) the multiview strategy takes under WebGPU.
+
+## Documentation
+
+Each phase's user-visible change updates `docs/` in the same commit: the `api`
+field and `OPENGLCONTEXT_API` in `docs/profiles.rst`, the window-system matrix in
+`docs/backends.rst`, `docs/structure.rst` and the directory map in `CLAUDE.md` for
+`renderapi/`, and PyOpenGL's own docs for the platform and `GLES3` changes.
 
 ## Relationship to other plans
 
-- [WINDOWSYSTEM-COMPOSITION.md](WINDOWSYSTEM-COMPOSITION.md) separates the
-  window system from the context. The rendering API is a second, independent
-  choice on the same context definition: a window system provides a surface,
-  and the rendering backend draws into it.
+- [WINDOWSYSTEM-COMPOSITION.md](WINDOWSYSTEM-COMPOSITION.md) separates the window
+  system from the context. `api` is the second independent choice on the definition.
 - [CORE-PROFILE-DEFAULT.md](CORE-PROFILE-DEFAULT.md) and
   [CORE-PROFILE-COMPATIBILITY.md](CORE-PROFILE-COMPATIBILITY.md) moved rendering
-  onto shaders and buffers, which is the shape the other APIs share.
-
-## To settle when the plan is written
-
-- The shape of the backend API: its level of abstraction (draw calls and
-  resources, or render passes and materials), and how the existing passes map
-  onto it.
-- Shader sources across APIs: one source language translated per backend, or
-  a source per backend.
-- What happens to the compatibility-profile (fixed-function) path, which has
-  no equivalent outside desktop OpenGL.
-- How PyOpenGL fits: this engine exists partly to exercise PyOpenGL, so the GL
-  and GLES backends stay first-class, and the Python bindings for Vulkan,
-  Metal and Direct3D have to be chosen.
-- Ordering: which backend comes second after GL, and whether GLES is a
-  variant of the GL backend rather than a backend of its own.
+  onto shaders and buffers, the shape every API here shares.
+- [OFFSCREEN-EGL-CONTEXT.md](OFFSCREEN-EGL-CONTEXT.md) provides the EGL device
+  selection the ES test lane runs on.
+- [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) is the CPU-cost baseline the
+  interface is measured against.
+- [MULTI-VIEW-RENDERING.md](MULTI-VIEW-RENDERING.md) owns the geometry-stage
+  strategy that WebGPU needs replaced.
