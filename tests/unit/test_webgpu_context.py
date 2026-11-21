@@ -1,0 +1,62 @@
+"""``api='webgpu'`` as a choice on the definition, before any device is made."""
+
+import pytest
+
+from OpenGLContext import renderoptions
+from OpenGLContext.context import Context
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.renderapi import contexts
+from OpenGLContext.windowsystem import WindowSystemUnavailable
+
+
+class TestTheDefinition:
+    def test_webgpu_is_one_of_the_apis(self):
+        assert 'webgpu' in contexts.APIS
+        assert 'webgpu' in renderoptions.CHOICES['api']
+
+    def test_the_field_takes_it(self):
+        assert ContextDefinition(api='webgpu').api == 'webgpu'
+
+    def test_the_environment_names_it(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_API', 'webgpu')
+        renderoptions.reset_env_cache()
+        try:
+            assert ContextDefinition().api == 'webgpu'
+        finally:
+            renderoptions.reset_env_cache()
+
+    def test_an_unknown_api_names_all_three(self):
+        with pytest.raises(ValueError, match='gl, gles, webgpu'):
+            Context.resolveDefinition(api='vulkan')
+
+
+class TestWhatItCombinesWith:
+    def test_it_asks_for_the_webgpu_window_system(self):
+        assert Context.resolveDefinition(api='webgpu').windowsystem == 'webgpu'
+
+    def test_it_replaces_an_offscreen_default_a_context_class_pinned(self):
+        from OpenGLContext.eglcontext import EGLContext
+
+        definition = EGLContext.resolveDefinition(api='webgpu')
+        assert definition.windowsystem == 'webgpu'
+
+    def test_it_has_no_compatibility_profile(self):
+        with pytest.raises(ValueError, match="api='webgpu'.*profile='compatibility'"):
+            Context.resolveDefinition(api='webgpu', profile='compatibility')
+
+    def test_it_settles_on_the_core_profile(self):
+        assert Context.resolveDefinition(api='webgpu').profile == 'core'
+
+    def test_a_named_window_system_that_cannot_make_it_is_refused(self):
+        with pytest.raises(WindowSystemUnavailable, match="glut.*webgpu"):
+            contexts.require_window_system('webgpu', 'glut')
+
+    def test_the_webgpu_window_system_makes_it_and_only_it(self):
+        assert contexts.require_window_system('webgpu', 'webgpu') is None
+        with pytest.raises(WindowSystemUnavailable, match="webgpu.*gles"):
+            contexts.require_window_system('gles', 'webgpu')
+        with pytest.raises(WindowSystemUnavailable, match="webgpu.*'gl'"):
+            contexts.require_window_system('gl', 'webgpu')
+
+    def test_the_other_apis_are_unchanged(self):
+        assert Context.resolveDefinition(api='gl').windowsystem in ('', 'egl', 'glfw')

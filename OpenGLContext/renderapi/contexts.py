@@ -9,6 +9,11 @@
     asks for is the highest the driver gives from 3.2 down to 3.0, and
     ``definition.version`` lowers the ceiling.  The fixed-function pipeline is
     desktop GL's alone, so ``gles`` with ``profile='compatibility'`` is an error.
+``webgpu``
+    WebGPU through wgpu, which reaches Vulkan, Metal and Direct3D 12.  The
+    context owns a wgpu device and no GL context, and is drawn by
+    :class:`~OpenGLContext.passes.webgpupass.WebGPUPass`.  It has no
+    compatibility profile either.
 
 The window system makes the context, and not every toolkit can make an ES one;
 :func:`require_window_system` says which.
@@ -22,13 +27,14 @@ __all__ = [
     'ES_FLOOR',
     'ES_CEILING',
     'ES_WINDOW_SYSTEMS',
+    'WEBGPU_WINDOW_SYSTEMS',
     'es_versions',
     'require_window_system',
     'settle',
 ]
 
 #: The APIs a definition may name.
-APIS: tuple[str, ...] = ('gl', 'gles')
+APIS: tuple[str, ...] = ('gl', 'gles', 'webgpu')
 
 #: The oldest and newest ES versions the engine asks for.  3.0 has the
 #: framebuffer, instancing, uniform-buffer and immutable-storage calls the
@@ -39,6 +45,14 @@ ES_CEILING: tuple[int, int] = (3, 2)
 #: The window systems that can make an ES context: EGL gives one directly, and
 #: GLFW asks EGL for it.
 ES_WINDOW_SYSTEMS = frozenset(['egl', 'glfw'])
+
+#: The window systems that can make a WebGPU context.  The GL toolkits make GL
+#: contexts and nothing else, so WebGPU has a window system of its own.
+WEBGPU_WINDOW_SYSTEMS = frozenset(['webgpu'])
+
+#: The windowless defaults, which ``api='webgpu'`` takes the place of where a
+#: context class pinned one (``EGLContext`` pins ``egl``).
+_GL_OFFSCREEN = frozenset(['', 'egl', 'wgl', 'offscreen'])
 
 
 def es_versions(requested: Any) -> list[tuple[int, int]]:
@@ -62,27 +76,39 @@ def settle(definition: Any, profile_named: bool = False) -> None:
 
     ``profile_named`` says the caller chose the profile, rather than it being
     the environment's default.  Raises :class:`ValueError` for an API that is
-    not in :data:`APIS`, and for ``gles`` with the compatibility profile named.
-    An ES definition takes the core profile, since ES has no other.
+    not in :data:`APIS`, and for ``gles`` or ``webgpu`` with the compatibility
+    profile named.  Both take the core profile, since they have no other.  A
+    ``webgpu`` definition that names no window system, or the windowless GL
+    default a context class pinned, takes the ``webgpu`` window system.
     """
     api = str(definition.api)
     if api not in APIS:
         raise ValueError('api %r is not one of %s' % (api, ', '.join(APIS)))
-    if api != 'gles':
+    if api == 'gl':
         return
     if profile_named and definition.profile == 'compatibility':
         raise ValueError(
-            "api='gles' has no compatibility profile: ES draws with shaders "
-            "only, so profile='compatibility' needs api='gl'")
+            "api=%r has no compatibility profile: it draws with shaders "
+            "only, so profile='compatibility' needs api='gl'" % (api,))
     definition.profile = 'core'
+    if api == 'webgpu' and str(definition.windowsystem or '') in _GL_OFFSCREEN:
+        definition.windowsystem = 'webgpu'
 
 
 def require_window_system(api: str, name: str) -> None:
     """Raise :class:`~OpenGLContext.windowsystem.WindowSystemUnavailable` where ``name`` cannot make ``api`` contexts."""
-    if api == 'gles' and name not in ES_WINDOW_SYSTEMS:
-        from OpenGLContext.windowsystem import WindowSystemUnavailable
+    from OpenGLContext.windowsystem import WindowSystemUnavailable
 
+    if api == 'gles' and name not in ES_WINDOW_SYSTEMS:
         raise WindowSystemUnavailable(
             "The %r window system cannot make an OpenGL ES context (api='gles'); "
             "the window systems that can: %s"
             % (name, ', '.join(sorted(ES_WINDOW_SYSTEMS))))
+    if api == 'webgpu' and name not in WEBGPU_WINDOW_SYSTEMS:
+        raise WindowSystemUnavailable(
+            "The %r window system cannot make a WebGPU context (api='webgpu'); "
+            "the window systems that can: %s"
+            % (name, ', '.join(sorted(WEBGPU_WINDOW_SYSTEMS))))
+    if api == 'gl' and name in WEBGPU_WINDOW_SYSTEMS:
+        raise WindowSystemUnavailable(
+            "The %r window system makes WebGPU contexts only, not api='gl'" % (name,))
