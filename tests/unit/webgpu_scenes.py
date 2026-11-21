@@ -1352,3 +1352,480 @@ PICK_SCENES = {
     'placements': pick_placements,
     'text': pick_text,
 }
+
+
+# --- Material extensions: factors ---------------------------------------------------------------
+
+def lamps(**fields):
+    """A sun and a bluish point light over a PhysicalMaterial sphere of ``fields``, a dielectric unless they say."""
+    return [sun(), basenodes.PointLight(location=(2, 2, 3), intensity=1.0, color=(0.4, 0.5, 1.0)),
+            mapped(**{'metallic': 0.0, **fields})]
+
+
+def clearcoated():
+    return lamps(colour=(0.7, 0.1, 0.1), roughness=0.6, clearcoat=1.0, clearcoatRoughness=0.05)
+
+
+def clearcoated_metal():
+    return lamps(colour=(0.9, 0.7, 0.3), metallic=1.0, roughness=0.3, clearcoat=0.6, clearcoatRoughness=0.4)
+
+
+def sheened():
+    return lamps(colour=(0.2, 0.1, 0.4), roughness=0.8, sheenColor=(0.9, 0.5, 0.8), sheenRoughness=0.35)
+
+
+def sheened_and_rough():
+    return lamps(colour=(0.1, 0.3, 0.2), roughness=0.9, sheenColor=(0.6, 0.9, 0.5), sheenRoughness=0.9)
+
+
+def specular_dimmed():
+    """A light at the sphere's edge reflects at grazing angles, which the specular factor dims."""
+    return [basenodes.DirectionalLight(direction=(-1.0, -0.1, 0.5), intensity=4.0),
+            mapped(colour=(0.6, 0.2, 0.2), metallic=0.0, roughness=0.3, specular=0.1)]
+
+
+def specular_tinted():
+    return lamps(colour=(0.2, 0.2, 0.6), roughness=0.25, ior=2.0, specularColor=(1.0, 0.4, 0.1))
+
+
+def low_index():
+    return lamps(colour=(0.5, 0.5, 0.5), roughness=0.2, ior=1.1)
+
+
+def high_index():
+    return lamps(colour=(0.5, 0.5, 0.5), roughness=0.2, ior=2.0)
+
+
+def iridescent():
+    return lamps(colour=(0.5, 0.5, 0.5), roughness=0.15, iridescence=1.0, iridescenceIor=1.3,
+                 iridescenceThicknessMin=150.0, iridescenceThicknessMax=500.0)
+
+
+def iridescent_metal():
+    return lamps(colour=(0.9, 0.9, 0.9), metallic=1.0, roughness=0.2, iridescence=0.8,
+                 iridescenceThicknessMin=100.0, iridescenceThicknessMax=400.0)
+
+
+def anisotropic():
+    return lamps(colour=(0.9, 0.8, 0.7), metallic=1.0, roughness=0.4, anisotropyStrength=0.8, anisotropyRotation=0.5)
+
+
+def anisotropic_box():
+    return [sun(), mapped(basenodes.Box(size=(2.5, 2.5, 2.5)), colour=(0.8, 0.8, 0.9), metallic=0.0, roughness=0.35,
+                          anisotropyStrength=0.9)]
+
+
+def emissive_stronger():
+    return lamps(colour=(0.3, 0.3, 0.3), emissiveColor=(0.8, 0.3, 0.1), emissiveStrength=3.0)
+
+
+def translucent():
+    """Light from behind goes through the sphere's shell."""
+    return [basenodes.DirectionalLight(direction=(0.3, -0.2, -1), intensity=2.0),
+            mapped(colour=(0.9, 0.9, 0.9), metallic=0.0, roughness=0.8, diffuseTransmission=0.7,
+                   diffuseTransmissionColor=(0.3, 0.9, 0.3))]
+
+
+def translucent_and_absorbing():
+    return [basenodes.DirectionalLight(direction=(-0.4, -0.3, -1), intensity=2.0),
+            mapped(colour=(0.8, 0.8, 0.8), metallic=0.0, roughness=0.7, diffuseTransmission=1.0, thickness=1.0,
+                   attenuationColor=(0.2, 0.6, 0.8), attenuationDistance=1.5)]
+
+
+def retroreflective():
+    return lamps(colour=(0.6, 0.6, 0.6), roughness=0.3, retroreflection=0.8)
+
+
+def everything_at_once():
+    return lamps(colour=(0.5, 0.2, 0.2), metallic=0.3, roughness=0.4, clearcoat=0.7, clearcoatRoughness=0.1,
+                 sheenColor=(0.4, 0.4, 0.9), sheenRoughness=0.5, specular=0.8, ior=1.8, iridescence=0.5,
+                 emissiveColor=(0.1, 0.0, 0.0))
+
+
+EXTENSION_SCENES = {
+    'clearcoat': clearcoated,
+    'clearcoat on a metal': clearcoated_metal,
+    'sheen': sheened,
+    'rough sheen': sheened_and_rough,
+    'dimmed specular': specular_dimmed,
+    'tinted specular': specular_tinted,
+    'low index of refraction': low_index,
+    'high index of refraction': high_index,
+    'iridescence': iridescent,
+    'iridescent metal': iridescent_metal,
+    'anisotropy': anisotropic,
+    'anisotropic box': anisotropic_box,
+    'stronger emissive': emissive_stronger,
+    'diffuse transmission': translucent,
+    'diffuse transmission with absorption': translucent_and_absorbing,
+    'retroreflection': retroreflective,
+    'every extension': everything_at_once,
+    'clearcoat under the analytic sky': clearcoated,
+    'sheen under the analytic sky': sheened,
+    'diffuse transmission under the analytic sky': translucent,
+    'clearcoat under the probe': clearcoated_metal,
+    'sheen under the probe': sheened,
+    'iridescence under the probe': iridescent_metal,
+    'diffuse transmission under the probe': translucent,
+}
+DEFINITIONS['clearcoat under the analytic sky'] = {'ibl': 'analytic'}
+DEFINITIONS['sheen under the analytic sky'] = {'ibl': 'analytic'}
+DEFINITIONS['diffuse transmission under the analytic sky'] = {'ibl': 'analytic'}
+DEFINITIONS['clearcoat under the probe'] = {'ibl': 'full'}
+DEFINITIONS['sheen under the probe'] = {'ibl': 'full'}
+DEFINITIONS['iridescence under the probe'] = {'ibl': 'full'}
+DEFINITIONS['diffuse transmission under the probe'] = {'ibl': 'full'}
+SCENES.update(EXTENSION_SCENES)
+
+
+# --- Material extensions: maps ------------------------------------------------------------------
+
+def extension_map(red=None, green=None, blue=None, alpha=None, size=16, **fields):
+    """A map of four channels, each ``'x'`` or ``'y'`` (a ramp along the columns or the rows), ``'checker'``,
+    ``'spots'`` or a level from 0 to 1; a channel left out is full."""
+    import numpy as np
+
+    y, x = grid(size)
+    rows = np.full((size, size, 4), 255, np.uint8)
+    for index, kind in enumerate((red, green, blue, alpha)):
+        if kind is None:
+            continue
+        if kind == 'x':
+            values = 30 + x * 225 // (size - 1)
+        elif kind == 'y':
+            values = 30 + y * 225 // (size - 1)
+        elif kind == 'checker':
+            values = np.where(((x // 4 + y // 4) % 2) == 0, 255, 20)
+        elif kind == 'spots':
+            values = np.where(((x % 8) - 4) ** 2 + ((y % 8) - 4) ** 2 < 8, 255, 40)
+        else:
+            values = np.full((size, size), int(kind * 255))
+        rows[..., index] = values
+    return picture_texture(rows, **fields)
+
+
+def coat_map():
+    return lamps(colour=(0.6, 0.1, 0.1), roughness=0.6, clearcoat=1.0, clearcoatRoughness=0.05,
+                 clearcoatTexture=extension_map(red='checker'))
+
+
+def coat_roughness_map():
+    return lamps(colour=(0.1, 0.3, 0.6), roughness=0.6, clearcoat=1.0, clearcoatRoughness=1.0,
+                 clearcoatRoughnessTexture=extension_map(green='y', alpha=0.2))
+
+
+def coat_normal_map():
+    return lamps(colour=(0.5, 0.5, 0.1), roughness=0.7, clearcoat=1.0, clearcoatRoughness=0.1,
+                 clearcoatNormalTexture=bumps(), clearcoatNormalScale=1.5)
+
+
+def coat_with_base_normal_map():
+    return lamps(colour=(0.5, 0.5, 0.1), roughness=0.7, clearcoat=1.0, clearcoatRoughness=0.1,
+                 normalTexture=bumps(), clearcoatTexture=extension_map(red='x'))
+
+
+def sheen_maps():
+    return lamps(colour=(0.1, 0.1, 0.3), roughness=0.8, sheenColor=(1.0, 1.0, 1.0), sheenRoughness=1.0,
+                 sheenColorTexture=weave(), sheenRoughnessTexture=extension_map(alpha='y'))
+
+
+def specular_maps():
+    return lamps(colour=(0.5, 0.2, 0.2), roughness=0.25, ior=2.0, specular=1.0, specularColor=(1.0, 1.0, 1.0),
+                 specularTexture=extension_map(alpha='checker'), specularColorTexture=weave())
+
+
+def iridescence_maps():
+    return lamps(colour=(0.5, 0.5, 0.5), roughness=0.15, iridescence=1.0, iridescenceThicknessMin=100.0,
+                 iridescenceThicknessMax=600.0, iridescenceTexture=extension_map(red='spots'),
+                 iridescenceThicknessTexture=extension_map(green='x'))
+
+
+def anisotropy_map():
+    return lamps(colour=(0.9, 0.8, 0.7), metallic=1.0, roughness=0.4, anisotropyStrength=1.0,
+                 anisotropyTexture=extension_map(red='x', green='y', blue='checker'))
+
+
+def diffuse_transmission_maps():
+    return [basenodes.DirectionalLight(direction=(0.3, -0.2, -1), intensity=2.0),
+            mapped(colour=(0.9, 0.9, 0.9), metallic=0.0, roughness=0.8, diffuseTransmission=1.0,
+                   diffuseTransmissionColor=(1.0, 1.0, 1.0), diffuseTransmissionTexture=extension_map(alpha='checker'),
+                   diffuseTransmissionColorTexture=weave())]
+
+
+def transmission_maps():
+    return [*stripes(), glass(radius=1.3, transmissionTexture=extension_map(red='checker'),
+                              thicknessTexture=extension_map(green='x'))]
+
+
+def maps_of_two_sizes():
+    return lamps(colour=(0.6, 0.1, 0.1), roughness=0.5, clearcoat=1.0, clearcoatRoughness=0.1,
+                 sheenColor=(0.8, 0.8, 0.2), sheenRoughness=0.5,
+                 clearcoatTexture=extension_map(red='checker', size=8),
+                 sheenRoughnessTexture=extension_map(alpha='y', size=32))
+
+
+def maps_through_a_transform():
+    transform = basenodes.TextureTransform(scale=(2.0, 2.0), rotation=0.3, translation=(0.1, 0.0))
+    return [sun(), mapped(appearance_fields={'textureTransform': transform}, colour=(0.6, 0.1, 0.1), metallic=0.0,
+                          roughness=0.5, clearcoat=1.0, clearcoatRoughness=0.05,
+                          clearcoatTexture=extension_map(red='checker'))]
+
+
+def maps_of_a_second_coordinate_set():
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)]),
+        coordIndex=[0, 1, 2, 3, -1], solid=False,
+        texCoord=basenodes.TextureCoordinate(point=[(0, 0), (0, 0), (0, 0), (0, 0)]))
+    return [sun(), mapped(face, colour=(0.6, 0.1, 0.1), metallic=0.0, roughness=0.5, clearcoat=1.0,
+                          clearcoatRoughness=0.05, clearcoatTexture=extension_map(red='x'))]
+
+
+EXTENSION_MAP_SCENES = {
+    'clearcoat map': coat_map,
+    'clearcoat roughness map': coat_roughness_map,
+    'clearcoat normal map': coat_normal_map,
+    'clearcoat over a normal map': coat_with_base_normal_map,
+    'sheen maps': sheen_maps,
+    'specular maps': specular_maps,
+    'iridescence maps': iridescence_maps,
+    'anisotropy map': anisotropy_map,
+    'diffuse transmission maps': diffuse_transmission_maps,
+    'transmission and thickness maps': transmission_maps,
+    'extension maps of two sizes': maps_of_two_sizes,
+    'extension maps through a texture transform': maps_through_a_transform,
+}
+DEFINITIONS['transmission and thickness maps'] = {'transmission': 'full'}
+SCENES.update(EXTENSION_MAP_SCENES)
+
+
+def coated_spheres():
+    """Twelve spheres of one clearcoated material, each a colour of its own, which batch with the coat they share."""
+    def make(index):
+        return mapped(basenodes.Sphere(radius=0.6), colour=tint(index, 12), metallic=0.0, roughness=0.5,
+                      clearcoat=1.0, clearcoatRoughness=0.1)
+
+    return [sun()] + ring(12, 2.6, make)
+
+
+def spheres_of_different_coats():
+    """Twelve spheres whose clearcoat grows from none to full: each coat is a group of its own."""
+    def make(index):
+        return mapped(basenodes.Sphere(radius=0.6), colour=(0.7, 0.2, 0.2), metallic=0.0, roughness=0.5,
+                      clearcoat=index / 11.0, clearcoatRoughness=0.1)
+
+    return [sun()] + ring(12, 2.6, make)
+
+
+EXTENSION_INSTANCE_SCENES = {
+    'clearcoated spheres in one group': coated_spheres,
+    'spheres of different coats': spheres_of_different_coats,
+}
+SCENES.update(EXTENSION_INSTANCE_SCENES)
+
+
+# --- Documents lit by X3D's rules ---------------------------------------------------------------
+
+def document(body, lights=b'', headlight=False, extra=b''):
+    """A scene read from X3D text, so that X3D's lighting rules draw it: ``body`` is the shapes."""
+    from OpenGLContext.loaders.loader import Loader
+
+    navigation = b'' if headlight else b"<NavigationInfo headlight='false'/>"
+    text = (b"<X3D version='4.0'><Scene><Viewpoint position='0 0 6' fieldOfView='1.0'/>"
+            + navigation + extra + lights + body + b"</Scene></X3D>")
+    return Loader.loads(text, 'parity.x3d')
+
+
+SPHERE = b"<Sphere radius='1.8'/>"
+PIXELS = b"<PixelTexture image='2 2 3 0xFF0000 0x00FF00 0x0000FF 0xFFFF00'/>"
+
+
+def shape(appearance, geometry=SPHERE):
+    return b"<Shape><Appearance>" + appearance + b"</Appearance>" + geometry + b"</Shape>"
+
+
+SUN = b"<DirectionalLight direction='-1 -1 -1' intensity='1' global='true'/>"
+
+
+def phong_sphere():
+    return document(shape(b"<Material diffuseColor='0.8 0.3 0.2' specularColor='0.6 0.6 0.6' shininess='0.5'/>"), SUN)
+
+
+def headlit_material():
+    return document(shape(b"<Material diffuseColor='0.2 0.6 0.8' specularColor='0.4 0.4 0.4' shininess='0.3'/>"),
+                    headlight=True)
+
+
+def point_and_spot_lights():
+    lights = (b"<PointLight location='3 2 3' color='1 0.6 0.4' intensity='0.9' ambientIntensity='0.2' "
+              b"attenuation='1 0.1 0.02' radius='20'/>"
+              b"<SpotLight location='-3 3 4' direction='1 -1 -1.5' beamWidth='0.3' cutOffAngle='0.8' "
+              b"color='0.4 0.6 1' intensity='1.2' radius='30'/>")
+    return document(shape(b"<Material diffuseColor='0.8 0.8 0.8' specularColor='0.7 0.7 0.7' shininess='0.4' "
+                          b"ambientIntensity='0.3'/>"), lights)
+
+
+def ambient_light():
+    return document(shape(b"<Material diffuseColor='0.7 0.4 0.2' ambientIntensity='0.8'/>"),
+                    b"<DirectionalLight direction='-1 -1 -1' intensity='0.5' ambientIntensity='0.6'/>"
+                    b"<DirectionalLight direction='1 0 -1' intensity='0.2' ambientIntensity='0.3' global='true'/>")
+
+
+def phong_textured():
+    return document(shape(b"<Material diffuseColor='1 1 1' specularColor='0.5 0.5 0.5' shininess='0.5'/>" + PIXELS), SUN)
+
+
+def emissive_phong():
+    return document(shape(b"<Material diffuseColor='0.2 0.2 0.2' emissiveColor='0.5 0.1 0.0' transparency='0.3'/>"), SUN)
+
+
+def unlit_textured():
+    return document(shape(PIXELS, b"<Box size='2.5 2.5 2.5'/>"), SUN)
+
+
+def unlit_plain():
+    return document(shape(b"", b"<Box size='2.5 2.5 2.5'/>"), SUN)
+
+
+def x3d_vertex_colours():
+    geometry = (b"<IndexedFaceSet coordIndex='0 1 2 -1' solid='false' colorPerVertex='true'>"
+                b"<Coordinate point='-2 -2 0 2 -2 0 0 2 0'/><Color color='1 0 0 0 1 0 0 0 1'/></IndexedFaceSet>")
+    return document(shape(b"<Material diffuseColor='1 1 1' specularColor='0.3 0.3 0.3'/>", geometry), SUN)
+
+
+def fogged_phong():
+    return document(shape(b"<Material diffuseColor='0.8 0.3 0.2'/>"), SUN,
+                    extra=b"<Fog fogType='LINEAR' color='0.5 0.5 0.7' visibilityRange='9'/>")
+
+
+def two_sided_cylinder():
+    """An open tube, seen from outside by its front faces and from inside by its back faces."""
+    appearance = (b"<TwoSidedMaterial diffuseColor='0.9 0.2 0.2' backDiffuseColor='0.2 0.3 0.9' "
+                  b"specularColor='0.4 0.4 0.4' backSpecularColor='0.6 0.6 0.1' shininess='0.4' backShininess='0.2' "
+                  b"separateBackColor='true'/>")
+    geometry = b"<Cylinder radius='1.5' height='3' top='false' bottom='false' solid='false'/>"
+    return document(b"<Transform rotation='1 0 0 -0.6'>" + shape(appearance, geometry) + b"</Transform>", SUN)
+
+
+def two_sided_the_same():
+    """A TwoSidedMaterial that does not separate its back colours lights both sides alike."""
+    geometry = b"<Cylinder radius='1.5' height='3' top='false' bottom='false' solid='false'/>"
+    return document(b"<Transform rotation='1 0 0 -0.6'>" + shape(
+        b"<TwoSidedMaterial diffuseColor='0.2 0.8 0.3' backDiffuseColor='0.9 0.9 0.1'/>", geometry) + b"</Transform>", SUN)
+
+
+def filled_with_hatch():
+    fill = b"<FillProperties filled='true' hatched='true' hatchStyle='5' hatchColor='1 1 0'/>"
+    return document(shape(b"<Material diffuseColor='0.2 0.5 0.8'/>" + fill), SUN)
+
+
+def not_filled():
+    fill = b"<FillProperties filled='false' hatched='true' hatchStyle='6' hatchColor='0 1 0'/>"
+    return document(shape(b"<Material diffuseColor='0.2 0.5 0.8'/>" + fill), SUN)
+
+
+def hatch_styles():
+    fills = [b"<FillProperties hatched='true' hatchStyle='%d' hatchColor='1 1 1'/>" % style for style in (1, 2, 3, 4)]
+    shapes = [b"<Transform translation='%d 0 0'>" % (-3 + 2 * index) + shape(
+        b"<Material diffuseColor='0.8 0.2 0.5'/>" + fill, b"<Box size='1.6 1.6 1.6'/>") + b"</Transform>"
+        for index, fill in enumerate(fills)]
+    return document(b"".join(shapes), SUN)
+
+
+def scoped_light():
+    """A directional light is scoped to its group by default: the box outside it is not lit by it."""
+    inside = (b"<Group><DirectionalLight direction='-1 -1 -1' intensity='1'/>" + shape(
+        b"<Material diffuseColor='0.8 0.4 0.2'/>", b"<Sphere radius='1.0'/>") + b"</Group>")
+    outside = b"<Transform translation='3 0 0'>" + shape(
+        b"<Material diffuseColor='0.2 0.4 0.8'/>", b"<Box size='1.5 1.5 1.5'/>") + b"</Transform>"
+    return document(inside + outside, b"<PointLight location='0 4 4' intensity='0.3' global='true'/>")
+
+
+def spot_in_a_document():
+    """A spot above and in front of a wall: its cone is a linear ramp from the beam width to the cut-off angle."""
+    return document(shape(b"<Material diffuseColor='0.8 0.8 0.8' specularColor='0.5 0.5 0.5' shininess='0.3'/>",
+                          b"<Box size='8 8 0.3'/>"),
+                    b"<SpotLight location='1 2 5' direction='-0.2 -0.4 -1' beamWidth='0.15' cutOffAngle='0.5' "
+                    b"intensity='1.5'/>")
+
+
+def baked_light_in_code():
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, -2, 0), (0, 2, 0)]),
+        coordIndex=[0, 1, 2, -1], color=basenodes.Color(color=[(1, 0.2, 0.2), (0.2, 1, 0.2), (0.2, 0.2, 1)]),
+        colorPerVertex=True, solid=False)
+    return [sun(), mapped(face, colour=(0.8, 0.8, 0.8), metallic=0.0, roughness=0.5, bakedLight=True)]
+
+
+DOCUMENT_SCENES = {
+    'a document material': phong_sphere,
+    'a document material under the headlight': headlit_material,
+    'a document point and spot light': point_and_spot_lights,
+    'a document ambient intensity': ambient_light,
+    'a document textured material': phong_textured,
+    'a document emissive transparent material': emissive_phong,
+    'a document unlit texture': unlit_textured,
+    'a document with no appearance': unlit_plain,
+    'a document with vertex colours': x3d_vertex_colours,
+    'a document with fog': fogged_phong,
+    'a two sided material': two_sided_cylinder,
+    'a two sided material of one colour': two_sided_the_same,
+    'a hatched fill': filled_with_hatch,
+    'an unfilled hatch': not_filled,
+    'the hatch styles': hatch_styles,
+    'a scoped light': scoped_light,
+    'a document spot light': spot_in_a_document,
+    'baked light': baked_light_in_code,
+    'a document gouraud': phong_textured,
+    'a document flat': phong_sphere,
+    'a document phong': phong_textured,
+    'a document textured flat': phong_textured,
+    'a document in linear light': phong_textured,
+    'a document with exposure': phong_sphere,
+    'a document with the hill curve': phong_sphere,
+    'a document with bloom': phong_sphere,
+    'an engine scene flat': sphere,
+    'an engine box flat': box,
+}
+DEFINITIONS['a document gouraud'] = {'shading': 'gouraud'}
+DEFINITIONS['a document flat'] = {'shading': 'flat'}
+DEFINITIONS['a document phong'] = {'shading': 'phong'}
+DEFINITIONS['a document textured flat'] = {'shading': 'flat'}
+DEFINITIONS['a document in linear light'] = {'colorSpace': 'linear'}
+DEFINITIONS['a document with exposure'] = {'exposure': 1.8}
+DEFINITIONS['a document with the hill curve'] = {'toneMapping': 'aces_hill'}
+DEFINITIONS['a document with bloom'] = {'bloom': True}
+DEFINITIONS['an engine scene flat'] = {'shading': 'flat'}
+DEFINITIONS['an engine box flat'] = {'shading': 'flat'}
+SCENES.update(DOCUMENT_SCENES)
+
+# --- Shading as edges and corners ---------------------------------------------------------------
+
+def wire_scene(geometry=SPHERE):
+    """``geometry`` of a document, turned and moved a little so that no edge lies on the boundary of two rows of pixels."""
+    return lambda: document(b"<Transform translation='0.013 0.017 0' rotation='0.3 1 0.2 0.1'>" + shape(
+        b"<Material diffuseColor='0.9 0.5 0.2'/>", geometry) + b"</Transform>", SUN)
+
+
+def bent_sheet():
+    """A strip of triangles bent into a curve, with no back to cull: both sides are drawn."""
+    points = b' '.join(b'%.3f %.3f %.3f' % (x, y, 0.4 * x * x - 0.5) for y in (-1.6, 0.0, 1.6) for x in (-2.4, -0.8, 0.8, 2.4))
+    faces = b' '.join(b'%d %d %d -1' % corners for row in range(2) for column in range(3) for corners in (
+        (4 * row + column, 4 * row + column + 1, 4 * row + column + 5),
+        (4 * row + column, 4 * row + column + 5, 4 * row + column + 4)))
+    return (b"<IndexedFaceSet solid='false' coordIndex='" + faces + b"'><Coordinate point='" + points
+            + b"'/></IndexedFaceSet>")
+
+
+WIRE_SCENES = {
+    'a wireframe box': wire_scene(b"<Box size='2.5 2.5 2.5'/>"),
+    'a wireframe sphere': wire_scene(b"<Sphere radius='1.8'/>"),
+    'a wireframe of a sheet drawn on both sides': wire_scene(bent_sheet()),
+    'points of a box': wire_scene(b"<Box size='2.5 2.5 2.5'/>"),
+    'points of a sphere': wire_scene(b"<Sphere radius='1.8'/>"),
+    'a wireframe engine sphere': sphere,
+    'a wireframe of a moved box': lambda: [sun(), basenodes.Transform(rotation=(0.3, 1, 0.2, 0.6), translation=(0.5, 0.01, 0), children=[
+        lit(basenodes.Box(size=(2.5, 2.5, 2.5)))])],
+}
+for name in WIRE_SCENES:
+    DEFINITIONS[name] = {'shading': 'point' if name.startswith('points') else 'wireframe'}
+SCENES.update(WIRE_SCENES)

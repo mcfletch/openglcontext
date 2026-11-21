@@ -39,6 +39,15 @@ LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a b
 #: the other.  The largest difference stays 1 of 255.
 ROUNDED_MEAN = {'transparent background': 1.0, 'cube background of part transparent sides': 1.0,
                 'hdr background with the hill curve': 1.0}
+#: Scenes whose extension maps differ in size.  WebGPU reads the maps of one material from one array, so a
+#: smaller picture is resampled to the largest bilinearly and then filtered again by the sampler, where GL
+#: filters the picture itself once.  The largest difference allowed for each, and the mean.
+RESAMPLED = {'extension maps of two sizes': (16, 0.3)}
+#: Scenes whose polygons are drawn as edges.  GL rasterises a line by the diamond-exit rule and Vulkan as a
+#: one pixel wide rectangle, which lights the pixels of a diagonal line differently, so the edges are
+#: compared as coverage: each lit pixel has a lit pixel of the other picture within one pixel, the counts of lit
+#: pixels differ by at most 12%, and the mean brightness of the lit pixels by at most 10%.
+WIRE_SCENES = {name for name in scenes.WIRE_SCENES if not name.startswith('points')}
 
 
 class _Errors(logging.Handler):
@@ -98,10 +107,36 @@ def test_the_picture_matches_desktop_gl(name):
     assert_the_pictures_match(name, desktop, webgpu)
 
 
+def near(lit):
+    """``lit`` and the pixels next to it."""
+    found = lit.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            found |= np.roll(np.roll(lit, dy, axis=0), dx, axis=1)
+    return found
+
+
+def assert_the_wires_match(name, desktop, webgpu):
+    gl_lit, wg_lit = desktop.sum(axis=2) > 0, webgpu.sum(axis=2) > 0
+    stray = int((wg_lit & ~near(gl_lit)).sum() + (gl_lit & ~near(wg_lit)).sum())
+    assert stray <= 0.01 * gl_lit.sum(), '%s: %d lit pixels have none of the other picture beside them' % (name, stray)
+    assert abs(int(wg_lit.sum()) - int(gl_lit.sum())) <= 0.12 * gl_lit.sum(), (
+        '%s: %d lit pixels on WebGPU, %d on GL' % (name, wg_lit.sum(), gl_lit.sum()))
+    gl_mean, wg_mean = desktop[gl_lit].mean(), webgpu[wg_lit].mean()
+    assert abs(gl_mean - wg_mean) <= 0.1 * gl_mean, '%s: mean brightness %.1f on WebGPU, %.1f on GL' % (name, wg_mean, gl_mean)
+
+
 def assert_the_pictures_match(name, desktop, webgpu):
     assert desktop.any(), 'the desktop picture is empty'
     assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
+    if name in WIRE_SCENES:
+        return assert_the_wires_match(name, desktop, webgpu)
     difference = np.abs(desktop - webgpu).max(axis=2)
+    if name in RESAMPLED:
+        largest, mean = RESAMPLED[name]
+        assert difference.max() <= largest, '%s: the largest channel difference is %d' % (name, difference.max())
+        assert float(difference.mean()) <= mean
+        return
     if name in LINE_END_PIXELS:
         assert int((difference > MAX_DIFFERENCE).sum()) <= LINE_END_PIXELS[name], (
             '%s: %d pixels differ by more than %d' % (name, (difference > MAX_DIFFERENCE).sum(), MAX_DIFFERENCE))

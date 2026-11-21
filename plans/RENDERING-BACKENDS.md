@@ -623,7 +623,24 @@ frames in each of three runs): 3.36, 3.36 and 3.58 ms a frame, and 7.53, 7.70 an
 texel reads). A frame with no event is unchanged: `prepare` for 1500 spheres is 16.8, 16.9 and 16.7 ms against 17.0, 16.6 and 16.7 ms before the work of this branch's
 transparency and picking steps (lavapipe, median of 60).
 
-Not drawn on WebGPU: the material extensions' maps,
-X3D's Phong lighting for a document and the overlay UI. Presenting into a GLFW or rendercanvas window is not done.
+Increment 2026-11-21 (material extensions, branch `wgpu-parity`): clearcoat (with its roughness and normal map), sheen, specular and `ior`,
+iridescence, anisotropy, diffuse transmission, retroreflection, emissive strength, and the transmission and thickness maps are drawn with the
+formulas of `pbr.frag` (`shaders/pbr_lit.wgsl`, `shaders/brdf_terms.wgsl` for the terms `ibl.wgsl` shares, `passes/webgpumaterial.py`). The factors
+are at the end of the `Mapping` block; the 14 extension maps are the layers of one `rgba8unorm` array texture with mips, resampled bilinearly to the largest
+map and read through the first map's sampler (GL reads each with its own; parity holds where the maps agree in size, and differs by up to 13 of 255 where one is
+resampled by 4). The BRDF table's blue channel is the sheen directional albedo, 512 uniform samples of the Charlie lobe. Thirty-six parity scenes
+(factors, each map alone, maps through a transform and a second coordinate set, instanced groups of one coat and of twelve): at most 1 of 255, mean under 0.08,
+apart from the two sizes. `pbr.frag`'s `irF0FromIor` squares its ratio, since `pow` of a negative ratio is undefined and gave NaN on a GPU. Not done: volume scatter,
+the retroreflection and scatter maps, `SpecularGlossinessMaterial`.
+
+Increment 2026-11-21 (document lighting, branch `wgpu-parity`): a document's Material is drawn by X3D's Phong equation (per-light ambient intensity, X3D attenuation,
+radius and linear spot cone, `shininess * 128`), with the `flat`, `gouraud` and `phong` shadings, the display values of a document (exposure, tone curve, linear light
+only for `colorSpace` linear), light scope per draw, `TwoSidedMaterial` and back materials, `FillProperties` hatches and unfilled polygons, unlit documents, and baked
+vertex light. The `point` and `wireframe` shadings draw the triangles' corners and edges: one instance a triangle, the vertices read from storage buffers of the mesh, a triangle
+the draw's culling drops put beyond the far plane. `Object` grew to 208 bytes (the scope vector) and `Mapping` to 320. Thirty-three parity scenes: at most 1 of 255, mean under 0.08; points and
+box edges identical; the edges of other meshes light pixels that differ from GL's by up to a pixel (coverage compared: no lit pixel is without a lit pixel of the other picture beside it,
+counts of lit pixels within 12%). Not drawn: texture projectors, `MultiTexture`, cube and 3D textures, shading modes in the compatibility sense for lines and points.
+
+Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture` and the overlay UI. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

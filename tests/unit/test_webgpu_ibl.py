@@ -6,6 +6,8 @@ one has the same irradiance and radiance everywhere, and a cube with one bright 
 on the side that faces it.
 """
 
+import math
+
 import numpy as np
 import pytest
 
@@ -170,6 +172,64 @@ class TestAUniformEnvironment:
     def test_a_rough_surface_seen_at_a_grazing_angle_reflects_less(self, device, probe):
         table = read(device, probe.brdf)
         assert table[-1, 8, 0] + table[-1, 8, 1] < table[0, -1, 0] + table[0, -1, 1] - 0.3
+
+
+def charlie_albedo(n_dot_v, roughness, samples=512):
+    """The Charlie lobe times the cosine, integrated over the hemisphere by the table's own uniform samples."""
+    def radical(i):
+        bits = int(i)
+        reversed_bits = int('{:032b}'.format(bits)[::-1], 2)
+        return reversed_bits * 2.3283064365386963e-10
+
+    alpha_g = max(roughness, 1e-6) ** 2
+
+    def helper(x):
+        k = (1.0 - alpha_g) ** 2
+        a, b, c = 21.5473 + (25.3245 - 21.5473) * k, 3.82987 + (3.32435 - 3.82987) * k, 0.19823 + (0.16801 - 0.19823) * k
+        d, e = -1.97760 + (-1.27393 + 1.97760) * k, -4.32054 + (-4.85967 + 4.32054) * k
+        return a / (1.0 + b * x ** c) + d * x + e
+
+    def lam(cosine):
+        if abs(cosine) < 0.5:
+            return math.exp(helper(cosine))
+        return math.exp(2.0 * helper(0.5) - helper(1.0 - cosine))
+
+    view = np.array([math.sqrt(1.0 - n_dot_v ** 2), 0.0, n_dot_v])
+    total = 0.0
+    for i in range(samples):
+        cos_t = radical(i)
+        sin_t = math.sqrt(max(1.0 - cos_t * cos_t, 0.0))
+        phi = 2.0 * math.pi * i / samples
+        light = np.array([math.cos(phi) * sin_t, math.sin(phi) * sin_t, cos_t])
+        if light[2] <= 0.0:
+            continue
+        half = view + light
+        half /= np.linalg.norm(half)
+        sin2h = max(1.0 - half[2] ** 2, 0.0078125)
+        distribution = (2.0 + 1.0 / alpha_g) * sin2h ** (0.5 / alpha_g) / (2.0 * math.pi)
+        visibility = min(max(1.0 / ((1.0 + lam(n_dot_v) + lam(light[2])) * 4.0 * n_dot_v * light[2]), 0.0), 1.0)
+        total += distribution * visibility * light[2]
+    return total * 2.0 * math.pi / samples
+
+
+class TestTheSheenChannelOfTheTable:
+    """The blue channel is the directional albedo of the sheen lobe, as ibl_brdf.frag integrates it."""
+
+    @pytest.fixture(scope='module')
+    def table(self, device):
+        probe = probes.build_probe(device, probes.EnvironmentSource(
+            'equirect', ('equirect', 1), np.full((8, 16, 3), 1.0, np.float32)))
+        return read(device, probe.brdf)
+
+    @pytest.mark.parametrize('n_dot_v, roughness', [(0.5, 0.5), (0.9, 0.2), (0.2, 0.8)])
+    def test_the_albedo_is_the_integral_of_the_lobe(self, table, n_dot_v, roughness):
+        # texel (column, row) is at ((column + 0.5) / 256, (row + 0.5) / 256) of the table
+        column, row = int(n_dot_v * 256), int(roughness * 256)
+        expected = charlie_albedo((column + 0.5) / 256, (row + 0.5) / 256)
+        assert table[row, column, 2] == pytest.approx(expected, rel=0.05, abs=0.01)
+
+    def test_a_rougher_sheen_takes_more_of_the_light(self, table):
+        assert table[200, 128, 2] > table[40, 128, 2]
 
 
 class TestACubeWithOneBrightFace:

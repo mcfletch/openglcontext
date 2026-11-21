@@ -292,13 +292,109 @@ the base colour texel's and the vertex colour's) is under ``alphaCutoff``, and
 with a ``transparency`` or a base colour image that has an alpha channel.
 
 A draw binds six textures and six samplers for the maps, a white texture standing
-in for each map the material lacks.  The shadow maps add two textures (the map array and
+in for each map the material lacks, and the array of extension maps with its sampler
+(:ref:`webgpu-material-extensions`).  The shadow maps add two textures (the map array and
 the cube array) and a comparison sampler, the environment probe three textures and a
-sampler, and the glass backdrop a texture: 12 of the 16 sampled textures and 8 of
+sampler, and the glass backdrop a texture: 13 of the 16 sampled textures and 9 of
 the 16 samplers WebGPU allows a stage by default.  Lines, points, the background and shadow depth passes
 bind none of them.  A draw reads a map's pixels as ``rgba8unorm`` texels, a Basis
-Universal image as its first level decoded.  The maps of the material extensions
-(clearcoat, sheen, transmission and the others) are not read.
+Universal image as its first level decoded.
+
+.. _webgpu-material-extensions:
+
+Material extensions
+~~~~~~~~~~~~~~~~~~~
+
+A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.frag``:
+
+* ``clearcoat``, ``clearcoatRoughness`` and the clearcoat normal map: a second GGX lobe
+  of fixed F0 0.04 over the surface, driven by the geometric normal (the clearcoat
+  normal map turns it, the base normal map does not), which takes the energy it reflects
+  from the diffuse and specular terms below it and reflects the environment too.
+* ``sheenColor`` and ``sheenRoughness``: the Charlie distribution with the Estevez-Kulla
+  visibility for each light, and for the environment the sheen's directional albedo, which
+  the base layer gives up.  The albedo is the blue channel of the BRDF table in the
+  ``full`` probe, built with ``shaders/ibl.wgsl``, and ``pbr.frag``'s fit of the roughness
+  and the view cosine in the analytic sky and with image-based light off.
+* ``specular`` and ``specularColor``: the colour tints the dielectric F0 that ``ior``
+  gives, and the factor is the reflectance at grazing angles.  A metal keeps a grazing
+  reflectance of 1.
+* ``ior``: the dielectric F0 of every draw, glass or not.
+* ``iridescence``, ``iridescenceIor`` and the thickness range with its map: the thin-film
+  Fresnel of the Khronos reference, turned back into an F0 that the lobes' Schlick term
+  reproduces.
+* ``anisotropyStrength``, ``anisotropyRotation`` and the anisotropy map: the specular lobe
+  stretched along a direction in the tangent plane, and the reflection of the environment
+  bent toward the bitangent.  A vertex with no tangent is lit without it.
+* ``emissiveStrength``: a multiplier on the emissive colour.
+* ``diffuseTransmission`` and its colour: light on the far side of the surface, by the
+  back-facing cosine, and the environment behind it, take the colour (times the volume's
+  ``attenuationColor`` where it has an attenuation distance) in proportion to the factor,
+  which the reflected diffuse light gives up.
+* ``retroreflection``: the specular lobes evaluated with the view mirrored about the normal,
+  blended in by the factor.
+* ``transmission``, ``thickness``, ``attenuationColor``, ``attenuationDistance`` and
+  ``dispersion`` are :ref:`webgpu-transmission`; the transmission and thickness maps scale
+  the factors.
+
+The maps of the extensions (14 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
+layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
+has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
+block (288 bytes), so two draws with different extension factors are separate instanced groups.
+Each map reads the coordinate set and transform of its channel, as the core maps do.  The
+maps of one material are resampled bilinearly to the largest width and height among them,
+and are read through the first of their sampler states (filters and edge rules), where GL
+reads each with its own.  Where a material's extension maps agree in size, the picture is GL's.
+Colour maps (specular colour, sheen colour, diffuse transmission colour) are decoded from sRGB
+where the frame is lit in linear light.  The tangents an anisotropic material or a clearcoat
+normal map reads are the geometry's, or the estimate of the core normal map.
+
+Not drawn: volume scatter and its maps, the retroreflection and scatter maps (the factor is
+read), and ``SpecularGlossinessMaterial``.
+
+.. _webgpu-document-lighting:
+
+Document lighting and shading
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
+(``lighting``, :mod:`OpenGLContext.lighting`); a scene built in code is lit by the engine's.
+``pbr_lit.wgsl`` reads the draw's flag bits (``pbrpass.PHONG_BIT``, ``DISPLAYED_BIT``,
+``BAKED_LIGHT_BIT``) from its ``Mapping`` block and does what ``pbr.frag`` does for each.
+
+* A document's ``Material`` is drawn by X3D's equation (19775-1, 17.2.2.5) on the colour values as
+  given: the emissive colour plus, for each light, ``shadow * attenuation * (ambient + diffuse + specular)``.
+  The ambient term is the light's ``ambientIntensity`` times its colour times the Material's
+  ``ambientIntensity`` and diffuse colour, the specular term has no ``N.L`` condition, and the exponent
+  is ``128 * shininess`` (1 where ``shininess`` is 0).  The attenuation is ``1 / max(c0 + c1 d + c2 d^2, 1)``
+  and 0 past a light's ``radius``; a spot's cone is a ramp linear in the cosine from the cut-off angle to the
+  beam width.  The occlusion map scales the sum of the lights, the ambient, shininess and specular
+  maps are on the channels the GL pass gives them (the light map, the alpha of the metallic-roughness map and
+  the specular colour map), and the headlight is on unless a ``NavigationInfo`` turns it off.  A scene with no
+  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are not drawn.
+* The colours X3D gives as displayed (a ``Material``, an unlit appearance, lines, points and backgrounds) take
+  the context's exposure and tone curve, and are lit in linear light only where ``colorSpace`` is ``linear``.
+* ``shading`` (:mod:`OpenGLContext.passes.shading`): ``phong`` multiplies the diffuse colour by the texture;
+  ``gouraud``, which ``auto`` chooses for a document, lights the Material without its textures and multiplies
+  the result by the main texture; ``flat`` lights each face with the normal worked out from the derivatives
+  of its eye-space position, which is the vertex normal's replacement for every material.
+* ``point`` and ``wireframe`` draw each triangle's three corners or three edges: a vertex shader reads the
+  mesh from storage buffers, one instance for each triangle, and a triangle the draw's culling would drop
+  (the winding of its corners as the eye sees them against the geometry's ``solid`` and ``ccw``) is put beyond
+  the far plane.  The edges are shaded as the filled triangles are, lit and fogged, one pixel wide.  GL rasterises
+  a line by the diamond-exit rule and Vulkan as a rectangle, so a diagonal edge lights different pixels: the
+  pictures agree to within a pixel (``tests/unit/test_webgpu_parity.py`` compares coverage), and points
+  are the same pixels.  These draws are not instanced and read no tangents; a shadow map and a pick still
+  draw the triangles.
+* A light whose ``global`` is false (X3D's default for a ``DirectionalLight``) lights only the descendants of
+  its parent group (:mod:`OpenGLContext.passes.lightscope`): each draw carries a bit for each light it is
+  outside, in the last vector of its ``Object`` block, and the shader skips those lights.
+* ``TwoSidedMaterial``, and an appearance's back material, on a geometry that is not ``solid``: the front
+  faces are drawn with the material and the back faces with the back material, each draw culling the other.
+* ``FillProperties``: ``filled`` false draws only the hatch, and a hatch style 1 to 6 colours the pixels of
+  its lines, spaced 8 pixels, in the window's coordinates counted from the bottom row as GL counts them.
+* Vertex colours that are baked light (``bakedLight``) are added to the surface as emission, and their alpha
+  scales the ambient light and the environment reflection.
 
 .. _webgpu-backgrounds:
 
@@ -349,8 +445,8 @@ environment and the build, and ``pbr_lit.wgsl`` reads the result as ``pbr.frag``
   each read from the mip level of the environment cube its solid angle asks for),
   and a surface of roughness ``r`` reads level ``4 r`` between levels;
 * the BRDF table, 256 texels a side: the split-sum scale in red and bias in green at
-  (cosine of the view angle, roughness).  The sheen directional albedo that GL keeps in
-  blue is not built, since sheen is not drawn.
+  (cosine of the view angle, roughness), and in blue the sheen lobe's directional albedo
+  at (cosine, sheen roughness), 512 uniform samples of the Charlie lobe times the cosine.
 
 The environment is the first of these that exists:
 
@@ -419,7 +515,8 @@ its dielectric F0 from ``ior``.
 The glass lives in the ``Mapping`` block of a draw, so a glass draw is never part of an
 instanced group.  A draw whose appearance blends (``alphaMode`` ``BLEND``, a ``transparency``)
 is drawn with the blended draws and transmits nothing, in every mode.  The transmission
-and thickness maps, diffuse transmission and volume scatter are not read.  A level of the
+and thickness maps scale the factors (:ref:`webgpu-material-extensions`); volume scatter is
+not read.  A level of the
 backdrop under an odd side is a bilinear read, which is what GL's drivers do for
 ``glGenerateMipmap``, and a driver that weights those texels differently draws the
 roughest glass slightly differently.

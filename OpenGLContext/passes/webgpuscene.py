@@ -18,7 +18,9 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.move import navigationinfo
+from OpenGLContext.passes import webgpumaterial
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml.vrml97 import nodetypes
@@ -31,7 +33,7 @@ __all__ = [
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
-    'pack_depth_object', 'pack_layer_frame', 'object_tail', 'object_heads', 'point_tail',
+    'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
@@ -81,14 +83,15 @@ MAP_CHANNELS = ('baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissi
 #: The bit of ``Object.params.z`` that says a map is bound: the GL pass's ``materialTextures`` bits.
 MAP_BITS = {channel: 1 << index for index, channel in enumerate(MAP_CHANNELS)}
 
-#: The coordinate codes, the texture transforms and the glass of a draw: the shader's ``Mapping``.
-MAPPING_BYTES = 16 + 8 * 16 + 2 * 16
+#: The coordinate codes, the texture transforms, the glass and the material extensions of a draw: the shader's ``Mapping``.
+MAPPING_BYTES = 16 + 8 * 16 + 2 * 16 + webgpumaterial.EXTENSION_BYTES
 
-#: Two matrices and four vectors: the shader's ``Object``.
-OBJECT_BYTES = 2 * 64 + 4 * 16
+#: Two matrices and five vectors: the shader's ``Object``.  The last vector is the draw's scope: x, the lights that
+#: do not light it (:func:`scoped_tail`).
+OBJECT_BYTES = 2 * 64 + 5 * 16
 #: The projection, the fill and display vectors, and the lights: ``Frame``.
 _LIGHT_BYTES = 6 * 16
-FRAME_BYTES = 64 + 5 * 16 + 64 + MAX_LIGHTS * _LIGHT_BYTES
+FRAME_BYTES = 64 + 5 * 16 + 64 + 16 + MAX_LIGHTS * _LIGHT_BYTES
 
 
 def webgpu_clip(projection: Any) -> np.ndarray:
@@ -169,7 +172,14 @@ def object_tail(factors: dict, alpha: float, maps: int, vertex_colours: bool,
               float(int(maps)), 1.0 if vertex_colours else 0.0)
     flags = (1.0 if factors.get('unlit') else 0.0, float(factors.get('occlusion', 1.0)),
              float(factors.get('normal_scale', 1.0)), float(alpha_cutoff))
-    return np.array([base, emissive, params, flags], dtype=np.float32).tobytes()
+    return np.array([base, emissive, params, flags, (0.0, 0.0, 0.0, 0.0)], dtype=np.float32).tobytes()
+
+
+def scoped_tail(tail: bytes, lights_off: int) -> bytes:
+    """``tail`` with the lights a draw is outside the scope of: bit ``i`` set means light ``i`` does not light it."""
+    if not lights_off:
+        return tail
+    return tail[:-16] + np.array([float(lights_off), 0.0, 0.0, 0.0], dtype=np.float32).tobytes()
 
 
 #: A Background side's vertex: its corner on the cube and the corner of its image.
@@ -213,7 +223,7 @@ def half_panorama(radiance: Any) -> np.ndarray:
 
 def panorama_tail(exposure: float) -> bytes:
     """The material half of a panorama's ``Object`` block: its exposure, where the shader reads it."""
-    rows = np.zeros((4, 4), dtype=np.float32)
+    rows = np.zeros((5, 4), dtype=np.float32)
     rows[2, 0] = float(exposure)
     return rows.tobytes()
 
@@ -349,26 +359,28 @@ def pack_glass(transmission: float = 0.0, ior: float = 1.5, thickness: float = 0
 NO_GLASS = pack_glass()
 
 
-def mapping_bytes(mapping: Any, glass: bytes = NO_GLASS) -> bytes:
-    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping` and glass.
+def mapping_bytes(mapping: Any, glass: bytes = NO_GLASS, extension: bytes = webgpumaterial.NO_EXTENSION) -> bytes:
+    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping`, glass and extensions.
 
-    The first word of the mapping's codes holds the six core channels, five bits
-    each (the coordinate set, then the transform slot), as ``pbr.frag``'s
-    ``uvFor`` reads them; then come the transforms' rows and the glass of
-    :func:`pack_glass`.
+    The four code words hold five bits for each channel, six channels a word (the coordinate set, then the
+    transform slot), as ``pbr.frag``'s ``uvFor`` reads them; then come the transforms' rows, the glass of
+    :func:`pack_glass` and the extension block of :func:`~OpenGLContext.passes.webgpumaterial.pack_extension`.
     """
-    head = np.array([mapping.codes[0], 0, 0, 0], dtype=np.uint32).tobytes()
-    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass
+    head = np.array(mapping.codes, dtype=np.uint32).tobytes()
+    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass + extension
     assert len(block) == MAPPING_BYTES
     return block
 
 
-def wants_extras(maps: int, mapping: Any) -> bool:
-    """Whether a draw reads a tangent or a second coordinate set: a normal map, or a channel on TEXCOORD_1."""
-    if maps & MAP_BITS['normal']:
+def wants_extras(maps: int, mapping: Any, tangents: bool = False) -> bool:
+    """Whether a draw reads a tangent or a second coordinate set.
+
+    A normal map does, a channel on TEXCOORD_1 does, and so do the ``tangents`` the material's extensions ask for.
+    """
+    if tangents or maps & MAP_BITS['normal']:
         return True
-    codes = int(mapping.codes[0])
-    return any(((codes >> (5 * index)) & 3) == 1 for index in range(len(MAP_CHANNELS)))
+    return any(((word >> (5 * index)) & 3) == 1
+               for word in mapping.codes for index in range(texturemapping.PER_WORD))
 
 
 def vertex_extras(arrays: Any) -> bytes:
@@ -531,11 +543,13 @@ class LightRecord:
     light_range: float = 0.0
     beam_width: float = 1.57
     cutoff_angle: float = 0.785
+    #: X3D's ``ambientIntensity``: the share of the colour a light adds to a Material's ambient term.
+    ambient: float = 0.0
 
     def pack(self) -> bytes:
         rows = [
             (float(self.kind), self.intensity, self.radius, self.attenuation_floor),
-            (*self.color, 0.0),
+            (*self.color, self.ambient),
             (*self.position, 1.0),
             (*self.direction, 0.0),
             (*self.attenuation, self.light_range),
@@ -549,6 +563,8 @@ class _LightRecorder:
 
     def __init__(self) -> None:
         self.records: list[LightRecord] = []
+        #: The record each light the pass bound is, by the light's slot; a light that is off has none.
+        self.slots: dict[int, int] = {}
 
     def set_light(self, index: int, light_type: str = 'directional', color: Any = (1.0, 1.0, 1.0),
                   position: Any = (0.0, 0.0, 1.0, 0.0), direction: Any = (0.0, 0.0, -1.0),
@@ -559,6 +575,7 @@ class _LightRecorder:
         kind = {'off': 0, 'directional': 1, 'point': 2, 'spot': 3}.get(light_type, 0)
         if kind == 0:
             return
+        self.slots[index] = len(self.records)
         self.records.append(LightRecord(
             kind=kind, intensity=float(intensity),
             color=tuple(float(v) for v in color[:3]),  # type: ignore[arg-type]  # three floats
@@ -567,7 +584,7 @@ class _LightRecorder:
             attenuation=tuple(float(v) for v in attenuation[:3]),  # type: ignore[arg-type]  # three floats
             radius=float(light_radius), attenuation_floor=float(attenuation_floor),
             light_range=float(light_range), beam_width=float(beam_width),
-            cutoff_angle=float(cutoff_angle)))
+            cutoff_angle=float(cutoff_angle), ambient=float(ambient_intensity)))
 
 
 def scene_ambient(context: Any, document: bool) -> tuple[float, float, float]:
@@ -599,13 +616,15 @@ def has_headlight(lights: int, document: bool = False, navigation: Any = None) -
     return navigationinfo.headlight(navigation, lights, document)
 
 
-def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool) -> list[LightRecord]:
+def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool,
+                  slots: Optional[dict[int, int]] = None) -> list[LightRecord]:
     """The lights of a frame, in eye space, from ``(node, path, matrix)`` triples.
 
     ``matrix`` is the light's model-view under the camera.  The GL pass's own
     :func:`~OpenGLContext.passes.shaderpass.configure_light_from_node` makes
     each, so a light means the same here.  Lights that are off are left out, and
-    the headlight, a white directional light along the view, follows the rest.
+    the headlight, a white directional light along the view, follows the rest.  ``slots``, where given, is
+    filled with the record each light is, by its index among ``lamps``.
     """
     from OpenGLContext.passes.shaderpass import configure_light_from_node
 
@@ -613,6 +632,8 @@ def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool) -> lis
     for index, (node, _path, matrix) in enumerate(lamps):
         configure_light_from_node(recorder, index, node, matrix)  # type: ignore[arg-type]  # the recorder stands in for the program
     records = recorder.records
+    if slots is not None:
+        slots.update(recorder.slots)
     if headlight:
         records.append(LightRecord(kind=1, color=(1.0, 1.0, 1.0), direction=(0.0, 0.0, -1.0)))
     return records
@@ -623,7 +644,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                fog: Optional[tuple[int, float, Sequence[float]]] = None,
                viewport: Sequence[float] = (1.0, 1.0),
                ibl: tuple[int, float, float, float] = (0, 1.0, 1.0, 0.0), eye_to_world: Any = None,
-               hdr: bool = False) -> bytes:
+               hdr: bool = False, x3d: Sequence[float] = (0.0, 0.0, 0.0, 0.0)) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -633,7 +654,9 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     environment light's mode (0 off, 1 the analytic sky, 2 the prefiltered probe), its intensity, the
     studio fill of a non-metal and the highest mip level of the probe's specular map, and ``eye_to_world`` the inverse of the camera's
     view, which turns an eye-space direction into the sky's.  ``hdr`` draws linear
-    colour for the bloom composite to tone-map.
+    colour for the bloom composite to tone-map.  ``x3d`` is 1 where every face is lit with its own normal,
+    1 where the colours X3D gives as displayed are lit in linear light, and 1 where a document's Material
+    is lit without its textures and the result multiplied by its main texture (:func:`x3d_shading`).
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -645,11 +668,23 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
         (float(ibl[0]), float(ibl[1]), float(ibl[2]), float(ibl[3])),
     ], dtype=np.float32).tobytes()
     head += matrix_bytes(np.eye(4) if eye_to_world is None else eye_to_world)
+    head += np.array([tuple(float(v) for v in x3d)], dtype=np.float32).tobytes()
     packed = b''.join(light.pack() for light in held)
     packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
     block = matrix_bytes(clip) + head + packed
     assert len(block) == FRAME_BYTES
     return block
+
+
+def x3d_shading(shading: str, color_space: str) -> tuple[float, float, float, float]:
+    """The frame's ``x3d`` words for a ``shading`` (:data:`~OpenGLContext.passes.shading.SHADINGS`) and ``color_space``.
+
+    ``flat`` lights each face with its own normal; every shading but ``phong`` lights a document's Material
+    without its textures and multiplies the result by its main texture; the colour space ``linear`` lights
+    the colours X3D gives as displayed in linear light.
+    """
+    return (1.0 if shading == 'flat' else 0.0, 1.0 if color_space == 'linear' else 0.0,
+            0.0 if shading == 'phong' else 1.0, 0.0)
 
 
 def solid_colour(shape: Any) -> tuple[float, float, float]:
@@ -716,7 +751,7 @@ def pack_layer_frame(clip: Any) -> bytes:
 
 def point_tail(size: Any) -> bytes:
     """The material half of a point draw's ``Object`` block: the size rows where the shader reads them."""
-    return bytes(16) + point_block(size) + bytes(16)
+    return bytes(16) + point_block(size) + bytes(32)
 
 
 def pack_point_object(model_view: Any, size: Any) -> bytes:

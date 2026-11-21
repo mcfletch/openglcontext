@@ -340,6 +340,9 @@ OpenGLContext/
 │   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
+│   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
+│   │                 # block, the array of maps, the winding of a wireframe draw, with no
+│   │                 # device -- docs/renderapi.rst#webgpu-material-extensions
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
 │   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels

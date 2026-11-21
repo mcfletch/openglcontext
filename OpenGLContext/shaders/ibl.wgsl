@@ -198,6 +198,25 @@ fn geometry_schlick_ggx(n_dot_v: f32, roughness: f32) -> f32 {
     return n_dot_v / (n_dot_v * (1.0 - k) + k);
 }
 
+// The directional albedo of the sheen lobe of KHR_materials_sheen at a view cosine and a sheen roughness: the lobe
+// times the cosine, integrated over the hemisphere by uniform sampling, as ibl_brdf.frag does.
+fn integrate_charlie(n_dot_v: f32, roughness: f32) -> f32 {
+    let v = vec3<f32>(sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v);
+    var total = 0.0;
+    for (var i = 0u; i < LUT_SAMPLES; i = i + 1u) {
+        let xi = hammersley(i, LUT_SAMPLES);
+        let cos_t = xi.y;
+        let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
+        let phi = 2.0 * PI * xi.x;
+        let l = vec3<f32>(cos(phi) * sin_t, sin(phi) * sin_t, cos_t);
+        if (l.z > 0.0) {
+            let h = normalize(v + l);
+            total = total + d_charlie(roughness, max(h.z, 0.0)) * v_sheen(l.z, n_dot_v, roughness) * l.z;
+        }
+    }
+    return total * 2.0 * PI / f32(LUT_SAMPLES);
+}
+
 // The split-sum scale and bias of F0 for a view cosine (the table's s) and a perceptual roughness (its t).
 @fragment
 fn brdf_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
@@ -224,5 +243,5 @@ fn brdf_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
             b = b + fc * g_vis;
         }
     }
-    return vec4<f32>(a / f32(LUT_SAMPLES), b / f32(LUT_SAMPLES), 0.0, 1.0);
+    return vec4<f32>(a / f32(LUT_SAMPLES), b / f32(LUT_SAMPLES), integrate_charlie(n_dot_v, roughness), 1.0);
 }

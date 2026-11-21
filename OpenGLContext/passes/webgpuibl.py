@@ -26,7 +26,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 
 log = logging.getLogger(__name__)
@@ -65,8 +65,7 @@ def shader_source() -> str:
     """The WGSL of the probe's passes, read once."""
     global _SHADER
     if _SHADER is None:
-        with open(os.path.join(SHADER_DIR, 'ibl.wgsl'), encoding='utf-8') as handle:
-            _SHADER = handle.read()
+        _SHADER = wgsl_source('ibl.wgsl', 'brdf_terms.wgsl')
     return _SHADER
 
 

@@ -288,7 +288,11 @@ What the WebGPU pass draws: the triangles of every shape whose geometry offers
 ``meshArrays()``, lit by the engine's directional, point and spot lights and the
 headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
 pass converts it), vertex colours, the base colour, metallic-roughness, normal,
-occlusion, emissive and light maps of the material (:ref:`webgpu-material-maps`),
+occlusion, emissive and light maps of the material (:ref:`webgpu-material-maps`), and its
+glTF extensions: clearcoat, sheen, specular, index of refraction, iridescence, anisotropy,
+diffuse transmission, retroreflection and emissive strength (:ref:`webgpu-material-extensions`),
+a document's Material by X3D's lighting with the ``shading`` choices, light scope, ``TwoSidedMaterial`` and
+``FillProperties`` (:ref:`webgpu-document-lighting`),
 the context's exposure and tone curve, the bound ``Background`` of any kind (sky and ground
 gradient, image sides, ``HDRBackground`` panorama, transparency;
 :ref:`webgpu-backgrounds`) and ``Fog`` (linear and exponential, as X3D's equations are
@@ -323,8 +327,7 @@ the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.  A pointer event is resolved to the same shape and window depth as on GL
 (:ref:`webgpu-picking`).
 
-What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, picking of lines and points, the material
-extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, picking of lines and points, volume scatter, texture projectors and ``MultiTexture``, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
 (``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
 the settle capture write the frame the window system reads back

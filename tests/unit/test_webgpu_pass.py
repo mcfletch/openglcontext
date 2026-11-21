@@ -521,7 +521,9 @@ class TestInstancing:
 
     def test_groups_past_the_storage_binding_are_drawn_singly(self, monkeypatch):
         with scene_context(scenes.sphere_field(), size=(32, 32), api='webgpu', ibl='off') as context:
-            monkeypatch.setattr(context.windowsystem.device, 'storage_limit', 5 * 192)
+            from OpenGLContext.passes import webgpuscene  # noqa: PLC0415 kept with its use
+
+            monkeypatch.setattr(context.windowsystem.device, 'storage_limit', 5 * webgpuscene.OBJECT_BYTES)
             drawn_image(context)
             stats = context._webgpuPass.stats
         assert (stats.draws, stats.instanceGroups) == (12, 0)

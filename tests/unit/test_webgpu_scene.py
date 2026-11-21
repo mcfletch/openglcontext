@@ -112,13 +112,13 @@ class TestVertices:
 
 
 class TestBlocks:
-    def test_an_object_block_is_two_matrices_and_four_vectors(self):
+    def test_an_object_block_is_two_matrices_and_five_vectors(self):
         block = scene.pack_object(
             np.eye(4), {'base_color': (0.5, 0.25, 0.125), 'metallic': 0.1, 'roughness': 0.6,
                         'emissive': (0.0, 0.0, 1.0), 'unlit': 0},
             alpha=0.5, maps=True, vertex_colours=False)
-        assert len(block) == scene.OBJECT_BYTES == 192
-        tail = np.frombuffer(block[128:], np.float32).reshape(4, 4)
+        assert len(block) == scene.OBJECT_BYTES == 208
+        tail = np.frombuffer(block[128:], np.float32).reshape(5, 4)
         assert tuple(tail[0]) == (0.5, 0.25, 0.125, 0.5)
         assert tuple(tail[1][:3]) == (0.0, 0.0, 1.0)
         assert tuple(tail[2]) == pytest.approx((0.1, 0.6, 1.0, 0.0))
@@ -309,7 +309,7 @@ class TestMaterialMaps:
         factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.2, 'roughness': 0.4,
                    'occlusion': 0.75, 'normal_scale': 1.5, 'unlit': 0}
         tail = np.frombuffer(scene.object_tail(factors, 1.0, 1 | 8, True, lightmap_strength=2.0),
-                             np.float32).reshape(4, 4)
+                             np.float32).reshape(5, 4)
         assert tail[2].tolist() == pytest.approx([0.2, 0.4, 9.0, 1.0])
         assert tail[3].tolist() == pytest.approx([0.0, 0.75, 1.5, 0.0])
         assert tail[1][3] == 2.0
@@ -317,19 +317,27 @@ class TestMaterialMaps:
     def test_the_alpha_cutoff_is_in_the_object_tail_and_is_zero_for_none(self):
         factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}
         masked = np.frombuffer(scene.object_tail(factors, 1.0, 1, False, alpha_cutoff=0.4), np.float32)
-        assert masked.reshape(4, 4)[3, 3] == pytest.approx(0.4)
-        assert np.frombuffer(scene.object_tail(factors, 1.0, 1, False), np.float32).reshape(4, 4)[3, 3] == 0.0
+        assert masked.reshape(5, 4)[3, 3] == pytest.approx(0.4)
+        assert np.frombuffer(scene.object_tail(factors, 1.0, 1, False), np.float32).reshape(5, 4)[3, 3] == 0.0
+
+    def test_a_draw_outside_a_lights_scope_has_its_bit_in_the_scope_row(self):
+        factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}
+        tail = scene.object_tail(factors, 1.0, 0, False)
+        assert scene.scoped_tail(tail, 0) == tail
+        scoped = np.frombuffer(scene.scoped_tail(tail, 0b101), np.float32).reshape(5, 4)
+        assert scoped[4].tolist() == [5.0, 0.0, 0.0, 0.0]
+        assert scoped[:4].tolist() == np.frombuffer(tail, np.float32).reshape(5, 4)[:4].tolist()
 
     def test_a_factor_set_with_no_strengths_has_the_default_of_one(self):
         factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}
-        tail = np.frombuffer(scene.object_tail(factors, 1.0, 0, False), np.float32).reshape(4, 4)
+        tail = np.frombuffer(scene.object_tail(factors, 1.0, 0, False), np.float32).reshape(5, 4)
         assert tail[3].tolist() == [0.0, 1.0, 1.0, 0.0]
 
     def test_the_mapping_block_is_the_codes_and_the_transform_rows(self):
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 176
+        assert len(block) == scene.MAPPING_BYTES == 320
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
         rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
@@ -338,14 +346,14 @@ class TestMaterialMaps:
     def test_the_mapping_block_ends_in_the_glass_which_is_none_by_default(self):
         from OpenGLContext.scenegraph import texturemapping
 
-        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY)[144:], np.float32).reshape(2, 4)
+        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY)[144:176], np.float32).reshape(2, 4)
         assert glass.tolist() == [[0.0, 1.5, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]]
 
     def test_the_glass_is_the_factors_in_the_order_the_shader_reads_them(self):
         from OpenGLContext.scenegraph import texturemapping
 
         packed = scene.pack_glass(0.75, 1.33, 0.5, 2.0, (0.1, 0.2, 0.3), 4.0)
-        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY, packed)[144:], np.float32).reshape(2, 4)
+        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY, packed)[144:176], np.float32).reshape(2, 4)
         assert glass[0].tolist() == pytest.approx([0.75, 1.33, 0.5, 2.0])
         assert glass[1].tolist() == pytest.approx([0.1, 0.2, 0.3, 4.0])
 
@@ -366,6 +374,34 @@ class TestMaterialMaps:
 
         mapping = texturemapping.TextureMapping.of((1 << 10,) + (0,) * 3, texturemapping.IDENTITY.transforms)
         assert scene.wants_extras(scene.MAP_BITS['occlusion'], mapping)
+
+    def test_an_extension_map_on_the_second_coordinate_set_needs_it_too(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        mapping = texturemapping.TextureMapping.of((0, 0, 1 << 10, 0), texturemapping.IDENTITY.transforms)
+        assert scene.wants_extras(0, mapping)
+
+    def test_the_tangents_a_material_asks_for_need_the_extra_vertex_buffer(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        assert scene.wants_extras(0, texturemapping.IDENTITY, tangents=True)
+
+    def test_all_four_code_words_are_in_the_mapping_block(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        mapping = texturemapping.TextureMapping.of((1, 2, 3, 4), texturemapping.IDENTITY.transforms)
+        assert np.frombuffer(scene.mapping_bytes(mapping)[:16], np.uint32).tolist() == [1, 2, 3, 4]
+
+    def test_the_mapping_block_ends_in_the_extensions_which_are_none_by_default(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        block = scene.mapping_bytes(texturemapping.IDENTITY)[176:]
+        assert len(block) == 144
+        assert np.frombuffer(block[:16], np.uint32).tolist() == [0, 0, 0, 0]
+        rows = np.frombuffer(block[16:], np.float32).reshape(8, 4)
+        assert rows[0].tolist() == [0.0, 0.0, 1.0, 0.0]       # no coat, no retroreflection
+        assert rows[1].tolist() == [0.0, 0.0, 0.0, 0.0]       # no sheen
+        assert rows[2].tolist() == [1.0, 1.0, 1.0, 1.0]       # an untinted specular of full weight
 
     def quad_arrays(self, **extra):
         from OpenGLContext.scenegraph.composedgeometry import ComposedArrays
@@ -501,12 +537,12 @@ class TestInstanceRecords:
         shift[3, :3] = (1.0, 0.0, 0.0)
         view = np.eye(4)
         view[3, :3] = (0.0, 5.0, 0.0)
-        tail = bytes(range(64))
+        tail = bytes(range(80))
         blocks = scene.placed_blocks(view, np.stack([shift, np.eye(4)]), tail)
         assert len(blocks) == 2 * scene.OBJECT_BYTES
         first = np.frombuffer(blocks[:64], np.float32).reshape(4, 4)
         assert first[3, :3].tolist() == [1.0, 5.0, 0.0]
-        assert blocks[scene.OBJECT_BYTES - 64:scene.OBJECT_BYTES] == tail
+        assert blocks[scene.OBJECT_BYTES - 80:scene.OBJECT_BYTES] == tail
 
     def test_a_casters_matrix_in_the_lights_view_is_its_world_times_the_view(self):
         world = np.eye(4)
@@ -585,7 +621,7 @@ class TestBackgroundParts:
         assert half[0, 0, 0] == np.finfo(np.float16).max
 
     def test_the_exposure_is_where_the_shader_reads_it(self):
-        tail = np.frombuffer(scene.panorama_tail(2.5), np.float32).reshape(4, 4)
+        tail = np.frombuffer(scene.panorama_tail(2.5), np.float32).reshape(5, 4)
         assert tail[2, 0] == 2.5 and tail.sum() == 2.5
 
     def test_the_skybox_is_a_cube_of_twelve_triangles_on_eight_corners(self):
@@ -838,7 +874,7 @@ class TestObjectHeads:
     def test_the_emissive_colour_is_scaled_by_its_strength(self):
         factors = {'base_color': (1, 1, 1), 'emissive': (0.5, 0.25, 0.0), 'emissive_strength': 4.0,
                    'metallic': 0.0, 'roughness': 1.0}
-        tail = np.frombuffer(scene.object_tail(factors, 1.0, False, False), np.float32).reshape(4, 4)
+        tail = np.frombuffer(scene.object_tail(factors, 1.0, False, False), np.float32).reshape(5, 4)
         assert tail[1].tolist() == [2.0, 1.0, 0.0, 0.0]
 
     def test_a_head_and_a_tail_are_an_object_block(self):
@@ -846,3 +882,34 @@ class TestObjectHeads:
         moved = self.matrices()[0]
         block = scene.object_heads(moved[None])[0] + scene.object_tail(factors, 0.8, True, False)
         assert block == scene.pack_object(moved, factors, 0.8, True, False)
+
+
+class TestDocumentLighting:
+    def test_each_shading_sets_the_flat_and_gouraud_words(self):
+        assert scene.x3d_shading('phong', 'srgb') == (0.0, 0.0, 0.0, 0.0)
+        assert scene.x3d_shading('gouraud', 'srgb') == (0.0, 0.0, 1.0, 0.0)
+        assert scene.x3d_shading('flat', 'srgb') == (1.0, 0.0, 1.0, 0.0)
+        assert scene.x3d_shading('wireframe', 'srgb')[2] == 1.0
+
+    def test_only_the_linear_colour_space_lights_displayed_colours_in_linear_light(self):
+        assert [scene.x3d_shading('phong', space)[1] for space in ('srgb', 'linear_when_physical_material', 'linear')] == [0.0, 0.0, 1.0]
+
+    def test_the_frame_block_holds_the_words_after_the_eye_to_world_matrix(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True, x3d=(1.0, 0.0, 1.0, 0.0))
+        assert len(block) == scene.FRAME_BYTES
+        assert np.frombuffer(block[64 + 80 + 64:64 + 80 + 64 + 16], np.float32).tolist() == [1.0, 0.0, 1.0, 0.0]
+
+    def test_a_lights_ambient_intensity_is_the_fourth_word_of_its_colour(self):
+        record = scene.LightRecord(kind=2, color=(0.1, 0.2, 0.3), ambient=0.4)
+        assert np.frombuffer(record.pack(), np.float32).reshape(6, 4)[1].tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
+
+    def test_the_records_of_the_lights_are_found_by_the_slot_of_each(self):
+        from OpenGLContext.scenegraph import basenodes
+
+        lamps = [(basenodes.PointLight(on=False), None, np.eye(4)), (basenodes.PointLight(ambientIntensity=0.7), None, np.eye(4)),
+                 (basenodes.DirectionalLight(), None, np.eye(4))]
+        slots = {}
+        records = scene.light_records(lamps, True, slots)
+        assert slots == {1: 0, 2: 1}
+        assert len(records) == 3
+        assert records[0].ambient == pytest.approx(0.7)
