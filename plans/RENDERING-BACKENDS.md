@@ -8,7 +8,7 @@ extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGP
 remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
 Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
 device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
-`backends/{gl,gles,webgpu,common}` exist and the banned-import rule holds the list.
+`backends/{gl,gles,webgpu,common}` exist and OGC171 holds the list.
 Seams 2 to 9 are open.
 
 ## Decision
@@ -275,9 +275,11 @@ OpenGLContext/backends/
 
 A backend module may import its own API binding and `common`; it may not import another
 backend. GL and GLES may share logic only through `common`, which is how they stay
-independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are banned in `OpenGLContext/` outside `backends/` by a
-ruff banned-api rule plus an `oglc-check` rule; the exceptions are listed in
-`pyproject.toml` per package with the call count, and each seam shrinks the list. A package
+independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are refused in `OpenGLContext/` outside `backends/` by
+the `oglc-check` rule OGC171 (a `boundary` scope and `per-file-ignores`, with the allowed
+modules between markers in `pyproject.toml`) and by `tests/unit/test_backend_boundary.py`.
+Ruff's banned-api list does not name an API, because a per-file ignore of TID251 also turns
+off its `os.environ` and `urllib` checks. Each seam shrinks the list. A package
 not yet moved is on the list; a package off the list cannot regress.
 
 ### What the interface is

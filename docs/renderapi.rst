@@ -152,17 +152,19 @@ imports ``OpenGL.GLES3`` and loads no desktop binding, ``webgpu`` makes the WebG
 device, and ``common`` is pure Python that the OpenGL backends use. A backend imports its own binding and ``common`` and never
 another backend, so the two OpenGL backends share logic only through ``common``.
 
-Ruff's banned-api rule (``TID251`` in ``pyproject.toml``) refuses ``OpenGL`` and
-``wgpu`` imports in ``OpenGLContext/`` outside ``backends/``. The modules that
-still import one are the ``per-file-ignores`` lines between the
-``graphics-api imports`` markers, one path to a line. ``python tools/gl_surface.py``
-reports the calls those modules still make, by package, and ``--ruff`` writes the
-lines. ``tests/unit/test_backend_boundary.py`` fails when a module off the list
-imports an API or a module on it no longer does, when ``render/`` or
-``backends/common`` imports an API, when a backend imports another backend, and
-when ``backends/gles`` imports a desktop binding. Tests and tutorials that are
-about desktop OpenGL keep importing ``OpenGL.GL``; the rule covers the engine's
-package only.
+The ``oglc-check`` rule OGC171 (openglcontext-checks) refuses ``OpenGL`` and ``wgpu``
+imports in ``OpenGLContext/`` outside ``backends/``. ``pyproject.toml`` puts the engine
+in the rule's ``boundary`` scope, exempts ``backends/**``, and lists the modules that
+still import one as ``per-file-ignores`` lines between the ``graphics-api imports``
+markers, one path to a line. Ruff's banned-api list names no graphics API, so its
+checks on ``os.environ``, ``urllib`` and the rest run on every module.
+``python tools/gl_surface.py`` reports the calls those modules still make, by package,
+and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
+a module off the list imports an API or a module on it no longer does, when the OGC171
+configuration stops covering a new module, when ``render/`` or ``backends/common``
+imports an API, when a backend imports another backend, and when ``backends/gles``
+imports a desktop binding. Tests and tutorials that are about desktop OpenGL keep
+importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context activates its backend when it is made and each time

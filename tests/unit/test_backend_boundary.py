@@ -1,11 +1,13 @@
 """Which parts of OpenGLContext may import a graphics API, held to by syntax tree.
 
 Outside ``OpenGLContext/backends/`` a module may import ``OpenGL`` or ``wgpu`` only
-if it is on the list in pyproject.toml (the ``per-file-ignores`` lines between the
-``graphics-api imports`` markers, which ruff's banned-api rule reads).  The list is
-what ``python tools/gl_surface.py --ruff`` prints, so a module that starts to import an
+if it is on the list in pyproject.toml: the OGC171 ``per-file-ignores`` lines between the
+``graphics-api imports`` markers, which ``oglc-check`` reads.  The list is what
+``python tools/gl_surface.py --ignores`` prints, so a module that starts to import an
 API, or one that stops, makes this test fail until the list says so.  Each backend
-imports its own binding and ``backends/common`` only.  No graphics context is opened.
+imports its own binding and ``backends/common`` only.  Ruff's banned-api rule names no
+API, so its other checks (``os.environ``, ``urllib`` and the rest) run on every module.
+No graphics context is opened.
 """
 
 import importlib.util
@@ -37,7 +39,7 @@ def listed_modules():
     text = PYPROJECT.read_text(encoding='utf-8')
     block = text.split(BEGIN, 1)[1].split(END, 1)[0]
     entries = tomllib.loads(block)
-    assert all(value == ['TID251'] for value in entries.values())
+    assert all('OGC171' in value for value in entries.values())
     return sorted(entries)
 
 
@@ -63,11 +65,20 @@ class TestTheList:
     def test_no_backend_module_is_listed(self):
         assert [name for name in listed_modules() if name.startswith('OpenGLContext/backends/')] == []
 
-    def test_ruff_bans_the_apis_by_module_name(self):
+    def test_oglc_check_holds_the_engine_to_the_boundary(self):
+        config = tomllib.loads(PYPROJECT.read_text(encoding='utf-8'))['tool']['openglcontext-checks']
+        assert 'OGC171' in config['select']
+        assert config['scopes']['boundary'] == ['OpenGLContext/**']
+        assert config['per-file-ignores']['OpenGLContext/backends/**'] == ['OGC171']
+
+    def test_ruff_banned_api_names_no_graphics_api(self):
+        """A per-file-ignore of TID251 also switches off os.environ and the rest, so none is needed."""
         config = tomllib.loads(PYPROJECT.read_text(encoding='utf-8'))
         banned = config['tool']['ruff']['lint']['flake8-tidy-imports']['banned-api']
-        assert 'OpenGL' in banned and 'wgpu' in banned
-        assert 'TID251' in config['tool']['ruff']['lint']['select']
+        assert not [name for name in banned if name.split('.')[0] in ('OpenGL', 'wgpu')]
+        ignored = config['tool']['ruff']['lint']['per-file-ignores']
+        assert [name for name in ignored if name.startswith('OpenGLContext/') and name in listed_modules()] == []
+        assert 'OpenGLContext/backends/**' not in ignored
 
     def test_a_module_off_the_list_that_imports_an_api_is_found(self, surface, tmp_path):
         write(tmp_path, 'scenegraph/new.py', 'from OpenGL import GL\n')
@@ -79,7 +90,39 @@ class TestTheList:
 
     def test_the_block_the_tool_prints_names_each_importer_once(self, surface, tmp_path):
         write(tmp_path, 'a.py', 'import OpenGL.GL\n')
-        assert surface.ruff_block(tmp_path) == '"OpenGLContext/a.py" = ["TID251"]\n'
+        assert surface.ignores_block(tmp_path, listed={}) == '"OpenGLContext/a.py" = ["OGC171"]\n'
+
+    def test_the_block_keeps_the_other_codes_a_module_has(self, surface, tmp_path):
+        write(tmp_path, 'a.py', 'import OpenGL.GL\n')
+        block = surface.ignores_block(tmp_path, listed={'OpenGLContext/a.py': ['OGC151']})
+        assert block == '"OpenGLContext/a.py" = ["OGC151", "OGC171"]\n'
+
+
+class TestTheRuleThatHoldsIt:
+    """The OGC171 configuration as oglc-check applies it to a path."""
+
+    @pytest.fixture
+    def config(self):
+        from openglcontext_checks.config import load_config
+        return load_config(str(PROJECT))
+
+    def test_a_new_module_is_held_to_the_boundary(self, config):
+        assert 'boundary' in config.scopes_for('OpenGLContext/scenegraph/brandnew.py')
+        assert 'OGC171' in config.codes_for('OpenGLContext/scenegraph/brandnew.py')
+
+    def test_a_backend_module_is_exempt(self, config):
+        assert 'OGC171' not in config.codes_for('OpenGLContext/backends/gl/anything.py')
+
+    def test_every_listed_module_is_exempt_and_only_it(self, config):
+        for name in listed_modules():
+            assert 'OGC171' not in config.codes_for(name)
+
+    def test_a_violation_in_a_new_module_is_reported(self, config):
+        from openglcontext_checks.engine import check_source
+        path = 'OpenGLContext/scenegraph/brandnew.py'
+        found = check_source('from OpenGL import GL\n', path, codes=config.codes_for(path),
+                             scopes=config.scopes_for(path))
+        assert [finding.code for finding in found] == ['OGC171']
 
 
 class TestTheLayering:

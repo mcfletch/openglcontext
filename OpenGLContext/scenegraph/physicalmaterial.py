@@ -164,7 +164,7 @@ class ChannelMaterial:
         What :attr:`factorVersion` is kept against, shared: the material's fields
         are watched once however many answers are built from them.
         """
-        self.factorVersion
+        _ = self.factorVersion  # reading it builds the field holder
         fields = cache.CACHE.getHolder(self, _FIELDS_KEY)
         if fields is not None:
             holder.depend_holder(fields)
