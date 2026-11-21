@@ -301,11 +301,24 @@ in its wheels. The project is MIT licensed. Using it adds Metal and Direct3D 12
 to the engine without writing either, and it adds one runtime dependency, which
 stays optional in the way `opengl_basisu` and Qt are.
 
-What the sources confirm: wgpu-py wraps wgpu-native, runs on Vulkan, Metal and
-D3D12, and takes its API shape from the WebGPU specification. What they do not
-confirm: whether wgpu-py accepts GLSL or only WGSL and SPIR-V, how it presents to
-a GLFW or Qt window, and its threading rules against the engine's background
-upload thread. Spikes S2 and S3 answer those.
+Measured 2026-11-21 in this container (wgpu 0.33.0, Mesa 25.2.8):
+
+- wgpu enumerates three adapters: the Radeon 8060S over Vulkan (RADV, Vulkan 1.4.318),
+  llvmpipe over Vulkan (lavapipe), and the Radeon through wgpu's own OpenGL backend.
+- A WGSL compute shader runs on the RADV device and returns the expected values.
+- `create_shader_module` accepts GLSL 450 when the module's label names the stage
+  (`'compute'`, `'vertex'`, `'fragment'`). A GLSL 450 compute shader with a storage
+  buffer returns the same values.
+- The engine's shaders with the header rewritten to `#version 450` fail in naga's GLSL
+  front end. `vrml97_unlit.vert`, `vrml97_unlit.frag` and `pbr.frag` fail on loose
+  uniforms ("uniform/buffer blocks require layout(binding=X)"). `pbr.vert` and
+  `shadow_depth.vert` fail on a variable qualifier naga does not implement. Moving the
+  uniforms into blocks, planned in phase 7, is therefore required for this route and
+  not only an improvement for GL.
+
+Still open: how wgpu-py presents into a GLFW or Qt window (`rendercanvas` is its
+canvas layer and installs with it), and its threading rules against the engine's
+background upload thread. Spike S3 answers those.
 
 ### Native APIs, phase 9
 
