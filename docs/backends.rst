@@ -240,6 +240,55 @@ no window.  The first ``frameCount`` frames run none of it.  :doc:`Rendering off
 <offscreen>` covers choosing a device, what each needs, and what to do on a
 platform with neither.
 
+.. _webgpu-window-system:
+
+WebGPU
+------
+
+``api='webgpu'`` draws with WebGPU instead of OpenGL.  The ``webgpu`` window
+system makes a `wgpu <https://github.com/gfx-rs/wgpu>`_ device (through the
+``wgpu`` package, which reaches Vulkan, Metal and Direct3D 12) and a colour and
+a depth target of the definition's size, and there is no GL context at all.  It
+renders offscreen: ``windowsystem.readFrame()`` returns the frame as a
+``(height, width, 3)`` uint8 array, top row first, and the main loop draws the
+context's ``frameCount`` frames and returns, as the ``egl`` window system does.
+
+.. code-block:: python
+
+   from OpenGLContext.context import Context
+
+   context = Context(api='webgpu', size=(640, 360))
+   context.OnDraw(force=1)
+   picture = context.windowsystem.readFrame()
+
+``OPENGLCONTEXT_API=webgpu`` makes it the default.  The definition takes the
+core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
+error.  Only the ``webgpu`` window system makes WebGPU contexts, and it makes
+nothing else.
+
+The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, which is
+``hardware``, ``software`` or a part of an adapter's device name, and with that
+unset by ``LIBGL_ALWAYS_SOFTWARE``, so one environment selects software
+rendering for both APIs.  A machine with no adapter that matches raises
+``DeviceUnavailable`` naming what was asked for and what exists.
+
+What the WebGPU pass draws: the triangles of every shape whose geometry offers
+``meshArrays()``, lit by the engine's directional, point and spot lights and the
+headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
+pass converts it), vertex colours, a PixelTexture or ImageTexture base colour,
+the context's exposure and tone curve, and blended shapes back to front.  The
+lighting, camera, ambient fill and display settings are the GL pass's own, and
+the picture matches desktop GL's to 1 of 255 for the scenes in
+``tests/unit/test_webgpu_parity.py``.
+
+What it does not draw yet: backgrounds and fog, lines, points and text, shadows,
+image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
+transmission, order-independent transparency, instancing, normal and the other
+material maps, X3D's Phong lighting for a document, and the overlay UI.  A
+shape that needs one of these is drawn without it.  Capturing a frame through
+the screenshot key or the auto-exit capture reads the GL framebuffer and is not
+available; use ``readFrame()``.
+
 .. _backend-capabilities:
 
 What every window system offers

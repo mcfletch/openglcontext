@@ -365,3 +365,46 @@ field and `OPENGLCONTEXT_API` in `docs/profiles.rst`, the window-system matrix i
   interface is measured against.
 - [MULTI-VIEW-RENDERING.md](MULTI-VIEW-RENDERING.md) owns the geometry-stage
   strategy that WebGPU needs replaced.
+
+## WebGPU status (branch `rendering-backends-wgpu`, 2026-11-21)
+
+`api='webgpu'` renders scenes through wgpu with no GL context. Phases 7 and 8
+landed in a first cut that does not port the GL passes: the RHI exists and has
+one implementation, and one pass is written against it.
+
+What exists:
+
+- `renderapi/rhi.py`: buffer, texture, sampler, pipeline description, bind group
+  (with dynamic offsets), render pass, frame and device. `renderapi/webgpu/device.py`
+  implements it over wgpu-py. Adapter choice is `OPENGLCONTEXT_WEBGPU_ADAPTER`, then
+  `LIBGL_ALWAYS_SOFTWARE`.
+- `windowsystem/webgpu.py`: a device and offscreen colour and depth targets, `readFrame()`,
+  resize and release. `Context` makes its GL calls (`glFlush`, `glViewport`) only where
+  the window system draws with GL (`drawsWithGL`).
+- `passes/webgpuscene.py` and `passes/webgpupass.py`, with `shaders/pbr_lit.wgsl`: the
+  shapes' triangles from `meshArrays()`, the GL pass's camera, light records
+  (`configure_light_from_node`), material factors, ambient rule and display settings;
+  directional, point and spot lights and the headlight; vertex colours; PixelTexture and
+  ImageTexture; exposure, the four tone curves and sRGB; blended shapes back to front.
+- Mesh buffers and textures are reused while their arrays and texels are equal to what was
+  uploaded; one object buffer and cached bind groups serve every draw of a frame.
+
+Measured (llvmpipe for GL, lavapipe for WebGPU, 96 by 96, image-based light off):
+
+| Scenes | Largest channel difference | Mean difference |
+|---|---|---|
+| box, sphere, cone, cylinder, two lights, spot light, headlight, textured, image texture, vertex colours, transparency, moved shapes | 1 of 255 | under 0.02 |
+| the sphere with exposure 2.5 and with the hill, neutral and no tone curve | 1 of 255 | under 0.02 |
+
+CPU cost of a frame of unique shapes on a 32 by 32 target (WebGPU over GL, median of 40
+frames, instancing off in GL): 0.96 at 25 shapes, 1.02 at 100, 1.05 at 400. GPU frame time
+was not measured: the GPU was in use by another job (busy 76%, a walkthrough holding the
+bench lock), which the benchmark protocol rules out. GL's instancing has no WebGPU counterpart
+yet, so a scene of many identical shapes costs more draws on WebGPU than on GL.
+
+Not drawn on WebGPU: backgrounds and fog, lines, points and text, shadows, image-based light,
+bloom, transmission, order-independent transparency, instancing, normal and other material maps,
+X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
+capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.
+The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
+call GL directly.

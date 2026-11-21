@@ -59,6 +59,23 @@ def textured():
                                    geometry=basenodes.Box(size=(2.5, 2.5, 2.5)))]
 
 
+def image_textured():
+    import numpy as np
+    from PIL import Image
+
+    pattern = np.zeros((4, 4, 3), np.uint8)
+    pattern[..., 0] = np.linspace(40, 255, 4, dtype=np.uint8)[None, :]
+    pattern[..., 1] = np.linspace(255, 40, 4, dtype=np.uint8)[:, None]
+    pattern[::2, ::2, 2] = 220
+    picture = Image.fromarray(pattern)
+    picture.info['url'] = 'memory:webgpu-parity-pattern'
+    texture = basenodes.ImageTexture()
+    texture.setImage(picture)
+    appearance = basenodes.Appearance(material=basenodes.Material(), texture=texture)
+    return [sun(), basenodes.Shape(appearance=appearance,
+                                   geometry=basenodes.Box(size=(2.5, 2.5, 2.5)))]
+
+
 def vertex_colours():
     face = basenodes.IndexedFaceSet(
         coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, -2, 0), (0, 2, 0)]),
@@ -95,6 +112,7 @@ SCENES = {
     'spot light': spot,
     'headlight': headlit,
     'textured': textured,
+    'image texture': image_textured,
     'vertex colours': vertex_colours,
     'transparency': transparency,
     'moved shapes': moved_shapes,

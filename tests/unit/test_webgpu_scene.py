@@ -240,6 +240,40 @@ class TestTextures:
         texture = basenodes.PixelTexture(image=[1, 1, 2, 0x8040])
         assert tuple(scene.texture_texels(texture)[0, 0]) == (128, 128, 128, 64)
 
+    def image_texture(self, array):
+        from PIL import Image
+
+        picture = Image.fromarray(array)
+        picture.info['url'] = 'memory:test'
+        node = basenodes.ImageTexture()
+        node.setImage(picture)
+        return node
+
+    def test_an_image_texture_is_its_pictures_texels_bottom_row_first(self):
+        top, bottom = [255, 0, 0, 255], [0, 0, 255, 255]
+        array = np.array([[top, top], [bottom, bottom]], np.uint8)
+        texels = scene.texture_texels(self.image_texture(array))
+        assert texels.shape == (2, 2, 4)
+        assert tuple(texels[0, 0]) == tuple(bottom)
+        assert tuple(texels[1, 0]) == tuple(top)
+
+    def test_a_node_that_stores_its_top_row_first_keeps_the_pictures_order(self):
+        top, bottom = [255, 0, 0, 255], [0, 0, 255, 255]
+        array = np.array([[top, top], [bottom, bottom]], np.uint8)
+        node = self.image_texture(array)
+        node.TOP_FIRST = True
+        texels = scene.texture_texels(node)
+        assert tuple(texels[0, 0]) == tuple(top)
+
+    def test_an_rgb_picture_is_opaque(self):
+        array = np.zeros((2, 2, 3), np.uint8)
+        array[..., 1] = 200
+        texels = scene.texture_texels(self.image_texture(array))
+        assert (texels[..., 3] == 255).all() and (texels[..., 1] == 200).all()
+
+    def test_an_image_texture_that_has_not_loaded_has_no_texels(self):
+        assert scene.texture_texels(basenodes.ImageTexture()) is None
+
     def test_a_node_with_no_pixels_has_no_texels(self):
         assert scene.texture_texels(basenodes.PixelTexture()) is None
         assert scene.texture_texels(None) is None

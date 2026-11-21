@@ -286,12 +286,24 @@ def walk(nodes: Iterable[Any]) -> Walked:
 
 
 def texture_texels(node: Any) -> Optional[np.ndarray]:
-    """A pixel texture's image as ``(height, width, 4)`` uint8, the first row first; None where it has none."""
+    """A texture node's image as ``(height, width, 4)`` uint8, bottom row first unless the node stores the top first.
+
+    An ImageTexture holds a PIL picture once it has loaded, and a PixelTexture
+    an SFImage.  None where the node has no pixels yet.
+    """
     if node is None:
         return None
+    image = getattr(node, 'image', None)
+    if hasattr(image, 'convert'):
+        texels = np.asarray(image.convert('RGBA'), dtype=np.uint8)
+        if not getattr(node, 'TOP_FIRST', False):
+            texels = texels[::-1]
+        return np.ascontiguousarray(texels)
     from OpenGLContext.scenegraph.imagetexture import sfimage_pixels
 
-    decoded = sfimage_pixels(getattr(node, 'image', None), node)
+    if image is None or not len(image):
+        return None
+    decoded = sfimage_pixels(image, node)
     if decoded is None:
         return None
     components, width, height, data = decoded

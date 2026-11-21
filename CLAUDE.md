@@ -335,7 +335,11 @@ OpenGLContext/
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
-│   └── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
+│   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
+│   ├── webgpupass.py # The pass of an api='webgpu' context: opaque then blended draws
+│   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
+│   └── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
+│                     # vertex and uniform packing, light records, the scene walk
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,
@@ -398,6 +402,10 @@ OpenGLContext/
 │   │                 # the walker's touches -- no GL
 │   └── x3drigid.py   # X3D's RigidBodyPhysics read from the nodes: collidables
 │                     # as Proxy, ContactRule, RigidSystem the engines' base -- no GL
+├── renderapi/        # Everything that names one graphics API -- plans/RENDERING-BACKENDS.md
+│   ├── rhi.py        # The render device interface: buffers, textures, pipelines,
+│   │                 # bind groups, render passes -- no GL
+│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, and its adapter choice
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes
@@ -543,7 +551,8 @@ OpenGLContext/
 │   └── text/         # Text rendering and font providers -- docs/text.rst
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
-├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes)
+├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
+│                     # pbr_lit.wgsl, the WebGPU pass's lit surface
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
 │   └── audio.py      # RecordingAudio: an Audio that plays nothing and records
@@ -578,7 +587,9 @@ OpenGLContext/
 │   │                 # and choose(): which one a definition opens -- docs/backends.rst
 │   ├── base.py       # WindowSystem: the protocol, and the shared main loop
 │   ├── glfw.py, glut.py, pygame.py, tk.py, wx.py   # A window through each toolkit
-│   └── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
+│   ├── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
+│   └── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
+│                     # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
