@@ -332,62 +332,35 @@ reports: its frame time against the GL backend on the hill-runner scene, the
 bindings available for each API from Python, and which platforms users report
 that WebGPU does not serve. The interface from phase 7 is the same one.
 
-## Single-source shaders, phase 10 (goal, 2026-11-21)
+## Shaders: two hand-written sources, decided 2026-11-21
 
-Goal: the engine's own shaders are written once, in a Vulkan-flavoured GLSL, and every
-API gets them from that source. GL and GLES get GLSL text from `ShaderDialect`; WebGPU,
-Vulkan, Metal and Direct3D get SPIR-V compiled from the same text on a dev machine and
-shipped in the wheel. The hand-written `pbr_lit.wgsl` and `bloom.wgsl` are the second
-copy of the lighting model this removes.
+The engine keeps `OpenGLContext/shaders/*.vert|frag|glsl` for GL and GLES (through
+`ShaderDialect`) and `shaders/*.wgsl` for WebGPU, each written and edited by hand. A
+single Vulkan-flavoured GLSL source with SPIR-V compiled from it was considered and not
+taken: the second copy would exist anyway as a generated translation, with a toolchain
+(glslang or shaderc, naga's SPIR-V support, a sampler-pairing pass for GL) between the
+author and what runs, and a WGSL error would point into generated text. The shaders change
+rarely, so keeping two readable sources in step costs less than that.
 
-What "Vulkan-flavoured" asks of the source:
+Drift between the two is held by the parity scenes in `tests/unit/test_webgpu_parity.py`:
+the same scene on GL and WebGPU, largest channel difference 1 of 255. A change to the
+lighting model, a material channel or a display step in either shader needs a scene that
+exercises it and a matching change in the other.
 
-- Every resource has `set` and `binding`; uniforms live in std140 blocks, with no loose
-  uniforms outside the blocks. The engine's lights, materials and shadows are already
-  blocks on the PBR path.
-- Textures and samplers are separate objects (`texture2D`, `sampler`, `sampler2D(t, s)`),
-  which is what WebGPU binds. For GL the dialect pairs them back into combined
-  `sampler2D` uniforms, one for each pair the shader forms, and assigns the units after
-  link.
-- `gl_VertexIndex` and `gl_InstanceIndex` for the built-ins, which the dialect spells
-  `gl_VertexID` and `gl_InstanceID` for GL.
-
-What GL loses: nothing at run time. Blocks are one upload instead of a `glUniform` call each;
-a binding the dialect strips from the text is applied once at link
-(`glUniformBlockBinding`, `glUniform1i`), not on each draw. `layout(binding = n)` in the
-text is not an option, since it needs GL 4.2 and ES 3.1 and the floor is GL 3.3 and ES 3.0.
-GL does not load SPIR-V: `ARB_gl_spirv` is 4.6 only and absent on ES and macOS, so GL stays
-on text.
-
-Where SPIR-V tools apply: feature switches become specialization constants (one `.spv` for
-all of `pbr_feature_defines`, the light count and cube on or off) if naga accepts them,
-otherwise a matrix of `.spv` files by define set; `spirv-opt` removes dead code and remaps
-bindings. Shaders a document supplies (`ComposedShader` and the other X3D shader nodes)
-arrive as text and stay on the GL path, so WebGPU declines them with a reason.
-
-Steps:
-
-1. Spike S2: `pbr.frag` with its feature flags as specialization constants, compiled to
-   SPIR-V, loaded by wgpu-py, one parity scene against GL. Records: whether naga takes the
-   constants and the separate texture and sampler form, the compiler's licence and size,
-   and a run through the existing WebGPU parity harness.
-2. A `ShaderDialect` pass that takes the Vulkan-flavoured text to GLSL 330 core and ES.
-   The 47 shaders in `shaders/` compile on desktop and ES through it, and the existing
-   parity scenes stay pixel-identical.
-3. One shader at a time moves to the single source, beginning with the PBR program, and
-   its WGSL twin is removed once the parity scenes pass on SPIR-V.
-4. The wheel ships `.spv`; the build script that makes them is `tools/` in this project and
-   runs in CI, so a dev machine alone needs the compiler.
-
-Until step 3 lands for a shader, its WGSL copy is the WebGPU shader and its parity scenes
-guard drift.
+Open item that stands on its own: uniform blocks in the GLSL. The PBR path already keeps
+lights, materials and shadows in blocks; moving the remaining loose uniforms of the engine's
+programs into std140 blocks makes them one upload each instead of a `glUniform` call per
+value, and brings the two shader models closer in layout. Take it per program with a frame
+time measured before and after, on the real GPU under the bench lock. `layout(binding = n)`
+is not available at the GL 3.3 and ES 3.0 floor, so bindings are set after link
+(`glUniformBlockBinding`).
 
 ## Spikes (phase 0)
 
 | | Question | Done when |
 |---|---|---|
 | S1 | Does an ES-only PyOpenGL platform (ANGLE on Windows) run the engine's `OpenGL.GL` names through the ES library, and does Decision G need more than a platform change? | a clear, an FBO readback and one engine shader draw on ANGLE, or a recorded reason it needs the shim |
-| S2 | Which GLSL to SPIR-V to WGSL path ships as a pip dependency, and does wgpu-py take GLSL directly? | `shaders/pbr.vert` and `pbr.frag` compiled for wgpu, with licences and wheel sizes listed |
+| S2 | closed 2026-11-21: WGSL is written by hand beside the GLSL (section above) | |
 | S3 | Does wgpu-py present into the engine's GLFW and Qt windows, and from which threads can it be called? | a window clears to a colour; thread rules written down |
 | S4 | What ES level does ANGLE's Metal backend reach on macOS, and which ES devices can the project reach for the compile gate (Raspberry Pi 4 and 5 through Mesa, an Android device, llvmpipe)? | each device's ES version and the shader gate run on it |
 
