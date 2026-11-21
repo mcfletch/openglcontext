@@ -7,7 +7,7 @@ the interleaved vertices, the uniform blocks: all plain arrays and bytes.
 import numpy as np
 import pytest
 
-from OpenGLContext.passes import webgpuscene as scene
+from OpenGLContext.passes import shadowmath, webgpuscene as scene
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 
@@ -578,6 +578,35 @@ class TestBackgroundParts:
         assert scene.SKYBOX_POSITIONS.shape == (8, 3) and len(scene.SKYBOX_INDICES) == 36
         assert set(scene.SKYBOX_INDICES.tolist()) == set(range(8))
         assert scene.SKYBOX_LAYOUT.stride == 12
+
+
+class TestCasterBoxes:
+    def test_the_corners_of_a_box_hold_the_points(self):
+        corners = scene.box_corners(np.array([(0, 0, 0), (1, 2, 3), (0.5, 1, 1)]))
+        assert corners.shape == (8, 3)
+        assert corners.min(axis=0).tolist() == [0, 0, 0] and corners.max(axis=0).tolist() == [1, 2, 3]
+        assert len({tuple(row) for row in corners.tolist()}) == 8
+
+    def test_a_world_places_every_corner(self):
+        world = np.eye(4)
+        world[3, :3] = (10, 0, 0)
+        placed = scene.world_corners(scene.box_corners(np.array([(0, 0, 0), (1, 1, 1)])), [world, np.eye(4)])
+        assert placed.shape == (2, 8, 3)
+        assert placed[0, :, 0].min() == 10 and placed[1, :, 0].min() == 0
+
+    def test_a_box_each_places_each_by_its_own_world(self):
+        boxes = np.stack([scene.box_corners(np.array([(0, 0, 0), (1, 1, 1)])),
+                          scene.box_corners(np.array([(0, 0, 0), (5, 5, 5)]))])
+        placed = scene.world_corners(boxes, [np.eye(4), np.eye(4)])
+        assert placed[0].max() == 1 and placed[1].max() == 5
+
+    def test_a_cube_face_is_turned_over_in_y_as_well_as_taken_to_the_depth_range(self):
+        projection = np.asarray(shadowmath.cube_projection(0.5, 20.0), dtype=np.float64)
+        flat, turned = scene.webgpu_clip(projection), scene.cube_face_clip(projection)
+        point = np.array([0.3, 0.4, -3.0, 1.0])
+        assert (point @ turned)[0] == pytest.approx((point @ flat)[0])
+        assert (point @ turned)[1] == pytest.approx(-(point @ flat)[1])
+        assert (point @ turned)[2:].tolist() == pytest.approx((point @ flat)[2:].tolist())
 
 
 class TestAmbient:

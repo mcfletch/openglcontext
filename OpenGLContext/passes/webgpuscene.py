@@ -35,7 +35,7 @@ __all__ = [
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
-    'half_panorama', 'panorama_tail',
+    'half_panorama', 'panorama_tail', 'box_corners', 'cube_face_clip', 'world_corners',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -280,6 +280,32 @@ def caster_groups(casters: Sequence[Any], minimum: int) -> tuple[list[tuple[Any,
     order = {caster: index for index, caster in enumerate(casters)}
     singles.sort(key=order.__getitem__)
     return groups, singles
+
+
+def box_corners(positions: Any) -> np.ndarray:
+    """The eight corners of the box that holds ``positions``, as ``(8, 3)``."""
+    points = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    low, high = points.min(axis=0), points.max(axis=0)
+    return np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+
+
+def world_corners(local: Any, worlds: Any) -> np.ndarray:
+    """``local`` corners, ``(8, 3)`` for all or ``(n, 8, 3)`` one box each, placed by ``(n, 4, 4)`` ``worlds``, as ``(n, 8, 3)``."""
+    matrices = np.asarray(worlds, dtype=np.float64).reshape(-1, 4, 4)
+    boxes = np.broadcast_to(np.asarray(local, dtype=np.float64), (len(matrices), 8, 3))
+    homogeneous = np.concatenate([boxes, np.ones((len(matrices), 8, 1))], axis=2)
+    return np.asarray(np.einsum('nki,nij->nkj', homogeneous, matrices)[..., :3])
+
+
+def cube_face_clip(projection: Any) -> np.ndarray:
+    """A cube face's ``projection`` in WebGPU's clip space, drawn so row 0 of the face is what GL's row 0 holds.
+
+    A cube map is read by direction with t counted from the first row of a face.  GL's first row is the
+    bottom of its picture and WebGPU's the top, so the picture is turned over in y as well as taken to WebGPU's
+    depth range.
+    """
+    flip = np.diag([1.0, -1.0, 1.0, 1.0])
+    return np.asarray(webgpu_clip(projection) @ flip)
 
 
 def mirrored(model_views: Any) -> np.ndarray:

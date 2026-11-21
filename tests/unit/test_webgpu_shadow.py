@@ -65,20 +65,59 @@ class TestWhichLightsCast:
         plan, _ = planned(floor_and_sphere(SUN(shadows=False)))
         assert plan.slots == [] and plan.layers == []
 
-    def test_a_point_light_is_not_mapped_and_is_said_to_be_skipped(self):
-        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0), shadows=True)))
-        assert plan.slots == []
-        assert plan.skipped == ['a point light']
+    def test_a_point_light_is_a_cube_of_six_faces_from_its_position(self):
+        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))))
+        (slot,) = plan.slots
+        assert (slot.kind, slot.light_index, slot.first_layer) == (webgpushadow.KIND_POINT, 0, 0)
+        assert plan.layers == [] and plan.cubes == 1 and len(plan.faces) == 6
+        for face, layer in enumerate(plan.faces):
+            assert (layer.slot, layer.cascade) == (0, face)
+            assert np.allclose(layer.view, shadowmath.cube_face_view((0, 4, 0), face))
+        assert slot.position == (0.0, 4.0, 0.0)
 
-    def test_a_spot_wider_than_one_perspective_map_is_skipped(self):
+    def test_a_cubes_projection_is_ninety_degrees_over_the_range_of_the_casters(self):
+        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))))
+        (slot,) = plan.slots
+        projection = plan.faces[0].projection
+        assert np.allclose(projection, shadowmath.cube_projection(slot.near, slot.far))
+        assert slot.near >= 0.05 and slot.far > slot.near + 0.1
+        assert slot.far == pytest.approx(slot.far)
+
+    def test_a_cube_has_half_the_resolution_of_the_other_maps(self):
+        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))), resolution=2048)
+        assert plan.cube_resolution == 1024
+        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))), resolution=256)
+        assert plan.cube_resolution == shadowmath.SHADOW_MIN_RESOLUTION
+
+    def test_a_cubes_bias_is_in_texels_of_its_own_resolution(self):
+        plan, _ = planned(floor_and_sphere(basenodes.PointLight(location=(0, 4, 0))), resolution=2048)
+        (slot,) = plan.slots
+        assert slot.bias == shadowmath.depth_bias_terms(
+            plan.faces[0].projection, shadowmath.SHADOW_DEPTH_BIAS, 1024)
+
+    def test_a_spot_wider_than_one_perspective_map_is_a_cube_at_its_position(self):
         wide = basenodes.SpotLight(location=(0, 5, 0), direction=(0, -1, 0), cutOffAngle=1.5)
         plan, _ = planned(floor_and_sphere(wide))
-        assert plan.slots == []
-        assert plan.skipped == ['a spot light wider than one perspective map']
+        (slot,) = plan.slots
+        assert slot.kind == webgpushadow.KIND_POINT and slot.position == (0.0, 5.0, 0.0)
+        assert len(plan.faces) == 6 and plan.layers == []
+
+    def test_a_spot_that_one_map_holds_stays_a_perspective_map(self):
+        plan, _ = planned(floor_and_sphere(SPOT()))
+        assert plan.slots[0].kind == webgpushadow.KIND_SPOT and plan.faces == []
+
+    def test_cubes_and_maps_share_the_slots(self):
+        plan, _ = planned(floor_and_sphere(SUN(), basenodes.PointLight(location=(1, 4, 1)), SPOT(),
+                                           basenodes.PointLight(location=(-1, 4, 1))), cascades=2)
+        assert [s.kind for s in plan.slots] == [webgpushadow.KIND_DIRECTIONAL, webgpushadow.KIND_POINT,
+                                                webgpushadow.KIND_SPOT, webgpushadow.KIND_POINT]
+        assert plan.cubes == 2 and len(plan.faces) == 12 and len(plan.layers) == 3
+        assert [s.first_layer for s in plan.slots if s.kind == webgpushadow.KIND_POINT] == [0, 1]
+        assert [face.slot for face in plan.faces] == [1] * 6 + [3] * 6
 
     def test_the_lights_keep_their_own_index_among_the_scenes_lights(self):
         plan, _ = planned(floor_and_sphere(
-            basenodes.PointLight(location=(1, 1, 1)), SUN(), SPOT()))
+            basenodes.PointLight(location=(1, 1, 1), shadows=False), SUN(), SPOT()))
         assert [(s.light_index, s.kind) for s in plan.slots] == [
             (1, webgpushadow.KIND_DIRECTIONAL), (2, webgpushadow.KIND_SPOT)]
 
@@ -117,11 +156,26 @@ class TestTheBlock:
         assert params.tolist() == pytest.approx([1.0, webgpushadow.NORMAL_OFFSET, 1.0 / 1024, 1.0])
 
     def test_a_slots_row_names_its_light_kind_intensity_and_cascades(self):
-        plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1, 1, 1)), SUN(), SPOT()),
+        plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1, 1, 1), shadows=False), SUN(), SPOT()),
                              cascades=2)
         rows = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 32, offset=16).reshape(8, 4)
         assert rows[0].tolist() == [1.0, webgpushadow.KIND_DIRECTIONAL, 1.0, 2.0]
         assert rows[1].tolist() == [2.0, webgpushadow.KIND_SPOT, 1.0, 1.0]
+
+    def test_a_cubes_rows_are_its_position_near_far_and_bias(self):
+        plan, view = planned(floor_and_sphere(basenodes.PointLight(location=(1.0, 4.0, 2.0))))
+        (slot,) = plan.slots
+        block = webgpushadow.pack_shadows(plan, view)
+        cubes = np.frombuffer(block, np.float32, 32, offset=len(block) - 128).reshape(8, 4)
+        assert cubes[0].tolist() == pytest.approx([1.0, 4.0, 2.0, slot.near])
+        assert cubes[4].tolist() == pytest.approx([slot.far, *slot.bias])
+        assert not cubes[1:4].any() and not cubes[5:].any()
+
+    def test_a_slot_that_is_a_cube_names_the_cube_where_a_map_names_its_first_layer(self):
+        plan, view = planned(floor_and_sphere(SUN(), basenodes.PointLight(location=(1, 4, 1)), SPOT(),
+                                              basenodes.PointLight(location=(-1, 4, 1))), cascades=2)
+        fades = np.frombuffer(webgpushadow.pack_shadows(plan, view), np.float32, 16, offset=16 + 16 * 4).reshape(4, 4)
+        assert fades[:, 2].tolist() == [0.0, 0.0, 2.0, 1.0], 'the sun: layer 0; the cubes 0 and 1; the spot: layer 2'
 
     def test_a_layers_matrix_takes_an_eye_position_to_the_lights_clip_space(self):
         plan, view = planned(floor_and_sphere(SPOT()))
@@ -133,6 +187,42 @@ class TestTheBlock:
         eye = world @ view
         expected = world @ layer.view.astype('d') @ layer.projection.astype('d')
         assert (wgsl.astype('d') @ eye == pytest.approx(expected, rel=1e-4, abs=1e-5))
+
+
+class TestWhatIsInView:
+    def box(self, centre, half=0.5):
+        corners = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+        return np.asarray(centre) + half * np.asarray(corners, float)
+
+    def looking_down_minus_z(self):
+        return np.identity(4), np.asarray(shadowmath.perspective_matrix(1.0, 1.0, 0.1, 100.0), dtype='d')
+
+    def test_a_box_in_front_of_the_view_is_in_it(self):
+        view, projection = self.looking_down_minus_z()
+        assert webgpushadow.inside_frustum([self.box((0, 0, -5))], view, projection).tolist() == [True]
+
+    def test_boxes_wholly_to_one_side_are_not(self):
+        view, projection = self.looking_down_minus_z()
+        boxes = [self.box(centre) for centre in ((50, 0, -5), (-50, 0, -5), (0, 50, -5), (0, -50, -5))]
+        assert not webgpushadow.inside_frustum(boxes, view, projection).any()
+
+    def test_a_box_behind_the_eye_is_not(self):
+        view, projection = self.looking_down_minus_z()
+        assert not webgpushadow.inside_frustum([self.box((0, 0, 5))], view, projection).any()
+
+    def test_a_box_that_straddles_an_edge_is_kept(self):
+        view, projection = self.looking_down_minus_z()
+        assert webgpushadow.inside_frustum([self.box((5.2, 0, -10), half=1.0)], view, projection).all()
+
+    def test_an_orthographic_view_tests_its_sides_alone(self):
+        projection = np.asarray(shadowmath.ortho_matrix(-2, 2, -2, 2, 0.1, 10), dtype='d')
+        boxes = [self.box((0, 0, -3)), self.box((9, 0, -3)), self.box((0, 0, 40))]
+        assert webgpushadow.inside_frustum(boxes, np.identity(4), projection).tolist() == [True, False, True]
+
+    def test_the_answer_is_for_each_box(self):
+        view, projection = self.looking_down_minus_z()
+        boxes = [self.box((0, 0, -5)), self.box((90, 0, -5)), self.box((0, 0, -9))]
+        assert webgpushadow.inside_frustum(boxes, view, projection).tolist() == [True, False, True]
 
 
 class TestInThePass:
@@ -188,20 +278,36 @@ class TestInThePass:
             after = drawn_image(context).astype(int)
         assert np.abs(before - after).max() > 40
 
-    def test_a_point_light_is_said_to_cast_no_shadow_once(self, caplog):
+    def test_a_point_light_shades_the_floor_under_the_ball_and_says_nothing_of_it(self, caplog):
         import logging
 
+        shadowed, _ = self.picture(scenes.point_shadow())
+        plain, _ = self.picture(scenes.point_shadow(shadows=False))
+        assert (plain - shadowed).max() > 40
+        assert (shadowed <= plain + 1).all()
+        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
+            self.picture(scenes.point_shadow())
+        assert not [r for r in caplog.records if 'casts no shadow' in r.getMessage()]
+
+    def test_the_cube_array_has_six_layers_for_each_point_light_and_is_kept(self):
         from OpenGLContext.testing.scenes import drawn_image, scene_context
 
-        children = [scenes.overlooking(), basenodes.PointLight(location=(0, 4, 2)),
-                    scenes.floor(), scenes.ball()]
-        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
-            with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
-                drawn_image(context)
-                drawn_image(context)
-        said = [r for r in caplog.records if 'casts no shadow on WebGPU' in r.getMessage()]
-        assert len(said) == 1
-        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        with scene_context(scenes.point_and_sun_shadows(), size=(48, 48), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            cubes = context._webgpuPass._cubes
+            assert cubes.cube and cubes.layers == 6
+            assert (cubes.width, cubes.height) == (1024, 1024)
+            drawn_image(context)
+            assert context._webgpuPass._cubes is cubes
+
+    def test_a_frame_with_no_point_light_makes_no_cube_array(self):
+        _image, pass_ = self.picture(scenes.sun_shadow())
+        assert pass_._cubes is None
+
+    def test_a_caster_behind_the_light_still_shades_the_wall_it_faces(self):
+        picture, _ = self.picture(scenes.point_light_in_a_room())
+        plain, _ = self.picture(scenes.point_light_in_a_room(), shadows=False)
+        assert (plain - picture).max() > 40
 
     def test_text_casts_no_shadow(self):
         children = [scenes.overlooking(), basenodes.DirectionalLight(direction=(-1, -1, -0.6)),
@@ -210,3 +316,59 @@ class TestInThePass:
         plain, _ = self.picture([*children[:1], basenodes.DirectionalLight(direction=(-1, -1, -0.6), shadows=False),
                                  *children[2:]])
         assert np.abs(shadowed - plain).max() <= 1
+
+
+class TestCulling:
+    """A map draws the casters in its view and leaves the rest, which would fall outside it."""
+
+    @pytest.fixture(autouse=True)
+    def available(self):
+        from OpenGLContext.testing.glcontext import api_unavailable
+
+        reason = api_unavailable('webgpu')
+        if reason:
+            pytest.skip(reason)
+
+    def counts(self, children, **definition):
+        from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+        with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
+            drawn_image(context)
+            drawn_image(context)
+            return list(context._webgpuPass.layer_draw_counts)
+
+    def far_box(self, where):
+        return basenodes.Transform(translation=where, children=[scenes.lit(basenodes.Box(size=(1, 1, 1)))])
+
+    def test_a_spot_map_leaves_out_a_caster_off_to_the_side_of_its_cone(self):
+        spot = basenodes.SpotLight(location=(0, 6, 0), direction=(0, -1, 0), cutOffAngle=0.3, beamWidth=0.2)
+        near = self.counts([scenes.overlooking(), spot, scenes.floor(), scenes.ball()])
+        far = self.counts([scenes.overlooking(), spot, scenes.floor(), scenes.ball(), self.far_box((40, 0, 0))])
+        assert near == far, 'the far box is in no spot map'
+
+    def test_a_cube_draws_a_caster_in_the_faces_that_see_it_only(self):
+        light = basenodes.PointLight(location=(0, 0, 0), intensity=2.0)
+        assert self.counts([light, self.far_box((4, 0, 0))]) == [1, 0, 0, 0, 0, 0], 'only the +x face sees it'
+        assert self.counts([light, self.far_box((0, 0, -4))]) == [0, 0, 0, 0, 0, 1], 'only the -z face sees it'
+
+    def test_a_caster_every_face_sees_is_drawn_in_all_six(self):
+        light = basenodes.PointLight(location=(0, 0, 0), intensity=2.0)
+        around = [self.far_box(spot) for spot in ((4, 0, 0), (-4, 0, 0), (0, 4, 0), (0, -4, 0), (0, 0, 4), (0, 0, -4))]
+        assert self.counts([light, *around]) == [1] * 6
+
+    def test_a_caster_the_camera_does_not_see_still_shades_what_it_does(self):
+        light = basenodes.PointLight(location=(0, 3.6, 17), intensity=3.0)
+        behind = basenodes.Transform(translation=(0, 2.5, 13), children=[scenes.lit(basenodes.Sphere(radius=1.2))])
+        view = basenodes.Viewpoint(position=(0, 5, 10), orientation=(1, 0, 0, -0.5), fieldOfView=0.7)
+        wide = basenodes.Transform(translation=(0, -1.5, 0), children=[
+            scenes.lit(basenodes.Box(size=(60, 0.2, 60)), (0.7, 0.7, 0.7))])
+        with_caster = self.picture([view, light, wide, behind])
+        without = self.picture([view, light, wide])
+        assert np.abs(with_caster - without).max() > 30, 'the sphere is behind the camera, its shadow is in front of it'
+
+    def picture(self, children):
+        from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+        with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            return drawn_image(context).astype(int)

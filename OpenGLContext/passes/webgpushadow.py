@@ -8,7 +8,9 @@ projection and :func:`pack_shadows` writes the ``Shadows`` block of
 ``shaders/pbr_lit.wgsl``.  Nothing here touches a device.
 
 A point light, and a spot whose cone is too wide for one perspective map, are
-shadowed by a cube map on GL and are not shadowed on WebGPU.
+shadowed by a cube map, as on GL: six faces from the light's position under a
+90 degree perspective, drawn at half the resolution of the other maps.  The faces
+are layers of a texture of cubes, indexed by the order of the cube lights.
 """
 from __future__ import annotations
 
@@ -22,9 +24,9 @@ from OpenGLContext.passes import shadowmath, webgpuscene
 from OpenGLContext.scenegraph import light as light_module
 
 __all__ = [
-    'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'MAX_CASCADES', 'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES',
-    'ShadowLayer', 'ShadowPlan', 'ShadowSlot', 'caster_records', 'pack_shadows', 'plan_shadows',
-    'unshadowed',
+    'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
+    'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'ShadowLayer', 'ShadowPlan', 'ShadowSlot',
+    'caster_records', 'inside_frustum', 'pack_shadows', 'plan_shadows', 'unshadowed',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -43,11 +45,16 @@ NORMAL_OFFSET = 0.02
 #: The layers of the depth array: a slot's cascades in turn.
 MAX_LAYERS = MAX_SHADOW_LIGHTS * MAX_CASCADES
 
-#: Size of the ``Shadows`` block: four rows of parameters, per-slot rows, a matrix and a bias row per layer.
-SHADOWS_BYTES = 16 + 16 * MAX_SHADOW_LIGHTS * 3 + 64 * MAX_LAYERS + 16 * MAX_LAYERS
+#: Size of the ``Shadows`` block: a row of parameters, per-slot rows, a matrix and a bias row per layer, and
+#: two rows (the position and near plane, the far plane and bias) per cube.
+SHADOWS_BYTES = 16 + 16 * MAX_SHADOW_LIGHTS * 3 + 64 * MAX_LAYERS + 16 * MAX_LAYERS + 32 * MAX_SHADOW_LIGHTS
 
 KIND_SPOT = 0
 KIND_DIRECTIONAL = 1
+KIND_POINT = 2
+
+#: The faces of a cube, in the order of a cube map's layers.
+CUBE_FACES = 6
 
 
 @dataclass
@@ -64,7 +71,11 @@ class ShadowLayer:
 
 @dataclass
 class ShadowSlot:
-    """A light that casts a shadow: which, of what kind, and where its layers start."""
+    """A light that casts a shadow: which, of what kind, and where its layers start.
+
+    ``first_layer`` is the first layer of the 2D array a spot or a directional light's maps start at, and the
+    index of its cube for a point light.
+    """
 
     kind: int
     light_index: int
@@ -75,6 +86,12 @@ class ShadowSlot:
     splits: list[float] = field(default_factory=list)
     #: Eye depths between which the shadow fades to none, or ``None``.
     fade: Optional[tuple[float, float]] = None
+    #: A cube's centre in world space, its near and far planes, and the bias terms of
+    #: ``shadowmath.depth_bias_terms`` for its faces.
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    near: float = 0.0
+    far: float = 0.0
+    bias: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 @dataclass
@@ -83,10 +100,15 @@ class ShadowPlan:
 
     slots: list[ShadowSlot] = field(default_factory=list)
     layers: list[ShadowLayer] = field(default_factory=list)
+    #: The faces of the cubes, six to a cube in the order of the cubes, and the side of each in texels.
+    faces: list[ShadowLayer] = field(default_factory=list)
+    cube_resolution: int = DEFAULT_RESOLUTION // 2
     resolution: int = DEFAULT_RESOLUTION
     soft: bool = False
-    #: What was asked for and is not drawn, for the log.
-    skipped: list[str] = field(default_factory=list)
+    @property
+    def cubes(self) -> int:
+        """How many point lights have a cube."""
+        return len(self.faces) // CUBE_FACES
 
 
 def unshadowed() -> ShadowPlan:
@@ -108,6 +130,23 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
     return records
 
 
+def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:
+    """Which of the ``(n, 8, 3)`` world-space boxes (their corners) are in view of a ``view`` and ``projection``.
+
+    Both are row-vector matrices, as :class:`ShadowLayer` holds them.  A box is out when all its corners
+    are beyond the same side of the frustum (left, right, below or above, and behind the eye for a perspective
+    one); the near and far planes are not tested, since a shadow map's depth range is fitted to its casters.
+    A box that straddles the frustum, or is outside it with no one side that holds every corner, is kept.
+    """
+    boxes = np.asarray(corners, dtype=np.float64).reshape(-1, 8, 3)
+    homogeneous = np.concatenate([boxes, np.ones((len(boxes), 8, 1))], axis=2)
+    clip = homogeneous @ (np.asarray(view, dtype=np.float64) @ np.asarray(projection, dtype=np.float64))
+    x, y, w = clip[..., 0], clip[..., 1], clip[..., 3]
+    out = (np.all(x < -w, axis=1) | np.all(x > w, axis=1) | np.all(y < -w, axis=1) | np.all(y > w, axis=1)
+           | np.all(w <= 0.0, axis=1))
+    return np.asarray(~out)
+
+
 def _casts(light: Any) -> bool:
     return bool(getattr(light, 'shadows', True))
 
@@ -123,9 +162,11 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     are made (0 for as far as the farthest caster).  Spot and directional lights
     whose ``shadows`` field is set are given maps, up to
     :data:`MAX_SHADOW_LIGHTS`, in the lights' own order; there are none where no
-    caster has a bounding volume.
+    caster has a bounding volume.  A point light, and a spot wider than one
+    perspective map, have a cube.
     """
-    plan = ShadowPlan(resolution=resolution, soft=soft)
+    plan = ShadowPlan(resolution=resolution, soft=soft,
+                      cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
     found = shadowmath.caster_geometry_batch(list(casters))
     points = [each[0] for each in found if each is not None]
     if not points:
@@ -140,10 +181,10 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
         intensity = shadowmath.shadow_intensity(node)
         if isinstance(node, light_module.SpotLight):
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
-            if 2.0 * cutoff * shadowmath.SPOT_FOV_MARGIN > light_module.SPOT_PERSPECTIVE_LIMIT:
-                plan.skipped.append('a spot light wider than one perspective map')
-                continue
             position = shadowmath.world_point(node.location, tmatrix)
+            if 2.0 * cutoff * shadowmath.SPOT_FOV_MARGIN > light_module.SPOT_PERSPECTIVE_LIMIT:
+                _cube(plan, node, index, position, intensity, occluders)
+                continue
             direction = shadowmath.world_dir(node.direction, tmatrix)
             if direction is None:
                 continue
@@ -161,8 +202,25 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             _directional(plan, node, index, direction, intensity, camera_view,
                          np.asarray(camera_projection, dtype='d'), occluders, boxes, cascades, distance)
         elif isinstance(node, light_module.PointLight):
-            plan.skipped.append('a point light')
+            _cube(plan, node, index, shadowmath.world_point(node.location, tmatrix), intensity, occluders)
     return plan
+
+
+def _cube(plan: ShadowPlan, node: Any, index: int, position: np.ndarray, intensity: float,
+          occluders: np.ndarray) -> None:
+    """Give ``node``, at ``position``, a cube: the planes fitted to the casters' distances, as the GL pass fits them."""
+    distances = np.linalg.norm(occluders - position, axis=1)
+    near = max(0.05, float(distances.min()) * 0.5)
+    far = max(near + 0.1, float(distances.max()) * 1.1)
+    projection = shadowmath.cube_projection(near, far)
+    bias = shadowmath.depth_bias_terms(projection, shadowmath.light_depth_bias(node), plan.cube_resolution)
+    slot = ShadowSlot(KIND_POINT, index, intensity, plan.cubes,
+                      position=(float(position[0]), float(position[1]), float(position[2])),
+                      near=near, far=far, bias=bias)
+    for face in range(CUBE_FACES):
+        plan.faces.append(ShadowLayer(
+            len(plan.slots), face, shadowmath.cube_face_view(position, face), projection, bias))
+    plan.slots.append(slot)
 
 
 def _directional(plan: ShadowPlan, node: Any, index: int, direction: np.ndarray, intensity: float,
@@ -195,8 +253,9 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
     Each layer's matrix takes an eye-space position to the light's clip space,
     as the GL pass's ``shadowMatrix`` does.  Rows: ``params`` (slots, normal
     offset, texel size, soft), then for each slot its light index, kind,
-    intensity and cascade count, its fade range and first layer, and its
-    splits; then each layer's matrix and its bias terms.
+    intensity and cascade count, its fade range and first layer (the cube of a
+    point light), and its splits; then each layer's matrix and its bias terms, then
+    each cube's centre and near plane, and its far plane and bias terms.
     """
     camera_view = np.asarray(camera_view, dtype='d')
     params = np.array([[len(plan.slots), normal_offset, 1.0 / max(1, plan.resolution),
@@ -215,6 +274,12 @@ def pack_shadows(plan: ShadowPlan, camera_view: np.ndarray, normal_offset: float
         eye_to_clip = shadowmath.shadow_matrix_eye(camera_view, layer.view, layer.projection)
         matrices[64 * at:64 * (at + 1)] = webgpuscene.matrix_bytes(eye_to_clip)
         biases[at, :3] = layer.bias
-    block = params.tobytes() + info.tobytes() + fades.tobytes() + splits.tobytes() + bytes(matrices) + biases.tobytes()
+    cubes = np.zeros((2 * MAX_SHADOW_LIGHTS, 4), dtype=np.float32)
+    for slot in plan.slots:
+        if slot.kind == KIND_POINT:
+            cubes[slot.first_layer] = (*slot.position, slot.near)
+            cubes[MAX_SHADOW_LIGHTS + slot.first_layer] = (slot.far, *slot.bias)
+    block = (params.tobytes() + info.tobytes() + fades.tobytes() + splits.tobytes() + bytes(matrices)
+             + biases.tobytes() + cubes.tobytes())
     assert len(block) == SHADOWS_BYTES, (len(block), SHADOWS_BYTES)
     return block

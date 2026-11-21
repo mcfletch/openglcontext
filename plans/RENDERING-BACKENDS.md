@@ -485,8 +485,8 @@ The pure parts of `shadowmixin` (`casts_shadow`, `light_depth_bias`, `shadow_int
 the caster geometry, the spot fit) moved to `shadowmath` for the planner to share. The RHI gained depth array
 textures, a depth-only pass into one layer, comparison samplers, a pipeline depth bias and a dynamic frame binding.
 Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity over the 40 scenes: 30 identical, the
-nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
-one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
+nine shadow scenes at most 1 of 255 (mean under 0.001). Point-light shadows and a spot wider than
+one perspective map (a cube map on GL) came after. Not drawn: shadows of lines, points and text, the far-interval option.
 
 Increment 2026-11-21 (analytic sky): `ibl` `analytic`, `auto` and `full` draw `pbr.frag`'s iblMode 1 (the studio
 gradient for diffuse and reflection, Karis' split-sum fit, `iblIntensity`, `iblStudioFill`; off for a document's own lighting), with the
@@ -535,7 +535,7 @@ second vertex buffer, bound only for a draw with a normal map or a channel on TE
 The appearance's `alphaMode` is read as GL reads it: `BLEND` sorts and blends, `MASK` discards under `alphaCutoff`, `OPAQUE` ignores
 the material's transparency. Nineteen parity scenes (each map alone, all together, texture transforms by label, a second
 coordinate set, clamped and repeated edges, a minified noise map, four alpha modes): at most 2 of 255, mean under 0.04. A sphere with a point light and a normal map differs
-from GL at the terminator (up to 18 of 255) because GL shadows it from the point light; that scene runs with shadows off until point-light shadows land.
+from GL at the terminator (up to 18 of 255) because GL shadows it from the point light.
 
 Increment 2026-11-21 (instancing, branch `wgpu-parity`): opaque shapes that share a mesh, textures, mapping, culling and winding draw
 as one instanced draw (`instancing.build_instance_groups`, `OPENGLCONTEXT_INSTANCE_MIN`, the `instancing` field). Each instance is
@@ -564,7 +564,16 @@ frame's exposure, and `transparency` blends the gradient at `1 - transparency` o
 at the far plane, so a view whose far plane is nearer than the GL pass's cube of 100 units still sees them. Eleven parity scenes, at most 1 of 255; the three
 that blend at a fraction or tone-map a half float differ by 1 over much of the picture (mean up to 0.9). The panorama does not light the scene on WebGPU.
 
-Not drawn on WebGPU: point-light shadows, a prefiltered environment probe,
+Increment 2026-11-21 (point-light shadows, branch `wgpu-parity`): a point light, and a spot wider than one perspective map, cast through a cube
+(`texture_depth_cube_array`, six layers a cube, half the resolution of the other maps, near and far fitted to the caster distances as in `shadowmixin`,
+one comparison tap). A face is drawn with the projection's y negated so that its first row is GL's, which made the six GL face views usable as they
+are. The RHI gained textures of cubes and the `depth-cube-array` binding. Every shadow map, spot and cascade included, now draws only the casters whose
+bounding boxes are in its frustum (`inside_frustum`), instanced casters by their matrices that are. Eight parity scenes (a point light, with a sun,
+at half intensity, a wide spot, a light in a room of six walls, instanced casters, four lights, one without a shadow), at most 1 of 255, and the sphere with
+a point light and a normal map that differed from GL at the terminator now matches with shadows on.
+GPU frame time of the cube passes was not measured: another job held the GPU (busy 71%). CPU time of `prepare` for 150 spheres under a sun shadow is 2.83 ms against 2.48 ms before the culling, and 38.3 ms against 38.8 ms for 1500.
+
+Not drawn on WebGPU: a prefiltered environment probe,
 transmission, order-independent transparency, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still

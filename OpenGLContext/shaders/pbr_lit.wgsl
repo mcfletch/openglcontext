@@ -98,9 +98,10 @@ struct Mapping {
 struct Shadows {
     // x: the lights with a map, y: the normal offset in world units, z: one texel in uv, w: 1 for soft shadows
     params: vec4<f32>,
-    // each slot: x: the light's index, y: 0 spot or 1 directional, z: intensity, w: cascades
+    // each slot: x: the light's index, y: 0 spot, 1 directional or 2 point, z: intensity, w: cascades
     info: array<vec4<f32>, 4>,
-    // x, y: the eye depths between which a directional shadow fades to none (y 0 for no fade), z: the slot's first layer
+    // x, y: the eye depths between which a directional shadow fades to none (y 0 for no fade), z: the slot's first
+    // layer, or its cube for a point light
     fades: array<vec4<f32>, 4>,
     // the eye depth each cascade ends at
     splits: array<vec4<f32>, 4>,
@@ -108,11 +109,17 @@ struct Shadows {
     matrices: array<mat4x4<f32>, 16>,
     // each layer: the bias terms of shadowmath.depth_bias_terms
     biases: array<vec4<f32>, 16>,
+    // each cube: the light's world position and its near plane
+    cube_centres: array<vec4<f32>, 4>,
+    // each cube: the far plane, then the bias terms of its faces
+    cube_ranges: array<vec4<f32>, 4>,
 }
 
 @group(2) @binding(0) var<uniform> shadows: Shadows;
 @group(2) @binding(1) var shadow_maps: texture_depth_2d_array;
 @group(2) @binding(2) var shadow_sampler: sampler_comparison;
+// The faces of the point lights' cubes, six layers to a cube.
+@group(2) @binding(3) var shadow_cubes: texture_depth_cube_array;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -645,6 +652,24 @@ fn directional_shadow(slot: u32, eye: vec3<f32>, receiver: vec3<f32>) -> f32 {
     return lit;
 }
 
+// A point light's shadow: the cube is read along the direction from the light to the receiver, at the depth
+// a 90 degree projection over the cube's near and far planes gives that distance along its major axis.
+fn cube_shadow(cube: u32, receiver: vec3<f32>) -> f32 {
+    let centre = shadows.cube_centres[cube];
+    let range = shadows.cube_ranges[cube];
+    let world = (frame.eye_to_world * vec4<f32>(receiver, 1.0)).xyz;
+    let direction = world - centre.xyz;
+    let major = max(max(abs(direction.x), abs(direction.y)), abs(direction.z));
+    if (major <= 0.0) { return 1.0; }
+    let near = centre.w;
+    let far = range.x;
+    let ndc = (2.0 * far * near / major - (far + near)) / (near - far);
+    let depth = 0.5 * ndc + 0.5;
+    let reference = depth - (range.y * (range.z - depth) + range.w);
+    if (reference < 0.0) { return 1.0; }
+    return textureSampleCompareLevel(shadow_cubes, shadow_sampler, direction, i32(cube), reference);
+}
+
 // How much of light `index` reaches the surface at `eye`: 1 where it casts no shadow.
 fn shadow_factor(index: u32, eye: vec3<f32>, normal: vec3<f32>) -> f32 {
     let receiver = eye + normal * shadows.params.y;
@@ -654,8 +679,10 @@ fn shadow_factor(index: u32, eye: vec3<f32>, normal: vec3<f32>) -> f32 {
         var lit = 1.0;
         if (shadows.info[s].y < 0.5) {
             lit = spot_shadow(i32(shadows.fades[s].z + 0.5), receiver);
-        } else {
+        } else if (shadows.info[s].y < 1.5) {
             lit = directional_shadow(s, eye, receiver);
+        } else {
+            lit = cube_shadow(u32(shadows.fades[s].z + 0.5), receiver);
         }
         return mix(1.0, lit, shadows.info[s].z);
     }

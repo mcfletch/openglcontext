@@ -100,7 +100,8 @@ class _Buffer(rhi.Buffer):
 
 class _Texture(rhi.Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
-                 width: int, height: int, format: str, layers: int = 0, mip_levels: int = 1) -> None:
+                 width: int, height: int, format: str, layers: int = 0, mip_levels: int = 1,
+                 cube: bool = False) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
@@ -108,8 +109,12 @@ class _Texture(rhi.Texture):
         self.format = format
         self.layers = layers
         self.mip_levels = mip_levels
-        #: What a bind group reads: the whole array where there are layers.
-        self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
+        self.cube = cube
+        #: What a bind group reads: the whole array where there are layers, as cubes where they are.
+        if cube:
+            self.view = wgpu_texture.create_view(dimension='cube-array')
+        else:
+            self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
         self._layer_views: dict[int, Any] = {}
 
     def layer_view(self, layer: int) -> Any:
@@ -264,8 +269,10 @@ class WebGPUDevice(rhi.Device):
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
     def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage,
-                       layers: int = 0, mip_levels: int = 1) -> rhi.Texture:
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False) -> rhi.Texture:
         self._alive()
+        if cube and (layers < 6 or layers % 6):
+            raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
         wgpu = _wgpu()
         flags = 0
         for flag, name in ((rhi.TextureUsage.SAMPLED, 'TEXTURE_BINDING'),
@@ -278,7 +285,7 @@ class WebGPUDevice(rhi.Device):
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags,
                                            mip_level_count=mip_levels)
-        return _Texture(self, texture, width, height, format, layers, mip_levels)
+        return _Texture(self, texture, width, height, format, layers, mip_levels, cube)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
@@ -325,6 +332,8 @@ class WebGPUDevice(rhi.Device):
                     entry['texture'] = {'sample_type': 'float', 'view_dimension': '2d'}
                 elif slot.kind == 'depth-texture-array':
                     entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
+                elif slot.kind == 'depth-cube-array':
+                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': 'cube-array'}
                 elif slot.kind == 'comparison-sampler':
                     entry['sampler'] = {'type': 'comparison'}
                 else:

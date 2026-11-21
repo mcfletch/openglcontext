@@ -88,6 +88,7 @@ SHADOW_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'fragment'),
     rhi.BindingLayout(1, 'depth-texture-array', 'fragment'),
     rhi.BindingLayout(2, 'comparison-sampler', 'fragment'),
+    rhi.BindingLayout(3, 'depth-cube-array', 'fragment'),
 )
 
 #: What a shadow map's depth pass adds to a fragment's depth: GL's polygon offset.
@@ -153,6 +154,13 @@ class _Mesh:
                              else device.create_buffer(rhi.BufferUsage.INDEX, data=self.indices))
         self._device = device
         self._extras: Optional[rhi.Buffer] = None
+        self._corners: Optional[np.ndarray] = None
+
+    def corners(self) -> Optional[np.ndarray]:
+        """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with no arrays."""
+        if self._corners is None and self.arrays is not None:
+            self._corners = webgpuscene.box_corners(self.arrays.attributes['POSITION'])
+        return self._corners
 
     def extras(self) -> rhi.Buffer:
         """The tangents and second coordinate set, made when a draw first reads them."""
@@ -423,6 +431,9 @@ class WebGPUPass:
         #: Whether the colour pass being encoded draws linear HDR.
         self._hdr = False
         self._no_maps: Optional[rhi.Texture] = None
+        #: The point lights' cube depth array, and a one-texel one for a frame with none.
+        self._cubes: Optional[rhi.Texture] = None
+        self._no_cubes: Optional[rhi.Texture] = None
         self._shadow_buffer: Optional[rhi.Buffer] = None
 
     # -- the frame ----------------------------------------------------------
@@ -436,15 +447,18 @@ class WebGPUPass:
         self._used_groups = {}
         frame = device.begin_frame()
         maps = self.shadow_maps(device, planned.shadows)
+        cubes = self.shadow_cubes(device, planned.shadows)
         self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
+        mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         for index, layer_draws in enumerate(planned.layer_draws):
-            with frame.render_pass(None, maps, depth_layer=index) as encoder:
-                self.encode(device, encoder, layer_draws, 1 + index, maps)
+            drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
+            with frame.render_pass(None, drawn_into, depth_layer=layer) as encoder:
+                self.encode(device, encoder, layer_draws, 1 + index, maps, cubes)
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
         with frame.render_pass(target, system.depth, clear=planned.clear) as encoder:
-            self.encode(device, encoder, planned.draws, 0, maps)
+            self.encode(device, encoder, planned.draws, 0, maps, cubes)
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
@@ -477,6 +491,8 @@ class WebGPUPass:
         self._bloom = None
         self._post_buffer = None
         self._no_maps = None
+        self._cubes = None
+        self._no_cubes = None
         self._shadow_buffer = None
 
     def note(self, key: str, message: str) -> None:
@@ -568,9 +584,7 @@ class WebGPUPass:
             soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
                 'OPENGLCONTEXT_SHADOWS_SOFT', False)),
             distance=renderoptions.number(context, 'shadowDistance', 0.0))
-        for reason in plan.skipped:
-            self.note('shadow:%s' % reason, '%s casts no shadow on WebGPU' % reason)
-        if not plan.layers:
+        if not plan.layers and not plan.faces:
             return
         planned.shadows = plan
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
@@ -578,15 +592,30 @@ class WebGPUPass:
         casters = planned.casters
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(planned.casters, self.instance_minimum())
-        for layer in plan.layers:
-            view = np.asarray(layer.view, dtype=np.float64)
-            planned.layer_blocks.append(webgpuscene.pack_layer_frame(webgpuscene.webgpu_clip(layer.projection)))
-            drawn = [_shadow_instances(mesh, webgpuscene.caster_views(
-                         (matrix for d in members for matrix in _placed_worlds(d)), view),
-                         sum(1 if d.placements is None else len(d.placements) for d in members))
-                     for mesh, members in groups]
-            drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(_world_of(d), view))) for d in casters]
-            planned.layer_draws.append(drawn)
+        group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
+                        for _mesh, members in groups]
+        group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
+                       for (mesh, _members), worlds in zip(groups, group_worlds)]
+        single_worlds = np.asarray([_world_of(d) for d in casters]).reshape(-1, 4, 4)
+        single_boxes = webgpuscene.world_corners(
+            np.asarray([d.mesh.corners() for d in casters]).reshape(-1, 8, 3), single_worlds)
+        for faces, layers in ((False, plan.layers), (True, plan.faces)):
+            for layer in layers:
+                view = np.asarray(layer.view, dtype=np.float64)
+                clip = (webgpuscene.cube_face_clip(layer.projection) if faces
+                        else webgpuscene.webgpu_clip(layer.projection))
+                planned.layer_blocks.append(webgpuscene.pack_layer_frame(clip))
+                drawn = []
+                for (mesh, _members), worlds, boxes in zip(groups, group_worlds, group_boxes):
+                    seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
+                    if seen.any():
+                        drawn.append(_shadow_instances(
+                            mesh, webgpuscene.caster_views(worlds[seen], view), int(seen.sum())))
+                kept: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection)
+                                        if len(casters) else [])
+                drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(_world_of(d), view)))
+                          for d, seen in zip(casters, kept) if seen]
+                planned.layer_draws.append(drawn)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray
                     ) -> tuple[tuple[int, float, float], np.ndarray]:
@@ -1256,6 +1285,23 @@ class WebGPUPass:
         assert self._maps is not None
         return self._maps
 
+    def shadow_cubes(self, device: rhi.Device, plan: Optional[webgpushadow.ShadowPlan]) -> rhi.Texture:
+        """The depth array of cubes the point lights' faces are drawn into, or a one-cube one where there are none."""
+        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+        if plan is None or not plan.faces:
+            if self._no_cubes is None:
+                self._no_cubes = device.create_texture(
+                    1, 1, SHADOW_FORMAT, usage, layers=webgpushadow.CUBE_FACES, cube=True)
+                self._groups.clear()
+            return self._no_cubes
+        held = self._cubes
+        if held is None or (held.width, held.layers) != (plan.cube_resolution, len(plan.faces)):
+            self._cubes = device.create_texture(
+                plan.cube_resolution, plan.cube_resolution, SHADOW_FORMAT, usage, layers=len(plan.faces), cube=True)
+            self._groups.clear()
+        assert self._cubes is not None
+        return self._cubes
+
     def bloom_chain(self, device: rhi.Device, width: int, height: int) -> _Bloom:
         """The bloom targets for a frame of this size, made again when it changes."""
         if self._bloom is None or self._bloom.size != (width, height):
@@ -1328,7 +1374,7 @@ class WebGPUPass:
         draw(composite, color, chain.scene, chain.ping[source], 1 + steps)
 
     def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, draws: list[_Draw],
-               frame_index: int, maps: rhi.Texture) -> None:
+               frame_index: int, maps: rhi.Texture, cubes: rhi.Texture) -> None:
         """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block."""
         if not draws:
             return
@@ -1351,10 +1397,11 @@ class WebGPUPass:
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
                     encoder.set_bind_group(2, self.group_for(
-                        device, pipeline, 2, ('shadows', kind, maps),
+                        device, pipeline, 2, ('shadows', kind, maps, cubes),
                         lambda: [rhi.BufferBinding(0, shadows),
                                  rhi.TextureBinding(1, maps),
-                                 rhi.SamplerBinding(2, self._samplers['shadow'])], used))
+                                 rhi.SamplerBinding(2, self._samplers['shadow']),
+                                 rhi.TextureBinding(3, cubes)], used))
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)

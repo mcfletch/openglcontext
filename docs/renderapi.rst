@@ -328,3 +328,31 @@ camera's position does not move it.  Each kind draws what the GL pass draws:
 
 Several bound backgrounds follow X3D's binding: the one on top of the stack is
 drawn.
+
+.. _webgpu-point-shadows:
+
+Point-light shadows
+~~~~~~~~~~~~~~~~~~~
+
+A point light, and a spot whose ``cutOffAngle`` makes its cone wider than one
+perspective map can hold (the GL pass's limit of 2 pi / 3 of field of view, with its 10%
+margin), cast their shadow through a cube map, as on GL.  Six faces are drawn from the
+light's position under a 90 degree perspective whose near and far planes are fitted to
+the distances of the casters (half the nearest, and 1.1 times the farthest), at half
+the resolution of the other maps (1024 where they are 2048, never under 256).  A fragment
+reads the cube along the direction from the light with a depth comparison filtered
+between texels and the bias, in texels of the cube, that ``shadowBias`` gives, so
+a light's shadow looks as it does on GL.
+
+The cubes are the layers of one texture of cubes, six layers for each light that has one,
+read with a cube-array view.  A frame with none binds a texture of one cube of one
+texel.  Cubes and the other maps share the four shadow slots, in the order of the
+lights.  A cube face is drawn with its picture turned over in y, since a cube map is read from
+the first row of a face, which is GL's bottom row and WebGPU's top.
+
+Each shadow map, of any kind, draws the casters whose bounding boxes are in its view: a
+box is left out when all its corners are beyond one side of the map's frustum.  A caster
+off the screen still casts into the map of a light that sees it, and a cube face draws a
+caster only where that face sees it.  Instanced casters are drawn from the matrices of
+those that are in view.  The near and far planes are not tested, since a map's depth range
+is fitted to its casters.

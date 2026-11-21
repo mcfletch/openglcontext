@@ -518,6 +518,110 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c
 INSTANCE_LAYOUT = rhi.VertexLayout(stride=12, attributes=(rhi.VertexAttribute('float32x3', 0, 0),))
 
 
+CUBE_SHADER = """
+struct Frame { look: vec4<f32>, index: vec4<f32>, };
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(0) var cubes: texture_depth_cube_array;
+@group(1) @binding(1) var compare: sampler_comparison;
+
+struct VOut { @builtin(position) p: vec4<f32>, };
+
+@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) col: vec4<f32>, @location(2) uv: vec2<f32>) -> VOut {
+    var o: VOut;
+    o.p = vec4<f32>(pos, 1.0);
+    return o;
+}
+
+@vertex fn depth_only(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(pos, 1.0);
+}
+
+// frame.look.xyz is the direction read, frame.look.w the depth it is compared as, frame.index.x the cube.
+@fragment fn lit(i: VOut) -> @location(0) vec4<f32> {
+    let seen = textureSampleCompareLevel(cubes, compare, frame.look.xyz, i32(frame.index.x), frame.look.w);
+    return vec4<f32>(seen, seen, seen, 1.0);
+}
+"""
+CUBE_GROUPS = (
+    (rhi.BindingLayout(0, 'uniform', 'both'),),
+    (rhi.BindingLayout(0, 'depth-cube-array', 'fragment'), rhi.BindingLayout(1, 'comparison-sampler', 'fragment')),
+)
+
+
+class TestDepthCubes:
+    """A texture of cubes: faces drawn into one layer at a time, read by direction with a depth comparison."""
+
+    @pytest.fixture
+    def cubes(self, device):
+        """Two cubes with every face cleared to the far depth, as a frame's passes clear them."""
+        made = device.create_texture(8, 8, 'depth32float', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED,
+                                     layers=12, cube=True)
+        frame = device.begin_frame()
+        for layer in range(12):
+            with frame.render_pass(None, made, depth_layer=layer):
+                pass
+        device.submit(frame)
+        return made
+
+    def write_face(self, device, cubes, layer, depth):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=CUBE_SHADER, vertex_entry='depth_only', fragment_entry=None,
+            vertex_layouts=(rhi.VertexLayout(stride=36, attributes=(rhi.VertexAttribute('float32x3', 0, 0),)),),
+            bind_groups=(), color_format=None, depth_format='depth32float',
+            depth=rhi.DepthState(write=True, compare='less')))
+        frame = device.begin_frame()
+        with frame.render_pass(None, cubes, depth_layer=layer) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+
+    def compared(self, device, cubes, direction, cube, reference):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=CUBE_SHADER, vertex_entry='vs', fragment_entry='lit', vertex_layouts=(LAYOUT,),
+            bind_groups=CUBE_GROUPS, color_format='rgba8unorm'))
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(
+            (*direction, reference, cube, 0, 0, 0), np.float32))
+        sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
+        groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
+                  device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, cubes), rhi.SamplerBinding(1, sampler)])]
+        color = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(color, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            for index, group in enumerate(groups):
+                pass_.set_bind_group(index, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+        return int(device.read_texture(color)[2, 2, 0])
+
+    def test_a_texture_of_cubes_remembers_that_it_is_one(self, cubes):
+        assert cubes.cube and cubes.layers == 12
+
+    def test_layers_that_are_not_whole_cubes_are_refused(self, device):
+        with pytest.raises(ValueError, match='multiple of 6 layers, not 8'):
+            device.create_texture(8, 8, 'depth32float', rhi.TextureUsage.RENDER, layers=8, cube=True)
+
+    def test_a_face_holds_the_depth_drawn_into_it_and_is_read_along_its_axis(self, device, cubes):
+        self.write_face(device, cubes, 6 + 0, 0.25)          # the +x face of the second cube
+        assert self.compared(device, cubes, (1, 0, 0), 1, 0.1) == 255, 'in front of the stored depth'
+        assert self.compared(device, cubes, (1, 0, 0), 1, 0.5) == 0, 'behind the stored depth'
+
+    def test_a_direction_along_another_axis_reads_another_face(self, device, cubes):
+        self.write_face(device, cubes, 6 + 2, 0.25)          # +y
+        assert self.compared(device, cubes, (0, 1, 0), 1, 0.5) == 0
+        assert self.compared(device, cubes, (1, 0, 0), 1, 0.5) == 255, 'the +x face holds nothing'
+        assert self.compared(device, cubes, (0, -1, 0), 1, 0.5) == 255
+
+    def test_one_cube_does_not_show_in_another(self, device, cubes):
+        self.write_face(device, cubes, 3, 0.25)              # -y of the first cube
+        assert self.compared(device, cubes, (0, -1, 0), 0, 0.5) == 0
+        assert self.compared(device, cubes, (0, -1, 0), 1, 0.5) == 255
+
+
 class TestInstanceDraws:
     """A draw of several instances, and a draw that starts at a later one, read a storage buffer by instance index."""
 

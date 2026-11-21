@@ -131,7 +131,8 @@ class DepthState:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler', 'depth-texture-array', 'comparison-sampler')
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler', 'depth-texture-array', 'depth-cube-array',
+                  'comparison-sampler')
 _STAGES = ('vertex', 'fragment', 'both')
 
 
@@ -240,6 +241,8 @@ class Texture(abc.ABC):
     format: str
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
+    #: Whether a bind group sees the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
+    cube: bool
     #: The mip levels, each half the size of the one before (1 for no chain).
     mip_levels: int
 
@@ -335,8 +338,11 @@ class Device(abc.ABC):
 
     @abc.abstractmethod
     def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
-                       layers: int = 0, mip_levels: int = 1) -> Texture:
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False) -> Texture:
         """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole.
+
+        With ``cube`` the layers are cube maps, six each, and a bind group sees an array of cubes; a pass
+        still draws into one layer at a time.  ``ValueError`` where the layers are not a multiple of six.
 
         ``mip_levels`` levels are allocated, and each is written with :meth:`Texture.write`.
         """
