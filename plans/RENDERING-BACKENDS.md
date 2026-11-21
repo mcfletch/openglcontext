@@ -68,7 +68,7 @@ rely on the Linux behaviour (Decision G below).
 
 ES 3.2's 44 entry points and 213 enums are bound in
 `OpenGL.GLES2.ES.VERSION_3_2`. `OpenGL.GLES3` exports them from pyopengl commit
-88337123 (2026-11-21); before it, `from OpenGL.GLES3 import glDrawElementsBaseVertex`
+18cd3a74 (2026-11-21); before it, `from OpenGL.GLES3 import glDrawElementsBaseVertex`
 raised `ImportError`. The generated stubs describe each API's own declarations, so
 `OpenGL/GLES3/__init__.pyi` omits the GLES2 core and the ES 3.2 names, and a checker
 reads them through the stub's `__getattr__` as `Any`.
@@ -213,7 +213,7 @@ Done in PyOpenGL, in this order, each with its own tests there:
 
 1. Decision G: an ES-only platform resolves the `OpenGL.GL` names ES has through
    the ES library.
-2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 88337123). Open: the `OpenGL.GLES3`
+2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 18cd3a74). Open: the `OpenGL.GLES3`
    stub lists the GLES2 core and ES 3.2 names with their types, which needs
    `src/cdispatch/generate.py` to compose a namespace from the modules it imports.
 3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
@@ -406,8 +406,8 @@ documentation is `docs/renderapi.rst`.
 | 5 | Fallbacks: wireframe on ES draws filled, picking depth by a depth probe, RGBA float uploads for RGBA16F, byte uploads for R8 | the passes and nodes named in the commits |
 | 6 | Parity and speed, below | `tests/unit/test_es_parity.py` |
 
-PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`88337123`), and the desktop
-image calls no longer send `GL_PACK_SWAP_BYTES` to an ES context (`7367013e`), which had left a
+PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`18cd3a74`), and the desktop
+image calls no longer send `GL_PACK_SWAP_BYTES` to an ES context (`615ed1cf`), which had left a
 stale `GL_INVALID_ENUM` that a later unrelated call reported. That was the cause of one
 intermittent bloom failure and of an intermittent depth-probe failure.
 
