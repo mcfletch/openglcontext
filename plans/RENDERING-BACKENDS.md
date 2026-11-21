@@ -332,6 +332,56 @@ reports: its frame time against the GL backend on the hill-runner scene, the
 bindings available for each API from Python, and which platforms users report
 that WebGPU does not serve. The interface from phase 7 is the same one.
 
+## Single-source shaders, phase 10 (goal, 2026-11-21)
+
+Goal: the engine's own shaders are written once, in a Vulkan-flavoured GLSL, and every
+API gets them from that source. GL and GLES get GLSL text from `ShaderDialect`; WebGPU,
+Vulkan, Metal and Direct3D get SPIR-V compiled from the same text on a dev machine and
+shipped in the wheel. The hand-written `pbr_lit.wgsl` and `bloom.wgsl` are the second
+copy of the lighting model this removes.
+
+What "Vulkan-flavoured" asks of the source:
+
+- Every resource has `set` and `binding`; uniforms live in std140 blocks, with no loose
+  uniforms outside the blocks. The engine's lights, materials and shadows are already
+  blocks on the PBR path.
+- Textures and samplers are separate objects (`texture2D`, `sampler`, `sampler2D(t, s)`),
+  which is what WebGPU binds. For GL the dialect pairs them back into combined
+  `sampler2D` uniforms, one for each pair the shader forms, and assigns the units after
+  link.
+- `gl_VertexIndex` and `gl_InstanceIndex` for the built-ins, which the dialect spells
+  `gl_VertexID` and `gl_InstanceID` for GL.
+
+What GL loses: nothing at run time. Blocks are one upload instead of a `glUniform` call each;
+a binding the dialect strips from the text is applied once at link
+(`glUniformBlockBinding`, `glUniform1i`), not on each draw. `layout(binding = n)` in the
+text is not an option, since it needs GL 4.2 and ES 3.1 and the floor is GL 3.3 and ES 3.0.
+GL does not load SPIR-V: `ARB_gl_spirv` is 4.6 only and absent on ES and macOS, so GL stays
+on text.
+
+Where SPIR-V tools apply: feature switches become specialization constants (one `.spv` for
+all of `pbr_feature_defines`, the light count and cube on or off) if naga accepts them,
+otherwise a matrix of `.spv` files by define set; `spirv-opt` removes dead code and remaps
+bindings. Shaders a document supplies (`ComposedShader` and the other X3D shader nodes)
+arrive as text and stay on the GL path, so WebGPU declines them with a reason.
+
+Steps:
+
+1. Spike S2: `pbr.frag` with its feature flags as specialization constants, compiled to
+   SPIR-V, loaded by wgpu-py, one parity scene against GL. Records: whether naga takes the
+   constants and the separate texture and sampler form, the compiler's licence and size,
+   and a run through the existing WebGPU parity harness.
+2. A `ShaderDialect` pass that takes the Vulkan-flavoured text to GLSL 330 core and ES.
+   The 47 shaders in `shaders/` compile on desktop and ES through it, and the existing
+   parity scenes stay pixel-identical.
+3. One shader at a time moves to the single source, beginning with the PBR program, and
+   its WGSL twin is removed once the parity scenes pass on SPIR-V.
+4. The wheel ships `.spv`; the build script that makes them is `tools/` in this project and
+   runs in CI, so a dev machine alone needs the compiler.
+
+Until step 3 lands for a shader, its WGSL copy is the WebGPU shader and its parity scenes
+guard drift.
+
 ## Spikes (phase 0)
 
 | | Question | Done when |
