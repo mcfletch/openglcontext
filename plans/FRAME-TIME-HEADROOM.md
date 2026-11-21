@@ -337,3 +337,22 @@ Medians at 4K, one change at a time, against 13.4 ms:
 Shadows are 3.5 ms in all and no setting of theirs moves more than 0.5 ms: the cost is the machinery (the caster draws,
 the per-frame cascade and depth-range work, the lit shader's shadow lookups at 4K). A cheaper shadow pass is the next
 lever, ahead of the draw count.
+
+### The lit shader's optional parts (2026-11-21)
+
+`ContextDefinition.shaderFeatures` compiles the PBR program's optional parts in or out once for the whole scene. GPU time of
+`shaderRenderOpaque` on `tiles-breton` at 3840 x 2160 (two runs of each agree to 0.15 ms):
+
+| Compiled in | opaque pass | frame interval |
+|---|---|---|
+| all (default) | 7.9 to 8.0 ms | 12.9 to 13.8 ms |
+| none | 5.65 ms | 11.8 ms |
+| one group: lobes (clearcoat, sheen, transmission); extension-textures with texture-layers; planar-reflection with zone-probes; volume-scatter | 5.8 to 5.9 ms | 12.0 to 12.3 ms |
+| lobes + extension-textures + texture-layers | 7.1 ms | 12.6 ms |
+| lobes + planar-reflection + zone-probes + volume-scatter | 7.1 ms | 12.6 ms |
+| all but volume-scatter | 7.8 ms | 13.3 ms |
+
+The cost is not additive: one group costs 0.15 to 0.25 ms, two together 1.5 ms, all of them 2.3 ms. The program's register
+footprint crosses a threshold between one group and two. A town draws plain metallic-roughness materials, so a program
+with none of the parts, chosen per material, would take about 2.3 ms off the opaque pass. Not measured: how the frame
+looks without the transmission lobe (breton's windows), and the cost of a program switch per material group.
