@@ -207,7 +207,10 @@ Done in PyOpenGL, in this order, each with its own tests there:
 
 1. Decision G: an ES-only platform resolves the `OpenGL.GL` names ES has through
    the ES library.
-2. `OpenGL.GLES3` gains ES 3.2 (`GLES3_3_2`): geometry and tessellation shaders,
+2. `OpenGL.GLES3` gains ES 3.2 (`GLES3_3_2`). `pyopengl/src/codegenerator.py` maps
+   only `GL_ES_VERSION_3_0` and `GL_ES_VERSION_3_1` to the `GLES3` package, though the
+   registry in `src/khronosapi/xml/gl.xml` defines `GL_ES_VERSION_3_2`. Adding the name
+   and regenerating produces: geometry and tessellation shaders,
    cube map arrays, texture buffers, indexed draw buffers, base-vertex draws,
    border clamp, and the `.pyi` stubs beside them.
 3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
