@@ -19,7 +19,8 @@ def webgpu_is_available():
 
 
 def drawn(children, frames=2, **definition):
-    with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
+    definition = {'ibl': 'off', **definition}
+    with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
         for _ in range(frames):
             image = drawn_image(context)
     return image
@@ -66,37 +67,57 @@ class TestMeshes:
 
 
 class TestWhatItCannotDraw:
-    def test_a_line_set_is_skipped_without_an_error_and_what_else_is_there_is_drawn(self, caplog):
-        lines = basenodes.Shape(geometry=basenodes.IndexedLineSet(
-            coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 1, 0)]), coordIndex=[0, 1, -1]))
+    def test_a_geometry_of_no_triangles_is_skipped_without_an_error_and_what_else_is_there_is_drawn(self, caplog):
+        lines = basenodes.Shape(geometry=basenodes.Arc2D(radius=1.5))
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
             image = drawn([scenes.sun(), lines, scenes.lit(basenodes.Sphere(radius=1.8))])
         assert image.any()
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-        said = [r for r in caplog.records if 'IndexedLineSet' in r.getMessage()]
+        said = [r for r in caplog.records if 'Arc2D' in r.getMessage()]
         assert len(said) == 1, 'said once, not every frame'
 
-    def test_image_based_light_that_is_asked_for_is_said_not_drawn_once(self, caplog):
+    def test_wide_lines_are_drawn_one_pixel_and_said_once(self, caplog):
+        lines = scenes.solid_lines()[0]
+        lines.appearance.lineProperties = basenodes.LineProperties(
+            applied=True, linewidthScaleFactor=4.0)
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
-            with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='analytic') as context:
-                drawn_image(context)
-                drawn_image(context)
-        said = [r for r in caplog.records if 'image-based light' in r.getMessage()]
+            image = drawn([lines], frames=3)
+        assert image.any()
+        said = [r for r in caplog.records if 'line width' in r.getMessage()]
         assert len(said) == 1
+
+    def test_a_prefiltered_environment_is_said_to_be_the_analytic_sky_once(self, caplog):
+        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
+            with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='full') as context:
+                drawn_image(context)
+                drawn_image(context)
+        said = [r for r in caplog.records if 'prefiltered environment' in r.getMessage()]
+        assert len(said) == 1
+
+    def test_the_analytic_sky_lights_a_sphere_and_is_not_said_to_be_missing(self, caplog):
+        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
+            sky = drawn(scenes.sphere(), ibl='analytic')
+        plain = drawn(scenes.sphere())
+        assert np.abs(sky.astype(int) - plain.astype(int)).max() > 20
+        assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
+
+    def test_the_default_environment_is_the_analytic_sky(self):
+        auto = drawn(scenes.sphere(), ibl='auto')
+        assert (auto == drawn(scenes.sphere(), ibl='analytic')).all()
 
 
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
     from OpenGLContext.passes import webgpupass
 
-    real = webgpupass.WebGPUPass.draw_for
+    real = webgpupass.WebGPUPass.static_for
     broken = basenodes.Box(size=(9, 9, 9))
 
-    def sometimes(self, device, shape, model_view):
+    def sometimes(self, device, shape):
         if shape.geometry is broken:
             raise RuntimeError('this shape cannot be prepared')
-        return real(self, device, shape, model_view)
+        return real(self, device, shape)
 
-    monkeypatch.setattr(webgpupass.WebGPUPass, 'draw_for', sometimes)
+    monkeypatch.setattr(webgpupass.WebGPUPass, 'static_for', sometimes)
     with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
         image = drawn([scenes.sun(), scenes.lit(broken), scenes.lit(basenodes.Sphere(radius=1.8))])
     assert image.any()
@@ -121,3 +142,89 @@ def test_the_gl_context_is_never_needed():
         drawn_image(context)
         assert not platform.PLATFORM.GetCurrentContext()
         assert np.asarray(context.windowsystem.readFrame()).any()
+
+
+class TestWhatIsKeptBetweenFrames:
+    """A shape's static state is made again when a field it was made from is set, and not otherwise."""
+
+    def count_builds(self, monkeypatch):
+        from OpenGLContext.passes import webgpupass
+
+        made = []
+        real = webgpupass.WebGPUPass.build_static
+
+        def counting(self, device, shape):
+            made.append(shape)
+            return real(self, device, shape)
+
+        monkeypatch.setattr(webgpupass.WebGPUPass, 'build_static', counting)
+        return made
+
+    def sphere(self):
+        material = basenodes.Material(diffuseColor=(0.8, 0.1, 0.1))
+        geometry = basenodes.Sphere(radius=1.0)
+        shape = basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=geometry)
+        return shape, material, geometry
+
+    def test_a_still_scene_makes_each_shape_once(self, monkeypatch):
+        made = self.count_builds(monkeypatch)
+        shape, _material, _geometry = self.sphere()
+        with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
+            for _ in range(5):
+                drawn_image(context)
+        assert made.count(shape) == 1
+
+    @pytest.mark.parametrize('edit', [
+        lambda shape, material, geometry: setattr(material, 'diffuseColor', (0.1, 0.9, 0.1)),
+        lambda shape, material, geometry: setattr(material, 'transparency', 0.5),
+        lambda shape, material, geometry: setattr(geometry, 'radius', 0.4),
+        lambda shape, material, geometry: setattr(shape, 'appearance', basenodes.Appearance(
+            material=basenodes.Material(diffuseColor=(0.1, 0.1, 0.9)))),
+    ], ids=['colour', 'transparency', 'radius', 'appearance'])
+    def test_setting_a_field_the_shape_was_made_from_changes_the_picture(self, edit):
+        shape, material, geometry = self.sphere()
+        with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
+            before = drawn_image(context).astype(int)
+            drawn_image(context)
+            edit(shape, material, geometry)
+            after = drawn_image(context).astype(int)
+        assert np.abs(before - after).max() > 20
+
+    def test_a_texture_that_loads_later_is_drawn_once_it_has(self):
+        texture = basenodes.PixelTexture()
+        shape = basenodes.Shape(
+            appearance=basenodes.Appearance(material=basenodes.Material(), texture=texture),
+            geometry=basenodes.Box(size=(2, 2, 2)))
+        with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
+            before = drawn_image(context).astype(int)
+            texture.image = [2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]
+            after = drawn_image(context).astype(int)
+        assert np.abs(before - after).max() > 50
+
+
+class TestBloom:
+    def test_a_sky_is_the_same_colour_with_bloom_on_as_off(self):
+        scene = scenes.glowing_over_a_sky()[:1] + scenes.sphere()
+        plain = drawn(scene).astype(int)
+        bloomed = drawn(scene, bloom=True).astype(int)
+        assert np.abs(plain - bloomed).max() <= 2
+
+    @pytest.mark.parametrize('curve', ['none', 'aces_narkowicz', 'aces_hill', 'aces_hill_exposure_boost',
+                                       'khr_pbr_neutral'])
+    def test_a_scene_with_nothing_bright_is_the_same_under_each_curve(self, curve):
+        plain = drawn(scenes.sphere(), toneMapping=curve).astype(int)
+        bloomed = drawn(scenes.sphere(), toneMapping=curve, bloom=True).astype(int)
+        assert np.abs(plain - bloomed).max() <= 2
+
+    def test_a_glowing_sphere_lights_the_pixels_around_it(self):
+        plain = drawn(scenes.glowing()).astype(int)
+        bloomed = drawn(scenes.glowing(), bloom=True).astype(int)
+        assert plain[2, 2].sum() == 0
+        assert (bloomed.sum(axis=2) > plain.sum(axis=2) + 30).sum() > 100
+
+    def test_the_bloom_targets_are_kept_between_frames(self):
+        with scene_context(scenes.glowing(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
+            drawn_image(context)
+            first = context._webgpuPass._bloom
+            drawn_image(context)
+            assert context._webgpuPass._bloom is first

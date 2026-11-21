@@ -288,8 +288,23 @@ class TestTheDeviceItself:
     def test_a_texture_upload_of_the_wrong_shape_is_refused(self, device):
         texture = device.create_texture(2, 2, 'rgba8unorm',
                                         rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
-        with pytest.raises(ValueError, match=r'\(2, 2, 4\).*\(3, 3, 4\)'):
+        with pytest.raises(ValueError, match=r'\(3, 3, 4\).*2x2 texture'):
             texture.write(np.zeros((3, 3, 4), np.uint8))
+
+    def test_a_region_of_a_texture_can_be_written(self, device):
+        texture = device.create_texture(4, 4, 'rgba8unorm',
+                                        rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC)
+        texture.write(np.zeros((4, 4, 4), np.uint8))
+        texture.write(np.full((2, 3, 4), 200, np.uint8), x=1, y=2)
+        picture = device.read_texture(texture)
+        assert (picture[2:4, 1:4] == 200).all()
+        assert int(picture.sum()) == 200 * 4 * 6
+
+    def test_a_region_past_the_texture_edge_is_refused(self, device):
+        texture = device.create_texture(4, 4, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        with pytest.raises(ValueError, match='past the 4x4 texture'):
+            texture.write(np.zeros((2, 2, 4), np.uint8), x=3, y=0)
 
     def test_a_closed_device_refuses_work(self):
         from OpenGLContext.renderapi.webgpu import device as webgpudevice
@@ -352,3 +367,103 @@ class TestAdapterChoice:
     def test_no_cpu_adapter_for_software_is_an_error(self, choose):
         with pytest.raises(rhi.DeviceUnavailable, match="software"):
             choose([ADAPTERS[0]], prefer='software', environ={})
+
+
+DEPTH_SHADER = """
+struct Frame { tint: vec4<f32>, };
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(0) var maps: texture_depth_2d_array;
+@group(1) @binding(1) var compare: sampler_comparison;
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32>, };
+
+@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) col: vec4<f32>, @location(2) uv: vec2<f32>) -> VOut {
+    var o: VOut;
+    o.p = vec4<f32>(pos, 1.0);
+    o.uv = uv;
+    return o;
+}
+
+@vertex fn depth_only(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(pos, 1.0);
+}
+
+// frame.tint.x is the depth a fragment is compared as, frame.tint.y the layer read.
+@fragment fn lit(i: VOut) -> @location(0) vec4<f32> {
+    let seen = textureSampleCompare(maps, compare, i.uv, i32(frame.tint.y), frame.tint.x);
+    return vec4<f32>(seen, seen, seen, 1.0);
+}
+"""
+DEPTH_GROUPS = (
+    (rhi.BindingLayout(0, 'uniform', 'both'),),
+    (rhi.BindingLayout(0, 'depth-texture-array', 'fragment'),
+     rhi.BindingLayout(1, 'comparison-sampler', 'fragment')),
+)
+
+
+class TestDepthArrays:
+    @pytest.fixture
+    def maps(self, device):
+        return device.create_texture(
+            8, 8, 'depth32float', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED, layers=2)
+
+    def write_depth(self, device, maps, layer, depth):
+        """A quad at ``depth`` drawn into one layer by a pass with no colour target."""
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=DEPTH_SHADER, vertex_entry='depth_only', fragment_entry=None,
+            vertex_layouts=(rhi.VertexLayout(stride=36, attributes=(
+                rhi.VertexAttribute('float32x3', 0, 0),)),),
+            bind_groups=(), color_format=None, depth_format='depth32float',
+            depth=rhi.DepthState(write=True, compare='less')))
+        frame = device.begin_frame()
+        with frame.render_pass(None, maps, depth_layer=layer) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_vertex_buffer(0, device.create_buffer(
+                rhi.BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+
+    def compared(self, device, maps, layer, reference):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=DEPTH_SHADER, vertex_entry='vs', fragment_entry='lit',
+            vertex_layouts=(LAYOUT,), bind_groups=DEPTH_GROUPS, color_format='rgba8unorm'))
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM,
+                                      data=np.array((reference, layer, 0, 0), np.float32))
+        sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
+        groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
+                  device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, maps),
+                                                         rhi.SamplerBinding(1, sampler)])]
+        color = device.create_texture(8, 8, 'rgba8unorm',
+                                      rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(color, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            for index, group in enumerate(groups):
+                pass_.set_bind_group(index, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(
+                rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+        return device.read_texture(color)
+
+    def test_a_layer_holds_the_depth_drawn_into_it(self, device, maps):
+        self.write_depth(device, maps, 1, 0.25)
+        assert (self.compared(device, maps, 1, 0.1)[..., 0] == 255).all(), 'in front of the stored depth'
+        assert (self.compared(device, maps, 1, 0.5)[..., 0] == 0).all(), 'behind the stored depth'
+
+    def test_a_pass_that_draws_nothing_leaves_its_layer_at_the_far_depth(self, device, maps):
+        frame = device.begin_frame()
+        with frame.render_pass(None, maps, depth_layer=0):
+            pass
+        device.submit(frame)
+        assert (self.compared(device, maps, 0, 0.9)[..., 0] == 255).all()
+
+    def test_a_depth_pass_with_no_colour_target_is_one_that_has_a_depth_target(self, device):
+        with pytest.raises(ValueError, match='colour or a depth'):
+            device.begin_frame().render_pass(None, None).__enter__()
+
+    def test_a_layer_past_the_texture_is_refused(self, device, maps):
+        with pytest.raises(ValueError, match='layer 2.*2 layers'):
+            device.begin_frame().render_pass(None, maps, depth_layer=2).__enter__()

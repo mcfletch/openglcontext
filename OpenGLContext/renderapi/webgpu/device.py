@@ -100,26 +100,43 @@ class _Buffer(rhi.Buffer):
 
 class _Texture(rhi.Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
-                 width: int, height: int, format: str) -> None:
+                 width: int, height: int, format: str, layers: int = 0) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
         self.height = height
         self.format = format
-        self.view = wgpu_texture.create_view()
+        self.layers = layers
+        #: What a bind group reads: the whole array where there are layers.
+        self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
+        self._layer_views: dict[int, Any] = {}
 
-    def write(self, texels: np.ndarray) -> None:
+    def layer_view(self, layer: int) -> Any:
+        """A view of one layer, as a pass draws into it."""
+        if not 0 <= layer < self.layers:
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, self.layers))
+        if layer not in self._layer_views:
+            self._layer_views[layer] = self.wgpu.create_view(
+                dimension='2d', base_array_layer=layer, array_layer_count=1)
+        return self._layer_views[layer]
+
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
         self._device._alive()
         array = np.ascontiguousarray(texels)
-        wanted = (self.height, self.width, rhi.bytes_per_pixel(self.format) // array.dtype.itemsize)
-        if array.shape != wanted:
-            raise ValueError('a %dx%d %s texture takes an array of shape %s, not %s'
-                             % (self.width, self.height, self.format, wanted, array.shape))
+        if array.ndim != 3:
+            raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (array.shape,))
+        height, width, channels = array.shape
+        pixel = rhi.bytes_per_pixel(self.format)
+        if channels * array.dtype.itemsize != pixel or x < 0 or y < 0 \
+                or x + width > self.width or y + height > self.height:
+            raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
+                             'or does not match its %s texels'
+                             % (array.shape, x, y, self.width, self.height, self.format))
         self._device.wgpu.queue.write_texture(
-            {'texture': self.wgpu},
+            {'texture': self.wgpu, 'origin': (x, y, 0)},
             array,
-            {'bytes_per_row': self.width * rhi.bytes_per_pixel(self.format)},
-            (self.width, self.height, 1))
+            {'bytes_per_row': width * pixel},
+            (width, height, 1))
 
 
 class _Pipeline(rhi.Pipeline):
@@ -163,25 +180,30 @@ class _Frame(rhi.Frame):
 
     @contextmanager
     def render_pass(
-        self, color: rhi.Texture, depth: Optional[rhi.Texture] = None,
-        clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0),
+        self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
+        clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
     ) -> Iterator[rhi.RenderPassEncoder]:
-        assert isinstance(color, _Texture)
-        attachment: dict[str, Any] = {
-            'view': color.view, 'store_op': 'store',
-            'load_op': 'load' if clear is None else 'clear',
-        }
-        if clear is not None:
-            attachment['clear_value'] = tuple(float(v) for v in clear)
+        if color is None and depth is None:
+            raise ValueError('a render pass needs a colour or a depth target')
+        attachments: list[dict[str, Any]] = []
+        if color is not None:
+            assert isinstance(color, _Texture)
+            attachment: dict[str, Any] = {
+                'view': color.view, 'store_op': 'store',
+                'load_op': 'load' if clear is None else 'clear',
+            }
+            if clear is not None:
+                attachment['clear_value'] = tuple(float(v) for v in clear)
+            attachments.append(attachment)
         depth_attachment = None
         if depth is not None:
             assert isinstance(depth, _Texture)
             depth_attachment = {
-                'view': depth.view, 'depth_clear_value': 1.0,
-                'depth_load_op': 'clear', 'depth_store_op': 'store',
+                'view': depth.layer_view(depth_layer) if depth.layers else depth.view,
+                'depth_clear_value': 1.0, 'depth_load_op': 'clear', 'depth_store_op': 'store',
             }
         encoder = self.encoder.begin_render_pass(
-            color_attachments=[attachment], depth_stencil_attachment=depth_attachment)
+            color_attachments=attachments, depth_stencil_attachment=depth_attachment)
         try:
             yield _RenderPass(encoder)
         finally:
@@ -236,7 +258,8 @@ class WebGPUDevice(rhi.Device):
         size = size + (-size) % 4
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
-    def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage) -> rhi.Texture:
+    def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage,
+                       layers: int = 0) -> rhi.Texture:
         self._alive()
         wgpu = _wgpu()
         flags = 0
@@ -246,19 +269,21 @@ class WebGPUDevice(rhi.Device):
                            (rhi.TextureUsage.COPY_DST, 'COPY_DST')):
             if flag in usage:
                 flags |= getattr(wgpu.TextureUsage, name)
-        texture = self.wgpu.create_texture(size=(width, height, 1), format=format, usage=flags)
-        return _Texture(self, texture, width, height, format)
+        texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags)
+        return _Texture(self, texture, width, height, format, layers)
 
-    def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat') -> rhi.Sampler:
+    def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
+                       compare: Optional[str] = None) -> rhi.Sampler:
         self._alive()
         if filter not in ('nearest', 'linear'):
             raise ValueError("filter %r is not 'nearest' or 'linear'" % (filter,))
         if wrap not in _WRAP:
             raise ValueError('wrap %r is not one of %s' % (wrap, ', '.join(map(repr, _WRAP))))
         address = _WRAP[wrap]
+        extra = {} if compare is None else {'compare': compare}
         made = _SamplerHandle(self.wgpu.create_sampler(
             mag_filter=filter, min_filter=filter, mipmap_filter=filter,
-            address_mode_u=address, address_mode_v=address, address_mode_w=address))
+            address_mode_u=address, address_mode_v=address, address_mode_w=address, **extra))
         return made
 
     def _stage(self, name: str) -> int:
@@ -282,6 +307,10 @@ class WebGPUDevice(rhi.Device):
                     entry['buffer'] = {'type': 'read-only-storage'}
                 elif slot.kind == 'texture':
                     entry['texture'] = {'sample_type': 'float', 'view_dimension': '2d'}
+                elif slot.kind == 'depth-texture-array':
+                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
+                elif slot.kind == 'comparison-sampler':
+                    entry['sampler'] = {'type': 'comparison'}
                 else:
                     entry['sampler'] = {'type': 'filtering'}
                 entries.append(entry)
@@ -298,6 +327,7 @@ class WebGPUDevice(rhi.Device):
             }
             for vertex_layout in description.vertex_layouts
         ]
+        targets: list[dict[str, Any]] = []
         target: dict[str, Any] = {'format': description.color_format}
         if description.blend is not None:
             blend = description.blend
@@ -314,7 +344,13 @@ class WebGPUDevice(rhi.Device):
                 'format': description.depth_format,
                 'depth_write_enabled': state.write,
                 'depth_compare': state.compare,
+                'depth_bias': state.bias,
+                'depth_bias_slope_scale': state.slope_bias,
             }
+        fragment = None
+        if description.fragment_entry is not None:
+            targets.append(target)
+            fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
             vertex={'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers},
@@ -322,7 +358,7 @@ class WebGPUDevice(rhi.Device):
                        'front_face': description.front_face},
             depth_stencil=depth_stencil,
             multisample={'count': 1},
-            fragment={'module': module, 'entry_point': description.fragment_entry, 'targets': [target]},
+            fragment=fragment,
         )
         return _Pipeline(pipeline, group_layouts)
 

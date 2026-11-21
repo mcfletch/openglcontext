@@ -462,6 +462,7 @@ Measured (llvmpipe for GL, lavapipe for WebGPU, 96 by 96, image-based light off)
 |---|---|---|
 | box, sphere, cone, cylinder, two lights, spot light, headlight, textured, image texture, vertex colours, transparency, moved shapes | 1 of 255 | under 0.02 |
 | the sphere with exposure 2.5 and with the hill, neutral and no tone curve | 1 of 255 | under 0.02 |
+| points, text (5 scenes, identical) | 1 of 255 | under 0.02 |
 
 CPU cost of a frame of unique shapes on a 32 by 32 target (WebGPU over GL, median of 40
 frames, instancing off in GL): 0.96 at 25 shapes, 1.02 at 100, 1.05 at 400. GPU frame time
@@ -469,9 +470,69 @@ was not measured: the GPU was in use by another job (busy 76%, a walkthrough hol
 bench lock), which the benchmark protocol rules out. GL's instancing has no WebGPU counterpart
 yet, so a scene of many identical shapes costs more draws on WebGPU than on GL.
 
-Not drawn on WebGPU: backgrounds and fog, lines, points and text, shadows, image-based light,
-bloom, transmission, order-independent transparency, instancing, normal and other material maps,
-X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
-capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.
+Increment 2026-11-21: the bound gradient `Background` and `Fog` (linear, exponential) draw. Five sky and fog scenes
+match desktop GL to 1 of 255 (mean under 0.08). The background is a sphere of strips drawn at the far plane
+with the view's rotation; fog is applied in the order `pbr.frag`'s `finished()` has it.
+
+Increment 2026-11-21 (lines, points, text): `IndexedLineSet` is a line list (one pixel wide), `PointSet` is
+instanced quads sized by `x3dPointSize`, and `Text` in the `texture` font is quads over an atlas of lines drawn by
+Pillow (`passes/webgputext.py`; the packing and the drawing are the GL font's own, the page textures are
+device textures). Fog and the display step are applied in the GL line and point shaders' order. The RHI texture
+`write` takes a region. Parity over the 31 scenes: 21 identical, text in all 5 scenes identical, points within 1
+of 255, line scenes differ at 1 or 2 end pixels (up to 255 there; the diamond-exit rule of GL and Vulkan's end
+rule disagree), the rest as before. Not drawn: line width and dashes, point textures, text in the other fonts,
+X3D's `LineSet`, `Polyline2D`, `Arc2D` and the other line and point nodes.
+
+Increment 2026-11-21 (shadows): spot and directional lights cast shadows (`passes/webgpushadow.py`, the `Shadows`
+block and group 2 of `shaders/pbr_lit.wgsl`). The depth passes run before the colour pass into one depth32float
+array, a layer for each spot light and each cascade, with the matrices, bias terms, normal offset, fade, intensity
+and 3 by 3 / 5 by 5 filtering of `_shadow_inc.glsl`; the soft spot shadow is the same blocker search and filter radius.
+The pure parts of `shadowmixin` (`casts_shadow`, `light_depth_bias`, `shadow_intensity`, `per_light_shadow_resolution`,
+the caster geometry, the spot fit) moved to `shadowmath` for the planner to share. The RHI gained depth array
+textures, a depth-only pass into one layer, comparison samplers, a pipeline depth bias and a dynamic frame binding.
+Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity over the 40 scenes: 30 identical, the
+nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
+one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
+
+Increment 2026-11-21 (analytic sky): `ibl` `analytic`, `auto` and `full` draw `pbr.frag`'s iblMode 1 (the studio
+gradient for diffuse and reflection, Karis' split-sum fit, `iblIntensity`, `iblStudioFill`; off for a document's own lighting), with the
+camera's eye-to-world matrix in the `Frame` block. Six parity scenes (diffuse sphere, metal, rough metal, no lights,
+two lights, half strength): identical to GL, largest difference 0 of 255.
+
+Increment 2026-11-21 (bloom): the frame is drawn as linear HDR into rgba16float (`Frame.extras.w`), then `shaders/bloom.wgsl`
+runs the bright pass, ten blur passes between two half-size targets and the composite (tone curve, sRGB where the frame is
+encoded), with `bloom.py`'s threshold, strength and iteration count. An emissive colour is now scaled by `emissiveStrength`
+on WebGPU as on GL. Five parity scenes (glowing sphere, two spheres, a stronger exposure, the hill curve, a lit sphere with
+nothing bright): at most 1 of 255, mean under 0.004. Desktop GL draws a gradient `Background` lighter with bloom on (its sky
+shader does not know `hdrOutput`, so the composite tone-maps display colours as if they were linear); WebGPU keeps the sky as
+it is without bloom, and the pair is not a parity scene. That GL behaviour is open.
+
+Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL on a surfaceless EGL context, 1280 by 720, 150 lit
+spheres under a sun and a floor, image-based light off, `glFinish` and `queue.on_submitted_work_done_sync()` after each
+frame, 80 frames a run, GPU idle before each run (gtt 108 MB, busy 0 to 5%), three alternating pairs under the bench lock,
+median of the three run medians; the runs are in the table):
+
+| Scene | GL ms | WebGPU ms | Run medians GL | Run medians WebGPU |
+|---|---|---|---|---|
+| spheres and floor, shadows off | 4.71 | 1.64 | 4.78, 4.70, 4.71 | 1.73, 1.64, 1.62 |
+| the same with shadows (sun, two cascades, 2048) | 8.02 | 7.13 | 8.01, 8.02, 8.06 | 8.08, 6.16, 7.13 |
+| spheres, floor, 3000 points, 200 line segments, ten text lines, shadows off | 5.84 | 1.94 | 5.84, 5.69, 7.22 | 3.36, 1.94, 1.92 |
+
+With bloom on (spheres and floor, shadows off, same method, 1280 by 720): GL 6.83 ms (6.49, 6.83, 7.80), WebGPU 2.93 ms (3.18, 2.93, 2.79).
+The WebGPU shadows runs vary from 6.2 to 8.1 ms (p90 to 15.8 ms); GL's from 8.0 to 8.1. GL batches the spheres into
+instanced draws. What a shape draws with (mesh, material block,
+texture, order) is kept on the shape's cache holder, dependent on every field of the shape and the nodes it holds; paths
+are kept between frames so their transforms hit the scenegraph's cache; model-view and normal matrices are worked out for
+all shapes in one NumPy call. Before that the same scene cost 11.8 ms on WebGPU (CPU bound, per-shape matrix, material and
+array work).
+
+Increment 2026-11-21 (capture): `capture.read_back_buffer`, `capture_to_png` and `SettleCapture` take the context and read
+the window system's frame where it does not draw with GL; the F2 screenshot, `OnSaveImage` and the auto-exit capture
+pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
+including a subprocess run of a context under the loop).
+
+Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
+transmission, order-independent transparency, instancing, normal and other material maps,
+X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

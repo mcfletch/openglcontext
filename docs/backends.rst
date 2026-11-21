@@ -288,18 +288,45 @@ What the WebGPU pass draws: the triangles of every shape whose geometry offers
 ``meshArrays()``, lit by the engine's directional, point and spot lights and the
 headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
 pass converts it), vertex colours, a PixelTexture or ImageTexture base colour,
-the context's exposure and tone curve, and blended shapes back to front.  The
+the context's exposure and tone curve, the bound gradient ``Background`` (sky and
+ground colours) and ``Fog`` (linear and exponential, as X3D's equations are
+applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
+or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
+points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
+the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
+``ScreenFontStyle`` too), blended shapes back to front, and shadows.  Spot
+lights and directional lights cast shadows from depth maps drawn before the
+colour pass: a perspective map for a spot, ``shadowCascades`` orthographic
+cascades fitted to the view for a sun (2 where the field is 0, since the frame-rate
+adaptation of the count is GL's), each with the GL pass's bias, 3 by 3 filtering,
+normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
+(contact-hardening for a spot, a wider kernel for a sun).  Up to four lights cast
+at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
+``shadowMapResolution`` sets the map size (2048).  A scene's ``Viewpoint`` and
+``NavigationInfo`` bind as they do for GL.  Image-based light is the analytic sky
+of GL's ``ibl='analytic'``: ``off`` draws the flat ambient fill, ``analytic``,
+``auto`` and ``full`` draw the sky (``full`` is the sky as well, since there is no
+prefiltered probe), a document's own lighting draws none, and ``iblIntensity`` and
+``iblStudioFill`` scale it as they do on GL.  Bloom (``bloom`` and
+``OPENGLCONTEXT_BLOOM``) draws the scene as linear HDR into a half-float target,
+blurs what is brighter than 1 at half size (five horizontal and five vertical
+passes) and composites it at strength 0.6 through the frame's tone curve and
+encoding, as ``bloom.py`` does; a gradient sky and line and point colours keep
+the colour they have without bloom.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: backgrounds and fog, lines, points and text, shadows,
-image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
+What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
+a prefiltered environment probe,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A
-shape that needs one of these is drawn without it.  Capturing a frame through
-the screenshot key or the auto-exit capture reads the GL framebuffer and is not
-available; use ``readFrame()``.
+shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
+(``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
+the settle capture write the frame the window system reads back
+(``readFrame()``), through :func:`OpenGLContext.capture.read_back_buffer`'s
+``context`` argument.  A bounded run draws its frames in the window system's
+loop and captures the last.
 
 .. _backend-capabilities:
 

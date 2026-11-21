@@ -338,8 +338,12 @@ OpenGLContext/
 │   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
 │   ├── webgpupass.py # The pass of an api='webgpu' context: opaque then blended draws
 │   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
-│   └── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
-│                     # vertex and uniform packing, light records, the scene walk
+│   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
+│   │                 # vertex and uniform packing, light records, the scene walk
+│   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
+│   │                 # quads over each line's ink
+│   └── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
+│                     # lights make them, their matrices and the Shadows block
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,

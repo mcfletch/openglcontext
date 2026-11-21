@@ -715,7 +715,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 getattr(self, 'test_name', self.__class__.__name__)
             )
             filepath = os.path.join(self._autoExitCaptureDir, f"{test_name}.png")
-            if capture_to_png(filepath, skip_blank=False):
+            if capture_to_png(filepath, skip_blank=False, context=self):
                 log.info(f"Auto-exit capture saved: {filepath}")
         except Exception as e:
             log.warning(f"Auto-exit capture failed: {e}")

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 import numpy as np
 from vrml.vrml97 import transformmatrix
@@ -82,7 +82,7 @@ def world_bounds(points: np.ndarray, matrices: np.ndarray
     For the whole set at once because a caster's bounding volume is eight rows
     and a scene's is several hundred such: at that size a numpy call costs more
     than the arithmetic it performs, so the number of calls is what the frame
-    pays. :meth:`~OpenGLContext.passes.shadowmixin.ShadowMapMixin._casterGeometryBatch`
+    pays. :func:`caster_geometry_batch`
     is what groups a scene's volumes into the uniform ``n`` this wants.
     """
     points = np.asarray(points, dtype='d')
@@ -448,3 +448,150 @@ def shadow_matrix_eye(
     inv_cam = np.linalg.inv(camera_view.astype('d'))
     m: Matrix4 = inv_cam @ light_view.astype('d') @ light_projection.astype('d')
     return m.astype('f')
+
+
+def casts_shadow(node: Any) -> bool:
+    """Whether a renderable node is drawn into the shadow maps.
+
+    Not where it says it does not (``castShadow = False``), and not where its
+    material is an octahedral impostor: the card turns to face the camera in
+    the lit pass only, and drawn from a light it would be a fixed rectangle.
+    """
+    if not getattr(node, 'castShadow', True):
+        return False
+    material = getattr(getattr(node, 'appearance', None), 'material', None)
+    return not getattr(material, 'octahedralViews', 0)
+
+
+def light_depth_bias(light: Any) -> float:
+    """The depth bias ``light`` asks its receivers to use, in shadow texels."""
+    bias = getattr(light, 'shadowBias', None)
+    return SHADOW_DEPTH_BIAS if bias is None else float(bias)
+
+
+def shadow_intensity(light: Any) -> float:
+    """How dark `light`'s shadow is: X3D's `shadowIntensity`, held to 0 (none) to 1 (full)
+
+    A light without the field, or with a value that is not a number, casts
+    full shadows.
+    """
+    value = float(getattr(light, 'shadowIntensity', 1.0))
+    if value != value:
+        return 1.0
+    return min(max(value, 0.0), 1.0)
+
+
+def world_point(local: Any, tmatrix: np.ndarray) -> np.ndarray:
+    """``local``, a point in a node's own frame, placed by its row-vector world transform."""
+    p = np.array([local[0], local[1], local[2], 1.0])
+    world: np.ndarray = p @ tmatrix
+    return world[:3]
+
+
+def world_dir(local: Any, tmatrix: np.ndarray) -> Optional[np.ndarray]:
+    """``local``, a direction in a node's own frame, turned by its world transform; None where it has none."""
+    d: np.ndarray = np.array([local[0], local[1], local[2]]) @ tmatrix[:3, :3]
+    if float(np.dot(d, d)) < 1e-12:
+        return None
+    return d
+
+
+def depth01(camera_proj: np.ndarray, distance: float) -> float:
+    """Window depth (0..1) of an eye-space point ``distance`` in front."""
+    clip = np.array([0.0, 0.0, -float(distance), 1.0]) @ np.asarray(camera_proj, dtype='d')
+    if abs(clip[3]) < 1e-9:
+        return 0.0
+    return float(np.clip(0.5 * (clip[2] / clip[3]) + 0.5, 0.0, 1.0))
+
+
+def scene_depth_range(camera_view: np.ndarray, occluder_points: np.ndarray) -> tuple[float, float]:
+    """Eye-space near/far distances spanning the occluders (for CSM)."""
+    h = np.concatenate([occluder_points, np.ones((occluder_points.shape[0], 1))], axis=1)
+    eye = h @ camera_view
+    depths = -eye[:, 2]
+    near = max(0.1, float(depths.min()))
+    far = max(near + 1.0, float(depths.max()))
+    return near, far
+
+
+def fitted_spot_view_projection(pos: np.ndarray, direction: np.ndarray, cutoff: float,
+                                occluder_points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Spot light shadow (view, projection), fitting near/far to occluders."""
+    view = look_at_matrix(pos, direction)
+    near, far = near_far_from_points(view, occluder_points)
+    return spot_light_view_projection(pos, direction, cutoff, near, far)
+
+
+def caster_local_points(bvolume: Any) -> Optional[np.ndarray]:
+    """A caster's own bounding points, or ``None`` if it offers none.
+
+    A caster with no bounding volume, an unbounded one, or one whose volume
+    yields an empty set contributes nothing to a shadow fit and is left out
+    rather than made to stand for the whole world.
+    """
+    if bvolume is None:
+        return None
+    try:
+        pts = bvolume.getPoints()
+    except Exception:
+        return None
+    if pts is None or len(pts) == 0:
+        return None
+    return np.asarray(pts, dtype='d')
+
+
+def caster_geometry_batch(records: list) -> list[Optional[tuple[np.ndarray, np.ndarray]]]:
+    """Every caster's world points and AABB corners, derived together.
+
+    Each record is ``(sortKey, mvmatrix, tmatrix, bvolume, path, node)``, of
+    which the world transform and the bounding volume are read.  One entry per
+    record, in the records' own order: ``(world points, eight AABB corners)``,
+    or ``None`` where the caster offers no bounding points.
+
+    The arithmetic is a matrix product, a minimum and a maximum over eight
+    rows -- so small that numpy's per-call cost is the whole of it, and a
+    scene of several hundred casters pays that cost several hundred times if
+    it is asked one at a time. Volumes are gathered by how many points they
+    carry, since that is what lets a group become one array, and each group
+    is placed and boxed in a single pass (:func:`world_bounds`). A scene of
+    boxes is one group.
+    """
+    grouped: dict[int, list[tuple[int, np.ndarray]]] = {}
+    for index, record in enumerate(records):
+        points = caster_local_points(record[3])
+        if points is not None:
+            grouped.setdefault(len(points), []).append((index, points))
+    found: list[Optional[tuple[np.ndarray, np.ndarray]]] = [None] * len(records)
+    for members in grouped.values():
+        world, corners = world_bounds(
+            np.stack([points for _index, points in members]),
+            np.stack([np.asarray(records[index][2], dtype='d')
+                      for index, _points in members]),
+        )
+        for at, (index, _points) in enumerate(members):
+            found[index] = (world[at], corners[at])
+    return found
+
+
+# Bounds for a per-light requested shadow-map resolution.
+SHADOW_MIN_RESOLUTION = 256
+SHADOW_MAX_RESOLUTION = 8192
+
+
+def per_light_shadow_resolution(lights: list[Any], default_resolution: int) -> int:
+    """Resolution for the shadow maps, from the casting lights.
+
+    They share one physical depth array, so one resolution serves every slot:
+    the largest any light asks for, which keeps detail for the pickiest of them,
+    clamped to a range a driver will allocate. A light leaving the field unset
+    asks for nothing.
+
+    Bias is not settled here. It is a count of shadow texels, converted into each
+    map's own depth units where that map is built (``shadowmath.depth_bias_terms``),
+    so every light's ``shadowBias`` reaches its own shadow rather than the largest
+    of them reaching all.
+    """
+    resolutions = [int(r) for r in (getattr(light, 'shadowMapResolution', None)
+                                    for light in lights) if r]
+    resolution = max(resolutions) if resolutions else default_resolution
+    return int(max(SHADOW_MIN_RESOLUTION, min(resolution, SHADOW_MAX_RESOLUTION)))

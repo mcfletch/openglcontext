@@ -144,7 +144,7 @@ class ScreenshotMixin(object):
             return (int(width), int(height))
         name = self._screenshotName(script) if script is not None \
             else self.screenshotTitle()
-        pixels, width, height = read_back_buffer()
+        pixels, width, height = read_back_buffer(context=self)
         if date is None:
             import datetime
 
