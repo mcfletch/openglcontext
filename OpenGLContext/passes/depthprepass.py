@@ -5,8 +5,12 @@ material) cannot be drawn nearest-first, so the lit program runs on every
 fragment of every surface that is later covered, and at a high resolution that
 is most of the frame. The pre-pass draws the surfaces that write every fragment
 they cover with the position-only depth program, which costs a vertex transform
-and a depth write per triangle. The lit pass then draws with ``GL_LEQUAL``, and
-the depth test rejects each covered fragment before the lit fragment shader runs.
+and a depth write per triangle. The depth is written a polygon offset behind the
+surface, and the lit pass draws with the depth function it always has: a surface
+is nearer than its own offset depth and so is lit, a surface behind another is
+farther than the nearer one's offset depth and is rejected before the lit
+fragment shader runs. Two surfaces at one depth are won by the one drawn first, as
+they are without a pre-pass.
 
 Only a surface that writes all of what it covers can go in: an alpha-tested or
 blended material, a shape that brings a program of its own or sets its own depth
@@ -31,10 +35,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import GL_LEQUAL, glColorMask, glDepthFunc
+from OpenGL.GL import GL_POLYGON_OFFSET_FILL, glColorMask, glPolygonOffset
 from vrml import cache, protofunctions
 
 from OpenGLContext import renderoptions
+from OpenGLContext.passes import glstate
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import (
     appearance_alpha, pbr_material, two_sided,
@@ -51,6 +56,12 @@ __all__ = [
 #: Fewer shapes than this leave too little hidden surface for a second pass over
 #: them to pay for the draws it makes.
 PREPASS_MINIMUM = 32
+
+#: The polygon offset the depth is written behind its surface by, as ``glPolygonOffset`` takes it. The lit
+#: draw of a surface computes the depth the depth draw did (both vertex stages declare ``invariant
+#: gl_Position`` from one expression), so any offset past zero puts it nearer than what the pre-pass wrote.
+OFFSET_FACTOR = 1.0
+OFFSET_UNITS = 2.0
 
 _KEY = 'depth-prepass'
 
@@ -174,9 +185,9 @@ class DepthPrepassMixin:
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of every opaque record the pre-pass can draw; the count drawn
 
-        Leaves ``GL_LEQUAL`` as the depth function when it drew, which the
-        lit draws that follow need and the caller puts back. Where fewer than
-        :data:`PREPASS_MINIMUM` shapes qualify, or the frame cannot take a
+        The depth goes in behind its surface by :data:`OFFSET_FACTOR` and
+        :data:`OFFSET_UNITS`; the depth function is the frame's own. Where fewer
+        than :data:`PREPASS_MINIMUM` shapes qualify, or the frame cannot take a
         pre-pass, it draws nothing.
         """
         if not self.depthPrepassEnabled() or not self.depthPrepassPossible():
@@ -197,20 +208,24 @@ class DepthPrepassMixin:
         if begin is not None:
             begin()
         try:
-            for record, geometry in chosen:
-                self.matrix = record[1]
-                shader.set_matrices(record[1], self.projection, program=depth_program)
+            with glstate.enabled(GL_POLYGON_OFFSET_FILL):
+                glPolygonOffset(OFFSET_FACTOR, OFFSET_UNITS)
                 try:
-                    geometry.depthDraw(self)
-                except Exception as err:
-                    self.renderFailed('depth pre-pass', geometry, err)
-                    self.recoverFromFailedDraw(shader)
-                    shader.use_depth()
+                    for record, geometry in chosen:
+                        self.matrix = record[1]
+                        shader.set_matrices(record[1], self.projection, program=depth_program)
+                        try:
+                            geometry.depthDraw(self)
+                        except Exception as err:
+                            self.renderFailed('depth pre-pass', geometry, err)
+                            self.recoverFromFailedDraw(shader)
+                            shader.use_depth()
+                finally:
+                    # Made while the offset is still on: what the queue holds is the pre-pass's
+                    end_queue = getattr(shader, 'endDrawQueue', None)
+                    if end_queue is not None:
+                        end_queue()
         finally:
-            end_queue = getattr(shader, 'endDrawQueue', None)
-            if end_queue is not None:
-                end_queue()
             glColorMask(True, True, True, True)
-        glDepthFunc(GL_LEQUAL)
         self.stats.prepass += len(chosen)
         return len(chosen)

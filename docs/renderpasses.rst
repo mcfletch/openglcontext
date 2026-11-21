@@ -349,9 +349,12 @@ them. A scene made of large merged meshes, such as a tile of a town with one
 mesh per material, cannot be drawn nearest-first, so without a pre-pass the lit
 fragment shader runs on every fragment of every surface that something later
 covers. The pre-pass draws those surfaces with the position-only depth program,
-which costs a vertex transform and a depth write per triangle, and the lit pass
-then draws with ``GL_LEQUAL``: a covered fragment fails the depth test before
-its shader runs.
+which costs a vertex transform and a depth write per triangle. The depth is
+written a polygon offset behind each surface, and the lit pass draws with the
+frame's own depth function: a surface is nearer than its own offset depth and is
+lit, and a covered fragment fails the depth test before its shader runs. Two
+surfaces at one depth are won by the one drawn first, as they are without a
+pre-pass.
 
 A surface goes into the pre-pass only if it writes every fragment it covers.
 These are drawn by the lit pass alone, and test against the depth the pre-pass
@@ -369,7 +372,8 @@ several views at once or as points or lines, and where fewer than 32 shapes
 qualify. The depth
 program and the lit program declare ``invariant gl_Position`` and compute it
 from the same expression, so the lit pass finds the depth the pre-pass wrote
-for a surface equal to its own.
+for a surface equal to its own, before the offset. The offset is
+``depthprepass.OFFSET_FACTOR`` and ``OFFSET_UNITS`` of ``glPolygonOffset``.
 
 ``ContextDefinition.depthPrepass`` switches it (``OPENGLCONTEXT_DEPTH_PREPASS``
 sets the default, which is off), and the settings screen lists it under

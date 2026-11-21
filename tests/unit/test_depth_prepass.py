@@ -226,3 +226,39 @@ def test_the_environment_switches_it_where_the_definition_names_nothing():
                                     'OPENGLCONTEXT_DEPTH_PREPASS': '0'}) as context:
         context.OnDraw(force=1)
         assert renderpass.FLAT.stats.prepass == 0
+
+
+# --- surfaces at one depth ----------------------------------------------------
+
+def _coplanar_scene(first, second):
+    """Two overlapping quads in one plane, drawn in the order given, and enough small ones that a pre-pass is made"""
+    children = [_shape(_quad(x=-0.3, z=-3.0, half=1.2), first), _shape(_quad(x=0.3, z=-3.0, half=1.2), second)]
+    children.extend(
+        _shape(_quad(x=-3.0 + 0.45 * (index % 14), y=-3.4 - 0.45 * (index // 14), z=-3.0, half=0.15), (0.8, 0.8, 0.2))
+        for index in range(PREPASS_MINIMUM))
+    return children
+
+
+def _coplanar_frame(first, second, prepass):
+    with scene_context(_coplanar_scene(first, second), size=(96, 96), depthPrepass=prepass,
+                       environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
+        context.OnDraw(force=1)
+        return drawn_image(context), renderpass.FLAT.stats.prepass
+
+
+@pytest.mark.parametrize('order', [((0.9, 0.1, 0.1), (0.1, 0.1, 0.9)), ((0.1, 0.1, 0.9), (0.9, 0.1, 0.1))])
+def test_surfaces_at_one_depth_are_won_by_the_same_one_with_or_without_a_pre_pass(order):
+    without, _ = _coplanar_frame(*order, False)
+    with_it, drawn = _coplanar_frame(*order, True)
+    assert drawn > 0
+    assert np.array_equal(with_it, without)
+
+
+def test_polygon_offset_is_off_after_a_frame_with_a_pre_pass():
+    from OpenGL.GL import GL_POLYGON_OFFSET_FILL, glIsEnabled
+
+    with scene_context(_scene(PREPASS_MINIMUM), size=(64, 64), depthPrepass=True,
+                       environment={'OPENGLCONTEXT_RENDERER': 'pbr'}) as context:
+        context.OnDraw(force=1)
+        assert renderpass.FLAT.stats.prepass > 0
+        assert not glIsEnabled(GL_POLYGON_OFFSET_FILL)

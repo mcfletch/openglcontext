@@ -238,7 +238,7 @@ environment variables are `OPENGLCONTEXT_DEPTH_PREPASS`, `OPENGLCONTEXT_MESH_POO
 | Feature | What it did | State |
 |---|---|---|
 | Upload budget | A shape whose GL objects the frame had no time to make was skipped, so the geometry behind it showed until the tile's objects were made | off; the loader-thread shared-context upload above is the way to remove the hitch without holes |
-| Depth pre-pass | The lit pass drew with `GL_LEQUAL`, which changes which of two coplanar surfaces wins from the first drawn to the last drawn: plaster over ground | off; the pre-pass writes its depth behind by polygon offset and the lit pass keeps `GL_LESS`; not yet built or checked |
+| Depth pre-pass | The lit pass drew with `GL_LEQUAL`, which changes which of two coplanar surfaces wins from the first drawn to the last drawn: plaster over ground | off; fixed 2026-11-20: the pre-pass writes its depth behind by polygon offset and the lit pass keeps `GL_LESS`, with a test that coplanar surfaces have the same winner either way; not yet checked on the user's GLFW display |
 | Mesh pool | Meshes of 300 to 3000 vertices drew as streaks across the frame under GLFW on the radeonsi driver. The uploaded data, the draw arguments and the vertex array state read back correct, and the EGL backend draws the pooled and unpooled paths identically | off; cause not found. The radeonsi culling fault in plans/MESA-NGG-CULLING-W0.md is a candidate and `AMD_DEBUG=nonggc` the test |
 
 The comparison that should have caught them was a settled capture at several poses along a walk, the same scene twice for the noise
@@ -315,3 +315,25 @@ shapes again, so a GPU-time target (`reflectionMilliseconds`), fewer bounces and
 What would is a mirror view that draws less: tiles one level coarser than the main view's (the reflection is a quarter
 of the pixels and rippled), or the draw split over frames. Neither exists; both need the pass to give a view its own
 set of drawables.
+
+### What a 4K frame is made of (2026-11-20)
+
+`tiles-breton`, 3840 x 2160 against 1920 x 1080 at the same tile selection (`--sse 32`): 13.2 and 8.1 ms. A frame at 4K
+is bounded by the GPU, not the CPU: 5 ms of it is the cost of the pixels. Along the route the frame is about 12 ms plus 9 to
+12 us a draw, so the draws are 2.6 to 6.6 ms of the median.
+
+Medians at 4K, one change at a time, against 13.4 ms:
+
+| Change | median |
+|---|---|
+| shadows off | 10.0 ms |
+| image-based lighting off | 12.6 ms |
+| screen-space transmission off | 13.1 ms |
+| depth pre-pass on (fixed) | 12.3 ms |
+| shadow cascades 1, 2, 3 | 12.9, 13.7, 14.3 ms |
+| soft shadows off; shadow distance 150 m; far interval 3 | 13.5, 13.1, 12.9 ms |
+| Python garbage collector off | no change |
+
+Shadows are 3.5 ms in all and no setting of theirs moves more than 0.5 ms: the cost is the machinery (the caster draws,
+the per-frame cascade and depth-range work, the lit shader's shadow lookups at 4K). A cheaper shadow pass is the next
+lever, ahead of the draw count.

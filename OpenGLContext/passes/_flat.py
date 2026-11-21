@@ -1125,10 +1125,6 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             if end_queue is not None:
                 end_queue()
 
-        if prepassed:
-            # The lit draws tested LEQUAL against the pre-pass; the frame's
-            # other draws expect the pass's own.
-            glDepthFunc(GL_LESS)
         shader.unuse()
 
     def shaderRenderTransparent(self, toRender: list, id_map: Optional[dict] = None) -> None:
