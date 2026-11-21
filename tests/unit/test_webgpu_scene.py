@@ -379,6 +379,17 @@ class TestFog:
         assert head[3][0] == 3.0
 
 
+class TestWalkFindsTheCameras:
+    def test_viewpoints_and_navigation_infos_are_found_with_their_paths(self):
+        view = basenodes.Viewpoint(position=(0, 1, 5))
+        nav = basenodes.NavigationInfo(headlight=False)
+        moved = basenodes.Transform(translation=(1, 0, 0), children=[basenodes.Viewpoint()])
+        walked = scene.walk([view, nav, moved])
+        assert [path[-1] for path in walked.viewpoints][0] is view
+        assert len(walked.viewpoints) == 2
+        assert [path[-1] for path in walked.navigations] == [nav]
+
+
 class TestLinesAndPoints:
     def lines(self, **named):
         return basenodes.IndexedLineSet(

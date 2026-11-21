@@ -4,7 +4,8 @@
 // over the engine's directional, point and spot lights in eye space, a flat
 // ambient fill, emissive colour, the camera exposure, the tone curve and the
 // sRGB encode, with a base colour factor, vertex colours and a base colour
-// texture.  The rest of pbr.frag (shadows, image-based light, clearcoat, sheen,
+// texture, and the spot and directional shadow maps of _shadow_inc.glsl.  The
+// rest of pbr.frag (point-light shadows, image-based light, clearcoat, sheen,
 // transmission and the other material extensions) is not here.
 //
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
@@ -56,6 +57,27 @@ struct Object {
 @group(1) @binding(0) var<uniform> object: Object;
 @group(1) @binding(1) var base_texture: texture_2d<f32>;
 @group(1) @binding(2) var base_sampler: sampler;
+
+// The shadow maps (webgpushadow.pack_shadows): a layer of the depth array for each
+// spot light and each cascade of a directional one, and what reads them.
+struct Shadows {
+    // x: the lights with a map, y: the normal offset in world units, z: one texel in uv, w: 1 for soft shadows
+    params: vec4<f32>,
+    // each slot: x: the light's index, y: 0 spot or 1 directional, z: intensity, w: cascades
+    info: array<vec4<f32>, 4>,
+    // x, y: the eye depths between which a directional shadow fades to none (y 0 for no fade), z: the slot's first layer
+    fades: array<vec4<f32>, 4>,
+    // the eye depth each cascade ends at
+    splits: array<vec4<f32>, 4>,
+    // each layer: eye space to the light's clip space
+    matrices: array<mat4x4<f32>, 16>,
+    // each layer: the bias terms of shadowmath.depth_bias_terms
+    biases: array<vec4<f32>, 16>,
+}
+
+@group(2) @binding(0) var<uniform> shadows: Shadows;
+@group(2) @binding(1) var shadow_maps: texture_depth_2d_array;
+@group(2) @binding(2) var shadow_sampler: sampler_comparison;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -282,6 +304,133 @@ fn line_fragment(input: LineOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(displayed_x3d(x3d_fogged(input.color, length(input.eye))), 1.0);
 }
 
+// --- Shadows: _shadow_inc.glsl -------------------------------------------------
+// A map is drawn with its rows from the top, so its v is 1 - the GL v.
+
+const PCSS_SEARCH_SCALE: f32 = 300.0;
+const PCSS_PENUMBRA_SCALE: f32 = 3000.0;
+const PCF_MAX_RADIUS_TEXELS: f32 = 12.0;
+const SHADOW_LIGHT_SIZE: f32 = 0.02;
+
+fn map_uv(p: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(p.x, 1.0 - p.y);
+}
+
+fn depth_bias(layer: i32, depth: f32) -> f32 {
+    let k = shadows.biases[layer].xyz;
+    return k.x * (k.y - depth) + k.z;
+}
+
+// A kernel of 3 by 3 taps for a hard shadow and 5 by 5 for a soft one, each a
+// hardware-filtered comparison.
+fn pcf(uv: vec2<f32>, layer: i32, reference: f32, radius_texels: f32) -> f32 {
+    let r = i32(clamp(ceil(radius_texels * 0.5), 1.0, 2.0));
+    let spacing = radius_texels / f32(r);
+    var sum = 0.0;
+    var count = 0.0;
+    for (var x = -r; x <= r; x = x + 1) {
+        for (var y = -r; y <= r; y = y + 1) {
+            let offset = vec2<f32>(f32(x), f32(y)) * spacing * shadows.params.z;
+            sum = sum + textureSampleCompareLevel(shadow_maps, shadow_sampler, uv + offset, layer, reference);
+            count = count + 1.0;
+        }
+    }
+    return sum / count;
+}
+
+// The mean depth of what is nearer the light than the receiver, or -1 where nothing is.
+fn blocker_depth(uv: vec2<f32>, layer: i32, receiver: f32, bias: f32) -> f32 {
+    let size = f32(textureDimensions(shadow_maps).x);
+    let search = max(2.0, SHADOW_LIGHT_SIZE * PCSS_SEARCH_SCALE);
+    var sum = 0.0;
+    var count = 0.0;
+    for (var x = -2; x <= 2; x = x + 1) {
+        for (var y = -2; y <= 2; y = y + 1) {
+            let at = uv + vec2<f32>(f32(x), f32(y)) * (search * 0.5) * shadows.params.z;
+            let texel = clamp(vec2<i32>(floor(at * size)), vec2<i32>(0), vec2<i32>(i32(size) - 1));
+            let d = textureLoad(shadow_maps, texel, layer, 0);
+            if (d < receiver - bias) {
+                sum = sum + d;
+                count = count + 1.0;
+            }
+        }
+    }
+    if (count > 0.0) { return sum / count; }
+    return -1.0;
+}
+
+fn in_map(p: vec3<f32>) -> bool {
+    return p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0 && p.z <= 1.0;
+}
+
+fn light_clip(layer: i32, eye: vec3<f32>) -> vec3<f32> {
+    let lc = shadows.matrices[layer] * vec4<f32>(eye, 1.0);
+    if (lc.w <= 0.0) { return vec3<f32>(-1.0); }
+    return (lc.xyz / lc.w) * 0.5 + 0.5;
+}
+
+fn spot_shadow(layer: i32, eye: vec3<f32>) -> f32 {
+    let p = light_clip(layer, eye);
+    if (!in_map(p)) { return 1.0; }
+    let reference = p.z - depth_bias(layer, p.z);
+    let uv = map_uv(p);
+    if (shadows.params.w > 0.5) {
+        let blocker = blocker_depth(uv, layer, p.z, depth_bias(layer, p.z));
+        if (blocker < 0.0) { return 1.0; }
+        let penumbra = max(p.z - blocker, 0.0);
+        let radius = clamp(3.0 + penumbra * SHADOW_LIGHT_SIZE * PCSS_PENUMBRA_SCALE, 3.0, PCF_MAX_RADIUS_TEXELS);
+        return pcf(uv, layer, reference, radius);
+    }
+    return pcf(uv, layer, reference, 2.0);
+}
+
+fn directional_shadow(slot: u32, eye: vec3<f32>, receiver: vec3<f32>) -> f32 {
+    let cascades = i32(shadows.info[slot].w + 0.5);
+    let first = i32(shadows.fades[slot].z + 0.5);
+    var cascade = cascades - 1;
+    let depth = -eye.z;
+    for (var i = 0; i < cascades; i = i + 1) {
+        if (depth <= shadows.splits[slot][i]) {
+            cascade = i;
+            break;
+        }
+    }
+    let layer = first + cascade;
+    let p = light_clip(layer, receiver);
+    if (!in_map(p)) { return 1.0; }
+    let reference = p.z - depth_bias(layer, p.z);
+    var radius = 1.0;
+    if (shadows.params.w > 0.5) { radius = 4.0; }
+    var lit = pcf(map_uv(p), layer, reference, radius);
+    let fade = shadows.fades[slot].xy;
+    if (fade.y > 0.0) {
+        lit = mix(lit, 1.0, smoothstep(fade.x, fade.y, depth));
+    }
+    return lit;
+}
+
+// How much of light `index` reaches the surface at `eye`: 1 where it casts no shadow.
+fn shadow_factor(index: u32, eye: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let receiver = eye + normal * shadows.params.y;
+    let slots = u32(shadows.params.x + 0.5);
+    for (var s = 0u; s < slots; s = s + 1u) {
+        if (u32(shadows.info[s].x + 0.5) != index) { continue; }
+        var lit = 1.0;
+        if (shadows.info[s].y < 0.5) {
+            lit = spot_shadow(i32(shadows.fades[s].z + 0.5), receiver);
+        } else {
+            lit = directional_shadow(s, eye, receiver);
+        }
+        return mix(1.0, lit, shadows.info[s].z);
+    }
+    return 1.0;
+}
+
+@vertex
+fn shadow_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return frame.projection * object.model_view * vec4<f32>(position, 1.0);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let draw_linear = frame.display.z > 0.5;
@@ -342,7 +491,9 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
         }
         let n_dot_l = max(dot(n, l), 0.0);
         if (attenuation <= 0.0 || n_dot_l <= 0.0) { continue; }
-        let radiance = light.color.rgb * light.kind.y * attenuation * n_dot_l;
+        var shadow = 1.0;
+        if (shadows.params.x > 0.5) { shadow = shadow_factor(i, input.eye, normalize(input.normal)); }
+        let radiance = light.color.rgb * light.kind.y * attenuation * n_dot_l * shadow;
         let h = normalize(l + v);
         let n_dot_h = max(dot(n, h), 0.0);
         let v_dot_h = max(dot(h, v), 0.0);

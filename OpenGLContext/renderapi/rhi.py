@@ -123,11 +123,15 @@ class DepthState:
 
     write: bool = True
     compare: str = 'less'
+    #: Added to every fragment's depth as ``bias`` smallest steps of the format plus
+    #: ``slope_bias`` times the polygon's depth slope (GL's ``glPolygonOffset`` units and factor).
+    bias: int = 0
+    slope_bias: float = 0.0
 
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler')
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler', 'depth-texture-array', 'comparison-sampler')
 _STAGES = ('vertex', 'fragment', 'both')
 
 
@@ -156,7 +160,8 @@ class PipelineDescription:
     """Everything a draw fixes before it starts: shaders, vertex inputs, state, targets.
 
     ``shader`` is the source of one module holding both entry points, in the
-    language the device takes (WGSL for WebGPU).  ``bind_groups`` declares each
+    language the device takes (WGSL for WebGPU).  A pipeline with no
+    ``fragment_entry`` and a ``color_format`` of ``None`` writes depth only.  ``bind_groups`` declares each
     group's slots, in group order, so the layout does not depend on which of
     them an entry point happens to read.  ``color_format`` and ``depth_format``
     are the formats of the render pass the pipeline is used in; a
@@ -165,7 +170,7 @@ class PipelineDescription:
 
     shader: str
     vertex_entry: str
-    fragment_entry: str
+    fragment_entry: Optional[str]
     vertex_layouts: Sequence[VertexLayout] = ()
     bind_groups: Sequence[Sequence[BindingLayout]] = ()
     topology: str = 'triangle-list'
@@ -173,7 +178,7 @@ class PipelineDescription:
     front_face: str = 'ccw'
     blend: Optional[BlendState] = None
     depth: Optional[DepthState] = None
-    color_format: str = 'rgba8unorm'
+    color_format: Optional[str] = 'rgba8unorm'
     depth_format: Optional[str] = None
 
     def __post_init__(self) -> None:
@@ -233,6 +238,8 @@ class Texture(abc.ABC):
     width: int
     height: int
     format: str
+    #: The array layers, or 0 for a plain 2D texture.
+    layers: int
 
     @abc.abstractmethod
     def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
@@ -291,14 +298,16 @@ class Frame(abc.ABC):
 
     @abc.abstractmethod
     def render_pass(
-        self, color: Texture, depth: Optional[Texture] = None,
-        clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0),
+        self, color: Optional[Texture], depth: Optional[Texture] = None,
+        clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
         ``clear`` is the colour the target starts as, and ``None`` keeps what
-        it held.  Depth, where there is a texture, starts at 1.  Use as a
-        ``with`` block; the pass ends when it does.
+        it held.  Depth, where there is a texture, starts at 1 and is
+        layer ``depth_layer`` of an array.  ``color`` may be None for a pass
+        that writes depth alone; a pass has a colour or a depth target.  Use as
+        a ``with`` block; the pass ends when it does.
         """
 
 
@@ -317,12 +326,19 @@ class Device(abc.ABC):
         """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``."""
 
     @abc.abstractmethod
-    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage) -> Texture:
-        """A 2D texture."""
+    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
+                       layers: int = 0) -> Texture:
+        """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole."""
 
     @abc.abstractmethod
-    def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat') -> Sampler:
-        """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``."""
+    def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
+                       compare: Optional[str] = None) -> Sampler:
+        """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``.
+
+        ``compare`` makes a comparison sampler for depth textures, with the
+        comparison that passes (``less-equal``): the lookup is 1 where it does,
+        and 0 where it does not, filtered between texels.
+        """
 
     @abc.abstractmethod
     def create_pipeline(self, description: PipelineDescription) -> Pipeline:

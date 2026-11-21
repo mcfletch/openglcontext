@@ -29,13 +29,15 @@ from typing import Any, Optional, Union
 
 import numpy as np
 
-from OpenGLContext.passes import tonemapping, webgpuscene
+from OpenGLContext import renderoptions
+from OpenGLContext.passes import shadowmath, tonemapping, webgpuscene, webgpushadow
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
 from OpenGLContext.scenegraph import drawproperties
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from vrml.x3d import binding
+from vrml.x3d.scene import X3DScene
 
 log = logging.getLogger(__name__)
 
@@ -53,12 +55,23 @@ def shader_source() -> str:
     return _SHADER
 
 
-FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both'),)
+FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
 OBJECT_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
     rhi.BindingLayout(1, 'texture', 'fragment'),
     rhi.BindingLayout(2, 'sampler', 'fragment'),
 )
+
+
+SHADOW_GROUP = (
+    rhi.BindingLayout(0, 'uniform', 'fragment'),
+    rhi.BindingLayout(1, 'depth-texture-array', 'fragment'),
+    rhi.BindingLayout(2, 'comparison-sampler', 'fragment'),
+)
+
+#: What a shadow map's depth pass adds to a fragment's depth: GL's polygon offset.
+SHADOW_FORMAT = 'depth32float'
+SHADOW_DEPTH_BIAS = rhi.DepthState(write=True, compare='less', bias=4, slope_bias=2.0)
 
 
 class _Mesh:
@@ -110,6 +123,39 @@ class _Draw:
         self.front_face = front_face
         self.blended = blended
         self.depth = depth
+        #: Whether the shape is drawn into the shadow maps, and its world transform.
+        self.caster = False
+        #: False for a draw that is never a caster, text's quads, whatever its shape says.
+        self.may_cast = True
+        self.world: Optional[np.ndarray] = None
+        #: The byte offset of its object block, given as the frame is uploaded.
+        self.offset = 0
+
+
+class _Found:
+    """What :func:`viewpointbinding.publish_viewpoints` reads of a pass: its scene and the paths it found."""
+
+    def __init__(self, scene: Any, paths: dict) -> None:
+        self.scene = scene
+        self.paths = paths
+
+
+class _Planned:
+    """A frame ready to encode: its draws and uniform blocks, and the draws of each shadow map."""
+
+    def __init__(self, draws: list[_Draw], frame_block: bytes) -> None:
+        self.draws = draws
+        self.frame_block = frame_block
+        self.shadows: Optional[webgpushadow.ShadowPlan] = None
+        self.shadow_block = bytes(webgpushadow.SHADOWS_BYTES)
+        #: For each map: the ``Frame`` block its pass reads and its casters.
+        self.layer_blocks: list[bytes] = []
+        self.layer_draws: list[list[_Draw]] = []
+
+
+def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
+    """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view."""
+    return _Draw(caster.mesh, block, caster.texture, caster.sampler, 'none', 'ccw', False, 0.0, kind='shadow')
 
 
 class WebGPUPass:
@@ -133,12 +179,21 @@ class WebGPUPass:
         #: Every draw's object block, one per ``stride`` bytes, in one buffer.
         self._objects: Optional[rhi.Buffer] = None
         self._groups: dict[tuple, rhi.BindGroup] = {}
+        #: The groups this frame has asked for, which are the next frame's table.
+        self._used_groups: dict[tuple, rhi.BindGroup] = {}
+        self._frame_stride = 0
         self._noted: set[str] = set()
         #: The atlas of drawn lines, and the quads of texts already laid out.
         self._pages: Optional[webgputext.TextPages] = None
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
         self._frames = 0
         self._projection = np.identity(4)
+        self._viewpoint_keys: list[tuple] = []
+        self._viewpoint_paths: list[Any] = []
+        #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
+        self._maps: Optional[rhi.Texture] = None
+        self._no_maps: Optional[rhi.Texture] = None
+        self._shadow_buffer: Optional[rhi.Buffer] = None
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -146,10 +201,17 @@ class WebGPUPass:
         device = system.device
         if device is not self._device:
             self._forget(device)
-        draws, frame_block = self.prepare(context)
+        planned = self.prepare(context)
+        self.upload(device, planned)
+        self._used_groups = {}
         frame = device.begin_frame()
+        maps = self.shadow_maps(device, planned.shadows)
+        for index, layer_draws in enumerate(planned.layer_draws):
+            with frame.render_pass(None, maps, depth_layer=index) as encoder:
+                self.encode(device, encoder, layer_draws, 1 + index, maps)
         with frame.render_pass(system.color, system.depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
-            self.encode(device, encoder, draws, frame_block)
+            self.encode(device, encoder, planned.draws, 0, maps)
+        self._groups = self._used_groups
         device.submit(frame)
         context.presentFrame()
         return True
@@ -169,6 +231,9 @@ class WebGPUPass:
         self._groups.clear()
         self._pages = None
         self._layouts.clear()
+        self._maps = None
+        self._no_maps = None
+        self._shadow_buffer = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -190,22 +255,23 @@ class WebGPUPass:
         return (np.asarray(platform.viewMatrix(), dtype=np.float64),
                 np.asarray(platform.modelMatrix(), dtype=np.float64))
 
-    def prepare(self, context: Any) -> tuple[list[_Draw], bytes]:
-        """The draws of this frame, in order, and the frame's uniform block."""
+    def prepare(self, context: Any) -> '_Planned':
+        """The draws of this frame, in order, with its uniform blocks and its shadow maps' draws."""
         device = self._device
         assert device is not None
-        projection, model_view = self.camera(context)
-        self._projection = projection
         self._frames += 1
         scene = context.getSceneGraph()
         nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = webgpuscene.walk(nodes)
+        navigation = self.bind_cameras(context, scene, walked)
+        projection, model_view = self.camera(context)
+        self._projection = projection
 
         shown = tonemapping.display(context, scene)
         ambient = webgpuscene.scene_ambient(context, shown.document)
         lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view))
                  for node, path in walked.lights][:webgpuscene.MAX_LIGHTS]
-        headlight = (webgpuscene.has_headlight(len(lamps), shown.document)
+        headlight = (webgpuscene.has_headlight(len(lamps), shown.document, navigation)
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         lights = webgpuscene.light_records(lamps, headlight)
         if str(getattr(context.contextDefinition, 'ibl', 'off')) != 'off':
@@ -220,18 +286,73 @@ class WebGPUPass:
 
         draws = []
         for shape, path in walked.shapes:
+            world = np.asarray(path.transformMatrix(), dtype=np.float64)
             try:
-                made = self.draw_for(device, shape, np.dot(np.asarray(path.transformMatrix()), model_view))
+                made = self.draw_for(device, shape, np.dot(world, model_view))
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
-            if isinstance(made, list):
-                draws.extend(made)
-            elif made is not None:
-                draws.append(made)
+            for each in made if isinstance(made, list) else [made] if made is not None else []:
+                each.world = world
+                each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
+                draws.append(each)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
-        return ([sky] if sky is not None else []) + opaque + blended, frame_block
+        planned = _Planned(([sky] if sky is not None else []) + opaque + blended, frame_block)
+        self.plan_shadows(planned, context, walked, lamps, projection, model_view)
+        return planned
+
+    def plan_shadows(self, planned: '_Planned', context: Any, walked: Any, lamps: list,
+                     projection: np.ndarray, model_view: np.ndarray) -> None:
+        """Work out the shadow maps of the frame and the draws that fill them; none where shadows are off."""
+        if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
+            return
+        casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
+        if not casting or not any(d.caster for d in planned.draws):
+            return
+        resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
+        cascades = int(renderoptions.number(
+            context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        plan = webgpushadow.plan_shadows(
+            lamps, webgpushadow.caster_records(walked.shapes, _TextMode(context)), model_view, projection,
+            resolution=resolution, cascades=cascades or webgpushadow.DEFAULT_CASCADES,
+            soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
+                'OPENGLCONTEXT_SHADOWS_SOFT', False)),
+            distance=renderoptions.number(context, 'shadowDistance', 0.0))
+        for reason in plan.skipped:
+            self.note('shadow:%s' % reason, '%s casts no shadow on WebGPU' % reason)
+        if not plan.layers:
+            return
+        planned.shadows = plan
+        planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
+        casters = [d for d in planned.draws if d.caster]
+        for layer in plan.layers:
+            planned.layer_blocks.append(webgpuscene.pack_layer_frame(webgpuscene.webgpu_clip(layer.projection)))
+            planned.layer_draws.append([
+                _shadow_draw(d, webgpuscene.pack_depth_object(
+                    np.dot(d.world, np.asarray(layer.view, dtype=np.float64)))) for d in casters])
+
+    def bind_cameras(self, context: Any, scene: Any, walked: Any) -> Any:
+        """Move the view platform to the bound Viewpoint and apply the bound NavigationInfo, as the GL pass does.
+
+        Returns the bound NavigationInfo node, or None.
+        """
+        from OpenGLContext.move import navigationinfo
+        from OpenGLContext.passes import viewpointbinding
+        from vrml.vrml97 import nodetypes
+
+        keys = [tuple(path) for path in walked.viewpoints]
+        if keys != self._viewpoint_keys:
+            self._viewpoint_keys = keys
+            self._viewpoint_paths = list(walked.viewpoints)
+        found = _Found(scene, {nodetypes.Viewpoint: tuple(self._viewpoint_paths)})
+        viewpointbinding.publish_viewpoints(context, found)
+        viewpointbinding.bind_scene_viewpoint(context)
+        path = binding.current_path(list(walked.navigations))
+        node = None if path is None else path[-1]
+        navigationinfo.apply(context, node, document=isinstance(scene, X3DScene),
+                             scale=viewpointbinding.speed_scale(context))
+        return node
 
     def sky_draw(self, device: rhi.Device, walked: Any, model_view: np.ndarray) -> Optional[_Draw]:
         """The draw of the bound gradient Background, or None where there is none."""
@@ -347,8 +468,11 @@ class WebGPUPass:
         block = webgpuscene.pack_object(model_view, factors, opacity, True, False)
         depth = float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2])
         sampler = self.sampler_for(device, None)
-        return [_Draw(mesh, block, pages.texture(page), sampler, 'none', 'ccw', True, depth)
-                for page, mesh in quads]
+        draws = [_Draw(mesh, block, pages.texture(page), sampler, 'none', 'ccw', True, depth)
+                 for page, mesh in quads]
+        for each in draws:
+            each.may_cast = False
+        return draws
 
     def stream_draw(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
         """The draw of a shape's lines or points, or None where its geometry is neither."""
@@ -428,8 +552,11 @@ class WebGPUPass:
 
             topology = 'triangle-list'
             depth = rhi.DepthState(write=not draw.blended, compare='less')
+            groups = (FRAME_GROUP, OBJECT_GROUP)
+            color: Optional[str] = COLOR_FORMAT
+            depth_format = DEPTH_FORMAT
             if draw.kind == 'background':
-                entries = ('background_vertex', 'background_fragment')
+                entries: tuple[str, Optional[str]] = ('background_vertex', 'background_fragment')
                 layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                 depth = rhi.DepthState(write=False, compare='always')
             elif draw.kind == 'line':
@@ -439,16 +566,21 @@ class WebGPUPass:
             elif draw.kind == 'point':
                 entries = ('point_vertex', 'line_fragment')
                 layouts = (webgpuscene.POINT_LAYOUT,)
+            elif draw.kind == 'shadow':
+                entries = ('shadow_vertex', None)
+                layouts = (webgpuscene.VERTEX_LAYOUT,)
+                depth = SHADOW_DEPTH_BIAS
+                color, depth_format = None, SHADOW_FORMAT
             else:
                 entries = ('vertex_main', 'fragment_main')
                 layouts = (webgpuscene.VERTEX_LAYOUT,)
+                groups = (FRAME_GROUP, OBJECT_GROUP, SHADOW_GROUP)
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
-                vertex_layouts=layouts,
-                bind_groups=(FRAME_GROUP, OBJECT_GROUP),
+                vertex_layouts=layouts, bind_groups=groups,
                 topology=topology, cull=draw.cull, front_face=draw.front_face,
                 blend=rhi.BlendState.alpha_over() if draw.blended else None,
-                depth=depth, color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
+                depth=depth, color_format=color, depth_format=depth_format))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
@@ -464,50 +596,96 @@ class WebGPUPass:
         used[key] = group
         return group
 
-    def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder,
-               draws: list[_Draw], frame_block: bytes) -> None:
-        """Record every draw into ``encoder``.
+    def upload(self, device: rhi.Device, planned: _Planned) -> None:
+        """Write the frame's blocks: every draw's object block, the frame blocks and the shadow block.
 
-        The draws' object blocks go into one buffer, a block to each
-        ``uniform_alignment`` step, in a single write; each draw is given the
-        offset of its own block.
+        The object blocks of the colour pass and of every shadow map go into one
+        buffer, a block to each ``uniform_alignment`` step, in a single write;
+        each draw is given the offset of its own block.
         """
+        align = device.uniform_alignment
+        stride = -(-webgpuscene.OBJECT_BYTES // align) * align
+        lists = [planned.draws, *planned.layer_draws]
+        total = sum(len(each) for each in lists)
+        needed = stride * total
+        if total:
+            if self._objects is None or self._objects.size < needed:
+                capacity = max(needed, 2 * (self._objects.size if self._objects else 0))
+                self._objects = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
+                self._groups.clear()
+            blocks = bytearray(needed)
+            at = 0
+            for each in lists:
+                for draw in each:
+                    draw.offset = at
+                    blocks[at:at + len(draw.block)] = draw.block
+                    at += stride
+            self._objects.write(bytes(blocks))
+        frames = [planned.frame_block, *planned.layer_blocks]
+        self._frame_stride = -(-webgpuscene.FRAME_BYTES // align) * align
+        wanted = self._frame_stride * len(frames)
+        if self._frame_buffer is None or self._frame_buffer.size < wanted:
+            self._frame_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=max(wanted, 2 * (
+                self._frame_buffer.size if self._frame_buffer else 0)))
+            self._groups.clear()
+        packed = bytearray(wanted)
+        for index, block in enumerate(frames):
+            packed[index * self._frame_stride:index * self._frame_stride + len(block)] = block
+        self._frame_buffer.write(bytes(packed))
+        if self._shadow_buffer is None:
+            self._shadow_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=webgpushadow.SHADOWS_BYTES)
+            self._groups.clear()
+        self._shadow_buffer.write(planned.shadow_block)
+
+    def shadow_maps(self, device: rhi.Device, plan: Optional[webgpushadow.ShadowPlan]) -> rhi.Texture:
+        """The depth array the frame's shadow maps are drawn into, or a one-texel one where it has none."""
+        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+        if plan is None or not plan.layers:
+            if self._no_maps is None:
+                self._no_maps = device.create_texture(1, 1, SHADOW_FORMAT, usage, layers=1)
+                self._groups.clear()
+            return self._no_maps
+        held = self._maps
+        if held is None or (held.width, held.layers) != (plan.resolution, len(plan.layers)):
+            self._maps = device.create_texture(
+                plan.resolution, plan.resolution, SHADOW_FORMAT, usage, layers=len(plan.layers))
+            self._groups.clear()
+        assert self._maps is not None
+        return self._maps
+
+    def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, draws: list[_Draw],
+               frame_index: int, maps: rhi.Texture) -> None:
+        """Record ``draws`` into ``encoder``: frame block ``frame_index``, each draw's own object block."""
         if not draws:
             return
         system = self.context.windowsystem
-        stride = -(-webgpuscene.OBJECT_BYTES // device.uniform_alignment) * device.uniform_alignment
-        needed = stride * len(draws)
-        if self._objects is None or self._objects.size < needed:
-            capacity = max(needed, 2 * (self._objects.size if self._objects else 0))
-            self._objects = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
-            self._groups.clear()
-        blocks = bytearray(needed)
-        for index, draw in enumerate(draws):
-            blocks[index * stride:index * stride + len(draw.block)] = draw.block
-        self._objects.write(bytes(blocks))
-        if self._frame_buffer is None:
-            self._frame_buffer = device.create_buffer(
-                rhi.BufferUsage.UNIFORM, size=webgpuscene.FRAME_BYTES)
-            self._groups.clear()
-        self._frame_buffer.write(frame_block)
-
-        used: dict[tuple, rhi.BindGroup] = {}
+        assert self._frame_buffer is not None and self._objects is not None and self._shadow_buffer is not None
+        if 'shadow' not in self._samplers:
+            self._samplers['shadow'] = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
+        used = self._used_groups
         current: Optional[rhi.Pipeline] = None
-        for index, draw in enumerate(draws):
+        for draw in draws:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('frame', kind),
-                    [rhi.BufferBinding(0, self._frame_buffer)], used))
+                    [rhi.BufferBinding(0, self._frame_buffer, size=webgpuscene.FRAME_BYTES)], used),
+                    offsets=(frame_index * self._frame_stride,))
+                if draw.kind == 'mesh':
+                    encoder.set_bind_group(2, self.group_for(
+                        device, pipeline, 2, ('shadows', kind, maps),
+                        [rhi.BufferBinding(0, self._shadow_buffer),
+                         rhi.TextureBinding(1, maps),
+                         rhi.SamplerBinding(2, self._samplers['shadow'])], used))
                 current = pipeline
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('object', kind, draw.texture, draw.sampler),
                 [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES),
                  rhi.TextureBinding(1, draw.texture),
                  rhi.SamplerBinding(2, draw.sampler)], used),
-                offsets=(index * stride,))
+                offsets=(draw.offset,))
             encoder.set_vertex_buffer(0, draw.mesh.vertices)
             if draw.kind == 'line':
                 encoder.draw(draw.mesh.vertex_count)
@@ -517,4 +695,3 @@ class WebGPUPass:
                 assert draw.mesh.index_buffer is not None
                 encoder.set_index_buffer(draw.mesh.index_buffer)
                 encoder.draw_indexed(draw.mesh.index_count)
-        self._groups = used

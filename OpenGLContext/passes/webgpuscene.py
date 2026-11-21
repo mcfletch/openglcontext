@@ -30,6 +30,7 @@ __all__ = [
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
+    'pack_depth_object', 'pack_layer_frame',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -326,6 +327,16 @@ def point_block(size: Any) -> bytes:
                     dtype=np.float32).tobytes()
 
 
+def pack_depth_object(model_view: Any) -> bytes:
+    """A shadow caster's ``Object`` block: its placement in the light's view and nothing else."""
+    return matrix_bytes(model_view) + bytes(OBJECT_BYTES - 64)
+
+
+def pack_layer_frame(clip: Any) -> bytes:
+    """The ``Frame`` block of a shadow map's pass: the light's projection, which is all a depth pass reads."""
+    return matrix_bytes(clip) + bytes(FRAME_BYTES - 64)
+
+
 def pack_point_object(model_view: Any, size: Any) -> bytes:
     """A point draw's ``Object`` block: the matrices, with the size rows where the shader reads them."""
     block = (matrix_bytes(model_view) + normal_matrix_bytes(model_view)
@@ -400,12 +411,15 @@ def background_mesh(node: Any) -> Optional[tuple[np.ndarray, np.ndarray, np.ndar
 
 @dataclass
 class Walked:
-    """What a walk of the scene found: shapes and lights, each with its path."""
+    """What a walk of the scene found: shapes, lights, backgrounds and fogs with their paths, and the cameras' paths."""
 
     shapes: list[tuple[Any, Any]] = field(default_factory=list)
     lights: list[tuple[Any, Any]] = field(default_factory=list)
     backgrounds: list[tuple[Any, Any]] = field(default_factory=list)
     fogs: list[tuple[Any, Any]] = field(default_factory=list)
+    #: The paths of the Viewpoints and NavigationInfos, which bind as the GL pass binds them.
+    viewpoints: list[Any] = field(default_factory=list)
+    navigations: list[Any] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any) -> Iterator[tuple[Any, Any]]:
@@ -434,6 +448,10 @@ def walk(nodes: Iterable[Any]) -> Walked:
             found.backgrounds.append((node, path))
         elif isinstance(node, fognode.Fog):
             found.fogs.append((node, path))
+        elif isinstance(node, nodetypes.Viewpoint):
+            found.viewpoints.append(path)
+        elif isinstance(node, nodetypes.NavigationInfo):
+            found.navigations.append(path)
         elif isinstance(node, nodetypes.Light):
             if isinstance(node, x3dnodes.EnvironmentLight) or is_projector(node):
                 continue

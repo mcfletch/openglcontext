@@ -216,6 +216,48 @@ def screen_text():
     return [shape]
 
 
+def overlooking():
+    """A camera above and in front of the origin, looking down at a floor."""
+    return basenodes.Viewpoint(position=(0, 5, 9), orientation=(1, 0, 0, -0.5))
+
+
+def floor():
+    return basenodes.Transform(translation=(0, -1.5, 0), children=[
+        lit(basenodes.Box(size=(9, 0.2, 9)), (0.7, 0.7, 0.7))])
+
+
+def ball(height=0.5):
+    return basenodes.Transform(translation=(0, height, 0), children=[lit(basenodes.Sphere(radius=1.0))])
+
+
+def sun_shadow(**light):
+    return [overlooking(), basenodes.DirectionalLight(direction=(-1, -1, -0.6), intensity=1.0, **light),
+            floor(), ball()]
+
+
+def spot_shadow(**light):
+    return [overlooking(), basenodes.SpotLight(location=(2, 5, 3), direction=(-0.4, -1, -0.6),
+                                               cutOffAngle=0.6, beamWidth=0.4, intensity=2.0, **light),
+            floor(), ball()]
+
+
+def sun_and_spot_shadows():
+    return [overlooking(),
+            basenodes.DirectionalLight(direction=(-1, -1, -0.6), intensity=0.6),
+            basenodes.SpotLight(location=(-3, 5, 3), direction=(0.5, -1, -0.6), cutOffAngle=0.7,
+                                beamWidth=0.5, intensity=1.5, color=(0.4, 0.5, 1.0)),
+            floor(), ball(), basenodes.Transform(translation=(2.5, -0.5, -1.0), children=[
+                lit(basenodes.Box(size=(1.2, 2.0, 1.2)), (0.3, 0.8, 0.3))])]
+
+
+def sun_shadow_half_dark():
+    return sun_shadow(shadowIntensity=0.5)
+
+
+def sun_without_shadow():
+    return sun_shadow(shadows=False)
+
+
 SCENES = {
     'box': box,
     'sphere': sphere,
@@ -244,13 +286,26 @@ SCENES = {
     'text turned away': text_turned_away,
     'text in front of a box': text_in_front_of_a_box,
     'screen text': screen_text,
+    'sun shadow': sun_shadow,
+    'spot shadow': spot_shadow,
+    'sun and spot shadows': sun_and_spot_shadows,
+    'shadow of half intensity': sun_shadow_half_dark,
+    'light without a shadow': sun_without_shadow,
+    'sun shadow in three cascades': sun_shadow,
+    'soft sun shadow': sun_shadow,
+    'soft spot shadow': spot_shadow,
+    'sun shadow fading with distance': sun_shadow,
 }
 
 #: Definition fields a scene is drawn with, beside the image-based light being off.
 DEFINITIONS = {
+    'sun shadow in three cascades': {'shadowCascades': 3},
+    'soft sun shadow': {'shadowsSoft': True},
+    'soft spot shadow': {'shadowsSoft': True},
+    'sun shadow fading with distance': {'shadowDistance': 12.0},
     'sphere with a stronger exposure': {'exposure': 2.5},
     'sphere with the hill curve': {'toneMapping': 'aces_hill'},
     'sphere with the neutral curve': {'toneMapping': 'khr_pbr_neutral'},
     'sphere with no curve': {'toneMapping': 'none'},
 }
-EXTRA_SCENES = {name: sphere for name in DEFINITIONS}
+EXTRA_SCENES = {name: sphere for name in DEFINITIONS if name not in SCENES}

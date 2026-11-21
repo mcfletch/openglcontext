@@ -282,12 +282,21 @@ applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
 or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
 points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
 the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
-``ScreenFontStyle`` too), and blended shapes back to front.  The
+``ScreenFontStyle`` too), blended shapes back to front, and shadows.  Spot
+lights and directional lights cast shadows from depth maps drawn before the
+colour pass: a perspective map for a spot, ``shadowCascades`` orthographic
+cascades fitted to the view for a sun (2 where the field is 0, since the frame-rate
+adaptation of the count is GL's), each with the GL pass's bias, 3 by 3 filtering,
+normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
+(contact-hardening for a spot, a wider kernel for a sun).  Up to four lights cast
+at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
+``shadowMapResolution`` sets the map size (2048).  A scene's ``Viewpoint`` and
+``NavigationInfo`` bind as they do for GL.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows,
+What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
 image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A

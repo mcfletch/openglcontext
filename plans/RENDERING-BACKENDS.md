@@ -416,7 +416,18 @@ of 255, line scenes differ at 1 or 2 end pixels (up to 255 there; the diamond-ex
 rule disagree), the rest as before. Not drawn: line width and dashes, point textures, text in the other fonts,
 X3D's `LineSet`, `Polyline2D`, `Arc2D` and the other line and point nodes.
 
-Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, shadows, image-based light,
+Increment 2026-11-21 (shadows): spot and directional lights cast shadows (`passes/webgpushadow.py`, the `Shadows`
+block and group 2 of `shaders/pbr_lit.wgsl`). The depth passes run before the colour pass into one depth32float
+array, a layer for each spot light and each cascade, with the matrices, bias terms, normal offset, fade, intensity
+and 3 by 3 / 5 by 5 filtering of `_shadow_inc.glsl`; the soft spot shadow is the same blocker search and filter radius.
+The pure parts of `shadowmixin` (`casts_shadow`, `light_depth_bias`, `shadow_intensity`, `per_light_shadow_resolution`,
+the caster geometry, the spot fit) moved to `shadowmath` for the planner to share. The RHI gained depth array
+textures, a depth-only pass into one layer, comparison samplers, a pipeline depth bias and a dynamic frame binding.
+Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity over the 40 scenes: 30 identical, the
+nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
+one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
+
+Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, image-based light,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
 capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.
