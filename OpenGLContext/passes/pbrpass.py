@@ -1836,7 +1836,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             program = PBRShaderProgram()
             text = renderoptions.choice(
                 self, 'shaderFeatures',
-                renderoptions.env_text_once('OPENGLCONTEXT_SHADER_FEATURES', 'all'))
+                renderoptions.env_text_once('OPENGLCONTEXT_SHADER_FEATURES', 'auto'))
             program.features = shader_features(text)
             program.automatic = is_automatic(text)
             program.compile_thread = self._compile_thread

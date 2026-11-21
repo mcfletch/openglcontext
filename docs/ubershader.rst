@@ -581,8 +581,8 @@ integrated GPU can slow each pixel several times over.
 
 ``ContextDefinition.shaderFeatures`` (environment
 ``OPENGLCONTEXT_SHADER_FEATURES``) chooses which optional parts the program is
-compiled with. ``auto`` has the pass work out which parts each material needs
-(:ref:`per-material-programs`). ``all`` compiles every part the driver has the
+compiled with. ``auto``, the default, has the pass work out which parts each
+material needs (:ref:`per-material-programs`). ``all`` compiles every part the driver has the
 texture units for into one program, ``none`` compiles none, and a
 comma-separated list compiles just those:
 

@@ -356,3 +356,43 @@ The cost is not additive: one group costs 0.15 to 0.25 ms, two together 1.5 ms, 
 footprint crosses a threshold between one group and two. A town draws plain metallic-roughness materials, so a program
 with none of the parts, chosen per material, would take about 2.3 ms off the opaque pass. Not measured: how the frame
 looks without the transmission lobe (breton's windows), and the cost of a program switch per material group.
+
+### Per-material lit programs (2026-11-21)
+
+`shaderFeatures='auto'` (now the default) compiles the lit program once for each set of optional parts the scene's
+materials need and draws each opaque shape with its own. The classifier is `passes/shaderfeatures.py`; the selection,
+ordering and program switch are `passes/variantdraw.py`; the variants are `PBRShaderProgram.variant_for`. Documentation:
+`docs/ubershader.rst`, "Programs Per Material".
+
+`tiles-breton`, 3840 x 2160, offscreen EGL on the 8060S, 50 s walks alternated, the bench lock held:
+
+| shaderFeatures | opaque pass (GPU) | frame interval p50 |
+|---|---|---|
+| all | 8.64 and 7.98 ms | 14.24 and 14.45 ms |
+| auto | 5.83 and 5.64 ms | 12.86 and 12.05 ms |
+| none | 5.64 and 5.72 ms | 12.12 and 12.24 ms |
+
+Breton's materials need no optional part, so `auto` draws it with the program holding `zone-probes` alone and reaches the
+`none` ceiling. The GPU timer for shadows reads 0.8 ms under `all` and 1.2 to 1.5 ms under the others; the frame interval
+is the measure that holds.
+
+The gate (`tools/walkthrough.py`, offscreen EGL, one walk each):
+
+| world | all | auto |
+|---|---|---|
+| tiles-breton | 65.8 fps, p50 15.1, p99 24.2 ms | 73.8 fps, p50 13.3, p99 20.8 ms |
+| tiles-fantasy-city | 50.1 fps, p50 18.1, p99 40.7 ms | 54.7 fps, p50 16.3, p99 41.6 ms |
+
+No world passes the 60 fps gate at 4K yet; the p99 of both towns is dominated by frames the program choice does not touch.
+
+Checks: the 157 conformance views drawn with `all` and `auto` on llvmpipe are pixel-identical; a mixed scene (plain, clearcoat,
+sheen, extension maps, texture layers, mirror) is pixel-identical drawn singly and instanced, with zones, a clip plane, fog and
+shadows on (`tests/unit/test_shader_variants.py`).
+
+Limits: `zone-probes` stays in every program the driver can have it in (the scene's probe is a cube-map array when a
+program reads zone probes). Picking, a frame with texture projectors, a frame drawn for several views, the depth pre-pass,
+shadow depth and the transmissive and blended passes use the full program. Shapes drawn at one depth by two programs come
+out in the order their programs are drawn, which differs from the order `all` draws them. A variant compiled on the render
+thread is a first-draw hitch; with `backgroundUploads` on it compiles on the upload thread and the full program draws
+meanwhile.
+

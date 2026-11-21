@@ -165,7 +165,7 @@ Lighting and shadows
        applies.
    * - ``OPENGLCONTEXT_SHADER_FEATURES``
      - ``auto``, ``all``, ``none``, or a list
-     - ``all``
+     - ``auto``
      - The optional parts the PBR program is compiled with. ``auto`` draws each opaque shape
        with a program holding the parts its material needs and no others. ``all`` is one
        program with every part, ``none`` one with none, and a comma-separated list one with

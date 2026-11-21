@@ -338,7 +338,7 @@ class ContextDefinition( node.Node ):
     planarReflections = field.newField( "planarReflections", "SFBool", 1,
                                         lambda: renderoptions.env_flag(
                                             'OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
-    #: The optional parts the PBR program is compiled with: "auto", "all",
+    #: The optional parts the PBR program is compiled with: "auto" (the default), "all",
     #: "none", or a comma-separated list of clearcoat, sheen, transmission,
     #: extension-textures, texture-layers, planar-reflection, zone-probes and
     #: volume-scatter (env: OPENGLCONTEXT_SHADER_FEATURES). "auto" draws each
@@ -350,7 +350,7 @@ class ContextDefinition( node.Node ):
     #: at the first frame. See OpenGLContext.passes.shaderfeatures.
     shaderFeatures = field.newField( "shaderFeatures", "SFString", 1,
                                      lambda: renderoptions.env_text(
-                                         'OPENGLCONTEXT_SHADER_FEATURES', 'all'))
+                                         'OPENGLCONTEXT_SHADER_FEATURES', 'auto'))
     #: The most mirror views drawn in one frame. 0 takes the strategy's own:
     #: 16 where one submission reaches several views, 2 where each costs a
     #: draw of the scene (env: OPENGLCONTEXT_REFLECTION_VIEWS).
