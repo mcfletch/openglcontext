@@ -21,7 +21,7 @@ import ctypes
 import numpy as np
 
 from OpenGL.GL import (
-    GL_ALREADY_SIGNALED, GL_COLOR_ATTACHMENT1, GL_CONDITION_SATISFIED,
+    GL_ALREADY_SIGNALED, GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_CONDITION_SATISFIED,
     GL_DEPTH_COMPONENT, GL_FLOAT, GL_MAP_READ_BIT, GL_PIXEL_PACK_BUFFER,
     GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_STREAM_READ,
     GL_SYNC_FLUSH_COMMANDS_BIT, GL_SYNC_GPU_COMMANDS_COMPLETE, GL_TIMEOUT_EXPIRED,
@@ -30,6 +30,7 @@ from OpenGL.GL import (
     glDeleteSync, glFenceSync, glGenBuffers, glGetIntegerv, glMapBufferRange, glReadBuffer,
     glReadPixels, glUnmapBuffer,
 )
+from OpenGLContext.renderapi.depthprobe import decode_depth
 from OpenGLContext.arrays import frombuffer
 from OpenGLContext.passes.disposal import PassResources
 import logging
@@ -201,11 +202,21 @@ class _AsyncPickMixin(PassResources):
                 if inb[i]:
                     glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                                  ctypes.c_void_p(i * 4))
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
-            for i, (x, y) in enumerate(samples):
-                if inb[i]:
-                    glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
-                                 ctypes.c_void_p(i * 4))
+            depth_packed = sb.depth_texture is not None
+            if depth_packed:
+                # ES cannot read depth: one probe draw puts every sample's depth
+                # in a row of RGBA8 pixels, which is read into the PBO as colour.
+                count = sb.depth_probe().draw(
+                    sb.depth_texture, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
+                glReadBuffer(GL_COLOR_ATTACHMENT0)
+                glReadPixels(0, 0, count, 1, GL_RGBA, GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
+            else:
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
+                for i, (x, y) in enumerate(samples):
+                    if inb[i]:
+                        glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
+                                     ctypes.c_void_p(i * 4))
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
         finally:
             glBindFramebuffer(GL_READ_FRAMEBUFFER, prev)
@@ -216,7 +227,7 @@ class _AsyncPickMixin(PassResources):
         self._async_batches.append({
             'events': evs, 'samples': samples, 'inb': inb, 'n': n,
             'id_pid': id_pid, 'id_cap': id_cap,
-            'dz_pid': dz_pid, 'dz_cap': dz_cap,
+            'dz_pid': dz_pid, 'dz_cap': dz_cap, 'depth_packed': depth_packed,
             'fence': fence, 'id_map': id_map,
             # Each event's cameras as they were when this frame was drawn, not
             # as they are when the batch resolves a frame or more later.
@@ -326,7 +337,11 @@ class _AsyncPickMixin(PassResources):
         # Read the PBOs by mapping them; glGetBufferSubData returns zeroes with
         # this PyOpenGL build, whereas glMapBufferRange gives the real bytes.
         ids = self._readPBO(b['id_pid'], n).view('<u4')
-        dz = self._readPBO(b['dz_pid'], n).view('<f4')
+        raw_depth = self._readPBO(b['dz_pid'], n)
+        if b.get('depth_packed'):
+            dz = decode_depth(bytes(raw_depth), count=n)
+        else:
+            dz = raw_depth.view('<f4')
 
         id_map = b['id_map'] or {}
         for i, event in enumerate(b['events']):

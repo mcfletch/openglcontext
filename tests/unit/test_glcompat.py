@@ -61,6 +61,53 @@ class TestNoColourOutput:
         assert int(GL.glGetIntegerv(GL.GL_READ_BUFFER)) == int(GL.GL_NONE)
 
 
+class TestDrawBuffers:
+    def two_attachment_framebuffer(self):
+        framebuffer = GL.glGenFramebuffers(1)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, framebuffer)
+        textures = []
+        for index in range(2):
+            texture = GL.glGenTextures(1)
+            GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+            GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA8, 4, 4)
+            GL.glFramebufferTexture2D(
+                GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0 + index, GL.GL_TEXTURE_2D, texture, 0)
+            textures.append(texture)
+        return framebuffer
+
+    def pixel(self, attachment):
+        GL.glReadBuffer(GL.GL_COLOR_ATTACHMENT0 + attachment)
+        return bytes(GL.glReadPixels(0, 0, 1, 1, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE))
+
+    def test_drawing_to_the_second_attachment_alone_leaves_the_first(self, api_context):
+        self.two_attachment_framebuffer()
+        glcompat.draw_to_attachments(0, 1)
+        GL.glClearColor(0.0, 0.0, 0.0, 0.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        glcompat.draw_to_attachments(1)
+        GL.glClearColor(1.0, 0.0, 0.0, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        assert self.pixel(0) == b'\x00\x00\x00\x00'
+        assert self.pixel(1) == b'\xff\x00\x00\xff'
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_the_list_puts_each_attachment_at_its_own_position(self, api_context):
+        self.two_attachment_framebuffer()
+        glcompat.draw_to_attachments(1)
+        assert [int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER0 + i)) for i in range(2)] == [
+            int(GL.GL_NONE), int(GL.GL_COLOR_ATTACHMENT1)]
+
+    def test_all_of_them_is_the_ordinary_list(self, api_context):
+        self.two_attachment_framebuffer()
+        glcompat.draw_to_attachments(0, 1)
+        assert [int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER0 + i)) for i in range(2)] == [
+            int(GL.GL_COLOR_ATTACHMENT0), int(GL.GL_COLOR_ATTACHMENT1)]
+
+    def test_no_attachment_is_refused(self, api_context):
+        with pytest.raises(ValueError, match='attachment'):
+            glcompat.draw_to_attachments()
+
+
 class TestReadingABufferBack:
     def filled(self, data):
         buffer = GL.glGenBuffers(1)

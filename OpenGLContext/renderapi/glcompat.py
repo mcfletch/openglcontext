@@ -24,8 +24,10 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'depth_range',
+    'draw_to_attachments',
     'polygon_mode',
     'read_buffer',
+    'read_depth_pixel',
     'read_pixels_rgb',
     'reset_warnings',
     'select_no_colour',
@@ -75,6 +77,22 @@ def select_no_colour() -> None:
     GL.glReadBuffer(GL.GL_NONE)
 
 
+def draw_to_attachments(*attachments: int) -> None:
+    """Draw to exactly these colour attachments of the bound framebuffer.
+
+    Each ``glDrawBuffers`` entry must be ``GL_NONE`` or the attachment whose
+    number is its own position, on both APIs: drawing to attachment 1 alone is
+    ``[GL_NONE, GL_COLOR_ATTACHMENT1]``, and the list ``[GL_COLOR_ATTACHMENT1]``
+    is an error on ES.
+    """
+    if not attachments:
+        raise ValueError('draw_to_attachments needs at least one attachment')
+    wanted = set(attachments)
+    buffers = [int(GL.GL_COLOR_ATTACHMENT0) + index if index in wanted else int(GL.GL_NONE)
+               for index in range(max(wanted) + 1)]
+    GL.glDrawBuffers(len(buffers), buffers)
+
+
 def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
     """``nbytes`` of the buffer bound to ``target`` from ``offset``, copied out.
 
@@ -116,6 +134,21 @@ def read_pixels_rgb(x: int, y: int, width: int, height: int) -> 'np.ndarray':
         GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, alignment)
     rgba = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
     return np.ascontiguousarray(rgba[..., :3])
+
+
+def read_depth_pixel(x: int, y: int) -> float:
+    """The depth of one pixel of the bound framebuffer, in 0 to 1; 1.0 on ES.
+
+    ES cannot read a depth buffer, and the default framebuffer's depth cannot
+    be sampled either, so there the answer is 1.0 (the far plane) after saying
+    once that depth is not available.  A framebuffer of the engine's own reads
+    its depth through :class:`~OpenGLContext.renderapi.depthprobe.DepthProbe`.
+    """
+    device = RenderCapabilities.detect()
+    if not device.has('read_depth'):
+        _report_once(device, 'reading the default framebuffer depth')
+        return 1.0
+    return float(GL.glReadPixels(x, y, 1, 1, GL.GL_DEPTH_COMPONENT, GL.GL_FLOAT)[0][0])
 
 
 def polygon_mode(mode: int) -> bool:

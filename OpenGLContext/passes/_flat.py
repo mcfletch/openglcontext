@@ -575,7 +575,7 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
             glReadPixels(px, py, 1, 1, read_format, GL_UNSIGNED_BYTE, pixel)
             lpixel = int(pixel.view('<I')[0])
             paths = id_map.get(lpixel, [])
-            glReadPixels(px, py, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth_pixel)
+            depth_pixel[0][0] = glcompat.read_depth_pixel(px, py)
             for event in event_set:
                 if missed is not None and not paths:
                     missed.append(event)

@@ -18,6 +18,7 @@ from OpenGL.GL import (
     glReadPixels, glViewport,
 )
 
+from OpenGLContext.renderapi import glcompat
 from OpenGLContext.passes import selectionbuffers
 from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferFBO
 
@@ -29,7 +30,7 @@ def gl_context(gl_window):
 
 def _fill_id_texture(rgba):
     """Clear ONLY the id attachment (attachment 1) to an encoded RGBA colour."""
-    glDrawBuffers(1, [GL_COLOR_ATTACHMENT1])
+    glcompat.draw_to_attachments(1)
     glClearColor(*[c / 255.0 for c in rgba])
     glClear(GL_COLOR_BUFFER_BIT)
 
@@ -57,7 +58,7 @@ class TestSelectionFBO:
         assert fbo.bind(0, 0, 8, 8) is True
         assert fbo.fbo is not None
         assert fbo.color_texture is not None
-        assert fbo.depth_renderbuffer is not None
+        assert fbo.depth_renderbuffer is not None or fbo.depth_texture is not None
         assert glCheckFramebufferComplete() is True
         fbo.unbind()
 
@@ -153,7 +154,7 @@ class TestSelectionBufferFBO:
         assert sb.fbo is not None
         assert sb.color_texture is not None
         assert sb.id_texture is not None
-        assert sb.depth_renderbuffer is not None
+        assert sb.depth_renderbuffer is not None or sb.depth_texture is not None
         assert (sb.width, sb.height) == (32, 24)
         assert sb.bind() is True
         assert glCheckFramebufferComplete() is True

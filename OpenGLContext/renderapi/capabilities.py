@@ -136,6 +136,7 @@ _RULES: dict[str, dict[str, Rule]] = {
     'point_size_state': {'gl': ((1, 0), ())},
     'program_point_size': {'gl': ((3, 2), ())},
     'frag_data_location': {'gl': ((3, 0), ())},
+    'read_depth': {'gl': ((1, 0), ())},
     'seamless_cube_toggle': {'gl': ((3, 2), ('GL_ARB_seamless_cube_map',))},
 }
 
