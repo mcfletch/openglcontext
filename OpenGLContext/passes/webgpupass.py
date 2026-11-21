@@ -68,7 +68,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow)
+    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin)
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -123,6 +123,11 @@ OBJECT_GROUP = (
 
 #: A lit surface drawn as lines or points reads its mesh as storage: the vertices and the corner indices.
 WIRE_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(18, 'storage', 'vertex'), rhi.BindingLayout(19, 'storage', 'vertex'))
+
+#: A skinned lit surface also reads the joint palette, which is binding 30 of the group (``joint_palette`` in the shader).
+SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+#: A skinned shadow caster reads its object block and the palette.
+SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 
 #: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
 INSTANCED_OBJECT_GROUP = (
@@ -201,8 +206,11 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
-    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None) -> None:
+    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Any = None) -> None:
         self.arrays = arrays
+        #: The skinned geometry whose joints and weights are the mesh's third vertex buffer; None for a mesh that is not posed.
+        self.skin_source = skin
+        self._skin_buffer: Optional[rhi.Buffer] = None
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = 0 if self.indices is None else len(self.indices)
         # The triangles are also read as storage by a draw of lines or points.
@@ -232,6 +240,13 @@ class _Mesh:
             self._extras = self._device.create_buffer(
                 rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays))
         return self._extras
+
+    def skin_buffer(self) -> rhi.Buffer:
+        """The joints and weights of every vertex, made when a draw first reads them."""
+        if self._skin_buffer is None:
+            self._skin_buffer = self._device.create_buffer(
+                rhi.BufferUsage.VERTEX, data=webgpuskin.skin_vertex_data(self.skin_source))
+        return self._skin_buffer
 
     def matches(self, arrays: Any) -> bool:
         """Whether ``arrays`` are the ones this was made from: every attribute and every index."""
@@ -305,6 +320,8 @@ class _Draw:
     stream: Optional[str] = None
     #: Whether the material scatters light beneath its surface, so that the draw is one into the scatter buffer too.
     scatters = False
+    #: The skinned geometry the draw poses by the joint palette, None for a draw of a mesh that is not skinned.
+    skin: Any = None
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -412,6 +429,8 @@ class _Static:
         self.sources: list[tuple[Callable[[], Any], Any]] = []
         #: The generated textures (``GeneratedCubeMapTexture``, ``RenderedTexture``) the shape wears.
         self.generated: list[Any] = []
+        #: The geometry, where its mesh is skinned and the vertex stage poses it.
+        self.skin: Any = None
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
@@ -531,8 +550,15 @@ def _origin_depth(draw: _Draw) -> float:
 
 
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
-    """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view."""
-    return _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+    """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view.
+
+    A skinned caster keeps the first joint of its range, the last float of its own block, and is posed as it is drawn.
+    """
+    if caster.skin is not None:
+        block = block[:-4] + caster.tail[-4:]
+    draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.skin = caster.skin
+    return draw
 
 
 def _stream_shadow_draw(caster: '_Draw', model_view: np.ndarray) -> '_Draw':
@@ -646,6 +672,8 @@ class WebGPUPass:
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
         self._pick: Optional[webgpupick.Targets] = None
+        #: The joint matrices of the skinned meshes, in one buffer; made when the first is drawn.
+        self._skin: Optional[webgpuskin.SkinPalette] = None
         #: What the parts of a frame share from one frame to the next.
         self._part_state = webgpuparts.PartState()
         #: The target each generated texture is drawn into, the schedule that says which are drawn this frame, and whether
@@ -997,6 +1025,7 @@ class WebGPUPass:
         self._no_backdrop = None
         self._oit = None
         self._pick = None
+        self._skin = None
         self._scatter = None
         self._reading_scatter = None
         self._no_scatter = None
@@ -1432,6 +1461,7 @@ class WebGPUPass:
             for block in blocks:
                 made = _Draw(draw.mesh, block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                              kind='mesh', mapping=draw.mapping, extras=draw.extras)
+                made.skin = draw.skin
                 made.pick, made.first_instance = True, offset + len(paths) if draw.pickable else webgpupick.NOTHING
                 picks.append(made)
         return picks, paths
@@ -1469,15 +1499,20 @@ class WebGPUPass:
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
         streams = [d for d in planned.casters if d.kind != 'mesh']
         casters = [d for d in planned.casters if d.kind == 'mesh']
+        # A skinned caster is posed by its own range of the palette, so it is drawn alone.
+        posed = [d for d in casters if d.skin is not None]
+        casters = [d for d in casters if d.skin is None]
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
+        casters = [*casters, *posed]
         group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
                         for _mesh, members in groups]
         group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
                        for (mesh, _members), worlds in zip(groups, group_worlds)]
         single_worlds = np.asarray([_world_of(d) for d in casters]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
-            np.asarray([d.mesh.corners() for d in casters]).reshape(-1, 8, 3), single_worlds)
+            np.asarray([d.mesh.corners() if d.skin is None else webgpuskin.posed_corners(d.skin) for d in casters]
+                       ).reshape(-1, 8, 3), single_worlds)
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
@@ -1882,12 +1917,15 @@ class WebGPUPass:
         tail = webgpuscene.scoped_tail(
             static.tail, self._scopes.mask(path) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
+        if static.skin is not None and self._wire is None:
+            tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
                      webgpuscene.turned_front_face(static.front_face, mirrored != self._flip_winding),
                      static.blended, float(depth), kind=static.kind,
                      mapping=static.mapping, extras=static.extras)
         made.tail = tail
         made.model_view = model_view
+        made.skin = static.skin if self._wire is None else None
         made.group_key = static.group_key
         made.scatters = static.scatters
         if static.glass:
@@ -1902,6 +1940,20 @@ class WebGPUPass:
             made.group_key = None
             made.extras = False
         return made
+
+    def skin_palette(self) -> webgpuskin.SkinPalette:
+        """The device's joint palette, made when the first skinned mesh is drawn."""
+        if self._skin is None:
+            assert self._device is not None
+            self._skin = webgpuskin.SkinPalette(self._device)
+        return self._skin
+
+    def joint_base(self, geometry: Any) -> Optional[int]:
+        """The first joint of ``geometry``'s range of the palette, its pose written there; None for a mesh not yet posed."""
+        matrices = geometry.skin_matrices
+        if matrices is None:
+            return None
+        return self.skin_palette().place(geometry, matrices, geometry.skin_version)
 
     def instancing_enabled(self) -> bool:
         """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
@@ -2002,11 +2054,15 @@ class WebGPUPass:
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
         if mesh is None or not mesh.matches(arrays):
-            key = webgpuscene.content_key(geometry, arrays)
-            shared = self._contents.get(key)
-            if shared is None:
-                shared = self._contents[key] = _Mesh(device, arrays)
-            mesh = self._meshes[geometry] = shared
+            if webgpuskin.is_skinned(geometry):
+                # Joints and weights belong to the geometry, so its mesh is not shared with one that has the same triangles.
+                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry)
+            else:
+                key = webgpuscene.content_key(geometry, arrays)
+                shared = self._contents.get(key)
+                if shared is None:
+                    shared = self._contents[key] = _Mesh(device, arrays)
+                mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         if two_sided(appearance) and not getattr(geometry, 'solid', True):
@@ -2052,6 +2108,9 @@ class WebGPUPass:
             kind and (layer.coordinate == COORD_VOLUME or (layer.coordinate == COORD_SET and layer.set == 1))
             for layer, kind in zip(chain.layers, plan.kinds))
         static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers), reads_more)
+        if mesh.skin_source is not None:
+            # A posed vertex turns its tangent too, so the second buffer is always bound; the draw reads the palette.
+            static.skin, static.extras = geometry, True
         lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0)
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
@@ -2061,7 +2120,7 @@ class WebGPUPass:
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
         static.weighted = bool(shape.drawsWeighted())
         # Glass draws alone, in the order of its origins.
-        static.group_key = None if routed.glass or sides else (
+        static.group_key = None if routed.glass or sides or static.skin is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         return static
 
@@ -2488,7 +2547,7 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering)
+               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -2525,6 +2584,10 @@ class WebGPUPass:
                 color, depth_format = None, SHADOW_FORMAT
                 if draw.instanced:
                     groups = (FRAME_GROUP, SHADOW_INSTANCED_GROUP)
+                if draw.skin is not None:
+                    entries = ('shadow_skinned_vertex', None)
+                    layouts = (webgpuscene.VERTEX_LAYOUT, webgpuskin.SKIN_LAYOUT)
+                    groups = (FRAME_GROUP, SKINNED_PLAIN_GROUP)
                 if draw.stream == 'line':
                     layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                     topology = 'line-list'
@@ -2543,6 +2606,10 @@ class WebGPUPass:
                            else (webgpuscene.VERTEX_LAYOUT,))
                 groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
                           ENVIRONMENT_GROUP)
+                if draw.skin is not None:
+                    entries = ('vertex_skinned', entries[1])
+                    layouts = (webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT, webgpuskin.SKIN_LAYOUT)
+                    groups = (FRAME_GROUP, SKINNED_OBJECT_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                 if draw.wire is not None:
                     # Edges or corners of the triangles, fetched from the mesh's storage.
                     entries = ('vertex_wire_%ss' % draw.wire, 'fragment_main')
@@ -2558,7 +2625,8 @@ class WebGPUPass:
                 blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
-                entries = ('vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
+                entries = ('vertex_skinned_pick' if draw.skin is not None
+                           else 'vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
                 if draw.kind in ('line', 'point'):
                     entries = ('pick_%s_vertex' % draw.kind, 'fragment_pick_stream')
                 blend, color, depth_format = None, webgpupick.ID_FORMAT, webgpupick.Z_FORMAT
@@ -2820,7 +2888,7 @@ class WebGPUPass:
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire, self._scattering)
+                    draw.pick, draw.wire, self._scattering, draw.skin is not None)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
@@ -2850,6 +2918,8 @@ class WebGPUPass:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
                 if draw.extras:
                     encoder.set_vertex_buffer(1, draw.mesh.extras())
+                if draw.skin is not None:
+                    encoder.set_vertex_buffer(2 if draw.extras else 1, draw.mesh.skin_buffer())
                 if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama') and draw.stream is None:
                     assert draw.mesh.index_buffer is not None
                     encoder.set_index_buffer(draw.mesh.index_buffer)
@@ -2881,10 +2951,11 @@ class WebGPUPass:
             return
         objects = self._objects
         assert objects is not None
+        palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
             encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('object', kind),
-                lambda: [rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], used),
+                device, pipeline, 1, ('object', kind, palette),
+                lambda: self.skin_bindings([rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette), used),
                 offsets=(draw.offset,))
             return
         if draw.wire is not None:
@@ -2898,9 +2969,15 @@ class WebGPUPass:
                 used), offsets=(draw.offset, draw.mapping_offset))
             return
         encoder.set_bind_group(1, self.group_for(
-            device, pipeline, 1, ('object', kind, resources),
-            lambda: self.map_bindings(resources, [rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)]),
+            device, pipeline, 1, ('object', kind, resources, palette),
+            lambda: self.map_bindings(resources, self.skin_bindings(
+                [rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette)),
             used), offsets=(draw.offset, draw.mapping_offset))
+
+    @staticmethod
+    def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer]) -> list[Any]:
+        """``bindings`` with the joint palette beside them, for a draw that is skinned."""
+        return bindings if palette is None else [*bindings, rhi.BufferBinding(30, palette)]
 
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""

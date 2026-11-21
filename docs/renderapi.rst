@@ -374,6 +374,39 @@ layer words.
 
 The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
 
+.. _webgpu-skinning:
+
+Skinned meshes
+~~~~~~~~~~~~~~
+
+A ``PBRMesh`` with ``skin_joints`` and ``skin_weights`` (a glTF skin, a character's body, an X3D ``HAnimHumanoid``'s skin) is posed in the
+vertex stage as ``_skinning_inc.glsl`` poses it, from the matrices of ``set_skin_matrices`` (``webgpuskin``).  The mesh's arrays keep
+the rest pose and nothing is uploaded when the pose changes except the matrices:
+
+* The matrices of every skinned mesh of the device are one storage buffer, the joint palette (binding 30 of group 1, 64 bytes a
+  joint, 1024 joints to start and doubling).  A mesh is given a range of it the first time it is drawn posed and writes its matrices there when
+  its ``skin_version`` has moved.  A range whose mesh has been collected goes to the next mesh with as many joints.  A draw carries the
+  first joint of its range, plus one, in the last float of its object block (``Object.scope.w``); 0 is a mesh that has no pose yet,
+  which is drawn at rest, as on GL.
+* A vertex's four joints and four weights are a third vertex buffer (locations 7 and 8, as floats, ``SKIN_LAYOUT``), made when the
+  mesh is first drawn.  The shader blends the four matrices, turns the position, the normal (normalised) and the tangent, and the
+  rest of the vertex stage is the unskinned one.  A skinned draw always binds the tangent buffer, since a posed vertex turns its tangent.
+* The normal is normalised in the vertex stage for every draw, as ``pbr.vert`` does, so vertices that a non-uniform scale leaves
+  with normals of different lengths interpolate as GL's do.
+* A skinned caster is drawn into each shadow map by its own entry point (``shadow_skinned_vertex``) with its own range of the palette,
+  alone and not as one of an instanced group.  Its box for the map's culling is that of the posed mesh (``posed_corners``, the mesh's
+  ``boundingVolume``).
+* The pick pass draws a skinned shape through ``vertex_skinned_pick``, so a pick finds the shape where it is posed.
+
+Not the same as GL: a skinned shape drawn in the ``wireframe`` or ``point`` shading is drawn in its rest pose (those draws read the mesh
+as storage), a skinned shape of ``InstancedShape`` placements is drawn at rest, shapes that share one mesh are not collapsed into an
+instanced draw, and GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run, so a figure is posed from the matrices the
+mixer computes on the CPU.  A mesh with no ``tangents`` is drawn with the estimate of ``vertex_extras`` on WebGPU, where GL draws it without a normal map.
+
+The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
+a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255; a pick over the bent bar finds the same shape and depth
+as GL.
+
 .. _webgpu-gaps:
 
 What GL's lit programs read that WebGPU does not
@@ -387,7 +420,6 @@ WebGPU pass has not been given, and a shape that uses one is drawn without it.
 * ``LocalFog`` and ``ClipPlane`` scopes (``localfog``, ``clippass``): per-draw fog and planes.  GL clips with clip distances
   in the vertex stage, which WGSL has no counterpart of; the draw would discard in the fragment stage.
 * ``LightGrid`` (``hasLightGrid``): the baked irradiance sampled for each draw.
-* Skinning (``JOINTS_0`` and ``WEIGHTS_0`` with a palette texture): a skinned mesh draws in its rest pose.
 * Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
   through their own GL programs and have no WebGPU draw.
 * Zone lights, zone probes, a zone's camera and layering: the zones' arithmetic (``zonelayers``, 720 lines) and their

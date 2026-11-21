@@ -1,0 +1,159 @@
+"""Skinned meshes on WebGPU: the joints and weights of each vertex, and the joint palette.
+
+A skinned :class:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh` keeps its rest pose in its
+arrays and its pose as one matrix for each joint, which the vertex stage blends four at a time
+(``skinned`` in ``shaders/pbr_lit.wgsl``, as ``_skinning_inc.glsl`` does).  The matrices of every
+skinned mesh of a device are in one storage buffer, the palette: a mesh is given a range of it,
+writes its matrices there when its pose changes, and its draws carry the first joint of the
+range in the fourth component of the object block's scope row.
+
+Nothing here touches a device except :class:`SkinPalette`, which holds the buffer.
+"""
+from __future__ import annotations
+
+import weakref
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext.renderapi import rhi
+
+__all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'skin_vertex_data']
+
+#: A skinned vertex's joints (as floats, which name an index exactly) and weights: locations 7 and 8.
+SKIN_LAYOUT = rhi.VertexLayout(
+    stride=32,
+    attributes=(rhi.VertexAttribute('float32x4', 0, 7), rhi.VertexAttribute('float32x4', 16, 8)),
+)
+
+#: Bytes of one joint matrix in the palette: 4 by 4 floats.
+MATRIX_BYTES = 64
+
+#: Joints the palette holds before it grows.
+INITIAL_JOINTS = 1024
+
+
+def is_skinned(geometry: Any) -> bool:
+    """Whether ``geometry`` is a mesh whose pose the vertex stage applies.
+
+    A mesh the CPU deforms (``skin_on_gpu`` false) holds its posed arrays and is drawn like any other.
+    """
+    return getattr(geometry, 'skin_joints', None) is not None and bool(getattr(geometry, 'skin_on_gpu', False))
+
+
+def skin_vertex_data(geometry: Any) -> bytes:
+    """The joints and weights of every vertex of a skinned ``geometry``, for :data:`SKIN_LAYOUT`."""
+    joints = np.asarray(geometry.skin_joint_floats, dtype=np.float32).reshape(-1, 4)
+    weights = np.asarray(geometry.skin_weights, dtype=np.float32).reshape(-1, 4)
+    return np.concatenate([joints, weights], axis=1).tobytes()
+
+
+def joint_scope(tail: bytes, base: Optional[int]) -> bytes:
+    """``tail``, the material half of an object block, with the draw's first joint in the scope row's last float.
+
+    The float holds the joint's index plus one, and 0 for a mesh that has no pose yet, which
+    the shader draws in its rest pose.
+    """
+    if base is None:
+        return tail
+    return tail[:-4] + np.array([float(base) + 1.0], dtype=np.float32).tobytes()
+
+
+def posed_corners(geometry: Any) -> np.ndarray:
+    """The eight corners of the box that holds ``geometry`` in its pose, ``(8, 3)``, in the mesh's own space."""
+    points = np.asarray(geometry.boundingVolume().getPoints(), dtype=np.float64).reshape(-1, 4)[:, :3]
+    low, high = points.min(axis=0), points.max(axis=0)
+    return np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+
+
+class _Range:
+    """Where a mesh's joints are in the palette and which pose they were written from."""
+
+    __slots__ = ('base', 'count', 'live', 'version')
+
+    def __init__(self, base: int, count: int) -> None:
+        self.base = base
+        self.count = count
+        self.version = -1
+        #: False once the range has been given back.
+        self.live = True
+
+
+def _give_back(palette: 'weakref.ref[SkinPalette]', held: _Range) -> None:
+    """Return ``held`` to the palette's free ranges, as the mesh that had it is collected."""
+    found = palette()
+    if found is not None:
+        found.release(held)
+
+
+class SkinPalette:
+    """The joint matrices of a device's skinned meshes, in one storage buffer.
+
+    A mesh is given a range of ``joints`` matrices the first time it is posed, and keeps it while it
+    lives.  A range whose mesh has been collected is given to the next mesh that needs that many
+    joints.  :meth:`place` is the whole of the interface a frame uses.  A copy of the matrices is
+    kept on the CPU, which is what fills the new buffer where the palette outgrows its first.
+    """
+
+    def __init__(self, device: rhi.Device, capacity: int = INITIAL_JOINTS) -> None:
+        self._device = device
+        self.capacity = max(1, int(capacity))
+        self.used = 0
+        self.buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=self.capacity * MATRIX_BYTES)
+        #: Counts the times the buffer was made again: a bind group that holds the old one is stale.
+        self.generation = 0
+        self._copy = np.zeros((self.capacity, 16), dtype=np.float32)
+        self._ranges: 'weakref.WeakKeyDictionary[Any, _Range]' = weakref.WeakKeyDictionary()
+        self._free: list[tuple[int, int]] = []
+
+    def place(self, owner: Any, matrices: Any, version: int) -> int:
+        """The first joint of ``owner``'s range, with ``matrices`` (joints, 4, 4) written there when ``version`` is new.
+
+        A pose with more joints than the range was made for is given a range of its own.
+        """
+        data = np.asarray(matrices, dtype=np.float32).reshape(-1, 16)
+        held = self._ranges.get(owner)
+        if held is None or held.count < len(data):
+            if held is not None:
+                self.release(held)
+            held = self._reserve(owner, len(data))
+        if held.version != version:
+            self._copy[held.base:held.base + len(data)] = data
+            self.buffer.write(np.ascontiguousarray(data).tobytes(), held.base * MATRIX_BYTES)
+            held.version = version
+        return held.base
+
+    def release(self, held: _Range) -> None:
+        """Give ``held``'s joints back, to be handed to a mesh that needs as many."""
+        if held.live:
+            held.live = False
+            self._free.append((held.base, held.count))
+
+    def _reserve(self, owner: Any, joints: int) -> _Range:
+        found = self._take(joints)
+        self._ranges[owner] = found
+        weakref.finalize(owner, _give_back, weakref.ref(self), found)
+        return found
+
+    def _take(self, joints: int) -> _Range:
+        """A range of ``joints`` matrices: a freed one of that size, else a new one at the end of the used part."""
+        for index, (base, count) in enumerate(self._free):
+            if count == joints:
+                del self._free[index]
+                return _Range(base, count)
+        base = self.used
+        self.used += joints
+        if self.used > self.capacity:
+            self._grow(self.used)
+        return _Range(base, joints)
+
+    def _grow(self, wanted: int) -> None:
+        """Make the buffer hold ``wanted`` joints, doubling, and fill it from the CPU copy."""
+        while self.capacity < wanted:
+            self.capacity *= 2
+        grown = np.zeros((self.capacity, 16), dtype=np.float32)
+        grown[:len(self._copy)] = self._copy
+        self._copy = grown
+        self.buffer = self._device.create_buffer(rhi.BufferUsage.STORAGE, size=self.capacity * MATRIX_BYTES)
+        self.buffer.write(grown.tobytes())
+        self.generation += 1

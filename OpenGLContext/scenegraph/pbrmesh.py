@@ -679,6 +679,14 @@ class PBRMesh(x3d.X3DGeometryNode):
         return view
 
     @property
+    def skin_version(self) -> int:
+        """A count that moves each time :meth:`set_skin_matrices` is given a pose.
+
+        A renderer that keeps the matrices on the device writes them again when this has moved.
+        """
+        return self._skin_version
+
+    @property
     def is_deformable(self) -> bool:
         """True when the mesh has morph targets or skin joints (per-frame CPU
         deform + dynamic VBO re-upload); a plain static mesh returns False."""

@@ -351,6 +351,8 @@ OpenGLContext/
 │   │                 # layer stack, a rectangle drawn through a camera -- docs/renderapi.rst#webgpu-parts
 │   ├── webgpugenerated.py  # GeneratedCubeMapTexture and RenderedTexture on WebGPU: the
 │   │                 # targets and the cameras of each drawing -- docs/renderapi.rst#webgpu-generated
+│   ├── webgpuskin.py  # Skinned meshes on WebGPU: each vertex's joints and weights, and
+│   │                 # the joint palette of the device -- docs/renderapi.rst#webgpu-skinning
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
 │   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels

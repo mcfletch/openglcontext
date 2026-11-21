@@ -892,6 +892,15 @@ Frame cost of the session's six increments (Radeon 8060S, RADV, 1280 by 720, und
 of three runs, ms): 150 spheres 1.36 before and 1.42 after, 150 spheres with a sun shadow 4.40 and 4.15. 1500 spheres is CPU bound and the machine's other jobs moved it between 9.6 and 21.7 ms in both
 trees, so no difference can be read from it; a profile of 20 frames of 1500 spheres on lavapipe gives `shape_draws` 0.41 s before and 0.36 s after, and `frame_parts` is 2.2 microseconds a frame.
 
+Increment 2026-11-21 (skinning, branch `wgpu-parity`): a `PBRMesh` with `skin_joints` and `skin_weights` is posed in the vertex stage as `_skinning_inc.glsl` poses it
+(`passes/webgpuskin.py`, `vertex_skinned` and `shadow_skinned_vertex` in `pbr_lit.wgsl`). The joint matrices of the device are one storage buffer (`SkinPalette`: ranges by mesh, written
+when `PBRMesh.skin_version` moves, freed with the mesh, doubled with a CPU copy); the vertices' joints and weights are a third vertex buffer; a draw carries the first joint of its range in
+`Object.scope.w`. Skinned casters are single draws in every shadow map with the box of the posed mesh for culling, and the pick pass poses a shape too. `place()` now normalises the normal as
+`pbr.vert` does: a non-uniform scale over a shape whose normals differ in length (a posed bar at scale 1.2 0.8 1) differed from GL by 2 on 1% of its pixels before. Ten parity scenes
+(`SKIN_SCENES`): at most 1 of 255, mean under 0.25; a pick over the bent bar matches GL at 64 points. Without the work the bent scenes differed by up to 127.
+Not done: the wireframe and point shadings and `InstancedShape` placements draw a skinned shape at rest, shapes sharing one skinned mesh are not collapsed, and GL's compute skeleton is not run.
+A `PBRMesh` with no `tangents` and a normal map is drawn with estimated tangents on WebGPU and without the map on GL.
+
 Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
 record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
 weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.

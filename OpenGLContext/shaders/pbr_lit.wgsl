@@ -175,6 +175,8 @@ struct Mapping {
 // floats each, and its corner indices.
 @group(1) @binding(18) var<storage, read> wire_vertices: array<f32>;
 @group(1) @binding(19) var<storage, read> wire_indices: array<u32>;
+// The joint matrices of every skinned mesh (webgpuskin.py), the column-vector transposes of the engine's row-vector matrices.
+@group(1) @binding(30) var<storage, read> joint_palette: array<mat4x4<f32>>;
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
 @group(1) @binding(20) var layer_texture0: texture_2d<f32>;
@@ -270,7 +272,11 @@ fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     let placed = surface.model_view * vec4<f32>(input.position, 1.0);
     out.eye = placed.xyz;
     out.clip = frame.projection * placed;
-    out.normal = (surface.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
+    // Normalised here as pbr.vert does: vertices whose normals the matrix leaves of different lengths (a non-uniform
+    // scale) then interpolate the same weights.
+    let turned = (surface.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
+    let turned_length = length(turned);
+    out.normal = select(turned, turned / turned_length, turned_length > 0.0);
     out.uv = input.uv;
     if (mapping.layer_generator.x > 0u) {
         // X3D's TextureCoordinateGenerator makes the first coordinate set from the vertex.
@@ -339,6 +345,48 @@ fn vertex_pick(input: VertexInput, @builtin(instance_index) instance: u32) -> Ve
 @vertex
 fn vertex_pick_mapped(input: MappedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
     return place(input, object, instance);
+}
+
+// A skinned mesh's vertex: the mapped inputs, and the joints (as floats) and weights that pose it (webgpuskin.SKIN_LAYOUT).
+struct SkinnedInput {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+    @location(4) tangent: vec4<f32>,
+    @location(5) uv1: vec2<f32>,
+    @location(6) uv3: vec4<f32>,
+    @location(7) joints: vec4<f32>,
+    @location(8) weights: vec4<f32>,
+}
+
+// The blend of the four joints a vertex follows (_skinning_inc.glsl's applySkin).  The draw's first joint is
+// `scope.w` less one; 0 there is a mesh with no pose, which keeps its rest pose.
+fn skin_of(joints: vec4<f32>, weights: vec4<f32>, first: u32) -> mat4x4<f32> {
+    return weights.x * joint_palette[first + u32(joints.x)] + weights.y * joint_palette[first + u32(joints.y)]
+         + weights.z * joint_palette[first + u32(joints.z)] + weights.w * joint_palette[first + u32(joints.w)];
+}
+
+fn pose_of(input: SkinnedInput, surface: Object) -> MappedInput {
+    var posed = MappedInput(input.position, input.normal, input.uv, input.color, input.tangent, input.uv1, input.uv3);
+    if (surface.scope.w > 0.0) {
+        let skin = skin_of(input.joints, input.weights, u32(surface.scope.w) - 1u);
+        let rotation = mat3x3<f32>(skin[0].xyz, skin[1].xyz, skin[2].xyz);
+        posed.position = (skin * vec4<f32>(input.position, 1.0)).xyz;
+        posed.normal = normalize(rotation * input.normal);
+        posed.tangent = vec4<f32>(rotation * input.tangent.xyz, input.tangent.w);
+    }
+    return posed;
+}
+
+@vertex
+fn vertex_skinned(input: SkinnedInput) -> VertexOutput {
+    return place(pose_of(input, object), object, 0u);
+}
+
+@vertex
+fn vertex_skinned_pick(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(pose_of(input, object), object, instance);
 }
 
 const VERTEX_FLOATS: u32 = 12u;
@@ -931,6 +979,17 @@ fn shadow_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f3
 fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_index) instance: u32
                            ) -> @builtin(position) vec4<f32> {
     return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
+}
+
+// A skinned caster: its pose, placed in the light's view.
+@vertex
+fn shadow_skinned_vertex(@location(0) position: vec3<f32>, @location(7) joints: vec4<f32>, @location(8) weights: vec4<f32>
+                         ) -> @builtin(position) vec4<f32> {
+    var posed = position;
+    if (object.scope.w > 0.0) {
+        posed = (skin_of(joints, weights, u32(object.scope.w) - 1u) * vec4<f32>(position, 1.0)).xyz;
+    }
+    return frame.projection * object.model_view * vec4<f32>(posed, 1.0);
 }
 
 // The clip position of a corner of the square a point is drawn as: `size` pixels about the point, from
