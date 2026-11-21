@@ -30,8 +30,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'lum': -1.0}
 try:
     import glfw
-    from OpenGL.GL import (
-        glReadPixels, GL_RGB, GL_UNSIGNED_BYTE)
+    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
 
@@ -81,7 +80,7 @@ try:
         inst.OnDraw(force=1)
     STATE['gl_ok'] = True
     import numpy as np
-    px = glReadPixels(w // 2, h // 2, 1, 1, GL_RGB, GL_UNSIGNED_BYTE)
+    px = read_pixels_rgb(w // 2, h // 2, 1, 1).tobytes()
     flat = np.frombuffer(bytes(px), dtype=np.uint8).reshape(-1)
     r, g, b = int(flat[0]), int(flat[1]), int(flat[2])
     STATE['lum'] = (r + g + b) / 3.0

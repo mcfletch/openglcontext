@@ -27,7 +27,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'warm': None, 'final': None, 'nonblack': -1}
 try:
     import glfw, numpy as np
-    from OpenGL.GL import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph import pointset as pointset_mod
@@ -64,7 +64,7 @@ try:
         if i == 5:
             STATE['warm'] = counter['buf']
     STATE['final'] = counter['buf']
-    px = glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE)
+    px = read_pixels_rgb(0, 0, w, h).tobytes()
     arr = np.frombuffer(bytes(px), dtype=np.uint8).reshape(h, w, 3)
     STATE['nonblack'] = int((arr.sum(axis=2) > 60).sum())
     STATE['gl_ok'] = True

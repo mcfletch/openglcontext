@@ -22,7 +22,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'nonblack': -1, 'programs_ok': False}
 try:
     import glfw, numpy as np
-    from OpenGL.GL import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes as b
 
@@ -62,7 +62,7 @@ try:
     STATE['programs_ok'] = bool(sp and sp.program and sp.unlit_program
                                 and sp.vertex_color_program and sp.point_program
                                 and sp.line_program)
-    px = glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE)
+    px = read_pixels_rgb(0, 0, w, h).tobytes()
     arr = np.frombuffer(bytes(px), dtype=np.uint8).reshape(h, w, 3)
     STATE['nonblack'] = int((arr.sum(axis=2) > 60).sum())
 except SystemExit:

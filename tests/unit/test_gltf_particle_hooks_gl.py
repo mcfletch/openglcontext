@@ -30,6 +30,7 @@ try:
     import glfw
     import numpy as np
     from OpenGL import GL as gl
+    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
     from OpenGLContext import testingcontext
     from OpenGLContext.events import systemtime
     from OpenGLContext.loaders import gltf
@@ -70,7 +71,7 @@ try:
         v.OnDraw(force=1)
         systemtime.timeSource().advance()
     width, height = v.getViewPort()
-    raw = gl.glReadPixels(0, 0, width, height, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+    raw = read_pixels_rgb(0, 0, width, height).tobytes()
     image = np.frombuffer(raw, np.uint8).reshape(height, width, 3).astype(int)
     warm = (image[..., 0] > 120) & (image[..., 0] > image[..., 2] + 60)
     sys.stdout.write('%d\n' % int(warm.sum()))
