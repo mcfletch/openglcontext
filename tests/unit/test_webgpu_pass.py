@@ -228,3 +228,21 @@ class TestBloom:
             first = context._webgpuPass._bloom
             drawn_image(context)
             assert context._webgpuPass._bloom is first
+
+
+def test_a_shapes_dependencies_leave_out_the_storage_a_node_keeps_for_itself():
+    from OpenGLContext.passes import webgpupass
+    from OpenGLContext.scenegraph.shape import Shape
+    from vrml import protofunctions
+
+    shape = Shape(geometry=basenodes.Box(size=(2, 2, 2)))
+    held = []
+
+    class Holder:
+        def depend(self, node, name):
+            held.append(name)
+
+    webgpupass._depend_on_fields(Holder(), shape, [])  # noqa: SLF001 the walk is the unit under test
+    assert held
+    assert not [name for name in held if name.startswith(' ')]
+    assert ' root' in [each.name for each in protofunctions.getFields(shape)]

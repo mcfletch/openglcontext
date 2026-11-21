@@ -101,6 +101,7 @@ class TestAskingForAContextThatCannotBeGiven:
             with hidden_window('nope', size=(32, 24)):
                 pass                                   # pragma: no cover - never runs
 
+    @pytest.mark.usefixtures('desktop_gl')
     def test_a_profile_nobody_offers_is_a_programming_error(self):
         """Not a skip: a typo in a test's own arguments is not a machine that
         cannot render, and skipping it would hide the test forever."""
@@ -166,6 +167,7 @@ class TestTheWindowItGives:
                 pytest.skip('the context did not come from GLFW')
             assert glfw.get_window_attrib(window, glfw.RESIZABLE)
 
+    @pytest.mark.usefixtures('desktop_gl')
     def test_a_core_context_is_forward_compatible(self):
         """The same context :mod:`OpenGLContext.glfwcontext` opens for a real
         window, which asks for both together -- so a test exercises what ships

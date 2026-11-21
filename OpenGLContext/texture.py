@@ -5,11 +5,11 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any, ClassVar, Optional
 
 from OpenGL.GL import *
-from OpenGL.GL.ARB import texture_non_power_of_two
 from OpenGL.extensions import available
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import ArrayType
 from OpenGLContext.loaders import basisu
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 from PIL import Image
 import weakref
 import logging
@@ -273,8 +273,6 @@ class Texture(object):
             image = image.convert("RGB")
         return image
 
-    NPOT_SUPPORT: Optional[bool] = None
-
     def ensurePow2(self, image: Any) -> Any:
         """Ensure that the PIL image is pow2 x pow2 dimensions
 
@@ -282,18 +280,16 @@ class Texture(object):
             This method will create a _new_ PIL image if
             the image is not a valid size (It will use BICUBIC
             filtering (from PIL) to do the resizing). Otherwise
-            just returns the same image object.
+            just returns the same image object. A context with
+            non-power-of-two textures (every OpenGL 2.0 and ES 3.0
+            context) gets the image as it is.
         """
-
-        if self.NPOT_SUPPORT is None:
-            self.__class__.NPOT_SUPPORT = (
-                texture_non_power_of_two.glInitTextureNonPowerOfTwoARB()
+        npot = RenderCapabilities.detect().has('npot_textures')
+        if not npot:
+            log.warning(
+                "Implementation requires Power-of-Two textures (very old device?)"
             )
-            if not self.NPOT_SUPPORT:
-                log.warning(
-                    "Implementation requires Power-of-Two textures (very old device?)"
-                )
-        if not self.NPOT_SUPPORT:
+        if not npot:
             ### Now resize non-power-of-two images...
             # should check whether it needs it first!
             newSize = bestSize(image.size[0]), bestSize(image.size[1])

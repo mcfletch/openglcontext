@@ -228,7 +228,9 @@ def _world_of(draw: _Draw) -> np.ndarray:
 def _depend_on_fields(holder: Any, node: Any, seen: list[Any]) -> None:
     """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set.
 
-    ``seen`` holds each node visited, so the walk reaches a node held twice once.
+    ``seen`` holds each node visited, so the walk reaches a node held twice once. A field
+    whose name starts with a space is storage a node keeps for itself (``' root'``), not
+    something a scene sets.
     """
     from vrml import protofunctions
 
@@ -236,6 +238,8 @@ def _depend_on_fields(holder: Any, node: Any, seen: list[Any]) -> None:
         return
     seen.append(node)
     for each in protofunctions.getFields(node):
+        if each.name.startswith(' '):
+            continue
         holder.depend(node, each.name)
         value = getattr(node, each.name, None)
         for held in value if isinstance(value, (list, tuple)) else (value,):

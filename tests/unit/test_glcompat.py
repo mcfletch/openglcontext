@@ -17,6 +17,8 @@ from OpenGLContext.renderapi import capabilities, glcompat
 
 @pytest.fixture(params=['gl', 'gles'])
 def api_context(request):
+    if request.param == 'gl':
+        request.getfixturevalue('desktop_gl')
     name = 'gl_context' if request.param == 'gl' else 'es_context'
     context = request.getfixturevalue(name)
     capabilities.reset_detected()

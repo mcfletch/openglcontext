@@ -616,6 +616,7 @@ class TestContextAttributes:
         assert eglcontext.contextAttributes('core')[-1] == EGL.EGL_NONE
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestTheDefinitionsProfile:
     """An ``EGLContext`` is made with the profile and version its definition names.
 

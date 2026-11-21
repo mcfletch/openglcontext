@@ -559,6 +559,17 @@ def es_window() -> Iterator[Callable[..., Any]]:
 
 
 @pytest.fixture
+def desktop_gl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make desktop OpenGL the API of this test, whatever ``OPENGLCONTEXT_API`` says.
+
+    A test of what a desktop context or a compatibility definition does asks
+    for this, so a run with ``OPENGLCONTEXT_API=gles`` leaves it as written.
+    """
+    monkeypatch.setenv('OPENGLCONTEXT_API', 'gl')
+    renderoptions.reset_env_cache()
+
+
+@pytest.fixture
 def es_context(es_window: Callable[..., Any]) -> Any:
     """An OpenGL ES 3 context on the EGL device, current for the test."""
     return es_window('es_context')

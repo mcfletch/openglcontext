@@ -128,6 +128,9 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
      - 3.2, 3.0, 3.3
      - extension only: ``EXT_depth_clamp``, ``EXT_clip_cull_distance``,
        ``EXT_disjoint_timer_query``
+   * - ``npot_textures``
+     - 2.0 or ``GL_ARB_texture_non_power_of_two``
+     - 3.0
    * - ``polygon_mode``, ``get_tex_image``, ``get_buffer_sub_data``,
        ``draw_buffer``, ``point_size_state``, ``read_depth``
      - present
@@ -227,7 +230,9 @@ The ``es_context`` and ``es_window`` fixtures of
 where the machine has none. ``hidden_window(api='gles')`` and
 ``scene_context(children, api='gles')`` do the same outside pytest. A run with
 ``OPENGLCONTEXT_API=gles`` makes ES contexts of every fixture, and a test that
-asks for the compatibility profile is skipped there. Such a run reads RGB pixels
+asks for the compatibility profile is skipped there; the ``desktop_gl`` fixture
+makes desktop GL the API of one test or module that is about a desktop context or a
+compatibility definition. Such a run reads RGB pixels
 through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
 ``GL_RGB`` reads as the RGBA reads ES allows.
 

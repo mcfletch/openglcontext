@@ -114,6 +114,8 @@ class TestFeatures:
             ('3.2', (), 'depth_clamp', True),
             ('3.3', (), 'timer_query', True),
             ('3.3', (), 'base_vertex', True),
+            ('3.3', (), 'npot_textures', True),
+            ('OpenGL ES 3.0', (), 'npot_textures', True),
             # desktop: by extension
             ('3.3', ['GL_ARB_compute_shader'], 'compute', True),
             ('4.1', ['GL_ARB_texture_cube_map_array'], 'cube_map_array', True),

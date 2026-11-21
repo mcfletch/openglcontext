@@ -448,6 +448,7 @@ class TestTheProfileAskedForIsTheProfileGiven:
 
         return Profiled(profile=profile)
 
+    @pytest.mark.usefixtures('desktop_gl')
     def test_a_compatibility_context_after_a_core_one_still_has_the_matrix_stack(self):
         if not gl_available():
             pytest.skip('no GL target available')

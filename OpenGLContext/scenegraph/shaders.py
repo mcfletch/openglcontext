@@ -37,11 +37,14 @@ log = logging.getLogger(__name__)
 def glsl_version() -> list[int]:
     """``GL_SHADING_LANGUAGE_VERSION`` as ``[major, minor]``
 
-    A driver may append its own text after the version -- "3.30 NVIDIA via Cg
-    compiler" -- so only the leading word is read.
+    A driver may put its own text around the version, "3.30 NVIDIA via Cg
+    compiler" on desktop and "OpenGL ES GLSL ES 3.20" on OpenGL ES, so the
+    number is read where it is. The minor is the two digits of ``#version``:
+    ``[3, 30]``, ``[3, 20]``.
     """
-    version = as_str(glGetString(GL_SHADING_LANGUAGE_VERSION)).split()[0]
-    return [int(x) for x in version.split(".")[:2]]
+    from OpenGLContext.renderapi.capabilities import parse_glsl_version
+    number = parse_glsl_version(glGetString(GL_SHADING_LANGUAGE_VERSION))
+    return [number // 100, number % 100]
 
 
 class _Buffer(object):
