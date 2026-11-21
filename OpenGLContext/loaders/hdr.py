@@ -27,7 +27,7 @@ import numpy as np
 
 from OpenGLContext.loaders import resolver
 
-__all__ = ['load_hdr', 'load_hdr_bytes', 'rgbe_to_float']
+__all__ = ['load_hdr', 'load_hdr_bytes', 'rgbe_to_float', 'save_hdr', 'save_hdr_bytes']
 
 
 class HDRError(ValueError):
@@ -251,3 +251,76 @@ def load_hdr_bytes(data: bytes) -> np.ndarray:
     """Load a Radiance HDR image from an in-memory ``bytes`` buffer."""
     import io
     return _load(io.BytesIO(data))
+
+
+#: The widths a scanline may be run-length encoded at: the format's own limits, below which the encoding's marker is not a count.
+_RLE_WIDTHS = (8, 32767)
+
+
+def _rle_channel(values: bytes) -> bytes:
+    """One channel of a scanline as run and literal records (:func:`_decode_new_rle` reads them)."""
+    out = bytearray()
+    index, count = 0, len(values)
+    while index < count:
+        stop = index
+        while stop < count and stop - index < 127 and values[stop] == values[index]:
+            stop += 1
+        if stop - index >= 3:
+            out += bytes((128 + stop - index, values[index]))
+            index = stop
+            continue
+        stop = index
+        while stop < count and stop - index < 128:
+            if stop + 2 < count and values[stop] == values[stop + 1] == values[stop + 2]:
+                break
+            stop += 1
+        out.append(stop - index)
+        out += values[index:stop]
+        index = stop
+    return bytes(out)
+
+
+def _scanline(row: np.ndarray) -> bytes:
+    """One ``(width, 4)`` uint8 row as the bytes of a scanline: run-length encoded where the format allows it."""
+    width = len(row)
+    if not _RLE_WIDTHS[0] <= width <= _RLE_WIDTHS[1]:
+        return row.tobytes()
+    return b''.join([bytes((2, 2, width >> 8, width & 255))] + [_rle_channel(row[:, channel].tobytes()) for channel in range(4)])
+
+
+def save_hdr_bytes(image: np.ndarray) -> bytes:
+    """A Radiance ``.hdr`` file holding ``image``, an ``(H, W, 3)`` array of linear radiance, top row first.
+
+    Each pixel keeps three 8-bit mantissas under one shared exponent, so it is exact to
+    about a 256th of its brightest channel; negative values are written as black.
+    Scanlines 8 to 32767 pixels wide are run-length encoded, and narrower ones
+    are written flat. Raises ``ValueError`` for an array that is not a colour image or holds a value
+    that is not finite.
+    """
+    array = np.asarray(image, dtype=np.float64)
+    if array.ndim != 3 or array.shape[2] != 3 or 0 in array.shape[:2]:
+        raise ValueError('a Radiance image is a colour image of shape (height, width, 3), not %r' % (array.shape,))
+    if not np.isfinite(array).all():
+        raise ValueError('a Radiance image holds finite values')
+    array = np.maximum(array, 0.0)
+    height, width = array.shape[:2]
+    brightest = array.max(axis=2)
+    lit = brightest > 1e-32
+    rgbe = np.zeros((height, width, 4), np.uint8)
+    fraction, exponent = np.frexp(brightest[lit])
+    scale = fraction * 256.0 / brightest[lit]
+    biased = exponent + 128
+    kept = biased >= 1
+    mantissas = np.clip(array[lit] * scale[:, np.newaxis], 0, 255).astype(np.uint8)
+    mantissas[~kept] = 0
+    exponents = np.where(kept, np.minimum(biased, 255), 0).astype(np.uint8)
+    rgbe[lit, :3] = mantissas
+    rgbe[lit, 3] = exponents
+    header = ('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y %d +X %d\n' % (height, width)).encode('ascii')
+    return header + b''.join(_scanline(rgbe[row]) for row in range(height))
+
+
+def save_hdr(path: str, image: np.ndarray) -> str:
+    """Write ``image`` to ``path`` as :func:`save_hdr_bytes` does, the file whole or not at all; returns ``path``."""
+    from OpenGLContext import atomicfiles
+    return atomicfiles.write_bytes(str(path), save_hdr_bytes(image))
