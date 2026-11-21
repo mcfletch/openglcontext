@@ -25,7 +25,7 @@ import logging
 import os
 import collections
 import weakref
-from typing import Any, Optional, Union
+from typing import Any, Optional, Union, cast
 
 import numpy as np
 
@@ -155,13 +155,14 @@ class _TextMode:
 class _Draw:
     """One shape ready to draw this frame."""
 
-    def __init__(self, mesh: _Mesh, block: bytes, texture: Any, sampler: Any,
+    def __init__(self, mesh: Optional[_Mesh], block: bytes, texture: Any, sampler: Any,
                  cull: str, front_face: str, blended: bool, depth: float,
                  background: bool = False, kind: str = 'mesh') -> None:
         #: ``mesh``, ``background``, ``line`` or ``point``.
         self.kind = 'background' if background else kind
         self.background = background
-        self.mesh = mesh
+        #: The triangles it draws; None for a line, point or text draw, which draw from the node.
+        self.mesh: Any = mesh
         self.block = block
         self.texture = texture
         self.sampler = sampler
@@ -217,13 +218,23 @@ class _Static:
 _STATIC_KEY = 'webgpu.shape'
 
 
-def _depend_on_fields(holder: Any, node: Any, seen: set) -> None:
-    """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set."""
+def _world_of(draw: _Draw) -> np.ndarray:
+    """The world matrix a draw was placed with this frame."""
+    world = draw.world
+    assert world is not None
+    return world
+
+
+def _depend_on_fields(holder: Any, node: Any, seen: list[Any]) -> None:
+    """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set.
+
+    ``seen`` holds each node visited, so the walk reaches a node held twice once.
+    """
     from vrml import protofunctions
 
-    if id(node) in seen:
+    if any(node is each for each in seen):
         return
-    seen.add(id(node))
+    seen.append(node)
     for each in protofunctions.getFields(node):
         holder.depend(node, each.name)
         value = getattr(node, each.name, None)
@@ -430,7 +441,7 @@ class WebGPUPass:
             planned.layer_blocks.append(webgpuscene.pack_layer_frame(webgpuscene.webgpu_clip(layer.projection)))
             planned.layer_draws.append([
                 _shadow_draw(d, webgpuscene.pack_depth_object(
-                    np.dot(d.world, np.asarray(layer.view, dtype=np.float64)))) for d in casters])
+                    np.dot(_world_of(d), np.asarray(layer.view, dtype=np.float64)))) for d in casters])
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray
                     ) -> tuple[tuple[int, float, float], np.ndarray]:
@@ -553,10 +564,10 @@ class WebGPUPass:
         cache = self.context.cache
         held = cache.getData(shape, _STATIC_KEY)
         if held is not None and held.device is device and held.current():
-            return held
+            return cast(_Static, held)
         made = self.build_static(device, shape)
         holder = cache.holder(shape, made, _STATIC_KEY)
-        _depend_on_fields(holder, shape, set())
+        _depend_on_fields(holder, shape, [])
         return made
 
     def build_static(self, device: rhi.Device, shape: Any) -> _Static:
@@ -726,7 +737,7 @@ class WebGPUPass:
 
             topology = 'triangle-list'
             depth = rhi.DepthState(write=not draw.blended, compare='less')
-            groups = (FRAME_GROUP, OBJECT_GROUP)
+            groups: tuple[Any, ...] = (FRAME_GROUP, OBJECT_GROUP)
             color: Optional[str] = HDR_FORMAT if self._hdr else COLOR_FORMAT
             depth_format = DEPTH_FORMAT
             if draw.kind == 'background':
@@ -864,10 +875,11 @@ class WebGPUPass:
         packed = bytearray(stride * len(blocks))
         for index, block in enumerate(blocks):
             packed[index * stride:index * stride + POST_BYTES] = block.tobytes()
-        if self._post_buffer is None or self._post_buffer.size < len(packed):
-            self._post_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
+        post = self._post_buffer
+        if post is None or post.size < len(packed):
+            post = self._post_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
             self._groups.clear()
-        self._post_buffer.write(bytes(packed))
+        post.write(bytes(packed))
         if 'post' not in self._samplers:
             self._samplers['post'] = device.create_sampler(filter='linear', wrap='clamp')
         sampler = self._samplers['post']
@@ -879,7 +891,7 @@ class WebGPUPass:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('post-settings', pipeline),
-                    [rhi.BufferBinding(0, self._post_buffer, size=POST_BYTES)], used),
+                    [rhi.BufferBinding(0, post, size=POST_BYTES)], used),
                     offsets=(block * stride,))
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('post-images', pipeline, image, glow),
