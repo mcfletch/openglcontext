@@ -16,6 +16,7 @@ keeps the processor's.
 """
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import ctypes
 import logging
 import os
@@ -290,7 +291,7 @@ class GPUCulledRows:
             return 0
         glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        data = glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
+        data = glcompat.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
         return int(np.frombuffer(data, np.uint32).reshape(-1, 5)[part, 1])
 
     def visible_rows(self) -> np.ndarray:
@@ -299,7 +300,7 @@ class GPUCulledRows:
         if not kept:
             return np.zeros((0, INSTANCE_FLOATS), np.float32)
         glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-        data = glGetBufferSubData(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
+        data = glcompat.read_buffer(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
         return np.frombuffer(data, np.float32).reshape(kept, INSTANCE_FLOATS).copy()
 
     def release(self) -> None:

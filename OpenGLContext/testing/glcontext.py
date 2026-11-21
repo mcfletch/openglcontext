@@ -924,6 +924,35 @@ def profile_unavailable(profile: str) -> str | None:
     return _PROFILE_REFUSALS[profile]
 
 
+_ES_REFUSAL: list[Optional[str]] = []
+
+
+def es_unavailable() -> str | None:
+    """Why this machine will not give an OpenGL ES context, or ``None``.
+
+    One probe context for the process; the answer cannot change while it lives.
+    """
+    if not _ES_REFUSAL:
+        try:
+            with hidden_window('probe es', api='gles'):
+                _ES_REFUSAL.append(None)
+        except GLUnavailable as err:
+            _ES_REFUSAL.append('the driver here will not give an OpenGL ES context: %s' % (err,))
+        except Exception as err:               # pragma: no cover - driver-specific
+            _ES_REFUSAL.append('asking for an OpenGL ES context here failed: %s' % (err,))
+    return _ES_REFUSAL[0]
+
+
+def api_unavailable(api: str, profile: str = 'core') -> str | None:
+    """Why this machine will not give a context of ``api``, or ``None``.
+
+    ``profile`` is asked about for desktop GL; an ES context has none.
+    """
+    if api == 'gles':
+        return es_unavailable()
+    return profile_unavailable(profile)
+
+
 #: Why a windowless context of each profile asked about could not be had, by
 #: profile name; ``None`` where it could.
 _OFFSCREEN_REFUSALS: dict[str, Optional[str]] = {}

@@ -14,6 +14,7 @@ back what the pass had.
 """
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import contextlib
 from collections.abc import Iterator
 from typing import Any, NamedTuple
@@ -152,7 +153,7 @@ def applied(appearance: Any) -> Iterator[None]:
             glDepthFunc(state.comparison)
         else:
             glDisable(GL_DEPTH_TEST)
-        glDepthRange(*state.near_far)
+        glcompat.depth_range(*state.near_far)
         glDepthMask(state.write)
     blending = None
     if blend is not None:
@@ -177,5 +178,5 @@ def applied(appearance: Any) -> Iterator[None]:
             glDisable(GL_POLYGON_OFFSET_FILL)
             (glEnable if test else glDisable)(GL_DEPTH_TEST)
             glDepthFunc(comparison)
-            glDepthRange(0.0, 1.0)
+            glcompat.depth_range(0.0, 1.0)
             glDepthMask(write)

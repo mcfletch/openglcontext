@@ -96,6 +96,39 @@ class TestReadingABufferBack:
             glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 8, 32)
 
 
+class TestReadingPixelsBack:
+    def cleared(self, colour):
+        GL.glClearColor(*colour)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+
+    def test_a_cleared_window_reads_back_as_three_channels(self, api_context):
+        self.cleared((1.0, 0.5, 0.0, 1.0))
+        pixels = glcompat.read_pixels_rgb(0, 0, 4, 3)
+        assert pixels.shape == (3, 4, 3)
+        assert pixels.dtype == np.uint8
+        assert (pixels[..., 0] == 255).all()
+        assert (pixels[..., 1] == 128).all() or (pixels[..., 1] == 127).all()
+        assert (pixels[..., 2] == 0).all()
+
+    def test_rows_are_in_gl_order_from_the_bottom(self, api_context):
+        self.cleared((0.0, 0.0, 0.0, 1.0))
+        GL.glEnable(GL.GL_SCISSOR_TEST)
+        GL.glScissor(0, 0, 4, 1)
+        GL.glClearColor(1.0, 1.0, 1.0, 1.0)
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        GL.glDisable(GL.GL_SCISSOR_TEST)
+        pixels = glcompat.read_pixels_rgb(0, 0, 4, 3)
+        assert (pixels[0] == 255).all()
+        assert (pixels[1:] == 0).all()
+
+    def test_no_pixel_store_state_is_left_changed(self, api_context):
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 4)
+        self.cleared((0.0, 0.0, 0.0, 1.0))
+        glcompat.read_pixels_rgb(0, 0, 3, 3)
+        assert int(GL.glGetIntegerv(GL.GL_PACK_ALIGNMENT)) == 4
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+
 class TestPolygonMode:
     def test_desktop_gl_draws_lines(self, api_context):
         api, _context = api_context
@@ -151,9 +184,33 @@ class TestDepthClamp:
 
 
 class TestPointSizeFromTheShader:
-    def test_es_has_no_program_point_size_to_enable(self, api_context):
-        assert glcompat.enable_program_point_size() is True
+    def test_it_can_be_switched_on_and_off_without_an_error(self, api_context):
+        assert glcompat.set_program_point_size(True) is True
+        assert glcompat.set_program_point_size(False) is True
         assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_desktop_gl_has_the_switch_and_es_does_not(self, api_context):
+        api, _context = api_context
+        glcompat.set_program_point_size(True)
+        if api == 'gl':
+            assert GL.glIsEnabled(GL.GL_PROGRAM_POINT_SIZE)
+        glcompat.set_program_point_size(False)
+
+
+class TestSeamlessCubeMaps:
+    def test_the_switch_is_set_where_there_is_one(self, api_context):
+        api, _context = api_context
+        assert glcompat.set_seamless_cube_maps(True) is True
+        if api == 'gl':
+            assert GL.glIsEnabled(GL.GL_TEXTURE_CUBE_MAP_SEAMLESS)
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_turning_it_off_on_desktop_is_reported_as_off(self, api_context):
+        api, _context = api_context
+        if api != 'gl':
+            pytest.skip('ES cube maps are always seamless')
+        assert glcompat.set_seamless_cube_maps(False) is False
+        assert not GL.glIsEnabled(GL.GL_TEXTURE_CUBE_MAP_SEAMLESS)
 
 
 def test_the_buffer_copy_is_independent_of_the_mapping_it_came_from(api_context):

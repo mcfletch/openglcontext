@@ -23,6 +23,7 @@ rasteriser fallback and the degraded tier, and is a correct fix in its own right
 """
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import os
 import logging
 from collections.abc import Callable
@@ -783,7 +784,7 @@ class IBLProbe(object):
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_CULL_FACE)
         glDisable(GL_BLEND)
-        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS)
+        glcompat.set_seamless_cube_maps(True)
         try:
             vao = glGenVertexArrays(1)
             glBindVertexArray(vao)

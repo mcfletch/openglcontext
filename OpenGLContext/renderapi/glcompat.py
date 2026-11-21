@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import logging
 
+import numpy as np
 from OpenGL import GL
 
 from OpenGLContext.renderapi.capabilities import RenderCapabilities
@@ -23,12 +24,14 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     'depth_range',
-    'enable_program_point_size',
     'polygon_mode',
     'read_buffer',
+    'read_pixels_rgb',
     'reset_warnings',
     'select_no_colour',
     'set_depth_clamp',
+    'set_program_point_size',
+    'set_seamless_cube_maps',
 ]
 
 #: What has been reported already, as ``(api, version, what)``.
@@ -98,6 +101,23 @@ def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
         GL.glUnmapBuffer(target)
 
 
+def read_pixels_rgb(x: int, y: int, width: int, height: int) -> 'np.ndarray':
+    """The colour buffer's pixels as a ``(height, width, 3)`` uint8 array, bottom row first.
+
+    ES guarantees ``GL_RGBA`` with ``GL_UNSIGNED_BYTE`` for a read and leaves
+    other formats to the implementation, so both APIs are read as RGBA and the
+    alpha dropped.  The row order is GL's: the first row is at ``y``.
+    """
+    alignment = int(GL.glGetIntegerv(GL.GL_PACK_ALIGNMENT))
+    GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
+    try:
+        raw = GL.glReadPixels(x, y, width, height, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE)
+    finally:
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, alignment)
+    rgba = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
+    return np.ascontiguousarray(rgba[..., :3])
+
+
 def polygon_mode(mode: int) -> bool:
     """Draw front and back faces as ``mode`` (``GL_FILL``, ``GL_LINE`` or ``GL_POINT``).
 
@@ -127,13 +147,26 @@ def set_depth_clamp(enabled: bool) -> bool:
     return True
 
 
-def enable_program_point_size() -> bool:
-    """Let the vertex shader's ``gl_PointSize`` set the size of a point.
+def set_program_point_size(enabled: bool) -> bool:
+    """Let the vertex shader's ``gl_PointSize`` set the size of a point, or stop it.
 
     Desktop core contexts need ``GL_PROGRAM_POINT_SIZE`` enabled.  ES always
-    reads ``gl_PointSize``, and refuses the enable, so there is nothing to do.
-    Always answers ``True``: after the call the shader decides the size.
+    reads ``gl_PointSize`` and refuses the enable, so there is nothing to
+    switch.  Always answers ``True``: while enabled, the shader decides the size.
     """
     if RenderCapabilities.detect().has('program_point_size'):
-        GL.glEnable(GL.GL_PROGRAM_POINT_SIZE)
+        (GL.glEnable if enabled else GL.glDisable)(GL.GL_PROGRAM_POINT_SIZE)
+    return True
+
+
+def set_seamless_cube_maps(enabled: bool) -> bool:
+    """Filter across the edges of a cube map's faces, or stop.
+
+    Desktop GL makes it a switch; ES 3 filters across edges always and has no
+    switch.  Answers ``True`` where cube maps are seamless once the call
+    returns, which is every device when ``enabled`` is true.
+    """
+    if RenderCapabilities.detect().has('seamless_cube_toggle'):
+        (GL.glEnable if enabled else GL.glDisable)(GL.GL_TEXTURE_CUBE_MAP_SEAMLESS)
+        return enabled
     return True

@@ -76,11 +76,13 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
     Raises :class:`~OpenGLContext.testing.glcontext.GLUnavailable` where no
     core-profile context can be made here.
     """
-    from OpenGLContext.testing.glcontext import GLUnavailable, profile_unavailable
+    from OpenGLContext.testing.glcontext import GLUnavailable, api_unavailable
     settings = dict(SCENE_ENVIRONMENT)
     settings.update(environment or {})
     with _environment(settings):
-        refused = profile_unavailable(settings.get('OPENGLCONTEXT_PROFILE', 'core'))
+        refused = api_unavailable(
+            str(definition.get('api', 'gl')),
+            settings.get('OPENGLCONTEXT_PROFILE', 'core'))
         if refused:
             raise GLUnavailable(refused)
         from OpenGLContext import testingcontext

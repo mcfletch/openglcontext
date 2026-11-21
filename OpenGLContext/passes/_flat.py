@@ -14,6 +14,7 @@ a context and caches the choice across frames.
 """
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import contextlib
 import threading
 import weakref
@@ -2359,7 +2360,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         self.matrix = frame.modelView
         polygons = self.polygonMode( frame )
         if polygons is not None:
-            glPolygonMode( GL_FRONT_AND_BACK, polygons )
+            glcompat.polygon_mode( polygons )
 
     def _drawBackground( self, frame: 'ViewFrame' ) -> None:
         """Clear the view the pass is looking through to its background.

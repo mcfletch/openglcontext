@@ -34,6 +34,7 @@ writes depth. Neither enters a shadow map.
 
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import logging
 import math
 from collections.abc import Sequence
@@ -287,12 +288,12 @@ class ParticleRenderer:
         set_cull_state(mode, False, GL_CCW)
         primitive, first, vertices = _WIDE_LINE if wide else _DRAWS[shape]
         if shape == 3:
-            glEnable(GL_PROGRAM_POINT_SIZE)
+            glcompat.set_program_point_size(True)
         try:
             glDrawArraysInstanced(primitive, first, vertices, self.instances.count)
         finally:
             if shape == 3:
-                glDisable(GL_PROGRAM_POINT_SIZE)
+                glcompat.set_program_point_size(False)
             _restore_phase(mode)
             glBindVertexArray(0)
             glUseProgram(previous)

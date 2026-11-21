@@ -14,6 +14,8 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
+from OpenGLContext.renderapi import glcompat
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 from OpenGL.GL import (
     glReadPixels, glReadBuffer, glGetIntegerv, glBindFramebuffer,
     glGetFramebufferAttachmentParameteriv,
@@ -41,7 +43,13 @@ def presented_buffer(target: int = GL_FRAMEBUFFER) -> int:
     it is double buffered.  Those are different questions: an EGL window
     surface reports ``GL_DOUBLEBUFFER`` false and still keeps its one colour
     buffer in ``GL_BACK``, with no front buffer to read at all.
+
+    OpenGL ES names the default framebuffer's one colour buffer ``GL_BACK``
+    and has neither ``GL_FRONT`` nor ``GL_BACK_LEFT``, so that is the answer
+    there without asking.
     """
+    if RenderCapabilities.detect().api == 'gles':
+        return GL_BACK
     attachment = glGetFramebufferAttachmentParameteriv(
         target, GL_BACK_LEFT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
     return GL_FRONT if int(attachment) == GL_NONE else GL_BACK
@@ -76,8 +84,7 @@ def read_back_buffer(hud_height: int = 0) -> tuple[Any, int, int]:
     # colour buffer is invalid unless the default framebuffer is current.
     glBindFramebuffer(GL_FRAMEBUFFER, 0)
     glReadBuffer(presented_buffer())
-    raw = glReadPixels(0, y, width, height, GL_RGB, GL_UNSIGNED_BYTE)
-    pixels = np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3)).copy()
+    pixels = np.flipud(glcompat.read_pixels_rgb(0, y, width, height)).copy()
     return pixels, width, height
 
 

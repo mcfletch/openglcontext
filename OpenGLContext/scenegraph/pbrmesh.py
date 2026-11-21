@@ -12,6 +12,7 @@ only sets up the VAO and issues the draw.
 """
 from __future__ import annotations
 
+from OpenGLContext.renderapi import glcompat
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
@@ -310,10 +311,9 @@ class _MeshGPU(object):
         glBindVertexArray(self.vao)
         if self.draw_mode == GL_POINTS:
             # let the vertex shader's gl_PointSize take effect (core profile)
-            from OpenGL.GL import glEnable, glDisable, GL_PROGRAM_POINT_SIZE
-            glEnable(GL_PROGRAM_POINT_SIZE)
+            glcompat.set_program_point_size(True)
             self._draw_elements(mode)
-            glDisable(GL_PROGRAM_POINT_SIZE)
+            glcompat.set_program_point_size(False)
         else:
             self._draw_elements(mode)
         glBindVertexArray(0)

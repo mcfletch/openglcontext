@@ -1,5 +1,6 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
+from OpenGLContext.renderapi import glcompat
 from OpenGL.GL import *
 from OpenGL.GL import glDeleteVertexArrays
 from OpenGL.arrays import vbo
@@ -217,7 +218,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             glBindVertexArray(0)
             gpu['vao'] = vao
 
-        glEnable(GL_PROGRAM_POINT_SIZE)
+        glcompat.set_program_point_size(True)
 
         # Blend for particle effects; the transparent phase has set the blending
         # it draws with, which this leaves as it is
@@ -245,7 +246,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         if not pass_blends:
             glDisable(GL_BLEND)
-        glDisable(GL_PROGRAM_POINT_SIZE)
+        glcompat.set_program_point_size(False)
 
         # Restore the lit shader
         shader_program.use(lit=True)
