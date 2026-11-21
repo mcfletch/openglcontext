@@ -107,7 +107,7 @@ def compute_is_available() -> bool:
     if _AVAILABLE is not None:
         return _AVAILABLE
     try:
-        from OpenGLContext.renderapi.capabilities import RenderCapabilities
+        from OpenGLContext.render.capabilities import RenderCapabilities
         device = RenderCapabilities.detect()
         _AVAILABLE = device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses

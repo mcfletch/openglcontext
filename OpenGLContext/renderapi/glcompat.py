@@ -1,7 +1,7 @@
 """One call for each thing desktop GL and OpenGL ES spell differently.
 
 Each function here does the same job on both APIs, by the call that API has, and
-asks the current context's :class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`
+asks the current context's :class:`~OpenGLContext.render.capabilities.RenderCapabilities`
 which that is.  A caller writes the job (``depth_range``, ``read_buffer``) and
 never branches on the API.
 
@@ -20,7 +20,7 @@ from typing import Optional
 import numpy as np
 from OpenGL import GL
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 log = logging.getLogger(__name__)
 

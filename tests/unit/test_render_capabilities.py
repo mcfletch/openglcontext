@@ -8,8 +8,8 @@ the suite opens.
 
 import pytest
 
-from OpenGLContext.renderapi import capabilities
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render import capabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 
 class TestVersionStrings:
@@ -211,12 +211,3 @@ def test_detection_on_the_suites_context_matches_its_version_string(gl_context):
     assert (caps.api, caps.version) == capabilities.parse_version(glGetString(GL_VERSION))
     assert caps.limit('max_texture_units') >= 16
     assert RenderCapabilities.detect() is caps
-
-
-def test_detection_with_no_context_is_not_remembered(monkeypatch):
-    monkeypatch.setattr(capabilities, '_current_gl_context', lambda: None)
-    monkeypatch.setattr(capabilities, '_query_driver', lambda: RenderCapabilities.from_strings('3.3'))
-    capabilities.reset_detected()
-    first = RenderCapabilities.detect()
-    assert not first.detected
-    assert (first.api, first.version) == ('gl', (3, 3))

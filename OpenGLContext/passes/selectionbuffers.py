@@ -33,7 +33,7 @@ from OpenGL.GL import (
 )
 from OpenGLContext.arrays import array
 from OpenGLContext.renderapi import glcompat
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.renderapi.depthprobe import DepthProbe
 import logging
 

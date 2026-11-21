@@ -17,7 +17,7 @@ import numpy as np
 from OpenGL import GL
 from OpenGL.error import GLError
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = ['install', 'installed']
 

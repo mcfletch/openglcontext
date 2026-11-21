@@ -6,6 +6,8 @@ merged into it. Direction set 2026-11-21: GL, GLES and WebGPU are independent ba
 behind one device interface, with every API-specific call inside its backend (the
 extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGPU's
 remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
+Extraction seam 1 (scaffolding) is in progress on branch `backends-extraction`: `render/`
+holds the device protocols and `RenderCapabilities`, and `backends/{gl,gles,common}` exist.
 
 ## Decision
 

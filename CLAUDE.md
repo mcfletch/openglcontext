@@ -97,6 +97,10 @@ OpenGLContext/
 │   │                 # graph, kept in step once a frame -- no GL
 │   └── vehicle.py    # A road vehicle's motor, tyres, wind and impacts as
 │                     # scene nodes -- docs/audio.rst#audio-vehicle
+├── backends/         # The graphics APIs, one package each -- docs/renderapi.rst
+│   ├── common/       # Pure Python the backends share; no API import
+│   ├── gl/           # Desktop OpenGL; imports OpenGL.GL
+│   └── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -420,9 +424,6 @@ OpenGLContext/
 │                     # as Proxy, ContactRule, RigidSystem the engines' base -- no GL
 ├── renderapi/        # Everything that names one graphics API -- docs/renderapi.rst,
 │   │                 # plans/RENDERING-BACKENDS.md
-│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
-│   │                 # language, extensions, limits and named features, from the
-│   │                 # driver's strings -- no GL until detect()
 │   ├── contexts.py   # The api field's values, the ES versions to try, which
 │   │                 # window systems make which API's contexts -- no GL
 │   ├── dialect.py    # ShaderDialect: GLSL 330 core rewritten for an ES device,
@@ -437,6 +438,12 @@ OpenGLContext/
 │   │                 # bind groups, render passes -- no GL
 │   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
 │                     # and WgpuSurface, a window's surface
+├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
+│   ├── backend.py    # Backend (one API's object) and the backend a thread draws with
+│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
+│   │                 # language, extensions, limits and named features, from the
+│   │                 # driver's strings; detect() reads through the backend
+│   └── device.py     # The device interface: enums, descriptions, protocols
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes

@@ -98,7 +98,7 @@ def gpu_cull_is_available() -> bool:
     global _AVAILABLE
     if _AVAILABLE is None:
         try:
-            from OpenGLContext.renderapi.capabilities import RenderCapabilities
+            from OpenGLContext.render.capabilities import RenderCapabilities
             device = RenderCapabilities.detect()
             _AVAILABLE = (device.has('compute') and device.has('storage_buffers')
                           and device.has('indirect_draw'))

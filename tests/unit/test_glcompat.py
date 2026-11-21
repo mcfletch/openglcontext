@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 from OpenGL import GL
 
-from OpenGLContext.renderapi import capabilities, glcompat
+from OpenGLContext.render import capabilities
+from OpenGLContext.renderapi import glcompat
 
 
 @pytest.fixture(params=['gl', 'gles'])

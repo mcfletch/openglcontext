@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from OpenGL import GL
 
-from OpenGLContext.renderapi import capabilities
+from OpenGLContext.render import capabilities
 from OpenGLContext.renderapi.depthprobe import DepthProbe, decode_depth, encode_depth
 
 SIZE = 8

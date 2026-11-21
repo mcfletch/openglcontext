@@ -9,7 +9,7 @@ from OpenGL.GL import (
 )
 
 from OpenGLContext.debug import bufferimage
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 WIDTH, HEIGHT = 16, 12
 

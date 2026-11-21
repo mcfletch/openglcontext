@@ -11,7 +11,7 @@ import OpenGL.GL as GL
 
 
 from OpenGLContext.passes import instancing
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 
 @pytest.fixture

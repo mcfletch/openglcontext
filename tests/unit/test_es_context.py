@@ -17,7 +17,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.renderapi import contexts
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.windowsystem import WindowSystemUnavailable
 from OpenGLContext.windowsystem import egl as eglwindowsystem
 
@@ -169,7 +169,7 @@ class TestARealEsContext:
         assert text.startswith('OpenGL ES 3'), text
 
     def test_the_capability_model_reads_it_as_gles(self, es_pbuffer):
-        from OpenGLContext.renderapi import capabilities
+        from OpenGLContext.render import capabilities
 
         capabilities.reset_detected()
         caps = RenderCapabilities.detect()

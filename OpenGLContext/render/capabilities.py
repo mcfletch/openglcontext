@@ -2,9 +2,10 @@
 
 A :class:`RenderCapabilities` is made from three strings the driver reports
 (``GL_VERSION``, ``GL_SHADING_LANGUAGE_VERSION`` and the extension names) and a
-dictionary of numeric limits.  Nothing in it touches GL, so a test builds an ES
-3.0 device, an ES 3.2 device or a desktop 4.1 device from literals; only
-:meth:`RenderCapabilities.detect` reads the current context.
+dictionary of numeric limits.  Nothing in it touches a graphics API, so a test
+builds an ES 3.0 device, an ES 3.2 device or a desktop 4.1 device from
+literals; :meth:`RenderCapabilities.detect` asks the current
+:class:`~OpenGLContext.render.backend.Backend` to read its context.
 
 Code asks for a named **feature** (``caps.has('compute')``) and never compares
 a version number.  A feature is present when the API's version reaches the
@@ -19,11 +20,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Union
 
-from OpenGL import platform
-
 log = logging.getLogger(__name__)
 
 __all__ = [
+    'DriverReport',
     'FEATURES',
     'RenderCapabilities',
     'parse_glsl_version',
@@ -259,23 +259,27 @@ class RenderCapabilities:
 
     @classmethod
     def detect(cls, force: bool = False) -> 'RenderCapabilities':
-        """What the current GL context can do, asked once per context.
+        """What the current context can do, asked once per context.
 
         ``force`` asks the driver again whatever was remembered, for a caller
         that knows the context's answers have changed.
 
-        The answer is remembered under the GL context that gave it, so a second
+        The answer is remembered under the context that gave it, so a second
         window on a different driver gets its own.  With no context current the
         desktop 3.3 baseline comes back, marked not detected and not
         remembered, so a caller that asks early gets the real answer once a
-        context exists.
+        context exists.  The reading is the current backend's
+        (:func:`OpenGLContext.render.backend.current`).
         """
-        key = _current_gl_context()
+        from OpenGLContext.render import backend as _backend
+
+        active = _backend.current()
+        key = _context_key(active)
         if key is not None and not force:
             cached = _DETECTED.get(key)
             if cached is not None:
                 return cached
-        caps = _query_driver()
+        caps = _query_driver(active)
         if caps.detected and key is not None:
             _DETECTED[key] = caps
         return caps
@@ -299,7 +303,7 @@ class RenderCapabilities:
         return default
 
 
-#: What each GL context turned out to be able to do, keyed by the context.
+#: What each context turned out to be able to do, keyed by the API and the context.
 _DETECTED: dict[Any, RenderCapabilities] = {}
 
 
@@ -308,57 +312,36 @@ def reset_detected() -> None:
     _DETECTED.clear()
 
 
-def _current_gl_context() -> Any:
-    """The GL context that is current, or None where there is none."""
+@dataclass(frozen=True)
+class DriverReport:
+    """What a context says about itself: the strings and numbers a backend reads from its driver.
+
+    ``version`` is the ``GL_VERSION`` string, ``glsl`` the shading-language string where
+    the context answers one, and ``limits`` the numeric limits by name (``max_texture_units``, ``max_texture_size`` and the rest ``limit()`` answers).
+    """
+
+    version: Union[str, bytes]
+    extensions: tuple[str, ...] = ()
+    glsl: Union[str, bytes, None] = None
+    limits: Mapping[str, int] = field(default_factory=dict)
+
+
+def _context_key(active: Any) -> Any:
+    """The key the current context is remembered under, or None where there is none."""
     try:
-        return platform.GetCurrentContext() or None
-    except Exception:  # noqa: BLE001 asked before PyOpenGL has a platform; there is no context to key on
+        key = active.context_key()
+    except Exception:  # noqa: BLE001 asked before the API has a platform; there is no context to key on
         return None
+    return None if key is None else (active.api, key)
 
 
-#: The glGet names of the limits :meth:`RenderCapabilities.detect` records.
-_LIMITS = (
-    ('max_texture_units', 'GL_MAX_TEXTURE_IMAGE_UNITS'),
-    ('max_texture_size', 'GL_MAX_TEXTURE_SIZE'),
-    ('max_array_texture_layers', 'GL_MAX_ARRAY_TEXTURE_LAYERS'),
-    ('max_uniform_block_size', 'GL_MAX_UNIFORM_BLOCK_SIZE'),
-    ('max_color_attachments', 'GL_MAX_COLOR_ATTACHMENTS'),
-    ('max_draw_buffers', 'GL_MAX_DRAW_BUFFERS'),
-    ('max_samples', 'GL_MAX_SAMPLES'),
-)
-
-
-def _extension_names() -> list[str]:
-    from OpenGL import GL
-
+def _query_driver(active: Any) -> RenderCapabilities:
+    """Read the current context through ``active``; the baseline where that cannot be done."""
     try:
-        count = int(GL.glGetIntegerv(GL.GL_NUM_EXTENSIONS))
-        listed = [_text(GL.glGetStringi(GL.GL_EXTENSIONS, i)) for i in range(count)]
-    except Exception:  # noqa: BLE001 a context without indexed extension names lists them in one string
-        listed = _text(GL.glGetString(GL.GL_EXTENSIONS)).split()
-    return [name for name in listed if name]
-
-
-def _query_driver() -> RenderCapabilities:
-    """Read the current context; the baseline where that cannot be done."""
-    try:
-        from OpenGL import GL
-
-        version = GL.glGetString(GL.GL_VERSION)
-        if not version:
-            raise ValueError('no GL context is current')
-        limits: dict[str, int] = {}
-        for name, constant in _LIMITS:
-            try:
-                limits[name] = int(GL.glGetIntegerv(getattr(GL, constant)))
-            except Exception:  # noqa: BLE001 a limit the API does not define stays unreported
-                continue
-        try:
-            glsl = GL.glGetString(GL.GL_SHADING_LANGUAGE_VERSION)
-        except Exception:  # noqa: BLE001 older contexts do not answer; the version implies it
-            glsl = None
+        report = active.read_driver()
         caps = RenderCapabilities.from_strings(
-            version, _extension_names(), glsl=glsl, limits=limits, detected=True
+            report.version, report.extensions, glsl=report.glsl,
+            limits=report.limits, detected=True
         )
         log.info(
             'Render capabilities: %s %s.%s, GLSL %s, %d extensions, %d features',

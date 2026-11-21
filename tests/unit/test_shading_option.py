@@ -8,7 +8,7 @@ import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import shading
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 
 @pytest.mark.parametrize('chosen, document, expected', [

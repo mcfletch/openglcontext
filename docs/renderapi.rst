@@ -71,13 +71,13 @@ What the device can do
 ----------------------
 
 Code that needs a feature asks the device for it by name and never compares a
-version number. :class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`
+version number. :class:`~OpenGLContext.render.capabilities.RenderCapabilities`
 is made from the strings the driver reports (``GL_VERSION``, the shading
 language version and the extension names) and a dictionary of numeric limits:
 
 .. code-block:: python
 
-   from OpenGLContext.renderapi.capabilities import RenderCapabilities
+   from OpenGLContext.render.capabilities import RenderCapabilities
 
    device = RenderCapabilities.detect()          # the current context
    device.api, device.version, device.glsl_version
@@ -135,6 +135,53 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
        ``draw_buffer``, ``point_size_state``, ``read_depth``
      - present
      - never present
+
+The render package and the backends
+-----------------------------------
+
+``OpenGLContext.render`` imports no graphics API. It holds what the engine
+calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
+:mod:`~OpenGLContext.render.backend` (the object that stands for one API) and
+:mod:`~OpenGLContext.render.device` (the device interface).
+``OpenGLContext.backends`` holds the code that names an API's own calls and
+constants, one package for each API: ``gl`` imports ``OpenGL.GL``, ``gles``
+imports ``OpenGL.GLES3`` and loads no desktop binding, and ``common`` is pure
+Python that both use. A backend imports its own binding and ``common`` and never
+another backend, so the two OpenGL backends share logic only through ``common``.
+
+:func:`OpenGLContext.render.backend.current` answers the backend the calling
+thread draws with. A context activates its backend when it is made and each time
+it becomes current. A thread that activated none (a loader thread) takes the
+backend of the last activation, and a process that has activated none takes the
+backend ``OPENGLCONTEXT_API`` names. ``RenderCapabilities.detect()`` reads the
+context through that backend.
+
+:mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
+buffers, textures, samplers, programs and pipelines, records a ``Frame`` of
+render and compute passes, and submits it. The module holds:
+
+- enums for what every API names differently: ``TextureFormat``,
+  ``VertexFormat``, ``FilterMode``, ``MipmapMode``, ``WrapMode``,
+  ``CompareFunction``, ``BlendFactor``, ``BlendOperation``,
+  ``PrimitiveTopology``, ``CullMode``, ``FrontFace``, ``IndexFormat``,
+  ``LoadOp``, ``StoreOp`` and ``ShaderStage``. A backend maps each member to its
+  API's constant; no description holds an API constant;
+- frozen descriptions that check themselves when they are made:
+  ``TextureDescription``, ``SamplerDescription``, ``ProgramDescription``,
+  ``PipelineDescription`` (with ``VertexLayout``, ``BlendState``, ``DepthState``
+  and ``BindingLayout``) and ``RenderPassDescription`` (with
+  ``ColorAttachment`` and ``DepthAttachment``);
+- ``UniformBlockLayout.std140``, the byte offset, array stride and size of each
+  field of a uniform block under the std140 rules;
+- protocols for the resources and commands: ``Buffer``, ``Texture``,
+  ``Sampler``, ``Program``, ``Pipeline``, ``BindGroup``, ``Readback``,
+  ``RenderPassEncoder``, ``ComputePassEncoder``, ``Frame``, ``Surface`` and
+  ``Device``.
+
+The GL and ES render passes do not yet draw through the device; the extraction
+that moves them is in ``plans/RENDERING-BACKENDS.md``. The WebGPU
+implementation in ``OpenGLContext.renderapi.webgpu`` is written against
+``OpenGLContext.renderapi.rhi``, which names WebGPU's formats as strings.
 
 Shader source
 -------------

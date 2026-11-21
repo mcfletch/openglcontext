@@ -15,7 +15,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGLContext.renderapi import glcompat
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGL.GL import (
     glReadPixels, glReadBuffer, glGetIntegerv, glBindFramebuffer,
     glGetFramebufferAttachmentParameteriv,

@@ -3,7 +3,7 @@
 The engine's shaders are written once, as GLSL 330 core with ``#include`` and
 define injection (:mod:`OpenGLContext.passes.shadersource`).  A
 :class:`ShaderDialect` is the last step before a driver sees the text.  It is
-made from a device (:class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`)
+made from a device (:class:`~OpenGLContext.render.capabilities.RenderCapabilities`)
 and changes only what that device's shading language spells differently:
 
 desktop GL
@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = ['ShaderDialect', 'ShaderDialectError']
 

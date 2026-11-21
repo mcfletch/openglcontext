@@ -1,7 +1,7 @@
 """Shader source is written once, as GLSL 330 core, and each device gets its dialect.
 
 A :class:`ShaderDialect` is made from a device (a
-:class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`) and rewrites
+:class:`~OpenGLContext.render.capabilities.RenderCapabilities`) and rewrites
 the header and extension lines of a shader.  These cases build devices from
 strings; the last class compiles every shader in the package on a real ES
 context.
@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.renderapi.dialect import ShaderDialect, ShaderDialectError
 
 
@@ -338,7 +338,7 @@ class TestEveryShaderCompilesOnEs:
         from OpenGL import GL
 
         from OpenGLContext.passes import shadersource
-        from OpenGLContext.renderapi import capabilities
+        from OpenGLContext.render import capabilities
 
         # volume.frag is a template: the volume pass defines its modes and splices
         # in the style function of the plan, so it is built with a stand-in.

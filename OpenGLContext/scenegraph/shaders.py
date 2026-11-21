@@ -42,7 +42,7 @@ def glsl_version() -> list[int]:
     number is read where it is. The minor is the two digits of ``#version``:
     ``[3, 30]``, ``[3, 20]``.
     """
-    from OpenGLContext.renderapi.capabilities import parse_glsl_version
+    from OpenGLContext.render.capabilities import parse_glsl_version
     number = parse_glsl_version(glGetString(GL_SHADING_LANGUAGE_VERSION))
     return [number // 100, number % 100]
 
