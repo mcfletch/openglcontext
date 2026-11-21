@@ -14,8 +14,8 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
-from OpenGLContext.renderapi import glcompat
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render import immediate
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGL.GL import (
     glReadPixels, glReadBuffer, glGetIntegerv, glBindFramebuffer,
     glGetFramebufferAttachmentParameteriv,
@@ -91,7 +91,7 @@ def read_back_buffer(hud_height: int = 0, context: Any = None) -> tuple[Any, int
     # colour buffer is invalid unless the default framebuffer is current.
     glBindFramebuffer(GL_FRAMEBUFFER, 0)
     glReadBuffer(presented_buffer())
-    pixels = np.flipud(glcompat.read_pixels_rgb(0, y, width, height)).copy()
+    pixels = np.flipud(immediate.read_pixels_rgb(0, y, width, height)).copy()
     return pixels, width, height
 
 

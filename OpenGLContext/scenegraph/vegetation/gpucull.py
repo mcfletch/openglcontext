@@ -16,7 +16,7 @@ keeps the processor's.
 """
 from __future__ import annotations
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 import ctypes
 import logging
 import os
@@ -34,7 +34,7 @@ from OpenGL.GL import (
     glGetIntegerv, glGetUniformLocation, glMemoryBarrier, glUniform1i,
     glUniform1ui, glUniform3f, glUniform4fv, glUseProgram,
 )
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, InstanceBuffer
@@ -98,7 +98,7 @@ def gpu_cull_is_available() -> bool:
     global _AVAILABLE
     if _AVAILABLE is None:
         try:
-            from OpenGLContext.renderapi.capabilities import RenderCapabilities
+            from OpenGLContext.render.capabilities import RenderCapabilities
             device = RenderCapabilities.detect()
             _AVAILABLE = (device.has('compute') and device.has('storage_buffers')
                           and device.has('indirect_draw'))
@@ -290,7 +290,7 @@ class GPUCulledRows:
             return 0
         glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        data = glcompat.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
+        data = immediate.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
         return int(np.frombuffer(data, np.uint32).reshape(-1, 5)[part, 1])
 
     def visible_rows(self) -> np.ndarray:
@@ -299,7 +299,7 @@ class GPUCulledRows:
         if not kept:
             return np.zeros((0, INSTANCE_FLOATS), np.float32)
         glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-        data = glcompat.read_buffer(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
+        data = immediate.read_buffer(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
         return np.frombuffer(data, np.float32).reshape(kept, INSTANCE_FLOATS).copy()
 
     def release(self) -> None:

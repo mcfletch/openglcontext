@@ -10,7 +10,7 @@ import os
 import numpy as np
 
 from OpenGLContext import testingcontext
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.scenegraph.basenodes import (
     Appearance,
     Box,
@@ -77,7 +77,7 @@ def main():
 
         def _middle(self):
             width, height = self.getViewPort()
-            pixel = glcompat.read_pixels_rgb(width // 2, height // 2, 1, 1).reshape(-1)
+            pixel = immediate.read_pixels_rgb(width // 2, height // 2, 1, 1).reshape(-1)
             return ','.join(str(int(v)) for v in pixel[:3])
 
         def OnQuit(self, *a, **k):

@@ -23,7 +23,7 @@ from OpenGL.GL import (
     GL_BACK, GL_CCW, GL_CULL_FACE, GL_FRONT, glCullFace, glDisable, glEnable, glFrontFace,
 )
 from OpenGLContext import renderoptions
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha

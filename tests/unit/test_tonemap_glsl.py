@@ -8,7 +8,7 @@ back against :func:`OpenGLContext.passes.tonemapping.tone_map` and
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGLContext.renderapi import shaders
+from OpenGLContext.render import shading as shaders
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import _resolve_includes

@@ -9,7 +9,7 @@ from OpenGL.extensions import available
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import ArrayType
 from OpenGLContext.loaders import basisu
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from PIL import Image
 import weakref
 import logging

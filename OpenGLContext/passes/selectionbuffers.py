@@ -32,9 +32,10 @@ from OpenGL.GL import (
     glRenderbufferStorage, glTexImage2D, glTexParameteri, glViewport,
 )
 from OpenGLContext.arrays import array
-from OpenGLContext.renderapi import glcompat
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
-from OpenGLContext.renderapi.depthprobe import DepthProbe
+from OpenGLContext.render import immediate
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.depthprobe import DepthProbe
 import logging
 
 log = logging.getLogger(__name__)
@@ -253,9 +254,9 @@ class SelectionFBO:
         depth texture where it cannot.
         """
         if self.depth_texture is None:
-            return glcompat.read_depth_pixel(local_x, local_y)
+            return immediate.read_depth_pixel(local_x, local_y)
         if self._probe is None:
-            self._probe = DepthProbe()
+            self._probe = render_backend.current_gl().depth_probe()
         return self._probe.read(self.depth_texture, [(local_x, local_y)])[0]
 
 
@@ -280,7 +281,7 @@ class SelectionBufferFBO:
         self.id_texture: Optional[int] = None          # Object ID buffer (attachment 1)
         self.depth_renderbuffer: Optional[int] = None
         #: The depth attachment where the device cannot read depth back (ES):
-        #: a texture, which a :class:`~OpenGLContext.renderapi.depthprobe.DepthProbe`
+        #: a texture, which a :class:`~OpenGLContext.render.depthprobe.DepthProbe`
         #: samples.  ``None`` where a renderbuffer is read directly.
         self.depth_texture: Optional[int] = None
         self._probe: Optional[DepthProbe] = None
@@ -493,12 +494,12 @@ class SelectionBufferFBO:
         glClear(GL_DEPTH_BUFFER_BIT)
 
         # Clear ID attachment to 0 by drawing to only that buffer
-        glcompat.draw_to_attachments(1)
+        immediate.draw_to_attachments(1)
         glClearColor(0, 0, 0, 0)
         glClear(GL_COLOR_BUFFER_BIT)
 
         # Restore both draw buffers
-        glcompat.draw_to_attachments(0, 1)
+        immediate.draw_to_attachments(0, 1)
 
     def read_pixel(self, x: int, y: int) -> tuple[int, float]:
         """Read (object_id, depth) at one pixel straight from the FBO.
@@ -535,7 +536,7 @@ class SelectionBufferFBO:
     def depth_probe(self) -> DepthProbe:
         """The probe that reads this buffer's depth texture, made on first use."""
         if self._probe is None:
-            self._probe = DepthProbe()
+            self._probe = render_backend.current_gl().depth_probe()
         return self._probe
 
     def blit_to_screen(self, target_width: int, target_height: int) -> None:

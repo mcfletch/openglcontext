@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("glfw")
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext import texture
 from OpenGLContext.loaders import basisu
 from OpenGLContext.loaders.gltf import load_gltf

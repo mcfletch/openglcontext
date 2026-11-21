@@ -12,7 +12,7 @@ from PIL import Image
 
 from vrml import cache
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.passes.pbrpass import (
     MATERIAL_BLOCK_KEY, PBRShaderProgram, _pack_material_block, pack_material_block,
 )
@@ -174,7 +174,7 @@ class TestAnEditedMaterialsBlock:
         from OpenGL import GL
         GL.glBindBuffer(GL.GL_UNIFORM_BUFFER, buffer)
         try:
-            data = glcompat.read_buffer(GL.GL_UNIFORM_BUFFER, 0, nbytes)
+            data = immediate.read_buffer(GL.GL_UNIFORM_BUFFER, 0, nbytes)
         finally:
             GL.glBindBuffer(GL.GL_UNIFORM_BUFFER, 0)
         return np.frombuffer(data, dtype=np.float32)

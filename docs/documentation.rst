@@ -362,9 +362,10 @@ Rendering
   each pass does differently.
 
 - :doc:`Rendering APIs <renderapi>` -- the ``api`` field (desktop OpenGL,
-  OpenGL ES 3 and WebGPU), the device description every pass asks what a driver
-  can do, the shader dialect that rewrites GLSL 330 core for ES, the calls that
-  desktop GL and ES spell differently, and testing on each API.
+  OpenGL ES 3 and WebGPU), the render package and the backends, the device
+  description every pass asks what a driver can do, the shader dialect that
+  rewrites GLSL 330 core for ES, the calls that desktop GL and ES spell
+  differently, and testing on each API.
 
 Geometry and text
 ~~~~~~~~~~~~~~~~~

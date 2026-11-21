@@ -75,7 +75,8 @@ from OpenGL.EGL.devices import DeviceInfo, devices
 from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
 from OpenGL.EGL.EXT.platform_device import EGL_PLATFORM_DEVICE_EXT
 
-from OpenGLContext import renderoptions
+from OpenGLContext import backends, renderoptions
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
@@ -508,6 +509,8 @@ class PbufferContext:
     display: Any = None
     context: Any = None
     surface: Any = None
+    #: ``'gl'`` or ``'gles'``: the API the context was made for, and the backend made current with it.
+    api: str = 'gl'
 
     def __init__(self, width: int = 256, height: int = 256,
                  profile: str = 'core',
@@ -519,6 +522,7 @@ class PbufferContext:
                  api: str = 'gl') -> None:
         self.width = int(width)
         self.height = int(height)
+        self.api = api
         try:
             self.device = selectDevice(environ)
             self.display = openDisplay(self.device)
@@ -558,6 +562,7 @@ class PbufferContext:
             self.display, self.surface, self.surface, self.context
         ):
             raise EGLContextError('eglMakeCurrent failed')
+        render_backend.activate(backends.for_api(self.api))
 
     def flush(self) -> None:
         """Finish the frame so its pixels can be read back."""
@@ -572,6 +577,7 @@ class PbufferContext:
         if self.display is None:
             return
         _letGo(self.display, self.context)
+        render_backend.deactivate(backends.for_api(self.api))
         if self.surface is not None:
             EGL.eglDestroySurface(self.display, self.surface)
             self.surface = None

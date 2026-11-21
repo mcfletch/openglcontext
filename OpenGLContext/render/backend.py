@@ -1,0 +1,154 @@
+"""The object that stands for one graphics API, and which one the calling thread draws with.
+
+A :class:`Backend` is the API's side of everything the engine asks that is not a
+resource: what the current context reports about itself, the shader text its
+compiler takes, the calls the API spells its own way and the depth probe.  The
+implementations are the packages of ``OpenGLContext.backends``; this module names
+none of them and imports no API.  Callers use the module-level functions of
+:mod:`~OpenGLContext.render.shading` and :mod:`~OpenGLContext.render.immediate`,
+which answer through :func:`current`.
+
+A context activates its backend when it is made and each time it becomes current
+(:func:`activate`).  :func:`current` answers the calling thread's backend, then the
+last one any thread activated, then the one ``OPENGLCONTEXT_API`` names.
+"""
+from __future__ import annotations
+
+import importlib
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any, Optional, Protocol
+
+import numpy as np
+
+from OpenGLContext import renderoptions
+from OpenGLContext.render.capabilities import DriverReport
+from OpenGLContext.render.depthprobe import DepthProbe
+from OpenGLContext.render.device import DeviceUnavailable
+
+__all__ = ['Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'default_api', 'deactivate', 'use']
+
+
+class Backend(Protocol):
+    """One graphics API's backend: its name, and what its current context reports about itself."""
+
+    #: ``'gl'``, ``'gles'`` or ``'webgpu'``.
+    api: str
+
+    def context_key(self) -> Any:
+        """A hashable name for the API context that is current on this thread, or None where there is none."""
+
+    def read_driver(self) -> DriverReport:
+        """What the current context reports about itself; raises where no context is current."""
+
+
+
+class GLFamilyBackend(Backend, Protocol):
+    """A backend whose API is driven by calls on the current context: desktop OpenGL and OpenGL ES.
+
+    A WebGPU backend is not one; it makes a device (see :mod:`OpenGLContext.render.device`)
+    and records commands through it.  :func:`current_gl` answers the current backend as one of
+    these, or raises where it is not.
+    """
+
+    # -- shader text and compiling: see OpenGLContext.render.shading
+
+    def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
+        """``source`` as the API's compiler takes it; ``stage`` is ``'vertex'``, ``'fragment'``, ``'geometry'`` or ``'compute'``."""
+
+    def compile_shader(self, source: Any, shader_type: int) -> int:
+        """Compile source of any form ``render.shading.compileShader`` takes."""
+
+    def compile_program(self, *shaders: int, **named: Any) -> int:
+        """Link compiled shaders; ``validate=False`` skips validation."""
+
+    # -- calls made on the current context: see OpenGLContext.render.immediate
+
+    def depth_range(self, near: float, far: float) -> None: ...
+    def select_no_colour(self) -> None: ...
+    def draw_to_attachments(self, *attachments: int) -> None: ...
+    def read_buffer(self, target: int, offset: int, nbytes: int) -> bytes: ...
+    def read_pixels_rgb(self, x: int, y: int, width: int, height: int) -> np.ndarray: ...
+    def read_depth_pixel(self, x: int, y: int) -> float: ...
+
+    def read_texture_rgba(
+        self, texture: int, width: int, height: int, *, level: int = 0,
+        target: Optional[int] = None, layer: Optional[int] = None, floats: bool = True,
+    ) -> np.ndarray: ...
+
+    def polygon_mode(self, mode: int) -> bool: ...
+    def set_depth_clamp(self, enabled: bool) -> bool: ...
+    def set_program_point_size(self, enabled: bool) -> bool: ...
+    def set_seamless_cube_maps(self, enabled: bool) -> bool: ...
+
+    def depth_probe(self) -> DepthProbe:
+        """A new depth probe for the current context; see :mod:`OpenGLContext.render.depthprobe`."""
+
+
+_local = threading.local()
+_process: Optional[Backend] = None
+
+
+def default_api() -> str:
+    """The API a context uses where its definition names none: ``OPENGLCONTEXT_API``, else ``gl``."""
+    return renderoptions.env_choice('OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
+
+
+def activate(backend: Backend) -> None:
+    """Make ``backend`` the one the calling thread draws with, and the fallback for other threads."""
+    global _process
+    _local.backend = backend
+    _process = backend
+
+
+def deactivate(backend: Backend) -> None:
+    """Forget ``backend`` as this thread's and the process's backend, where it is still the one."""
+    global _process
+    if getattr(_local, 'backend', None) is backend:
+        _local.backend = None
+    if _process is backend:
+        _process = None
+
+
+@contextmanager
+def use(backend: Backend) -> Iterator[Backend]:
+    """Draw with ``backend`` for the body, and put the previous activation back after it."""
+    global _process
+    before_local, before_process = getattr(_local, 'backend', None), _process
+    activate(backend)
+    try:
+        yield backend
+    finally:
+        _local.backend = before_local
+        _process = before_process
+
+
+def current() -> Backend:
+    """The backend the calling thread draws with.
+
+    The thread's own activation comes first.  A thread that never activated one
+    (a loader or an upload thread) takes the last activation of any thread, and
+    a process that has activated none takes the backend of :func:`default_api`.
+    """
+    backend = getattr(_local, 'backend', None)
+    if backend is not None:
+        return backend  # type: ignore[no-any-return]  # a threading.local attribute is Any
+    if _process is not None:
+        return _process
+    return _named(default_api())
+
+
+def current_gl() -> GLFamilyBackend:
+    """The current backend as a call-driven one; :class:`~OpenGLContext.render.device.DeviceUnavailable` where it is WebGPU's."""
+    backend = current()
+    if backend.api not in ('gl', 'gles'):
+        raise DeviceUnavailable(
+            'the %s backend is not driven by calls on the current context' % (backend.api,))
+    return backend  # type: ignore[return-value]  # the gl and gles backends implement GLFamilyBackend
+
+
+def _named(api: str) -> Backend:
+    """The backend for ``api``, looked up in ``OpenGLContext.backends`` at the call so this module imports none."""
+    backends = importlib.import_module('OpenGLContext.backends')
+    return backends.for_api(api)  # type: ignore[no-any-return]  # a module found by name is Any

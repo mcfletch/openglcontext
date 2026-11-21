@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities, reset_detected as _reset_device
+from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
 
 log = logging.getLogger(__name__)
 

@@ -18,7 +18,7 @@ from OpenGL.GL import (
     glReadPixels, glViewport,
 )
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.passes import selectionbuffers
 from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferFBO
 
@@ -30,7 +30,7 @@ def gl_context(gl_window):
 
 def _fill_id_texture(rgba):
     """Clear ONLY the id attachment (attachment 1) to an encoded RGBA colour."""
-    glcompat.draw_to_attachments(1)
+    immediate.draw_to_attachments(1)
     glClearColor(*[c / 255.0 for c in rgba])
     glClear(GL_COLOR_BUFFER_BIT)
 

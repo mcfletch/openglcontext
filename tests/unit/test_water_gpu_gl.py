@@ -25,7 +25,7 @@ try:
     import glfw
     import numpy as np
     from OpenGL import GL as gl
-    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext import testingcontext
     from OpenGLContext.scenegraph.basenodes import sceneGraph, Viewpoint
     from OpenGLContext.scenegraph.appearance import Appearance

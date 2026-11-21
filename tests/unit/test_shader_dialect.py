@@ -1,18 +1,20 @@
 """Shader source is written once, as GLSL 330 core, and each device gets its dialect.
 
-A :class:`ShaderDialect` is made from a device (a
-:class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`) and rewrites
-the header and extension lines of a shader.  These cases build devices from
-strings; the last class compiles every shader in the package on a real ES
-context.
+The ES backend's :class:`ShaderDialect` is made from a device (a
+:class:`~OpenGLContext.render.capabilities.RenderCapabilities`) and rewrites
+the header and extension lines of a shader; the desktop backend's text step
+returns the source.  These cases build devices from strings; the last class
+compiles every shader in the package on a real ES context.
 """
 
 import re
 
 import pytest
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
-from OpenGLContext.renderapi.dialect import ShaderDialect, ShaderDialectError
+from OpenGLContext.backends.gl import dialect as gl_dialect
+from OpenGLContext.backends.gles.dialect import ShaderDialect
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.shading import ShaderDialectError
 
 
 def device(version, extensions=()):
@@ -35,11 +37,12 @@ def lines(text):
 
 class TestDesktop:
     def test_a_desktop_device_gets_the_source_unchanged(self):
-        assert ShaderDialect.for_device(device('4.6')).translate(FRAGMENT) == FRAGMENT
+        assert gl_dialect.translate(FRAGMENT) == FRAGMENT
+        assert gl_dialect.translate(FRAGMENT, 'fragment') == FRAGMENT
 
     def test_a_source_with_no_version_line_is_unchanged(self):
         text = 'void main() {}\n'
-        assert ShaderDialect.for_device(device('4.6')).translate(text) == text
+        assert gl_dialect.translate(text) == text
 
 
 class TestEsHeader:
@@ -338,7 +341,7 @@ class TestEveryShaderCompilesOnEs:
         from OpenGL import GL
 
         from OpenGLContext.passes import shadersource
-        from OpenGLContext.renderapi import capabilities
+        from OpenGLContext.render import capabilities
 
         # volume.frag is a template: the volume pass defines its modes and splices
         # in the style function of the plan, so it is built with a stand-in.

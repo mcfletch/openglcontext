@@ -14,7 +14,7 @@ a context and caches the choice across frames.
 """
 from __future__ import annotations
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 import contextlib
 import threading
 import weakref
@@ -575,7 +575,7 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
             glReadPixels(px, py, 1, 1, read_format, GL_UNSIGNED_BYTE, pixel)
             lpixel = int(pixel.view('<I')[0])
             paths = id_map.get(lpixel, [])
-            depth_pixel[0][0] = glcompat.read_depth_pixel(px, py)
+            depth_pixel[0][0] = immediate.read_depth_pixel(px, py)
             for event in event_set:
                 if missed is not None and not paths:
                     missed.append(event)
@@ -2360,7 +2360,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         self.matrix = frame.modelView
         polygons = self.polygonMode( frame )
         if polygons is not None:
-            glcompat.polygon_mode( polygons )
+            immediate.polygon_mode( polygons )
 
     def _drawBackground( self, frame: 'ViewFrame' ) -> None:
         """Clear the view the pass is looking through to its background.
@@ -2408,7 +2408,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def _endView( self, frame: 'ViewFrame' ) -> None:
         """Undo what :meth:`_beginView` set that the next view must not inherit."""
         if self.polygonMode( frame ) is not None:
-            glcompat.polygon_mode( GL_FILL )
+            immediate.polygon_mode( GL_FILL )
 
     def setupViewLighting( self, matrix: Any, lighting: Optional['Lighting'],
                            fitted: bool = False ) -> None:

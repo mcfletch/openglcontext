@@ -6,6 +6,10 @@ merged into it. Direction set 2026-11-21: GL, GLES and WebGPU are independent ba
 behind one device interface, with every API-specific call inside its backend (the
 extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGPU's
 remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
+Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
+device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
+`backends/{gl,gles,webgpu,common}` exist and the banned-import rule holds the list.
+Seams 2 to 9 are open.
 
 ## Decision
 
@@ -305,6 +309,14 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    banned-import rule with the full current list as exceptions. `renderapi/capabilities.py`,
    `dialect.py`, `shaders.py`, `glcompat.py` and `depthprobe.py` move into the backends or
    `render/`. WebGPU moves under `backends/webgpu/` and implements the same protocols.
+   Landed 2026-11-21: `render/{device,capabilities,backend,shading,immediate,depthprobe}.py`;
+   `backends/{gl,gles,common}` hold the text step, compile and link, the immediate calls and the
+   depth probe, and `backends/webgpu` is a stub that makes the existing `renderapi/webgpu`
+   device. `renderapi/rhi.py` and `renderapi/webgpu/` stay where they are and still speak
+   WebGPU's string vocabulary; moving them under `backends/webgpu/` onto `render.device` is
+   a later seam. `tools/gl_surface.py` went from 2,702 calls in 155
+   modules to 2,609 in 151 (the 93 calls moved into the backends); the banned-import list has
+   148 modules.
 2. Uniform blocks: the 197 loose `glUniform*` calls in 29 files become blocks (also a GL win).
 3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
    `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.

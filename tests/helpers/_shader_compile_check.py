@@ -18,7 +18,7 @@ sys.path.insert(0, REPO_ROOT)
 
 from OpenGL import error
 from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER
-from OpenGLContext.renderapi import shaders as S
+from OpenGLContext.render import shading as S
 
 from OpenGLContext.context import Context
 from OpenGLContext.passes import shaderpass as SP

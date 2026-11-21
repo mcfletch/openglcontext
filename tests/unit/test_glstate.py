@@ -7,7 +7,7 @@ the next view, the next pass or the next frame.
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGLContext.renderapi.shaders import compileProgram, compileShader
+from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext.passes import glstate
 

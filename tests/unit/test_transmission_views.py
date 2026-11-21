@@ -16,7 +16,7 @@ from OpenGL.GL import (
     glScissor, glViewport,
 )
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.multiview.views import View, ViewLayout, ViewStyle
 from OpenGLContext.passes import renderpass
@@ -40,7 +40,7 @@ def _clear_rect(rect, colour):
 
 
 def _texture_pixels(buffer):
-    return glcompat.read_texture_rgba(buffer.tex, buffer.w, buffer.h, floats=False)[..., :3]
+    return immediate.read_texture_rgba(buffer.tex, buffer.w, buffer.h, floats=False)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')

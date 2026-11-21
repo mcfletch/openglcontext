@@ -107,7 +107,7 @@ def compute_is_available() -> bool:
     if _AVAILABLE is not None:
         return _AVAILABLE
     try:
-        from OpenGLContext.renderapi.capabilities import RenderCapabilities
+        from OpenGLContext.render.capabilities import RenderCapabilities
         device = RenderCapabilities.detect()
         _AVAILABLE = device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses
@@ -489,7 +489,7 @@ def _pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
 def _compile(name: str) -> int:
     """Compile and link one compute shader from the shader directory."""
     from OpenGL.GL import GL_COMPUTE_SHADER
-    from OpenGLContext.renderapi import shaders as GL_shaders
+    from OpenGLContext.render import shading as GL_shaders
     from OpenGLContext.passes.shadersource import SHADER_DIR
     with open(os.path.join(SHADER_DIR, name)) as source:
         text = source.read()

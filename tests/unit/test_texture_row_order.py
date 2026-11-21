@@ -12,7 +12,7 @@ import numpy as np
 from OpenGL import GL
 from PIL import Image
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.texture import CubeTexture, Texture
 from OpenGLContext.texturecache import TextureCache
 
@@ -27,7 +27,7 @@ def top_and_bottom(size=(4, 4)):
 
 
 def rows(target, binding, texture):
-    return glcompat.read_texture_rgba(texture, 4, 4, target=target, floats=False)[..., :3]
+    return immediate.read_texture_rgba(texture, 4, 4, target=target, floats=False)[..., :3]
 
 
 def test_a_2d_texture_holds_the_bottom_of_the_image_first(gl_context):

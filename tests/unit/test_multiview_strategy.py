@@ -11,7 +11,7 @@ import pytest
 from OpenGLContext.multiview import strategy as multiview
 from OpenGLContext.multiview.strategy import MultiviewCapabilities
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.contextdefinition import ContextDefinition
 
 

@@ -1,0 +1,69 @@
+"""The desktop OpenGL backend object."""
+from __future__ import annotations
+
+from typing import Any
+
+from OpenGL import GL, platform
+
+from OpenGLContext.backends.common.driver import LIMITS, text
+from OpenGLContext.backends.gl import depthprobe, dialect, immediate, shaders
+from OpenGLContext.render.capabilities import DriverReport
+
+__all__ = ['GLBackend']
+
+
+class GLBackend:
+    """Desktop OpenGL, reached through ``OpenGL.GL``."""
+
+    api = 'gl'
+
+    translate_shader = staticmethod(dialect.translate)
+    compile_shader = staticmethod(shaders.compile_shader)
+    compile_program = staticmethod(shaders.compile_program)
+
+    depth_range = staticmethod(immediate.depth_range)
+    select_no_colour = staticmethod(immediate.select_no_colour)
+    draw_to_attachments = staticmethod(immediate.draw_to_attachments)
+    read_buffer = staticmethod(immediate.read_buffer)
+    read_pixels_rgb = staticmethod(immediate.read_pixels_rgb)
+    read_depth_pixel = staticmethod(immediate.read_depth_pixel)
+    read_texture_rgba = staticmethod(immediate.read_texture_rgba)
+    polygon_mode = staticmethod(immediate.polygon_mode)
+    set_depth_clamp = staticmethod(immediate.set_depth_clamp)
+    set_program_point_size = staticmethod(immediate.set_program_point_size)
+    set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
+
+    depth_probe = staticmethod(depthprobe.DepthProbe)
+
+    def context_key(self) -> Any:
+        """The handle of the GL context current on this thread, or None."""
+        try:
+            return platform.GetCurrentContext() or None
+        except Exception:  # noqa: BLE001 asked before PyOpenGL has a platform; there is no context to name
+            return None
+
+    def read_driver(self) -> DriverReport:
+        """The current context's version, shading-language version, extensions and limits."""
+        version = GL.glGetString(GL.GL_VERSION)
+        if not version:
+            raise ValueError('no GL context is current')
+        limits: dict[str, int] = {}
+        for name, constant in LIMITS:
+            try:
+                limits[name] = int(GL.glGetIntegerv(getattr(GL, constant)))
+            except Exception:  # noqa: BLE001 a limit the API does not define stays unreported
+                continue
+        try:
+            glsl = GL.glGetString(GL.GL_SHADING_LANGUAGE_VERSION)
+        except Exception:  # noqa: BLE001 older contexts do not answer; the version implies it
+            glsl = None
+        return DriverReport(version, tuple(self._extension_names()), glsl, limits)
+
+    @staticmethod
+    def _extension_names() -> list[str]:
+        try:
+            count = int(GL.glGetIntegerv(GL.GL_NUM_EXTENSIONS))
+            listed = [text(GL.glGetStringi(GL.GL_EXTENSIONS, i)) for i in range(count)]
+        except Exception:  # noqa: BLE001 a context without indexed extension names lists them in one string
+            listed = text(GL.glGetString(GL.GL_EXTENSIONS)).split()
+        return [name for name in listed if name]

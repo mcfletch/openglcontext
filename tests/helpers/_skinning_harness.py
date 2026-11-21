@@ -46,7 +46,7 @@ from OpenGLContext.character.model import CharacterModel
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.loaders.gltf import load_gltf, parse_gltf
 from OpenGLContext.loaders.gltf.animation import quat_xyzw_to_vrml_rows
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.scenegraph import pbrmesh, skinning
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.basenodes import DirectionalLight, sceneGraph, Transform
@@ -117,7 +117,7 @@ def compare(model_path, _out_dir):
             self._frame += 1
             if self._frame in (6, 12):
                 width, height = self.getViewPort()
-                frames[self._stage] = glcompat.read_pixels_rgb(0, 0, width, height).reshape(-1).copy()
+                frames[self._stage] = immediate.read_pixels_rgb(0, 0, width, height).reshape(-1).copy()
                 if self._stage == 0:
                     meshes = list(_walk_meshes(self.models[0].group))
                     report['skin_on_gpu'] = int(
@@ -290,7 +290,7 @@ def shadows(model_path, out_dir):
             if self._frame in (8, 16):
                 width, height = self.getViewPort()
                 stage = 0 if self._frame == 8 else 1
-                frames[stage] = glcompat.read_pixels_rgb(0, 0, width, height)[::-1].copy()
+                frames[stage] = immediate.read_pixels_rgb(0, 0, width, height)[::-1].copy()
                 if stage == 0:
                     stats = getattr(self, 'renderStats', None)
                     report['instanced'] = int(getattr(stats, 'instances', 0))
@@ -385,7 +385,7 @@ def compute(model_path, _out_dir):
             if palette is None or self.crowd._skeleton is None:  # noqa: SLF001 Crowd offers no public view of its compute skeleton
                 return
             glBindBuffer(GL_TEXTURE_BUFFER, palette.buffer)
-            raw = glcompat.read_buffer(GL_TEXTURE_BUFFER, 0,
+            raw = immediate.read_buffer(GL_TEXTURE_BUFFER, 0,
                                        palette.used * MATRIX_FLOATS * 4)
             glBindBuffer(GL_TEXTURE_BUFFER, 0)
             read = np.frombuffer(bytes(raw), dtype='<f4').reshape(-1, 4, 4)
@@ -563,7 +563,7 @@ def blend(model_path, _out_dir):
             if buffer.capacity < wanted:
                 return
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer.name)
-            raw = glcompat.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, wanted)
+            raw = immediate.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, wanted)
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0)
             read = np.frombuffer(bytes(raw), dtype='<f4').reshape(
                 count, joints, 3, 4)

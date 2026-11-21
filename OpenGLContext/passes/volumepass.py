@@ -22,7 +22,7 @@ from typing import Any, Optional, cast
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.renderapi.shaders import compileProgram, compileShader
+from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go

@@ -97,6 +97,15 @@ OpenGLContext/
 │   │                 # graph, kept in step once a frame -- no GL
 │   └── vehicle.py    # A road vehicle's motor, tyres, wind and impacts as
 │                     # scene nodes -- docs/audio.rst#audio-vehicle
+├── backends/         # The graphics APIs, one package each -- docs/renderapi.rst
+│   ├── common/       # Pure Python the backends share; no API import: shader
+│   │                 # text parsing, draw-buffer and pixel arithmetic, depth
+│   │                 # probe shaders, the driver's limit names
+│   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
+│   │                 # text step, compile, immediate calls, depth probe
+│   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
+│   │                 # ShaderDialect, the ES compile and the ES forms of each call
+│   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -437,23 +446,25 @@ OpenGLContext/
 │                     # as Proxy, ContactRule, RigidSystem the engines' base -- no GL
 ├── renderapi/        # Everything that names one graphics API -- docs/renderapi.rst,
 │   │                 # plans/RENDERING-BACKENDS.md
-│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
-│   │                 # language, extensions, limits and named features, from the
-│   │                 # driver's strings -- no GL until detect()
 │   ├── contexts.py   # The api field's values, the ES versions to try, which
 │   │                 # window systems make which API's contexts -- no GL
-│   ├── dialect.py    # ShaderDialect: GLSL 330 core rewritten for an ES device,
-│   │                 # and what it refuses -- no GL
-│   ├── shaders.py    # compileShader and compileProgram: every engine compile
-│   │                 # goes through the current device's dialect
-│   ├── glcompat.py   # The calls desktop GL and ES spell differently: depth range,
-│   │                 # draw buffers, pixel, buffer and texture read-back, polygon mode
-│   ├── depthprobe.py # Depth read where the API cannot read it, by sampling a
-│   │                 # depth texture into colour pixels
-│   ├── rhi.py        # The render device interface: buffers, textures, pipelines,
-│   │                 # bind groups, render passes -- no GL
+│   ├── rhi.py        # The WebGPU device's interface: buffers, textures, pipelines,
+│   │                 # bind groups, render passes, with WebGPU's format names -- no GL
 │   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
 │                     # and WgpuSurface, a window's surface
+├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
+│   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
+│   │                 # a thread draws with
+│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
+│   │                 # language, extensions, limits and named features, from the
+│   │                 # driver's strings; detect() reads through the backend
+│   ├── depthprobe.py # Depth read where the API cannot read it: the byte
+│   │                 # encoding and the probe's interface
+│   ├── device.py     # The device interface: enums, descriptions, protocols
+│   ├── immediate.py  # The calls the APIs spell differently (depth range,
+│   │                 # draw buffers, read-back, polygon mode), on the current backend
+│   └── shading.py    # compileShader, compileProgram and translate, on the
+│                     # current backend; ShaderDialectError
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes

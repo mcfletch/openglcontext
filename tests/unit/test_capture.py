@@ -51,7 +51,7 @@ def _patch_gl(monkeypatch, width, height, fill, has_back_buffer=True):
         rows = [[tuple(fill(px, y + py)) for px in range(w)] for py in range(h)]
         return np.array(rows, dtype=np.uint8)
 
-    monkeypatch.setattr(capture.glcompat, 'read_pixels_rgb', fake_read)
+    monkeypatch.setattr(capture.immediate, 'read_pixels_rgb', fake_read)
 
 
 def test_read_back_buffer_flips_to_top_down(monkeypatch):

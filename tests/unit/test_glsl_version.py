@@ -7,7 +7,7 @@ with before the digits can be read.
 
 import pytest
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.scenegraph.shaders import glsl_version
 from OpenGLContext.scenegraph import shaders
 

@@ -30,7 +30,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'lum': -1.0}
 try:
     import glfw
-    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
 

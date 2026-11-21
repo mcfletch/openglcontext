@@ -39,6 +39,79 @@ def imports_an_api(tree: ast.AST) -> bool:
     return False
 
 
+def imported_modules(tree: ast.AST) -> list[str]:
+    """Every module an import statement names, ``from OpenGL import GL`` as ``OpenGL.GL``."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            found.append(node.module)
+            found.extend('%s.%s' % (node.module, alias.name) for alias in node.names)
+        elif isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+    return found
+
+
+#: What each backend may import of ``OpenGL`` besides its own binding: the ES backend loads no desktop
+#: binding, so these top-level names under ``OpenGL`` are refused to it.
+DESKTOP_BINDINGS = ('GL', 'GLU', 'GLUT', 'GLE', 'GLX', 'WGL', 'AGL', 'CGL')
+
+
+def _backend_of(module: str) -> str | None:
+    """The backend package ``OpenGLContext.backends.<name>`` names, or None for any other module."""
+    parts = module.split('.')
+    if parts[:2] == ['OpenGLContext', 'backends'] and len(parts) > 2:
+        return parts[2]
+    return None
+
+
+def boundary_violations(root: Path = ROOT) -> list[str]:
+    """What the tree imports that the layering forbids, one sentence each.
+
+    ``render/`` and ``backends/common/`` import no graphics API, ``render/`` imports no
+    backend, a backend imports no other backend but ``common``, and ``backends/gles`` imports
+    no desktop binding.
+    """
+    problems: list[str] = []
+    for path in sorted(root.rglob('*.py')):
+        relative = path.relative_to(root)
+        parts = relative.parts
+        try:
+            modules = imported_modules(ast.parse(path.read_text(encoding='utf-8')))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        where = str(relative)
+        if parts[0] == 'render':
+            problems.extend('%s imports %s: render/ names no API' % (where, m)
+                            for m in modules if m.split('.')[0] in API_MODULES)
+            problems.extend('%s imports %s: render/ names no backend' % (where, m)
+                            for m in modules if _backend_of(m) is not None or m == 'OpenGLContext.backends')
+        elif parts[0] == 'backends' and len(parts) > 2:
+            own = parts[1]
+            if own == 'common':
+                problems.extend('%s imports %s: backends/common names no API' % (where, m)
+                                for m in modules if m.split('.')[0] in API_MODULES)
+            for module in modules:
+                other = _backend_of(module)
+                if other is not None and other not in (own, 'common'):
+                    problems.append('%s imports %s: a backend never imports another backend' % (where, module))
+            if own == 'gles':
+                for module in modules:
+                    pieces = module.split('.')
+                    if pieces[0] == 'OpenGL' and len(pieces) > 1 and pieces[1] in DESKTOP_BINDINGS:
+                        problems.append('%s imports %s: the ES backend loads no desktop binding' % (where, module))
+    return problems
+
+
+def api_importers(root: Path = ROOT) -> list[str]:
+    """The ``OpenGLContext/``-relative paths of the modules outside ``backends/`` that import an API."""
+    return sorted('OpenGLContext/' + name for name, entry in survey(root).items() if entry['imports'])
+
+
+def ruff_block(root: Path = ROOT) -> str:
+    """The ``per-file-ignores`` lines of pyproject.toml that allow ``api_importers`` to import an API."""
+    return ''.join('"%s" = ["TID251"]\n' % name for name in api_importers(root))
+
+
 def gl_calls(tree: ast.AST) -> list[str]:
     found = []
     for node in ast.walk(tree):
@@ -86,7 +159,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--files', metavar='PACKAGE', help='list the files of one package')
     parser.add_argument('--functions', type=int, metavar='N', help='the N commonest gl functions')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--ruff', action='store_true', help='print the per-file-ignores block of modules that import an API')
     arguments = parser.parse_args(argv)
+    if arguments.ruff:
+        sys.stdout.write(ruff_block())
+        return 0
     modules = survey()
     table = by_package(modules)
     if arguments.json:

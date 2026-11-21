@@ -24,7 +24,7 @@ import pytest
 
 from vrml.vrml97 import transformmatrix
 
-from OpenGLContext.renderapi.capabilities import RenderCapabilities
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.testing.glcontext import gl_available, hidden_window
 
 from OpenGLContext.scenegraph.quadrics import Sphere, Cone, lod_phi

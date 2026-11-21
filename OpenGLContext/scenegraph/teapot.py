@@ -17,7 +17,7 @@ the frame costs far fewer triangles.  A scene that wants a particular density --
 a coarse mesh whose facets are meant to be seen, or one sized to match a
 technique's tolerances -- sets the ``steps`` field and takes distance out of it.
 """
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -424,12 +424,12 @@ class Teapot(nodetypes.Geometry, node.Node):
             # the cull state, which turns the front face over under a mirror.
             apply_winding_cull(mode, True, True)
             if not self.solid:
-                glcompat.polygon_mode(GL_LINE)
+                immediate.polygon_mode(GL_LINE)
             self._draw_shader_array(bufs['base_vao'], bufs['base_count'])
             if self.lid:
                 self._draw_shader_array(bufs['lid_vao'], bufs['lid_count'])
             if not self.solid:
-                glcompat.polygon_mode(GL_FILL)
+                immediate.polygon_mode(GL_FILL)
 
         self._with_scaled_matrix(mode, shader_program, draw)
 

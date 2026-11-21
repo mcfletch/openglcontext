@@ -10,7 +10,7 @@ cylinder.
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGLContext.renderapi import shaders
+from OpenGLContext.render import shading as shaders
 
 from OpenGLContext.scenegraph import zones
 from OpenGLContext.passes.shadersource import _resolve_includes
