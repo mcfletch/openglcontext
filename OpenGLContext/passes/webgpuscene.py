@@ -19,6 +19,7 @@ import numpy as np
 
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
@@ -35,7 +36,7 @@ __all__ = [
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
-    'half_panorama', 'panorama_tail', 'box_corners', 'cube_face_clip', 'world_corners',
+    'half_panorama', 'panorama_tail', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -377,7 +378,7 @@ def vertex_extras(arrays: Any) -> bytes:
     return rows.tobytes()
 
 
-def _box_weights(size: int) -> np.ndarray:
+def box_weights(size: int) -> np.ndarray:
     """The ``(max(size // 2, 1), size)`` matrix that averages a row of ``size`` texels down to half as many.
 
     Each output texel covers an equal share of the source row, so an even size averages
@@ -406,8 +407,8 @@ def _halve(level: np.ndarray) -> np.ndarray:
             wide = wide[:, 0::2] + wide[:, 1::2]
             count *= 2
         return ((wide + count // 2) // count).astype(np.uint8)
-    reduced = np.einsum('oy,yxc->oxc', _box_weights(height), level.astype(np.float64))
-    reduced = np.einsum('px,oxc->opc', _box_weights(width), reduced)
+    reduced = np.einsum('oy,yxc->oxc', box_weights(height), level.astype(np.float64))
+    reduced = np.einsum('px,oxc->opc', box_weights(width), reduced)
     return np.asarray(np.floor(reduced + 0.5), dtype=np.uint8)
 
 
@@ -601,7 +602,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                exposure: float, tone_curve: int, linear: bool, document: bool = False,
                fog: Optional[tuple[int, float, Sequence[float]]] = None,
                viewport: Sequence[float] = (1.0, 1.0),
-               ibl: tuple[int, float, float] = (0, 1.0, 1.0), eye_to_world: Any = None,
+               ibl: tuple[int, float, float, float] = (0, 1.0, 1.0, 0.0), eye_to_world: Any = None,
                hdr: bool = False) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
@@ -609,8 +610,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     document gives as displayed colours (a background's).  ``fog`` is
     :func:`fog_parameters`'s answer; none is no fog.  ``viewport`` is the target's
     size in pixels, which a point's size in pixels is placed against.  ``ibl`` is the
-    environment light's mode (0 off, 1 the analytic sky), its intensity and the
-    studio fill of a non-metal, and ``eye_to_world`` the inverse of the camera's
+    environment light's mode (0 off, 1 the analytic sky, 2 the prefiltered probe), its intensity, the
+    studio fill of a non-metal and the highest mip level of the probe's specular map, and ``eye_to_world`` the inverse of the camera's
     view, which turns an eye-space direction into the sky's.  ``hdr`` draws linear
     colour for the bloom composite to tone-map.
     """
@@ -621,7 +622,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
         (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
         (float(mode), float(viewport[0]), float(viewport[1]), 1.0 if hdr else 0.0),
-        (float(ibl[0]), float(ibl[1]), float(ibl[2]), 0.0),
+        (float(ibl[0]), float(ibl[1]), float(ibl[2]), float(ibl[3])),
     ], dtype=np.float32).tobytes()
     head += matrix_bytes(np.eye(4) if eye_to_world is None else eye_to_world)
     packed = b''.join(light.pack() for light in held)
@@ -780,6 +781,8 @@ class Walked:
     #: The paths of the Viewpoints and NavigationInfos, which bind as the GL pass binds them.
     viewpoints: list[Any] = field(default_factory=list)
     navigations: list[Any] = field(default_factory=list)
+    #: The image-based lights the scene lights itself by: ImageBasedLight nodes, and the EnvironmentLights that have one.
+    image_lights: list[tuple[Any, Any]] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -805,8 +808,9 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     under the same parent and leaves holding this walk's: a path that is kept answers its
     transform from the scenegraph's cache, where a new one works it out.
 
-    A light that is not on, an environment light and a texture projector are
-    left out, as the GL pass leaves them out of its lamps.
+    A light that is not on and a texture projector are left out, as the GL pass leaves them out of
+    its lamps.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
+    ``image_lights`` for the environment probe.
     """
     from OpenGLContext.scenegraph import fog as fognode
     from OpenGLContext.scenegraph import nodepath
@@ -828,8 +832,13 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
             found.viewpoints.append(path)
         elif isinstance(node, nodetypes.NavigationInfo):
             found.navigations.append(path)
+        elif isinstance(node, ImageBasedLight):
+            found.image_lights.append((node, path))
         elif isinstance(node, nodetypes.Light):
-            if isinstance(node, x3dnodes.EnvironmentLight) or is_projector(node):
+            if isinstance(node, x3dnodes.EnvironmentLight):
+                found.image_lights.append((node, path))
+                continue
+            if is_projector(node):
                 continue
             if getattr(node, 'on', False):
                 found.lights.append((node, path))

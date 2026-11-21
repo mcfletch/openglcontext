@@ -340,6 +340,9 @@ OpenGLContext/
 │   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
 │   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
 │   │                 # vertex and uniform packing, light records, the scene walk
+│   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it
+│   │                 # is made of, and the irradiance, specular and BRDF textures
+│   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
 │   └── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
@@ -570,7 +573,8 @@ OpenGLContext/
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # pbr_lit.wgsl, the WebGPU pass's lit surface
+│                     # pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # ibl.wgsl, its post-process and environment probe passes
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
 │   └── audio.py      # RecordingAudio: an Audio that plays nothing and records

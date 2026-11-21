@@ -307,11 +307,12 @@ normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
 can hold, have a cube of six faces (:ref:`webgpu-point-shadows`).  Up to four lights cast
 at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
 ``shadowMapResolution`` sets the map size (2048).  A scene's ``Viewpoint`` and
-``NavigationInfo`` bind as they do for GL.  Image-based light is the analytic sky
-of GL's ``ibl='analytic'``: ``off`` draws the flat ambient fill, ``analytic``,
-``auto`` and ``full`` draw the sky (``full`` is the sky as well, since there is no
-prefiltered probe), a document's own lighting draws none, and ``iblIntensity`` and
-``iblStudioFill`` scale it as they do on GL.  Bloom (``bloom`` and
+``NavigationInfo`` bind as they do for GL.  Image-based light follows GL's ``ibl``:
+``off`` draws the flat ambient fill, ``analytic`` the studio sky, and ``full`` a
+prefiltered probe of the scene's image-based light, a panorama, a face set or the
+studio (:ref:`webgpu-environment-probe`).  ``auto`` is the probe on a hardware adapter
+and the sky on a software one.  A document's own lighting draws no studio, and
+``iblIntensity`` and ``iblStudioFill`` scale the light as they do on GL.  Bloom (``bloom`` and
 ``OPENGLCONTEXT_BLOOM``) draws the scene as linear HDR into a half-float target,
 blurs what is brighter than 1 at half size (five horizontal and five vertical
 passes) and composites it at strength 0.6 through the frame's tone curve and
@@ -322,7 +323,6 @@ the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
 What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow,
-a prefiltered environment probe,
 transmission, order-independent transparency, the material
 extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture

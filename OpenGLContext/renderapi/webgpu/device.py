@@ -30,6 +30,11 @@ _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'
 #: The spellings of an environment variable that mean no.
 _OFF = ('', '0', 'false', 'no', 'off')
 _STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT'}
+#: The view of a texture each kind of texture binding reads.
+_VIEW_DIMENSION = {
+    'texture': '2d', 'texture-array': '2d-array', 'texture-cube-array': 'cube-array',
+    'depth-texture-array': '2d-array', 'depth-cube-array': 'cube-array',
+}
 
 
 def _wgpu() -> Any:
@@ -116,6 +121,7 @@ class _Texture(rhi.Texture):
         else:
             self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
         self._layer_views: dict[int, Any] = {}
+        self._views: dict[tuple, Any] = {}
 
     def layer_view(self, layer: int) -> Any:
         """A view of one layer, as a pass draws into it."""
@@ -126,13 +132,50 @@ class _Texture(rhi.Texture):
                 dimension='2d', base_array_layer=layer, array_layer_count=1)
         return self._layer_views[layer]
 
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0) -> None:
+    def target_view(self, layer: int, level: int) -> Any:
+        """A view of one mip level of one layer, as a pass draws into it."""
+        if not 0 <= level < self.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
+        if not 0 <= layer < max(self.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(self.layers, 1)))
+        key = ('target', layer, level)
+        if key not in self._views:
+            self._views[key] = self.wgpu.create_view(
+                dimension='2d', base_array_layer=layer, array_layer_count=1,
+                base_mip_level=level, mip_level_count=1)
+        return self._views[key]
+
+    def view_as(self, dimension: str, levels: Optional[tuple[int, int]] = None) -> Any:
+        """The view a bind group reads: ``dimension`` over every layer and over ``levels`` (first, count) or all."""
+        if levels is None:
+            if dimension == self.view_dimension():
+                return self.view
+            levels = (0, self.mip_levels)
+        first, count = levels
+        if first < 0 or count < 1 or first + count > self.mip_levels:
+            raise ValueError('mip levels %d to %d are not in a texture of %d levels'
+                             % (first, first + count - 1, self.mip_levels))
+        key = (dimension, first, count)
+        if key not in self._views:
+            self._views[key] = self.wgpu.create_view(
+                dimension=dimension, base_mip_level=first, mip_level_count=count)
+        return self._views[key]
+
+    def view_dimension(self) -> str:
+        """The dimension of :attr:`view`, the view of the whole texture."""
+        if self.cube:
+            return 'cube-array'
+        return '2d-array' if self.layers else '2d'
+
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0, layer: int = 0) -> None:
         self._device._alive()
         array = np.ascontiguousarray(texels)
         if array.ndim != 3:
             raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (array.shape,))
         if not 0 <= level < self.mip_levels:
             raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
+        if not 0 <= layer < max(self.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(self.layers, 1)))
         height, width, channels = array.shape
         pixel = rhi.bytes_per_pixel(self.format)
         level_width, level_height = max(self.width >> level, 1), max(self.height >> level, 1)
@@ -142,16 +185,18 @@ class _Texture(rhi.Texture):
                              'or does not match its %s texels'
                              % (array.shape, x, y, level_width, level_height, self.format))
         self._device.wgpu.queue.write_texture(
-            {'texture': self.wgpu, 'origin': (x, y, 0), 'mip_level': level},
+            {'texture': self.wgpu, 'origin': (x, y, layer), 'mip_level': level},
             array,
             {'bytes_per_row': width * pixel},
             (width, height, 1))
 
 
 class _Pipeline(rhi.Pipeline):
-    def __init__(self, wgpu_pipeline: Any, layouts: list[Any]) -> None:
+    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], kinds: list[dict[int, str]]) -> None:
         self.wgpu = wgpu_pipeline
         self.layouts = layouts
+        #: For each group, the kind of each of its slots.
+        self.kinds = kinds
 
 
 class _RenderPass(rhi.RenderPassEncoder):
@@ -191,6 +236,7 @@ class _Frame(rhi.Frame):
     def render_pass(
         self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
+        color_layer: int = 0, color_level: int = 0,
     ) -> Iterator[rhi.RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
@@ -198,7 +244,9 @@ class _Frame(rhi.Frame):
         if color is not None:
             assert isinstance(color, _Texture)
             attachment: dict[str, Any] = {
-                'view': color.view, 'store_op': 'store',
+                'view': color.target_view(color_layer, color_level) if (color.layers or color.mip_levels > 1)
+                else color.view,
+                'store_op': 'store',
                 'load_op': 'load' if clear is None else 'clear',
             }
             if clear is not None:
@@ -229,6 +277,7 @@ class WebGPUDevice(rhi.Device):
         info = adapter.info
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
+        self.software = str(info.get('adapter_type')) == 'CPU'
         self.wgpu: Any = adapter.request_device_sync()
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
@@ -328,8 +377,8 @@ class WebGPUDevice(rhi.Device):
                     entry['buffer'] = {'type': 'uniform', 'has_dynamic_offset': slot.dynamic}
                 elif slot.kind == 'storage':
                     entry['buffer'] = {'type': 'read-only-storage'}
-                elif slot.kind == 'texture':
-                    entry['texture'] = {'sample_type': 'float', 'view_dimension': '2d'}
+                elif slot.kind in ('texture', 'texture-array', 'texture-cube-array'):
+                    entry['texture'] = {'sample_type': 'float', 'view_dimension': _VIEW_DIMENSION[slot.kind]}
                 elif slot.kind == 'depth-texture-array':
                     entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
                 elif slot.kind == 'depth-cube-array':
@@ -385,7 +434,8 @@ class WebGPUDevice(rhi.Device):
             multisample={'count': 1},
             fragment=fragment,
         )
-        return _Pipeline(pipeline, group_layouts)
+        return _Pipeline(pipeline, group_layouts, [{slot.index: slot.kind for slot in group}
+                                                   for group in description.bind_groups])
 
     def create_bind_group(self, pipeline: rhi.Pipeline, index: int, entries: Sequence[Any]) -> rhi.BindGroup:
         self._alive()
@@ -401,7 +451,10 @@ class WebGPUDevice(rhi.Device):
             elif isinstance(entry, rhi.TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, _Texture)
-                made.append({'binding': entry.index, 'resource': texture.view})
+                kind = pipeline.kinds[index].get(entry.index, 'texture')
+                made.append({'binding': entry.index,
+                             'resource': texture.view_as(_VIEW_DIMENSION.get(kind, texture.view_dimension()),
+                                                         entry.levels)})
             elif isinstance(entry, rhi.SamplerBinding):
                 sampler = entry.sampler
                 assert isinstance(sampler, _SamplerHandle)
@@ -420,16 +473,27 @@ class WebGPUDevice(rhi.Device):
         assert isinstance(frame, _Frame)
         self.wgpu.queue.submit([frame.encoder.finish()])
 
-    def read_texture(self, texture: rhi.Texture) -> np.ndarray:
+    def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0) -> np.ndarray:
         self._alive()
         assert isinstance(texture, _Texture)
+        if not 0 <= level < texture.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, texture.mip_levels))
+        if not 0 <= layer < max(texture.layers, 1):
+            raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(texture.layers, 1)))
         pixel = rhi.bytes_per_pixel(texture.format)
+        width, height = max(texture.width >> level, 1), max(texture.height >> level, 1)
         data = self.wgpu.queue.read_texture(
-            {'texture': texture.wgpu}, {'bytes_per_row': texture.width * pixel},
-            (texture.width, texture.height, 1))
-        dtype = np.uint8 if texture.format.endswith(('unorm', 'unorm-srgb')) else np.float32
+            {'texture': texture.wgpu, 'mip_level': level, 'origin': (0, 0, layer)},
+            {'bytes_per_row': width * pixel}, (width, height, 1))
+        if texture.format.endswith(('unorm', 'unorm-srgb')):
+            dtype: Any = np.uint8
+        elif texture.format.endswith('16float'):
+            dtype = np.float16
+        else:
+            dtype = np.float32
         flat = np.frombuffer(data, dtype=dtype)
-        return flat.reshape(texture.height, texture.width, -1).copy()
+        shaped = flat.reshape(height, width, -1)
+        return shaped.astype(np.float32) if dtype is np.float16 else shaped.copy()
 
     def close(self) -> None:
         if not self._open:

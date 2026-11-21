@@ -16,6 +16,9 @@ mip levels), vertex colours, exposure and the tone curve.
 Opaque shapes are drawn in scene order and blended ones after them, back to
 front.
 
+The environment is the analytic sky or, with ``ibl`` of ``full``, a prefiltered probe of the
+scene's image-based light, a panorama, a face set or the studio (:mod:`~OpenGLContext.passes.webgpuibl`).
+
 What it does not draw: transmission, order-independent transparency, the
 material extensions' maps, and the overlay UI.  A shape that needs one of these is
 drawn without it.
@@ -32,7 +35,7 @@ from typing import Any, NamedTuple, Optional, Union, cast
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import shadowmath, tonemapping, webgpuscene, webgpushadow
+from OpenGLContext.passes import shadowmath, tonemapping, webgpuibl, webgpuscene, webgpushadow
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -435,6 +438,16 @@ class WebGPUPass:
         self._cubes: Optional[rhi.Texture] = None
         self._no_cubes: Optional[rhi.Texture] = None
         self._shadow_buffer: Optional[rhi.Buffer] = None
+        #: The environment probe, what it was chosen from, the source chosen last and the key it was chosen at,
+        #: and the textures a draw binds where there is no probe.
+        self._probe: Optional[webgpuibl.Probe] = None
+        self._probe_failed: Optional[webgpuibl.EnvironmentSource] = None
+        self._source: Optional[webgpuibl.EnvironmentSource] = None
+        self._source_key: Optional[tuple] = None
+        self._source_light: Any = None
+        self._no_probe: Optional[tuple[rhi.Texture, rhi.Texture]] = None
+        #: The probe the frame being planned is lit by, None for a frame lit by the analytic sky or by none.
+        self._lit_by: Optional[webgpuibl.Probe] = None
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -494,6 +507,13 @@ class WebGPUPass:
         self._cubes = None
         self._no_cubes = None
         self._shadow_buffer = None
+        self._probe = None
+        self._probe_failed = None
+        self._source = None
+        self._source_key = None
+        self._source_light = None
+        self._no_probe = None
+        self._lit_by = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -535,7 +555,7 @@ class WebGPUPass:
         headlight = (webgpuscene.has_headlight(len(lamps), shown.document, navigation)
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         lights = webgpuscene.light_records(lamps, headlight)
-        sky = self.environment(context, shown.document, bool(lamps), model_view)
+        sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         frame_block = webgpuscene.pack_frame(
@@ -617,26 +637,112 @@ class WebGPUPass:
                           for d, seen in zip(casters, kept) if seen]
                 planned.layer_draws.append(drawn)
 
-    def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray
-                    ) -> tuple[tuple[int, float, float], np.ndarray]:
+    def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
+                    ) -> tuple[tuple[int, float, float, float], np.ndarray]:
         """The environment light of the frame and the camera's eye-to-world matrix.
 
-        The mode is the GL pass's choice for the definition's ``ibl``, where there is no
-        prefiltered probe: ``full`` and ``auto`` are the analytic sky, ``off`` and a
-        document's own lighting are none.
+        The mode is the GL pass's choice for the definition's ``ibl``: ``full`` is the prefiltered
+        probe, ``analytic`` the studio sky, ``off`` none, and ``auto`` the probe on a hardware adapter
+        and the sky on a software one.  A document's own lighting turns the studio off and keeps an
+        environment the scene supplies.  The mode does not adapt to the frame rate.  The tuple is the
+        mode's code, the intensity, the fill of a non-metal and the probe's highest mip level.
         """
         from OpenGLContext.passes import ibl
 
+        device = self._device
+        assert device is not None
         requested = renderoptions.choice(context, 'ibl', 'auto')
-        mode = ibl.scene_mode(ibl.resolve_ibl_mode(requested=requested, probe=lambda: False), None, document)
-        if requested.strip().lower() in ('full', 'on', '1', 'ibl') and mode != 'off':
-            self.note('ibl:full', 'a prefiltered environment is not drawn on WebGPU; the analytic sky stands in')
+        renderer = device.description + (' software' if device.software else '')
+        base = ibl.resolve_ibl_mode(renderer, requested=requested, probe=lambda: True)
+        source = self.environment_source(walked) if base == 'full' else None
+        mode = ibl.scene_mode(base, source, document)
+        probe = None
+        if mode == 'full' and source is not None:
+            probe = self.probe_for(device, source)
+            if probe is None:
+                mode = ibl.scene_mode('analytic', None, document)
+        self._lit_by = probe
         intensity = float(renderoptions.number(
             context, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
         studio = float(renderoptions.number(
             context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
-        return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, None, scene_lit, studio)),
+        return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
+                 0.0 if probe is None else probe.max_lod),
                 np.linalg.inv(camera))
+
+    @staticmethod
+    def scene_light(walked: Any) -> Any:
+        """The image-based light the scene is lit by: its first ImageBasedLight, else its first EnvironmentLight that has one."""
+        from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+
+        for node, path in walked.image_lights:
+            if isinstance(node, ImageBasedLight) and not getattr(path, 'broken', False):
+                return node
+        for node, path in walked.image_lights:
+            found = getattr(node, 'imageLight', None)
+            light = None if found is None or getattr(path, 'broken', False) else found()
+            if light is not None:
+                return light
+        return None
+
+    def environment_source(self, walked: Any) -> webgpuibl.EnvironmentSource:
+        """What the probe is made from: the scene's light, a registered panorama, a face set or the studio.
+
+        Chosen again only when the light or its version, the registered panorama, or the face set's
+        prefix changes, since choosing reads files.
+        """
+        from OpenGLContext.passes import ibl
+
+        light = self.scene_light(walked)
+        key = (light.version if light is not None else 0, ibl.equirect_env_generation(),
+               ibl.equirect_hdr_path(), ibl.environment_cubemap_prefix())
+        held = self._source
+        if held is not None and self._source_light is light and self._source_key == key:
+            return held
+
+        def faces(prefix: str) -> Any:
+            return ibl.load_cubemap_faces(prefix, webgpuibl.ENV_SIZE)
+
+        source = webgpuibl.choose_source(light, ibl.resolve_equirect_source(), key[1], key[3], faces)
+        self._source, self._source_key, self._source_light = source, key, light
+        return source
+
+    def probe_for(self, device: rhi.Device, source: webgpuibl.EnvironmentSource) -> Optional[webgpuibl.Probe]:
+        """The probe of ``source``, built on the first frame that asks for it; None where it cannot be built.
+
+        A build that fails is logged once, and the frame is lit by the analytic sky.
+        """
+        held = self._probe
+        if held is not None and held.source.same_as(source):
+            return held
+        if self._probe_failed is not None and self._probe_failed.same_as(source):
+            return None
+        try:
+            built = webgpuibl.build_probe(device, source)
+        except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
+            log.exception('the environment probe could not be built on WebGPU; the analytic sky stands in')
+            self._probe_failed = source
+            return None
+        self._probe = built
+        self._groups.clear()
+        return built
+
+    def environment_bindings(self, device: rhi.Device) -> list[Any]:
+        """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none."""
+        probe = self._lit_by
+        if probe is not None:
+            irradiance, prefilter, table, sampler = probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
+        else:
+            if self._no_probe is None:
+                self._no_probe = webgpuibl.dummy_probe_textures(device)
+                self._groups.clear()
+            irradiance = prefilter = self._no_probe[0]
+            table = self._no_probe[1]
+            if 'environment' not in self._samplers:
+                self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
+            sampler = self._samplers['environment']
+        return [rhi.TextureBinding(0, irradiance), rhi.TextureBinding(1, prefilter),
+                rhi.TextureBinding(2, table), rhi.SamplerBinding(3, sampler)]
 
     def bind_cameras(self, context: Any, scene: Any, walked: Any) -> Any:
         """Move the view platform to the bound Viewpoint and apply the bound NavigationInfo, as the GL pass does.
@@ -1150,7 +1256,8 @@ class WebGPUPass:
                            'fragment_instanced' if draw.instanced else 'fragment_main')
                 layouts = ((webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT) if draw.extras
                            else (webgpuscene.VERTEX_LAYOUT,))
-                groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP)
+                groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
+                          webgpuibl.ENVIRONMENT_GROUP)
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=groups,
@@ -1402,6 +1509,11 @@ class WebGPUPass:
                                  rhi.TextureBinding(1, maps),
                                  rhi.SamplerBinding(2, self._samplers['shadow']),
                                  rhi.TextureBinding(3, cubes)], used))
+                    probe = self._lit_by
+                    encoder.set_bind_group(3, self.group_for(
+                        device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
+                                              None if probe is None else probe.prefilter),
+                        lambda: self.environment_bindings(device), used))
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)

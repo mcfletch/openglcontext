@@ -27,7 +27,7 @@ from OpenGLContext.renderapi import glcompat
 import os
 import logging
 from collections.abc import Callable
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Protocol
 
 import numpy as np
 
@@ -94,7 +94,15 @@ _CUBE_EXTS = ('.jpg', '.jpeg', '.png', '.bmp')
 STUDIO_FILL = 0.15
 
 
-def fill_scale(mode: str, probe: Optional['IBLProbe'], scene_lit: bool = True,
+class HasStudio(Protocol):
+    """An environment that is, or is not, the built-in studio: an :class:`IBLProbe`, or a WebGPU probe."""
+
+    @property
+    def studio(self) -> bool:
+        """Whether the environment is the built-in studio rather than one the scene supplied."""
+
+
+def fill_scale(mode: str, probe: Optional[HasStudio], scene_lit: bool = True,
                strength: float = STUDIO_FILL) -> float:
     """The factor on the environment's fill of a non-metal for ``mode`` and its ``probe``.
 
@@ -112,7 +120,7 @@ def fill_scale(mode: str, probe: Optional['IBLProbe'], scene_lit: bool = True,
     return 1.0
 
 
-def scene_mode(mode: str, probe: Optional['IBLProbe'], document: bool) -> str:
+def scene_mode(mode: str, probe: Optional[HasStudio], document: bool) -> str:
     """The environment-lighting mode a scene is drawn with
 
     A scene read from a VRML97 or X3D document is lit by its own lights

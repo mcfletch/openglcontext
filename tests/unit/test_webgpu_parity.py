@@ -11,7 +11,7 @@ emissive map, which differs by 2 on 0.01% of its pixels.  The 8 instancing scene
 the spheres among glass, which differs by 2 on 0.03% of its pixels.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
-differently, and a sky's gradient is interpolated at 1 level apart on about 6%
+differently (the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01), and a sky's gradient is interpolated at 1 level apart on about 6%
 of its pixels.  Line scenes differ at the end pixels of a segment, 1 or 2
 pixels a scene, where the two rasterisers' end rules disagree.  The tolerance
 allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a
@@ -95,6 +95,10 @@ def test_the_picture_matches_desktop_gl(name):
     webgpu, webgpu_errors = render('webgpu', CASES[name](), **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
+    assert_the_pictures_match(name, desktop, webgpu)
+
+
+def assert_the_pictures_match(name, desktop, webgpu):
     assert desktop.any(), 'the desktop picture is empty'
     assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
     difference = np.abs(desktop - webgpu).max(axis=2)
@@ -109,3 +113,25 @@ def test_the_picture_matches_desktop_gl(name):
     if name in ROUNDED_MEAN:
         assert difference.max() <= 1, '%s: the rounding differs by 1 and no more' % name
     assert float(difference.mean()) <= ROUNDED_MEAN.get(name, MAX_MEAN)
+
+
+def test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl(tmp_path, monkeypatch):
+    """``OPENGLCONTEXT_ENV_CUBEMAP`` names six faces, which both APIs read as the probe's environment."""
+    from PIL import Image
+
+    ramp = np.linspace(30, 250, 128, dtype=np.uint8)
+    for index, suffix in enumerate(('RT', 'LF', 'UP', 'DN', 'FR', 'BK')):
+        pixels = np.zeros((128, 128, 3), np.uint8)
+        pixels[..., 0] = ramp[None, :] if index % 2 == 0 else ramp[::-1][None, :]
+        pixels[..., 1] = ramp[:, None]
+        pixels[..., 2] = 40 + 35 * index
+        Image.fromarray(pixels).save(str(tmp_path / ('sky_%s.png' % suffix)))
+    monkeypatch.setenv('OPENGLCONTEXT_ENV_CUBEMAP', str(tmp_path / 'sky_'))
+    name = 'probe of the studio and a sun'
+    desktop, desktop_errors = render('gl', scenes.SCENES[name](), ibl='full')
+    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), ibl='full')
+    assert not desktop_errors and not webgpu_errors
+    assert_the_pictures_match(name, desktop, webgpu)
+    monkeypatch.delenv('OPENGLCONTEXT_ENV_CUBEMAP')
+    plain, _ = render('webgpu', scenes.SCENES[name](), ibl='full')
+    assert np.abs(plain - webgpu).max() > 20, 'the face set changed what the probe lights'

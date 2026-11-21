@@ -86,13 +86,17 @@ class TestWhatItCannotDraw:
         said = [r for r in caplog.records if 'line width' in r.getMessage()]
         assert len(said) == 1
 
-    def test_a_prefiltered_environment_is_said_to_be_the_analytic_sky_once(self, caplog):
+    def test_a_full_probe_is_built_once_and_lights_the_scene_it_is_asked_for(self, caplog):
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
-            with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='full') as context:
-                drawn_image(context)
-                drawn_image(context)
-        said = [r for r in caplog.records if 'prefiltered environment' in r.getMessage()]
-        assert len(said) == 1
+            with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(48, 48), api='webgpu',
+                               ibl='full') as context:
+                first = drawn_image(context)
+                held = context._webgpuPass._probe
+                second = drawn_image(context)
+                assert context._webgpuPass._probe is held and held is not None
+        assert (first == second).all()
+        assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
+        assert np.abs(first.astype(int) - drawn(scenes.probe_of_the_studio_and_a_sun()).astype(int)).max() > 20
 
     def test_the_analytic_sky_lights_a_sphere_and_is_not_said_to_be_missing(self, caplog):
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
@@ -101,9 +105,56 @@ class TestWhatItCannotDraw:
         assert np.abs(sky.astype(int) - plain.astype(int)).max() > 20
         assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
 
-    def test_the_default_environment_is_the_analytic_sky(self):
+    def test_the_default_environment_on_a_software_adapter_is_the_analytic_sky(self):
         auto = drawn(scenes.sphere(), ibl='auto')
         assert (auto == drawn(scenes.sphere(), ibl='analytic')).all()
+
+    def test_the_default_environment_on_a_hardware_adapter_is_the_probe(self):
+        with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='auto',
+                           environment={'OPENGLCONTEXT_IBL': 'auto'}) as context:
+            device = context.windowsystem.device
+            device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
+            drawn_image(context)
+            assert context._webgpuPass._probe is not None
+
+    def test_a_panorama_that_changes_builds_the_probe_again(self):
+        from OpenGLContext.passes import ibl
+
+        try:
+            with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='full') as context:
+                studio = drawn_image(context)
+                held = context._webgpuPass._probe
+                assert held.studio
+                ibl.set_equirect_env(scenes.panorama(16, 32))
+                lit = drawn_image(context)
+                assert context._webgpuPass._probe is not held
+                assert not context._webgpuPass._probe.studio
+        finally:
+            ibl.set_equirect_env(None)
+        assert np.abs(studio.astype(int) - lit.astype(int)).max() > 20
+
+    def test_an_image_light_that_is_edited_builds_the_probe_again(self):
+        light = scenes.image_light()
+        with scene_context(scenes.probe_spheres(light), size=(48, 48), api='webgpu', ibl='full') as context:
+            before = drawn_image(context)
+            held = context._webgpuPass._probe
+            light.intensity = 2.0
+            after = drawn_image(context)
+            assert context._webgpuPass._probe is not held
+        assert np.abs(before.astype(int) - after.astype(int)).max() > 20
+
+    def test_a_probe_that_cannot_be_built_is_logged_once_and_the_analytic_sky_stands_in(self, monkeypatch, caplog):
+        from OpenGLContext.passes import webgpuibl
+
+        def refuse(device, source):
+            raise RuntimeError('no probe today')
+
+        monkeypatch.setattr(webgpuibl, 'build_probe', refuse)
+        with caplog.at_level(logging.ERROR, logger='OpenGLContext'):
+            failed = drawn(scenes.probe_of_the_studio_and_a_sun(), frames=3, ibl='full')
+        assert len([r for r in caplog.records if 'probe could not be built' in r.getMessage()]) == 1
+        monkeypatch.undo()
+        assert (failed == drawn(scenes.probe_of_the_studio_and_a_sun(), frames=3, ibl='analytic')).all()
 
 
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):

@@ -131,8 +131,8 @@ class DepthState:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler', 'depth-texture-array', 'depth-cube-array',
-                  'comparison-sampler')
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'sampler',
+                  'depth-texture-array', 'depth-cube-array', 'comparison-sampler')
 _STAGES = ('vertex', 'fragment', 'both')
 
 
@@ -209,10 +209,16 @@ class BufferBinding:
 
 @dataclass(frozen=True)
 class TextureBinding:
-    """A texture in slot ``index`` of a bind group."""
+    """A texture in slot ``index`` of a bind group.
+
+    ``levels`` is ``(first, count)`` of the mip levels the group shows the shader, every level
+    where it is None.  A pass that draws into one level and reads another of the same texture binds
+    only the levels it reads.
+    """
 
     index: int
     texture: 'Texture'
+    levels: Optional[tuple[int, int]] = None
 
 
 @dataclass(frozen=True)
@@ -247,11 +253,11 @@ class Texture(abc.ABC):
     mip_levels: int
 
     @abc.abstractmethod
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0) -> None:
-        """Copy a ``(height, width, channels)`` array into mip ``level``, its first texel at ``(x, y)``.
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0, layer: int = 0) -> None:
+        """Copy a ``(height, width, channels)`` array into mip ``level`` of ``layer``, its first texel at ``(x, y)``.
 
-        ``ValueError`` where the array does not fit the level or its format, or the level is past the chain.
-        A level is ``max(size >> level, 1)`` texels on each side.
+        ``ValueError`` where the array does not fit the level or its format, or the level is past the chain,
+        or the layer is past the array.  A level is ``max(size >> level, 1)`` texels on each side.
         """
 
 
@@ -309,13 +315,16 @@ class Frame(abc.ABC):
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
+        color_layer: int = 0, color_level: int = 0,
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
         ``clear`` is the colour the target starts as, and ``None`` keeps what
         it held.  Depth, where there is a texture, starts at 1 and is
         layer ``depth_layer`` of an array.  ``color`` may be None for a pass
-        that writes depth alone; a pass has a colour or a depth target.  Use as
+        that writes depth alone; a pass has a colour or a depth target.  A colour
+        texture of layers or mip levels is drawn into at ``color_layer`` and
+        ``color_level``, and the pass is the size of that level.  Use as
         a ``with`` block; the pass ends when it does.
         """
 
@@ -327,6 +336,8 @@ class Device(abc.ABC):
     api: str
     #: A line naming the adapter, for a log.
     description: str
+    #: Whether the adapter is a CPU rasteriser.
+    software: bool = False
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
@@ -380,8 +391,11 @@ class Device(abc.ABC):
         """Run what ``frame`` recorded."""
 
     @abc.abstractmethod
-    def read_texture(self, texture: Texture) -> np.ndarray:
-        """``texture`` as a ``(height, width, channels)`` array, top row first."""
+    def read_texture(self, texture: Texture, layer: int = 0, level: int = 0) -> np.ndarray:
+        """Mip ``level`` of ``layer`` of ``texture`` as a ``(height, width, channels)`` array, top row first.
+
+        8-bit formats read as ``uint8`` and float formats as ``float32``.
+        """
 
     @abc.abstractmethod
     def close(self) -> None:

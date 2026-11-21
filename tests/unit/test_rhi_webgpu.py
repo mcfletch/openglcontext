@@ -732,3 +732,131 @@ class TestDepthArrays:
     def test_a_layer_past_the_texture_is_refused(self, device, maps):
         with pytest.raises(ValueError, match='layer 2.*2 layers'):
             device.begin_frame().render_pass(None, maps, depth_layer=2).__enter__()
+
+
+FLOAT_CUBES = """
+struct Block { colour: vec4<f32>, direction: vec4<f32>, };
+@group(0) @binding(0) var<uniform> block: Block;
+@group(1) @binding(0) var cubes: texture_cube_array<f32>;
+@group(1) @binding(1) var smp: sampler;
+@group(1) @binding(2) var faces: texture_2d_array<f32>;
+
+@vertex fn screen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment fn fill() -> @location(0) vec4<f32> { return block.colour; }
+
+@fragment fn along() -> @location(0) vec4<f32> {
+    return textureSampleLevel(cubes, smp, block.direction.xyz, 0, 0.0);
+}
+
+// The first texel of face block.direction.x at mip level 0 of the view the group shows.
+@fragment fn loaded() -> @location(0) vec4<f32> {
+    return textureLoad(faces, vec2<i32>(0, 0), i32(block.direction.x), 0);
+}
+"""
+CUBE_FLOAT_GROUPS = (
+    (rhi.BindingLayout(0, 'uniform', 'fragment'),),
+    (rhi.BindingLayout(0, 'texture-cube-array', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'),
+     rhi.BindingLayout(2, 'texture-array', 'fragment')),
+)
+
+
+class TestColourCubes:
+    """A float texture of cubes and mip levels: drawn into a face and level at a time, written by layer, read by direction."""
+
+    SIZE = 4
+    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
+
+    @pytest.fixture
+    def cube(self, device):
+        return device.create_texture(self.SIZE, self.SIZE, 'rgba16float', self.USAGE, layers=6, mip_levels=3, cube=True)
+
+    def pipeline(self, device, entry, format_='rgba16float'):
+        return device.create_pipeline(rhi.PipelineDescription(
+            shader=FLOAT_CUBES, vertex_entry='screen', fragment_entry=entry,
+            bind_groups=CUBE_FLOAT_GROUPS[:1] if entry == 'fill' else CUBE_FLOAT_GROUPS, color_format=format_))
+
+    def block(self, device, pipeline, colour=(0, 0, 0, 0), direction=(0, 0, 0, 0)):
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array((*colour, *direction), np.float32))
+        return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
+
+    def fill(self, device, cube, layer, level, colour):
+        pipeline = self.pipeline(device, 'fill')
+        frame = device.begin_frame()
+        with frame.render_pass(cube, None, clear=(0, 0, 0, 0), color_layer=layer, color_level=level) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, self.block(device, pipeline, colour))
+            pass_.draw(3)
+        device.submit(frame)
+
+    def sampled(self, device, cube, direction):
+        """The colour a fragment reads along ``direction``, through a cube binding."""
+        pipeline = self.pipeline(device, 'along')
+        sampler = device.create_sampler(filter='linear', wrap='clamp')
+        group = device.create_bind_group(pipeline, 1, [
+            rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, sampler),
+            rhi.TextureBinding(2, cube)])
+        target = device.create_texture(2, 2, 'rgba16float', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(target, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, self.block(device, pipeline, direction=(*direction, 0)))
+            pass_.set_bind_group(1, group)
+            pass_.draw(3)
+        device.submit(frame)
+        return device.read_texture(target)[0, 0]
+
+    def test_a_pass_draws_into_the_face_and_level_it_is_given(self, device, cube):
+        self.fill(device, cube, 2, 1, (0.25, 0.5, 2.0, 1.0))
+        level_one = device.read_texture(cube, layer=2, level=1)
+        assert level_one.shape == (2, 2, 4)
+        assert (level_one == [0.25, 0.5, 2.0, 1.0]).all()
+        assert (device.read_texture(cube, layer=2, level=0) == 0).all(), 'level 0 of the face is untouched'
+        assert (device.read_texture(cube, layer=3, level=1) == 0).all(), 'the next face is untouched'
+
+    def test_a_float_texel_is_read_back_as_the_float_that_was_drawn(self, device, cube):
+        self.fill(device, cube, 0, 0, (1000.0, -0.5, 0.001, 1.0))
+        got = device.read_texture(cube, layer=0, level=0)[0, 0]
+        assert got[0] == 1000.0 and got[1] == -0.5 and got[2] == pytest.approx(0.001, rel=1e-3)
+
+    def test_a_texture_written_by_layer_is_read_along_that_faces_axis(self, device, cube):
+        for layer in range(6):
+            cube.write(np.full((4, 4, 4), layer + 1, np.float16), layer=layer)
+        assert self.sampled(device, cube, (1, 0, 0))[0] == 1.0, '+x is layer 0'
+        assert self.sampled(device, cube, (0, -1, 0))[0] == 4.0, '-y is layer 3'
+        assert self.sampled(device, cube, (0, 0, -1))[0] == 6.0, '-z is layer 5'
+
+    def test_a_binding_of_one_level_shows_that_level_as_its_first(self, device, cube):
+        self.fill(device, cube, 1, 0, (1, 0, 0, 1))
+        self.fill(device, cube, 1, 1, (0, 1, 0, 1))
+        pipeline = self.pipeline(device, 'loaded')
+        group = device.create_bind_group(pipeline, 1, [
+            rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
+            rhi.TextureBinding(2, cube, levels=(1, 1))])
+        target = device.create_texture(2, 2, 'rgba16float', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(target, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, self.block(device, pipeline, direction=(1, 0, 0, 0)))
+            pass_.set_bind_group(1, group)
+            pass_.draw(3)
+        device.submit(frame)
+        assert (device.read_texture(target)[0, 0] == [0, 1, 0, 1]).all(), 'level 1 is the first level of the view'
+
+    def test_a_layer_past_the_texture_is_refused_by_a_write(self, device, cube):
+        with pytest.raises(ValueError, match='layer 6.*6 layers'):
+            cube.write(np.zeros((4, 4, 4), np.float16), layer=6)
+
+    def test_a_level_past_the_chain_is_refused_by_a_pass(self, device, cube):
+        with pytest.raises(ValueError, match='mip level 3.*3 levels'):
+            device.begin_frame().render_pass(cube, None, color_level=3).__enter__()
+
+    def test_levels_past_the_chain_are_refused_by_a_binding(self, device, cube):
+        pipeline = self.pipeline(device, 'loaded')
+        with pytest.raises(ValueError, match='mip levels 2 to 3.*3 levels'):
+            device.create_bind_group(pipeline, 1, [
+                rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
+                rhi.TextureBinding(2, cube, levels=(2, 2))])

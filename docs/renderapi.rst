@@ -323,11 +323,66 @@ camera's position does not move it.  Each kind draws what the GL pass draws:
   half-float texture, so a value above 1 is kept up to 65504.  The node's
   ``exposure``, the context's ``gltf_exposure`` and the frame's exposure scale it, and
   the tone curve and sRGB encoding follow unless bloom is on, as for lit surfaces.
-  The panorama also registers as the image-based light's environment on GL.  On
-  WebGPU the scene's light stays the analytic sky, so the panorama lights nothing.
+  The panorama also registers as the image-based light's environment, on WebGPU
+  as on GL, where ``ibl`` is ``full`` (:ref:`webgpu-environment-probe`).
 
 Several bound backgrounds follow X3D's binding: the one on top of the stack is
 drawn.
+
+.. _webgpu-environment-probe:
+
+Environment probe
+~~~~~~~~~~~~~~~~~
+
+``ibl='full'`` (and ``auto`` on a hardware adapter, where GL chooses the same) lights a
+surface from a probe built on the device with render passes, as ``IBLProbe`` builds it
+for GL.  ``shaders/ibl.wgsl`` holds the passes, ``passes/webgpuibl.py`` the choice of
+environment and the build, and ``pbr_lit.wgsl`` reads the result as ``pbr.frag``'s
+``iblMode`` 2 does.  The probe is three textures of half floats:
+
+* the irradiance map, a cube of 32 texels a side: the cosine-weighted hemisphere
+  about each direction (steps of 0.025 radian), which is the irradiance over pi and
+  multiplies the albedo directly;
+* the specular map, a cube of 128 texels a side with 5 mip levels: level ``j`` is the
+  environment filtered by the GGX lobe of roughness ``j / 4`` (128 importance samples,
+  each read from the mip level of the environment cube its solid angle asks for),
+  and a surface of roughness ``r`` reads level ``4 r`` between levels;
+* the BRDF table, 256 texels a side: the split-sum scale in red and bias in green at
+  (cosine of the view angle, roughness).  The sheen directional albedo that GL keeps in
+  blue is not built, since sheen is not drawn.
+
+The environment is the first of these that exists:
+
+#. The scene's image-based light: its first ``ImageBasedLight``, else the first
+   ``EnvironmentLight`` that has one.  The irradiance is the light's nine coefficients
+   evaluated into the six faces.  A light whose images are convolved already is read at
+   the mip level of its chain that each of the probe's roughness levels falls on, turned
+   by its ``rotation`` and scaled by its ``intensity``; a light of one image (an
+   ``EnvironmentLight``'s ``specularTexture``) is filtered for each roughness.  A light
+   with no images, or fewer than nine coefficients, is not an environment, and neither is
+   an ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture``
+   (the scene drawn into a cube, which WebGPU does not draw).  An ``EnvironmentLight``
+   whose ``global`` is false lights the whole scene.
+#. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
+   It is projected onto the 128 texel faces of an environment cube, with the mip chain
+   of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
+   averages.
+#. A face set, ``OPENGLCONTEXT_ENV_CUBEMAP``: the six faces ``<prefix>RT``, ``LF``,
+   ``UP``, ``DN``, ``FR`` and ``BK`` as 128 texel cubes decoded from sRGB.
+#. The built-in studio: the gradient and soft panels of ``ibl_env.frag``.
+
+A ``CubeBackground`` is drawn but does not light the scene, on either API.  A probe of
+the studio is scaled by ``iblStudioFill`` for a non-metal in a scene with lights, and a
+document's own lighting turns the studio off and keeps any other environment.  A radiance
+is clamped to 50 for each sample of a convolution, so a panorama's sun that is infinite
+does not give a black probe.  The probe is built on the first frame that asks for it, in
+one submission of 85 passes, and again when the light or its fields, the registered
+panorama or the face set changes.  A build that fails is logged once and the frame is lit
+by the analytic sky.  The mode does not adapt to the frame rate as GL's ``auto`` does.
+
+A draw binds the probe as group 3: two cube-array textures, the table and a sampler, or
+one-texel stand-ins where the frame has no probe.  With the shadow maps that is 11 of the 16
+sampled textures a stage may read.
 
 .. _webgpu-point-shadows:
 

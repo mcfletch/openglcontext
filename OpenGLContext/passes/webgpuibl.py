@@ -1,0 +1,394 @@
+"""The environment probe of a WebGPU frame: irradiance, prefiltered specular and the BRDF table.
+
+:class:`~OpenGLContext.passes.ibl.IBLProbe` builds these for GL; this module builds the same three
+textures on a :class:`~OpenGLContext.renderapi.rhi.Device`, with the render passes of
+``shaders/ibl.wgsl``, so a surface reads them as ``pbr.frag``'s ``iblMode`` 2 does.
+
+* the irradiance map: a cube of 32 texels a side, the cosine-weighted hemisphere about each
+  direction, in the units ``pbr.frag`` multiplies by the albedo (irradiance over pi);
+* the specular map: a cube of 128 texels a side with 5 levels, level ``j`` the environment
+  filtered by the GGX lobe of roughness ``j / 4``;
+* the BRDF table: 256 texels a side, the split-sum scale in red and bias in green, read at
+  (cosine of the view angle, roughness).
+
+The environment they are made from is an :class:`EnvironmentSource`, chosen as the GL probe
+chooses: the scene's own image-based light, else a registered panorama (an HDRBackground, or
+``OPENGLCONTEXT_ENV_HDR``), else a cube-map face set (``OPENGLCONTEXT_ENV_CUBEMAP``), else the
+built-in studio.  The choice and the arithmetic of the sources are device-free and tested as such.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Optional
+
+import numpy as np
+
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.renderapi import rhi
+
+log = logging.getLogger(__name__)
+
+__all__ = [
+    'BRDF_SIZE', 'ENVIRONMENT_GROUP', 'ENV_SIZE', 'EnvironmentSource', 'IRRADIANCE_SIZE', 'PREFILTER_LEVELS',
+    'PREFILTER_SIZE', 'Probe', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
+    'half_faces', 'shader_source', 'turn_columns',
+]
+
+#: The sizes the GL probe builds, which ``IBLProbe`` states.
+ENV_SIZE = 128
+IRRADIANCE_SIZE = 32
+PREFILTER_SIZE = 128
+PREFILTER_LEVELS = 5
+BRDF_SIZE = 256
+#: The rows of spherical-harmonic coefficients, l <= 2, an image-based light's irradiance is made from.
+IRRADIANCE_COEFFICIENTS = 9
+
+FORMAT = 'rgba16float'
+#: The most a half float holds.
+HALF_MAX = float(np.finfo(np.float16).max)
+
+#: What a lit draw reads of the probe: the irradiance cube, the specular cube, the BRDF table and the sampler of all three.
+ENVIRONMENT_GROUP = (
+    rhi.BindingLayout(0, 'texture-cube-array', 'fragment'),
+    rhi.BindingLayout(1, 'texture-cube-array', 'fragment'),
+    rhi.BindingLayout(2, 'texture', 'fragment'),
+    rhi.BindingLayout(3, 'sampler', 'fragment'),
+)
+
+_SHADER: Optional[str] = None
+
+
+def shader_source() -> str:
+    """The WGSL of the probe's passes, read once."""
+    global _SHADER
+    if _SHADER is None:
+        with open(os.path.join(SHADER_DIR, 'ibl.wgsl'), encoding='utf-8') as handle:
+            _SHADER = handle.read()
+    return _SHADER
+
+
+@dataclass(frozen=True)
+class EnvironmentSource:
+    """Where a probe's environment comes from.
+
+    ``kind`` is ``light`` (``data`` is an ImageBasedLight), ``equirect`` (``data`` is an ``(h, w, 3)``
+    float panorama), ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array) or
+    ``studio`` (no data).  ``key`` names what it was made from, which changes when a probe has to be built again.
+    """
+
+    kind: str
+    key: tuple
+    data: Any = None
+
+    @property
+    def studio(self) -> bool:
+        """Whether the environment is the built-in studio, which a document's own lighting turns off."""
+        return self.kind == 'studio'
+
+    def same_as(self, other: 'EnvironmentSource') -> bool:
+        """Whether a probe made of ``other`` is this one's: the same light at the same version, or equal keys."""
+        if self.kind != other.kind:
+            return False
+        if self.kind == 'light':
+            return self.data is other.data and self.key == other.key
+        return self.key == other.key
+
+
+def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, prefix: Optional[str],
+                  faces: Any) -> EnvironmentSource:
+    """The environment a probe is built from, in the order the GL probe takes them.
+
+    ``light`` is the scene's image-based light or None; it counts only where it has specular images and
+    the nine coefficients of its irradiance, and is not a generated cube (a scene drawn into a cube, which
+    WebGPU does not draw).  ``panorama``
+    and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
+    ``faces`` is a function that reads it, answering None where a face is missing.
+    """
+    if (light is not None and getattr(light, 'generated', None) is None and light.specular
+            and len(light.irradianceCoefficients) >= IRRADIANCE_COEFFICIENTS):
+        return EnvironmentSource('light', ('light', light.version), light)
+    if panorama is not None:
+        return EnvironmentSource('equirect', ('equirect', generation), panorama)
+    if prefix:
+        found = faces(prefix)
+        if found is not None:
+            return EnvironmentSource('cube', ('cube', prefix), found)
+    return EnvironmentSource('studio', ('studio',))
+
+
+def half_faces(pixels: Any) -> np.ndarray:
+    """``(h, w, 3)`` float radiance as ``(h, w, 4)`` half floats, opaque, clamped to what a half holds."""
+    rows = np.asarray(pixels, dtype=np.float32)
+    out = np.ones(rows.shape[:2] + (4,), dtype=np.float16)
+    out[..., :3] = np.clip(rows[..., :3], -HALF_MAX, HALF_MAX)
+    return out
+
+
+def float_mip_chain(texels: np.ndarray) -> list[np.ndarray]:
+    """``texels`` and the levels under it, each the box average of the one before, down to one texel.
+
+    A level is ``max(size // 2, 1)`` texels on each side; a side that is not even gives its last texel
+    the extra source texel (:func:`~OpenGLContext.passes.webgpuscene.box_weights`).
+    """
+    levels = [np.asarray(texels, dtype=np.float32)]
+    while max(levels[-1].shape[:2]) > 1:
+        level = levels[-1]
+        for axis in (0, 1):
+            size = level.shape[axis]
+            if size == 1:
+                continue
+            if size % 2 == 0:
+                halves = level.reshape(*level.shape[:axis], size // 2, 2, *level.shape[axis + 1:])
+                level = halves.mean(axis=axis + 1, dtype=np.float32)
+            else:
+                level = np.moveaxis(np.tensordot(webgpuscene.box_weights(size), level, axes=([1], [axis])), 0, axis)
+        levels.append(level.astype(np.float32))
+    return levels
+
+
+def turn_columns(turn: Any) -> np.ndarray:
+    """The ``(3, 4)`` rows of a 3 by 3 turn's columns, padded to four floats, as the passes' block holds them.
+
+    A direction ``d`` reads the environment at ``d @ turn``, so row ``k`` is ``turn[:, k]``.
+    """
+    matrix = np.identity(3) if turn is None else np.asarray(turn, dtype=np.float64)
+    rows = np.zeros((3, 4), dtype=np.float32)
+    rows[:, :3] = matrix.T
+    return rows
+
+
+class _Block(NamedTuple):
+    """One pass's ``Params``: the turn, the scale, the face, roughness, environment size, target size and light level."""
+
+    turn: Optional[Any] = None
+    scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    face: int = 0
+    roughness: float = 0.0
+    environment_size: float = 1.0
+    size: float = 1.0
+    lod: float = 0.0
+
+    def pack(self) -> bytes:
+        head = np.zeros((3, 4), dtype=np.float32)
+        head[:] = turn_columns(self.turn)
+        rows = np.array([(*self.scale, 0.0), (self.face, self.roughness, self.environment_size, self.size),
+                         (self.lod, 0.0, 0.0, 0.0)], dtype=np.float32)
+        return head.tobytes() + rows.tobytes()
+
+
+#: Bytes of one ``Params`` block.
+PARAMS_BYTES = 96
+_USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC
+
+
+class Probe:
+    """The three textures a lit draw reads, and the environment they were made from."""
+
+    def __init__(self, source: EnvironmentSource, irradiance: rhi.Texture, prefilter: rhi.Texture,
+                 brdf: rhi.Texture, sampler: rhi.Sampler) -> None:
+        self.source = source
+        self.irradiance = irradiance
+        self.prefilter = prefilter
+        self.brdf = brdf
+        self.sampler = sampler
+
+    @property
+    def studio(self) -> bool:
+        """Whether the environment is the built-in studio."""
+        return self.source.studio
+
+    @property
+    def max_lod(self) -> float:
+        """The highest mip level of the specular map, which a roughness of 1 reads."""
+        return float(PREFILTER_LEVELS - 1)
+
+
+def dummy_probe_textures(device: rhi.Device) -> tuple[rhi.Texture, rhi.Texture]:
+    """A one-texel cube and a one-texel table: what a draw binds in a frame with no probe."""
+    cube = device.create_texture(1, 1, FORMAT, rhi.TextureUsage.SAMPLED, layers=6, cube=True)
+    table = device.create_texture(1, 1, FORMAT, rhi.TextureUsage.SAMPLED)
+    return cube, table
+
+
+class _Recorder:
+    """The passes of one probe build: pipelines for each entry point, and a block of ``Params`` for each draw."""
+
+    def __init__(self, device: rhi.Device) -> None:
+        self.device = device
+        self.frame = device.begin_frame()
+        self.blocks: list[bytes] = []
+        self.draws: list[tuple] = []
+        self.pipelines: dict[str, rhi.Pipeline] = {}
+        self.sampler = device.create_sampler(filter='linear', wrap='clamp')
+        self.equirect_sampler = device.create_sampler(filter='linear', wrap='repeat', wrap_t='clamp')
+        stride = -(-PARAMS_BYTES // device.uniform_alignment) * device.uniform_alignment
+        self.stride = stride
+        self.layouts = {
+            'studio_fragment': (),
+            'brdf_fragment': (),
+            'equirect_fragment': (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),
+            'downsample_fragment': (rhi.BindingLayout(3, 'texture-array', 'fragment'),),
+            'irradiance_fragment': (rhi.BindingLayout(1, 'sampler', 'fragment'),
+                                    rhi.BindingLayout(2, 'texture-cube-array', 'fragment')),
+        }
+        self.layouts['prefilter_fragment'] = self.layouts['irradiance_fragment']
+        self.layouts['resample_fragment'] = self.layouts['irradiance_fragment']
+
+    def pipeline(self, entry: str) -> rhi.Pipeline:
+        if entry not in self.pipelines:
+            groups: list[Any] = [(rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),)]
+            if self.layouts[entry]:
+                groups.append(self.layouts[entry])
+            self.pipelines[entry] = self.device.create_pipeline(rhi.PipelineDescription(
+                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                bind_groups=tuple(groups), color_format=FORMAT))
+        return self.pipelines[entry]
+
+    def draw(self, entry: str, target: rhi.Texture, layer: int, level: int, block: _Block,
+             bindings: tuple = ()) -> None:
+        """One full-screen draw of ``entry`` into face ``layer`` at ``level`` of ``target``, reading ``bindings``."""
+        self.draws.append((entry, target, layer, level, len(self.blocks) * self.stride, bindings))
+        self.blocks.append(block.pack())
+
+    def submit(self) -> None:
+        packed = bytearray(self.stride * max(len(self.blocks), 1))
+        for index, block in enumerate(self.blocks):
+            packed[index * self.stride:index * self.stride + len(block)] = block
+        buffer = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
+        buffer.write(bytes(packed))
+        for entry, target, layer, level, offset, bindings in self.draws:
+            pipeline = self.pipeline(entry)
+            with self.frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0),
+                                        color_layer=layer, color_level=level) as encoder:
+                encoder.set_pipeline(pipeline)
+                encoder.set_bind_group(0, self.device.create_bind_group(
+                    pipeline, 0, [rhi.BufferBinding(0, buffer, size=PARAMS_BYTES)]), offsets=(offset,))
+                if bindings:
+                    encoder.set_bind_group(1, self.device.create_bind_group(pipeline, 1, list(bindings)))
+                encoder.draw(3)
+        self.device.submit(self.frame)
+
+
+def _cube(device: rhi.Device, size: int, levels: int) -> rhi.Texture:
+    return device.create_texture(size, size, FORMAT, _USAGE, layers=6, mip_levels=levels, cube=True)
+
+
+def _levels_of(size: int) -> int:
+    return max(1, size.bit_length())
+
+
+def _write_faces(texture: rhi.Texture, faces: list[np.ndarray], level: int = 0) -> None:
+    for face, pixels in enumerate(faces):
+        texture.write(half_faces(pixels), level=level, layer=face)
+
+
+def build_probe(device: rhi.Device, source: EnvironmentSource) -> Probe:
+    """The irradiance map, the specular map and the BRDF table of ``source``, drawn on ``device``.
+
+    The passes are recorded into one frame and submitted before this returns, so a frame that
+    follows reads finished textures.
+    """
+    recorder = _Recorder(device)
+    irradiance = _cube(device, IRRADIANCE_SIZE, 1)
+    prefilter = _cube(device, PREFILTER_SIZE, PREFILTER_LEVELS)
+    brdf = device.create_texture(BRDF_SIZE, BRDF_SIZE, FORMAT, _USAGE)
+    if source.kind == 'light':
+        _light_passes(recorder, device, source.data, irradiance, prefilter)
+    else:
+        env = _environment_cube(recorder, device, source)
+        _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE))
+    recorder.draw('brdf_fragment', brdf, 0, 0, _Block(size=float(BRDF_SIZE)))
+    recorder.submit()
+    sampler = device.create_sampler(filter='linear', wrap='clamp')
+    return Probe(source, irradiance, prefilter, brdf, sampler)
+
+
+def _environment_cube(recorder: _Recorder, device: rhi.Device, source: EnvironmentSource) -> rhi.Texture:
+    """The 128 texel environment cube, with every mip level, from a panorama, a face set or the studio."""
+    env = _cube(device, ENV_SIZE, _levels_of(ENV_SIZE))
+    if source.kind == 'equirect':
+        chain = float_mip_chain(source.data)
+        panorama = device.create_texture(
+            chain[0].shape[1], chain[0].shape[0], FORMAT, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+            mip_levels=len(chain))
+        for level, pixels in enumerate(chain):
+            panorama.write(half_faces(pixels), level=level)
+        for face in range(6):
+            recorder.draw('equirect_fragment', env, face, 0, _Block(face=face, size=float(ENV_SIZE)),
+                          (rhi.TextureBinding(0, panorama), rhi.SamplerBinding(1, recorder.equirect_sampler)))
+    elif source.kind == 'cube':
+        for offset, pixels in source.data.items():
+            env.write(half_faces(pixels), level=0, layer=offset)
+    else:
+        for face in range(6):
+            recorder.draw('studio_fragment', env, face, 0, _Block(face=face, size=float(ENV_SIZE)))
+    for level in range(1, env.mip_levels):
+        for face in range(6):
+            recorder.draw('downsample_fragment', env, face, level,
+                          _Block(face=face, size=float(max(ENV_SIZE >> level, 1))),
+                          (rhi.TextureBinding(3, env, levels=(level - 1, 1)),))
+    return env
+
+
+def _convolutions(recorder: _Recorder, env: rhi.Texture, irradiance: rhi.Texture, prefilter: rhi.Texture,
+                  environment_size: float, turn: Any = None, scale: tuple[float, float, float] = (1.0, 1.0, 1.0),
+                  with_irradiance: bool = True) -> None:
+    """The irradiance map and every level of the specular map, convolved from the cube ``env``."""
+    reading = (rhi.SamplerBinding(1, recorder.sampler), rhi.TextureBinding(2, env))
+    if with_irradiance:
+        for face in range(6):
+            recorder.draw('irradiance_fragment', irradiance, face, 0,
+                          _Block(face=face, size=float(IRRADIANCE_SIZE)), reading)
+    for level in range(PREFILTER_LEVELS):
+        size = max(1, PREFILTER_SIZE >> level)
+        roughness = level / float(max(1, PREFILTER_LEVELS - 1))
+        for face in range(6):
+            recorder.draw('prefilter_fragment', prefilter, face, level,
+                          _Block(turn=turn, scale=scale, face=face, roughness=roughness,
+                                 environment_size=environment_size, size=float(size)), reading)
+
+
+def _light_passes(recorder: _Recorder, device: rhi.Device, light: Any, irradiance: rhi.Texture,
+                  prefilter: rhi.Texture) -> None:
+    """Fill the maps from an image-based light.
+
+    The irradiance is its coefficients evaluated into the six faces.  A light whose images are
+    convolved already is read at the level each of the probe's roughness levels falls on
+    (:func:`~OpenGLContext.passes.ibl.roughness_lod`), turned and scaled by the light's rotation and
+    intensity; a light whose one image is the environment is filtered for each roughness.
+    """
+    from OpenGLContext.passes import ibl  # noqa: PLC0415 the GL probe's module imports GL
+    from OpenGLContext.passes.ibl import _resized  # noqa: PLC0415 the GL probe's own resampling of a light's level
+    from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix  # noqa: PLC0415 kept with its use
+
+    _write_faces(irradiance, light.irradiance_faces(IRRADIANCE_SIZE))
+    intensity = float(light.intensity)
+    turn = _rotation_matrix(light.rotation) if light.rotated else None
+    scale = (intensity, intensity, intensity)
+    prefiltered = getattr(light, 'prefiltered', True)
+    chain = light.specular if prefiltered else light.specular[:1]
+    size = int(chain[0][0].shape[0])
+    levels = _levels_of(size)
+    count = min(len(chain), levels)
+    cube = _cube(device, size, count if prefiltered else levels)
+    for level in range(count):
+        wanted = max(1, size >> level)
+        _write_faces(cube, [_resized(np.asarray(pixels, np.float32)[..., :3], wanted) for pixels in chain[level]],
+                     level=level)
+    if not prefiltered:
+        mips = [float_mip_chain(np.asarray(pixels, np.float32)[..., :3]) for pixels in chain[0]]
+        for level in range(1, cube.mip_levels):
+            _write_faces(cube, [mips[face][level] for face in range(6)], level=level)
+    if prefiltered:
+        reading = (rhi.SamplerBinding(1, recorder.sampler), rhi.TextureBinding(2, cube))
+        for level in range(PREFILTER_LEVELS):
+            lod = ibl.roughness_lod(level, count, PREFILTER_LEVELS)
+            for face in range(6):
+                recorder.draw('resample_fragment', prefilter, face, level,
+                              _Block(turn=turn, scale=scale, face=face,
+                                     size=float(max(1, PREFILTER_SIZE >> level)), lod=lod), reading)
+    else:
+        _convolutions(recorder, cube, irradiance, prefilter, float(size), turn, scale, with_irradiance=False)

@@ -573,8 +573,21 @@ at half intensity, a wide spot, a light in a room of six walls, instanced caster
 a point light and a normal map that differed from GL at the terminator now matches with shadows on.
 GPU frame time of the cube passes was not measured: another job held the GPU (busy 71%). CPU time of `prepare` for 150 spheres under a sun shadow is 2.83 ms against 2.48 ms before the culling, and 38.3 ms against 38.8 ms for 1500.
 
-Not drawn on WebGPU: a prefiltered environment probe,
-transmission, order-independent transparency, the material extensions' maps,
+Increment 2026-11-21 (environment probe, branch `wgpu-parity`): `ibl` `full`, and `auto` on a hardware adapter, light a surface from a
+prefiltered probe built on the device (`passes/webgpuibl.py`, `shaders/ibl.wgsl`, group 3 of `pbr_lit.wgsl`): a 32 texel irradiance cube, a
+128 texel specular cube of 5 roughness levels and a 256 texel BRDF table, drawn as full-screen passes into one face and level at a time.
+The environment is chosen as `IBLProbe` chooses it: the scene's ImageBasedLight or EnvironmentLight (convolved chains read at each
+roughness's level, a single image filtered, rotation and intensity applied), the registered panorama, the `OPENGLCONTEXT_ENV_CUBEMAP`
+face set, then the studio. The RHI gained write by layer, a pass into one layer and mip level, bindings of float cube arrays, 2D arrays
+and a range of levels, and float read-back by layer and level. Twelve parity scenes (panorama with and without a sun, half strength,
+exposure 2, the studio with and without a sun, an image light, turned, with a sun, of one level, an EnvironmentLight, a face set): at most 1 of
+255, mean under 0.01. Not done: the sheen albedo channel of the table (sheen is not drawn), a `GeneratedCubeMapTexture` environment, the
+`global` false scope of an EnvironmentLight, zone probes, and the frame-rate adaptation of `auto`. A CubeBackground does not light on GL
+either. Building the probe takes 1.5 to 2.1 s on lavapipe, and on the Radeon 8060S (RADV, GPU idle, under the bench lock) 311 ms for the
+first build, which compiles the 7 pipelines, then 30 ms for the studio and 42 ms for a 1024 by 512 panorama. The CPU cost of a frame of 150 spheres
+(lavapipe, 32 by 32, median of 40) is 22.0 to 22.8 ms with the change and 22.4 to 22.6 ms before it.
+
+Not drawn on WebGPU: transmission, order-independent transparency, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

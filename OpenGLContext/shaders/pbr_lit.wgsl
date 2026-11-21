@@ -6,10 +6,10 @@
 // sRGB encode, with a base colour factor, vertex colours and the base colour,
 // metallic-roughness, normal, occlusion, emissive and light maps (each read
 // through its own coordinate set and texture transform, pbr.frag's uvFor),
-// the spot and directional shadow maps of _shadow_inc.glsl and the
-// analytic sky of pbr.frag's iblMode 1.  The rest of pbr.frag (point-light
-// shadows, a prefiltered environment, clearcoat, sheen,
-// transmission and the other material extensions) is not here.
+// the spot, directional and point shadow maps of _shadow_inc.glsl, the
+// analytic sky of pbr.frag's iblMode 1 and the prefiltered probe of its iblMode 2.
+// The rest of pbr.frag (clearcoat, sheen, transmission and the other material
+// extensions) is not here.
 //
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
 // the column-vector matrices that are their transposes: `m * v` is v * M.
@@ -42,7 +42,8 @@ struct Frame {
     // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential, yz: the target's size in pixels,
     // w: 1 where the frame is drawn as linear HDR for the bloom composite to tone-map
     extras: vec4<f32>,
-    // x: the environment light, 0 off or 1 the analytic sky, y: its intensity, z: the studio fill of a non-metal
+    // x: the environment light, 0 off, 1 the analytic sky or 2 the prefiltered probe, y: its intensity,
+    // z: the studio fill of a non-metal, w: the highest mip level of the probe's specular map
     ibl: vec4<f32>,
     // eye space to world space, which the sky is in
     eye_to_world: mat4x4<f32>,
@@ -120,6 +121,13 @@ struct Shadows {
 @group(2) @binding(2) var shadow_sampler: sampler_comparison;
 // The faces of the point lights' cubes, six layers to a cube.
 @group(2) @binding(3) var shadow_cubes: texture_depth_cube_array;
+
+// The environment probe (webgpuibl.py): the irradiance over pi, the specular map with a mip level for each of
+// 5 roughnesses, and the split-sum scale and bias at (view cosine, roughness).
+@group(3) @binding(0) var irradiance_map: texture_cube_array<f32>;
+@group(3) @binding(1) var prefilter_map: texture_cube_array<f32>;
+@group(3) @binding(2) var brdf_table: texture_2d<f32>;
+@group(3) @binding(3) var environment_sampler: sampler;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -829,7 +837,17 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
 
     var ambient = frame.ambient.rgb * albedo * (1.0 - metallic) * shade;
     var reflection = vec3<f32>(0.0);
-    if (frame.ibl.x > 0.5) {
+    if (frame.ibl.x > 1.5) {
+        let intensity = frame.ibl.y;
+        let fill = frame.ibl.z;
+        let irradiance = textureSampleLevel(irradiance_map, environment_sampler, to_world(n), 0, 0.0).rgb;
+        ambient = irradiance * intensity * fill * albedo * (1.0 - metallic) * shade;
+        let radiance = textureSampleLevel(prefilter_map, environment_sampler, to_world(reflect(-v, n)), 0,
+                                          roughness * frame.ibl.w).rgb
+                       * intensity * mix(fill, 1.0, metallic);
+        let ab = textureSampleLevel(brdf_table, environment_sampler, vec2<f32>(n_dot_v, roughness), 0.0).rg;
+        reflection = radiance * (f0 * ab.x + f90 * ab.y) * shade;
+    } else if (frame.ibl.x > 0.5) {
         let intensity = frame.ibl.y;
         let fill = frame.ibl.z;
         ambient = env_color(to_world(n)) * intensity * fill * albedo * (1.0 - metallic) * shade;
