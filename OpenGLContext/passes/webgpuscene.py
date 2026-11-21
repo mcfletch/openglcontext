@@ -952,6 +952,30 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Ite
             yield from _children(rendered(), path, kept, fresh)
 
 
+#: What a class of node is to a walk: the name of the list of :class:`Walked` it goes in, or None; made once for each class that is walked.
+_KINDS: dict[type, Optional[str]] = {}
+
+#: The lists of :class:`Walked` whose entries are ``(node, path)`` and not the path alone.
+_WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights'})
+
+
+def _kind_of(cls: type) -> Optional[str]:
+    """The list of :class:`Walked` a node of ``cls`` goes in, from the first of these it is a kind of."""
+    from OpenGLContext.scenegraph import billboard, lightgrid
+    from OpenGLContext.scenegraph import zone as zonenodes
+    from OpenGLContext.scenegraph import fog as fognode
+
+    for name, kind in (
+            ('local_fogs', x3dnodes.LocalFog), ('clip_planes', x3dnodes.ClipPlane), ('light_grids', lightgrid.LightGrid),
+            ('billboards', billboard.Billboard), ('zones', zonenodes.Zone), ('layer_sets', x3dnodes.LayerSet),
+            ('viewports', x3dnodes.X3DViewportNode), ('backgrounds', nodetypes.Background), ('fogs', fognode.Fog),
+            ('viewpoints', nodetypes.Viewpoint), ('navigations', nodetypes.NavigationInfo), ('image_lights', ImageBasedLight),
+            ('lights', nodetypes.Light)):
+        if issubclass(cls, kind):
+            return name
+    return None
+
+
 def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     """The shapes with geometry and the lights under ``nodes``, walked as the render pass walks.
 
@@ -963,9 +987,7 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     its lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
     ``image_lights`` for the environment probe.
     """
-    from OpenGLContext.scenegraph import billboard, lightgrid, nodepath
-    from OpenGLContext.scenegraph import zone as zonenodes
-    from OpenGLContext.scenegraph import fog as fognode
+    from OpenGLContext.scenegraph import nodepath
 
     found = Walked()
     kept = paths if paths is not None else {}
@@ -973,45 +995,29 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
     fresh: dict = {'root': root}
+    kinds = _KINDS
     for node, path in _children(nodes, root, kept, fresh):
         if isinstance(node, Placed):
             found.placed.append(path)
         if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
             found.shapes.append((node, path))
-        elif isinstance(node, x3dnodes.LocalFog):
-            found.local_fogs.append(path)
-        elif isinstance(node, x3dnodes.ClipPlane):
-            found.clip_planes.append(path)
-        elif isinstance(node, lightgrid.LightGrid):
-            found.light_grids.append(path)
-        elif isinstance(node, billboard.Billboard):
-            found.billboards.append(path)
-        elif isinstance(node, zonenodes.Zone):
-            found.zones.append(path)
-        elif isinstance(node, x3dnodes.LayerSet):
-            found.layer_sets.append(path)
-        elif isinstance(node, x3dnodes.X3DViewportNode):
-            found.viewports.append(path)
-        elif isinstance(node, nodetypes.Background):
-            found.backgrounds.append((node, path))
-        elif isinstance(node, fognode.Fog):
-            found.fogs.append((node, path))
-        elif isinstance(node, nodetypes.Viewpoint):
-            found.viewpoints.append(path)
-        elif isinstance(node, nodetypes.NavigationInfo):
-            found.navigations.append(path)
-        elif isinstance(node, ImageBasedLight):
+            continue
+        cls = type(node)
+        if cls not in kinds:
+            kinds[cls] = _kind_of(cls)
+        name = kinds[cls]
+        if name is None:
+            continue
+        if name != 'lights':
+            getattr(found, name).append((node, path) if name in _WITH_NODE else path)
+            continue
+        if isinstance(node, x3dnodes.EnvironmentLight):
             found.image_lights.append((node, path))
-        elif isinstance(node, nodetypes.Light):
-            if isinstance(node, x3dnodes.EnvironmentLight):
-                found.image_lights.append((node, path))
-                continue
-            if is_projector(node):
-                if getattr(node, 'on', False):
-                    found.projectors.append((node, path))
-                continue
+        elif is_projector(node):
             if getattr(node, 'on', False):
-                found.lights.append((node, path))
+                found.projectors.append((node, path))
+        elif getattr(node, 'on', False):
+            found.lights.append((node, path))
     kept.clear()
     kept.update(fresh)
     return found
