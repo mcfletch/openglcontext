@@ -193,6 +193,11 @@ def _vec_uploader(gl_fn: Callable[..., Any]) -> Upload:
     return upload
 
 
+def _upload_mat4_bytes(location: int, raw: bytes) -> None:
+    """Upload one 4x4 matrix given as the bytes of its float32 elements"""
+    glUniformMatrix4fv(location, 1, GL_FALSE, np.frombuffer(raw, np.float32))
+
+
 _UPLOAD_2FV = _vec_uploader(glUniform2fv)
 _UPLOAD_3FV = _vec_uploader(glUniform3fv)
 _UPLOAD_4FV = _vec_uploader(glUniform4fv)
@@ -1296,13 +1301,8 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         For matrices that repeat across many draws in a frame (projection, an
         identity texture transform) this removes a per-draw glUniformMatrix call.
         """
-        m = np.ascontiguousarray(matrix, dtype='f')
-        key = m.tobytes()
-        if self._uniform_unchanged(program, name, key):
-            return
-        loc = self._get_location(name, program)
-        if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE, m)
+        key = np.ascontiguousarray(matrix, dtype='f').tobytes()
+        self._set_uniform(name, key, program, _upload_mat4_bytes)
 
     #: Draws held until the next change of state (:mod:`OpenGLContext.scenegraph.meshpool`); None unless a loop of draws is queueing them.
     drawQueue: Any = None
@@ -1356,9 +1356,27 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         """
         if self._uniform_unchanged(program, name, value):
             return
+        # How the uniform reaches the GL, for uploading its value to another program
+        # (:meth:`_copy_uniforms`); a program made without ``__init__`` has none yet.
+        self.__dict__.setdefault('_uploaders', {})[name] = upload
         loc = self._get_location(name, program)
         if loc != -1:
             upload(loc, value)
+
+    def _copy_uniforms(self, source: Optional[int], target: int) -> None:
+        """Give ``target``, which must be the program bound, the values set on ``source``
+
+        What a program was given through the uniform cache and holds a different
+        value for is uploaded; matrices and other uniforms a draw sets itself
+        are left to the draw.
+        """
+        held = self._uniform_value_cache.get(source)
+        if not held:
+            return
+        for name, value in tuple(held.items()):
+            upload = self.__dict__.get('_uploaders', {}).get(name)
+            if upload is not None:
+                self._set_uniform(name, value, target, upload)
 
     def _set_uniform1i(self, name: str, value: int, program: Optional[int] = None) -> None:
         self._set_uniform(name, int(value), program, glUniform1i)

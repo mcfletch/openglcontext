@@ -338,13 +338,16 @@ class ContextDefinition( node.Node ):
     planarReflections = field.newField( "planarReflections", "SFBool", 1,
                                         lambda: renderoptions.env_flag(
                                             'OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
-    #: The optional parts the PBR program is compiled with: "all" (the default),
+    #: The optional parts the PBR program is compiled with: "auto", "all",
     #: "none", or a comma-separated list of clearcoat, sheen, transmission,
     #: extension-textures, texture-layers, planar-reflection, zone-probes and
-    #: volume-scatter (env: OPENGLCONTEXT_SHADER_FEATURES). Each part left out
-    #: lightens every pixel's shading; a scene that draws one it left out
-    #: draws without it. A window-creation setting: it takes effect when the
-    #: program is compiled, at the first frame. See OpenGLContext.passes.pbrpass.
+    #: volume-scatter (env: OPENGLCONTEXT_SHADER_FEATURES). "auto" draws each
+    #: opaque shape with a program holding the parts its material needs and no
+    #: others, compiled the first time a shape needs it. "all" is one program with
+    #: every part the driver has units for; "none" and a list are one program
+    #: with those parts, and a scene that draws one it left out draws without it.
+    #: A window-creation setting: it takes effect when the program is compiled,
+    #: at the first frame. See OpenGLContext.passes.shaderfeatures.
     shaderFeatures = field.newField( "shaderFeatures", "SFString", 1,
                                      lambda: renderoptions.env_text(
                                          'OPENGLCONTEXT_SHADER_FEATURES', 'all'))

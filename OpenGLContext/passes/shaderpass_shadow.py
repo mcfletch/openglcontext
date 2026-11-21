@@ -15,11 +15,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGL.GL import (
-    GL_FALSE, GL_TEXTURE0, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP,
+    GL_TEXTURE0, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP,
     GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
     glGenSamplers, glSamplerParameteri, glActiveTexture, glBindTexture,
-    glBindSampler, glUniformMatrix4fv,
+    glBindSampler,
 )
 
 from OpenGLContext.passes.shadersource import HARD_MAX_SHADOW_LIGHTS
@@ -46,6 +46,8 @@ class _ShadowUniformMixin:
         def _set_uniform3f(self, name: str, value: Any, program: Optional[int]) -> None: ...
 
         def _get_location(self, name: str, program: Optional[int]) -> int: ...
+
+        def _set_matrix_cached(self, name: str, matrix: Any, program: Optional[int]) -> None: ...
 
     # Packed shadow-sampler texture units. Spot maps and directional
     # cascades share ONE sampler2DArrayShadow (+ one raw view); point shadows a
@@ -134,15 +136,11 @@ class _ShadowUniformMixin:
         Used by shadow cube lookups and by IBL to sample the world-oriented
         environment probe, so it must be set whenever either is active.
         """
-        loc = self._get_location('eyeToWorld', self._shadow_prog)
-        if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE, eye_to_world.astype('f'))
+        self._set_matrix_cached('eyeToWorld', eye_to_world, self._shadow_prog)
 
     def _set_cascade_matrix(self, slot: int, cascade: int, matrix: 'Matrix4') -> None:
         idx = slot * self.MAX_CASCADES + cascade
-        loc = self._get_location(f'shadowMatrix[{idx}]', self._shadow_prog)
-        if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE, matrix.astype('f'))
+        self._set_matrix_cached(f'shadowMatrix[{idx}]', matrix, self._shadow_prog)
 
     def _set_depth_bias(self, slot: int, cascade: int, terms: Any) -> None:
         """Set one map's world-bias-to-depth coefficients (shadowmath.depth_bias_terms)."""

@@ -13,9 +13,11 @@
 // On a weak tier (integrated Intel) that hurts occupancy: with every feature compiled
 // in, this program is tens of thousands of instructions and spills registers.
 // The USE_CLEARCOAT / USE_SHEEN / USE_TRANSMISSION defines below, and the PBR_* and
-// TEXTURE_* gates, compile features out. The application chooses them once for the
-// whole scene (ContextDefinition.shaderFeatures, see pbrpass.shader_features); the
-// scene still binds exactly one program and never swaps shaders per material.
+// TEXTURE_* gates, compile features out. The application names them
+// (ContextDefinition.shaderFeatures, see passes/shaderfeatures.py) or leaves the
+// choice to the pass: with "auto" this file is compiled once for each combination
+// of parts the scene's materials need, and an opaque shape is drawn with the
+// program for its own.
 // They default ON, so a standalone compile is complete.
 
 #define MAX_LIGHTS 8

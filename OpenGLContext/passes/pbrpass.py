@@ -14,7 +14,8 @@ from __future__ import annotations
 import logging
 import weakref
 from types import MappingProxyType
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
@@ -34,6 +35,9 @@ from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.passes import flatcore, tonemapping
+from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
+    SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
+)
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
@@ -457,40 +461,6 @@ def pbr_feature_defines(enabled: Optional[Any] = None) -> list:
             for f in PBR_OPTIONAL_FEATURES]
 
 
-#: The optional parts of the PBR program, by the names ``ContextDefinition.shaderFeatures``
-#: gives them. Each is compiled in where the driver has the texture units for it, and each
-#: adds to the registers every pixel of every draw is shaded with, so a program that never
-#: draws a mirror is faster without the mirror's code in it.
-#:
-#: ``clearcoat``, ``sheen`` and ``transmission`` are the lobes of
-#: :data:`PBR_OPTIONAL_FEATURES`; ``extension-textures`` the maps of the glTF material
-#: extensions (iridescence thickness, transmission and the like); ``texture-layers`` an
-#: X3D appearance's texture layers and projectors; ``planar-reflection`` the reflection
-#: atlas; ``zone-probes`` a zone's own environment probe; ``volume-scatter`` the volume
-#: scattering buffer.
-SHADER_FEATURES: tuple[str, ...] = (
-    'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
-    'planar-reflection', 'zone-probes', 'volume-scatter')
-
-
-def shader_features(text: Optional[str]) -> Optional[frozenset[str]]:
-    """The features a ``shaderFeatures`` value names, or None for all of them.
-
-    ``text`` is ``all`` (or nothing), ``none`` or a comma-separated list of
-    :data:`SHADER_FEATURES`. A name that is not one is reported and left out.
-    """
-    words = [word.strip().lower() for word in (text or '').split(',') if word.strip()]
-    if not words or words == ['all']:
-        return None
-    if words == ['none']:
-        return frozenset()
-    unknown = [word for word in words if word not in SHADER_FEATURES]
-    if unknown:
-        log.warning("ignoring shader features %s: expected %s", ', '.join(unknown),
-                    ', '.join(SHADER_FEATURES))
-    return frozenset(word for word in words if word in SHADER_FEATURES)
-
-
 #: The bit of the block's flags word saying the vertex colours are baked light
 #: rather than a tint; the fragment shader reads it as ``bakedLightMode``.
 BAKED_LIGHT_BIT = 64
@@ -636,6 +606,48 @@ def _compile_shadow_frag(vert_name: str, frag_name: str, max_shadow_lights: int,
     return link_program(vert, frag, validate, views, strategy)
 
 
+class LitParts(NamedTuple):
+    """What the optional parts of the PBR program come to on this driver
+
+    The capability each part gives the program that has it, and the defines that compile
+    the parts in. :meth:`PBRShaderProgram._lit_parts` makes one for a set of parts.
+    """
+
+    ext_channels: Mapping[str, int]
+    planar_reflection_supported: bool
+    zone_probes_supported: bool
+    layer_samplers_supported: bool
+    volume_scatter_supported: bool
+    defines: list[str]
+
+
+@dataclass(eq=False)
+class LitVariant:
+    """One compiled lit program, with the optional parts it has
+
+    The program for a set of parts is the program ``shaderFeatures`` naming that set
+    would compile; the capability flags are what the draws made with it read in place of
+    the pass's own (:meth:`PBRShaderProgram.select_variant`).
+    """
+
+    features: frozenset[str]
+    program: Optional[int]
+    ext_channels: Mapping[str, int]
+    planar_reflection_supported: bool
+    zone_probes_supported: bool
+    layer_samplers_supported: bool
+    volume_scatter_supported: bool
+
+
+#: Parts every program keeps while the driver has them. A program that reads zone probes
+#: reads the scene's own probe as a layer of a cube-map array, which is what the pass
+#: builds the probe as whenever the program has the part; one without it reads a plain
+#: cube map, which the probe is not then.
+ALWAYS_COMPILED = frozenset({'zone-probes'})
+
+_UNBUILT: Any = object()
+
+
 class PBRShaderProgram(VRML97ShaderProgram):
     """Cook-Torrance metallic/roughness program (+ the inherited shadow machinery)."""
 
@@ -680,13 +692,268 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_seen: Any = _APPEARANCE_UNSET
         self._appearance_tmode = None
         self.repeatState = None
+        #: The programs made for the parts a draw needs, by those parts; None for one
+        #: that would not compile.
+        self._variants: dict[frozenset[str], Optional[LitVariant]] = {}
+        #: The programs being compiled on another thread, with the parts they hold.
+        self._pending: dict[frozenset[str], tuple[Any, LitParts]] = {}
 
     def release(self) -> None:
         """Delete the programs; the materials' blocks stay with their materials."""
+        from OpenGL.GL import glDeleteProgram
+        if self._base is not None:
+            self._apply_variant(self._base)     # `program` is the one the base compiled
+        for variant in self._variants.values():
+            if variant is not None and variant.program:
+                try:
+                    glDeleteProgram(int(variant.program))
+                except Exception:
+                    log.debug('deleting program %s failed', variant.program, exc_info=True)
+        for future, _parts in self._pending.values():
+            try:
+                glDeleteProgram(int(future.result()))
+            except Exception:
+                log.debug('deleting a program compiled on another thread failed', exc_info=True)
+        self._pending.clear()
+        self._variants.clear()
+        self._base = self._selected = None
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
         self._impostor = PBRShaderProgram._impostor
         super().release()
+
+    def _lit_parts(self, wanted: Optional[frozenset[str]]) -> LitParts:
+        """The capabilities and defines of the lit program holding the parts ``wanted``
+
+        None is every part the driver has units for. Reads the driver's sampler budget,
+        so the program's ``texture_budget`` is set first.
+        """
+        def wants(name: str) -> bool:
+            return wanted is None or name in wanted
+        budget = self.texture_budget
+        # Sampler-budget gate: extension textures (units 16+) only exist on a GPU
+        # reporting more than the 16-unit GL 3.3 minimum (llvmpipe reports 16).
+        ext_textures = wants('extension-textures') and ext_textures_supported(budget)
+        ext_channels = ext_texture_channels(budget) if wants('extension-textures') else {}
+        # Reflections of the scene are read from a unit past the joint
+        # palette; where the fragment stage stops short of it every
+        # mirror reflects the environment probe alone.
+        planar = wants('planar-reflection') and budget >= REFLECTION_UNITS_NEEDED
+        # A zone's own environment probe is a layer of the cube-map array
+        # the scene's probe then lives in, which needs the same GL 4.0 /
+        # ARB_texture_cube_map_array support the point-shadow cube arrays
+        # do -- and the #extension line that support already enables.
+        zone_probes = wants('zone-probes') and bool(self.shadow_cube_array)
+        # The texture layers' cube map and 3D texture, and the texture
+        # projectors' images, where the fragment stage has samplers left.
+        declared = pbr_fragment_samplers(
+            ext_textures, planar, bool(self.shadow_cube_array), self.MAX_SHADOW_LIGHTS)
+        layers = wants('texture-layers') and declared + LAYER_SAMPLERS_NEEDED <= budget
+        # The volume-scatter buffer's sampler, where one is left after those.
+        scatter = (wants('volume-scatter')
+                   and declared + (LAYER_SAMPLERS_NEEDED if layers else 0) + 1 <= budget)
+        defines = ['#define TEXTURE_LAYER_SAMPLERS %d' % (1 if layers else 0),
+                   '#define TEXTURE_PROJECTORS %d' % (1 if layers else 0),
+                   '#define PBR_EXT_TEXTURES %d' % (1 if ext_textures else 0),
+                   '#define PBR_PLANAR_REFLECTION %d' % (1 if planar else 0),
+                   '#define PBR_VOLUME_SCATTER %d' % (1 if scatter else 0),
+                   '#define PBR_ZONE_PROBES %d' % (1 if zone_probes else 0),
+                   '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
+        if wanted is not None:
+            defines += pbr_feature_defines(
+                [lobe for lobe in PBR_OPTIONAL_FEATURES if lobe.lower() in wanted])
+        return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines)
+
+    @staticmethod
+    def _features_of(wanted: Optional[frozenset[str]], parts: LitParts) -> frozenset[str]:
+        """The parts of :data:`SHADER_FEATURES` the program compiled for ``wanted`` holds
+
+        ``wanted`` less what the driver has no units for.
+        """
+        held = {lobe.lower() for lobe in PBR_OPTIONAL_FEATURES
+                if wanted is None or lobe.lower() in wanted}
+        for name, present in (('extension-textures', bool(parts.ext_channels)),
+                              ('texture-layers', parts.layer_samplers_supported),
+                              ('planar-reflection', parts.planar_reflection_supported),
+                              ('zone-probes', parts.zone_probes_supported),
+                              ('volume-scatter', parts.volume_scatter_supported)):
+            if present:
+                held.add(name)
+        return frozenset(held)
+
+    def _current_variant(self, features: frozenset[str]) -> LitVariant:
+        """The program and capabilities in this object's attributes, as a variant"""
+        return LitVariant(
+            features, self.program, self.ext_channels, self.planar_reflection_supported,
+            self.zone_probes_supported, self.layer_samplers_supported,
+            self.volume_scatter_supported)
+
+    #: Whether the pass draws each shape with the program holding the parts it needs
+    #: (``shaderFeatures`` of ``auto``); :meth:`variant_for` answers the one program
+    #: otherwise.
+    automatic: bool = False
+    #: The program compiled for every part the driver has, which everything but the
+    #: opaque draws of an automatic pass is drawn with.
+    _base: Optional[LitVariant] = None
+    #: The variant whose program and capabilities are in this object's attributes.
+    _selected: Optional[LitVariant] = None
+
+    @property
+    def variant(self) -> Optional[LitVariant]:
+        """The variant being drawn with"""
+        return self._selected
+
+    @property
+    def base_variant(self) -> Optional[LitVariant]:
+        """The variant holding every part the driver has: the program draws fall back to"""
+        return self._base
+
+    def variant_key(self, needs: frozenset[str]) -> frozenset[str]:
+        """The parts of the program a draw needing ``needs`` is drawn with
+
+        ``needs`` and the parts every program keeps (:data:`ALWAYS_COMPILED`), less what
+        the driver has no units for, with the extension maps a texture layer's slots are
+        read through.
+        """
+        base = self._base
+        assert base is not None  # a variant is asked for once the program is compiled
+        wanted = (needs | ALWAYS_COMPILED) & base.features
+        if 'texture-layers' in wanted:
+            wanted |= base.features & {'extension-textures'}
+        return frozenset(wanted)
+
+    def variant_for(self, needs: frozenset[str]) -> LitVariant:
+        """The lit program holding the parts ``needs`` names, compiled on first use
+
+        The base program where this is not an automatic program, where the parts are all
+        of the driver's, where a view-shared draw is selected, or where the program
+        would not compile (which is logged once).
+        """
+        base = self._base
+        if base is None:
+            raise RuntimeError('variant_for called before the program was compiled')
+        if not self.automatic or self.program_set:
+            return base
+        key = self.variant_key(needs)
+        if key == base.features:
+            return base
+        found = self._variants.get(key, _UNBUILT)
+        if found is _UNBUILT:
+            found = self._finish_pending(key) if key in self._pending else self._build_variant(key)
+        built: Optional[LitVariant] = found
+        return built if built is not None else base
+
+    #: Where the programs are compiled when that is not on the render thread: answers the
+    #: context's upload thread, or None. The pass sets it.
+    compile_thread: Optional[Callable[[], Any]] = None
+
+    def _build_variant(self, key: frozenset[str]) -> Optional[LitVariant]:
+        """Compile the lit program holding ``key`` and set it up; None where it fails or is still compiling
+
+        On the upload thread where the context has one, which leaves the program the
+        draws fall back to in use until it is made (:meth:`_finish_pending`).
+        """
+        try:
+            parts = self._lit_parts(key)
+            arguments = ('pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
+            options = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
+            thread = self.compile_thread() if self.compile_thread is not None else None
+            if thread is not None:
+                try:
+                    self._pending[key] = (thread.submit(
+                        lambda: _compile_shadow_frag(*arguments, **options)), parts)
+                except RuntimeError:        # a thread already closed: made here
+                    thread = None
+                else:
+                    return None
+            program = _compile_shadow_frag(*arguments, **options)
+        except Exception as err:
+            self._refused(key, err)
+            return None
+        return self._install(key, program, parts)
+
+    def _finish_pending(self, key: frozenset[str]) -> Optional[LitVariant]:
+        """The variant compiling on another thread, once it is made; None until then"""
+        future, parts = self._pending[key]
+        if not future.done():
+            return None
+        del self._pending[key]
+        try:
+            program = future.result()
+        except Exception as err:
+            self._refused(key, err)
+            return None
+        return self._install(key, program, parts)
+
+    def _refused(self, key: frozenset[str], err: BaseException) -> None:
+        log.error("Failed to compile the PBR program for %s: %s; drawing with the full one",
+                  ', '.join(sorted(key)) or 'no optional parts', err)
+        self._variants[key] = None
+
+    def _install(self, key: frozenset[str], program: int, parts: LitParts) -> LitVariant:
+        """Set up a compiled program for drawing: its samplers, blocks and the state it starts from"""
+        variant = LitVariant(self._features_of(key, parts), program, parts.ext_channels,
+                             parts.planar_reflection_supported, parts.zone_probes_supported,
+                             parts.layer_samplers_supported, parts.volume_scatter_supported)
+        self._variants[key] = variant
+        previous = self._selected
+        assert previous is not None
+        self._apply_variant(variant)
+        try:
+            self._init_program_set()
+        finally:
+            self._apply_variant(previous)
+        return variant
+
+    def _apply_variant(self, variant: LitVariant) -> None:
+        """Put ``variant``'s program and capabilities in this object's attributes"""
+        self.program = variant.program
+        self.ext_channels = variant.ext_channels
+        self.planar_reflection_supported = variant.planar_reflection_supported
+        self.zone_probes_supported = variant.zone_probes_supported
+        self.layer_samplers_supported = variant.layer_samplers_supported
+        self.volume_scatter_supported = variant.volume_scatter_supported
+        self._selected = variant
+
+    def select_variant(self, variant: LitVariant) -> Optional[int]:
+        """Draw with ``variant``'s program from here on; the program
+
+        Draws held for the program being left are made first. What the next draw
+        configures is configured again for the new program: the material it follows
+        was bound to the last one.
+        """
+        if variant is self._selected:
+            return self.program
+        self.flushDraws()
+        self._apply_variant(variant)
+        self._bind_program(variant.program)
+        self._appearance_material = _APPEARANCE_UNSET
+        self._appearance_seen = _APPEARANCE_UNSET
+        self.repeatState = None
+        return self.program
+
+    def prepare_variants(self, variants: Iterable[LitVariant]) -> None:
+        """Give each of ``variants`` the state the base program holds, then bind the base program
+
+        The frame's lights, shadows, environment, fog and the rest are set on the base
+        program, which is the one the frame is set up on; a variant that is drawn with
+        holds its own copy of each value (:meth:`_copy_uniforms`).
+        """
+        base = self._base
+        assert base is not None
+        previous = self._selected
+        try:
+            for variant in variants:
+                if variant is base:
+                    continue
+                self.flushDraws()
+                self._apply_variant(variant)
+                self._bind_program(variant.program)
+                self._copy_uniforms(base.program, variant.program or 0)
+        finally:
+            if previous is not None:
+                self._apply_variant(previous)
+                self._bind_program(previous.program)
 
     def compile(self) -> bool:
         if self._compiled:
@@ -697,54 +964,14 @@ class PBRShaderProgram(VRML97ShaderProgram):
             self.MAX_SHADOW_LIGHTS, self.shadow_cube_array = resolve_shadow_config()
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
-            wanted = self.features
-
-            def wants(name: str) -> bool:
-                return wanted is None or name in wanted
-            # Sampler-budget gate: extension textures (units 16+) only exist on a GPU
-            # reporting more than the 16-unit GL 3.3 minimum (llvmpipe reports 16).
             self.texture_budget = int(glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS))
-            ext_textures = (wants('extension-textures')
-                            and ext_textures_supported(self.texture_budget))
-            self.ext_channels = (ext_texture_channels(self.texture_budget)
-                                 if wants('extension-textures') else {})
-            # Reflections of the scene are read from a unit past the joint
-            # palette; where the fragment stage stops short of it every
-            # mirror reflects the environment probe alone.
-            self.planar_reflection_supported = (
-                wants('planar-reflection') and self.texture_budget >= REFLECTION_UNITS_NEEDED)
-            # A zone's own environment probe is a layer of the cube-map array
-            # the scene's probe then lives in, which needs the same GL 4.0 /
-            # ARB_texture_cube_map_array support the point-shadow cube arrays
-            # do -- and the #extension line that support already enables.
-            self.zone_probes_supported = wants('zone-probes') and bool(self.shadow_cube_array)
-            # The texture layers' cube map and 3D texture, and the texture
-            # projectors' images, where the fragment stage has samplers left.
-            declared = pbr_fragment_samplers(
-                ext_textures, self.planar_reflection_supported, bool(self.shadow_cube_array),
-                self.MAX_SHADOW_LIGHTS)
-            self.layer_samplers_supported = (
-                wants('texture-layers') and declared + LAYER_SAMPLERS_NEEDED <= self.texture_budget)
-            # The volume-scatter buffer's sampler, where one is left after those.
-            self.volume_scatter_supported = (
-                wants('volume-scatter')
-                and declared + (LAYER_SAMPLERS_NEEDED if self.layer_samplers_supported else 0) + 1
-                <= self.texture_budget)
-            ext_defines = ['#define TEXTURE_LAYER_SAMPLERS %d'
-                           % (1 if self.layer_samplers_supported else 0),
-                           '#define TEXTURE_PROJECTORS %d'
-                           % (1 if self.layer_samplers_supported else 0),
-                           '#define PBR_EXT_TEXTURES %d' % (1 if ext_textures else 0),
-                           '#define PBR_PLANAR_REFLECTION %d'
-                           % (1 if self.planar_reflection_supported else 0),
-                           '#define PBR_VOLUME_SCATTER %d'
-                           % (1 if self.volume_scatter_supported else 0),
-                           '#define PBR_ZONE_PROBES %d'
-                           % (1 if self.zone_probes_supported else 0),
-                           '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
-            if wanted is not None:
-                ext_defines += pbr_feature_defines(
-                    [lobe for lobe in PBR_OPTIONAL_FEATURES if lobe.lower() in wanted])
+            parts = self._lit_parts(self.features)
+            self.ext_channels = parts.ext_channels
+            self.planar_reflection_supported = parts.planar_reflection_supported
+            self.zone_probes_supported = parts.zone_probes_supported
+            self.layer_samplers_supported = parts.layer_samplers_supported
+            self.volume_scatter_supported = parts.volume_scatter_supported
+            ext_defines = parts.defines
             # Vertex-shader skinning needs a texture unit of its own for the
             # joint palette; a driver whose combined budget does not reach it
             # compiles the skinning out and the deform stays on the CPU.
@@ -781,6 +1008,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             glUseProgram(0)
             self._compiled = True
             self._ok = True
+            self._base = self._selected = self._current_variant(self._features_of(self.features, parts))
             log.info("PBR shader program compiled successfully")
             return True
         except Exception as err:
@@ -1157,7 +1385,13 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('zoneLayers', pack.count, target)
 
     def set_vertex_color(self, enabled: bool) -> None:
-        """Enable/disable per-vertex color (glTF COLOR_0) modulation of baseColor."""
+        """Enable/disable per-vertex color (glTF COLOR_0) modulation of baseColor.
+
+        Only the lit program has the switch: a draw made with another program bound
+        (selection's unlit one) leaves it alone.
+        """
+        if self._active_program not in (None, self.program):
+            return
         self._set_uniform1i('hasVertexColor', 1 if enabled else 0, self.program)
 
     #: What :meth:`set_impostor` last set, and on which program.
@@ -1592,12 +1826,20 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     def instancing_enabled(self) -> bool:
         return instancing_is_enabled(self)
 
+    def _compile_thread(self) -> Any:
+        """The context's upload thread, which compiles the lit program's variants; None where it has none"""
+        found = getattr(getattr(self, 'context', None), 'uploadThread', None)
+        return found() if callable(found) else None
+
     def getShaderProgram(self) -> VRML97ShaderProgram:
         if self._shader_program_instance is None:
             program = PBRShaderProgram()
-            program.features = shader_features(renderoptions.choice(
+            text = renderoptions.choice(
                 self, 'shaderFeatures',
-                renderoptions.env_text_once('OPENGLCONTEXT_SHADER_FEATURES', 'all')))
+                renderoptions.env_text_once('OPENGLCONTEXT_SHADER_FEATURES', 'all'))
+            program.features = shader_features(text)
+            program.automatic = is_automatic(text)
+            program.compile_thread = self._compile_thread
             self._shader_program_instance = program
         return self._shader_program_instance
 
