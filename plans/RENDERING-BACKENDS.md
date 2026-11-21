@@ -427,10 +427,19 @@ Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity o
 nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
 one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
 
-Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL, 512 by 512, 150 lit shapes, image-based
-light off, `glFinish` and queue work-done after each frame, GPU idle before each run, five alternating pairs, median of
-the five run medians): without shadows GL 4.6 ms and WebGPU 1.9 ms; with two cascades GL 9.0 and WebGPU 6.1; with 3000
-points, 200 line segments and ten text lines added GL 9.6 and WebGPU 7.7. What a shape draws with (mesh, material block,
+Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL on a surfaceless EGL context, 1280 by 720, 150 lit
+spheres under a sun and a floor, image-based light off, `glFinish` and `queue.on_submitted_work_done_sync()` after each
+frame, 80 frames a run, GPU idle before each run (gtt 108 MB, busy 0 to 5%), three alternating pairs under the bench lock,
+median of the three run medians; the runs are in the table):
+
+| Scene | GL ms | WebGPU ms | Run medians GL | Run medians WebGPU |
+|---|---|---|---|---|
+| spheres and floor, shadows off | 4.71 | 1.64 | 4.78, 4.70, 4.71 | 1.73, 1.64, 1.62 |
+| the same with shadows (sun, two cascades, 2048) | 8.02 | 7.13 | 8.01, 8.02, 8.06 | 8.08, 6.16, 7.13 |
+| spheres, floor, 3000 points, 200 line segments, ten text lines, shadows off | 5.84 | 1.94 | 5.84, 5.69, 7.22 | 3.36, 1.94, 1.92 |
+
+The WebGPU shadows runs vary from 6.2 to 8.1 ms (p90 to 15.8 ms); GL's from 8.0 to 8.1. GL batches the spheres into
+instanced draws. What a shape draws with (mesh, material block,
 texture, order) is kept on the shape's cache holder, dependent on every field of the shape and the nodes it holds; paths
 are kept between frames so their transforms hit the scenegraph's cache; model-view and normal matrices are worked out for
 all shapes in one NumPy call. Before that the same scene cost 11.8 ms on WebGPU (CPU bound, per-shape matrix, material and
