@@ -51,10 +51,10 @@ from OpenGL.GL import (
     glCopyImageSubData,
     glGenVertexArrays, glDeleteVertexArrays, glBindVertexArray,
     glDrawArrays, glViewport, glUseProgram, glEnable, glDisable, glIsEnabled,
-    glGetIntegerv, glGetUniformLocation, glUniform1i, glUniform1f, glUniform3f,
-    glUniformMatrix3fv, GL_FALSE,
+    glGetIntegerv,
     glGetString, GL_VERSION,
 )
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import renderoptions
@@ -399,19 +399,18 @@ def _compile(frag_name: str) -> int:
     frag = preprocess_shader(frag_name)
     v = GL_shaders.compileShader(vert, GL_VERTEX_SHADER)
     fr = GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER)
-    return GL_shaders.compileProgram(v, fr, validate=False)
+    program = GL_shaders.compileProgram(v, fr, validate=False)
+    uniforms.set_sampler_units(program, {'envMap': 0, 'equirectMap': 0})
+    return program
 
 
-def _uni1i(prog: int, name: str, value: int) -> None:
-    loc = glGetUniformLocation(prog, name)
-    if loc != -1:
-        glUniform1i(loc, int(value))
+#: Records of the ring the convolutions write: one for each face of a level.
+_RING_RECORDS = 64
 
 
-def _uni1f(prog: int, name: str, value: float) -> None:
-    loc = glGetUniformLocation(prog, name)
-    if loc != -1:
-        glUniform1f(loc, float(value))
+def _block() -> uniforms.BlockState:
+    """The current context's ``IblBlock`` state; a convolution writes it, then commits before each face."""
+    return uniforms.shared_blocks().state(blocks.IBL, _RING_RECORDS)
 
 
 def roughness_lod(level: int, count: int, levels: int) -> float:
@@ -455,14 +454,12 @@ class EnvironmentRead(NamedTuple):
 PLAIN_READ = EnvironmentRead()
 
 
-def _read_uniforms(prog: int, read: EnvironmentRead) -> None:
-    loc = glGetUniformLocation(prog, 'envTurn')
-    if loc != -1:
-        turn = np.identity(3) if read.turn is None else np.asarray(read.turn, np.float64)
-        glUniformMatrix3fv(loc, 1, GL_FALSE, np.ascontiguousarray(turn, np.float32))
-    loc = glGetUniformLocation(prog, 'envScale')
-    if loc != -1:
-        glUniform3f(loc, *(float(value) for value in read.scale))
+def _read_values(read: EnvironmentRead) -> None:
+    """Write how the environment is read into the block's values."""
+    state = _block()
+    turn = np.identity(3) if read.turn is None else np.asarray(read.turn, np.float64)
+    state.set('envTurn', np.ascontiguousarray(turn, np.float32))
+    state.set('envScale', [float(value) for value in read.scale])
 
 
 class IBLProbe(object):
@@ -630,7 +627,6 @@ class IBLProbe(object):
         def bind_equirect(p: int) -> None:
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_2D, src)
-            _uni1i(p, 'equirectMap', 0)
         env = self.env
         if env is None:
             return                      # nothing built, so no cube to render into
@@ -670,9 +666,11 @@ class IBLProbe(object):
                                        % (st, size, level))
             glViewport(0, 0, size, size)
             glUseProgram(prog)
-            _uni1i(prog, 'faceIndex', face)
             if setup is not None:
                 setup(prog)
+            block = _block()
+            block.set('faceIndex', face)
+            block.commit()
             glDrawArrays(GL_TRIANGLES, 0, 3)
 
     def _build_env_cube(self, fbo: int, env_prog: int) -> None:
@@ -722,8 +720,7 @@ class IBLProbe(object):
         def bind_env(prog: int) -> None:
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_CUBE_MAP, env or 0)
-            _uni1i(prog, 'envMap', 0)
-            _read_uniforms(prog, read)
+            _read_values(read)
         self._render_cube_faces(fbo, irr_prog, irradiance, self.IRR_SIZE, 0,
                                 setup=bind_env, layer=self._layer(layer))
 
@@ -749,10 +746,10 @@ class IBLProbe(object):
             def bind_env_rough(prog: int, roughness: float = roughness) -> None:
                 glActiveTexture(GL_TEXTURE0)
                 glBindTexture(GL_TEXTURE_CUBE_MAP, env or 0)
-                _uni1i(prog, 'envMap', 0)
-                _uni1f(prog, 'roughness', roughness)
-                _uni1f(prog, 'envResolution', side)
-                _read_uniforms(prog, read)
+                block = _block()
+                block.set('roughness', roughness)
+                block.set('envResolution', side)
+                _read_values(read)
             self._render_cube_faces(fbo, pre_prog, prefilter, size, lvl,
                                     setup=bind_env_rough, layer=self._layer(layer))
 
@@ -1026,9 +1023,8 @@ class IBLProbe(object):
                      ) -> None:
                 glActiveTexture(GL_TEXTURE0)
                 glBindTexture(GL_TEXTURE_CUBE_MAP, source)
-                _uni1i(prog, 'envMap', 0)
-                _uni1f(prog, 'envLod', lod)
-                _read_uniforms(prog, read)
+                _block().set('envLod', lod)
+                _read_values(read)
             self._render_cube_faces(fbo, program, prefilter, max(1, self.PRE_SIZE >> level),
                                     level, setup=bind, layer=self._layer(layer))
 

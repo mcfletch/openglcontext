@@ -99,7 +99,7 @@ def test_shared_include_compiles_both_shaders():
     assert reflection, "reflection env shader failed to compile"
     program, locations = HDRBackground._compile_shader()  # noqa: SLF001 the skybox shader's compile, which only the node's first draw reaches
     assert program, "skybox shader failed to compile"
-    assert locations['equirectMap'] != -1
+    assert locations['aPosition'] != -1
 
 
 if __name__ == '__main__':

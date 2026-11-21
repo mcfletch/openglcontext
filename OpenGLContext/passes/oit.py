@@ -28,6 +28,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL import GL
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.render import shading as GL_shaders
 
 log = logging.getLogger(__name__)
@@ -64,7 +65,9 @@ void main() {
 _COMPOSE = """#version 330 core
 uniform sampler2D accumulated;   // sum(c a w), product(1 - a)
 uniform sampler2D weights;       // sum(a w)
-uniform vec2 origin;             // the view's lower left corner in the window
+layout(std140) uniform OitComposeBlock {
+    vec2 origin;                 // the view's lower left corner in the window
+};
 out vec4 fragColor;
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy - origin);
@@ -102,6 +105,7 @@ class OITTargets:
         self.textures: tuple[int, int] = (0, 0)
         self.program = 0
         self.vertex_array = 0
+        self._block = uniforms.BlockState(blocks.OIT_COMPOSE)
         self._previous = 0
         self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
 
@@ -123,6 +127,7 @@ class OITTargets:
             self.program = int(GL_shaders.compileProgram(
                 GL_shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
                 GL_shaders.compileShader(_COMPOSE, GL.GL_FRAGMENT_SHADER), validate=False))
+            uniforms.set_sampler_units(self.program, {'accumulated': 0, 'weights': 1})
             self.vertex_array = int(GL.glGenVertexArrays(1))
 
     def begin(self, viewport: tuple[int, int, int, int], depth: int) -> bool:
@@ -160,11 +165,11 @@ class OITTargets:
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
         GL.glViewport(x, y, width, height)
         GL.glUseProgram(self.program)
-        for unit, (name, texture) in enumerate(zip(('accumulated', 'weights'), self.textures)):
+        for unit, texture in enumerate(self.textures):
             GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
             GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-            GL.glUniform1i(GL.glGetUniformLocation(self.program, name), unit)
-        GL.glUniform2f(GL.glGetUniformLocation(self.program, 'origin'), float(x), float(y))
+        self._block.set('origin', (x, y))
+        self._block.commit()
         depth_test = GL.glIsEnabled(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_BLEND)
@@ -197,6 +202,7 @@ class OITTargets:
     def release(self) -> None:
         """Delete the targets, the composite program and its vertex array"""
         self._release_targets()
+        self._block.release()
         if self.program:
             GL.glDeleteProgram(self.program)
             GL.glDeleteVertexArrays(1, np.array([self.vertex_array], np.uint32))

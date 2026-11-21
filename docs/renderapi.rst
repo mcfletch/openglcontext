@@ -265,6 +265,17 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
    * - ``SkyBlock``
      - 16
      - The panorama sky program: its matrix, exposure and the HDR output flag.
+   * - ``BloomBlock``
+     - 16
+     - The bloom chain's three programs: the tile, the clamp, the blur step and the pass's own value,
+       written whole before each draw into a ring.
+   * - ``OitComposeBlock``
+     - 16
+     - The order-independent transparency composite: the view's origin in the window.
+   * - ``IblBlock``
+     - 16
+     - The image-based-light convolutions: the environment's turn and scale, the face, the
+       roughness and the levels, one ring record for each face drawn.
 
 A block from binding 16 up is local to its owner, who commits it before each draw that reads it,
 so local blocks of different owners share the point. A block below 16 is shared: its binding point

@@ -40,14 +40,17 @@ from OpenGL.GL import (
     glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays, glDeleteProgram,
     glViewport, glClear, glClearColor, glUseProgram,
     glDrawArrays, glActiveTexture, glEnable, glDisable, glGetIntegerv,
-    glGetUniformLocation, glUniform1i, glUniform1f, glUniform2f, glUniform4f,
 )
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes
 
 log = logging.getLogger(__name__)
+
+#: Records of the block's ring: a tile takes twelve draws, so a frame of five tiles fits.
+RING_RECORDS = 64
 
 
 def bloom_enabled(source: Any = None) -> bool:
@@ -64,11 +67,20 @@ def bloom_enabled(source: Any = None) -> bool:
     return renderoptions.flag(source, 'bloom', default)
 
 
+#: Every program of the chain declares this block, which each draw writes whole
+#: (``render.blocks.BLOOM``).
+_BLOCK = """layout(std140) uniform BloomBlock {
+    vec4 region;      // the part of the target the viewport covers: offset and size in texture coordinates
+    vec4 bounds;      // the texel centres a sample may reach: min.xy, max.xy
+    vec2 direction;   // the blur's texel-sized step along one axis
+    float threshold;  // luminance above which pixels bloom
+    float strength;   // the bloom's add-back weight
+};
+"""
+
 _FS_VERT = """#version 330 core
 out vec2 uv;
-// The part of the target the viewport covers, as (offset, size) in texture
-// coordinates: all of it, or one view's rectangle.
-uniform vec4 region;
+""" + _BLOCK + """
 void main(){
     // fullscreen triangle from gl_VertexID (no VBO)
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -78,8 +90,8 @@ void main(){
 
 _BRIGHT_FRAG = """#version 330 core
 in vec2 uv; out vec4 frag;
-uniform sampler2D scene; uniform float threshold;
-uniform vec4 bounds;    // the texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D scene;
 void main(){
     vec3 c = texture(scene, clamp(uv, bounds.xy, bounds.zw)).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -90,8 +102,8 @@ void main(){
 
 _BLUR_FRAG = """#version 330 core
 in vec2 uv; out vec4 frag;
-uniform sampler2D image; uniform vec2 direction;   // texel-sized step along one axis
-uniform vec4 bounds;    // the texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D image;
 vec3 tap(vec2 at){ return texture(image, clamp(at, bounds.xy, bounds.zw)).rgb; }
 void main(){
     float w[5] = float[](0.227027, 0.194594, 0.121621, 0.054054, 0.016216);
@@ -109,8 +121,8 @@ _COMPOSITE_FRAG = """#version 330 core
 #include "_common_inc.glsl"
 #include "_tonemap_inc.glsl"
 in vec2 uv; out vec4 frag;
-uniform sampler2D scene; uniform sampler2D bloom; uniform float strength;
-uniform vec4 bounds;    // the bloom texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D scene; uniform sampler2D bloom;
 void main(){
     vec3 hdr = texture(scene, uv).rgb
              + strength * texture(bloom, clamp(uv, bounds.xy, bounds.zw)).rgb;
@@ -215,6 +227,8 @@ class BloomPass(object):
         self._prev_fbo: int = 0
         self._chain: Optional[_Chain] = None
         self._targets: Optional[_Targets] = None
+        #: Every draw of the chain takes a record of its own.
+        self._block = uniforms.BlockState(blocks.BLOOM, records=RING_RECORDS)
 
     @property
     def previous(self) -> int:
@@ -241,6 +255,9 @@ class BloomPass(object):
                 blur=_compile(_FS_VERT, _BLUR_FRAG),
                 composite=_compile(_FS_VERT, resolve_includes(_COMPOSITE_FRAG)),
             )
+            uniforms.set_sampler_units(self._chain.bright, {'scene': 0})
+            uniforms.set_sampler_units(self._chain.blur, {'image': 0})
+            uniforms.set_sampler_units(self._chain.composite, {'scene': 0, 'bloom': 1})
         if self._targets is not None and self._targets.size == (w, h):
             return self._chain, self._targets
         self._release_targets()
@@ -318,17 +335,13 @@ class BloomPass(object):
             glViewport(*half)
             glUseProgram(chain.bright)
             self._bind_tex(chain.bright, 'scene', targets.scene_tex, 0)
-            glUniform1f(glGetUniformLocation(chain.bright, 'threshold'), self.THRESHOLD)
-            glUniform4f(glGetUniformLocation(chain.bright, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.bright, 'bounds'), *full_bounds)
+            self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
             glDrawArrays(GL_TRIANGLES, 0, 3)
 
             # 2. separable Gaussian blur, ping-ponging between the two half-res
             # targets. Every tile takes the same number of steps, so every
             # tile's result ends in the same one.
             glUseProgram(chain.blur)
-            glUniform4f(glGetUniformLocation(chain.blur, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.blur, 'bounds'), *half_bounds)
             src, dst = 0, 1
             for i in range(self.BLUR_ITERATIONS * 2):
                 horizontal = (i % 2 == 0)
@@ -337,7 +350,7 @@ class BloomPass(object):
                 self._bind_tex(chain.blur, 'image', targets.ping_tex[src], 0)
                 dx = (1.0 / bw) if horizontal else 0.0
                 dy = 0.0 if horizontal else (1.0 / bh)
-                glUniform2f(glGetUniformLocation(chain.blur, 'direction'), dx, dy)
+                self._draw_values(region, half_bounds, direction=(dx, dy))
                 glDrawArrays(GL_TRIANGLES, 0, 3)
                 src, dst = dst, src
             blurred = src
@@ -352,7 +365,6 @@ class BloomPass(object):
         glUseProgram(chain.composite)
         self._bind_tex(chain.composite, 'scene', targets.scene_tex, 0)
         self._bind_tex(chain.composite, 'bloom', targets.ping_tex[blurred], 1)
-        glUniform1f(glGetUniformLocation(chain.composite, 'strength'), self.STRENGTH)
         shown = display if display is not None else tonemapping.Display()
         tonemapping.commit_display(shown)
         for tile in tiles:
@@ -360,8 +372,7 @@ class BloomPass(object):
             _half_region, half_bounds = tile_uniforms(
                 scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
             glViewport(*tile)
-            glUniform4f(glGetUniformLocation(chain.composite, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.composite, 'bounds'), *half_bounds)
+            self._draw_values(region, half_bounds, strength=self.STRENGTH)
             glDrawArrays(GL_TRIANGLES, 0, 3)
         glViewport(0, 0, w, h)
 
@@ -370,13 +381,23 @@ class BloomPass(object):
         glActiveTexture(GL_TEXTURE0)
         glEnable(GL_DEPTH_TEST)
 
+    def _draw_values(self, region: Sequence[float], bounds: Sequence[float],
+                     direction: Sequence[float] = (0.0, 0.0), threshold: float = 0.0,
+                     strength: float = 0.0) -> None:
+        """Give the next draw its record of the block: the tile, the clamp and the pass's own value."""
+        block = self._block
+        block.set('region', region)
+        block.set('bounds', bounds)
+        block.set('direction', direction)
+        block.set('threshold', threshold)
+        block.set('strength', strength)
+        block.commit()
+
     @staticmethod
     def _bind_tex(prog: int, name: str, tex: int, unit: int) -> None:
+        """Bind ``tex`` on ``unit``; the program's sampler ``name`` reads that unit from its link."""
         glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(GL_TEXTURE_2D, tex)
-        loc = glGetUniformLocation(prog, name)
-        if loc >= 0:
-            glUniform1i(loc, unit)
 
     # -- cleanup ----------------------------------------------------------
     def release(self) -> None:
@@ -385,6 +406,7 @@ class BloomPass(object):
         The next :meth:`begin` makes them again.
         """
         self._release_targets()
+        self._block.release()
         chain, self._chain = self._chain, None
         if chain is None:
             return

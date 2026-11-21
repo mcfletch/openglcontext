@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['IBL', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -55,6 +55,30 @@ CLIP = REGISTRY.define('ClipBlock', 5, [
 #: What the pass in progress asks of every program that includes ``_oit_inc.glsl``.
 PASS = REGISTRY.define('PassBlock', 6, [
     UniformField('oitPass', _I),
+])
+
+#: ``passes/bloom.py``: every draw of the bloom chain; the ring takes a record a draw.
+BLOOM = REGISTRY.define('BloomBlock', LOCAL_BINDINGS, [
+    UniformField('region', UniformType.VEC4),
+    UniformField('bounds', UniformType.VEC4),
+    UniformField('direction', UniformType.VEC2),
+    UniformField('threshold', _F),
+    UniformField('strength', _F),
+])
+
+#: ``passes/oit.py``: where the view's lower left corner is in the window.
+OIT_COMPOSE = REGISTRY.define('OitComposeBlock', LOCAL_BINDINGS, [
+    UniformField('origin', UniformType.VEC2),
+])
+
+#: ``passes/ibl.py``: the convolutions of the image-based light, one record for each face drawn.
+IBL = REGISTRY.define('IblBlock', LOCAL_BINDINGS, [
+    UniformField('envTurn', UniformType.MAT3),
+    UniformField('envScale', UniformType.VEC3),
+    UniformField('faceIndex', _I),
+    UniformField('roughness', _F),
+    UniformField('envResolution', _F),
+    UniformField('envLod', _F),
 ])
 
 #: ``scenegraph/hdrbackground.py``: the panorama sky's matrix and exposure.
