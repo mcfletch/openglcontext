@@ -2,13 +2,17 @@
 
 **Status:** 🟡 Phases 1 to 6 (the GL family: desktop OpenGL and OpenGL ES) landed
 2026-11-21 on branch `rendering-backends`, with a WebGPU first cut (phase 8, below)
-merged into it. Open: the GL implementation of the render device interface (phase 7's
-extraction), WebGPU's missing passes, the `OpenGL.GL` names on ES-only platforms
-(Decision G), and a native Vulkan backend (phase 9, decided after phase 8's numbers).
+merged into it. Direction set 2026-11-21: GL, GLES and WebGPU are independent backends
+behind one device interface, with every API-specific call inside its backend (the
+extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGPU's
+remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
 
 ## Decision
 
-The engine reaches other graphics APIs in two layers, built in this order.
+The engine reaches other graphics APIs in two layers, built in this order. Decided
+2026-11-21: the second layer is the goal. Phases 1 to 6 below are the first layer, which
+delivered GLES quickly and are replaced, not extended, by the extraction in "Backends as
+packages".
 
 1. **The GL family.** Desktop OpenGL and OpenGL ES are one backend with two
    dialects. They share the call surface, so ES comes from a capability model, a
@@ -218,6 +222,93 @@ Done in PyOpenGL, in this order, each with its own tests there:
    `src/cdispatch/generate.py` to compose a namespace from the modules it imports.
 3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
    name's value, checked by a test, so the engine's 598 constants mean one thing.
+
+## Backends as packages, phase 7 (decided 2026-11-21)
+
+Direction from the maintainer: the API is entirely swappable, and all API-specific code is
+isolated in the backend. GL and GLES are independent backends, not one backend with two
+dialects. A device that has desktop OpenGL does not need the ES backend; the ES backend is
+for platforms that only have ES, and loads no desktop binding.
+
+### What is measured
+
+Today 589 files in `OpenGLContext/` import from `OpenGL`, and 2,702 calls to 227 distinct
+`gl*` functions sit in them. By package: `scenegraph/` 1,320 calls in 160 files, `passes/`
+1,019 in 56, the top-level modules 94, `renderapi/` 93, `ui/` 42, `multiview/` 34, `video/` 34,
+`character/` 24, `windowsystem/` 18. The commonest are `glBindTexture` (152),
+`glTexParameteri` (114), `glEnable` (104), `glBindVertexArray` (104), `glDisable` (100),
+`glGetIntegerv` (81), `glBindBuffer` (81), `glActiveTexture` (78), `glBindFramebuffer` (76),
+`glUseProgram` (64), `glUniform1i` (61). Fixed-function calls (`glVertex3f` 35,
+`glEnableClientState` 32, `glMatrixMode` 31) are the compatibility profile's. The count is
+produced by a script that the extraction keeps (`tools/` in this project) and reports per
+package, so progress is a number going to zero.
+
+### Layout
+
+```text
+OpenGLContext/render/            what the engine calls; no API import
+    device.py                    Device, Buffer, Texture, Sampler, Target, Program,
+                                 Pipeline, BindGroup, CommandList, Readback (protocols)
+    capabilities.py              RenderCapabilities (moves from renderapi/)
+    shading.py                   one shader source model, with the per-backend text step
+OpenGLContext/backends/
+    gl/                          imports OpenGL.GL; core profile, and a compat/ subpackage
+                                 that holds the fixed-function pipeline
+    gles/                        imports OpenGL.GLES3 only; no desktop library loaded
+    webgpu/                      imports wgpu; WGSL beside the GLSL
+    common/                      pure Python the backends share: state tracking, uniform
+                                 packing, mip counts, format tables. No API import.
+```
+
+A backend module may import its own API binding and `common`; it may not import another
+backend. GL and GLES may share logic only through `common`, which is how they stay
+independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are banned outside `backends/` and PyOpenGL's
+own tests by a ruff banned-api rule plus an `oglc-check` rule; the exceptions are listed in
+`pyproject.toml` per package with the call count, and each seam shrinks the list. A package
+not yet moved is on the list; a package off the list cannot regress.
+
+### What the interface is
+
+The level every modern API shares: resources by object, pipelines as immutable objects,
+render passes with load and store actions, uniforms in buffer blocks, commands recorded
+through a pass and submitted. Storage formats, filters, wrap modes, blend factors and
+topologies are named by the interface's own enums, mapped to `GL_*` or WebGPU values inside
+the backend. The scene, passes and nodes build draws and never name an API constant.
+
+### Constraints
+
+- **Python cost.** A draw is one call with a prebuilt pipeline and bind group. The interface
+  does not add a call per GL call. Each seam reports the per-frame Python call count and the
+  frame time on the 150-sphere, 500-shape and 1500-sphere scenes (CPU-bound, so the
+  indirection shows first), on the real GPU under the bench lock, GL against its own
+  figure before the seam. A seam that costs more than noise on any of them is reworked
+  before it lands.
+- **Quality.** The 21 ES parity scenes and the WebGPU parity scenes stay pixel-identical
+  to the figures recorded; the suite on desktop and on ES passes at every seam.
+- **Fixed function.** The compatibility profile is the GL backend's `compat/` and exists to
+  prevent regressions in desktop GL. No other backend implements it.
+
+### Seams, in order
+
+Each seam lands with the suite green on GL and GLES and the cost gate above.
+
+1. Scaffolding: `render/` protocols, `backends/{gl,gles,common}`, the counting script and the
+   banned-import rule with the full current list as exceptions. `renderapi/capabilities.py`,
+   `dialect.py`, `shaders.py`, `glcompat.py` and `depthprobe.py` move into the backends or
+   `render/`. WebGPU moves under `backends/webgpu/` and implements the same protocols.
+2. Uniform blocks: the 197 loose `glUniform*` calls in 29 files become blocks (also a GL win).
+3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
+   `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
+4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.
+5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
+6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
+   `scenegraph/` calls.
+7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.
+8. Compatibility profile into `backends/gl/compat/`.
+9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
+
+The ES-only platform item (Decision G, and phase 11 below) is the by-product: once `backends/gles`
+imports `OpenGL.GLES3` only, an ES-only platform needs no desktop library.
 
 ## Layer 2: the render device interface, phases 7 to 9
 
