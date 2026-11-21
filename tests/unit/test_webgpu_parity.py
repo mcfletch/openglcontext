@@ -1,11 +1,11 @@
 """The same scene drawn on desktop GL and on WebGPU comes out the same.
 
 Both draw the scene with the engine's own camera, lights and material factors,
-with image-based light off (the WebGPU pass has no environment) and the shadow
+with image-based light off (the analytic sky scenes ask for it) and the shadow
 cascades pinned (GL adapts the count to the frame rate).  The two
 pictures are compared pixel by pixel.  Measured in this suite on the CPU
-rasterisers (llvmpipe for GL, lavapipe for WebGPU), 30 of the 40 cases are
-identical, text and seven of the nine shadow scenes among them.  Outside the
+rasterisers (llvmpipe for GL, lavapipe for WebGPU), 36 of the 46 cases are
+identical, text, the analytic sky and seven of the nine shadow scenes among them.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
 differently, and a sky's gradient is interpolated at 1 level apart on about 6%
@@ -49,9 +49,9 @@ def render(api, children, **definition):
     errors = _Errors()
     root = logging.getLogger('OpenGLContext')
     root.addHandler(errors)
-    definition = {'shadowCascades': 2, **definition}
+    definition = {'ibl': 'off', 'shadowCascades': 2, **definition}
     try:
-        with scene_context(children, size=scenes.SIZE, api=api, ibl='off', **definition) as context:
+        with scene_context(children, size=scenes.SIZE, api=api, **definition) as context:
             image = None
             for _ in range(3):
                 image = drawn_image(context)

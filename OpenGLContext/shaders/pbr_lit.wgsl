@@ -4,8 +4,9 @@
 // over the engine's directional, point and spot lights in eye space, a flat
 // ambient fill, emissive colour, the camera exposure, the tone curve and the
 // sRGB encode, with a base colour factor, vertex colours and a base colour
-// texture, and the spot and directional shadow maps of _shadow_inc.glsl.  The
-// rest of pbr.frag (point-light shadows, image-based light, clearcoat, sheen,
+// texture, the spot and directional shadow maps of _shadow_inc.glsl and the
+// analytic sky of pbr.frag's iblMode 1.  The rest of pbr.frag (point-light
+// shadows, a prefiltered environment, clearcoat, sheen,
 // transmission and the other material extensions) is not here.
 //
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
@@ -38,6 +39,10 @@ struct Frame {
     fog: vec4<f32>,
     // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential
     extras: vec4<f32>,
+    // x: the environment light, 0 off or 1 the analytic sky, y: its intensity, z: the studio fill of a non-metal
+    ibl: vec4<f32>,
+    // eye space to world space, which the sky is in
+    eye_to_world: mat4x4<f32>,
     lights: array<Light, 8>,
 }
 
@@ -304,6 +309,32 @@ fn line_fragment(input: LineOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(displayed_x3d(x3d_fogged(input.color, length(input.eye))), 1.0);
 }
 
+// --- The analytic sky: pbr.frag's envColor, envBRDFApprox and iblMode 1 ----------
+
+// A neutral studio: bright above, dark below, so a metal reflects a bright-on-dark sky.
+fn env_color(dir: vec3<f32>) -> vec3<f32> {
+    let t = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+    let sky = vec3<f32>(0.55, 0.56, 0.58);
+    let horizon = vec3<f32>(0.32, 0.32, 0.33);
+    let ground = vec3<f32>(0.03, 0.03, 0.03);
+    var c = mix(horizon, sky, smoothstep(0.45, 1.0, t));
+    c = mix(c, ground, smoothstep(0.45, 0.0, t));
+    return c;
+}
+
+// Karis' approximation of the split-sum scale and bias.
+fn env_brdf_approx(n_dot_v: f32, rough: f32) -> vec2<f32> {
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let r = rough * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    return vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+}
+
+fn to_world(direction: vec3<f32>) -> vec3<f32> {
+    return normalize((frame.eye_to_world * vec4<f32>(direction, 0.0)).xyz);
+}
+
 // --- Shadows: _shadow_inc.glsl -------------------------------------------------
 // A map is drawn with its rows from the top, so its v is 1 - the GL v.
 
@@ -505,8 +536,18 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
         specular_sum = specular_sum + d * vis * f * radiance;
     }
 
-    let ambient = frame.ambient.rgb * albedo * (1.0 - metallic);
-    var color = ambient + diffuse_sum + specular_sum + object.emissive.rgb;
+    var ambient = frame.ambient.rgb * albedo * (1.0 - metallic);
+    var reflection = vec3<f32>(0.0);
+    if (frame.ibl.x > 0.5) {
+        let intensity = frame.ibl.y;
+        let fill = frame.ibl.z;
+        ambient = env_color(to_world(n)) * intensity * fill * albedo * (1.0 - metallic);
+        let radiance = mix(env_color(to_world(reflect(-v, n))), vec3<f32>(0.5, 0.52, 0.55), roughness * 0.8)
+                       * intensity * mix(fill, 1.0, metallic);
+        let ab = env_brdf_approx(n_dot_v, roughness);
+        reflection = radiance * (f0 * ab.x + f90 * ab.y);
+    }
+    var color = ambient + reflection + diffuse_sum + specular_sum + object.emissive.rgb;
     color = color * exposure;
     return vec4<f32>(finish(color, true, eye_distance), alpha);
 }

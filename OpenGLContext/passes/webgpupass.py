@@ -320,20 +320,20 @@ class WebGPUPass:
         headlight = (webgpuscene.has_headlight(len(lamps), shown.document, navigation)
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         lights = webgpuscene.light_records(lamps, headlight)
-        if str(getattr(context.contextDefinition, 'ibl', 'off')) != 'off':
-            self.note('ibl', 'image-based light is not drawn on WebGPU; the flat ambient fill stands in')
+        sky = self.environment(context, shown.document, bool(lamps), model_view)
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         frame_block = webgpuscene.pack_frame(
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
-            document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize())
-        sky = self.sky_draw(device, walked, model_view)
+            document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
+            ibl=sky[0], eye_to_world=sky[1])
+        sky_draw = self.sky_draw(device, walked, model_view)
 
         draws = self.shape_draws(device, walked.shapes, model_view)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
-        planned = _Planned(([sky] if sky is not None else []) + opaque + blended, frame_block)
+        planned = _Planned(([sky_draw] if sky_draw is not None else []) + opaque + blended, frame_block)
         self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
@@ -366,6 +366,27 @@ class WebGPUPass:
             planned.layer_draws.append([
                 _shadow_draw(d, webgpuscene.pack_depth_object(
                     np.dot(d.world, np.asarray(layer.view, dtype=np.float64)))) for d in casters])
+
+    def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray
+                    ) -> tuple[tuple[int, float, float], np.ndarray]:
+        """The environment light of the frame and the camera's eye-to-world matrix.
+
+        The mode is the GL pass's choice for the definition's ``ibl``, where there is no
+        prefiltered probe: ``full`` and ``auto`` are the analytic sky, ``off`` and a
+        document's own lighting are none.
+        """
+        from OpenGLContext.passes import ibl
+
+        requested = renderoptions.choice(context, 'ibl', 'auto')
+        mode = ibl.scene_mode(ibl.resolve_ibl_mode(requested=requested, probe=lambda: False), None, document)
+        if requested.strip().lower() in ('full', 'on', '1', 'ibl') and mode != 'off':
+            self.note('ibl:full', 'a prefiltered environment is not drawn on WebGPU; the analytic sky stands in')
+        intensity = float(renderoptions.number(
+            context, 'iblIntensity', renderoptions.env_number('OPENGLCONTEXT_IBL_INTENSITY', 1.0)))
+        studio = float(renderoptions.number(
+            context, 'iblStudioFill', renderoptions.env_number('OPENGLCONTEXT_IBL_STUDIO_FILL', ibl.STUDIO_FILL)))
+        return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, None, scene_lit, studio)),
+                np.linalg.inv(camera))
 
     def bind_cameras(self, context: Any, scene: Any, walked: Any) -> Any:
         """Move the view platform to the bound Viewpoint and apply the bound NavigationInfo, as the GL pass does.

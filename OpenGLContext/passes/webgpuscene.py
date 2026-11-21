@@ -66,7 +66,7 @@ POINT_LAYOUT = rhi.VertexLayout(
 OBJECT_BYTES = 2 * 64 + 4 * 16
 #: The projection, the fill and display vectors, and the lights: ``Frame``.
 _LIGHT_BYTES = 6 * 16
-FRAME_BYTES = 64 + 4 * 16 + MAX_LIGHTS * _LIGHT_BYTES
+FRAME_BYTES = 64 + 5 * 16 + 64 + MAX_LIGHTS * _LIGHT_BYTES
 
 
 def webgpu_clip(projection: Any) -> np.ndarray:
@@ -282,13 +282,17 @@ def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool) -> lis
 def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float],
                exposure: float, tone_curve: int, linear: bool, document: bool = False,
                fog: Optional[tuple[int, float, Sequence[float]]] = None,
-               viewport: Sequence[float] = (1.0, 1.0)) -> bytes:
+               viewport: Sequence[float] = (1.0, 1.0),
+               ibl: tuple[int, float, float] = (0, 1.0, 1.0), eye_to_world: Any = None) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
     document gives as displayed colours (a background's).  ``fog`` is
     :func:`fog_parameters`'s answer; none is no fog.  ``viewport`` is the target's
-    size in pixels, which a point's size in pixels is placed against.
+    size in pixels, which a point's size in pixels is placed against.  ``ibl`` is the
+    environment light's mode (0 off, 1 the analytic sky), its intensity and the
+    studio fill of a non-metal, and ``eye_to_world`` the inverse of the camera's
+    view, which turns an eye-space direction into the sky's.
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -297,7 +301,9 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
         (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
         (float(mode), float(viewport[0]), float(viewport[1]), 0.0),
+        (float(ibl[0]), float(ibl[1]), float(ibl[2]), 0.0),
     ], dtype=np.float32).tobytes()
+    head += matrix_bytes(np.eye(4) if eye_to_world is None else eye_to_world)
     packed = b''.join(light.pack() for light in held)
     packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
     block = matrix_bytes(clip) + head + packed

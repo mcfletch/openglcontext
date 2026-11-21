@@ -258,6 +258,33 @@ def sun_without_shadow():
     return sun_shadow(shadows=False)
 
 
+def metal(colour=(0.9, 0.7, 0.3), roughness=0.3, radius=1.8):
+    material = basenodes.PhysicalMaterial(baseColor=colour, metallic=1.0, roughness=roughness)
+    return basenodes.Shape(appearance=basenodes.Appearance(material=material),
+                           geometry=basenodes.Sphere(radius=radius))
+
+
+def sky_on_a_sphere():
+    return sphere()
+
+
+def sky_on_a_metal_sphere():
+    return [sun(), metal()]
+
+
+def sky_on_a_rough_metal_sphere():
+    return [sun(), metal((0.8, 0.8, 0.9), roughness=0.8)]
+
+
+def sky_without_lights():
+    return [metal(), basenodes.Transform(translation=(3, 0, 0), children=[
+        lit(basenodes.Sphere(radius=1.0), (0.2, 0.6, 0.9))])]
+
+
+def sky_and_two_lights():
+    return two_lights()
+
+
 SCENES = {
     'box': box,
     'sphere': sphere,
@@ -295,10 +322,22 @@ SCENES = {
     'soft sun shadow': sun_shadow,
     'soft spot shadow': spot_shadow,
     'sun shadow fading with distance': sun_shadow,
+    'analytic sky on a sphere': sky_on_a_sphere,
+    'analytic sky on a metal sphere': sky_on_a_metal_sphere,
+    'analytic sky on a rough metal sphere': sky_on_a_rough_metal_sphere,
+    'analytic sky and no lights': sky_without_lights,
+    'analytic sky and two lights': sky_and_two_lights,
+    'analytic sky at half strength': sky_on_a_metal_sphere,
 }
 
 #: Definition fields a scene is drawn with, beside the image-based light being off.
 DEFINITIONS = {
+    'analytic sky on a sphere': {'ibl': 'analytic'},
+    'analytic sky on a metal sphere': {'ibl': 'analytic'},
+    'analytic sky on a rough metal sphere': {'ibl': 'analytic'},
+    'analytic sky and no lights': {'ibl': 'analytic'},
+    'analytic sky and two lights': {'ibl': 'analytic'},
+    'analytic sky at half strength': {'ibl': 'analytic', 'iblIntensity': 0.5},
     'sun shadow in three cascades': {'shadowCascades': 3},
     'soft sun shadow': {'shadowsSoft': True},
     'soft spot shadow': {'shadowsSoft': True},

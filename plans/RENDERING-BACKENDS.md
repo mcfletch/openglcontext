@@ -427,6 +427,11 @@ Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity o
 nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
 one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
 
+Increment 2026-11-21 (analytic sky): `ibl` `analytic`, `auto` and `full` draw `pbr.frag`'s iblMode 1 (the studio
+gradient for diffuse and reflection, Karis' split-sum fit, `iblIntensity`, `iblStudioFill`; off for a document's own lighting), with the
+camera's eye-to-world matrix in the `Frame` block. Six parity scenes (diffuse sphere, metal, rough metal, no lights,
+two lights, half strength): identical to GL, largest difference 0 of 255.
+
 Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL on a surfaceless EGL context, 1280 by 720, 150 lit
 spheres under a sun and a floor, image-based light off, `glFinish` and `queue.on_submitted_work_done_sync()` after each
 frame, 80 frames a run, GPU idle before each run (gtt 108 MB, busy 0 to 5%), three alternating pairs under the bench lock,
@@ -450,7 +455,7 @@ the window system's frame where it does not draw with GL; the F2 screenshot, `On
 pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
 including a subprocess run of a context under the loop).
 
-Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, image-based light,
+Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still

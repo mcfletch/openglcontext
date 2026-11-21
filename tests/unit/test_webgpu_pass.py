@@ -19,7 +19,8 @@ def webgpu_is_available():
 
 
 def drawn(children, frames=2, **definition):
-    with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
+    definition = {'ibl': 'off', **definition}
+    with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
         for _ in range(frames):
             image = drawn_image(context)
     return image
@@ -85,13 +86,24 @@ class TestWhatItCannotDraw:
         said = [r for r in caplog.records if 'line width' in r.getMessage()]
         assert len(said) == 1
 
-    def test_image_based_light_that_is_asked_for_is_said_not_drawn_once(self, caplog):
+    def test_a_prefiltered_environment_is_said_to_be_the_analytic_sky_once(self, caplog):
         with caplog.at_level(logging.INFO, logger='OpenGLContext'):
-            with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='analytic') as context:
+            with scene_context(scenes.box(), size=(32, 32), api='webgpu', ibl='full') as context:
                 drawn_image(context)
                 drawn_image(context)
-        said = [r for r in caplog.records if 'image-based light' in r.getMessage()]
+        said = [r for r in caplog.records if 'prefiltered environment' in r.getMessage()]
         assert len(said) == 1
+
+    def test_the_analytic_sky_lights_a_sphere_and_is_not_said_to_be_missing(self, caplog):
+        with caplog.at_level(logging.INFO, logger='OpenGLContext'):
+            sky = drawn(scenes.sphere(), ibl='analytic')
+        plain = drawn(scenes.sphere())
+        assert np.abs(sky.astype(int) - plain.astype(int)).max() > 20
+        assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
+
+    def test_the_default_environment_is_the_analytic_sky(self):
+        auto = drawn(scenes.sphere(), ibl='auto')
+        assert (auto == drawn(scenes.sphere(), ibl='analytic')).all()
 
 
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
