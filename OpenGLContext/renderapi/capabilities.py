@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Union
 
+from OpenGL import platform
+
 log = logging.getLogger(__name__)
 
 __all__ = [
@@ -308,8 +310,6 @@ def reset_detected() -> None:
 def _current_gl_context() -> Any:
     """The GL context that is current, or None where there is none."""
     try:
-        from OpenGL import platform
-
         return platform.GetCurrentContext() or None
     except Exception:  # noqa: BLE001 asked before PyOpenGL has a platform; there is no context to key on
         return None
