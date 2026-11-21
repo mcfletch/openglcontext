@@ -36,11 +36,13 @@ MAX_SHARE_OVER_ONE = 0.001
 LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4, 'the shadow of a line': 6,
                    'a line that casts no shadow': 4, 'shadows of a line and a sphere': 6}
 #: Scenes whose pixels differ by 1 over much of the picture, and the mean difference allowed: a colour blended
-#: at a fraction or taken through a half float is rounded to 8 bits one way by one rasteriser and the other by
+#: at a fraction or taken through a half float (a depth picture) is rounded to 8 bits one way by one rasteriser and the other by
 #: the other.  The largest difference stays 1 of 255.
 ROUNDED_MEAN = {'transparent background': 1.0, 'cube background of part transparent sides': 1.0,
                 'hdr background with the hill curve': 1.0, 'a generated cube map as the environment': 0.2,
-                'a generated environment turned and scaled': 0.2}
+                'a generated environment turned and scaled': 0.2,
+                'a rendered texture of its depth': 0.5, 'lit shapes in a rendered texture': 0.5,
+                'lit shapes in a rendered texture with a headlight': 0.5}
 #: Scenes whose extension maps differ in size.  WebGPU reads the maps of one material from one array, so a
 #: smaller picture is resampled to the largest bilinearly and then filtered again by the sampler, where GL
 #: filters the picture itself once.  The largest difference allowed for each, and the mean.
@@ -50,7 +52,9 @@ RESAMPLED = {'extension maps of two sizes': (16, 0.3)}
 #: few pixels (the two rasterisers choose a different mip level at the edges of a stripe).  The pixels that may differ by more than
 #: MAX_DIFFERENCE, and the mean allowed.
 CUBE_SEAMS = {'a generated cube map on a sphere': (450, 2.0), 'a generated cube map on a lit sphere': (300, 0.5),
-              'a minified rendered texture': (500, 1.5), 'a generated environment of a metal': (400, 0.5)}
+              'a minified rendered texture': (500, 1.5), 'a generated environment of a metal': (400, 0.5),
+              'a generated cube read from far away': (200, 1.5), 'weighted veils in a generated cube': (600, 1.5),
+              'veils in a generated cube blended in order': (600, 1.5)}
 #: Scenes whose polygons are drawn as edges.  GL rasterises a line by the diamond-exit rule and Vulkan as a
 #: one pixel wide rectangle, which lights the pixels of a diagonal line differently, so the edges are
 #: compared as coverage: each lit pixel has a lit pixel of the other picture within one pixel, the counts of lit

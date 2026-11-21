@@ -135,7 +135,7 @@ class DepthState:
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
 _BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'texture-3d', 'sampler',
-                  'depth-texture-array', 'depth-cube-array', 'comparison-sampler', 'texture-unfilterable')
+                  'depth-texture', 'depth-texture-array', 'depth-cube-array', 'comparison-sampler', 'texture-unfilterable')
 _STAGES = ('vertex', 'fragment', 'both')
 
 

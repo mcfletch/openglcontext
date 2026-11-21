@@ -350,7 +350,8 @@ OpenGLContext/
 │   ├── webgpuparts.py  # The parts of a WebGPU frame: each view and each layer of an X3D
 │   │                 # layer stack, a rectangle drawn through a camera -- docs/renderapi.rst#webgpu-parts
 │   ├── webgpugenerated.py  # GeneratedCubeMapTexture and RenderedTexture on WebGPU: the
-│   │                 # targets and the cameras of each drawing -- docs/renderapi.rst#webgpu-generated
+│   │                 # targets (a cube's mips, a picture's depth as grey) and the cameras of each
+│   │                 # drawing -- docs/renderapi.rst#webgpu-generated
 │   ├── webgpuskin.py  # Skinned meshes on WebGPU: each vertex's joints and weights, and
 │   │                 # the joint palette of the device -- docs/renderapi.rst#webgpu-skinning
 │   ├── webgpustate.py  # What a few draws of a WebGPU frame have: a LocalFog, ClipPlanes, a

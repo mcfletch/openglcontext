@@ -14,12 +14,26 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import shadowmath, webgpuglass
+from OpenGLContext.passes import shadowmath, webgpuglass, webgpuoit
+from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['CubeTarget', 'FixedCamera', 'PictureTarget', 'capture_cameras', 'depth_range', 'wears']
 
-_USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+_USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+
+#: The depth of a picture is read as a grey picture of 16-bit floats, which a sampler filters.
+DEPTH_PICTURE_FORMAT = 'rgba16float'
+
+_SHADER: Optional[str] = None
+
+
+def shader_source() -> str:
+    """The WGSL of the passes a generated texture takes after it is drawn, read once."""
+    global _SHADER
+    if _SHADER is None:
+        _SHADER = wgsl_source('generated.wgsl')
+    return _SHADER
 
 
 class FixedCamera:
@@ -39,35 +53,104 @@ class FixedCamera:
 
 
 class CubeTarget:
-    """The cube a ``GeneratedCubeMapTexture`` is drawn into, a face at a time, and the depth buffer they share."""
+    """The cube a ``GeneratedCubeMapTexture`` is drawn into, a face at a time, and the depth buffer they share.
+
+    The cube has a mip chain down to one texel, made after the six faces are drawn (:meth:`record`): each level of a face
+    is the bilinear read of the one above it, as ``glGenerateMipmap`` makes the GL cube's.
+    """
+
+    #: The level above, as the layers of a 2D array, and the sampler that reads it.
+    GROUP = (rhi.BindingLayout(0, 'texture-array', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'))
 
     def __init__(self, device: rhi.Device, size: int, depth_format: str, color_format: str = 'rgba8unorm') -> None:
         self.size = size
-        self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True)
+        self.device = device
+        self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True,
+                                           mip_levels=webgpuglass.levels_of(size, size))
         self.depth = device.create_texture(size, size, depth_format, rhi.TextureUsage.RENDER)
+        self._sampler = device.create_sampler(filter='linear', wrap='clamp')
+        self._pipeline: Optional[rhi.Pipeline] = None
+        self._groups: dict[int, Any] = {}
+        self._oit: Optional[webgpuoit.Targets] = None
+
+    def oit_targets(self) -> webgpuoit.Targets:
+        """The targets the weighted surfaces of a face are drawn into, of the face's size, made when first asked for."""
+        if self._oit is None:
+            self._oit = webgpuoit.Targets(self.device, self.size, self.size)
+        return self._oit
+
+    def record(self, frame: rhi.Frame) -> None:
+        """Make the levels under level 0 of every face, after the six faces have been drawn."""
+        if self.color.mip_levels < 2:
+            return
+        if self._pipeline is None:
+            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
+                shader=shader_source(), vertex_entry='face_vertex', fragment_entry='face_downsample_fragment',
+                bind_groups=(self.GROUP,), color_format=self.color.format))
+        for level in range(1, self.color.mip_levels):
+            group = self._groups.get(level)
+            if group is None:
+                group = self._groups[level] = self.device.create_bind_group(self._pipeline, 0, [
+                    rhi.TextureBinding(0, self.color, levels=(level - 1, 1)), rhi.SamplerBinding(1, self._sampler)])
+            for face in range(6):
+                with frame.render_pass(self.color, None, color_level=level, color_layer=face) as encoder:
+                    encoder.set_pipeline(self._pipeline)
+                    encoder.set_bind_group(0, group)
+                    encoder.draw(3, 1, face)
 
 
 class PictureTarget:
     """The picture a ``RenderedTexture`` is drawn into, its depth buffer, and the mip-mapped copy that is read.
 
     The copy is made after the drawing, level 0 from the picture and each level the bilinear read of the one above it
-    (:class:`~OpenGLContext.passes.webgpuglass.Backdrop`).
+    (:class:`~OpenGLContext.passes.webgpuglass.Backdrop`).  With ``depth_map`` the texture that is read is the depth buffer as a
+    grey picture (near is dark, far is white) with no mip levels, which is what GL's depth texture is.
     """
 
     def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str, color_format: str = 'rgba8unorm') -> None:
         self.size = (width, height)
+        self.device = device
         self.color = device.create_texture(width, height, color_format, _USAGE)
-        self.depth = device.create_texture(width, height, depth_format, rhi.TextureUsage.RENDER)
+        self.depth = device.create_texture(width, height, depth_format, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
         self.copy = webgpuglass.Backdrop(device, width, height)
+        #: Whether the picture that is read is the depth's, which the node's ``depthMap`` says.
+        self.depth_map = False
+        self._grey: Optional[rhi.Texture] = None
+        self._pipeline: Optional[rhi.Pipeline] = None
+        self._group: Any = None
+        self._oit: Optional[webgpuoit.Targets] = None
+
+    def oit_targets(self) -> webgpuoit.Targets:
+        """The targets the weighted surfaces of the picture are drawn into, of its size, made when first asked for."""
+        if self._oit is None:
+            self._oit = webgpuoit.Targets(self.device, *self.size)
+        return self._oit
+
+    def grey(self) -> rhi.Texture:
+        """The depth as a picture, made when it is first read."""
+        if self._grey is None:
+            self._grey = self.device.create_texture(self.size[0], self.size[1], DEPTH_PICTURE_FORMAT, _USAGE)
+        return self._grey
 
     @property
     def texture(self) -> rhi.Texture:
-        """The picture as shaders read it, with its mip levels."""
-        return self.copy.texture
+        """The picture as shaders read it: the colour with its mip levels, or the depth's grey picture."""
+        return self.grey() if self.depth_map else self.copy.texture
 
     def record(self, frame: rhi.Frame) -> None:
-        """Make the readable copy and its levels from the picture, after the picture has been drawn."""
+        """Make the readable copy and its levels from the picture, and the depth's picture where it is read, after the picture has been drawn."""
         self.copy.record(frame, self.color)
+        if not self.depth_map:
+            return
+        if self._pipeline is None:
+            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
+                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
+                bind_groups=((rhi.BindingLayout(2, 'depth-texture', 'fragment'),),), color_format=DEPTH_PICTURE_FORMAT))
+            self._group = self.device.create_bind_group(self._pipeline, 0, [rhi.TextureBinding(2, self.depth)])
+        with frame.render_pass(self.grey(), None) as encoder:
+            encoder.set_pipeline(self._pipeline)
+            encoder.set_bind_group(0, self._group)
+            encoder.draw(3)
 
 
 def wears(shape: Any, texture: Any) -> bool:

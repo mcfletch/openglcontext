@@ -448,6 +448,10 @@ class _Static:
         self.skin: Any = None
         #: Whether the geometry has a FogCoordinate, whose depths are in the second vertex buffer.
         self.fog_depths = False
+        #: Whether the material transmits light, and where it does the static that draws the shape as a generated texture's drawing
+        #: has it: with no transmission, since GL draws glass into a generated texture as an opaque surface.
+        self.transmissive = False
+        self.captured: Optional[_Static] = None
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
@@ -709,6 +713,8 @@ class WebGPUPass:
         self._generated: 'weakref.WeakKeyDictionary[Any, Any]' = weakref.WeakKeyDictionary()
         self._schedule: Optional[Any] = None
         self._flip_winding = False
+        #: Whether the plan being made is a generated texture's drawing, in which a surface transmits no light.
+        self._capturing = False
         #: The scatter buffer of the target's size, the one the colour passes being encoded read, whether the pass being
         #: encoded fills it, the buffer of no light that other draws read, and the samples a lit draw reads it by.
         self._scatter: Optional[webgpuscatter.ScatterTargets] = None
@@ -758,9 +764,20 @@ class WebGPUPass:
         for plan in planned.generated_plans:
             assert plan.capture is not None
             _node, held, face = plan.capture
-            with frame.render_pass(held.color, held.depth, clear=(0.0, 0.0, 0.0, 1.0), color_layer=face or 0) as encoder:
-                self.encode(device, encoder, plan.draws, plan.frame_slot, maps, cubes)
-            if face is None:
+            first = True
+            for step in plan.steps:
+                if step.kind == 'weighted':
+                    targets = held.oit_targets()
+                    with frame.render_pass(targets.accumulated, held.depth, clear=webgpuoit.CLEAR, keep_depth=True,
+                                           extra_colors=(targets.weights,)) as encoder:
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                    targets.compose(frame, held.color, face or 0)
+                else:
+                    with frame.render_pass(held.color, held.depth, clear=(0.0, 0.0, 0.0, 1.0) if first else None, color_layer=face or 0,
+                                           keep_depth=not first) as encoder:
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+                first = False
+            if face is None or face == 5:
                 held.record(frame)
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
@@ -1179,14 +1196,36 @@ class WebGPUPass:
                     chosen = getattr(node, field_name, None)
                     if chosen:
                         setattr(visible, attribute, [(chosen, nodepath.NodePath([chosen]))])
-            plan = self.prepare_part(context, scene, visible, part, None, capture.size, shadows=False, reads_shadows=False)
-            # The texture is drawn in one pass: blended draws in order, with no glass and no weighted targets.
-            for draw in plan.draws:
-                draw.weighted = False
-            plan.steps = [_Step('colour', plan.draws)]
+            # The headlight is that of the scene that is drawn: the NavigationInfo it binds, none for a ``scene`` that has none.
+            navigation = binding.current_path(list(seen.navigations))
+            self._capturing = True
+            try:
+                plan = self.prepare_part(context, scene, visible, part, None if navigation is None else navigation[-1], capture.size,
+                                         shadows=False, reads_shadows=False)
+            finally:
+                self._capturing = False
+            plan.steps = self.capture_steps(plan.steps)
             plan.capture = (node, target, capture.face)
             plans.append(plan)
         return plans
+
+    @staticmethod
+    def capture_steps(steps: list[_Step]) -> list[_Step]:
+        """The colour passes of a generated texture's drawing: ``steps`` without the copy of the opaque picture that glass refracts.
+
+        GL draws a transmissive surface in a generated texture as an opaque one, with no transmission (:meth:`mesh_draw` makes the
+        draw so), so no copy of the picture is made for glass to refract.  The runs of blended draws are as the frame's: through the
+        targets of order-independent transparency where the definition has it on.
+        """
+        kept: list[_Step] = []
+        for step in steps:
+            if step.kind == 'backdrop':
+                continue
+            if step.kind == 'colour' and kept and kept[-1].kind == 'colour':
+                kept[-1].draws.extend(step.draws)
+            else:
+                kept.append(_Step(step.kind, list(step.draws)))
+        return kept
 
     def prepare_stack(self, context: Any, scene: Any, walked: Any, parts: list[webgpuparts.Part],
                       window: tuple[int, int]) -> '_Planned':
@@ -1998,6 +2037,8 @@ class WebGPUPass:
     def mesh_draw(self, static: _Static, head: bytes, model_view: np.ndarray, depth: float, mirrored: bool,
                   shape: Any, path: Any, world: Optional[np.ndarray] = None) -> _Draw:
         """The draw of a shape's triangles placed by ``model_view`` (and ``world``, its object's place in the world), whose matrices are ``head``."""
+        if self._capturing and static.captured is not None:
+            static = static.captured
         tail = webgpuscene.scoped_tail(
             static.tail, self._scopes.mask(path) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
@@ -2189,15 +2230,23 @@ class WebGPUPass:
                 mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
+        if static.transmissive:
+            static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
         if two_sided(appearance) and not getattr(geometry, 'solid', True):
             # The front faces with the material, then the back faces with the back material, each culling the other.
             static.back = self.mesh_static(device, shape, mesh, arrays, back=True)
+            if static.back.transmissive:
+                static.back.captured = self.mesh_static(device, shape, mesh, arrays, back=True, transmission='off')
             static.pictures.extend(static.back.pictures)
             static.generated.extend(static.back.generated)
         return static
 
-    def mesh_static(self, device: rhi.Device, shape: Any, mesh: _Mesh, arrays: Any, back: bool) -> _Static:
-        """The static of a shape's triangles drawn with the material of its front faces, or of its back faces where ``back``."""
+    def mesh_static(self, device: rhi.Device, shape: Any, mesh: _Mesh, arrays: Any, back: bool,
+                    transmission: Optional[str] = None) -> _Static:
+        """The static of a shape's triangles drawn with the material of its front faces, or of its back faces where ``back``.
+
+        ``transmission`` is the mode its glass is drawn under, the definition's where it is None.
+        """
         from OpenGLContext.passes import pbrpass
 
         geometry = shape.geometry
@@ -2214,7 +2263,8 @@ class WebGPUPass:
         plan, held_layers = self.layer_resources(device, chain, static, arrays, geometry)
         static.resources = self.resources_for(device, maps, extension, held_layers)
         alpha_mode, cutoff = pbrpass.appearance_alpha(appearance)
-        routed = webgpuglass.route(self.transmission_of(material), self.transmission_mode(), alpha_mode == 'BLEND')
+        routed = webgpuglass.route(self.transmission_of(material), transmission or self.transmission_mode(), alpha_mode == 'BLEND')
+        static.transmissive = self.transmission_of(material) > 0.0 and (transmission or self.transmission_mode()) != 'off'
         if routed.opacity is not None:
             opacity = routed.opacity
         # A shape with a back material draws a side at a time, each culling the other.
@@ -2305,7 +2355,7 @@ class WebGPUPass:
             if texels is None and isinstance(node, x3dnodes.RenderedTexture):
                 picture = self.generated_target(device, node, static)
                 state = webgpuscene.sampler_state(node, picture.size)
-                found[channel] = _Map(picture.texture, self.sampler_for(device, state))
+                found[channel] = _Map(picture.texture, self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state))
                 continue
             if texels is None:
                 found[channel] = None
@@ -2377,7 +2427,7 @@ class WebGPUPass:
                     picture = self.generated_target(device, node, static)
                     textures[index] = picture.texture
                     state = webgpuscene.sampler_state(node, picture.size)
-                    samplers[index] = self.sampler_for(device, state)
+                    samplers[index] = self.sampler_for(device, self.depth_sampler(state) if picture.depth_map else state)
                     made = True
                 elif texels is not None:
                     state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
@@ -2388,7 +2438,7 @@ class WebGPUPass:
             elif layer.kind == KIND_CUBE and cube is blank.cube and isinstance(node, x3dnodes.GeneratedCubeMapTexture):
                 target = self.generated_target(device, node, static)
                 cube = target.color
-                samplers[index] = self.sampler_for(device, webgpuscene.sampler_state(node, (target.size, target.size))._replace(mips=False))
+                samplers[index] = self.sampler_for(device, webgpuscene.sampler_state(node, (target.size, target.size)))
                 made = True
             elif layer.kind == KIND_CUBE and cube is blank.cube:
                 faces = node.faceImages() if hasattr(node, 'faceImages') else None
@@ -2445,10 +2495,18 @@ class WebGPUPass:
         if held is None or held.size != size:
             held = self._generated[node] = (webgpugenerated.CubeTarget(device, size, DEPTH_FORMAT) if cube
                                             else webgpugenerated.PictureTarget(device, size[0], size[1], DEPTH_FORMAT))
+        if isinstance(held, webgpugenerated.PictureTarget):
+            # The picture that is read is the depth's where the node says so; a shape is made again when the field is set.
+            held.depth_map = bool(getattr(node, 'depthMap', False))
         if static is not None:
             static.generated.append(node)
             static.sources.append((functools.partial(self._generated.get, node), held))
         return held
+
+    @staticmethod
+    def depth_sampler(state: webgpuscene.SamplerState) -> webgpuscene.SamplerState:
+        """``state`` for a depth picture: filtered between its texels, with no mip levels and its edge texels held, as GL's depth texture is."""
+        return state._replace(mips=False, wrap_s='clamp', wrap_t='clamp')
 
     def cube_texture(self, device: rhi.Device, node: Any, faces: list[np.ndarray], mips: bool) -> rhi.Texture:
         """A cube map's six faces (top row first, in GL's order) as one cube on the device, with its mip levels where ``mips``."""

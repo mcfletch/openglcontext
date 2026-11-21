@@ -77,13 +77,13 @@ class Targets:
                 bind_groups=(self.GROUP,), blend=COMPOSE_BLEND, color_format=color_format))
         return self._pipelines[color_format]
 
-    def compose(self, frame: rhi.Frame, color: rhi.Texture) -> None:
-        """Lay the targets over ``color``, which keeps what it holds."""
+    def compose(self, frame: rhi.Frame, color: rhi.Texture, layer: int = 0) -> None:
+        """Lay the targets over ``color``, or over its layer ``layer`` (a face of a cube), which keeps what it holds."""
         pipeline = self.pipeline(color.format)
         if self._group is None:
             self._group = self.device.create_bind_group(pipeline, 0, [
                 rhi.TextureBinding(0, self.accumulated), rhi.TextureBinding(1, self.weights)])
-        with frame.render_pass(color, None, clear=None) as encoder:
+        with frame.render_pass(color, None, clear=None, color_layer=layer) as encoder:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self._group)
             encoder.draw(3)

@@ -34,7 +34,7 @@ _STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAG
 _VIEW_DIMENSION = {
     'texture': '2d', 'texture-array': '2d-array', 'texture-cube-array': 'cube-array', 'texture-3d': '3d',
     'texture-unfilterable': '2d',
-    'depth-texture-array': '2d-array', 'depth-cube-array': 'cube-array',
+    'depth-texture': '2d', 'depth-texture-array': '2d-array', 'depth-cube-array': 'cube-array',
 }
 
 
@@ -506,6 +506,8 @@ class WebGPUDevice(rhi.Device):
                 elif slot.kind == 'texture-unfilterable':
                     # A 32-bit float texture, which a shader reads texel by texel.
                     entry['texture'] = {'sample_type': 'unfilterable-float', 'view_dimension': '2d'}
+                elif slot.kind == 'depth-texture':
+                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d'}
                 elif slot.kind == 'depth-texture-array':
                     entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
                 elif slot.kind == 'depth-cube-array':

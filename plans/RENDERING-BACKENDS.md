@@ -910,6 +910,16 @@ Billboards are turned once a frame by the GL pass's `billboard.Facing`, per laye
 is bound). Without the work the scenes with an effect differed from GL by up to 255 (the fog, clip and grid scenes by 148 to 253, with a mean up to 139); now the 30 scenes are within 1 of 255, mean under 0.3.
 X3D's `DirectionalLight.shadows` is false by default, so the shadow scenes say `shadows='true'`.
 
+Increment 2026-11-21 (the rest of the generated textures, branch `wgpu-parity`): `depthMap` (a `RenderedTexture` read as its depth buffer: `depth_fragment` of the new `shaders/generated.wgsl` writes the
+depth into a `rgba16float` grey picture, sampled clamped with no mips as GL's depth texture is; the RHI gained the `depth-texture` binding), the mips of a `GeneratedCubeMapTexture` (a chain to one texel, each level of
+each face drawn from the one above after the sixth face; the cube's sampler reads them), and the transparent and glass draws of a drawing. GL draws glass in a generated texture as an opaque surface in every
+transmission mode, so a drawing uses the shape's static made with no transmission (`_Static.captured`) and has no backdrop copy; before that glass drew dark (`full`) or clear (`blend`). GL
+runs order-independent transparency in a drawing, so a drawing has weighted runs into targets of its own size (`PictureTarget.oit_targets`, `Targets.compose(layer)`); the picture was blended in order and differed from GL by 53
+(mean 36) on three overlapping veils. The scenes also found that a drawing took its headlight from no NavigationInfo, so a lit surface in a picture was headlit
+in a scene whose NavigationInfo has none (up to 250 of 255 on a ball); it takes the NavigationInfo of the scene it draws. Eleven parity scenes: 1 of 255 for 8 of them; the cube scenes (3) within the seam allowance
+(200 to 600 pixels over 2, mean under 1.5: the sphere's silhouette and its seams, as the earlier cube scenes). Without the work the depth picture differed by 228, the cube of stripes by 183 and the glass pictures by 128 to 204.
+A depth picture of a texture whose `update` is `NONE` is not made after `depthMap` is set, and a drawing has no shadows.
+
 Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
 record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
 weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.

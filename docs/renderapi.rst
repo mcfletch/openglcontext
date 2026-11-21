@@ -829,11 +829,22 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   ``ALWAYS`` every frame.  The first drawing therefore shows a frame after the shape does, and the pass asks the context for that frame.
 * Each drawing is the plan of a part (:ref:`webgpu-parts`) through a fixed camera, without the shapes that wear the texture.  A cube
   face is drawn with the GL face views and a picture through the camera of its viewpoint, both with the rows of the target in GL's order
-  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  The drawings are
-  blended draws in order: a generated texture shows no glass and no order-independent transparency of its own, and no shadows.
+  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  A drawing has no shadows.  Its blended
+  draws go through the targets of order-independent transparency, of the drawing's own size, where the definition has
+  ``orderIndependentTransparency`` on, and are blended in order where it is off, as the frame's are.  A surface that transmits light is
+  drawn as an opaque one whatever the ``transmission`` mode, as GL draws it: the draw is the shape's static made with no transmission
+  (``_Static.captured``), so no copy of the picture is made for glass and a glass ball is its lit base colour.  Lights are those of the
+  scene that is drawn and its headlight the one its NavigationInfo says (a ``scene`` of a ``RenderedTexture`` with none has the default
+  headlight).
 * A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
-  (``webgpuglass.Backdrop``); a ``GeneratedCubeMapTexture`` has no mip chain, so a cube read at a distance aliases where GL's blurs.  A
-  ``RenderedTexture`` with ``depthMap`` true is drawn as the colour picture, not as the depth.
+  (``webgpuglass.Backdrop``).  A ``GeneratedCubeMapTexture`` has a mip chain down to one texel, made after its six faces are drawn: each level of
+  a face is the bilinear read of the one above (``face_downsample_fragment`` in ``shaders/generated.wgsl``, one pass for each level and
+  face), the 2 by 2 average of a face of even sides, as ``glGenerateMipmap`` makes the GL cube's.  A cube read at a distance blurs
+  as GL's does.  A ``RenderedTexture`` with ``depthMap`` true is read as the depth buffer as a grey picture (``depth_fragment`` writes the
+  depth in every colour channel with an alpha of 1 into a 16-bit float picture the size of the target, made when the node's ``depthMap``
+  is true), filtered linearly with no mip levels and its edge texels held, as GL's depth texture is; near is dark and far is white, and a
+  depth is a window depth, 0 to 1, as the pick pass's.  Setting ``depthMap`` makes the shape that wears the picture again, and a picture
+  that is not drawn again (``update`` of ``NONE``) has no grey copy until it is.
 * A cube read through a ``MultiTexture`` layer or an appearance's ``texture`` reflects the world as a cube map layer does
   (:ref:`webgpu-texture-layers`).  WebGPU filters across the edges of a cube's faces, which GL does not, so the pixels along each
   seam of a reflection on a sphere differ (about 4% of the pixels of the parity scene).
@@ -845,7 +856,11 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
 The scenes of ``GENERATED_SCENES`` and ``GENERATED_ENVIRONMENT_SCENES`` (twelve: a cube that reflects the scene, at ``NONE``, on a
 sphere and a lit sphere; pictures from a viewpoint, of their own scene and background, of the camera view, minified; three
 environments) match desktop GL to 1 of 255 except along the seams of a cube read across a curved surface and at the edges of a
-picture minified to a few pixels.  Zone probes and a zone's weighting of each draw are not drawn on WebGPU (:ref:`webgpu-gaps`).
+picture minified to a few pixels.  The scenes of ``REMAINING_GENERATED_SCENES`` (eleven: a depth picture and a minified one, a cube of stripes
+read from a few pixels, glass in a picture, lit shapes in a picture with and without a headlight, a veil in a picture, veils drawn
+order-independently in a picture of either order and in a cube, and in order in a cube) match to 1 of 255, except the cubes read
+across a curved surface, which differ along the sphere's silhouette and its seams, and the depth picture, whose half-float grey rounds
+to a neighbouring level over much of the picture.  Zone probes and a zone's weighting of each draw are not drawn on WebGPU (:ref:`webgpu-gaps`).
 
 .. _webgpu-point-shadows:
 
