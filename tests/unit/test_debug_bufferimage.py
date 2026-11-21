@@ -9,14 +9,18 @@ from OpenGL.GL import (
 )
 
 from OpenGLContext.debug import bufferimage
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 
 WIDTH, HEIGHT = 16, 12
 
 
 @pytest.fixture
 def gl_context(gl_window):
-    return gl_window('bufferimage', size=(WIDTH, HEIGHT),
-                     hints={'STENCIL_BITS': 8})
+    window = gl_window('bufferimage', size=(WIDTH, HEIGHT),
+                       hints={'STENCIL_BITS': 8})
+    if not RenderCapabilities.detect().has('read_depth'):
+        pytest.skip('OpenGL ES cannot read the depth or stencil buffer back')
+    return window
 
 
 def _clear(depth: float = 1.0, stencil: int = 0) -> None:

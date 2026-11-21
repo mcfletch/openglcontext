@@ -8,9 +8,9 @@ the middle of the frame.
 import os
 
 import numpy as np
-from OpenGL.GL import GL_RGB, GL_UNSIGNED_BYTE, glReadPixels
 
 from OpenGLContext import testingcontext
+from OpenGLContext.renderapi import glcompat
 from OpenGLContext.scenegraph.basenodes import (
     Appearance,
     Box,
@@ -77,9 +77,7 @@ def main():
 
         def _middle(self):
             width, height = self.getViewPort()
-            raw = glReadPixels(width // 2, height // 2, 1, 1, GL_RGB,
-                               GL_UNSIGNED_BYTE)
-            pixel = np.frombuffer(raw, dtype=np.uint8)
+            pixel = glcompat.read_pixels_rgb(width // 2, height // 2, 1, 1).reshape(-1)
             return ','.join(str(int(v)) for v in pixel[:3])
 
         def OnQuit(self, *a, **k):

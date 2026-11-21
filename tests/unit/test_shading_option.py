@@ -8,6 +8,7 @@ import pytest
 
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import shading
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 
 
 @pytest.mark.parametrize('chosen, document, expected', [
@@ -98,6 +99,8 @@ def test_flat_shading_uses_the_faces_own_normal(gl_context):
 
 @pytest.mark.parametrize('choice', ['wireframe', 'point'])
 def test_points_and_wireframe_leave_the_face_undrawn(gl_context, choice):
+    if not RenderCapabilities.detect().has('polygon_mode'):
+        pytest.skip('OpenGL ES draws filled surfaces only; see docs/renderapi.rst')
     lit = b"<Material diffuseColor='1 1 1'/>"
     found, _image = centre(document(lit), shading=choice)
     assert found == (0, 0, 0)

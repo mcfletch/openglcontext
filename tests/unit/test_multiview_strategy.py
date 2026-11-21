@@ -11,6 +11,7 @@ import pytest
 from OpenGLContext.multiview import strategy as multiview
 from OpenGLContext.multiview.strategy import MultiviewCapabilities
 from OpenGLContext import contextresources, renderoptions
+from OpenGLContext.renderapi.capabilities import RenderCapabilities
 from OpenGLContext.contextdefinition import ContextDefinition
 
 
@@ -177,7 +178,8 @@ class TestDetect:
     def test_a_real_driver_is_asked_once(self):
         first = MultiviewCapabilities.detect()
         assert first.detected
-        assert first.gl_version >= (3, 3)
+        floor = (3, 3) if RenderCapabilities.detect().api == 'gl' else (3, 0)
+        assert first.gl_version >= floor
         assert MultiviewCapabilities.detect() is first
         assert 'sequential' in first.available()
 

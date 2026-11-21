@@ -62,9 +62,17 @@ class TestOnEs:
         shader = shaders.compileShader(DESKTOP_FRAGMENT.encode(), GL.GL_FRAGMENT_SHADER)
         assert GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS)
 
+    def test_a_list_of_source_strings_is_translated_as_one_shader(self, es_context):
+        """A VRML97 ``GLSLShader`` hands over its source as a list of byte strings."""
+        parts = [b'#version 330 core\n', b'out vec4 colour;\n',
+                 b'void main() { colour = vec4(1.0); }\n']
+        shader = shaders.compileShader(parts, GL.GL_FRAGMENT_SHADER)
+        assert GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS)
+
 
 class TestOnDesktop:
-    def test_the_source_reaches_the_driver_as_written(self, gl_context, monkeypatch):
+    def test_the_source_reaches_the_driver_as_written(self, gl_window, monkeypatch):
+        gl_window('desktop_context', api='gl')
         seen = []
         real = pyopengl_shaders.compileShader
 

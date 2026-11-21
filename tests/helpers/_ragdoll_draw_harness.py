@@ -26,7 +26,6 @@ import os
 import sys
 
 import numpy as np
-from OpenGL.GL import GL_RGB, GL_UNSIGNED_BYTE, glReadPixels
 from PIL import Image
 
 #: The world's step, the knock-down's impulse on the chest (N s), and how long it may take to settle.
@@ -95,6 +94,7 @@ def main():
     from OpenGLContext.character.model import CharacterModel
     from OpenGLContext.character.ragdoll import RagdollFigure
     from OpenGLContext.context import Context as BaseContext
+    from OpenGLContext.renderapi import glcompat
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.physics import PhysicsDefinition, Proxy
     from OpenGLContext.scenegraph.basenodes import (
@@ -145,8 +145,7 @@ def main():
         def OnDraw(self, *a, **k):
             result = BaseContext.OnDraw(self, *a, **k)
             width, height = self.getViewPort()
-            raw = glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE)
-            frames.append(np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3)[::-1].copy())
+            frames.append(glcompat.read_pixels_rgb(0, 0, width, height)[::-1].copy())
             if len(frames) == FRAMES:
                 self.finish()
             return result

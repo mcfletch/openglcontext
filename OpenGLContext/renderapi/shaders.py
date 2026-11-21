@@ -34,12 +34,19 @@ compileProgram = _pyopengl_shaders.compileProgram
 def compileShader(source: Any, shaderType: int) -> Any:
     """Compile ``source`` as a shader of ``shaderType`` for the current context.
 
-    ``source`` is text or bytes.  Raises
+    ``source`` is text, bytes, or a sequence of either that the driver would
+    concatenate into one shader.  Raises
     :class:`~OpenGLContext.renderapi.dialect.ShaderDialectError` where the
     source names something the device lacks, and PyOpenGL's
     ``ShaderCompilationError`` where the driver refuses it.
     """
-    text = source.decode('utf-8') if isinstance(source, bytes) else source
+    if isinstance(source, (list, tuple)):
+        source = ''.join(_text(part) for part in source)
+    text = _text(source) if isinstance(source, bytes) else source
     if isinstance(text, str):
         text = ShaderDialect.current().translate(text, _STAGES.get(int(shaderType)))
     return _compile(text, shaderType)
+
+
+def _text(part: str | bytes) -> str:
+    return part.decode('utf-8') if isinstance(part, bytes) else part
