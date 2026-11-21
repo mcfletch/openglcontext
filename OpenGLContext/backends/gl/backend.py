@@ -6,6 +6,7 @@ from typing import Any
 from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
+from OpenGLContext.backends.gl import depthprobe, dialect, immediate, shaders
 from OpenGLContext.render.capabilities import DriverReport
 
 __all__ = ['GLBackend']
@@ -15,6 +16,24 @@ class GLBackend:
     """Desktop OpenGL, reached through ``OpenGL.GL``."""
 
     api = 'gl'
+
+    translate_shader = staticmethod(dialect.translate)
+    compile_shader = staticmethod(shaders.compile_shader)
+    compile_program = staticmethod(shaders.compile_program)
+
+    depth_range = staticmethod(immediate.depth_range)
+    select_no_colour = staticmethod(immediate.select_no_colour)
+    draw_to_attachments = staticmethod(immediate.draw_to_attachments)
+    read_buffer = staticmethod(immediate.read_buffer)
+    read_pixels_rgb = staticmethod(immediate.read_pixels_rgb)
+    read_depth_pixel = staticmethod(immediate.read_depth_pixel)
+    read_texture_rgba = staticmethod(immediate.read_texture_rgba)
+    polygon_mode = staticmethod(immediate.polygon_mode)
+    set_depth_clamp = staticmethod(immediate.set_depth_clamp)
+    set_program_point_size = staticmethod(immediate.set_program_point_size)
+    set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
+
+    depth_probe = staticmethod(depthprobe.DepthProbe)
 
     def context_key(self) -> Any:
         """The handle of the GL context current on this thread, or None."""

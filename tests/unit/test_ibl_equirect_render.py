@@ -19,7 +19,7 @@ from OpenGL.GL import (
     GL_FLOAT,
 )
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import _compile
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
@@ -41,7 +41,7 @@ def _striped_equirect(h=64, w=128):
 
 
 def _read_cube_face(tex, face_offset, size):
-    return glcompat.read_texture_rgba(
+    return immediate.read_texture_rgba(
         tex, size, size, target=GL_TEXTURE_CUBE_MAP_POSITIVE_X + face_offset)[..., :3]
 
 

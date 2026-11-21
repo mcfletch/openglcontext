@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from OpenGL import GL
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import capabilities
-from OpenGLContext.renderapi.depthprobe import DepthProbe, decode_depth, encode_depth
+from OpenGLContext.render.depthprobe import decode_depth, encode_depth
 
 SIZE = 8
 
@@ -68,7 +69,7 @@ class TestProbe:
     def test_one_sample_reads_what_the_buffer_holds(self, api_context):
         _framebuffer, texture = depth_target()
         clear_depth(0.25)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             assert probe.read(texture, [(2, 3)]) == pytest.approx([0.25], abs=1e-6)
         finally:
@@ -79,7 +80,7 @@ class TestProbe:
         clear_depth(0.9)
         clear_depth(0.1, box=(0, 0, 4, 4))
         clear_depth(0.5, box=(4, 4, 4, 4))
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             got = probe.read(texture, [(0, 0), (7, 7), (7, 0), (3, 3), (4, 4)])
         finally:
@@ -90,7 +91,7 @@ class TestProbe:
     def test_the_ends_of_the_range_read_back_as_themselves(self, api_context, depth):
         _framebuffer, texture = depth_target()
         clear_depth(depth)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             got = probe.read(texture, [(3, 3)])
         finally:
@@ -100,7 +101,7 @@ class TestProbe:
     def test_many_samples_are_one_draw(self, api_context):
         _framebuffer, texture = depth_target()
         clear_depth(0.6)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             got = probe.read(texture, [(x % SIZE, x // SIZE % SIZE) for x in range(40)])
         finally:
@@ -114,7 +115,7 @@ class TestProbe:
         GL.glEnable(GL.GL_CULL_FACE)
         GL.glViewport(1, 2, 5, 6)
         GL.glUseProgram(0)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             probe.read(texture, [(1, 1)])
         finally:
@@ -130,7 +131,7 @@ class TestProbe:
     def test_the_probe_is_made_once_and_reused(self, api_context):
         _framebuffer, texture = depth_target()
         clear_depth(0.4)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             probe.read(texture, [(0, 0)])
             made = (probe.program, probe.target)
@@ -142,7 +143,7 @@ class TestProbe:
 
     def test_no_samples_read_nothing(self, api_context):
         _framebuffer, texture = depth_target()
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             assert probe.read(texture, []) == []
         finally:
@@ -151,7 +152,7 @@ class TestProbe:
     def test_draw_leaves_the_probe_target_bound_for_reading(self, api_context):
         _framebuffer, texture = depth_target()
         clear_depth(0.8)
-        probe = DepthProbe()
+        probe = render_backend.current().depth_probe()
         try:
             count = probe.draw(texture, [(0, 0), (1, 1)])
             assert count == 2
@@ -165,7 +166,7 @@ class TestProbe:
 def test_a_float_array_of_depths_is_returned_as_floats(api_context):
     _framebuffer, texture = depth_target()
     clear_depth(0.2)
-    probe = DepthProbe()
+    probe = render_backend.current().depth_probe()
     try:
         got = probe.read(texture, [(0, 0)])
     finally:

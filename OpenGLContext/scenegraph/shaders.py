@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGL.GL import *
 from OpenGL.GL import glBindAttribLocation, glUseProgram
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 from OpenGL._bytes import as_str, as_8_bit
 from OpenGL import error
 from OpenGL.arrays import vbo

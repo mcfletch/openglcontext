@@ -28,7 +28,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 
 log = logging.getLogger(__name__)
 

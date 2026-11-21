@@ -31,7 +31,7 @@ from OpenGL.GL import (
     glDisable, glEnable,
     glGetUniformBlockIndex, glUniformBlockBinding,
 )
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import array
 import numpy as np

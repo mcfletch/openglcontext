@@ -20,7 +20,7 @@ from OpenGL.GL import (
 )
 from OpenGL.EGL.devices import devices
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext import eglcontext
 from OpenGLContext.gpuupload import UploadThread
 from OpenGLContext.windowsystem.base import WindowSystem
@@ -51,7 +51,7 @@ def uploads(context):
 def _read(buffer_name, count):
     glBindBuffer(GL_ARRAY_BUFFER, buffer_name)
     try:
-        return np.frombuffer(glcompat.read_buffer(GL_ARRAY_BUFFER, 0, count * 4), dtype=np.float32).copy()
+        return np.frombuffer(immediate.read_buffer(GL_ARRAY_BUFFER, 0, count * 4), dtype=np.float32).copy()
     finally:
         glBindBuffer(GL_ARRAY_BUFFER, 0)
 

@@ -164,6 +164,86 @@ class TestTheCurrentBackend:
         assert render_backend.current() is second
 
 
+class RecordingBackend(FakeBackend):
+    """Answers each call with a name that says which one it was and what it was given."""
+
+    def translate_shader(self, source, stage=None):
+        return ('translate', source, stage)
+
+    def compile_shader(self, source, shader_type):
+        return ('compile_shader', source, shader_type)
+
+    def compile_program(self, *shaders, **named):
+        return ('compile_program', shaders, named)
+
+    def depth_range(self, near, far):
+        self.called = ('depth_range', near, far)
+
+    def draw_to_attachments(self, *attachments):
+        self.called = ('draw_to_attachments', attachments)
+
+    def read_buffer(self, target, offset, nbytes):
+        return (target, offset, nbytes)
+
+    def read_texture_rgba(self, texture, width, height, *, level=0, target=None, layer=None, floats=True):
+        return (texture, width, height, level, target, layer, floats)
+
+    def polygon_mode(self, mode):
+        return mode == 1
+
+    def set_depth_clamp(self, enabled):
+        return enabled
+
+
+class TestTheModulesCallThroughTheCurrentBackend:
+    @pytest.fixture
+    def recording(self):
+        backend = RecordingBackend()
+        render_backend.activate(backend)
+        return backend
+
+    def test_shading_asks_the_backend(self, recording):
+        from OpenGLContext.render import shading
+
+        assert shading.translate('src', 'vertex') == ('translate', 'src', 'vertex')
+        assert shading.compileShader('src', 5) == ('compile_shader', 'src', 5)
+        assert shading.compileProgram(1, 2, validate=False) == ('compile_program', (1, 2), {'validate': False})
+
+    def test_immediate_asks_the_backend(self, recording):
+        from OpenGLContext.render import immediate
+
+        immediate.depth_range(0.25, 0.75)
+        assert recording.called == ('depth_range', 0.25, 0.75)
+        immediate.draw_to_attachments(1, 3)
+        assert recording.called == ('draw_to_attachments', (1, 3))
+        assert immediate.read_buffer(34, 8, 16) == (34, 8, 16)
+        assert immediate.read_texture_rgba(3, 4, 5, level=2, layer=1) == (3, 4, 5, 2, None, 1, True)
+        assert immediate.polygon_mode(1) is True
+        assert immediate.set_depth_clamp(False) is False
+
+    def test_a_warning_is_reported_once_for_a_device(self, caplog):
+        from OpenGLContext.render import immediate
+
+        device = RenderCapabilities.from_strings('OpenGL ES 3.2')
+        immediate.reset_warnings()
+        immediate.report_once(device, 'wireframe')
+        immediate.report_once(device, 'wireframe')
+        immediate.report_once(device, 'depth read')
+        assert caplog.text.count('is not available on OpenGL ES 3.2') == 2
+        immediate.reset_warnings()
+        immediate.report_once(device, 'wireframe')
+        assert caplog.text.count('wireframe is not available') == 2
+
+
+class TestUse:
+    def test_the_body_draws_with_the_backend_and_the_previous_one_comes_back(self):
+        before, inside = FakeBackend(), FakeBackend()
+        render_backend.activate(before)
+        with render_backend.use(inside):
+            assert render_backend.current() is inside
+        assert render_backend.current() is before
+
+
 class TestForApi:
     def test_each_api_has_one_backend_object(self):
         assert backends.for_api('gl') is backends.for_api('gl')

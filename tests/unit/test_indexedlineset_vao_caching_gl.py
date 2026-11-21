@@ -28,7 +28,7 @@ STATE = {'gl_ok': False, 'warm': None, 'final': None, 'nonblack': -1}
 try:
     import glfw, numpy as np
     import OpenGL.GL as GL
-    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
 

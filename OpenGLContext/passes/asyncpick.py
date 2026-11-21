@@ -30,7 +30,7 @@ from OpenGL.GL import (
     glDeleteSync, glFenceSync, glGenBuffers, glGetIntegerv, glMapBufferRange, glReadBuffer,
     glReadPixels, glUnmapBuffer,
 )
-from OpenGLContext.renderapi.depthprobe import decode_depth
+from OpenGLContext.render.depthprobe import decode_depth
 from OpenGLContext.arrays import frombuffer
 from OpenGLContext.passes.disposal import PassResources
 import logging
@@ -202,12 +202,13 @@ class _AsyncPickMixin(PassResources):
                 if inb[i]:
                     glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                                  ctypes.c_void_p(i * 4))
-            depth_packed = sb.depth_texture is not None
-            if depth_packed:
+            depth_texture = sb.depth_texture
+            depth_packed = depth_texture is not None
+            if depth_texture is not None:
                 # ES cannot read depth: one probe draw puts every sample's depth
                 # in a row of RGBA8 pixels, which is read into the PBO as colour.
                 count = sb.depth_probe().draw(
-                    sb.depth_texture, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
+                    depth_texture, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
                 glReadBuffer(GL_COLOR_ATTACHMENT0)
                 glReadPixels(0, 0, count, 1, GL_RGBA, GL_UNSIGNED_BYTE, ctypes.c_void_p(0))

@@ -141,7 +141,10 @@ The render package and the backends
 
 ``OpenGLContext.render`` imports no graphics API. It holds what the engine
 calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
-:mod:`~OpenGLContext.render.backend` (the object that stands for one API) and
+:mod:`~OpenGLContext.render.backend` (the object that stands for one API),
+:mod:`~OpenGLContext.render.shading` (compiling shaders),
+:mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
+:mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
 ``OpenGLContext.backends`` holds the code that names an API's own calls and
 constants, one package for each API: ``gl`` imports ``OpenGL.GL``, ``gles``
@@ -151,10 +154,15 @@ another backend, so the two OpenGL backends share logic only through ``common``.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context activates its backend when it is made and each time
-it becomes current. A thread that activated none (a loader thread) takes the
-backend of the last activation, and a process that has activated none takes the
-backend ``OPENGLCONTEXT_API`` names. ``RenderCapabilities.detect()`` reads the
-context through that backend.
+it becomes current, and ``context.backend`` is that object. A thread that
+activated none (a loader thread) takes the backend of the last activation, and a
+process that has activated none takes the backend ``OPENGLCONTEXT_API`` names.
+``render.backend.use(backend)`` activates one for the body of a ``with`` block.
+``RenderCapabilities.detect()``, ``render.shading`` and ``render.immediate`` act
+through the current backend. A context made outside ``Context`` (the test
+fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
+API the same way, and a program that makes its own context calls
+``render.backend.activate(backends.for_api('gles'))`` for an ES one.
 
 :mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
 buffers, textures, samplers, programs and pipelines, records a ``Frame`` of
@@ -187,9 +195,10 @@ Shader source
 -------------
 
 Shaders are written once, as GLSL 330 core with ``#include`` and define
-injection. :class:`~OpenGLContext.renderapi.dialect.ShaderDialect` rewrites the
-text for the device that compiles it. Desktop GL gets the source as written. An
-ES device gets:
+injection. The backend whose context is current makes the text its compiler takes.
+The desktop backend (``OpenGLContext.backends.gl.dialect``) returns the source as
+written. The ES backend's
+:class:`~OpenGLContext.backends.gles.dialect.ShaderDialect` gives an ES device:
 
 - the ``#version`` line of its own shading language (``320 es``, ``310 es`` or
   ``300 es``);
@@ -205,21 +214,30 @@ ES device gets:
 
 ``#line`` directives keep the compiler's line numbers the author's after the
 lines the dialect inserts. A shader that names something the device cannot do at
-all raises ``ShaderDialectError`` naming it: ``gl_ViewportIndex`` has no ES
+all raises :class:`~OpenGLContext.render.shading.ShaderDialectError` naming it: ``gl_ViewportIndex`` has no ES
 form, and ``gl_ClipDistance`` on a device without ``clip_distance`` is refused
 before the driver sees it.
 
 Every shader the engine compiles goes through
-:func:`OpenGLContext.renderapi.shaders.compileShader` and ``compileProgram``,
-which take what ``OpenGL.GL.shaders`` takes. A program built on the engine
-compiles its own shaders the same way to have them translated.
+:func:`OpenGLContext.render.shading.compileShader` and ``compileProgram``,
+which take what ``OpenGL.GL.shaders`` takes and ask the current backend.
+``OpenGLContext.render.shading.translate(source, stage)`` is the text step alone,
+for a shader that something other than the engine compiles. A program built on
+the engine compiles its own shaders the same way to have them translated.
+``compileProgram`` takes ``validate=False`` to skip validation against the
+current state; the desktop backend links through ``OpenGL.GL.shaders``, and the ES
+backend links through ``OpenGL.GLES3`` and raises ``RuntimeError`` subclasses
+named ``ShaderLinkError``, ``ShaderCompilationError`` and
+``ShaderValidationError``.
 
 Calls that differ
 -----------------
 
-:mod:`OpenGLContext.renderapi.glcompat` has one function for each job that
-desktop GL and ES do by different calls, and the engine uses them where it
-needs the job done:
+:mod:`OpenGLContext.render.immediate` has one function for each job that
+desktop GL and ES do by different calls. Each is made on the current context, and
+the backend whose context it is does it by the call its API has
+(``OpenGLContext.backends.gl.immediate`` and ``OpenGLContext.backends.gles.immediate``).
+The engine uses them where it needs the job done:
 
 .. list-table::
    :header-rows: 1
@@ -249,10 +267,12 @@ needs the job done:
      - The switch where the API has one. ES always reads ``gl_PointSize`` and
        always filters across cube edges; depth clamping is an extension.
 
-:class:`~OpenGLContext.renderapi.depthprobe.DepthProbe` reads depth where there
+:class:`~OpenGLContext.render.depthprobe.DepthProbe` reads depth where there
 is no read-back: it samples a depth texture in a draw of one point for each
-sample and reads the result as colour. Picking uses it on ES, where the
-selection buffer's depth attachment is a texture.
+sample and reads the result as colour. ``render.backend.current().depth_probe()``
+makes the backend's probe, and ``encode_depth`` and ``decode_depth`` in
+:mod:`OpenGLContext.render.depthprobe` are the byte encoding. Picking uses it
+on ES, where the selection buffer's depth attachment is a texture.
 
 What differs on ES
 ------------------

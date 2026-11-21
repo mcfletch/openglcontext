@@ -17,7 +17,7 @@ lifecycle of ``SelectionFBO`` in :mod:`OpenGLContext.passes._flat`.
 """
 from __future__ import annotations
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 import numpy as np
 import logging
 from typing import Optional
@@ -133,7 +133,7 @@ class ShadowMapArray:
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                                   depth, 0, int(layer))
-        glcompat.select_no_colour()
+        immediate.select_no_colour()
         if not self._validated:
             status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
             if status != GL_FRAMEBUFFER_COMPLETE:
@@ -205,7 +205,7 @@ class ShadowMapCubeArray:
         self.cleanup()
         self.size, self.num_cubes = int(size), int(num_cubes)
         try:
-            glcompat.set_seamless_cube_maps(True)
+            immediate.set_seamless_cube_maps(True)
             self.fbo = glGenFramebuffers(1)
             self.depth_texture = glGenTextures(1)
             glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, self.depth_texture)
@@ -236,7 +236,7 @@ class ShadowMapCubeArray:
             GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depth, 0,
             int(cube_index) * 6 + int(face),
         )
-        glcompat.select_no_colour()
+        immediate.select_no_colour()
         if not self._validated:
             status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
             if status != GL_FRAMEBUFFER_COMPLETE:
@@ -304,7 +304,7 @@ class ShadowMapCube:
         self.cleanup()
         self.size = int(size)
         try:
-            glcompat.set_seamless_cube_maps(True)
+            immediate.set_seamless_cube_maps(True)
             self.fbo = glGenFramebuffers(1)
             self.depth_texture = glGenTextures(1)
             glBindTexture(GL_TEXTURE_CUBE_MAP, self.depth_texture)
@@ -343,7 +343,7 @@ class ShadowMapCube:
             GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
             GL_TEXTURE_CUBE_MAP_POSITIVE_X + int(face), depth, 0,
         )
-        glcompat.select_no_colour()
+        immediate.select_no_colour()
         if not self._validated:
             status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
             if status != GL_FRAMEBUFFER_COMPLETE:

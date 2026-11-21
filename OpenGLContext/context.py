@@ -38,6 +38,8 @@ from OpenGL.GL import *
 from OpenGLContext import contextresources, texturecache, plugins, renderoptions
 from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
+from OpenGLContext import backends as _backends
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
@@ -486,6 +488,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """
         self.setupLogging()
         definition = self.setDefinition(definition, **named)
+        self.backend = self.chooseBackend(definition)
+        if self.backend is not None:
+            render_backend.activate(self.backend)
         self.windowsystem = self.createWindowSystem(definition)
         if parent is not None and not self.windowsystem.acceptsParent:
             raise TypeError(
@@ -521,6 +526,12 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         except BaseException:
             self.windowsystem.abandon()
             raise
+
+    @staticmethod
+    def chooseBackend(definition: ContextDefinition) -> Optional[render_backend.Backend]:
+        """The backend of the definition's ``api``, or None for an API that has none yet."""
+        api = str(definition.api)
+        return _backends.for_api(api) if api in ('gl', 'gles') else None
 
     @classmethod
     def chooseWindowSystem(cls, definition: ContextDefinition) -> str:
@@ -1594,6 +1605,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             raise LockingError("""Cannot acquire without blocking""")
         Context.currentContext = _composed(self)
         self.lockScenegraph()
+        backend = getattr(self, 'backend', None)
+        if backend is not None:
+            render_backend.activate(backend)
         self.bindContextResources(self.windowsystem.makeCurrent())
 
     def unsetCurrent(self) -> None:

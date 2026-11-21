@@ -1,15 +1,4 @@
-"""Reading depth where the API has no read-back of it.
-
-``glReadPixels`` of ``GL_DEPTH_COMPONENT`` is desktop GL's.  OpenGL ES 3 cannot
-read a depth buffer, so a depth *texture* is read by drawing: one point for each
-sample, each fetching its texel in the vertex shader and writing the 24-bit
-value as the three low bytes of an RGBA8 pixel in a row of ``n`` pixels, which
-is read as colour.  The same probe runs on desktop GL, which is how it is tested
-on both.
-
-A :class:`DepthProbe` holds one program, one vertex array and one target for a
-GL context, made at its first use and given back by :meth:`~DepthProbe.release`.
-"""
+"""The depth probe on desktop OpenGL; see :mod:`OpenGLContext.render.depthprobe`."""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -18,54 +7,11 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL import GL
 
-from OpenGLContext.renderapi import shaders
+from OpenGLContext.backends.common.depthprobe import FRAGMENT, VERTEX
+from OpenGLContext.backends.gl import shaders
+from OpenGLContext.render.depthprobe import decode_depth
 
-__all__ = ['DepthProbe', 'decode_depth', 'encode_depth']
-
-#: The largest 24-bit depth value.
-_MAX = 16777215.0
-
-_VERTEX = """#version 330 core
-layout(location = 0) in ivec2 aSample;
-uniform sampler2D uDepth;
-uniform int uCount;
-flat out float vDepth;
-void main() {
-    float x = (float(gl_VertexID) + 0.5) / float(uCount) * 2.0 - 1.0;
-    gl_Position = vec4(x, 0.0, 0.0, 1.0);
-    gl_PointSize = 1.0;
-    vDepth = texelFetch(uDepth, aSample, 0).r;
-}
-"""
-
-_FRAGMENT = """#version 330 core
-flat in float vDepth;
-out vec4 colour;
-void main() {
-    uint v = min(uint(clamp(vDepth, 0.0, 1.0) * 16777215.0 + 0.5), 16777215u);
-    colour = vec4(float(v & 255u), float((v >> 8u) & 255u),
-                  float((v >> 16u) & 255u), 255.0) / 255.0;
-}
-"""
-
-
-def encode_depth(depth: float) -> bytes:
-    """The four RGBA8 bytes the probe writes for a depth in 0 to 1."""
-    value = int(min(max(float(depth), 0.0), 1.0) * _MAX + 0.5)
-    return bytes([value & 255, (value >> 8) & 255, (value >> 16) & 255, 255])
-
-
-def decode_depth(pixels: Any, count: Optional[int] = None) -> Any:
-    """The depth in 0 to 1 that RGBA8 pixel bytes hold.
-
-    One pixel answers a float; ``count`` pixels answer a list of them.
-    """
-    data = np.frombuffer(bytes(pixels), dtype=np.uint8).reshape(-1, 4)
-    values = (data[:, 0].astype(np.uint32) | (data[:, 1].astype(np.uint32) << 8)
-              | (data[:, 2].astype(np.uint32) << 16)) / _MAX
-    if count is None:
-        return float(values[0])
-    return [float(value) for value in values[:count]]
+__all__ = ['DepthProbe']
 
 
 def _name(name: int) -> Any:
@@ -155,9 +101,9 @@ class DepthProbe:
     def _ensure(self, count: int) -> tuple[int, int, int, int]:
         """The program, vertex array, sample buffer and row target for ``count`` samples."""
         if self.program is None or self.vao is None or self.buffer is None:
-            self.program = int(shaders.compileProgram(
-                shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
-                shaders.compileShader(_FRAGMENT, GL.GL_FRAGMENT_SHADER),
+            self.program = int(shaders.compile_program(
+                shaders.compile_shader(VERTEX, GL.GL_VERTEX_SHADER),
+                shaders.compile_shader(FRAGMENT, GL.GL_FRAGMENT_SHADER),
                 validate=False))
             saved = _Saved()
             try:

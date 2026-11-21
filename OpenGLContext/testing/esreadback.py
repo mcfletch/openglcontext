@@ -6,7 +6,7 @@ any colour buffer and ES answers only as ``GL_RGBA``.  When a run is made with
 ``OPENGLCONTEXT_API=gles`` the plugin installs :func:`install`, which answers
 those two reads by reading RGBA and dropping the alpha, so the tests measure the
 engine on ES and not their own helpers.  Nothing in the engine calls it: the
-engine reads pixels through :func:`OpenGLContext.renderapi.glcompat.read_pixels_rgb`.
+engine reads pixels through :func:`OpenGLContext.render.immediate.read_pixels_rgb`.
 """
 from __future__ import annotations
 

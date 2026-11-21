@@ -209,16 +209,15 @@ simulation packages update.
        :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
    * - ``render``, ``backends``
-     - The render device interface and what a device can do, with no graphics
+     - The render device interface, what a device can do, the shader compile
+       entry point and the calls the APIs spell differently, with no graphics
        API imported (``render``); and the code that names an API's own calls
        and constants, one package each for desktop OpenGL, OpenGL ES and the
        pure Python they share (``backends``).
      - :doc:`Rendering APIs <renderapi>`
    * - ``renderapi``
-     - What names one graphics API: the device description a pass asks what a
-       driver can do, the shader dialect and compile entry point, the calls
-       desktop GL and ES spell differently, the render device interface and its
-       WebGPU implementation.
+     - The ``api`` field's values and the window systems that make each API's
+       contexts, and the WebGPU device (``rhi.py`` and ``webgpu/``).
      - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,

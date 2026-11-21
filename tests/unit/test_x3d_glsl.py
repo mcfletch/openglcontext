@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext.scenegraph import vertexsemantics, x3dglsl
 from OpenGLContext.scenegraph.basenodes import (

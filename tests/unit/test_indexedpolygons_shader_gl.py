@@ -27,7 +27,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'nonblack': -1, 'via_ip': False}
 try:
     import glfw, numpy as np
-    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph.indexedfaceset import IndexedPolygonsCompiler

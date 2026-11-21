@@ -31,7 +31,7 @@ from OpenGL.GL import (
     glTexParameteri, glUniform1f, glUniform1i, glUniformMatrix4fv, glUseProgram,
     glVertexAttribPointer,
 )
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 from OpenGL.GL import glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays
 from OpenGL.arrays import vbo
 

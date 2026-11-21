@@ -94,7 +94,7 @@ def main():
     from OpenGLContext.character.model import CharacterModel
     from OpenGLContext.character.ragdoll import RagdollFigure
     from OpenGLContext.context import Context as BaseContext
-    from OpenGLContext.renderapi import glcompat
+    from OpenGLContext.render import immediate
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.physics import PhysicsDefinition, Proxy
     from OpenGLContext.scenegraph.basenodes import (
@@ -145,7 +145,7 @@ def main():
         def OnDraw(self, *a, **k):
             result = BaseContext.OnDraw(self, *a, **k)
             width, height = self.getViewPort()
-            frames.append(glcompat.read_pixels_rgb(0, 0, width, height)[::-1].copy())
+            frames.append(immediate.read_pixels_rgb(0, 0, width, height)[::-1].copy())
             if len(frames) == FRAMES:
                 self.finish()
             return result

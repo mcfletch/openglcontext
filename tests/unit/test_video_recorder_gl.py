@@ -15,7 +15,7 @@ from OpenGL.GL import (
     GL_VIEWPORT, glBindFramebuffer, glBindTexture, glClear, glClearColor, glDisable, glEnable,
     glReadBuffer, glReadPixels, glScissor, glViewport,
 )
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext import capture
 from OpenGLContext.capture import presented_buffer
 from OpenGLContext.events import systemtime
@@ -118,7 +118,7 @@ class TestWhichBufferAFrameIsCopiedFrom:
 def read_texture(texture):
     """A GL_RGBA8 texture as an array, first row first."""
     width, height = SIZE
-    return glcompat.read_texture_rgba(texture, width, height, floats=False)
+    return immediate.read_texture_rgba(texture, width, height, floats=False)
 
 
 @pytest.mark.usefixtures('gl_context')

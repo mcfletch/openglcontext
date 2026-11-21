@@ -51,7 +51,8 @@ import time
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NoReturn, Optional
 
-from OpenGLContext import contextresources, renderoptions
+from OpenGLContext import backends, contextresources, renderoptions
+from OpenGLContext.render import backend as render_backend
 
 #: The profile names :func:`hidden_window` accepts. ``'core'`` is the profile
 #: the shader passes want; ``'compatibility'`` additionally has the
@@ -509,7 +510,8 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
         with CGL.headless_context(profile=cgl_profile, **sizes) as context:
             target = CGL.OffscreenTarget(width, height, color_format=color_format)
             try:
-                yield OffscreenWindow(context, target, (width, height))
+                with render_backend.use(backends.for_api('gl')):
+                    yield OffscreenWindow(context, target, (width, height))
             finally:
                 contextresources.context_lost()
                 target.release()
@@ -554,7 +556,8 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
                % (width, height, profile if api == 'gl' else 'OpenGL ES', err), err)
     given_a_surface()
     try:
-        yield context
+        with render_backend.use(backends.for_api(api)):
+            yield context
     finally:
         # Made current again first: the caches let go of whichever context is
         # current, and a caller that opened two and released the inner one has
@@ -636,7 +639,8 @@ def offscreen_window(title: str = 'OpenGLContext test',
                % (width, height, profile, err), err)
     given_a_surface()
     try:
-        yield context
+        with render_backend.use(backends.for_api('gl')):
+            yield context
     finally:
         # Still current, so the engine's caches can let go of this context's GL
         # names.  A suite opens hundreds of these in one process, which is the
@@ -771,7 +775,8 @@ def _glfw_window(title: str, size: Sequence[int], profile: str,
     if profile == 'compatibility':
         _check_compatibility(glfw, window)
     try:
-        yield window
+        with render_backend.use(backends.for_api('gl')):
+            yield window
     finally:
         # *This* window current first.  `contextresources.context_lost` names
         # the context that is current, and a test that drove a second window

@@ -1,12 +1,14 @@
 """The OpenGL ES backend object."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from OpenGL import GLES3, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
-from OpenGLContext.render.capabilities import DriverReport
+from OpenGLContext.backends.gles import depthprobe, immediate, shaders
+from OpenGLContext.backends.gles.dialect import ShaderDialect
+from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
 
 __all__ = ['GLESBackend']
 
@@ -15,6 +17,27 @@ class GLESBackend:
     """OpenGL ES 3, reached through ``OpenGL.GLES3``."""
 
     api = 'gles'
+
+    compile_shader = staticmethod(shaders.compile_shader)
+    compile_program = staticmethod(shaders.compile_program)
+
+    depth_range = staticmethod(immediate.depth_range)
+    select_no_colour = staticmethod(immediate.select_no_colour)
+    draw_to_attachments = staticmethod(immediate.draw_to_attachments)
+    read_buffer = staticmethod(immediate.read_buffer)
+    read_pixels_rgb = staticmethod(immediate.read_pixels_rgb)
+    read_depth_pixel = staticmethod(immediate.read_depth_pixel)
+    read_texture_rgba = staticmethod(immediate.read_texture_rgba)
+    polygon_mode = staticmethod(immediate.polygon_mode)
+    set_depth_clamp = staticmethod(immediate.set_depth_clamp)
+    set_program_point_size = staticmethod(immediate.set_program_point_size)
+    set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
+
+    depth_probe = staticmethod(depthprobe.DepthProbe)
+
+    def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
+        """``source`` as an ES compiler takes it, for the current context's version and extensions."""
+        return ShaderDialect.for_device(RenderCapabilities.detect()).translate(source, stage)
 
     def context_key(self) -> Any:
         """The handle of the ES context current on this thread, or None."""

@@ -30,7 +30,7 @@ try:
     import glfw
     import numpy as np
     from OpenGL import GL as gl
-    from OpenGLContext.renderapi.glcompat import read_pixels_rgb
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext import testingcontext
     from OpenGLContext.events import systemtime
     from OpenGLContext.loaders import gltf

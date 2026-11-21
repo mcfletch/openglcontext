@@ -20,7 +20,7 @@ from OpenGL.GL import (
     GL_FRAMEBUFFER, GL_RGBA, GL_SCISSOR_TEST, GL_UNSIGNED_BYTE, glBindFramebuffer,
     glClear, glClearColor, glDisable, glEnable, glReadPixels, glScissor, glViewport,
 )
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 from OpenGLContext.arrays import array, asarray, dot, concatenate, ones
 import logging
 
@@ -370,7 +370,7 @@ class SelectionMixin(_AsyncPickMixin):
                 paths = id_map.get(lpixel, [])
 
                 depth_pixel[0][0] = (selection_fbo.read_depth(read_x, read_y) if use_fbo
-                                     else glcompat.read_depth_pixel(read_x, read_y))
+                                     else immediate.read_depth_pixel(read_x, read_y))
 
                 for event in eventSet:
                     if missed is not None and not paths:

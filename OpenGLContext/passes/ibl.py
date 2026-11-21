@@ -23,7 +23,7 @@ rasteriser fallback and the degraded tier, and is a correct fix in its own right
 """
 from __future__ import annotations
 
-from OpenGLContext.renderapi import glcompat
+from OpenGLContext.render import immediate
 import os
 import logging
 from collections.abc import Callable
@@ -55,7 +55,7 @@ from OpenGL.GL import (
     glUniformMatrix3fv, GL_FALSE,
     glGetString, GL_VERSION,
 )
-from OpenGLContext.renderapi import shaders as GL_shaders
+from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
@@ -794,7 +794,7 @@ class IBLProbe(object):
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_CULL_FACE)
         glDisable(GL_BLEND)
-        glcompat.set_seamless_cube_maps(True)
+        immediate.set_seamless_cube_maps(True)
         try:
             vao = glGenVertexArrays(1)
             glBindVertexArray(vao)
@@ -1043,10 +1043,10 @@ class IBLProbe(object):
             if texture is None:
                 return []
             if self.arrayed:
-                return [glcompat.read_texture_rgba(
+                return [immediate.read_texture_rgba(
                     texture, size, size, level=level, target=GL_TEXTURE_CUBE_MAP_ARRAY,
                     layer=6 * layer + face)[..., :3] for face in range(6)]
-            return [glcompat.read_texture_rgba(
+            return [immediate.read_texture_rgba(
                 texture, size, size, level=level,
                 target=GL_TEXTURE_CUBE_MAP_POSITIVE_X + face)[..., :3] for face in range(6)]
         irradiance = faces_of(self.irradiance, 0, self.IRR_SIZE)

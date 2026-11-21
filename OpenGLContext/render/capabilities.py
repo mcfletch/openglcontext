@@ -271,10 +271,12 @@ class RenderCapabilities:
         context exists.  The reading is the current backend's
         (:func:`OpenGLContext.render.backend.current`).
         """
-        from OpenGLContext.render import backend as _backend
-
-        active = _backend.current()
-        key = _context_key(active)
+        active = (_current_backend or _active_backend)()
+        try:
+            handle = active.context_key()
+        except Exception:  # noqa: BLE001 asked before the API has a platform; there is no context to key on
+            handle = None
+        key = None if handle is None else (active.api, handle)
         if key is not None and not force:
             cached = _DETECTED.get(key)
             if cached is not None:
@@ -326,13 +328,17 @@ class DriverReport:
     limits: Mapping[str, int] = field(default_factory=dict)
 
 
-def _context_key(active: Any) -> Any:
-    """The key the current context is remembered under, or None where there is none."""
-    try:
-        key = active.context_key()
-    except Exception:  # noqa: BLE001 asked before the API has a platform; there is no context to key on
-        return None
-    return None if key is None else (active.api, key)
+_current_backend: Any = None
+
+
+def _active_backend() -> Any:
+    """The current backend; its module imports this one, so it is found at the first ask."""
+    global _current_backend
+    if _current_backend is None:
+        from OpenGLContext.render.backend import current
+
+        _current_backend = current
+    return _current_backend()
 
 
 def _query_driver(active: Any) -> RenderCapabilities:
