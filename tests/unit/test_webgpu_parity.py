@@ -4,9 +4,10 @@ Both draw the scene with the engine's own camera, lights and material factors,
 with image-based light off (the analytic sky scenes ask for it) and the shadow
 cascades pinned (GL adapts the count to the frame rate).  The two
 pictures are compared pixel by pixel.  Measured in this suite on the CPU
-rasterisers (llvmpipe for GL, lavapipe for WebGPU), 37 of the 51 cases are
+rasterisers (llvmpipe for GL, lavapipe for WebGPU), 37 of the first 51 cases are
 identical, text, the analytic sky and seven of the nine shadow scenes among them;
-the bloom scenes are within 1.  Outside the
+the bloom scenes are within 1, and so are the 15 material map scenes except the
+emissive map, which differs by 2 on 0.01% of its pixels.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
 differently, and a sky's gradient is interpolated at 1 level apart on about 6%

@@ -100,13 +100,14 @@ class _Buffer(rhi.Buffer):
 
 class _Texture(rhi.Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
-                 width: int, height: int, format: str, layers: int = 0) -> None:
+                 width: int, height: int, format: str, layers: int = 0, mip_levels: int = 1) -> None:
         self._device = device
         self.wgpu = wgpu_texture
         self.width = width
         self.height = height
         self.format = format
         self.layers = layers
+        self.mip_levels = mip_levels
         #: What a bind group reads: the whole array where there are layers.
         self.view = wgpu_texture.create_view(dimension='2d-array') if layers else wgpu_texture.create_view()
         self._layer_views: dict[int, Any] = {}
@@ -120,20 +121,23 @@ class _Texture(rhi.Texture):
                 dimension='2d', base_array_layer=layer, array_layer_count=1)
         return self._layer_views[layer]
 
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0) -> None:
         self._device._alive()
         array = np.ascontiguousarray(texels)
         if array.ndim != 3:
             raise ValueError('a texture takes a (height, width, channels) array, not shape %s' % (array.shape,))
+        if not 0 <= level < self.mip_levels:
+            raise ValueError('mip level %d is not in a texture of %d levels' % (level, self.mip_levels))
         height, width, channels = array.shape
         pixel = rhi.bytes_per_pixel(self.format)
+        level_width, level_height = max(self.width >> level, 1), max(self.height >> level, 1)
         if channels * array.dtype.itemsize != pixel or x < 0 or y < 0 \
-                or x + width > self.width or y + height > self.height:
+                or x + width > level_width or y + height > level_height:
             raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
                              'or does not match its %s texels'
-                             % (array.shape, x, y, self.width, self.height, self.format))
+                             % (array.shape, x, y, level_width, level_height, self.format))
         self._device.wgpu.queue.write_texture(
-            {'texture': self.wgpu, 'origin': (x, y, 0)},
+            {'texture': self.wgpu, 'origin': (x, y, 0), 'mip_level': level},
             array,
             {'bytes_per_row': width * pixel},
             (width, height, 1))
@@ -259,7 +263,7 @@ class WebGPUDevice(rhi.Device):
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
     def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage,
-                       layers: int = 0) -> rhi.Texture:
+                       layers: int = 0, mip_levels: int = 1) -> rhi.Texture:
         self._alive()
         wgpu = _wgpu()
         flags = 0
@@ -269,21 +273,32 @@ class WebGPUDevice(rhi.Device):
                            (rhi.TextureUsage.COPY_DST, 'COPY_DST')):
             if flag in usage:
                 flags |= getattr(wgpu.TextureUsage, name)
-        texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags)
-        return _Texture(self, texture, width, height, format, layers)
+        if not 1 <= mip_levels <= max(width, height).bit_length():
+            raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
+        texture = self.wgpu.create_texture(size=(width, height, max(layers, 1)), format=format, usage=flags,
+                                           mip_level_count=mip_levels)
+        return _Texture(self, texture, width, height, format, layers, mip_levels)
 
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
-                       compare: Optional[str] = None) -> rhi.Sampler:
+                       compare: Optional[str] = None, *, min_filter: Optional[str] = None,
+                       mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
+                       mip_levels: Optional[int] = None) -> rhi.Sampler:
         self._alive()
-        if filter not in ('nearest', 'linear'):
-            raise ValueError("filter %r is not 'nearest' or 'linear'" % (filter,))
-        if wrap not in _WRAP:
-            raise ValueError('wrap %r is not one of %s' % (wrap, ', '.join(map(repr, _WRAP))))
-        address = _WRAP[wrap]
-        extra = {} if compare is None else {'compare': compare}
+        for name, value in (('filter', filter), ('min_filter', min_filter or filter), ('mipmap', mipmap or filter)):
+            if value not in ('nearest', 'linear'):
+                raise ValueError("%s %r is not 'nearest' or 'linear'" % (name, value))
+        for value in (wrap, wrap_t or wrap):
+            if value not in _WRAP:
+                raise ValueError('wrap %r is not one of %s' % (value, ', '.join(map(repr, _WRAP))))
+        extra: dict[str, Any] = {} if compare is None else {'compare': compare}
+        if mip_levels is not None:
+            if mip_levels < 1:
+                raise ValueError('a sampler reads at least one mip level, not %d' % (mip_levels,))
+            extra['lod_max_clamp'] = float(mip_levels - 1)
         made = _SamplerHandle(self.wgpu.create_sampler(
-            mag_filter=filter, min_filter=filter, mipmap_filter=filter,
-            address_mode_u=address, address_mode_v=address, address_mode_w=address, **extra))
+            mag_filter=filter, min_filter=min_filter or filter, mipmap_filter=mipmap or filter,
+            address_mode_u=_WRAP[wrap], address_mode_v=_WRAP[wrap_t or wrap],
+            address_mode_w=_WRAP[wrap], **extra))
         return made
 
     def _stage(self, name: str) -> int:

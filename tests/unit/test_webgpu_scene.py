@@ -116,7 +116,7 @@ class TestBlocks:
         block = scene.pack_object(
             np.eye(4), {'base_color': (0.5, 0.25, 0.125), 'metallic': 0.1, 'roughness': 0.6,
                         'emissive': (0.0, 0.0, 1.0), 'unlit': 0},
-            alpha=0.5, textured=True, vertex_colours=False)
+            alpha=0.5, maps=True, vertex_colours=False)
         assert len(block) == scene.OBJECT_BYTES == 192
         tail = np.frombuffer(block[128:], np.float32).reshape(4, 4)
         assert tuple(tail[0]) == (0.5, 0.25, 0.125, 0.5)
@@ -271,12 +271,189 @@ class TestTextures:
         texels = scene.texture_texels(self.image_texture(array))
         assert (texels[..., 3] == 255).all() and (texels[..., 1] == 200).all()
 
+    def test_a_basis_universal_image_is_read_as_its_first_level(self):
+        from PIL import Image
+
+        class BasisStandIn:
+            def pil(self):
+                return Image.new('RGB', (2, 2), (10, 20, 30))
+
+        node = basenodes.ImageTexture()
+        node.TOP_FIRST = True
+        node.image = BasisStandIn()
+        texels = scene.texture_texels(node)
+        assert texels.shape == (2, 2, 4) and tuple(texels[0, 0]) == (10, 20, 30, 255)
+
     def test_an_image_texture_that_has_not_loaded_has_no_texels(self):
         assert scene.texture_texels(basenodes.ImageTexture()) is None
 
     def test_a_node_with_no_pixels_has_no_texels(self):
         assert scene.texture_texels(basenodes.PixelTexture()) is None
         assert scene.texture_texels(None) is None
+
+
+class TestMaterialMaps:
+    """What a draw says about the maps its material has: bits, coordinates, extra vertices, mips, samplers."""
+
+    def test_each_core_map_has_the_bit_the_gl_pass_uses(self):
+        from OpenGLContext.passes import pbrpass
+
+        for channel in scene.MAP_CHANNELS:
+            assert scene.MAP_BITS[channel] == pbrpass.PBR_TEXTURE_BITS[channel]
+
+    def test_a_set_of_channels_is_a_mask_of_their_bits(self):
+        assert scene.map_bits(['baseColor', 'normal', 'emissive']) == 1 | 4 | 16
+        assert scene.map_bits(['clearcoat']) == 0, 'a channel this pass has no sampler for is not a bit'
+
+    def test_the_mask_and_the_strengths_are_in_the_object_tail(self):
+        factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.2, 'roughness': 0.4,
+                   'occlusion': 0.75, 'normal_scale': 1.5, 'unlit': 0}
+        tail = np.frombuffer(scene.object_tail(factors, 1.0, 1 | 8, True, lightmap_strength=2.0),
+                             np.float32).reshape(4, 4)
+        assert tail[2].tolist() == pytest.approx([0.2, 0.4, 9.0, 1.0])
+        assert tail[3].tolist() == pytest.approx([0.0, 0.75, 1.5, 0.0])
+        assert tail[1][3] == 2.0
+
+    def test_the_alpha_cutoff_is_in_the_object_tail_and_is_zero_for_none(self):
+        factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}
+        masked = np.frombuffer(scene.object_tail(factors, 1.0, 1, False, alpha_cutoff=0.4), np.float32)
+        assert masked.reshape(4, 4)[3, 3] == pytest.approx(0.4)
+        assert np.frombuffer(scene.object_tail(factors, 1.0, 1, False), np.float32).reshape(4, 4)[3, 3] == 0.0
+
+    def test_a_factor_set_with_no_strengths_has_the_default_of_one(self):
+        factors = {'base_color': (1, 1, 1), 'emissive': (0, 0, 0), 'metallic': 0.0, 'roughness': 1.0}
+        tail = np.frombuffer(scene.object_tail(factors, 1.0, 0, False), np.float32).reshape(4, 4)
+        assert tail[3].tolist() == [0.0, 1.0, 1.0, 0.0]
+
+    def test_the_mapping_block_is_the_codes_and_the_transform_rows(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        block = scene.mapping_bytes(texturemapping.IDENTITY)
+        assert len(block) == scene.MAPPING_BYTES == 144
+        assert np.frombuffer(block[:4], np.uint32)[0] == 0
+        rows = np.frombuffer(block[16:], np.float32).reshape(8, 4)
+        assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
+        assert rows[1].tolist() == [0.0, 1.0, 0.0, 0.0]
+
+    def test_a_second_coordinate_set_is_in_the_codes(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        mapping = texturemapping.TextureMapping.of((1 << 5,) + (0,) * 3, texturemapping.IDENTITY.transforms)
+        assert np.frombuffer(scene.mapping_bytes(mapping)[:4], np.uint32)[0] == 32
+
+    def test_a_normal_map_needs_the_extra_vertex_buffer(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        assert scene.wants_extras(scene.MAP_BITS['normal'], texturemapping.IDENTITY)
+        assert not scene.wants_extras(scene.MAP_BITS['baseColor'], texturemapping.IDENTITY)
+
+    def test_a_channel_on_the_second_coordinate_set_needs_it_too(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        mapping = texturemapping.TextureMapping.of((1 << 10,) + (0,) * 3, texturemapping.IDENTITY.transforms)
+        assert scene.wants_extras(scene.MAP_BITS['occlusion'], mapping)
+
+    def quad_arrays(self, **extra):
+        from OpenGLContext.scenegraph.composedgeometry import ComposedArrays
+
+        found = {'POSITION': np.array([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], np.float32),
+                 'NORMAL': np.array([(0, 0, 1)] * 4, np.float32),
+                 'TEXCOORD_0': np.array([(0, 0), (1, 0), (1, 1), (0, 1)], np.float32)}
+        found.update(extra)
+        return ComposedArrays(attributes=found, indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
+
+    def test_the_extras_hold_an_estimated_tangent_along_the_first_coordinate_set(self):
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays()), np.float32).reshape(4, 6)
+        assert rows[:, :3].tolist() == [[1.0, 0.0, 0.0]] * 4
+        assert (np.abs(rows[:, 3]) == 1.0).all()
+
+    def test_the_extras_hold_the_geometrys_own_tangent_where_it_has_one(self):
+        own = np.array([(0, 1, 0, -1)] * 4, np.float32)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TANGENT=own)), np.float32).reshape(4, 6)
+        assert rows[:, :4].tolist() == own.tolist()
+
+    def test_the_extras_hold_the_second_coordinate_set(self):
+        second = np.array([(1, 0), (0, 0), (0, 1), (1, 1)], np.float32)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_1=second)), np.float32).reshape(4, 6)
+        assert rows[:, 4:].tolist() == second.tolist()
+
+    def test_with_no_coordinates_the_tangent_is_zero_so_normal_mapping_is_off(self):
+        arrays = self.quad_arrays()
+        del arrays.attributes['TEXCOORD_0']
+        rows = np.frombuffer(scene.vertex_extras(arrays), np.float32).reshape(4, 6)
+        assert not rows.any()
+
+    def test_the_extras_layout_reads_what_the_extras_hold(self):
+        layout = scene.EXTRAS_LAYOUT
+        assert layout.stride == 24
+        assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
+            (4, 0, 'float32x4'), (5, 16, 'float32x2')]
+
+
+class TestMipChains:
+    def test_a_chain_halves_down_to_one_texel(self):
+        levels = scene.mip_chain(np.zeros((8, 4, 4), np.uint8))
+        assert [level.shape[:2] for level in levels] == [(8, 4), (4, 2), (2, 1), (1, 1)]
+
+    def test_a_level_is_the_two_by_two_average(self):
+        texels = np.zeros((2, 2, 4), np.uint8)
+        texels[..., 3] = 255
+        texels[0, 0, 0] = 100
+        texels[1, 1, 0] = 200
+        levels = scene.mip_chain(texels)
+        assert tuple(levels[1][0, 0]) == (75, 0, 0, 255)
+
+    def test_the_average_rounds_to_the_nearest_value(self):
+        texels = np.array([[[1, 0, 0, 0], [0, 0, 0, 0]], [[0, 0, 0, 0], [0, 0, 0, 0]]], np.uint8)
+        assert scene.mip_chain(texels)[1][0, 0, 0] == 0
+        texels[0, 1, 0] = 1
+        assert scene.mip_chain(texels)[1][0, 0, 0] == 1
+
+    def test_a_one_texel_texture_has_no_more_levels(self):
+        assert len(scene.mip_chain(np.zeros((1, 1, 4), np.uint8))) == 1
+
+    def test_a_side_that_is_odd_gives_its_last_texel_the_extra_row(self):
+        texels = np.zeros((3, 3, 4), np.uint8)
+        texels[2, :] = 150
+        levels = scene.mip_chain(texels)
+        assert [level.shape[:2] for level in levels] == [(3, 3), (1, 1)]
+        assert levels[1][0, 0, 0] == 50
+
+    def test_the_levels_are_the_count_a_device_texture_of_that_size_takes(self):
+        for size in ((16, 16), (5, 3), (1, 9), (64, 2)):
+            assert len(scene.mip_chain(np.zeros(size + (4,), np.uint8))) == max(size).bit_length()
+
+
+class TestSamplerState:
+    def test_no_texture_is_a_repeating_trilinear_sampler(self):
+        assert scene.sampler_state(None) == scene.SamplerState(
+            'linear', 'linear', 'linear', 'repeat', 'repeat', True)
+
+    def test_an_engine_texture_is_filtered_trilinearly(self):
+        state = scene.sampler_state(basenodes.PixelTexture(image=[2, 2, 3, 0, 0, 0, 0]), (2, 2))
+        assert (state.filter, state.min_filter, state.mipmap, state.mips) == ('linear', 'linear', 'linear', True)
+
+    def test_a_texture_that_does_not_repeat_clamps_along_that_axis(self):
+        state = scene.sampler_state(basenodes.PixelTexture(repeatS=False, repeatT=True))
+        assert (state.wrap_s, state.wrap_t) == ('clamp', 'repeat')
+
+    def test_a_texture_properties_node_says_the_filters_and_the_boundary_modes(self):
+        from OpenGLContext.scenegraph import sampler
+
+        properties = sampler.texture_properties(
+            wrap_s='MIRRORED_REPEAT', wrap_t='CLAMP_TO_EDGE', minification='NEAREST_PIXEL',
+            magnification='NEAREST_PIXEL')
+        node = basenodes.PixelTexture(textureProperties=properties)
+        state = scene.sampler_state(node)
+        assert state == scene.SamplerState('nearest', 'nearest', 'linear', 'mirror', 'clamp', False)
+
+    def test_a_nearest_mipmap_filter_picks_a_level_and_does_not_blend(self):
+        from OpenGLContext.scenegraph import sampler
+
+        node = basenodes.PixelTexture(textureProperties=sampler.texture_properties(
+            minification='AVG_PIXEL_NEAREST_MIPMAP'))
+        state = scene.sampler_state(node)
+        assert (state.min_filter, state.mipmap, state.mips) == ('linear', 'nearest', True)
 
 
 class TestAmbient:

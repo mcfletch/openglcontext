@@ -202,6 +202,100 @@ class TestWhatIsKeptBetweenFrames:
         assert np.abs(before - after).max() > 50
 
 
+class TestMaterialMaps:
+    """The maps of a material are read, kept between frames, and drawn again when an input of theirs is set."""
+
+    def test_each_map_changes_the_picture(self):
+        plain = drawn(scenes.mapped_scene(metallic=0.5, roughness=0.5)).astype(int)
+        for fields in ({'baseTexture': scenes.weave()}, {'metallicRoughnessTexture': scenes.roughness_and_metal()},
+                       {'normalTexture': scenes.bumps()},
+                       {'emissiveTexture': scenes.glow_map(), 'emissiveColor': (1.0, 1.0, 1.0)}):
+            mapped = drawn(scenes.mapped_scene(metallic=0.5, roughness=0.5, **fields)).astype(int)
+            assert np.abs(plain - mapped).max() > 20, sorted(fields)
+
+    def test_the_occlusion_map_darkens_the_ambient_light_only(self):
+        fields = {'occlusionTexture': scenes.shade_map(), 'occlusionStrength': 1.0}
+        lit = drawn(scenes.mapped_scene(**fields), ibl='analytic').astype(int)
+        flat = drawn(scenes.mapped_scene(), ibl='analytic').astype(int)
+        assert np.abs(lit - flat).max() > 5
+        direct = drawn(scenes.mapped_scene(**fields), ibl='off').astype(int)
+        assert np.abs(direct - drawn(scenes.mapped_scene(), ibl='off').astype(int)).max() == 0, (
+            'a lamp\'s light is not scaled by occlusion')
+
+    def test_a_maps_texels_set_later_are_drawn(self):
+        glow = scenes.glow_map()
+        shape = scenes.mapped(emissiveTexture=glow, emissiveColor=(1.0, 1.0, 1.0))
+        with scene_context([scenes.sun(), shape], size=(48, 48), api='webgpu', ibl='off') as context:
+            before = drawn_image(context).astype(int)
+            glow.image = scenes.picture_texture(np.zeros((16, 16, 3), np.uint8)).image
+            after = drawn_image(context).astype(int)
+        assert np.abs(before - after).max() > 50
+
+    @pytest.mark.parametrize('edit', [
+        lambda transform, material: setattr(transform, 'scale', (4.0, 4.0)),
+        lambda transform, material: setattr(transform, 'rotation', 1.0),
+        lambda transform, material: setattr(material, 'baseTextureMapping', 'TEXCOORD_1'),
+        lambda transform, material: setattr(material, 'baseTexture', scenes.noise_map(16)),
+    ], ids=['scale', 'rotation', 'mapping label', 'texture'])
+    def test_setting_a_field_the_mapping_was_read_from_changes_the_picture(self, edit):
+        transform = basenodes.TextureTransform(scale=(1.0, 1.0))
+        shape = scenes.mapped(appearance_fields={'textureTransform': transform}, baseTexture=scenes.weave())
+        material = shape.appearance.material
+        with scene_context([scenes.sun(), shape], size=(48, 48), api='webgpu', ibl='off') as context:
+            before = drawn_image(context).astype(int)
+            drawn_image(context)
+            edit(transform, material)
+            after = drawn_image(context).astype(int)
+        assert np.abs(before - after).max() > 20
+
+    def test_a_still_scene_uploads_its_textures_once(self):
+        shape = scenes.mapped(baseTexture=scenes.weave(), normalTexture=scenes.bumps())
+        with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            held = {node: entry[2] for node, entry in context._webgpuPass._textures.items()}
+            assert len(held) == 2
+            for _ in range(3):
+                drawn_image(context)
+            assert {node: entry[2] for node, entry in context._webgpuPass._textures.items()} == held
+
+    def test_shapes_that_read_the_same_textures_share_their_bind_resources(self):
+        base, normal = scenes.weave(), scenes.bumps()
+        first = scenes.mapped(baseTexture=base, normalTexture=normal)
+        second = scenes.mapped(basenodes.Box(size=(1, 1, 1)), baseTexture=base, normalTexture=normal)
+        third = scenes.mapped(baseTexture=scenes.weave())
+        with scene_context([scenes.sun(), first, second, third], size=(32, 32), api='webgpu',
+                           ibl='off') as context:
+            drawn_image(context)
+            statics = [context.cache.getData(shape, 'webgpu.shape') for shape in (first, second, third)]
+        assert statics[0].resources is statics[1].resources
+        assert statics[0].resources is not statics[2].resources
+
+    def test_only_a_shape_that_needs_tangents_or_a_second_coordinate_set_has_them_uploaded(self):
+        flat = scenes.mapped(baseTexture=scenes.weave())
+        bumped = scenes.mapped(basenodes.Box(size=(2, 2, 2)), normalTexture=scenes.bumps())
+        with scene_context([scenes.sun(), flat, bumped], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            meshes = context._webgpuPass._meshes
+            assert meshes[flat.geometry]._extras is None
+            assert meshes[bumped.geometry]._extras is not None
+
+    def test_a_texture_with_no_pixels_yet_is_left_out_as_gl_leaves_it_out(self):
+        loading = basenodes.ImageTexture()
+        shape = scenes.mapped(normalTexture=loading, baseTexture=scenes.weave())
+        with scene_context([scenes.sun(), shape], size=(32, 32), api='webgpu', ibl='off') as context:
+            image = drawn_image(context)
+            static = context.cache.getData(shape, 'webgpu.shape')
+        assert image.any()
+        assert not static.extras
+
+    def test_the_second_texture_coordinate_set_is_read_where_a_label_names_it(self):
+        first = drawn(scenes.second_coordinate_set()).astype(int)
+        shape = scenes.second_coordinate_set()[1]
+        shape.appearance.material.baseTextureMapping = ''
+        unlabelled = drawn([scenes.sun(), shape]).astype(int)
+        assert np.abs(first - unlabelled).max() > 20
+
+
 class TestBloom:
     def test_a_sky_is_the_same_colour_with_bloom_on_as_off(self):
         scene = scenes.glowing_over_a_sky()[:1] + scenes.sphere()

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
@@ -31,6 +31,8 @@ __all__ = [
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'object_heads', 'point_tail',
+    'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
+    'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -61,6 +63,21 @@ POINT_LAYOUT = rhi.VertexLayout(
     attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
     step='instance',
 )
+
+#: A mesh's second vertex buffer: the tangent (xyz, then the handedness) and the second texture
+#: coordinate set, bound for a draw whose material has a normal map or reads TEXCOORD_1.
+EXTRAS_LAYOUT = rhi.VertexLayout(
+    stride=24,
+    attributes=(rhi.VertexAttribute('float32x4', 0, 4), rhi.VertexAttribute('float32x2', 16, 5)),
+)
+
+#: The material maps a lit draw reads, in the order the shader numbers them (``CH_*`` in pbr.frag).
+MAP_CHANNELS = ('baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive', 'lightmap')
+#: The bit of ``Object.params.z`` that says a map is bound: the GL pass's ``materialTextures`` bits.
+MAP_BITS = {channel: 1 << index for index, channel in enumerate(MAP_CHANNELS)}
+
+#: The coordinate codes and the texture transforms of a draw: the shader's ``Mapping``.
+MAPPING_BYTES = 16 + 8 * 16
 
 #: Two matrices and four vectors: the shader's ``Object``.
 OBJECT_BYTES = 2 * 64 + 4 * 16
@@ -129,19 +146,165 @@ def vertex_data(arrays: Any) -> tuple[bytes, int, np.ndarray]:
     return rows.tobytes(), count, indices
 
 
-def object_tail(factors: dict, alpha: float, textured: bool, vertex_colours: bool) -> bytes:
+def object_tail(factors: dict, alpha: float, maps: int, vertex_colours: bool,
+                lightmap_strength: float = 0.0, alpha_cutoff: float = 0.0) -> bytes:
     """The part of an ``Object`` block that is the material: colour, emissive, metallic, roughness, switches.
 
     ``factors`` is :func:`OpenGLContext.passes.pbrpass._material_factors`'s
-    answer for the shape's material; ``alpha`` is its opacity.
+    answer for the shape's material; ``alpha`` is its opacity.  ``maps`` is the
+    mask of :data:`MAP_BITS` the draw samples (``True`` is the base colour map
+    alone), ``lightmap_strength`` the factor the lightmap is read with.  The
+    occlusion strength and normal scale are the factors'.  A fragment whose alpha is
+    under ``alpha_cutoff`` is discarded, which is glTF's ``MASK`` alpha mode; 0 discards none.
     """
     base = tuple(float(v) for v in factors['base_color'][:3]) + (float(alpha),)
     strength = float(factors.get('emissive_strength', 1.0))
-    emissive = tuple(float(v) * strength for v in factors['emissive'][:3]) + (0.0,)
+    emissive = tuple(float(v) * strength for v in factors['emissive'][:3]) + (float(lightmap_strength),)
     params = (float(factors['metallic']), float(factors['roughness']),
-              1.0 if textured else 0.0, 1.0 if vertex_colours else 0.0)
-    flags = (1.0 if factors.get('unlit') else 0.0, 0.0, 0.0, 0.0)
+              float(int(maps)), 1.0 if vertex_colours else 0.0)
+    flags = (1.0 if factors.get('unlit') else 0.0, float(factors.get('occlusion', 1.0)),
+             float(factors.get('normal_scale', 1.0)), float(alpha_cutoff))
     return np.array([base, emissive, params, flags], dtype=np.float32).tobytes()
+
+
+def map_bits(channels: Iterable[str]) -> int:
+    """The mask of :data:`MAP_BITS` for the material ``channels`` a draw has a texture for."""
+    mask = 0
+    for channel in channels:
+        mask |= MAP_BITS.get(channel, 0)
+    return mask
+
+
+def mapping_bytes(mapping: Any) -> bytes:
+    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping`.
+
+    The first word of the mapping's codes holds the six core channels, five bits
+    each (the coordinate set, then the transform slot), as ``pbr.frag``'s
+    ``uvFor`` reads them; the rest of the block is the transforms' rows.
+    """
+    head = np.array([mapping.codes[0], 0, 0, 0], dtype=np.uint32).tobytes()
+    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes()
+    assert len(block) == MAPPING_BYTES
+    return block
+
+
+def wants_extras(maps: int, mapping: Any) -> bool:
+    """Whether a draw reads a tangent or a second coordinate set: a normal map, or a channel on TEXCOORD_1."""
+    if maps & MAP_BITS['normal']:
+        return True
+    codes = int(mapping.codes[0])
+    return any(((codes >> (5 * index)) & 3) == 1 for index in range(len(MAP_CHANNELS)))
+
+
+def vertex_extras(arrays: Any) -> bytes:
+    """The tangent and second coordinate set of every vertex of ``arrays``, for :data:`EXTRAS_LAYOUT`.
+
+    The tangent is the geometry's own, or Lengyel's estimate from the first
+    coordinate set and the normals where it has none, which is what the GL
+    mesh does; zero where there are no coordinates, which switches normal
+    mapping off for the vertex.  The second coordinate set is zero where the
+    geometry has none.
+    """
+    positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
+    count = len(positions)
+    rows = np.zeros((count, 6), dtype=np.float32)
+    tangents = arrays.attributes.get('TANGENT')
+    first = arrays.attributes.get('TEXCOORD_0')
+    if tangents is None and first is not None:
+        from OpenGLContext.loaders.gltf.meshes import estimate_tangents  # noqa: PLC0415 the loader package imports GL
+
+        tangents = estimate_tangents(positions, np.asarray(arrays.attributes['NORMAL'], dtype=np.float32).reshape(-1, 3),
+                                     np.asarray(first, dtype=np.float32).reshape(count, 2), arrays.indices)
+    if tangents is not None:
+        rows[:, 0:4] = np.asarray(tangents, dtype=np.float32).reshape(count, 4)
+    second = arrays.attributes.get('TEXCOORD_1')
+    if second is not None:
+        rows[:, 4:6] = np.asarray(second, dtype=np.float32).reshape(count, 2)
+    return rows.tobytes()
+
+
+def _box_weights(size: int) -> np.ndarray:
+    """The ``(max(size // 2, 1), size)`` matrix that averages a row of ``size`` texels down to half as many.
+
+    Each output texel covers an equal share of the source row, so an even size averages
+    pairs and an odd one gives its last output texel the extra texel.
+    """
+    half = max(size // 2, 1)
+    reach = size / half
+    weights = np.zeros((half, size))
+    for index in range(half):
+        low, high = index * reach, (index + 1) * reach
+        for texel in range(int(low), min(int(np.ceil(high)), size)):
+            weights[index, texel] = min(high, texel + 1) - max(low, texel)
+    return weights / weights.sum(axis=1, keepdims=True)
+
+
+def _halve(level: np.ndarray) -> np.ndarray:
+    """One level of a chain: ``level`` averaged down to half its size on each side that is above one texel."""
+    height, width = level.shape[:2]
+    if (height == 1 or height % 2 == 0) and (width == 1 or width % 2 == 0):
+        wide = level.astype(np.uint16)
+        count = 1
+        if height > 1:
+            wide = wide[0::2] + wide[1::2]
+            count *= 2
+        if width > 1:
+            wide = wide[:, 0::2] + wide[:, 1::2]
+            count *= 2
+        return ((wide + count // 2) // count).astype(np.uint8)
+    reduced = np.einsum('oy,yxc->oxc', _box_weights(height), level.astype(np.float64))
+    reduced = np.einsum('px,oxc->opc', _box_weights(width), reduced)
+    return np.asarray(np.floor(reduced + 0.5), dtype=np.uint8)
+
+
+def mip_chain(texels: np.ndarray) -> list[np.ndarray]:
+    """``texels`` and the levels under it, each the box average of the one before, down to one texel.
+
+    A level is ``max(size // 2, 1)`` texels on each side, the size a device texture's
+    level has.  A side that is not even gives its last output texel three source
+    texels; levels are rounded to the nearest 8-bit value.
+    """
+    levels = [np.ascontiguousarray(texels)]
+    while max(levels[-1].shape[:2]) > 1:
+        levels.append(_halve(levels[-1]))
+    return levels
+
+
+class SamplerState(NamedTuple):
+    """How a texture is sampled, in the terms of :meth:`~OpenGLContext.renderapi.rhi.Device.create_sampler`."""
+
+    filter: str
+    min_filter: str
+    mipmap: str
+    wrap_s: str
+    wrap_t: str
+    #: Whether the minification filter reads mip levels.
+    mips: bool
+
+
+_WRAP_NAMES = {'REPEAT': 'repeat', 'MIRRORED_REPEAT': 'mirror', 'CLAMP': 'clamp',
+               'CLAMP_TO_EDGE': 'clamp', 'CLAMP_TO_BOUNDARY': 'clamp'}
+
+
+def sampler_state(texture: Any, size: Optional[tuple[int, int]] = None) -> SamplerState:
+    """The filters and edge rules a texture node is sampled with: the GL sampler's own (:func:`~OpenGLContext.scenegraph.sampler.sampler_of`).
+
+    A boundary mode of ``CLAMP_TO_BOUNDARY`` clamps to the edge, since the device has no border colour.
+    A node that is not a texture, or None, repeats and filters linearly with mip levels.
+    """
+    if texture is None:
+        return SamplerState('linear', 'linear', 'linear', 'repeat', 'repeat', True)
+    from OpenGLContext.scenegraph.sampler import MAGNIFICATION, MINIFICATION, sampler_of  # noqa: PLC0415 kept with its use
+
+    found = sampler_of(texture, size)
+    minification = MINIFICATION.get(found['minification'], 'GL_LINEAR_MIPMAP_LINEAR')
+    magnification = MAGNIFICATION.get(found['magnification'], 'GL_LINEAR')
+    pixel = 'nearest' if minification.startswith('GL_NEAREST') else 'linear'
+    mips = minification.endswith(('MIPMAP_LINEAR', 'MIPMAP_NEAREST'))
+    between = 'nearest' if minification.endswith('MIPMAP_NEAREST') else 'linear'
+    return SamplerState(
+        'nearest' if magnification == 'GL_NEAREST' else 'linear', pixel, between,
+        _WRAP_NAMES.get(found['wrap_s'], 'repeat'), _WRAP_NAMES.get(found['wrap_t'], 'repeat'), mips)
 
 
 def object_heads(model_views: Any) -> list[bytes]:
@@ -169,11 +332,11 @@ def object_heads(model_views: Any) -> list[bytes]:
     return [packed[index].tobytes() for index in range(len(packed))]
 
 
-def pack_object(model_view: Any, factors: dict, alpha: float, textured: bool,
-                vertex_colours: bool) -> bytes:
-    """One draw's ``Object`` block: its matrices, material factors and switches."""
+def pack_object(model_view: Any, factors: dict, alpha: float, maps: int,
+                vertex_colours: bool, lightmap_strength: float = 0.0, alpha_cutoff: float = 0.0) -> bytes:
+    """One draw's ``Object`` block: its matrices, material factors and switches (see :func:`object_tail`)."""
     block = (matrix_bytes(model_view) + normal_matrix_bytes(model_view)
-             + object_tail(factors, alpha, textured, vertex_colours))
+             + object_tail(factors, alpha, maps, vertex_colours, lightmap_strength, alpha_cutoff))
     assert len(block) == OBJECT_BYTES
     return block
 
@@ -524,12 +687,15 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
 def texture_texels(node: Any) -> Optional[np.ndarray]:
     """A texture node's image as ``(height, width, 4)`` uint8, bottom row first unless the node stores the top first.
 
-    An ImageTexture holds a PIL picture once it has loaded, and a PixelTexture
-    an SFImage.  None where the node has no pixels yet.
+    An ImageTexture holds a PIL picture once it has loaded, a PixelTexture
+    an SFImage, and a Basis Universal texture a file read as its first level.
+    None where the node has no pixels yet.
     """
     if node is None:
         return None
     image = getattr(node, 'image', None)
+    if image is not None and not hasattr(image, 'convert') and hasattr(image, 'pil'):
+        image = image.pil()     # a Basis Universal file: its first level, decoded
     if image is not None and hasattr(image, 'convert'):
         texels = np.asarray(image.convert('RGBA'), dtype=np.uint8)
         if not getattr(node, 'TOP_FIRST', False):

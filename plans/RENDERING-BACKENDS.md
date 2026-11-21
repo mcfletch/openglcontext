@@ -525,8 +525,20 @@ the window system's frame where it does not draw with GL; the F2 screenshot, `On
 pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offscreen window system (`tests/unit/test_webgpu_capture.py`,
 including a subprocess run of a context under the loop).
 
+Increment 2026-11-21 (material maps, branch `wgpu-parity`): a lit draw samples the base colour, metallic-roughness, normal,
+occlusion, emissive and light maps of its material (`pbrpass.drawn_material`'s `textures`, so a PhysicalMaterial's own maps and an
+appearance's `texture` both read), each through `texturemapping`'s coordinate set and transform and the texture's own
+filters, edge rules and mip levels (`sampler.sampler_of`; the RHI texture and sampler gained mip levels, a minification
+filter and a wrap for t). Six textures and six samplers sit in the object group (7 of the 16 a stage allows with the shadow array);
+lines, points, backgrounds and depth passes bind a group of the object block alone. Tangents and the second coordinate set are a
+second vertex buffer, bound only for a draw with a normal map or a channel on TEXCOORD_1, and `PBRMesh.meshArrays()` now answers them.
+The appearance's `alphaMode` is read as GL reads it: `BLEND` sorts and blends, `MASK` discards under `alphaCutoff`, `OPAQUE` ignores
+the material's transparency. Nineteen parity scenes (each map alone, all together, texture transforms by label, a second
+coordinate set, clamped and repeated edges, a minified noise map, four alpha modes): at most 2 of 255, mean under 0.04. A sphere with a point light and a normal map differs
+from GL at the terminator (up to 18 of 255) because GL shadows it from the point light; that scene runs with shadows off until point-light shadows land.
+
 Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
-transmission, order-independent transparency, instancing, normal and other material maps,
+transmission, order-independent transparency, instancing, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

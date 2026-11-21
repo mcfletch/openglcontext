@@ -287,7 +287,8 @@ rendering for both APIs.  A machine with no adapter that matches raises
 What the WebGPU pass draws: the triangles of every shape whose geometry offers
 ``meshArrays()``, lit by the engine's directional, point and spot lights and the
 headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
-pass converts it), vertex colours, a PixelTexture or ImageTexture base colour,
+pass converts it), vertex colours, the base colour, metallic-roughness, normal,
+occlusion, emissive and light maps of the material (:ref:`webgpu-material-maps`),
 the context's exposure and tone curve, the bound gradient ``Background`` (sky and
 ground colours) and ``Fog`` (linear and exponential, as X3D's equations are
 applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
@@ -319,8 +320,8 @@ the picture matches desktop GL's to 1 of 255 for the scenes in
 
 What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
 a prefiltered environment probe,
-transmission, order-independent transparency, instancing, normal and the other
-material maps, X3D's Phong lighting for a document, and the overlay UI.  A
+transmission, order-independent transparency, instancing, the material
+extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
 (``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
 the settle capture write the frame the window system reads back

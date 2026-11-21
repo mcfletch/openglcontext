@@ -240,12 +240,15 @@ class Texture(abc.ABC):
     format: str
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
+    #: The mip levels, each half the size of the one before (1 for no chain).
+    mip_levels: int
 
     @abc.abstractmethod
-    def write(self, texels: np.ndarray, x: int = 0, y: int = 0) -> None:
-        """Copy a ``(height, width, channels)`` array into mip level 0, its first texel at ``(x, y)``.
+    def write(self, texels: np.ndarray, x: int = 0, y: int = 0, level: int = 0) -> None:
+        """Copy a ``(height, width, channels)`` array into mip ``level``, its first texel at ``(x, y)``.
 
-        ``ValueError`` where the array does not fit the texture or its format.
+        ``ValueError`` where the array does not fit the level or its format, or the level is past the chain.
+        A level is ``max(size >> level, 1)`` texels on each side.
         """
 
 
@@ -327,14 +330,23 @@ class Device(abc.ABC):
 
     @abc.abstractmethod
     def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
-                       layers: int = 0) -> Texture:
-        """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole."""
+                       layers: int = 0, mip_levels: int = 1) -> Texture:
+        """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group sees whole.
+
+        ``mip_levels`` levels are allocated, and each is written with :meth:`Texture.write`.
+        """
 
     @abc.abstractmethod
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
-                       compare: Optional[str] = None) -> Sampler:
+                       compare: Optional[str] = None, *, min_filter: Optional[str] = None,
+                       mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
+                       mip_levels: Optional[int] = None) -> Sampler:
         """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``.
 
+        ``filter`` is the magnification filter and, unless ``min_filter`` names another, the
+        minification one.  ``mipmap`` is the filter between mip levels and defaults to ``filter``;
+        ``mip_levels`` is how many levels the sampler reads, so 1 reads level 0 alone.  ``wrap``
+        is the edge behaviour along s, and along t too unless ``wrap_t`` names another.
         ``compare`` makes a comparison sampler for depth textures, with the
         comparison that passes (``less-equal``): the lookup is 1 where it does,
         and 0 where it does not, filtered between texels.

@@ -249,4 +249,52 @@ WebGPU
 ------
 
 ``api='webgpu'`` is described with the window systems, in
-:ref:`webgpu-window-system`.
+:ref:`webgpu-window-system`, which lists what the WebGPU pass draws.  The
+sections below give the rules it follows where a feature takes a decision.
+
+.. _webgpu-material-maps:
+
+Material maps
+~~~~~~~~~~~~~
+
+A lit surface samples the base colour, metallic-roughness, normal, occlusion,
+emissive and light maps of its material, the six channels
+``webgpuscene.MAP_CHANNELS`` names, with the arithmetic of ``pbr.frag``:
+
+* The base colour and emissive texels are decoded from sRGB where the frame is
+  lit in linear light, and the metallic-roughness map scales roughness by its
+  green channel and metallic by its blue.
+* A normal map turns the shading normal in the frame of the vertex's tangent
+  and the handedness in its fourth component, scaled by ``normalScale`` along the
+  surface.  A geometry that has no tangents is given the estimate the GL mesh
+  makes from its first coordinate set; a vertex whose tangent is zero is shaded
+  with its own normal.
+* An occlusion map scales the ambient light and the environment reflection by
+  ``1 + occlusionStrength * (texel - 1)``, and a light map adds baked light, times
+  ``lightmapStrength``, to both.  Neither touches the light of a lamp.
+* Each map reads the coordinate set its mapping label names (``TEXCOORD_0`` or
+  ``TEXCOORD_1``) through the appearance's texture transform for that label, as
+  ``texturemapping.texture_mapping`` works it out for GL.  A draw uses up to four
+  distinct transforms.
+* Each texture node's ``repeatS`` and ``repeatT``, or its ``TextureProperties``,
+  and the texture quality choose the filters and edge rules
+  (``sampler.sampler_of``), and a texture that is minified has mip levels, the
+  2 by 2 box average of the level before.  ``CLAMP_TO_BOUNDARY`` clamps to the
+  edge, since WebGPU has no border colour.  A texture whose sides are not powers of
+  two takes its coarser levels from a box average that gives the last texel of an
+  odd side the extra source texel; GL's driver may weight those texels
+  differently.
+
+The appearance's ``alphaMode`` is GL's: ``BLEND`` draws the shape blended, back
+to front, ``MASK`` discards the fragments whose alpha (the material's opacity times
+the base colour texel's and the vertex colour's) is under ``alphaCutoff``, and
+``OPAQUE`` draws it solid whatever its ``transparency``; ``AUTO`` blends a shape
+with a ``transparency`` or a base colour image that has an alpha channel.
+
+A draw binds six textures and six samplers for the maps, a white texture standing
+in for each map the material lacks, and the shadow maps add one texture and one
+comparison sampler.  That is 7 of the 16 sampled textures and samplers WebGPU
+allows a stage by default.  Lines, points, the background and shadow depth passes
+bind none of them.  A draw reads a map's pixels as ``rgba8unorm`` texels, a Basis
+Universal image as its first level decoded.  The maps of the material extensions
+(clearcoat, sheen, transmission and the others) are not read.

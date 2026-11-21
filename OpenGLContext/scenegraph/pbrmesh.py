@@ -918,7 +918,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         elif self.draw_mode == GL_TRIANGLE_FAN:
             corners = corners[composedgeometry.fans([len(corners)])]
         return meshdata.arrays(self.positions, self.normals, self.texcoords, self.colors,
-                               indices=corners)
+                               indices=corners, texcoords1=self.texcoords1, tangents=self.tangents)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         if self._volume is None:

@@ -2,7 +2,8 @@
 
 Every geometry node that draws triangles answers `meshArrays()` with a
 :class:`~OpenGLContext.scenegraph.composedgeometry.ComposedArrays`: glTF-shaped
-arrays (``POSITION``, ``NORMAL``, ``TEXCOORD_0``, ``COLOR_0``) in the node's
+arrays (``POSITION``, ``NORMAL``, ``TEXCOORD_0``, and ``TEXCOORD_1``, ``TANGENT`` and
+``COLOR_0`` where the geometry has them) in the node's
 own frame, and the triangle corners as ``indices`` or, where that is None,
 every three vertices a triangle. :func:`geometry_arrays` asks a node for them;
 a node of lines, points or text has none.
@@ -29,13 +30,16 @@ WHITE = (1.0, 1.0, 1.0, 1.0)
 
 
 def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = None,
-           indices: Any = None, sources: Any = None) -> Optional[ComposedArrays]:
+           indices: Any = None, sources: Any = None, texcoords1: Any = None,
+           tangents: Any = None) -> Optional[ComposedArrays]:
     """Arrays of one geometry; None where there are no triangles
 
     positions -- one row of three per vertex
     normals -- one row of three per vertex; None to average them across the
         triangles that share each vertex
     texcoords -- one row of two per vertex, or None
+    texcoords1 -- the second coordinate set, one row of two per vertex, or None
+    tangents -- one row of four per vertex (the direction, then the handedness), or None
     colors -- one row of three or four per vertex, or None
     indices -- the triangle corners, or None for every three vertices a triangle
     sources -- the coordinate each vertex was read from, or None
@@ -51,6 +55,10 @@ def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = No
              'NORMAL': np.ascontiguousarray(normals, dtype=np.float32).reshape(-1, 3)}
     if texcoords is not None and len(texcoords):
         found['TEXCOORD_0'] = np.ascontiguousarray(texcoords, dtype=np.float32).reshape(-1, 2)
+    if texcoords1 is not None and len(texcoords1):
+        found['TEXCOORD_1'] = np.ascontiguousarray(texcoords1, dtype=np.float32).reshape(-1, 2)
+    if tangents is not None and len(tangents):
+        found['TANGENT'] = np.ascontiguousarray(tangents, dtype=np.float32).reshape(-1, 4)
     if colors is not None and len(colors):
         colors = np.asarray(colors, dtype=np.float32)
         found['COLOR_0'] = np.ascontiguousarray(colors.reshape(len(colors), -1))

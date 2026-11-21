@@ -401,6 +401,105 @@ DEPTH_GROUPS = (
 )
 
 
+class TestMipChains:
+    """A texture with mip levels, and a sampler that chooses among them and among edge rules."""
+
+    def sampled(self, device, texture, sampler, vertices=None):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=SHADER, vertex_entry='vs', fragment_entry='sampled', vertex_layouts=(LAYOUT,),
+            bind_groups=GROUPS, color_format='rgba8unorm', depth_format='depth24plus'))
+        group = device.create_bind_group(
+            pipeline, 1, [rhi.TextureBinding(0, texture), rhi.SamplerBinding(1, sampler)])
+        return draw(device, [(pipeline, QUAD(0.5, (1, 1, 1, 1)) if vertices is None else vertices,
+                              QUAD_INDICES, [tint_group(device, pipeline), group])])
+
+    @pytest.fixture
+    def chain(self, device):
+        """16 texels square, red; the 8 texel level is green, the 4 texel level blue."""
+        texture = device.create_texture(16, 16, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, mip_levels=3)
+        for level, colour in enumerate(((255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255))):
+            side = 16 >> level
+            texture.write(np.full((side, side, 4), colour, np.uint8), level=level)
+        return texture
+
+    def test_a_texture_remembers_its_levels(self, chain):
+        assert chain.mip_levels == 3
+
+    def test_a_texture_has_one_level_unless_it_is_given_more(self, device):
+        assert device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED).mip_levels == 1
+
+    def test_more_levels_than_the_size_allows_are_refused(self, device):
+        with pytest.raises(ValueError, match='4 mip levels do not fit a 4x4 texture'):
+            device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED, mip_levels=4)
+
+    def test_a_level_past_the_chain_is_refused(self, device, chain):
+        with pytest.raises(ValueError, match='mip level 3 is not in a texture of 3 levels'):
+            chain.write(np.zeros((2, 2, 4), np.uint8), level=3)
+
+    def test_an_array_that_fits_level_zero_but_not_the_level_is_refused(self, device, chain):
+        with pytest.raises(ValueError, match='past the 8x8 texture'):
+            chain.write(np.zeros((16, 16, 4), np.uint8), level=1)
+
+    def test_a_minified_sample_reads_the_level_the_pixels_ask_for(self, device, chain):
+        sampler = device.create_sampler(filter='nearest', wrap='clamp')
+        picture = self.sampled(device, chain, sampler)   # 16 texels across 8 pixels: level 1
+        assert tuple(picture[4, 4]) == (0, 255, 0, 255)
+
+    def test_a_sampler_limited_to_one_level_reads_level_zero(self, device, chain):
+        sampler = device.create_sampler(filter='nearest', wrap='clamp', mip_levels=1)
+        picture = self.sampled(device, chain, sampler)
+        assert tuple(picture[4, 4]) == (255, 0, 0, 255)
+
+    def test_the_minification_filter_may_differ_from_the_magnification_one(self, device):
+        columns = np.zeros((32, 32, 4), np.uint8)
+        columns[:, 0::2] = (255, 0, 0, 255)
+        columns[:, 1::2] = (0, 255, 0, 255)
+        texture = device.create_texture(32, 32, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        texture.write(columns)
+        # Four texels to the pixel and one level: the minification filter picks.
+        smooth = device.create_sampler(filter='linear', wrap='clamp')
+        crisp = device.create_sampler(filter='linear', min_filter='nearest', wrap='clamp')
+        assert self.sampled(device, texture, smooth)[4, 4, 0] not in (0, 255)
+        assert self.sampled(device, texture, crisp)[4, 4, 0] in (0, 255)
+
+    def edge_rows(self, device, **wraps):
+        texture = device.create_texture(2, 1, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        texture.write(np.array([[[255, 0, 0, 255], [0, 255, 0, 255]]], np.uint8))
+        wide = vertices(
+            (-1, -1, 0.5, 1, 1, 1, 1, 0, 1), (1, -1, 0.5, 1, 1, 1, 1, 2, 1),
+            (1, 1, 0.5, 1, 1, 1, 1, 2, 0), (-1, 1, 0.5, 1, 1, 1, 1, 0, 0))
+        sampler = device.create_sampler(filter='nearest', **wraps)
+        row = self.sampled(device, texture, sampler, wide)[4]
+        return ['r' if px[0] == 255 else 'g' for px in row]
+
+    def test_repeat_along_s_repeats_the_texture(self, device):
+        assert self.edge_rows(device, wrap='repeat') == list('rrggrrgg')
+
+    def test_clamp_along_s_holds_the_last_texel(self, device):
+        assert self.edge_rows(device, wrap='clamp') == list('rrgggggg')
+
+    def test_mirror_along_s_turns_the_texture_about(self, device):
+        assert self.edge_rows(device, wrap='mirror') == list('rrggggrr')
+
+    def test_a_separate_wrap_along_t_leaves_s_alone(self, device):
+        assert self.edge_rows(device, wrap='repeat', wrap_t='clamp') == list('rrggrrgg')
+
+    def test_an_unknown_wrap_along_t_is_refused_by_name(self, device):
+        with pytest.raises(ValueError, match="wrap 'sticky'"):
+            device.create_sampler(wrap='repeat', wrap_t='sticky')
+
+    def test_an_unknown_minification_filter_is_refused_by_name(self, device):
+        with pytest.raises(ValueError, match="min_filter 'cubic'"):
+            device.create_sampler(min_filter='cubic')
+
+    def test_a_sampler_must_read_a_level(self, device):
+        with pytest.raises(ValueError, match='at least one mip level, not 0'):
+            device.create_sampler(mip_levels=0)
+
+
 class TestDepthArrays:
     @pytest.fixture
     def maps(self, device):
