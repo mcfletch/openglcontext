@@ -402,7 +402,11 @@ was not measured: the GPU was in use by another job (busy 76%, a walkthrough hol
 bench lock), which the benchmark protocol rules out. GL's instancing has no WebGPU counterpart
 yet, so a scene of many identical shapes costs more draws on WebGPU than on GL.
 
-Not drawn on WebGPU: backgrounds and fog, lines, points and text, shadows, image-based light,
+Increment 2026-11-21: the bound gradient `Background` and `Fog` (linear, exponential) draw. Five sky and fog scenes
+match desktop GL to 1 of 255 (mean under 0.08). The background is a sphere of strips drawn at the far plane
+with the view's rotation; fog is applied in the order `pbr.frag`'s `finished()` has it.
+
+Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, lines, points and text, shadows, image-based light,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit
 capture (use `readFrame()`). Presenting into a GLFW or rendercanvas window is not done.

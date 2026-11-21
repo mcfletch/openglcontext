@@ -32,6 +32,7 @@ from OpenGLContext.passes import tonemapping, webgpuscene
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
+from vrml.x3d import binding
 
 log = logging.getLogger(__name__)
 
@@ -60,9 +61,9 @@ OBJECT_GROUP = (
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
-    def __init__(self, device: rhi.Device, arrays: Any) -> None:
+    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None) -> None:
         self.arrays = arrays
-        data, self.vertex_count, self.indices = webgpuscene.vertex_data(arrays)
+        data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = len(self.indices)
         self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX, data=data)
         self.index_buffer = device.create_buffer(rhi.BufferUsage.INDEX, data=self.indices)
@@ -83,7 +84,9 @@ class _Draw:
     """One shape ready to draw this frame."""
 
     def __init__(self, mesh: _Mesh, block: bytes, texture: Any, sampler: Any,
-                 cull: str, front_face: str, blended: bool, depth: float) -> None:
+                 cull: str, front_face: str, blended: bool, depth: float,
+                 background: bool = False) -> None:
+        self.background = background
         self.mesh = mesh
         self.block = block
         self.texture = texture
@@ -103,6 +106,8 @@ class WebGPUPass:
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
         self._textures: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, rhi.Texture]]' = (
+            weakref.WeakKeyDictionary())
+        self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
             weakref.WeakKeyDictionary())
         self._samplers: dict[str, rhi.Sampler] = {}
         self._white: Optional[rhi.Texture] = None
@@ -132,6 +137,7 @@ class WebGPUPass:
         self._pipelines.clear()
         self._meshes = weakref.WeakKeyDictionary()
         self._textures = weakref.WeakKeyDictionary()
+        self._skies = weakref.WeakKeyDictionary()
         self._samplers.clear()
         self._white = None
         self._frame_buffer = None
@@ -176,10 +182,13 @@ class WebGPUPass:
         lights = webgpuscene.light_records(lamps, headlight)
         if str(getattr(context.contextDefinition, 'ibl', 'off')) != 'off':
             self.note('ibl', 'image-based light is not drawn on WebGPU; the flat ambient fill stands in')
+        fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         frame_block = webgpuscene.pack_frame(
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
-            tonemapping.color_space_code(shown.color_space) != 0)
+            tonemapping.color_space_code(shown.color_space) != 0,
+            document=shown.document, fog=fog)
+        sky = self.sky_draw(device, walked, model_view)
 
         draws = []
         for shape, path in walked.shapes:
@@ -192,7 +201,34 @@ class WebGPUPass:
                 draws.append(made)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
-        return opaque + blended, frame_block
+        return ([sky] if sky is not None else []) + opaque + blended, frame_block
+
+    def sky_draw(self, device: rhi.Device, walked: Any, model_view: np.ndarray) -> Optional[_Draw]:
+        """The draw of the bound gradient Background, or None where there is none."""
+        path = binding.current_path([p for _n, p in walked.backgrounds])
+        if path is None:
+            return None
+        node = path[-1]
+        if not hasattr(node, 'buildSphere'):
+            self.note('background:%s' % type(node).__name__,
+                      '%s is not drawn on WebGPU; only gradient backgrounds are' % type(node).__name__)
+            return None
+        if float(getattr(node, 'transparency', 0.0) or 0.0) > 0.0:
+            self.note('background:transparent', 'a transparent Background is drawn opaque on WebGPU')
+        colours = np.asarray(node.colorSet(), dtype=np.float64)
+        held = self._skies.get(node)
+        if held is None or not np.array_equal(held[0], colours):
+            built = webgpuscene.background_mesh(node)
+            if built is None:
+                return None
+            positions, shades, corners = built
+            data = np.concatenate([positions, shades], axis=1).astype(np.float32).tobytes()
+            held = self._skies[node] = (colours.copy(), _Mesh(device, None, (data, len(positions), corners)))
+        factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 1.0}
+        block = webgpuscene.pack_object(
+            webgpuscene.without_translation(model_view), factors, 1.0, False, False)
+        return _Draw(held[1], block, self.white(device), self.sampler_for(device, None),
+                     'none', 'ccw', False, 0.0, background=True)
 
     def draw_for(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
         """The draw for ``shape`` under ``model_view``, or None where it has no triangles."""
@@ -264,18 +300,25 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
-        key = (draw.blended, draw.cull, draw.front_face)
+        key = (draw.background, draw.blended, draw.cull, draw.front_face)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
+            if draw.background:
+                entries = ('background_vertex', 'background_fragment')
+                layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                depth = rhi.DepthState(write=False, compare='always')
+            else:
+                entries = ('vertex_main', 'fragment_main')
+                layouts = (webgpuscene.VERTEX_LAYOUT,)
+                depth = rhi.DepthState(write=not draw.blended, compare='less')
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='vertex_main', fragment_entry='fragment_main',
-                vertex_layouts=(webgpuscene.VERTEX_LAYOUT,),
+                shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
+                vertex_layouts=layouts,
                 bind_groups=(FRAME_GROUP, OBJECT_GROUP),
                 cull=draw.cull, front_face=draw.front_face,
                 blend=rhi.BlendState.alpha_over() if draw.blended else None,
-                depth=rhi.DepthState(write=not draw.blended, compare='less'),
-                color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
+                depth=depth, color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
@@ -322,7 +365,7 @@ class WebGPUPass:
         current: Optional[rhi.Pipeline] = None
         for index, draw in enumerate(draws):
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.blended, draw.cull, draw.front_face)
+            kind = (draw.background, draw.blended, draw.cull, draw.front_face)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(

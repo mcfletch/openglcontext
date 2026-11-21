@@ -103,6 +103,45 @@ def moved_shapes():
     ]
 
 
+def sky():
+    return [
+        basenodes.Background(
+            skyColor=[(0.1, 0.2, 0.7), (0.8, 0.9, 1.0)], skyAngle=[1.4],
+            groundColor=[(0.3, 0.2, 0.1), (0.1, 0.1, 0.1)], groundAngle=[1.4]),
+        sun(), lit(basenodes.Sphere(radius=1.4)),
+    ]
+
+
+def sky_only():
+    return [basenodes.Background(skyColor=[(0.9, 0.3, 0.1), (0.1, 0.2, 0.9)], skyAngle=[1.57])]
+
+
+def linear_fog():
+    return [
+        sun(),
+        basenodes.Fog(color=(0.6, 0.6, 0.7), fogType='LINEAR', visibilityRange=14),
+        lit(basenodes.Box(size=(2.5, 2.5, 2.5))),
+    ]
+
+
+def exponential_fog():
+    return [
+        sun(),
+        basenodes.Fog(color=(0.8, 0.5, 0.3), fogType='EXPONENTIAL', visibilityRange=30),
+        lit(basenodes.Sphere(radius=1.8)),
+    ]
+
+
+def fog_over_a_sky():
+    return [
+        basenodes.Background(skyColor=[(0.5, 0.6, 0.8)], groundColor=[(0.2, 0.3, 0.2)]),
+        basenodes.Fog(color=(0.7, 0.7, 0.8), fogType='LINEAR', visibilityRange=16),
+        sun(),
+        basenodes.Transform(translation=(-1.2, 0, 0), children=[lit(basenodes.Box(size=(1.5, 1.5, 1.5)))]),
+        basenodes.Transform(translation=(1.2, 0, -3), children=[lit(basenodes.Sphere(radius=1.2))]),
+    ]
+
+
 SCENES = {
     'box': box,
     'sphere': sphere,
@@ -116,6 +155,11 @@ SCENES = {
     'vertex colours': vertex_colours,
     'transparency': transparency,
     'moved shapes': moved_shapes,
+    'sky and ground': sky,
+    'sky alone': sky_only,
+    'linear fog': linear_fog,
+    'exponential fog': exponential_fog,
+    'fog over a sky': fog_over_a_sky,
 }
 
 #: Definition fields a scene is drawn with, beside the image-based light being off.

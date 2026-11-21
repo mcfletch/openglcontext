@@ -300,3 +300,80 @@ class TestAmbient:
     @pytest.mark.parametrize('value', ['bright', (1.0, 2.0), float('nan'), None])
     def test_a_value_that_is_not_a_level_or_a_colour_leaves_the_default(self, value):
         assert scene.scene_ambient(self.Context(gltf_scene_ambient=value), document=False) == (0.0, 0.0, 0.0)
+
+
+class TestBackgrounds:
+    def sky(self):
+        return basenodes.Background(
+            skyColor=[(0.1, 0.2, 0.7), (0.8, 0.9, 1.0)], skyAngle=[1.4],
+            groundColor=[(0.3, 0.2, 0.1), (0.1, 0.1, 0.1)], groundAngle=[1.4])
+
+    def test_a_triangle_strip_becomes_alternating_triangles(self):
+        assert scene.strip_triangles(4).tolist() == [0, 1, 2, 2, 1, 3]
+
+    def test_a_strip_too_short_for_a_triangle_has_none(self):
+        assert len(scene.strip_triangles(2)) == 0
+
+    def test_a_sky_is_a_ring_of_strips_around_the_vertical(self):
+        mesh = scene.background_mesh(self.sky())
+        assert mesh is not None
+        positions, colours, indices = mesh
+        assert positions.shape[1] == 3 and colours.shape == positions.shape
+        assert len(indices) % 3 == 0 and int(indices.max()) < len(positions)
+        assert float(np.abs(positions[:, 1]).max()) <= 1.0 + 1e-6
+        assert 0.0 <= float(colours.min()) and float(colours.max()) <= 1.0
+
+    def test_the_sky_runs_from_the_first_sky_colour_at_the_top_to_the_first_ground_colour_at_the_bottom(self):
+        positions, colours, _indices = scene.background_mesh(self.sky())
+        top = colours[np.argmax(positions[:, 1])]
+        bottom = colours[np.argmin(positions[:, 1])]
+        assert tuple(np.round(top, 3)) == (0.1, 0.2, 0.7)
+        assert tuple(np.round(bottom, 3)) == (0.3, 0.2, 0.1)
+
+    def test_a_node_with_only_the_default_colours_still_has_a_mesh(self):
+        assert scene.background_mesh(basenodes.Background()) is not None
+
+    def test_the_view_that_places_a_background_keeps_the_rotation_and_drops_the_move(self):
+        view = np.eye(4)
+        view[:3, :3] = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]
+        view[3, :3] = (4.0, 5.0, 6.0)
+        stripped = scene.without_translation(view)
+        assert (stripped[3, :3] == 0).all() and (stripped[:3, :3] == view[:3, :3]).all()
+        assert view[3, 2] == 6.0
+
+    def test_walking_finds_backgrounds_and_fogs(self):
+        sky, fog = self.sky(), basenodes.Fog(visibilityRange=10)
+        walked = scene.walk([sky, fog])
+        assert [n for n, _p in walked.backgrounds] == [sky]
+        assert [n for n, _p in walked.fogs] == [fog]
+        assert walked.shapes == [] and walked.lights == []
+
+
+class TestFog:
+    def test_a_fog_node_gives_its_mode_density_and_colour(self):
+        from OpenGLContext.scenegraph import nodepath
+
+        fog = basenodes.Fog(color=(0.5, 0.6, 0.7), fogType='LINEAR', visibilityRange=20)
+        mode, density, colour = scene.fog_parameters(nodepath.NodePath([fog]))
+        assert mode == 2 and density == pytest.approx(0.05)
+        assert colour == pytest.approx((0.5, 0.6, 0.7))
+
+    def test_no_fog_node_is_no_fog(self):
+        mode, density, _colour = scene.fog_parameters(None)
+        assert mode == 0 and density == 0.0
+
+    def test_a_range_of_zero_is_no_fog(self):
+        from OpenGLContext.scenegraph import nodepath
+
+        mode, _density, _colour = scene.fog_parameters(
+            nodepath.NodePath([basenodes.Fog(visibilityRange=0)]))
+        assert mode == 0
+
+    def test_the_frame_block_carries_the_fog_and_the_document_flag(self):
+        block = scene.pack_frame(np.eye(4), [], (0, 0, 0), 1.0, 0, True,
+                                 document=True, fog=(3, 0.25, (0.1, 0.2, 0.3)))
+        assert len(block) == scene.FRAME_BYTES
+        head = np.frombuffer(block[64:128], np.float32).reshape(4, 4)
+        assert head[0][3] == 1.0
+        assert tuple(head[2]) == pytest.approx((0.1, 0.2, 0.3, 0.25))
+        assert head[3][0] == 3.0

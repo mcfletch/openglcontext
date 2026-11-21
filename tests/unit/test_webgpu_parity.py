@@ -2,12 +2,14 @@
 
 Both draw the scene with the engine's own camera, lights and material factors,
 with image-based light off (the WebGPU pass has no environment).  The two
-pictures are compared pixel by pixel.  Measured on the CPU rasterisers
-(llvmpipe for GL, lavapipe for WebGPU) the largest difference of any channel in
-any scene is 1 of 255 and the mean is under 0.02: two shader compilers round
-the last bit of a float differently.  The tolerance allows 2, and 0.1% of the
-pixels to differ by more than 1, so a change in the lighting maths fails and a
-compiler's rounding does not.
+pictures are compared pixel by pixel.  Measured in this suite on the CPU
+rasterisers (llvmpipe for GL, lavapipe for WebGPU), 15 of the 21 cases are
+identical, the largest difference of any channel in any case is 2 of 255 (the
+moved shapes, on 0.03% of their pixels) and the mean is under 0.08: two shader
+compilers round the last bit of a float differently, and a sky's gradient is
+interpolated at 1 level apart on about 6% of its pixels.  The tolerance allows
+2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a change in
+the lighting maths fails and a compiler's rounding does not.
 """
 
 import logging

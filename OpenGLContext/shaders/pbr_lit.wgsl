@@ -29,10 +29,14 @@ struct Light {
 
 struct Frame {
     projection: mat4x4<f32>,
-    // rgb: the flat ambient fill
+    // rgb: the flat ambient fill, w: 1 for a document, whose displayed colours are tone-mapped
     ambient: vec4<f32>,
     // x: exposure, y: tone curve code, z: 1 where colours are lit in linear light, w: lights in use
     display: vec4<f32>,
+    // rgb: the fog colour, w: its density (the reciprocal of the visibility range)
+    fog: vec4<f32>,
+    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential
+    extras: vec4<f32>,
     lights: array<Light, 8>,
 }
 
@@ -167,6 +171,62 @@ fn spot_attenuation(light: Light, to_light: vec3<f32>) -> f32 {
     return t * t;
 }
 
+fn x3d_fogged(color: vec3<f32>, eye_distance: f32) -> vec3<f32> {
+    let mode = i32(frame.extras.x + 0.5);
+    let density = frame.fog.w;
+    if (mode <= 0 || density <= 0.0) { return color; }
+    let reach = density * eye_distance;
+    var fog: f32;
+    if (mode == 1) {
+        fog = 1.0 - exp(-reach);
+    } else if (mode == 2) {
+        fog = reach;
+    } else {
+        let clear = 1.0 - reach;
+        fog = select(1.0, 1.0 - exp(-reach / max(clear, 1e-6)), clear > 0.0);
+    }
+    return mix(color, frame.fog.rgb, clamp(fog, 0.0, 1.0));
+}
+
+// A colour as it is written out: fogged, through the tone curve where `toned`,
+// and encoded to sRGB where the draw is lit in linear light, in the order pbr.frag's
+// finished() has them.
+fn finish(color_in: vec3<f32>, toned: bool, eye_distance: f32) -> vec3<f32> {
+    let draw_linear = frame.display.z > 0.5;
+    let mode = i32(frame.extras.x + 0.5);
+    var color = color_in;
+    if (mode == 1 || (mode > 1 && !draw_linear)) { color = x3d_fogged(color, eye_distance); }
+    if (toned) { color = tone_curve(color); }
+    if (draw_linear) { color = linear_to_srgb(color); } else { color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    if (mode > 1 && draw_linear) { color = x3d_fogged(color, eye_distance); }
+    return color;
+}
+
+struct BackgroundOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec3<f32>,
+}
+
+// The sky is drawn at the far plane around the camera: `object.model_view` is the
+// view with its move removed.
+@vertex
+fn background_vertex(@location(0) position: vec3<f32>, @location(1) color: vec3<f32>) -> BackgroundOutput {
+    var out: BackgroundOutput;
+    let clip = frame.projection * object.model_view * vec4<f32>(position, 1.0);
+    out.clip = vec4<f32>(clip.x, clip.y, clip.w, clip.w);
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn background_fragment(input: BackgroundOutput) -> @location(0) vec4<f32> {
+    var shown = input.color;
+    if (frame.ambient.w > 0.5) {
+        shown = clamp(tone_curve(input.color * frame.display.x), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return vec4<f32>(shown, 1.0);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let draw_linear = frame.display.z > 0.5;
@@ -186,10 +246,9 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
         alpha = alpha * input.color.a;
     }
 
+    let eye_distance = length(input.eye);
     if (object.flags.x > 0.5) {
-        var shown = albedo;
-        if (draw_linear) { shown = linear_to_srgb(albedo); } else { shown = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)); }
-        return vec4<f32>(shown, alpha);
+        return vec4<f32>(finish(albedo, false, eye_distance), alpha);
     }
 
     var n = normalize(input.normal);
@@ -243,7 +302,5 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
     let ambient = frame.ambient.rgb * albedo * (1.0 - metallic);
     var color = ambient + diffuse_sum + specular_sum + object.emissive.rgb;
     color = color * exposure;
-    color = tone_curve(color);
-    if (draw_linear) { color = linear_to_srgb(color); } else { color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)); }
-    return vec4<f32>(color, alpha);
+    return vec4<f32>(finish(color, true, eye_distance), alpha);
 }

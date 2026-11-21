@@ -24,10 +24,11 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 __all__ = [
-    'FRAME_BYTES', 'LightRecord', 'MAX_LIGHTS', 'OBJECT_BYTES', 'VERTEX_FLOATS',
+    'BACKGROUND_LAYOUT', 'FRAME_BYTES', 'LightRecord', 'MAX_LIGHTS', 'OBJECT_BYTES', 'VERTEX_FLOATS',
     'VERTEX_LAYOUT', 'Walked', 'has_headlight', 'light_records', 'matrix_bytes',
     'normal_matrix_bytes', 'pack_frame', 'pack_object', 'scene_ambient', 'texture_texels',
-    'vertex_data', 'walk', 'webgpu_clip',
+    'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
+    'strip_triangles', 'without_translation',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -46,11 +47,17 @@ VERTEX_LAYOUT = rhi.VertexLayout(
     ),
 )
 
+#: A background's vertex: position and colour.
+BACKGROUND_LAYOUT = rhi.VertexLayout(
+    stride=24,
+    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
+)
+
 #: Two matrices and four vectors: the shader's ``Object``.
 OBJECT_BYTES = 2 * 64 + 4 * 16
 #: The projection, the fill and display vectors, and the lights: ``Frame``.
 _LIGHT_BYTES = 6 * 16
-FRAME_BYTES = 64 + 2 * 16 + MAX_LIGHTS * _LIGHT_BYTES
+FRAME_BYTES = 64 + 4 * 16 + MAX_LIGHTS * _LIGHT_BYTES
 
 
 def webgpu_clip(projection: Any) -> np.ndarray:
@@ -234,12 +241,21 @@ def light_records(lamps: Iterable[tuple[Any, Any, Any]], headlight: bool) -> lis
 
 
 def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float],
-               exposure: float, tone_curve: int, linear: bool) -> bytes:
-    """The frame's ``Frame`` block: projection, fill light, display settings and lights."""
+               exposure: float, tone_curve: int, linear: bool, document: bool = False,
+               fog: Optional[tuple[int, float, Sequence[float]]] = None) -> bytes:
+    """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
+
+    ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
+    document gives as displayed colours (a background's).  ``fog`` is
+    :func:`fog_parameters`'s answer; none is no fog.
+    """
     held = list(lights)[:MAX_LIGHTS]
+    mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
     head = np.array([
-        (float(ambient[0]), float(ambient[1]), float(ambient[2]), 0.0),
+        (float(ambient[0]), float(ambient[1]), float(ambient[2]), 1.0 if document else 0.0),
         (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
+        (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
+        (float(mode), 0.0, 0.0, 0.0),
     ], dtype=np.float32).tobytes()
     packed = b''.join(light.pack() for light in held)
     packed += bytes(_LIGHT_BYTES * (MAX_LIGHTS - len(held)))
@@ -248,12 +264,78 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     return block
 
 
+def fog_parameters(path: Any) -> tuple[int, float, tuple[float, float, float]]:
+    """``(mode, density, colour)`` of the Fog at the end of ``path``; mode 0 is no fog.
+
+    The GL pass's own numbers: ``density`` is the reciprocal of the visibility
+    range, scaled by the path's matrix.
+    """
+    from OpenGLContext.scenegraph import fog as fognode
+
+    if path is None:
+        return (fognode.FOG_NONE, 0.0, (0.6, 0.7, 0.85))
+    return path[-1].fogParameters(path.transformMatrix())  # type: ignore[no-any-return]  # the node's own answer
+
+
+def strip_triangles(count: int, offset: int = 0) -> np.ndarray:
+    """Corner indices of the triangles of a strip of ``count`` vertices starting at ``offset``."""
+    if count < 3:
+        return np.zeros(0, dtype=np.uint32)
+    first = np.arange(count - 2, dtype=np.uint32)
+    odd = (first % 2).astype(bool)
+    corners = np.stack([first, first + 1, first + 2], axis=1)
+    corners[odd] = corners[odd][:, [1, 0, 2]]
+    return (corners.ravel() + offset).astype(np.uint32)
+
+
+def without_translation(matrix: Any) -> np.ndarray:
+    """``matrix`` with its move removed, so what it places follows the camera's turn and not its position."""
+    stripped = np.array(matrix, dtype=np.float64, copy=True)
+    stripped[3, :3] = 0.0
+    stripped[:3, 3] = 0.0
+    return stripped
+
+
+def background_mesh(node: Any) -> Optional[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """A gradient Background's sphere as ``(positions, colours, triangle indices)``; None where it has no colours.
+
+    Built as the GL pass builds it: the node's own ``buildSphere`` for one
+    segment, turned about the vertical to make the ring, each segment a triangle
+    strip.
+    """
+    from OpenGLContext.scenegraph.spherebackground import SEGMENTS
+
+    build = getattr(node, 'buildSphere', None)
+    if build is None:
+        return None
+    colour_set = node.colorSet()
+    if not len(colour_set):
+        return None
+    vertices, colours = build(colour_set)
+    segments = int(SEGMENTS)
+    positions, shades, corners = [], [], []
+    for index in range(segments):
+        angle = index * 2.0 * np.pi / segments
+        cos_a, sin_a = np.cos(angle), np.sin(angle)
+        turned = np.array(vertices, dtype=np.float32, copy=True)
+        turned[:, 0] = vertices[:, 0] * cos_a - vertices[:, 2] * sin_a
+        turned[:, 2] = vertices[:, 0] * sin_a + vertices[:, 2] * cos_a
+        corners.append(strip_triangles(len(vertices), index * len(vertices)))
+        positions.append(turned)
+        shades.append(np.asarray(colours, dtype=np.float32))
+    return (np.concatenate(positions).astype(np.float32),
+            np.concatenate(shades).astype(np.float32),
+            np.concatenate(corners).astype(np.uint32))
+
+
 @dataclass
 class Walked:
     """What a walk of the scene found: shapes and lights, each with its path."""
 
     shapes: list[tuple[Any, Any]] = field(default_factory=list)
     lights: list[tuple[Any, Any]] = field(default_factory=list)
+    backgrounds: list[tuple[Any, Any]] = field(default_factory=list)
+    fogs: list[tuple[Any, Any]] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any) -> Iterator[tuple[Any, Any]]:
@@ -271,12 +353,17 @@ def walk(nodes: Iterable[Any]) -> Walked:
     A light that is not on, an environment light and a texture projector are
     left out, as the GL pass leaves them out of its lamps.
     """
+    from OpenGLContext.scenegraph import fog as fognode
     from OpenGLContext.scenegraph import nodepath
 
     found = Walked()
     for node, path in _children(nodes, nodepath.NodePath([])):
         if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
             found.shapes.append((node, path))
+        elif isinstance(node, nodetypes.Background):
+            found.backgrounds.append((node, path))
+        elif isinstance(node, fognode.Fog):
+            found.fogs.append((node, path))
         elif isinstance(node, nodetypes.Light):
             if isinstance(node, x3dnodes.EnvironmentLight) or is_projector(node):
                 continue

@@ -276,12 +276,14 @@ What the WebGPU pass draws: the triangles of every shape whose geometry offers
 ``meshArrays()``, lit by the engine's directional, point and spot lights and the
 headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
 pass converts it), vertex colours, a PixelTexture or ImageTexture base colour,
-the context's exposure and tone curve, and blended shapes back to front.  The
+the context's exposure and tone curve, the bound gradient ``Background`` (sky and
+ground colours) and ``Fog`` (linear and exponential, as X3D's equations are
+applied to the displayed colour), and blended shapes back to front.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: backgrounds and fog, lines, points and text, shadows,
+What it does not draw yet: textured and cube backgrounds, transparent backgrounds, lines, points and text, shadows,
 image-based light (a flat fill stands in; ``ibl`` is ignored), bloom,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A
