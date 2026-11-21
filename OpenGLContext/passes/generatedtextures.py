@@ -30,6 +30,7 @@ import numpy as np
 from OpenGL.GL import (
     GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_COLOR_CLEAR_VALUE,
     GL_DEPTH_ATTACHMENT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_DEPTH_COMPONENT24,
+    GL_UNSIGNED_INT,
     GL_FLOAT, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER_COMPLETE, GL_LINEAR,
     GL_LINEAR_MIPMAP_LINEAR, GL_NONE, GL_ONE, GL_RED, GL_RGBA, GL_RGBA8, GL_TEXTURE_2D,
     GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER,
@@ -162,7 +163,7 @@ class PictureTarget:
         depth = int(glGenTextures(1))
         glBindTexture(GL_TEXTURE_2D, depth)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, self.width, self.height, 0,
-                     GL_DEPTH_COMPONENT, GL_FLOAT, None)
+                     GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, None)
         # Read as a luminance picture of the depth: no comparison, the depth
         # in every channel and an opaque alpha.
         for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),

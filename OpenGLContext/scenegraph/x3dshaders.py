@@ -44,6 +44,7 @@ from vrml import cache, fieldtypes, protofunctions
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.renderapi.dialect import ShaderDialect, ShaderDialectError
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
 from OpenGLContext.passes.shaderpass import (
@@ -415,6 +416,11 @@ def _compile(stage: str, text: str) -> int:
             if GL.glGetError() == GL.GL_NO_ERROR:
                 break
         raise RuntimeError('this context has no %s stage' % (stage.lower(),))
+    try:
+        text = ShaderDialect.current().translate(text, stage.lower())
+    except ShaderDialectError as err:
+        GL.glDeleteShader(shader)
+        raise RuntimeError('%s stage: %s' % (stage.lower(), err)) from err
     GL.glShaderSource(shader, text)
     GL.glCompileShader(shader)
     if GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS) != GL.GL_TRUE:
