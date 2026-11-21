@@ -6,11 +6,13 @@ either a defect in the ES path or a documented limit, listed in :data:`LIMITS`
 with the reason.
 """
 
+import logging
+
 import numpy as np
 import pytest
 
 from OpenGLContext.scenegraph import basenodes
-from OpenGLContext.testing.glcontext import GLUnavailable
+from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 SIZE = (96, 96)
@@ -130,7 +132,72 @@ def shadows():
     ]
 
 
+def pbr_metal():
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+    from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+    mesh = PBRMesh(
+        positions=[(-1.5, -1.5, 0), (1.5, -1.5, 0), (1.5, 1.5, 0), (-1.5, 1.5, 0)],
+        normals=[(0, 0, 1)] * 4,
+        indices=[0, 1, 2, 0, 2, 3])
+    material = PhysicalMaterial(baseColor=(0.9, 0.6, 0.2), metallic=1.0, roughness=0.3)
+    return [sun(), basenodes.Shape(
+        geometry=mesh, appearance=basenodes.Appearance(material=material))]
+
+
+def glass():
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+    from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+
+    pane = PBRMesh(
+        positions=[(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)],
+        normals=[(0, 0, 1)] * 4,
+        indices=[0, 1, 2, 0, 2, 3])
+    material = PhysicalMaterial(
+        baseColor=(0.6, 0.8, 1.0), transmission=0.7, roughness=0.05, metallic=0.0)
+    return [
+        sun(),
+        lit(basenodes.Sphere(radius=1.2), (0.9, 0.3, 0.2)),
+        basenodes.Transform(translation=(0, 0, 1.5), children=[
+            basenodes.Shape(geometry=pane, appearance=basenodes.Appearance(material=material))]),
+    ]
+
+
+def glowing():
+    return [sun(), lit(basenodes.Sphere(radius=1.2), (0.2, 0.2, 0.2), emissiveColor=(1.0, 0.9, 0.3))]
+
+
+def many_spheres():
+    return [sun()] + [
+        basenodes.Transform(translation=(x - 2.5, y - 1.5, 0), children=[
+            lit(basenodes.Sphere(radius=0.4))])
+        for x in range(6) for y in range(4)]
+
+
+def lettering():
+    return [basenodes.Shape(
+        geometry=basenodes.Text(
+            string=['Engine'],
+            fontStyle=basenodes.FontStyle(size=1.5, justify=['MIDDLE', 'MIDDLE'])),
+        appearance=basenodes.Appearance(
+            material=basenodes.Material(diffuseColor=(1, 1, 1))))]
+
+
+DEFINITIONS = {
+    'bloom': {'bloom': True},
+    'full image based light': {'ibl': 'full'},
+    'order independent transparency': {'orderIndependentTransparency': True},
+    'instancing': {'instancing': True},
+}
+
 SCENES = {
+    'bloom': glowing,
+    'full image based light': pbr_metal,
+    'pbr metal': pbr_metal,
+    'glass': glass,
+    'order independent transparency': transparency,
+    'instancing': many_spheres,
+    'text': lettering,
     'textured': textured,
     'vertex colours': vertex_colours,
     'lines': lines,
@@ -148,21 +215,46 @@ SCENES = {
 }
 
 
+class _Errors(logging.Handler):
+    """The engine's ERROR records during a render: a layer switched off, a node that failed."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append('%s: %s' % (record.name, record.getMessage()[:400]))
+
+
 def render(api, children, **definition):
-    with scene_context(children, size=SIZE, api=api, **definition) as context:
-        image = None
-        for _ in range(4):
-            image = drawn_image(context)
-    return image.astype(int)
+    """The last of four frames as ints, and the errors the engine logged drawing them."""
+    errors = _Errors()
+    root = logging.getLogger('OpenGLContext')
+    root.addHandler(errors)
+    try:
+        with scene_context(children, size=SIZE, api=api, **definition) as context:
+            image = None
+            for _ in range(4):
+                image = drawn_image(context)
+    finally:
+        root.removeHandler(errors)
+    return image.astype(int), errors.messages
+
+
+@pytest.fixture(autouse=True)
+def an_es_context_is_available():
+    reason = api_unavailable('gles')
+    if reason:
+        pytest.skip(reason)
 
 
 @pytest.mark.parametrize('name', sorted(SCENES))
 def test_the_picture_matches_desktop_gl(name):
-    try:
-        desktop = render('gl', SCENES[name]())
-        es = render('gles', SCENES[name]())
-    except GLUnavailable as err:
-        pytest.skip(str(err))
+    definition = DEFINITIONS.get(name, {})
+    desktop, desktop_errors = render('gl', SCENES[name](), **definition)
+    es, es_errors = render('gles', SCENES[name](), **definition)
+    assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
+    assert not es_errors, 'the ES render logged errors: %s' % (es_errors,)
     assert desktop.any(), 'the desktop picture is empty: the scene draws nothing'
     assert es.any(), 'the ES picture is empty: the scene draws nothing on ES'
     difference = np.abs(desktop - es)
