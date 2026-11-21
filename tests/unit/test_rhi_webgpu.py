@@ -1201,3 +1201,54 @@ class TestDeviceLimits:
         assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 20,
                                             'max-samplers-per-shader-stage': 1000}) == {
             'max-sampled-textures-per-shader-stage': 20, 'max-samplers-per-shader-stage': webgpudevice.STAGE_SAMPLERS}
+
+
+class TestTheGpuTimer:
+    """Two timestamps a frame writes, read back as milliseconds once the GPU has finished it."""
+
+    def target(self, device):
+        return device.create_texture(64, 64, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+
+    def test_a_timer_measures_what_the_passes_between_the_stamps_cost(self, device):
+        timer = device.create_timer()
+        if timer is None:
+            pytest.skip('this adapter has no timestamp queries')
+        target = self.target(device)
+        assert timer.milliseconds is None and timer.reading == 0
+        frame = device.begin_frame()
+        frame.stamp(timer, 0)
+        with frame.render_pass(target, None, clear=(0.2, 0.4, 0.6, 1.0)):
+            pass
+        frame.stamp(timer, 1)
+        frame.resolve(timer, tag=0.5)
+        device.submit(frame)
+        timer.wait()
+        assert timer.reading == 1 and timer.tag == 0.5
+        assert timer.milliseconds is not None and 0.0 <= timer.milliseconds < 1000.0
+
+    def test_a_timer_asked_to_resolve_again_before_it_was_read_is_busy_and_the_frame_is_not_timed(self, device):
+        timer = device.create_timer()
+        if timer is None:
+            pytest.skip('this adapter has no timestamp queries')
+        frame = device.begin_frame()
+        frame.stamp(timer, 0)
+        frame.stamp(timer, 1)
+        frame.resolve(timer)
+        device.submit(frame)
+        assert not timer.idle
+        timer.wait()
+        assert timer.idle
+
+    def test_a_reading_is_counted_once_however_often_it_is_polled(self, device):
+        timer = device.create_timer()
+        if timer is None:
+            pytest.skip('this adapter has no timestamp queries')
+        frame = device.begin_frame()
+        frame.stamp(timer, 0)
+        frame.stamp(timer, 1)
+        frame.resolve(timer)
+        device.submit(frame)
+        timer.wait()
+        for _ in range(3):
+            timer.poll()
+        assert timer.reading == 1

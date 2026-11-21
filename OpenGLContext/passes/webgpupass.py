@@ -133,6 +133,8 @@ OBJECT_GROUP = (
 
 #: A lit surface drawn as lines or points reads its mesh as storage: the vertices and the corner indices.
 WIRE_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(18, 'storage', 'vertex'), rhi.BindingLayout(19, 'storage', 'vertex'))
+#: A skinned mesh drawn as lines or points also reads each vertex's joints and weights, and the joint palette.
+SKINNED_WIRE_GROUP = (*WIRE_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'), rhi.BindingLayout(35, 'storage', 'vertex'))
 
 #: A skinned lit surface also reads the joint palette, which is binding 30 of the group (``joint_palette`` in the shader).
 SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
@@ -150,6 +152,8 @@ INSTANCED_OBJECT_GROUP = (
     *OBJECT_GROUP[2:],
     rhi.BindingLayout(14, 'storage', 'both'),
 )
+#: A skinned shape of placements also reads the joint palette.
+SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
 SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 
@@ -264,7 +268,7 @@ class _Mesh:
         """The joints and weights of every vertex, made when a draw first reads them."""
         if self._skin_buffer is None:
             self._skin_buffer = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=webgpuskin.skin_vertex_data(self.skin_source))
+                rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=webgpuskin.skin_vertex_data(self.skin_source))
         return self._skin_buffer
 
     def matches(self, arrays: Any, fog: Optional[np.ndarray] = None) -> bool:
@@ -705,6 +709,10 @@ class WebGPUPass:
         self._levels = levelchoice.LevelChoice()
         self._levelled: list[Any] = []
         self._level_generation = 0
+        #: The GPU timer of the mirror views, made when the definition sets a ``reflectionMilliseconds`` and the device can time, and the time
+        #: scale the views of the frame being drawn were planned at.
+        self._mirror_timer: Optional[rhi.GpuTimer] = None
+        self._mirror_tag = 1.0
         self._held_worlds: list = []
         self._viewpoint_keys: list[tuple] = []
         self._viewpoint_paths: list[Any] = []
@@ -839,9 +847,15 @@ class WebGPUPass:
         self._reading_backdrop = None
         self._reading_scatter = None
         self._shadow_slot = self._shadow_off_slot
+        timed = False
+        timer = self._mirror_timer
         for plan in planned.generated_plans:
             assert plan.capture is not None
             if plan.tile is not None:
+                if timer is not None and timer.idle and not timed:
+                    # The first mirror view of the frame, and everything after it that is a mirror view, is one measurement.
+                    frame.stamp(timer, 0)
+                    timed = True
                 self.encode_mirror_view(device, frame, plan, maps, cubes)
                 continue
             _node, held, face = plan.capture
@@ -864,6 +878,9 @@ class WebGPUPass:
             if plan.convolve is not None and self._probe is not None:
                 webgpuibl.convolve_cube(device, self._probe, held.color, plan.convolve, frame)
             self._hdr = False
+        if timed and timer is not None:
+            frame.stamp(timer, 1)
+            frame.resolve(timer, self._mirror_tag)
         self._hdr = planned.bloom
         self._reading_atlas = None if self._atlas is None else self._atlas.color
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
@@ -1144,6 +1161,7 @@ class WebGPUPass:
             batch.read.release()
         self._pick_batches = []
         self._device = device
+        self._mirror_timer = None
         self._pipelines.clear()
         self._meshes = weakref.WeakKeyDictionary()
         self._textures = weakref.WeakKeyDictionary()
@@ -1802,15 +1820,17 @@ class WebGPUPass:
         casters = [d for d in casters if d.skin is None and not d.clipped and not d.waved]
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
+        # A caster that draws alone is drawn at each of its placements, a skinned or clipped or waved shape of an InstancedShape included.
         casters = [*casters, *alone]
+        placed = [(each, world) for each in casters for world in _placed_worlds(each)]
         group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
                         for _mesh, members in groups]
         group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
                        for (mesh, _members), worlds in zip(groups, group_worlds)]
-        single_worlds = np.asarray([_world_of(d) for d in casters]).reshape(-1, 4, 4)
+        single_worlds = np.asarray([world for _each, world in placed]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
-                        else webgpuskin.posed_corners(d.skin) for d in casters]).reshape(-1, 8, 3), single_worlds)
+                        else webgpuskin.posed_corners(d.skin) for d, _world in placed]).reshape(-1, 8, 3), single_worlds)
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
@@ -1828,9 +1848,9 @@ class WebGPUPass:
                         drawn.append(_shadow_instances(
                             mesh, webgpuscene.caster_views(worlds[seen], view), int(seen.sum())))
                 kept: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection)
-                                        if len(casters) else [])
-                drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(_world_of(d), view)))
-                          for d, seen in zip(casters, kept) if seen]
+                                        if len(placed) else [])
+                drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
+                          for (d, world), seen in zip(placed, kept) if seen]
                 if streams:
                     drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                         streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
@@ -2229,7 +2249,7 @@ class WebGPUPass:
         tail = webgpuscene.scoped_tail(
             static.tail, (self._scopes.mask(path) | (0 if zone is None else zone.mask)) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
-        if static.skin is not None and self._wire is None:
+        if static.skin is not None:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
         features = 0
@@ -2244,7 +2264,7 @@ class WebGPUPass:
                      mapping=static.mapping, extras=static.extras)
         made.tail = tail
         made.model_view = model_view
-        made.skin = static.skin if self._wire is None else None
+        made.skin = static.skin
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
         made.features = features
@@ -2335,6 +2355,29 @@ class WebGPUPass:
         self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
         self._incomplete = set()
 
+    def measure_mirror_views(self, planner: Any) -> None:
+        """Move the planner's time scale by what the mirror views of an earlier frame cost, where the definition sets a ``reflectionMilliseconds``.
+
+        The views are timed on the GPU (:class:`~OpenGLContext.renderapi.rhi.GpuTimer`) and the answer arrives a frame or two after the views were
+        drawn; the planner is told each reading once, with the time scale its frame was planned at.  A device with no timestamp queries measures
+        nothing and the scale stays at 1.
+        """
+        target = float(renderoptions.number(self.context, 'reflectionMilliseconds', renderoptions.env_number_once('OPENGLCONTEXT_REFLECTION_MS', 0.0)))
+        device = self._device
+        if target <= 0.0 or device is None:
+            self.stats.mirrorMilliseconds = None
+            return
+        if self._mirror_timer is None:
+            self._mirror_timer = device.create_timer()
+        timer = self._mirror_timer
+        if timer is None:
+            return
+        timer.poll()
+        self.stats.mirrorMilliseconds = timer.milliseconds
+        self._mirror_tag = planner.schedule.time_scale
+        if timer.milliseconds is not None:
+            planner.schedule.measured(timer.milliseconds, target, scale=timer.tag, reading=(timer, timer.reading))
+
     def mirror_budget(self, window: tuple[int, int]) -> Any:
         """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the window."""
         from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
@@ -2369,6 +2412,7 @@ class WebGPUPass:
         if not mirrors:
             planner.reset()
             return []
+        self.measure_mirror_views(planner)
         size, budget = self.mirror_budget(window)
         records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
         if self._base_view is None:
@@ -2794,6 +2838,7 @@ class WebGPUPass:
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
         draw.scatters = head.scatters
+        draw.skin = head.skin
         draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
@@ -3429,14 +3474,15 @@ class WebGPUPass:
                 groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
                           ENVIRONMENT_GROUP)
                 if draw.skin is not None:
-                    entries = ('vertex_skinned', entries[1])
+                    entries = ('vertex_skinned_instanced' if draw.instanced else 'vertex_skinned', entries[1])
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT, webgpuskin.SKIN_LAYOUT)
-                    groups = (FRAME_GROUP, SKINNED_OBJECT_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
+                    groups = (FRAME_GROUP, SKINNED_INSTANCED_OBJECT_GROUP if draw.instanced else SKINNED_OBJECT_GROUP, SHADOW_GROUP,
+                              ENVIRONMENT_GROUP)
                 if draw.wire is not None:
                     # Edges or corners of the triangles, fetched from the mesh's storage.
-                    entries = ('vertex_wire_%ss' % draw.wire, 'fragment_main')
+                    entries = ('vertex_wire_%ss' % draw.wire if draw.skin is None else 'vertex_wire_skinned_%ss' % draw.wire, 'fragment_main')
                     layouts = ()
-                    groups = (FRAME_GROUP, WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
+                    groups = (FRAME_GROUP, WIRE_GROUP if draw.skin is None else SKINNED_WIRE_GROUP, SHADOW_GROUP, ENVIRONMENT_GROUP)
                     topology = 'line-list' if draw.wire == 'line' else 'point-list'
 
             blend = rhi.BlendState.alpha_over() if draw.blended else None
@@ -3794,9 +3840,10 @@ class WebGPUPass:
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('instances', kind), lambda: [rhi.BufferBinding(15, table)], used))
                 return
+            joints = None if draw.skin is None else self.skin_palette().buffer
             encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('instances', kind, resources),
-                lambda: self.map_bindings(resources, [rhi.BufferBinding(14, table)]), used),
+                device, pipeline, 1, ('instances', kind, resources, joints),
+                lambda: self.map_bindings(resources, self.skin_bindings([rhi.BufferBinding(14, table)], joints)), used),
                 offsets=(draw.mapping_offset,))
             return
         objects = self._objects
@@ -3813,10 +3860,11 @@ class WebGPUPass:
             mesh = draw.mesh
             assert mesh.index_buffer is not None
             encoder.set_bind_group(1, self.group_for(
-                device, pipeline, 1, ('wire', kind, resources, mesh),
-                lambda: self.map_bindings(resources, [
+                device, pipeline, 1, ('wire', kind, resources, mesh, palette),
+                lambda: self.map_bindings(resources, self.skin_bindings([
                     rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES),
-                    rhi.BufferBinding(18, mesh.vertices), rhi.BufferBinding(19, mesh.index_buffer)]),
+                    rhi.BufferBinding(18, mesh.vertices), rhi.BufferBinding(19, mesh.index_buffer)], palette,
+                    wire_skin=None if palette is None else mesh.skin_buffer())),
                 used), offsets=(draw.offset, draw.mapping_offset))
             return
         encoder.set_bind_group(1, self.group_for(
@@ -3826,13 +3874,16 @@ class WebGPUPass:
             used), offsets=(draw.offset, draw.mapping_offset))
 
     @staticmethod
-    def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer], states: Optional[rhi.Buffer] = None) -> list[Any]:
-        """``bindings`` with the joint palette beside them for a draw that is skinned, and the table of states for a shadow caster that is clipped or is water."""
+    def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer], states: Optional[rhi.Buffer] = None,
+                      wire_skin: Optional[rhi.Buffer] = None) -> list[Any]:
+        """``bindings`` with the joint palette beside them for a draw that is skinned, the table of states for a shadow caster that is clipped or is water, and the vertices' joints and weights for a skinned draw of lines or points."""
         found = list(bindings)
         if palette is not None:
             found.append(rhi.BufferBinding(30, palette))
         if states is not None:
             found.append(rhi.BufferBinding(31, states))
+        if wire_skin is not None:
+            found.append(rhi.BufferBinding(35, wire_skin))
         return found
 
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:

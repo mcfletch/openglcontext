@@ -483,14 +483,19 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
   ``boundingVolume``).
 * The pick pass draws a skinned shape through ``vertex_skinned_pick``, so a pick finds the shape where it is posed.
 
-Not the same as GL: a skinned shape drawn in the ``wireframe`` or ``point`` shading is drawn in its rest pose (those draws read the mesh
-as storage), a skinned shape of ``InstancedShape`` placements is drawn at rest, shapes that share one mesh are not collapsed into an
-instanced draw, and GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run, so a figure is posed from the matrices the
-mixer computes on the CPU.  A mesh with no ``tangents`` is drawn with the estimate of ``vertex_extras`` on WebGPU, where GL draws it without a normal map.
+* A skinned shape drawn in the ``wireframe`` or ``point`` shading is posed too: those draws read the mesh as storage, and a second storage buffer holds each
+  vertex's joints and weights (binding 35, 8 floats a vertex), so that ``vertex_wire_skinned_lines`` and ``vertex_wire_skinned_points`` pose each corner of a
+  triangle, decide the culling by the winding of the posed corners and turn the normal.
+* A skinned ``InstancedShape`` is one instanced draw (``vertex_skinned_instanced``): each instance's record is the shape's block placed, with the shape's range of the
+  palette.  Its shadow is drawn at each placement, by the shadow entry of a skinned caster, as is the shadow of a clipped or waved shape of placements.
+
+Not the same as GL: shapes that share one skinned mesh are not collapsed into an instanced draw, and GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run, so a
+figure is posed from the matrices the mixer computes on the CPU.  A mesh with no ``tangents`` is drawn with the estimate of ``vertex_extras`` on WebGPU, where GL draws it without a normal map.
 
 The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
-a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255; a pick over the bent bar finds the same shape and depth
-as GL.
+a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255, and so do the six of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
+and as points, two poses in wireframe, three placements posed and at rest, their shadow), the wireframes by the coverage rule of :ref:`webgpu-document-lighting`; a pick over
+the bent bar finds the same shape and depth as GL.
 
 .. _webgpu-local-state:
 
@@ -528,8 +533,8 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   same triangles.  A depth list shorter than the coordinates gives its last to the rest, as on GL (``fogcoordinate.vertex_depths``).
 * ``LightGrid`` lights a shape that has no lightmap of its own from the grid's sample at the middle of its bounds in the world
   (``LightGrid.sample``, once a frame for each shape): the ambient term and the directional term shaded by the normal join the environment
-  terms of the PBR branch as a lightmap does.  A shape with a lightmap is left to it, and a document's Phong and unlit draws take no grid
-  light, as on GL.
+  terms of the PBR branch as a lightmap does.  A shape with a lightmap is left to it, whether or not the lightmap's picture has loaded, and a document's Phong and unlit draws take no grid
+  light, as on GL; desktop GL clears the grid light of the draw before from the program at a shape with a lightmap.
 * ``Billboard`` turns toward the camera once a frame (``billboard.Facing``, the GL pass's own): about its ``axisOfRotation``, or with the
   viewer's up where that is zero.  The frame's Billboards are turned for the context's camera before the generated textures are drawn and for
   the bound camera again once it is known.  Each layer of a ``LayerSet`` turns its own toward the camera of its first part, and a window of
@@ -613,11 +618,14 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
 * The blurred levels are the bilinear read of the level above, made after the frame's last mirror view where a reflector is rough (``Atlas.mipmap``).
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
   ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
-  order.  ``planarReflections`` switches every mirror to the probe.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
+  order.  ``planarReflections`` switches every mirror to the probe.  ``reflectionMilliseconds`` adjusts the planner's time scale by the GPU time of the frame's mirror views, as on GL
+  (``measure_mirror_views``): the views are bracketed by two timestamps (``rhi.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
+  adapter for), the measurement is read a frame or two later with no wait, and a frame is not timed while a measurement is outstanding.  An adapter with no timestamp queries measures
+  nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
 
 Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  Not drawn: a mirror in a texture a capture draws (a generated texture and a zone probe see
-their mirrors reflect the probe), and ``reflectionMilliseconds``, the timer that adjusts the budget from the measured GPU time.
+their mirrors reflect the probe).
 
 The scenes of ``tests/unit/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
 of the pixels, distortion, two mirrors in one plane, two facing each other, two in a corner, a ball before a mirror, shadows, fog, and a mirror a zone switches off or names) match desktop

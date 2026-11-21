@@ -910,7 +910,7 @@ when `PBRMesh.skin_version` moves, freed with the mesh, doubled with a CPU copy)
 `Object.scope.w`. Skinned casters are single draws in every shadow map with the box of the posed mesh for culling, and the pick pass poses a shape too. `place()` now normalises the normal as
 `pbr.vert` does: a non-uniform scale over a shape whose normals differ in length (a posed bar at scale 1.2 0.8 1) differed from GL by 2 on 1% of its pixels before. Ten parity scenes
 (`SKIN_SCENES`): at most 1 of 255, mean under 0.25; a pick over the bent bar matches GL at 64 points. Without the work the bent scenes differed by up to 127.
-Not done: the wireframe and point shadings and `InstancedShape` placements draw a skinned shape at rest, shapes sharing one skinned mesh are not collapsed, and GL's compute skeleton is not run.
+Not done: shapes sharing one skinned mesh are not collapsed, and GL's compute skeleton is not run.
 A `PBRMesh` with no `tangents` and a normal map is drawn with estimated tangents on WebGPU and without the map on GL.
 
 Increment 2026-11-21 (local fog, clip planes, fog coordinates, light grid, billboards, branch `wgpu-parity`): each draw that has one of them carries an index into a
@@ -947,7 +947,7 @@ Increment 2026-11-21 (planar reflections, branch `wgpu-parity`): the mirror view
 reads the frame's shadow maps through its own camera, and `ZoneMirrors` is the planner's `allowed` (`FrameZones.mirror_allowed`); a capture (generated texture, zone probe) has its mirrors reflect the probe. Seventeen parity scenes
 (`tests/unit/webgpu_mirror_scenes.py`): 2 of 255 except one texel of a sphere's silhouette in the atlas, which one rasteriser covers and the other does not (up to 12 pixels, a difference of up to 129 at the edge of a reflected ball).
 With planar reflections off, so that a mirror shows the probe, the scenes differ from GL by up to 178 (mean 0.95 to 7.4 over the picture; the polished floor 53, the mirror in fog 31). The default budget is a difference from GL on a machine whose strategy draws many views in one submission
-(16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: mirrors reflecting in captures, and `reflectionMilliseconds`.
+(16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: mirrors reflecting in captures.
 
 Increment 2026-11-21 (frame cost, branch `wgpu-parity`): 150 spheres with a sun shadow (1280 by 720, 2 cascades, Radeon 8060S, queue wait included, six alternating runs) took 4.01 ms at `2fb581dd`
 and 4.17 ms at `fb44b3aa`. The CPU side did not move: 60 wgpu calls a frame in both trees, the throughput of 60 frames in flight 2.73 against 2.75 ms, `prepare` 2.24 against 2.28 ms on lavapipe.
@@ -968,6 +968,11 @@ Increment 2026-11-21 (levels of detail and impostors, branch `wgpu-parity`): the
 `passes/levelchoice.py` now (`LevelChoice`, moved out of `FlatPass.chooseLevels` and shared by the GL passes), made once the frame's cameras are bound, with a second walk where a level changed (`WebGPUPass.level_walk`).
 An octahedral impostor is a card in the vertex stage (`FEATURE_CARDS`, `card` row of the state, `octahedral_uv`). Twenty-two parity scenes (`tests/unit/webgpu_lod_scenes.py`): 1 of 255. Without the work the chains differed by up to 172
 and the cards by up to 223. Tessellation levels of procedural geometry (`tessellationLOD`): see the gap list.
+
+Increment 2026-11-21 (skinned wireframe, placements, the millisecond budget and a lightmap with no picture, branch `wgpu-parity`): the `wireframe` and `point` shadings pose a skinned mesh (`vertex_wire_skinned_lines`,
+`wire_skin`, binding 35); a skinned `InstancedShape` is one instanced draw (`vertex_skinned_instanced`) and its shadow, and that of a clipped or waved one, is drawn at each placement;
+`reflectionMilliseconds` is measured by `rhi.GpuTimer` (two timestamps around the frame's mirror views, `WebGPUDevice.create_timer`) and moves the planner's time scale (`WebGPUPass.measure_mirror_views`).
+A lightmap whose picture has not loaded is bound by neither API; desktop GL left the grid light of the draw before set on the program for it (a stale sample), and clears it now. Parity scenes: six of `SKIN_PLACEMENT_SCENES` and one of `GRID_SCENES`: 1 of 255, wireframes by coverage.
 
 Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors). The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still

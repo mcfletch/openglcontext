@@ -25,7 +25,7 @@ import numpy as np
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
-    'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
+    'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
@@ -354,8 +354,45 @@ class Readback(abc.ABC):
         """Give the staging memory back without reading it; safe after :meth:`result`."""
 
 
+class GpuTimer(abc.ABC):
+    """The GPU time of the passes a frame records between two timestamps, read a frame or more late.
+
+    A frame is timed by :meth:`Frame.stamp` at index 0 before the passes and at index 1 after them, and :meth:`Frame.resolve` after both; the
+    answer is ready once the GPU has finished the frame, and :meth:`poll` collects it with no wait.  A timer holds one measurement at a time:
+    while one is outstanding (:attr:`idle` false) a frame is not timed.  Made by :meth:`Device.create_timer`.
+    """
+
+    #: The newest measurement in milliseconds, or None before the first.
+    milliseconds: Optional[float] = None
+    #: How many measurements have been read; 0 before the first.
+    reading = 0
+    #: The ``tag`` the newest measurement's frame was resolved with: the setting that frame was drawn at.
+    tag: Any = None
+
+    @property
+    @abc.abstractmethod
+    def idle(self) -> bool:
+        """Whether no measurement is outstanding, so that the next frame may be timed."""
+
+    @abc.abstractmethod
+    def poll(self) -> None:
+        """Collect the outstanding measurement if the GPU has finished it, without waiting."""
+
+    @abc.abstractmethod
+    def wait(self) -> None:
+        """Collect the outstanding measurement, waiting for the GPU, and return at once where there is none."""
+
+
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
+
+    @abc.abstractmethod
+    def stamp(self, timer: GpuTimer, index: int) -> None:
+        """Write timestamp ``index`` (0 or 1) of ``timer`` where the GPU reaches this point of the frame."""
+
+    @abc.abstractmethod
+    def resolve(self, timer: GpuTimer, tag: Any = None) -> None:
+        """Make the two timestamps of ``timer`` a measurement, read once the frame is submitted; ``tag`` is kept with it."""
 
     @abc.abstractmethod
     def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
@@ -503,6 +540,10 @@ class Device(abc.ABC):
         ``region`` is ``(x, y, width, height)`` of the level to read, the whole level where it is None.
         8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as ``uint32``.
         """
+
+    def create_timer(self) -> Optional[GpuTimer]:
+        """A timer for the GPU time of a stretch of a frame, or None where the adapter has no timestamp queries."""
+        return None
 
     @abc.abstractmethod
     def close(self) -> None:

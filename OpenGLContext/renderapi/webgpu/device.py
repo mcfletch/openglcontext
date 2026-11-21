@@ -317,6 +317,56 @@ class _Readback(rhi.Readback):
         self._device.pool_readback(buffer)
 
 
+class _Timer(rhi.GpuTimer):
+    """Two timestamps in a query set, resolved into a buffer and copied into a staging buffer that is mapped once the frame is submitted."""
+
+    def __init__(self, device: 'WebGPUDevice') -> None:
+        wgpu = _wgpu()
+        self._device = device
+        self.queries = device.wgpu.create_query_set(type='timestamp', count=2)
+        self._resolved = device.wgpu.create_buffer(size=16, usage=wgpu.BufferUsage.QUERY_RESOLVE | wgpu.BufferUsage.COPY_SRC)
+        self._staging = device.wgpu.create_buffer(size=16, usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+        self._promise: Optional[Any] = None
+        self._tag: Any = None
+        #: Whether the frame being recorded resolves this timer, so that a submission starts the mapping.
+        self.resolving = False
+
+    @property
+    def idle(self) -> bool:
+        return self._promise is None and not self.resolving
+
+    def record(self, encoder: Any, tag: Any) -> None:
+        """Resolve the two timestamps and copy them out, after the passes recorded so far."""
+        encoder.resolve_query_set(self.queries, 0, 2, self._resolved, 0)
+        encoder.copy_buffer_to_buffer(self._resolved, 0, self._staging, 0, 16)
+        self._tag = tag
+        self.resolving = True
+
+    def start(self) -> None:
+        """Ask for the staging buffer to be mapped, which the GPU does when it has finished the frame."""
+        self.resolving = False
+        self._promise = self._staging.map_async('READ')
+
+    def poll(self) -> None:
+        if self._promise is not None and _transferred(self._promise):
+            self._collect()
+
+    def wait(self) -> None:
+        if self._promise is not None:
+            self._collect()
+
+    def _collect(self) -> None:
+        promise, self._promise = self._promise, None
+        assert promise is not None
+        promise.sync_wait()
+        begin, end = np.frombuffer(bytes(self._staging.read_mapped()), dtype=np.uint64, count=2)
+        self._staging.unmap()
+        if end >= begin:
+            self.milliseconds = float(end - begin) * self._device.timestamp_period * 1e-6
+            self.reading += 1
+            self.tag = self._tag
+
+
 class _Frame(rhi.Frame):
     def __init__(self, device: 'WebGPUDevice') -> None:
         self._device = device
@@ -324,6 +374,22 @@ class _Frame(rhi.Frame):
         self.commands: Optional[Any] = None
         #: The reads this frame copies out, which the device starts mapping once it is submitted.
         self.readbacks: list[_Readback] = []
+        #: The timers this frame resolves, whose mapping the device starts once it is submitted.
+        self.timers: list[_Timer] = []
+
+    def stamp(self, timer: rhi.GpuTimer, index: int) -> None:
+        """An empty pass on a texel of the device's own, which writes its end timestamp: the GPU reaches it after the passes recorded before it."""
+        assert isinstance(timer, _Timer)
+        target = self._device.stamp_target()
+        encoder = self.encoder.begin_render_pass(
+            color_attachments=[{'view': target.view, 'store_op': 'discard', 'load_op': 'load'}],
+            timestamp_writes={'query_set': timer.queries, 'end_of_pass_write_index': index})
+        encoder.end()
+
+    def resolve(self, timer: rhi.GpuTimer, tag: Any = None) -> None:
+        assert isinstance(timer, _Timer)
+        timer.record(self.encoder, tag)
+        self.timers.append(timer)
 
     def read_texels(self, reads: Sequence[tuple[rhi.Texture, Sequence[tuple[int, int]]]]) -> rhi.Readback:
         self._device._alive()
@@ -399,7 +465,12 @@ class WebGPUDevice(rhi.Device):
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
         self.software = str(info.get('adapter_type')) == 'CPU'
-        self.wgpu: Any = adapter.request_device_sync(required_limits=_wanted_limits(adapter.limits))
+        #: Whether the device has timestamp queries, which a GpuTimer needs.
+        self.timestamps = 'timestamp-query' in adapter.features
+        self.wgpu: Any = adapter.request_device_sync(
+            required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
+        self._stamp_target: Optional[_Texture] = None
+        self._timestamp_period: Optional[float] = None
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self._open = True
@@ -614,6 +685,9 @@ class WebGPUDevice(rhi.Device):
         for readback in frame.readbacks:
             readback.start()
         frame.readbacks = []
+        for timer in frame.timers:
+            timer.start()
+        frame.timers = []
 
     def wrap_texture(self, texture: Any, width: int, height: int, format: str) -> rhi.Texture:
         """A texture some other object owns (a surface's) as a render target of this device.
@@ -631,6 +705,31 @@ class WebGPUDevice(rhi.Device):
         wgpu = _wgpu()
         return self.wgpu.create_buffer(
             size=max(size + (-size) % 4, 256), usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+
+    @property
+    def timestamp_period(self) -> float:
+        """Nanoseconds a timestamp tick is, as the queue says it; 1 where it cannot say."""
+        if self._timestamp_period is None:
+            self._timestamp_period = 1.0
+            try:
+                from wgpu.backends.wgpu_native._api import libf  # noqa: PLC0415 kept with its use
+
+                self._timestamp_period = float(libf.wgpuQueueGetTimestampPeriod(self.wgpu.queue._internal)) or 1.0
+            except Exception:  # noqa: BLE001 a build of wgpu-native without the call reads its ticks as nanoseconds
+                log.debug('the timestamp period of the queue could not be read', exc_info=True)
+        return self._timestamp_period
+
+    def stamp_target(self) -> '_Texture':
+        """The one texel an empty pass that writes a timestamp has as its attachment."""
+        if self._stamp_target is None:
+            made = self.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.RENDER)
+            assert isinstance(made, _Texture)
+            self._stamp_target = made
+        return self._stamp_target
+
+    def create_timer(self) -> Optional[rhi.GpuTimer]:
+        self._alive()
+        return _Timer(self) if self.timestamps else None
 
     def pool_readback(self, buffer: Any) -> None:
         """Keep an unmapped staging buffer for the next readback; the pool holds a few."""

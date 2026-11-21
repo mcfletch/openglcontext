@@ -216,7 +216,17 @@ class TestOnTheDevice:
         floor = image[40:, :]
         assert (floor.sum(axis=2) < floor.sum(axis=2).max() * 0.6).any(), 'a dark patch on the floor'
 
-    def test_a_skinned_shape_in_wireframe_is_drawn_in_its_rest_pose(self):
+    def test_a_skinned_shape_in_wireframe_is_drawn_in_its_pose(self):
         _, bent = frames(scenes.a_skinned_bar_bent_at_the_middle(), shading='wireframe')
-        _, rest = frames(scenes.a_skinned_bar_before_it_is_posed(), shading='wireframe')
-        assert np.abs(bent - rest).max() <= 1
+        _, rest = frames(scenes.a_skinned_bar_in_the_rest_pose(), shading='wireframe')
+        assert np.abs(bent - rest).max() > 60
+
+    def test_a_skinned_shape_in_wireframe_that_is_not_posed_yet_is_drawn_at_rest(self):
+        _, unposed = frames(scenes.a_skinned_bar_before_it_is_posed(), shading='wireframe')
+        _, rest = frames(scenes.a_skinned_bar_in_the_rest_pose(), shading='wireframe')
+        assert np.abs(unposed - rest).max() <= 1
+
+    def test_a_skinned_shape_as_points_is_drawn_in_its_pose(self):
+        _, bent = frames(scenes.a_skinned_bar_bent_at_the_middle(), shading='point')
+        _, rest = frames(scenes.a_skinned_bar_in_the_rest_pose(), shading='point')
+        assert np.abs(bent - rest).max() > 60

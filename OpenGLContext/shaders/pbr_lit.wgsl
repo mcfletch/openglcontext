@@ -236,6 +236,8 @@ struct Mapping {
 // floats each, and its corner indices.
 @group(1) @binding(18) var<storage, read> wire_vertices: array<f32>;
 @group(1) @binding(19) var<storage, read> wire_indices: array<u32>;
+// The joints and weights of each vertex of a skinned mesh drawn as lines or points, 8 floats each (webgpuskin.skin_vertex_data).
+@group(1) @binding(35) var<storage, read> wire_skin: array<f32>;
 // The joint matrices of every skinned mesh (webgpuskin.py), the column-vector transposes of the engine's row-vector matrices.
 @group(1) @binding(30) var<storage, read> joint_palette: array<mat4x4<f32>>;
 // What a few draws have that the rest do not (webgpustate.py): the table of states `Object.scope.y` indexes; the state at 0 is the
@@ -596,6 +598,12 @@ fn vertex_skinned(input: SkinnedInput) -> VertexOutput {
     return place(pose_of(input, object), object, 0u);
 }
 
+// A skinned shape that stands for placements (an InstancedShape): each instance's record is the shape's own block placed, with the shape's first joint.
+@vertex
+fn vertex_skinned_instanced(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(pose_of(input, instances[instance]), instances[instance], instance);
+}
+
 @vertex
 fn vertex_skinned_pick(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
     return place(pose_of(input, object), object, instance);
@@ -634,6 +642,54 @@ fn wire_vertex(triangle: u32, corner: u32) -> VertexOutput {
     var out = wire_corner(triangle, corner);
     if (wire_culled(triangle)) { out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
     return out;
+}
+
+// The same for a skinned mesh: each corner is posed by the draw's range of the palette first, as ``pose_of`` poses a vertex, the winding of
+// the posed corners decides the culling, and a draw with no pose yet (`scope.w` 0) keeps the rest pose.
+fn wire_posed_position(triangle: u32, corner: u32) -> vec3<f32> {
+    let vertex = wire_indices[3u * triangle + corner];
+    let position = wire_position(triangle, corner);
+    if (object.scope.w <= 0.0) { return position; }
+    let at = 8u * vertex;
+    let joints = vec4<f32>(wire_skin[at], wire_skin[at + 1u], wire_skin[at + 2u], wire_skin[at + 3u]);
+    let weights = vec4<f32>(wire_skin[at + 4u], wire_skin[at + 5u], wire_skin[at + 6u], wire_skin[at + 7u]);
+    return (skin_of(joints, weights, u32(object.scope.w) - 1u) * vec4<f32>(position, 1.0)).xyz;
+}
+
+fn wire_posed_vertex(triangle: u32, corner: u32) -> VertexOutput {
+    let vertex = wire_indices[3u * triangle + corner];
+    let at = vertex * VERTEX_FLOATS;
+    let normal = vec3<f32>(wire_vertices[at + 3u], wire_vertices[at + 4u], wire_vertices[at + 5u]);
+    let uv = vec2<f32>(wire_vertices[at + 6u], wire_vertices[at + 7u]);
+    let color = vec4<f32>(wire_vertices[at + 8u], wire_vertices[at + 9u], wire_vertices[at + 10u], wire_vertices[at + 11u]);
+    var turned = normal;
+    if (object.scope.w > 0.0) {
+        let first = 8u * vertex;
+        let joints = vec4<f32>(wire_skin[first], wire_skin[first + 1u], wire_skin[first + 2u], wire_skin[first + 3u]);
+        let weights = vec4<f32>(wire_skin[first + 4u], wire_skin[first + 5u], wire_skin[first + 6u], wire_skin[first + 7u]);
+        let skin = skin_of(joints, weights, u32(object.scope.w) - 1u);
+        turned = normalize(mat3x3<f32>(skin[0].xyz, skin[1].xyz, skin[2].xyz) * normal);
+    }
+    var out = place(MappedInput(wire_posed_position(triangle, corner), turned, uv, color, vec4<f32>(0.0), vec2<f32>(0.0), vec4<f32>(0.0), 0.0), object, 0u);
+    let winding = mapping.x3d.w;
+    if (winding != 0.0) {
+        let a = (object.model_view * vec4<f32>(wire_posed_position(triangle, 0u), 1.0)).xyz;
+        let b = (object.model_view * vec4<f32>(wire_posed_position(triangle, 1u), 1.0)).xyz;
+        let c = (object.model_view * vec4<f32>(wire_posed_position(triangle, 2u), 1.0)).xyz;
+        if (dot(cross(b - a, c - a), -a) * winding <= 0.0) { out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
+    }
+    return out;
+}
+
+@vertex
+fn vertex_wire_skinned_lines(@builtin(vertex_index) index: u32, @builtin(instance_index) triangle: u32) -> VertexOutput {
+    let edge = index / 2u;
+    return wire_posed_vertex(triangle, (edge + index % 2u) % 3u);
+}
+
+@vertex
+fn vertex_wire_skinned_points(@builtin(vertex_index) index: u32, @builtin(instance_index) triangle: u32) -> VertexOutput {
+    return wire_posed_vertex(triangle, index);
 }
 
 // Each instance is a triangle, drawn as its three edges: six vertices, the edge's two corners in turn.

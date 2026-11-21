@@ -210,3 +210,38 @@ class TestOnTheDevice:
         assert captures and any(plan.draws for plan in captures)
         assert not any(draw.mirror for plan in captures for draw in plan.draws)
         assert any(draw.mirror for planned in made for draw in planned.draws)
+
+
+@pytest.mark.usefixtures('webgpu_is_available')
+class TestTheMillisecondBudget:
+    """``reflectionMilliseconds`` moves the time scale of the planner by what the mirror views cost on the GPU."""
+
+    def run(self, **definition):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.a_mirror_on_the_wall(), size=SIZE, api='webgpu', ibl='full', reflectionViews=4, **definition) as context:
+            for _ in range(12):
+                drawn_image(context)
+            pass_ = webgpu_pass(context)
+            if pass_._device.create_timer() is None:
+                pytest.skip('this adapter has no timestamp queries')
+            if pass_._mirror_timer is not None:
+                pass_._mirror_timer.wait()
+                drawn_image(context)
+            return pass_
+
+    def test_no_target_measures_nothing_and_leaves_the_scale_alone(self):
+        pass_ = self.run()
+        assert pass_._mirror_timer is None
+        assert pass_._mirror_planner.schedule.time_scale == 1.0
+
+    def test_a_target_the_views_cannot_meet_lowers_the_scale(self):
+        pass_ = self.run(reflectionMilliseconds=0.0001)
+        assert pass_._mirror_timer.reading >= 1
+        assert pass_._mirror_planner.schedule.time_scale < 1.0
+        assert pass_.stats.mirrorMilliseconds is not None
+
+    def test_a_target_the_views_meet_leaves_it_at_one(self):
+        pass_ = self.run(reflectionMilliseconds=10000.0)
+        assert pass_._mirror_timer.reading >= 1
+        assert pass_._mirror_planner.schedule.time_scale == 1.0

@@ -1328,15 +1328,24 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         paid for only where there is baked light to look up -- and skipped
         again for a surface that brought its own lightmap, which is most of a
         baked world by count.  The shader would ignore the sample for those
-        anyway; taking it would still cost a lookup per surface per frame.
+        anyway; taking it would still cost a lookup per surface per frame, and the grid
+        light of the surface before is cleared from the program.
         """
         grid = self._lightGrid
-        if grid is None or self._carriesLightmap(node):
+        if grid is None:
             return
         apply = getattr(shader, 'set_light_grid', None)
         if apply is None:
             return
+        live = self.__dict__.setdefault('_gridLive', set())
+        if self._carriesLightmap(node):
+            if program in live:
+                # The sample of the draw before is still set, and a lightmap with no picture yet is not bound for the shader to prefer.
+                apply(program=program)
+                live.discard(program)
+            return
         apply(*grid.sample(self.objectCentre(tmatrix, bvolume)), program=program)
+        live.add(program)
 
     @staticmethod
     def _carriesLightmap(shape: Any) -> bool:

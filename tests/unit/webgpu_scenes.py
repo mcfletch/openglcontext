@@ -2946,6 +2946,63 @@ SKIN_SCENES = {
 SCENES.update(SKIN_SCENES)
 
 
+def a_skinned_bar_in_wireframe():
+    """A bar bent at the middle drawn as the edges of its triangles, in its pose."""
+    return [bar_camera(), sun(), skinned_bar([np.eye(4), bend(0.9)])]
+
+
+def a_skinned_bar_as_points():
+    return [bar_camera(), sun(), skinned_bar([np.eye(4), bend(0.9)])]
+
+
+def a_skinned_bar_in_wireframe_of_two_poses():
+    """Two bars sharing the pose of one palette range each, drawn as edges: each in its own pose."""
+    first = basenodes.Transform(translation=(-1.6, 0, 0), children=[skinned_bar([np.eye(4), bend(0.9)])])
+    second = basenodes.Transform(translation=(1.6, 0, 0), children=[skinned_bar([np.eye(4), bend(-0.6)])])
+    return [bar_camera(), sun(), first, second]
+
+
+def skinned_placements(pose, count=3):
+    """One skinned bar put down ``count`` times along x, a little smaller each time."""
+    from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices
+
+    bar = skinned_bar(pose)
+    where = np.stack([np.linspace(-2.4, 2.4, count), np.zeros(count), np.linspace(0.0, -1.0, count)], axis=1)
+    scale = np.linspace(1.0, 0.7, count)[:, None].repeat(3, 1)
+    return InstancedShape(geometry=bar.geometry, appearance=bar.appearance, placements=placement_matrices(translations=where, scales=scale))
+
+
+def a_skinned_bar_at_three_placements():
+    return [basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.8), sun(), skinned_placements([np.eye(4), bend(0.9)])]
+
+
+def a_skinned_bar_at_three_placements_before_it_is_posed():
+    return [basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.8), sun(), skinned_placements(None)]
+
+
+def the_shadow_of_a_skinned_bar_at_three_placements():
+    ground = basenodes.Transform(translation=(0, -2.5, 0), children=[skinned_placements([np.eye(4), bend(0.9)])])
+    return shadow_ground(ground)
+
+
+SKIN_PLACEMENT_SCENES = {
+    'a skinned bar in wireframe': a_skinned_bar_in_wireframe,
+    'points of a skinned bar': a_skinned_bar_as_points,
+    'a skinned bar in wireframe of two poses': a_skinned_bar_in_wireframe_of_two_poses,
+    'a skinned bar at three placements': a_skinned_bar_at_three_placements,
+    'a skinned bar at three placements before it is posed': a_skinned_bar_at_three_placements_before_it_is_posed,
+    'the shadow of a skinned bar at three placements': the_shadow_of_a_skinned_bar_at_three_placements,
+}
+SCENES.update(SKIN_PLACEMENT_SCENES)
+DEFINITIONS['a skinned bar in wireframe'] = {'shading': 'wireframe'}
+DEFINITIONS['points of a skinned bar'] = {'shading': 'point'}
+DEFINITIONS['a skinned bar in wireframe of two poses'] = {'shading': 'wireframe'}
+DEFINITIONS['the shadow of a skinned bar at three placements'] = {'shadowCascades': 2}
+WIRE_SCENES['a skinned bar in wireframe'] = a_skinned_bar_in_wireframe
+WIRE_SCENES['points of a skinned bar'] = a_skinned_bar_as_points
+WIRE_SCENES['a skinned bar in wireframe of two poses'] = a_skinned_bar_in_wireframe_of_two_poses
+
+
 def pick_a_skinned_bar():
     """A bar bent at its middle in front of a wall: the points over the bent bar find it, and those over where it stood at rest find the wall."""
     wall = basenodes.Transform(translation=(0.0, 0.0, -3.0), children=[lit(basenodes.Box(size=(14.0, 10.0, 0.2)), (0.5, 0.5, 0.6))])
@@ -3182,6 +3239,13 @@ def a_light_grid_and_a_lightmap():
     return [no_headlight(), baked_grid(), ball_with_a_map, physical_ball((1.5, 0, 0))]
 
 
+def a_light_grid_and_a_lightmap_with_no_picture_yet():
+    """A lightmap whose image has not loaded is bound by neither API: its ball takes no grid light, and the ball drawn after it takes none of the one before."""
+    ball_with_no_picture = physical_ball((1.5, 0, 0))
+    ball_with_no_picture.children[0].appearance.material.lightmapTexture = basenodes.ImageTexture()
+    return [no_headlight(), baked_grid(), physical_ball((-1.5, 0, 0)), ball_with_no_picture]
+
+
 def a_light_grid_without_samples():
     from OpenGLContext.scenegraph.lightgrid import LightGrid
 
@@ -3193,6 +3257,7 @@ GRID_SCENES = {
     'a light grid beside a lamp': a_light_grid_beside_a_lamp,
     'a ball outside a light grid': a_light_grid_with_a_ball_outside_it,
     'a light grid and a lightmap': a_light_grid_and_a_lightmap,
+    'a light grid and a lightmap with no picture yet': a_light_grid_and_a_lightmap_with_no_picture_yet,
     'a light grid with no samples': a_light_grid_without_samples,
 }
 SCENES.update(GRID_SCENES)
