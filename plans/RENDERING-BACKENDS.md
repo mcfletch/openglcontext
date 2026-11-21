@@ -355,6 +355,33 @@ time measured before and after, on the real GPU under the bench lock. `layout(bi
 is not available at the GL 3.3 and ES 3.0 floor, so bindings are set after link
 (`glUniformBlockBinding`).
 
+## A GLES-only backend, phase 11 (goal, 2026-11-21)
+
+Direction from the maintainer: after the multi-backend work, make a clean GLES-only
+backend. A device that has a desktop OpenGL implementation does not need the ES one; the
+point is the platforms that only have ES (ANGLE on Windows, Android, an embedded Linux with
+no libGL). On those the engine must run with no desktop `OpenGL.GL` library loaded.
+
+This replaces the shortcut recorded under Decision G, where `api='gles'` sends ES calls
+through the desktop `OpenGL.GL` module and relies on Mesa's dispatch to reach the current
+ES context.
+
+Shape of the work:
+
+- A single module alias chosen once, at context creation: the engine's GL names come from
+  `OpenGL.GL` for `api='gl'` and from `OpenGL.GLES3` for `api='gles'`, so a desktop-only
+  call written in an ES code path is an import error, not a run-time `GL_INVALID_ENUM`.
+- `glcompat` is the one place that names desktop-only entry points, behind the capability
+  rules.
+- PyOpenGL work first: the constant tables of `OpenGL.GL` and `OpenGL.GLES3` agree on every
+  shared name, the `OpenGL.GLES3` stub is complete, and the ES platform loads with no
+  desktop library (items 1 to 3 under "PyOpenGL work").
+- Spike S1 on ANGLE settles whether an ES-only PyOpenGL platform runs the engine's shared
+  call surface through the ES library.
+- Tests: the ES run of `tests/unit` on a machine with the desktop GL library hidden (a
+  linker path with no libGL), so a stray `OpenGL.GL` call fails there.
+- Not in scope: any change for desktop GL contexts, which stay on `OpenGL.GL`.
+
 ## Spikes (phase 0)
 
 | | Question | Done when |
