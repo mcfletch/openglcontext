@@ -1,0 +1,265 @@
+"""Which optional parts of the PBR program a draw needs.
+
+The PBR fragment shader has parts a scene may never use: the clearcoat and sheen
+lobes, transmission, the extension materials' maps, texture layers, planar
+reflections, zone probes and volume scattering. Each adds to the registers every
+fragment is shaded with, so a program compiled without a part is faster for every
+draw that does not use it (``docs/renderpasses.rst``).
+
+:func:`appearance_needs` and :func:`shape_needs` say which parts a draw's material
+needs, from the material alone and without GL. A part is needed wherever its code in
+``pbr.frag`` can change what a fragment looks like: the answer is the parts a draw
+may use, so a program with those parts and no others draws it as the program with all
+of them does. :func:`frame_needs` is what the frame adds for every draw.
+
+``ContextDefinition.shaderFeatures`` chooses how a pass uses them: ``auto`` has the
+pass draw each shape with a program holding the parts that shape needs
+(:class:`~OpenGLContext.passes.pbrpass.PBRShaderProgram` makes and keeps them), a
+list of parts compiles one program with those parts, and ``all`` one with every part.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Optional
+
+from vrml import cache, node, protofunctions
+
+from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, side_material
+
+__all__ = [
+    'AUTOMATIC', 'SHADER_FEATURES', 'appearance_needs', 'compute_needs', 'depend_on_appearance', 'depend_on_nodes',
+    'frame_needs', 'is_automatic', 'shader_features', 'shape_needs',
+]
+
+log = logging.getLogger(__name__)
+
+#: The optional parts of the PBR program, by the names ``ContextDefinition.shaderFeatures``
+#: gives them. Each is compiled in where the driver has the texture units for it, and each
+#: adds to the registers every pixel of every draw is shaded with, so a program that never
+#: draws a mirror is faster without the mirror's code in it.
+#:
+#: ``clearcoat``, ``sheen`` and ``transmission`` are the lobes of
+#: :data:`~OpenGLContext.passes.pbrpass.PBR_OPTIONAL_FEATURES`; ``extension-textures`` the
+#: maps of the glTF material extensions (iridescence thickness, transmission and the like);
+#: ``texture-layers`` an X3D appearance's texture layers and projectors;
+#: ``planar-reflection`` the reflection atlas; ``zone-probes`` a zone's own environment
+#: probe; ``volume-scatter`` the volume scattering buffer.
+SHADER_FEATURES: tuple[str, ...] = (
+    'clearcoat', 'sheen', 'transmission', 'extension-textures', 'texture-layers',
+    'planar-reflection', 'zone-probes', 'volume-scatter')
+
+#: The ``shaderFeatures`` value that has each shape drawn with a program holding the parts it needs.
+AUTOMATIC = 'auto'
+
+_KEY = 'shader-needs'
+_SHAPE_KEY = 'shader-needs-shape'
+
+
+def _words(text: Optional[str]) -> list[str]:
+    return [word.strip().lower() for word in (text or '').split(',') if word.strip()]
+
+
+def is_automatic(text: Optional[str]) -> bool:
+    """Whether a ``shaderFeatures`` value asks for the parts to be chosen shape by shape"""
+    return _words(text) == [AUTOMATIC]
+
+
+def shader_features(text: Optional[str]) -> Optional[frozenset[str]]:
+    """The features a ``shaderFeatures`` value names, or None for all of them.
+
+    ``text`` is ``all`` (or nothing), ``auto``, ``none`` or a comma-separated list of
+    :data:`SHADER_FEATURES`. ``auto`` is the program with every part, which the pass then
+    makes smaller programs from (:func:`is_automatic`). A name that is not one is reported
+    and left out.
+    """
+    words = _words(text)
+    if not words or words in (['all'], [AUTOMATIC]):
+        return None
+    if words == ['none']:
+        return frozenset()
+    unknown = [word for word in words if word not in SHADER_FEATURES]
+    if unknown:
+        log.warning("ignoring shader features %s: expected %s", ', '.join(unknown),
+                    ', '.join(SHADER_FEATURES))
+    return frozenset(word for word in words if word in SHADER_FEATURES)
+
+
+def _field_sources(appearance: Any) -> list[Any]:
+    """The nodes an answer about ``appearance`` is read from: itself, its materials, their
+    extension nodes, and its texture"""
+    sources = [appearance]
+    for name in ('material', 'backMaterial', 'texture'):
+        source = getattr(appearance, name, None)
+        if source:
+            sources.append(source)
+            # A material's transmission and the like are fields of its extension nodes
+            sources.extend(getattr(source, 'extensions', None) or ())
+    return sources
+
+
+def depend_on_nodes(holder: Any, sources: list[Any]) -> None:
+    """Make ``holder`` clear when a field of any of ``sources`` is set"""
+    for source in sources:
+        if not isinstance(source, node.Node):
+            continue
+        for declared in protofunctions.getFields(source):
+            if not declared.name.startswith(' '):
+                holder.depend(source, declared)
+
+
+def depend_on_appearance(holder: Any, appearance: Any) -> None:
+    """Make ``holder`` clear when a field an answer about ``appearance`` is read from is set
+
+    The appearance's own fields and those of its materials, their extension nodes, and its
+    texture.
+    """
+    depend_on_nodes(holder, _field_sources(appearance))
+
+
+def appearance_needs(appearance: Any) -> frozenset[str]:
+    """The optional parts of the PBR program a draw with ``appearance`` may use
+
+    Kept in vrml's cache against the appearance until a field it was read from is set.
+    """
+    if not appearance:
+        return frozenset()
+    if not isinstance(appearance, node.Node):
+        return compute_needs(appearance)
+    holder = cache.CACHE.getHolder(appearance, _KEY)
+    if holder is None or holder.data is None:
+        holder = cache.CACHE.holder(appearance, [compute_needs(appearance)], _KEY)
+        _depend_on_needs(holder, appearance)
+    found: frozenset[str] = holder.data[0]
+    return found
+
+
+def _depend_on_needs(holder: Any, appearance: Any) -> None:
+    """Make ``holder`` clear when what :func:`compute_needs` read from ``appearance`` is set
+
+    The appearance's three fields that say what it is drawn with, and each material's
+    fields, which the material watches for all its readers at once.
+    """
+    for name in ('material', 'backMaterial', 'texture'):
+        holder.depend(appearance, name)
+    for name in ('material', 'backMaterial'):
+        source = getattr(appearance, name, None)
+        if isinstance(source, ChannelMaterial):
+            source.watch_fields(holder)
+    reflector = getattr(getattr(appearance, 'material', None), 'reflector', None)
+    if reflector and isinstance(reflector, node.Node):
+        holder.depend(reflector, 'enabled')
+
+
+def compute_needs(appearance: Any) -> frozenset[str]:
+    """:func:`appearance_needs`, worked out afresh"""
+    from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS
+    from OpenGLContext.passes.scatter import has_volume_scatter
+    from OpenGLContext.scenegraph.texturelayers import is_layered
+    if not appearance:
+        return frozenset()
+    needed: set[str] = set()
+    layered = is_layered(getattr(appearance, 'texture', None))
+    materials = [side_material(appearance)]
+    back = side_material(appearance, back=True)
+    if back is not materials[0]:
+        materials.append(back)
+    for material in materials:
+        if isinstance(material, PhysicalMaterial):
+            if float(material.clearcoat) > 0.0:
+                needed.add('clearcoat')
+            if any(float(part) != 0.0 for part in tuple(material.sheenColor)[:3]):
+                needed.add('sheen')
+            if has_volume_scatter(material):
+                needed.add('volume-scatter')
+        if isinstance(material, ChannelMaterial):
+            if float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0:
+                needed.add('transmission')
+            for channel, holder in material.textures.items():
+                if channel in PBR_EXT_UNITS or channel in PBR_SHARED_CHANNELS:
+                    needed.add('extension-textures')
+                layered = layered or is_layered(holder)
+    if layered:
+        needed.add('texture-layers')
+    return _closed(needed)
+
+
+def _closed(needed: set[str]) -> frozenset[str]:
+    """``needed`` with the parts a part is read through
+
+    The slots a draw's texture layers are read through are the extension maps' samplers,
+    so a program with layers and no extension maps numbers them differently.
+    """
+    if 'texture-layers' in needed:
+        needed.add('extension-textures')
+    return frozenset(needed)
+
+
+def shape_needs(shape: Any) -> frozenset[str]:
+    """The optional parts of the PBR program a draw of ``shape`` may use
+
+    The material's (:func:`appearance_needs`), and the reflection atlas for a surface that
+    mirrors the scene. A node that is not a shape needs none. Kept in vrml's cache against
+    the shape until a field it was read from is set or the answer for an appearance it
+    was made from is.
+    """
+    from OpenGLContext.scenegraph.shape import Shape
+    if not isinstance(shape, Shape):
+        return frozenset()
+    holder = cache.CACHE.getHolder(shape, _SHAPE_KEY)
+    if holder is None or holder.data is None:
+        holder = cache.CACHE.holder(shape, [_compute_shape_needs(shape)], _SHAPE_KEY)
+        _depend_on_shape(holder, shape)
+    found: frozenset[str] = holder.data[0]
+    return found
+
+
+def _watch_set(holder: Any, source: Any, name: str) -> None:
+    """Make ``holder`` clear when field ``name`` of ``source`` is set, where it has one"""
+    if not source or not isinstance(source, node.Node):
+        return
+    try:
+        declared = protofunctions.getField(source, name)
+    except (AttributeError, KeyError):
+        return
+    holder.depend_signal(('set', declared), source)
+
+
+def _depend_on_shape(holder: Any, shape: Any) -> None:
+    """Make ``holder`` clear when what :func:`_compute_shape_needs` read is set
+
+    The fields that say which appearance and geometry a shape is drawn with and whether the
+    geometry is water, and the answers for the appearances it is drawn with, which are
+    watched for every field their own answers are read from.
+    """
+    _watch_set(holder, shape, 'appearance')
+    _watch_set(holder, shape, 'geometry')
+    geometry = shape.geometry
+    _watch_set(holder, geometry, 'waveStyle')
+    _watch_set(holder, geometry, 'appearance')
+    own = getattr(geometry, 'appearance', None) if geometry else None
+    for appearance in (shape.drawnAppearance, own):
+        if appearance and isinstance(appearance, node.Node):
+            appearance_needs(appearance)
+            holder.depend_holder(cache.CACHE.getHolder(appearance, _KEY))
+
+
+def _compute_shape_needs(shape: Any) -> frozenset[str]:
+    from OpenGLContext.passes.reflection import shape_reflector
+    needed = appearance_needs(shape.drawnAppearance)
+    if shape_reflector(shape) is not None:
+        needed = needed | {'planar-reflection'}
+    return needed
+
+
+def frame_needs(*, environment_zones: bool = False, projectors: bool = False) -> frozenset[str]:
+    """The parts the frame adds to what every draw needs
+
+    A zone with an environment of its own is read by the draws inside it, and a texture
+    projector lights every draw it reaches.
+    """
+    needed: set[str] = set()
+    if environment_zones:
+        needed.add('zone-probes')
+    if projectors:
+        needed.add('texture-layers')
+    return _closed(needed)

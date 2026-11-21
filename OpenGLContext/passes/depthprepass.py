@@ -36,10 +36,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGL.GL import GL_POLYGON_OFFSET_FILL, glColorMask, glPolygonOffset
-from vrml import cache, protofunctions
+from vrml import cache
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import glstate
+from OpenGLContext.passes.shaderfeatures import depend_on_appearance
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import (
     appearance_alpha, pbr_material, two_sided,
@@ -86,7 +87,7 @@ def writes_whole_surface(appearance: Any) -> bool:
     holder = cache.CACHE.getHolder(appearance, _KEY)
     if holder is None or holder.data is None:
         holder = cache.CACHE.holder(appearance, [_compute(appearance)], _KEY)
-        _depend(holder, appearance)
+        depend_on_appearance(holder, appearance)
     whole: bool = holder.data[0]
     return whole
 
@@ -102,21 +103,6 @@ def _compute(appearance: Any) -> bool:
     return not (float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
                 or float(getattr(material, 'transmission', 0.0) or 0.0) > 0.0
                 or int(getattr(material, 'octahedralViews', 0) or 0) > 0)
-
-
-def _depend(holder: Any, appearance: Any) -> None:
-    """Make `holder` clear when a field the answer is read from is set"""
-    sources = [appearance]
-    for name in ('material', 'backMaterial', 'texture'):
-        source = getattr(appearance, name, None)
-        if source:
-            sources.append(source)
-            # A material's transmission and the like are fields of its extension nodes
-            sources.extend(getattr(source, 'extensions', None) or ())
-    for source in sources:
-        for declared in protofunctions.getFields(source):
-            if not declared.name.startswith(' '):
-                holder.depend(source, declared)
 
 
 def _can_draw_depth(kind: type) -> bool:

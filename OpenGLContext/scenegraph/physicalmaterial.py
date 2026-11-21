@@ -158,6 +158,17 @@ class ChannelMaterial:
                 materialextensions.depend(holder, self)
         return int(self.__dict__.get('_version', 0))
 
+    def watch_fields(self, holder: Any) -> None:
+        """Make the cache holder ``holder`` clear whenever a field of the material is set
+
+        What :attr:`factorVersion` is kept against, shared: the material's fields
+        are watched once however many answers are built from them.
+        """
+        self.factorVersion
+        fields = cache.CACHE.getHolder(self, _FIELDS_KEY)
+        if fields is not None:
+            holder.depend_holder(fields)
+
     def factorsChanged(self) -> None:
         """Move the version, for an edit made in place rather than by a set
 

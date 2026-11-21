@@ -1,0 +1,200 @@
+"""Which optional parts of the PBR program a draw needs, worked out from what it is drawn with.
+
+The answer is read without GL and agrees with the program's own conditions: a part is
+needed wherever its code in the fragment shader can change what a fragment looks like.
+A part that is not needed can be compiled out of the program the draw is made with.
+"""
+import numpy as np
+import pytest
+from PIL import Image
+
+from OpenGLContext.passes import shaderfeatures
+from OpenGLContext.passes.shaderfeatures import (
+    SHADER_FEATURES, appearance_needs, frame_needs, shape_needs, shader_features,
+)
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.appearance import Appearance
+from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.multitexture import MultiTexture
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.scenegraph.reflector import PlanarReflector
+from OpenGLContext.scenegraph.water.surface import WaterStyle
+from OpenGLContext.testing.memo import check_memo_inputs
+
+
+def _texture():
+    return ImageDataTexture(image=Image.fromarray(np.full((4, 4, 3), 200, np.uint8), 'RGB'))
+
+
+def _appearance(**material):
+    return Appearance(material=PhysicalMaterial(**material))
+
+
+def _mesh(**named):
+    return PBRMesh(positions=np.zeros((3, 3), 'f'), normals=np.zeros((3, 3), 'f'),
+                   indices=np.array([0, 1, 2], np.uint32), **named)
+
+
+class TestTheNamesAreParsed:
+    @pytest.mark.parametrize('text', [None, '', '  ', 'all', 'ALL', 'auto', 'Auto'])
+    def test_all_or_automatic_is_every_feature_in_the_full_program(self, text):
+        assert shader_features(text) is None
+
+    def test_none_is_no_optional_feature(self):
+        assert shader_features('none') == frozenset()
+
+    def test_a_list_is_those_features(self):
+        assert shader_features(' Clearcoat, planar-reflection ') == frozenset(
+            {'clearcoat', 'planar-reflection'})
+
+    def test_automatic_is_asked_by_name(self):
+        assert shaderfeatures.is_automatic('auto')
+        assert shaderfeatures.is_automatic(' AUTO ')
+        assert not shaderfeatures.is_automatic('all')
+        assert not shaderfeatures.is_automatic(None)
+        assert not shaderfeatures.is_automatic('clearcoat')
+
+
+class TestWhatAMaterialNeeds:
+    def test_a_plain_material_needs_no_optional_part(self):
+        assert appearance_needs(_appearance(baseColor=(0.2, 0.5, 0.1), metallic=0.5)) == frozenset()
+
+    def test_a_shape_with_no_appearance_needs_none(self):
+        assert appearance_needs(None) == frozenset()
+
+    def test_a_material_of_maps_the_program_always_reads_needs_none(self):
+        material = PhysicalMaterial(baseTexture=_texture(), normalTexture=_texture(),
+                                    metallicRoughnessTexture=_texture(),
+                                    occlusionTexture=_texture(), emissiveTexture=_texture())
+        assert appearance_needs(Appearance(material=material)) == frozenset()
+
+    def test_iridescence_and_anisotropy_are_not_parts_of_their_own(self):
+        assert appearance_needs(_appearance(iridescence=1.0, anisotropyStrength=0.5)) == frozenset()
+
+    def test_a_clearcoat_needs_the_clearcoat_lobe(self):
+        assert appearance_needs(_appearance(clearcoat=0.8)) == {'clearcoat'}
+
+    def test_a_clearcoat_of_none_needs_nothing(self):
+        assert appearance_needs(_appearance(clearcoat=0.0)) == frozenset()
+
+    def test_a_sheen_colour_needs_the_sheen_lobe(self):
+        assert appearance_needs(_appearance(sheenColor=(0.2, 0.1, 0.0))) == {'sheen'}
+
+    def test_a_transmissive_material_needs_the_transmission_lobe(self):
+        assert appearance_needs(_appearance(transmission=0.5)) == {'transmission'}
+
+    def test_an_extension_map_needs_the_extension_maps(self):
+        assert appearance_needs(_appearance(clearcoatTexture=_texture())) == {'extension-textures'}
+
+    def test_a_clearcoat_with_its_map_needs_both(self):
+        assert appearance_needs(_appearance(clearcoat=0.5, clearcoatTexture=_texture())) == {
+            'clearcoat', 'extension-textures'}
+
+    def test_a_map_read_through_another_maps_sampler_needs_the_extension_maps(self):
+        material = PhysicalMaterial(retroreflectionTexture=_texture())
+        assert appearance_needs(Appearance(material=material)) == {'extension-textures'}
+
+    def test_a_chain_of_texture_layers_needs_the_layers_and_the_maps_their_slots_use(self):
+        layered = Appearance(material=PhysicalMaterial(),
+                             texture=MultiTexture(texture=[_texture(), _texture()]))
+        assert appearance_needs(layered) == {'texture-layers', 'extension-textures'}
+
+    def test_a_material_that_scatters_needs_the_scatter_buffer(self):
+        assert appearance_needs(_appearance(multiscatterColor=(0.5, 0.2, 0.1))) == {'volume-scatter'}
+
+    def test_the_back_faces_material_counts(self):
+        both = Appearance(material=PhysicalMaterial(), backMaterial=PhysicalMaterial(sheenColor=(1.0, 1.0, 1.0)))
+        assert appearance_needs(both) == {'sheen'}
+
+    def test_an_x3d_appearance_with_a_texture_and_no_physical_material_needs_none(self):
+        assert appearance_needs(Appearance(texture=_texture())) == frozenset()
+
+    def test_every_answer_is_a_feature_the_program_has(self):
+        everything = _appearance(clearcoat=1.0, sheenColor=(1.0, 1.0, 1.0), transmission=1.0,
+                                 clearcoatTexture=_texture(), multiscatterColor=(1.0, 1.0, 1.0))
+        assert appearance_needs(everything) <= set(SHADER_FEATURES)
+
+
+class TestWhatAShapeNeedsBeyondItsMaterial:
+    def test_a_mirror_needs_the_reflection_atlas(self):
+        look = _appearance(reflector=PlanarReflector())
+        assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=look)) == {'planar-reflection'}
+
+    def test_a_reflector_switched_off_leaves_the_surface_reading_the_probe(self):
+        look = _appearance(reflector=PlanarReflector(enabled=False))
+        assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=look)) == frozenset()
+
+    def test_water_is_a_mirror_whatever_its_material(self):
+        water = basenodes.Shape(geometry=_mesh(waveStyle=WaterStyle()), appearance=_appearance())
+        assert shape_needs(water) == {'planar-reflection'}
+
+    def test_a_plain_shape_needs_none(self):
+        assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=_appearance())) == frozenset()
+
+    def test_the_materials_parts_come_with_the_mirror(self):
+        look = _appearance(reflector=PlanarReflector(), clearcoat=1.0)
+        assert shape_needs(basenodes.Shape(geometry=_mesh(), appearance=look)) == {
+            'planar-reflection', 'clearcoat'}
+
+    def test_a_node_that_is_not_a_shape_needs_none(self):
+        assert shape_needs(object()) == frozenset()
+
+
+class TestWhatAFrameAddsForEveryDraw:
+    def test_a_frame_with_nothing_special_adds_nothing(self):
+        assert frame_needs() == frozenset()
+
+    def test_environment_zones_need_the_zone_probes(self):
+        assert frame_needs(environment_zones=True) == {'zone-probes'}
+
+    def test_texture_projectors_need_the_layer_samplers_and_the_maps_their_slots_use(self):
+        assert frame_needs(projectors=True) == {'texture-layers', 'extension-textures'}
+
+
+class TestTheAnswerFollowsEveryInputItIsMadeFrom:
+    def test_each_edit_turns_the_answer_over_and_the_next_puts_it_back(self):
+        material = PhysicalMaterial()
+        appearance = Appearance(material=material)
+        other = PhysicalMaterial(sheenColor=(1.0, 0.0, 0.0))
+        check_memo_inputs(lambda: appearance_needs(appearance), [
+            ('material.clearcoat', lambda: setattr(material, 'clearcoat', 0.5)),
+            ('material.clearcoat, cleared', lambda: setattr(material, 'clearcoat', 0.0)),
+            ('material.sheenColor', lambda: setattr(material, 'sheenColor', (0.3, 0.3, 0.3))),
+            ('material.sheenColor, cleared', lambda: setattr(material, 'sheenColor', (0.0, 0.0, 0.0))),
+            ('material.transmission', lambda: setattr(material, 'transmission', 0.4)),
+            ('material.transmission, cleared', lambda: setattr(material, 'transmission', 0.0)),
+            ('material.clearcoatTexture', lambda: setattr(material, 'clearcoatTexture', _texture())),
+            ('material.clearcoatTexture, cleared', lambda: setattr(material, 'clearcoatTexture', None)),
+            ('material.multiscatterColor', lambda: setattr(material, 'multiscatterColor', (0.5, 0.5, 0.5))),
+            ('appearance.texture', lambda: setattr(appearance, 'texture', MultiTexture(texture=[_texture()]))),
+            ('appearance.texture, cleared', lambda: setattr(appearance, 'texture', None)),
+            ('appearance.material', lambda: setattr(appearance, 'material', other)),
+            ('appearance.material, put back', lambda: setattr(appearance, 'material', material)),
+            ('appearance.backMaterial', lambda: setattr(appearance, 'backMaterial', other)),
+            ('appearance.backMaterial, cleared', lambda: setattr(appearance, 'backMaterial', None)),
+        ], fresh=lambda: shaderfeatures.compute_needs(appearance))
+
+
+class TestAShapesAnswerFollowsEveryInputItIsMadeFrom:
+    def test_each_edit_turns_the_answer_over_and_the_next_puts_it_back(self):
+        reflector = PlanarReflector()
+        material = PhysicalMaterial(reflector=reflector)
+        appearance = Appearance(material=material)
+        mesh = _mesh()
+        shape = basenodes.Shape(geometry=mesh, appearance=appearance)
+        plain = Appearance(material=PhysicalMaterial())
+        check_memo_inputs(lambda: shape_needs(shape), [
+            ('reflector.enabled', lambda: setattr(reflector, 'enabled', False)),
+            ('reflector.enabled, back', lambda: setattr(reflector, 'enabled', True)),
+            ('shape.appearance', lambda: setattr(shape, 'appearance', plain)),
+            ('shape.appearance, put back', lambda: setattr(shape, 'appearance', appearance)),
+            ('material.reflector', lambda: setattr(material, 'reflector', None)),
+            ('material.reflector, put back', lambda: setattr(material, 'reflector', reflector)),
+            ('material.clearcoat', lambda: setattr(material, 'clearcoat', 0.5)),
+            ('material.clearcoat, cleared', lambda: setattr(material, 'clearcoat', 0.0)),
+            ('shape.appearance, plain', lambda: setattr(shape, 'appearance', plain)),
+            ('geometry.waveStyle', lambda: setattr(mesh, 'waveStyle', WaterStyle())),
+            ('geometry.waveStyle, cleared', lambda: setattr(mesh, 'waveStyle', None)),
+            ('shape.geometry', lambda: setattr(shape, 'geometry', _mesh(waveStyle=WaterStyle()))),
+        ], fresh=lambda: shaderfeatures._compute_shape_needs(shape))  # noqa: SLF001 the uncached answer the memo is checked against
