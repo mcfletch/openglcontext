@@ -164,13 +164,16 @@ Lighting and shadows
        among them. A lower value is faster in a scene with many lights. The shader's own maximum still
        applies.
    * - ``OPENGLCONTEXT_SHADER_FEATURES``
-     - ``all``, ``none``, or a list
+     - ``auto``, ``all``, ``none``, or a list
      - ``all``
-     - The optional parts the PBR program is compiled with: a comma-separated list of
+     - The optional parts the PBR program is compiled with. ``auto`` draws each opaque shape
+       with a program holding the parts its material needs and no others. ``all`` is one
+       program with every part, ``none`` one with none, and a comma-separated list one with
        ``clearcoat``, ``sheen``, ``transmission``, ``extension-textures``,
-       ``texture-layers``, ``planar-reflection``, ``zone-probes`` and ``volume-scatter``. A part
-       left out lightens every pixel's shading, and a scene that draws one it left out draws
-       without it. It takes effect when the program is compiled, at the first frame.
+       ``texture-layers``, ``planar-reflection``, ``zone-probes`` or ``volume-scatter``. A part
+       left out lightens every pixel's shading, and a scene that draws one it left out of a
+       fixed program draws without it. It takes effect when the program is compiled, at the
+       first frame.
    * - ``OPENGLCONTEXT_IBL``
      - ``auto``, ``full``, ``analytic``, ``off``
      - ``auto``

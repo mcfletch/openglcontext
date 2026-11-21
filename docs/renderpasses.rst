@@ -63,7 +63,9 @@ number of views; the steps after them run once for each view.
     shadow maps for this view, and set the default material and the scene
     ambient.
   - Opaque - draw non-transparent geometry, grouped by material and sorted
-    front to back.
+    front to back. With ``shaderFeatures`` of ``auto`` the shapes are first
+    grouped by the lit program their material needs
+    (:ref:`per-material-programs`).
   - Transmissive - glass-like surfaces (:doc:`PBR <pbr>` only). The pass
     captures the opaque backdrop first, so the shader can sample it through the
     surface.
@@ -661,6 +663,9 @@ divide the work:
   their draw. See :ref:`x3d-volume-rendering`.
 - ``instancing.py`` -- collapsing repeated shapes into one draw. See
   :doc:`Instanced Geometry <instancing>`.
+- ``shaderfeatures.py``, ``variantdraw.py`` -- which optional parts of the lit
+  program a material needs, and the opaque pass drawing each shape with the
+  program for its own. See :ref:`per-material-programs`.
 - ``depthprepass.py`` -- the opaque surfaces' depth, written before they are
   lit. See :ref:`depth-prepass`.
 - ``uploadbudget.py`` -- the time a frame may spend making GL objects. See

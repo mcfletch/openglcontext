@@ -280,6 +280,10 @@ OpenGLContext/
 │   │                 # ends (enabled, bound_framebuffer, program, scissor),
 │   │                 # and the baseline a frame starts from -- docs/renderpasses.rst
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
+│   ├── shaderfeatures.py # Which optional parts of the PBR program a
+│   │                 # material needs, no GL -- docs/ubershader.rst
+│   ├── variantdraw.py # An opaque run drawn with a lit program for each
+│   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe
 │   ├── texturelayerpass.py  # A texture layer chain's units and uniforms
 │   ├── generatedtextures.py # GeneratedCubeMapTexture and RenderedTexture

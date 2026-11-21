@@ -284,10 +284,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
        (:doc:`hud`).
      - ``OPENGLCONTEXT_PLANAR_REFLECTIONS``
    * - ``shaderFeatures``
-     - ``all``/``none``/list
+     - ``auto``/``all``/``none``/list
      - The optional parts the PBR program is compiled with; each one left
-       out makes every pixel cheaper to shade (:doc:`ubershader`). Read when
-       the program compiles, at the first frame.
+       out makes every pixel cheaper to shade (:doc:`ubershader`). ``auto``
+       gives each shape the program with the parts its material needs. Read
+       when the program compiles, at the first frame.
      - ``OPENGLCONTEXT_SHADER_FEATURES``
    * - ``reflectionViews``
      - int, 0-16

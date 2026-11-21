@@ -561,15 +561,17 @@ encoding are applied:
   and the packed object id to attachment 1 for mouse picking.
   ``encodeObjectId`` spreads a 32-bit id across RGBA8.
 
-One Shader for the Whole Scene
-------------------------------
+One Shader Source
+-----------------
 
 .. rst-class:: technical
 
 A separate shader per material would mean switching programs, and setting
 their uniforms again, many times per frame, and that CPU work grows with the
-number of materials. This renderer uses one program. A material is a uniform
-buffer switched with one bind. Clearcoat, sheen and transmission are branches
+number of materials. This renderer has one fragment shader, ``pbr.frag``. A
+material is a uniform buffer switched with one bind, and the programs compiled
+from the file differ only in which optional parts they hold, so a scene has a
+handful of them however many materials it has. Clearcoat, sheen and transmission are branches
 on uniforms that have the same value for a whole draw call, so every fragment
 in the draw takes the same branch, which costs little on desktop GPUs. Every
 draw still pays for the registers and uniforms of the optional parts, even
@@ -579,9 +581,10 @@ integrated GPU can slow each pixel several times over.
 
 ``ContextDefinition.shaderFeatures`` (environment
 ``OPENGLCONTEXT_SHADER_FEATURES``) chooses which optional parts the program is
-compiled with. ``all``, the default, compiles every part the driver has the
-texture units for. ``none`` compiles none, and a comma-separated list compiles
-just those:
+compiled with. ``auto`` has the pass work out which parts each material needs
+(:ref:`per-material-programs`). ``all`` compiles every part the driver has the
+texture units for into one program, ``none`` compiles none, and a
+comma-separated list compiles just those:
 
 .. list-table::
    :header-rows: 1
@@ -603,9 +606,77 @@ just those:
    * - ``volume-scatter``
      - The scattering buffer of volume materials.
 
-A part that is left out draws as if the material did not ask for it: a mirror
-reflects the environment probe, a transmissive surface is opaque. The choice is
-read once, when the program compiles at the first frame, and is made for the
-whole scene, never per material; the scene always binds exactly one program.
-A game that uses PBR materials with textures and nothing else sets
-``shaderFeatures='none'``.
+A part that is left out of a fixed program draws as if the material did not ask
+for it: a mirror reflects the environment probe, a transmissive surface is
+opaque. A fixed program is read once, when it compiles at the first frame, and
+is made for the whole scene; a game that uses PBR materials with textures and
+nothing else can set ``shaderFeatures='none'``.
+
+.. _per-material-programs:
+
+Programs Per Material
+---------------------
+
+With ``shaderFeatures`` of ``auto`` nothing about the scene is declared. The
+lit program is compiled once for each combination of parts that the scene's
+opaque shapes need, and each shape is drawn with the program for its own. A town
+of plain materials is drawn by a program with none of the parts, and the one
+glass pane, brass lamp or mirror among them by a program with the part it
+needs.
+
+``OpenGLContext.passes.shaderfeatures`` answers what a draw needs, from its
+material and without GL:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Part
+     - A draw needs it when
+   * - ``clearcoat``
+     - ``clearcoat`` is above 0.
+   * - ``sheen``
+     - ``sheenColor`` is not black.
+   * - ``transmission``
+     - ``transmission`` is above 0.
+   * - ``extension-textures``
+     - the material has a map of an extension (``clearcoatTexture``,
+       ``transmissionTexture``, ``iridescenceThicknessTexture`` and the like).
+   * - ``texture-layers``
+     - the appearance's texture is a ``MultiTexture`` or other chain of layers.
+       The slots the layers are read through are the extension maps', so a draw
+       with layers is drawn with the extension maps compiled in.
+   * - ``planar-reflection``
+     - the surface is a mirror: its material has an enabled ``reflector``, or
+       its geometry is water.
+   * - ``volume-scatter``
+     - the material has a ``VolumeScatterMaterialExtension`` or sets
+       ``multiscatterColor``.
+
+Iridescence, anisotropy, dispersion, diffuse transmission and the maps the
+program always reads are part of every program. ``zone-probes`` is in every
+program that the driver can have it in, because a program with it reads the
+scene's environment probe as a layer of a cube-map array and one without reads a
+plain cube map, and the pass builds the probe as the first.
+
+The answer for a material is kept until a field it was read from is set, so an
+edit to a material (a script or animation changing ``clearcoat`` from 0 to 0.5)
+moves the shape to the program that has the lobe from the next frame.
+
+Programs are compiled when a shape first needs them. Where the context has an
+upload thread (``backgroundUploads``) the compile runs there, and the shape is
+drawn with the program holding every part until the variant is made. A
+variant that fails to compile is logged once and its shapes are drawn with the
+full program.
+
+The opaque pass draws the shapes of one program together, the programs in the
+order their first shape comes, and groups by material within a program. Moving to
+another program flushes held draws, binds it, and gives it the frame's lights,
+shadows, environment, fog and the rest, which are set once on the full program
+and copied. A shape drawn at the same depth as another may therefore come out
+differently from one drawn with ``all`` where the two overlap exactly, because
+their draw order is not the same.
+
+The full program draws everything else: the depth pre-pass, shadow depth, the
+transmissive and blended passes, picking, a frame with texture projectors and a
+frame drawn for several views at once.
