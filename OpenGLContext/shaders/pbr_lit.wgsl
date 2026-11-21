@@ -15,8 +15,8 @@
 // shadings, light scope, FillProperties hatches and, for the point and wireframe shadings, vertex
 // entry points that read the mesh as storage (vertex_wire_lines, vertex_wire_points).
 // X3D's MultiTexture, a cube map or a 3D texture as a stage chain (texture_layered, _layers_inc.glsl), the texture
-// projectors (projected_color, _projectors_inc.glsl) and specular-glossiness materials (flag bit 512).
-// Not here: volume scatter.
+// projectors (projected_color, _projectors_inc.glsl), specular-glossiness materials (flag bit 512) and the subsurface light of
+// KHR_materials_volume_scatter (subsurface_light, which reads the scatter buffer the fragment_scatter entry points fill).
 // brdf_terms.wgsl follows this file in the module.
 //
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
@@ -100,8 +100,8 @@ struct Mapping {
     rows: array<vec4<f32>, 8>,
     glass: vec4<f32>,
     attenuation: vec4<f32>,
-    // the layer of `extension_maps` each extension map is in, plus one, four bits a map: x the first
-    // eight maps, y the rest, in the order of EXTENSION_CHANNELS; z: 1 where polygons are not drawn
+    // the layer of `extension_maps` each extension map is in, plus one, five bits a map: x the first
+    // six maps, y the next six, w the rest, in the order of EXTENSION_CHANNELS; z: 1 where polygons are not drawn
     layers: vec4<u32>,
     // x: clearcoat factor, y: its roughness, z: its normal scale, w: retroreflection
     coat: vec4<f32>,
@@ -120,6 +120,8 @@ struct Mapping {
     x3d: vec4<f32>,
     // rgb: the hatch colour, w: the hatch style, 0 for none
     hatch: vec4<f32>,
+    // KHR_materials_volume_scatter: rgb the multiscatter colour, w the distance the light scatters over
+    scatter: vec4<f32>,
     // The texture layers (webgpulayers.plan_layers): x: how many layers the chain has, 0 for none
     layer_count: vec4<u32>,
     // each layer: x the kind (bits 0 and 1: 1 a 2D texture, 2 a cube map, 3 a 3D texture, 0 left out), the coordinate
@@ -218,6 +220,10 @@ struct Shadows {
 @group(3) @binding(4) var backdrop_map: texture_2d<f32>;
 // The pictures of the texture projectors, a layer each.
 @group(3) @binding(5) var projector_images: texture_2d_array<f32>;
+// The light the scattering draws took in and their distance (webgpuscatter.py), and the offsets it is read at: for each of 55
+// samples the angle, the radius and 1 over the probability, then the least radius in x.
+@group(3) @binding(6) var scatter_buffer: texture_2d<f32>;
+@group(3) @binding(7) var<uniform> scatter_samples: array<vec4<f32>, 56>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -392,13 +398,20 @@ const EXT_IRIDESCENCE: u32 = 10u;
 const EXT_CLEARCOAT_NORMAL: u32 = 11u;
 const EXT_DIFFUSE_TRANSMISSION_COLOR: u32 = 12u;
 const EXT_DIFFUSE_TRANSMISSION: u32 = 13u;
+const EXT_RETROREFLECTION: u32 = 14u;
+const EXT_MULTISCATTER_COLOR: u32 = 16u;
 // The first extension channel among uv_for's channels.
 const FIRST_EXTENSION_CHANNEL: u32 = 6u;
 
 // The layer of extension map `which` in `extension_maps`, or -1 where the material has none.
 fn ext_layer(which: u32) -> i32 {
-    let word = mapping.layers[which / 8u];
-    return i32((word >> (4u * (which % 8u))) & 15u) - 1;
+    var word = mapping.layers.x;
+    if (which >= 12u) {
+        word = mapping.layers.w;
+    } else if (which >= 6u) {
+        word = mapping.layers.y;
+    }
+    return i32((word >> (5u * (which % 6u))) & 31u) - 1;
 }
 
 // The texel of extension map `which` at the draw's coordinates; white where the material has none.
@@ -938,12 +951,22 @@ fn pick_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: 
 
 @fragment
 fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return shade(input, front, object);
+    return shade(input, front, object, false);
 }
 
 @fragment
 fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return shade(input, front, instances[input.instance]);
+    return shade(input, front, instances[input.instance], false);
+}
+
+@fragment
+fn fragment_scatter(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade(input, front, object, true);
+}
+
+@fragment
+fn fragment_instanced_scatter(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade(input, front, instances[input.instance], true);
 }
 
 struct PickOutput {
@@ -961,7 +984,7 @@ fn fragment_pick_stream(@builtin(position) clip: vec4<f32>) -> PickOutput {
 
 @fragment
 fn fragment_pick(input: VertexOutput, @builtin(front_facing) front: bool) -> PickOutput {
-    _ = shade(input, front, object);
+    _ = shade(input, front, object, false);
     var out: PickOutput;
     out.id = input.instance;
     out.depth = input.clip.z;
@@ -978,7 +1001,7 @@ struct WeightedOutput {
 
 @fragment
 fn fragment_weighted(input: VertexOutput, @builtin(front_facing) front: bool) -> WeightedOutput {
-    let shaded = shade(input, front, object);
+    let shaded = shade(input, front, object, false);
     let a = shaded.a;
     let w = clamp(pow(min(1.0, a * 10.0) + 0.01, 3.0) * 1e8 * pow(1.0 - input.clip.z * 0.9, 3.0), 1e-2, 3e3);
     var out: WeightedOutput;
@@ -1437,8 +1460,76 @@ fn projected_color(eye_position: vec3<f32>, eye_normal: vec3<f32>, lights_off: u
     return found;
 }
 
-// The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.
-fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
+// --- KHR_materials_volume_scatter (pbr.frag's subsurfaceLight) ---
+
+// The buffer the scattering draws were drawn into holds the light in rgb and the distance in front of the eye in a; its rows run
+// down where `uv` has GL's, which run up.
+fn scatter_load(uv: vec2<f32>) -> vec4<f32> {
+    let size = textureDimensions(scatter_buffer);
+    let at = vec2<f32>(uv.x, 1.0 - uv.y) * vec2<f32>(size);
+    return textureLoad(scatter_buffer, clamp(vec2<i32>(floor(at)), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1)), 0);
+}
+
+// The eye-space point at buffer position `uv` and `in_front` of the eye, through the projection the buffer was drawn with.
+fn scatter_view_position(uv: vec2<f32>, in_front: f32) -> vec3<f32> {
+    let ndc = uv * 2.0 - vec2<f32>(1.0);
+    let z = -in_front;
+    let p = frame.projection;
+    let w = p[2][3] * z + p[3][3];
+    return vec3<f32>((ndc.x * w - p[2][0] * z - p[3][0]) / p[0][0], (ndc.y * w - p[2][1] * z - p[3][1]) / p[1][1], z);
+}
+
+fn burley_setup(radius: vec3<f32>) -> vec3<f32> {
+    let a = vec3<f32>(1.0) - vec3<f32>(0.8);
+    let s = vec3<f32>(1.9) - vec3<f32>(1.0) + 3.5 * (a * a);
+    return 0.25 * INV_PI * radius / s;
+}
+
+fn burley_eval(d: vec3<f32>, r: f32) -> vec3<f32> {
+    let third = exp(-r / (3.0 * d));
+    return (third * third * third + third) / (4.0 * d);
+}
+
+// The light scattered many times that reaches the fragment at `eye` from around it, tinted by `diffuse_color`: the buffer read at
+// the offsets of `scatter_samples`, weighted by the Burley profile over the distance between the points.
+fn subsurface_light(multiscatter: vec3<f32>, diffuse_color: vec3<f32>, eye: vec3<f32>, distance_scale: f32) -> vec3<f32> {
+    let scatter_distance = distance_scale * multiscatter;
+    let max_color = max(max(scatter_distance.r, scatter_distance.g), scatter_distance.b);
+    let clip = frame.projection * vec4<f32>(eye, 1.0);
+    let uv = clip.xy / clip.w * 0.5 + vec2<f32>(0.5);
+    let texel = 1.0 / vec2<f32>(textureDimensions(scatter_buffer));
+    let center = scatter_load(uv);
+    if (center.a <= 0.0) { return vec3<f32>(0.0); }
+    let here = scatter_view_position(uv, center.a);
+    // The offset is a texel in clip space, half a texel in the buffer, as X_ITE measures it.
+    let metres_per_pixel = distance(here, scatter_view_position(uv + vec2<f32>(0.5 * texel.x, 0.0), center.a));
+    let reach = max_color / max(metres_per_pixel, 1e-8);
+    if (reach <= 1.0) { return center.rgb * diffuse_color; }
+    let d = burley_setup(max(vec3<f32>(scatter_samples[55].x), scatter_distance / max_color) * max_color);
+    var total_weight = vec3<f32>(0.0);
+    var total = vec3<f32>(0.0);
+    for (var i = 0u; i < 55u; i = i + 1u) {
+        let tap = scatter_samples[i];
+        let at = uv + vec2<f32>(cos(tap.x), sin(tap.x)) * (tap.y * reach * texel.x);
+        let found = scatter_load(at);
+        if (found.a <= 0.0) { continue; }
+        let weight = burley_eval(d, distance(scatter_view_position(at, found.a), here)) * tap.z;
+        total_weight = total_weight + weight;
+        total = total + weight * found.rgb;
+    }
+    return total / max(total_weight, vec3<f32>(1e-4)) * diffuse_color;
+}
+
+// The share of light scattered once rather than many times, for a multiscatter colour.
+fn multi_to_single_scatter(multiscatter: vec3<f32>) -> vec3<f32> {
+    let s = vec3<f32>(4.09712) + 4.20863 * multiscatter
+          - sqrt(vec3<f32>(9.59217) + (vec3<f32>(41.6808) + 17.7126 * multiscatter) * multiscatter);
+    return vec3<f32>(1.0) - s * s;
+}
+
+// The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.  In the scatter pass it is the light
+// the surface's diffuse transmission takes in with the distance in front of the eye, for the scatter buffer.
+fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) -> vec4<f32> {
     let exposure = frame.display.x;
     let maps = u32(surface.params.z + 0.5);
     let flags = u32(mapping.x3d.x + 0.5);
@@ -1500,6 +1591,8 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let clearcoat_normal_texel = ext_texel(EXT_CLEARCOAT_NORMAL, input.uv, input.uv1);
     let translucency_color_texel = ext_texel(EXT_DIFFUSE_TRANSMISSION_COLOR, input.uv, input.uv1);
     let translucency_texel = ext_texel(EXT_DIFFUSE_TRANSMISSION, input.uv, input.uv1);
+    let retroreflection_texel = ext_texel(EXT_RETROREFLECTION, input.uv, input.uv1);
+    let multiscatter_texel = ext_texel(EXT_MULTISCATTER_COLOR, input.uv, input.uv1);
 
     var albedo = surface.base_color.rgb;
     var alpha = surface.base_color.a;
@@ -1691,10 +1784,32 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     }
     let coat = mapping.coat.x * clearcoat_texel.r;
     let coat_roughness = mapping.coat.y * clearcoat_roughness_texel.g;
-    let retro = mapping.coat.w;
+    let retro = mapping.coat.w * retroreflection_texel.r;
     let translucency = mapping.translucency.w * translucency_texel.a;
-    var transmit = mapping.translucency.rgb * translucency_to_linear;
+    let translucency_tint = mapping.translucency.rgb * translucency_to_linear;
+    var transmit = translucency_tint;
     if (mapping.attenuation.w > 0.0) { transmit = transmit * mapping.attenuation.rgb; }
+
+    // KHR_materials_volume_scatter: the light scattered once leaves the back lobes, and the scatter buffer takes what scatters many times.
+    let volume_scatter = (flags & 256u) != 0u;
+    var multiscatter = mapping.scatter.rgb;
+    if (ext_layer(EXT_MULTISCATTER_COLOR) >= 0) {
+        multiscatter = multiscatter * select(multiscatter_texel.rgb, srgb_to_linear(multiscatter_texel.rgb), draw_linear);
+    }
+    var single_scatter = vec3<f32>(0.0);
+    var back_share = vec3<f32>(1.0);
+    var volume_attenuation = vec3<f32>(1.0);
+    if (volume_scatter) {
+        single_scatter = multi_to_single_scatter(multiscatter);
+        back_share = vec3<f32>(1.0) - single_scatter;
+        if (mapping.attenuation.w > 0.0) {
+            let model_scale = (length(surface.model_view[0].xyz) + length(surface.model_view[1].xyz)
+                               + length(surface.model_view[2].xyz)) / 3.0;
+            let sigma = -log(clamp(mapping.attenuation.rgb, vec3<f32>(1e-4), vec3<f32>(1.0))) / mapping.attenuation.w;
+            volume_attenuation = exp(-sigma * (mapping.glass.z * thickness_texel.g * model_scale));
+        }
+    }
+    var scatter_light = vec3<f32>(0.0);
 
     var diffuse_sum = vec3<f32>(0.0);
     var specular_sum = vec3<f32>(0.0);
@@ -1730,7 +1845,14 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
         // KHR_materials_diffuse_transmission: light on the far side scatters through, driven by the back-facing cosine.
         if (translucency > 0.0) {
             let n_dot_l_back = max(dot(-n, l), 0.0);
-            diffuse_sum = diffuse_sum + transmit * translucency * INV_PI * n_dot_l_back * radiance_base;
+            diffuse_sum = diffuse_sum + transmit * translucency * INV_PI * n_dot_l_back * radiance_base * back_share;
+            if (scatter_pass) {
+                // What enters the volume: lit from the front by the single scatter, and from behind through the volume.
+                let inside = translucency_tint * INV_PI * radiance_base * single_scatter
+                             * (n_dot_l + n_dot_l_back * volume_attenuation * (vec3<f32>(1.0) - single_scatter));
+                scatter_light = scatter_light + inside * translucency
+                                * (vec3<f32>(1.0) - f_schlick(max(dot(normalize(l + v), v), 0.0), diel_f0, f90));
+            }
         }
         if (n_dot_l <= 0.0) { continue; }
         let h = normalize(l + v);
@@ -1833,8 +1955,15 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     if (translucency > 0.0) {
         // The environment behind the surface comes through in place of some of the reflected diffuse light.
         ambient = ambient * (1.0 - translucency)
-                  + transmit * translucency * (1.0 - metallic) * shade * irradiance_back;
+                  + transmit * translucency * (1.0 - metallic) * shade * irradiance_back * back_share;
+        if (scatter_pass) {
+            let scatter_table = env_brdf_approx(n_dot_v, roughness);
+            scatter_light = scatter_light + translucency_tint * translucency * single_scatter
+                            * (env_irradiance(n_world) + irradiance_back * volume_attenuation * (vec3<f32>(1.0) - single_scatter))
+                            * (vec3<f32>(1.0) - (diel_f0 * scatter_table.x + f90 * scatter_table.y));
+        }
     }
+    if (scatter_pass) { return vec4<f32>(scatter_light, -input.eye.z); }
     if (coat > 0.0) {
         let coat_direction = to_world(reflect(-v, n_coat));
         var coat_environment: vec3<f32>;
@@ -1877,6 +2006,12 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     // Light worked out when the world was built is added to the surface as emission.
     if (baked_light && surface.params.w > 0.5) { emitted = emitted + albedo * input.color.rgb; }
     var color = diffuse_term + specular_term + emitted;
+    if (volume_scatter) {
+        // The light scattered many times around the fragment, which the buffer holds (nothing where the draw reads none).
+        let coat_reflectance = 0.04 + 0.96 * pow(clamp(1.0 - nc_dot_v, 0.0, 1.0), 5.0);
+        color = color + subsurface_light(multiscatter, translucency_tint, input.eye, mapping.scatter.w) * (1.0 - metallic)
+                * (1.0 - coat * coat_reflectance) * (1.0 - iridescence) * (1.0 - mapping.glass.x * transmission_texel.r);
+    }
     color = color * exposure;
     return vec4<f32>(finish(color, true, eye_distance, draw_linear), alpha);
 }

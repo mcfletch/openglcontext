@@ -345,6 +345,8 @@ OpenGLContext/
 │   │                 # device -- docs/renderapi.rst#webgpu-material-extensions
 │   ├── webgpulayers.py  # MultiTexture layers and texture projectors on WebGPU: the
 │   │                 # chain's block and the projectors' -- docs/renderapi.rst#webgpu-texture-layers
+│   ├── webgpuscatter.py  # Volume scatter on WebGPU: the buffer the scattering draws fill and
+│   │                 # the samples it is read by -- docs/renderapi.rst#webgpu-volume-scatter
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
 │   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels

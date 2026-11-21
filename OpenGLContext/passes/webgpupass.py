@@ -40,10 +40,14 @@ light scope, a back material and ``FillProperties`` (``docs/renderapi.rst``, ``w
 X3D's ``MultiTexture``, cube map and 3D texture layers and the texture projectors are drawn as the GL pass draws them
 (:mod:`~OpenGLContext.passes.webgpulayers`), and a ``SpecularGlossinessMaterial`` by the flag of its block.
 
-What it does not draw: volume scatter, and the overlay UI.  A shape that needs one of these is drawn without it.
+Materials with a ``VolumeScatterMaterialExtension`` have their light scattered beneath the surface, from a buffer their opaque draws fill
+first (:mod:`~OpenGLContext.passes.webgpuscatter`).
+
+What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the overlay UI.  A shape that needs one of these is drawn without it.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import os
@@ -57,7 +61,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpuscene, webgpushadow)
+    webgpuscatter, webgpuscene, webgpushadow)
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -125,7 +129,8 @@ SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 #: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
 #: and the backdrop a transmissive draw refracts.
 ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'),
-                     rhi.BindingLayout(5, 'texture-array', 'fragment'))
+                     rhi.BindingLayout(5, 'texture-array', 'fragment'),
+                     rhi.BindingLayout(6, 'texture-unfilterable', 'fragment'), rhi.BindingLayout(7, 'uniform', 'fragment'))
 
 SHADOW_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'fragment'),
@@ -290,6 +295,8 @@ class _Draw:
     wire: Optional[str] = None
     #: ``line`` or ``point`` for a shadow draw of a line set's or point set's vertices.
     stream: Optional[str] = None
+    #: Whether the material scatters light beneath its surface, so that the draw is one into the scatter buffer too.
+    scatters = False
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -387,6 +394,8 @@ class _Static:
         self.back: Optional[_Static] = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
         self.bounded = False
+        #: Whether its material scatters light beneath its surface (KHR_materials_volume_scatter).
+        self.scatters = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
         self.pictures: list[tuple[Any, Any]] = []
         #: What a cube map or a 3D texture layer was made from: the call that gives its faces or its volume, and what it answered.
@@ -483,6 +492,8 @@ class _Planned:
         self.pick_events: list[Any] = []
         self.pick_draws: list[_Draw] = []
         self.pick_paths: list[Any] = []
+        #: The opaque and glass draws whose material scatters light beneath its surface: the draws of the scatter buffer.
+        self.scatter_draws: list[_Draw] = []
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -602,6 +613,13 @@ class WebGPUPass:
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
         self._pick: Optional[webgpupick.Targets] = None
+        #: The scatter buffer of the target's size, the one the colour passes being encoded read, whether the pass being
+        #: encoded fills it, the buffer of no light that other draws read, and the samples a lit draw reads it by.
+        self._scatter: Optional[webgpuscatter.ScatterTargets] = None
+        self._reading_scatter: Optional[webgpuscatter.ScatterTargets] = None
+        self._scattering = False
+        self._no_scatter: Optional[rhi.Texture] = None
+        self._scatter_samples: Optional[rhi.Buffer] = None
         #: The picks the GPU has not finished, oldest first.
         self._pick_batches: list[_PickBatch] = []
         #: Whether every shape of the frame has bounds, so that its projection is trimmed.
@@ -639,6 +657,14 @@ class WebGPUPass:
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
         self._reading_backdrop = None
+        self._reading_scatter = None
+        if planned.scatter_draws:
+            scattered = self.scatter_targets(device, target.width, target.height)
+            self._scattering = True
+            with frame.render_pass(scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0)) as encoder:
+                self.encode(device, encoder, planned.scatter_draws, 0, maps, cubes)
+            self._scattering = False
+            self._reading_scatter = scattered
         first = True
         for step in planned.steps:
             if step.kind == 'backdrop':
@@ -658,6 +684,7 @@ class WebGPUPass:
                     self.encode(device, encoder, step.draws, 0, maps, cubes)
             first = False
         self._reading_backdrop = None
+        self._reading_scatter = None
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events else None
         reading = None
         if picks is not None:
@@ -674,6 +701,26 @@ class WebGPUPass:
         self.deliver_ready_picks(context)
         context.presentFrame()
         return True
+
+    def scatter_targets(self, device: rhi.Device, width: int, height: int) -> webgpuscatter.ScatterTargets:
+        """The scatter buffer for a frame of this size, made again when it changes."""
+        if self._scatter is None or self._scatter.size != (width, height):
+            self._scatter = webgpuscatter.ScatterTargets(device, width, height)
+            self._groups.clear()
+        return self._scatter
+
+    def scatter_texture(self, device: rhi.Device, draw: _Draw) -> rhi.Texture:
+        """The scatter buffer ``draw`` reads: the frame's for an opaque or glass draw of a colour pass, an empty one for the rest.
+
+        The blended draws, the pick draws and the scatter pass itself read none, as the GL pass binds the buffer only
+        while it draws the opaque and transmissive shapes.
+        """
+        if self._reading_scatter is not None and not draw.blended and not draw.pick and not self._scattering:
+            return self._reading_scatter.color
+        if self._no_scatter is None:
+            self._no_scatter = webgpuscatter.empty_buffer(device)
+            self._groups.clear()
+        return self._no_scatter
 
     def pick_targets(self, device: rhi.Device, width: int, height: int) -> webgpupick.Targets:
         """The pick target for a frame of this size, made again when it changes."""
@@ -790,6 +837,10 @@ class WebGPUPass:
         self._no_backdrop = None
         self._oit = None
         self._pick = None
+        self._scatter = None
+        self._reading_scatter = None
+        self._no_scatter = None
+        self._scatter_samples = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -894,6 +945,7 @@ class WebGPUPass:
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
+        planned.scatter_draws = [each for each in opaque + glass if each.scatters]
         self.stats.shapes = len(draws)
         self.stats.opaque = len(opaque)
         self.stats.transparent = len(blended)
@@ -1222,8 +1274,11 @@ class WebGPUPass:
         self._groups.clear()
         return built
 
-    def environment_bindings(self, device: rhi.Device) -> list[Any]:
-        """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none."""
+    def environment_bindings(self, device: rhi.Device, scatter: rhi.Texture) -> list[Any]:
+        """The bindings of the probe a lit draw reads: the frame's probe, or one-texel stand-ins where there is none.
+
+        Then the backdrop, the projectors' pictures, the scatter buffer ``scatter`` (:meth:`scatter_texture`) and the samples it is read by.
+        """
         probe = self._lit_by
         if probe is not None:
             irradiance, prefilter, table, sampler = probe.irradiance, probe.prefilter, probe.brdf, probe.sampler
@@ -1239,7 +1294,16 @@ class WebGPUPass:
         return [rhi.TextureBinding(0, irradiance), rhi.TextureBinding(1, prefilter),
                 rhi.TextureBinding(2, table), rhi.SamplerBinding(3, sampler),
                 rhi.TextureBinding(4, self.backdrop_texture(device)),
-                rhi.TextureBinding(5, self.projector_texture(device))]
+                rhi.TextureBinding(5, self.projector_texture(device)),
+                rhi.TextureBinding(6, scatter),
+                rhi.BufferBinding(7, self.scatter_sample_buffer(device))]
+
+    def scatter_sample_buffer(self, device: rhi.Device) -> rhi.Buffer:
+        """The uniform of the offsets the scatter buffer is read at, made once."""
+        if self._scatter_samples is None:
+            self._scatter_samples = device.create_buffer(rhi.BufferUsage.UNIFORM, data=webgpuscatter.samples_block())
+            self._groups.clear()
+        return self._scatter_samples
 
     def backdrop_texture(self, device: rhi.Device) -> rhi.Texture:
         """The picture a transmissive draw refracts in the colour pass being encoded, or a one-texel stand-in."""
@@ -1439,6 +1503,7 @@ class WebGPUPass:
         made.tail = tail
         made.model_view = model_view
         made.group_key = static.group_key
+        made.scatters = static.scatters
         if static.glass:
             made.glass = True
         elif static.weighted and static.blended:
@@ -1508,6 +1573,7 @@ class WebGPUPass:
         draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
+        draw.scatters = head.scatters
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
@@ -1605,6 +1671,7 @@ class WebGPUPass:
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
         static.blended = routed.blended
         static.glass = routed.glass
+        static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
         static.weighted = bool(shape.drawsWeighted())
         # Glass draws alone, in the order of its origins.
         static.group_key = None if routed.glass or sides else (
@@ -1807,6 +1874,8 @@ class WebGPUPass:
         every mip level; the sampler is the first map's, so the maps of one material share their filters and
         edge rules.  Both are None where the material has no such map.  A map whose node has no pixels is left out.
         """
+        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 kept with its use
+
         held = getattr(material, 'textures', None) or {}
         found: dict[str, tuple[Any, np.ndarray]] = {}
         for channel in webgpumaterial.EXTENSION_CHANNELS:
@@ -1815,6 +1884,11 @@ class WebGPUPass:
             if texels is not None:
                 found[channel] = (node, texels)
                 static.pictures.append((node, getattr(node, 'image', None)))
+        # The GL pass reads a retroreflection or multiscatter colour map through the sampler of a map it shares it with,
+        # and so reads it only where the material has no map for that sampler.
+        for guest, host in pbrpass.PBR_SHARED_CHANNELS.items():
+            if guest in found and host in found:
+                del found[guest]
         if not found:
             return {}, None
         layers = webgpumaterial.extension_layers(list(found))
@@ -1977,7 +2051,7 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream)
+               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -2041,6 +2115,10 @@ class WebGPUPass:
 
             blend = rhi.BlendState.alpha_over() if draw.blended else None
             extra: tuple[str, ...] = ()
+            if self._scattering:
+                # The light the scattering draws take in, and their distance, into the 32-bit buffer.
+                entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
+                blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
                 entries = ('vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
@@ -2293,7 +2371,7 @@ class WebGPUPass:
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire)
+                    draw.pick, draw.wire, self._scattering)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
@@ -2308,11 +2386,13 @@ class WebGPUPass:
                                  rhi.SamplerBinding(2, self._samplers['shadow']),
                                  rhi.TextureBinding(3, cubes)], used))
                     probe = self._lit_by
+                    scatter = self.scatter_texture(device, draw)
                     encoder.set_bind_group(3, self.group_for(
                         device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
                                               None if probe is None else probe.prefilter,
-                                              self.backdrop_texture(device), self.projector_texture(device)),
-                        lambda: self.environment_bindings(device), used))
+                                              self.backdrop_texture(device), self.projector_texture(device),
+                                              scatter),
+                        functools.partial(self.environment_bindings, device, scatter), used))
                 current = pipeline
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)

@@ -337,7 +337,7 @@ class TestMaterialMaps:
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 320 + 496
+        assert len(block) == scene.MAPPING_BYTES == 336 + 496
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
         rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
@@ -395,10 +395,10 @@ class TestMaterialMaps:
     def test_the_mapping_block_ends_in_the_extensions_which_are_none_by_default(self):
         from OpenGLContext.scenegraph import texturemapping
 
-        block = scene.mapping_bytes(texturemapping.IDENTITY)[176:320]
-        assert len(block) == 144
+        block = scene.mapping_bytes(texturemapping.IDENTITY)[176:336]
+        assert len(block) == 160
         assert np.frombuffer(block[:16], np.uint32).tolist() == [0, 0, 0, 0]
-        rows = np.frombuffer(block[16:], np.float32).reshape(8, 4)
+        rows = np.frombuffer(block[16:], np.float32).reshape(9, 4)
         assert rows[0].tolist() == [0.0, 0.0, 1.0, 0.0]       # no coat, no retroreflection
         assert rows[1].tolist() == [0.0, 0.0, 0.0, 0.0]       # no sheen
         assert rows[2].tolist() == [1.0, 1.0, 1.0, 1.0]       # an untinted specular of full weight

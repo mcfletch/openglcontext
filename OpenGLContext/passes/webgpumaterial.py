@@ -25,12 +25,12 @@ __all__ = [
 EXTENSION_CHANNELS = (
     'transmission', 'iridescenceThickness', 'clearcoat', 'clearcoatRoughness', 'thickness', 'anisotropy',
     'specular', 'specularColor', 'sheenColor', 'sheenRoughness', 'iridescence', 'clearcoatNormal',
-    'diffuseTransmissionColor', 'diffuseTransmission',
+    'diffuseTransmissionColor', 'diffuseTransmission', 'retroreflection', 'scatterStrength', 'multiscatterColor',
 )
 #: The index of the first extension channel among the mapping's channels.
 FIRST_EXTENSION_CHANNEL = 6
-#: Nine vectors of four, after the coordinate codes, transforms and glass of a ``Mapping`` block.
-EXTENSION_BYTES = 9 * 16
+#: Ten vectors of four, after the coordinate codes, transforms and glass of a ``Mapping`` block.
+EXTENSION_BYTES = 10 * 16
 
 
 def extension_layers(channels: Sequence[str]) -> dict[str, int]:
@@ -38,13 +38,16 @@ def extension_layers(channels: Sequence[str]) -> dict[str, int]:
     return {channel: layer for layer, channel in enumerate(c for c in EXTENSION_CHANNELS if c in channels)}
 
 
-def _layer_words(layers: Mapping[str, int]) -> tuple[int, int]:
-    """The two words that say which layer holds each map: four bits a map, the layer plus one, 0 for no map."""
-    words = [0, 0]
+def _layer_words(layers: Mapping[str, int]) -> tuple[int, int, int]:
+    """The three words that say which layer holds each map: five bits a map, the layer plus one, 0 for no map.
+
+    The first word holds the first six maps, the second the next six and the third the rest.
+    """
+    words = [0, 0, 0]
     for index, channel in enumerate(EXTENSION_CHANNELS):
         if channel in layers:
-            words[index // 8] |= (layers[channel] + 1) << (4 * (index % 8))
-    return words[0], words[1]
+            words[index // 6] |= (layers[channel] + 1) << (5 * (index % 6))
+    return words[0], words[1], words[2]
 
 
 def pack_extension(factors: Mapping[str, Any], layers: Mapping[str, int] | None = None,
@@ -59,11 +62,12 @@ def pack_extension(factors: Mapping[str, Any], layers: Mapping[str, int] | None 
     of a draw drawn as lines or points (1 culls back faces of counterclockwise triangles, -1 of clockwise
     ones, 0 culls none); and ``fill``'s hatch colour and style
     (:class:`~OpenGLContext.scenegraph.drawproperties.FillStyle`; None for filled and not hatched), with
-    whether its polygons are drawn in the third word of the head.
+    whether its polygons are drawn in the third word of the head; and the multiscatter colour of
+    KHR_materials_volume_scatter with the distance its light scatters over.
     """
-    low, high = _layer_words(layers or {})
+    low, high, rest = _layer_words(layers or {})
     unfilled = 0 if fill is None or fill.filled else 1
-    head = np.array([low, high, unfilled, 0], dtype=np.uint32).tobytes()
+    head = np.array([low, high, unfilled, rest], dtype=np.uint32).tobytes()
     rotation = float(factors['anisotropy_rotation'])
     rows = np.array([
         (factors['clearcoat'], factors['clearcoat_roughness'], factors['clearcoat_normal_scale'],
@@ -76,6 +80,7 @@ def pack_extension(factors: Mapping[str, Any], layers: Mapping[str, int] | None 
         (*factors['diffuse_transmission_color'][:3], factors['diffuse_transmission']),
         (float(factors['flags']), factors['phong_ambient'], factors['phong_shininess'], winding),
         (*((1.0, 1.0, 1.0) if fill is None else fill.color), 0.0 if fill is None else float(fill.hatch)),
+        (*factors['multiscatter_color'][:3], factors['scatter_distance']),
     ], dtype=np.float32)
     block = head + rows.tobytes()
     assert len(block) == EXTENSION_BYTES
@@ -89,7 +94,8 @@ NO_EXTENSION = pack_extension(dict(
     sheen_color=(0.0, 0.0, 0.0), sheen_roughness=0.0, specular_color=(1.0, 1.0, 1.0), specular=1.0,
     iridescence=0.0, iridescence_ior=1.3, iridescence_thick_min=100.0, iridescence_thick_max=400.0,
     anisotropy_rotation=0.0, anisotropy_strength=0.0, diffuse_transmission_color=(1.0, 1.0, 1.0),
-    diffuse_transmission=0.0, flags=0, phong_ambient=0.0, phong_shininess=0.0))
+    diffuse_transmission=0.0, flags=0, phong_ambient=0.0, phong_shininess=0.0,
+    multiscatter_color=(0.0, 0.0, 0.0), scatter_distance=0.0))
 
 
 def wire_winding(cull: str, front_face: str) -> float:

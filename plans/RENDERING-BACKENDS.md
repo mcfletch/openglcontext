@@ -718,6 +718,19 @@ CPU time of `prepare` for 1500 spheres is the same with and without (0.30 and 0.
 the bench lock with the GPU idle, three alternating runs, completion waited for, median of the run medians) is 1.26 ms before and 1.27 ms after for 150 spheres, 9.0 and 9.7 for
 1500 (runs 12.2, 9.0, 9.0 and 10.1, 9.7, 9.0), 4.5 and 4.1 for 150 with a sun shadow.
 
-Not drawn on WebGPU: volume scatter, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
+Increment 2026-11-21 (volume scatter, branch `wgpu-parity`): a material with a `VolumeScatterMaterialExtension` draws as `pbr.frag` draws it. Its opaque and glass draws are
+drawn first into an `rgba32float` target with a depth buffer of its own (`passes/webgpuscatter.py`, the `fragment_scatter` entry points, `shade` takes `scatter_pass`): the
+light the diffuse transmission takes in, from the lamps and the environment, and the distance in front of the eye. The colour passes read it with `textureLoad` at the 55
+offsets of `scatter.scatter_samples` (a uniform, binding 7 of group 3) weighted by the Burley profile (`subsurface_light`), and the back lobes give up the light scattered
+many times (`back_share`). Blended draws, pick draws and the scatter pass read an empty one-texel buffer, which is GL's `hasScatterBuffer` false. The RHI gained the
+`texture-unfilterable` binding. The retroreflection and multiscatter colour maps are layers 14 and 16 of the extension array, read only where the sampler they share on GL
+(iridescence, clearcoat normal) has no map; the layer words are now five bits a map in three words. `Mapping` is 832 bytes. Six parity scenes (no scatter, scatter, a
+point light, two spheres, under the analytic sky, behind glass): at most 1 of 255, mean under 0.13; without the buffer they differ from GL by 105 to 135. The diff of GL's
+lit programs against the pass found these left, each listed in `docs/renderapi.rst#webgpu-gaps` with what it needs: `FogCoordinate`, `LocalFog`, `ClipPlane`, `LightGrid`,
+skinning, impostors, the water wave, zones and planar reflections. CPU time of 20 frames of 1500 spheres is the same with and without (profile: `shape_draws` 0.34 and 0.33 s); GPU frame time on the Radeon 8060S
+(under the bench lock, alternating runs, completion waited for, 1280 by 720): 1.26 and 1.29 ms for 150 spheres (medians of three), 4.0 and 4.0 ms with a sun shadow, 12.4 and 13.7 ms
+for 1500 (seven runs each, 9.0 to 14.8 ms, the spread of the machine).
+
+Not drawn on WebGPU: X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

@@ -219,7 +219,7 @@ class TestInAFrame:
 
     def test_a_layered_draw_has_its_layers_in_its_mapping_block(self):
         with prepared(scenes.modulated_layers()) as (_context, _pass, planned):
-            assert words(mesh_draw(planned).mapping, 320, 1)[0] == 2
+            assert words(mesh_draw(planned).mapping, 336, 1)[0] == 2
 
     def test_each_layers_texture_is_its_own_and_is_kept_between_frames(self):
         with prepared(scenes.modulated_layers()) as (context, pass_, planned):
@@ -264,7 +264,7 @@ class TestInAFrame:
 
     def test_a_generator_for_the_first_coordinate_set_is_in_the_mapping_block(self):
         with prepared(scenes.a_generator_for_the_first_set()) as (_context, _pass, planned):
-            assert words(mesh_draw(planned).mapping, 320 + webgpulayers.LAYER_BYTES - 48, 1)[0] == texgen.MODES['SPHERE']
+            assert words(mesh_draw(planned).mapping, 336 + webgpulayers.LAYER_BYTES - 48, 1)[0] == texgen.MODES['SPHERE']
 
     def test_shapes_with_stage_chains_are_drawn_apart_whatever_their_textures(self):
         from OpenGLContext.loaders.loader import Loader

@@ -337,7 +337,7 @@ A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.fr
   ``dispersion`` are :ref:`webgpu-transmission`; the transmission and thickness maps scale
   the factors.
 
-The maps of the extensions (14 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
+The maps of the extensions (17 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
 layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
 has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
 block, so two draws with different extension factors are separate instanced groups.
@@ -349,8 +349,50 @@ Colour maps (specular colour, sheen colour, diffuse transmission colour) are dec
 where the frame is lit in linear light.  The tangents an anisotropic material or a clearcoat
 normal map reads are the geometry's, or the estimate of the core normal map.
 
-Not drawn: volume scatter and its maps, and the retroreflection and scatter maps (the factor is
-read).  ``SpecularGlossinessMaterial`` is :ref:`webgpu-texture-layers`.
+The retroreflection and multiscatter colour maps share the sampler of the iridescence and clearcoat normal maps on GL, and are
+read only where the material has no map for the sampler they share.  The pass drops them in that case too.  The scatter strength
+map is carried and read by no shader, as on GL.  ``SpecularGlossinessMaterial`` is :ref:`webgpu-texture-layers`.
+
+.. _webgpu-volume-scatter:
+
+Volume scatter
+~~~~~~~~~~~~~~
+
+A material with a ``VolumeScatterMaterialExtension`` (``scatter.has_volume_scatter``, flag bit 256) is drawn as
+``pbr.frag`` draws it.  Before the colour passes the opaque and glass draws of such materials are drawn into a 32-bit float
+target of the frame's size with a depth buffer of its own (``webgpuscatter.ScatterTargets``, the ``fragment_scatter`` entry
+points): the light their diffuse transmission takes in, lit from the front by the single scatter and from behind through the
+volume, and from the environment, in the colour channels, and the distance in front of the eye in the alpha.  The
+light scattered many times leaves the back lobes (``back_share``).  The colour passes read the buffer texel by texel
+(``textureLoad``, as GL's buffer is read with nearest filtering) at the 55 golden-angle offsets of
+``scatter.scatter_samples`` (the uniform of ``webgpuscatter.samples_block``), weighting each by the Burley profile over the
+distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour, to
+the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
+that blends gets no subsurface light, as on GL.  The buffer is bound at binding 6 of group 3 and the samples at binding 7; the
+retroreflection and multiscatter maps are layers 14 and 16 of the extension array, five bits a layer in the block's three
+layer words.
+
+The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
+
+.. _webgpu-gaps:
+
+What GL's lit programs read that WebGPU does not
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``pbr.frag``, ``pbr.vert`` and the pass that feeds them read these, and the WebGPU pass does not.  Each needs a piece the
+WebGPU pass has not been given, and a shape that uses one is drawn without it.
+
+* ``FogCoordinate`` (``hasFogDepths``): a fog depth for each vertex, read by the fog in the fragment stage, which needs
+  a vertex buffer of them beside the mesh's.
+* ``LocalFog`` and ``ClipPlane`` scopes (``localfog``, ``clippass``): per-draw fog and planes.  GL clips with clip distances
+  in the vertex stage, which WGSL has no counterpart of; the draw would discard in the fragment stage.
+* ``LightGrid`` (``hasLightGrid``): the baked irradiance sampled for each draw.
+* Skinning (``JOINTS_0`` and ``WEIGHTS_0`` with a palette texture): a skinned mesh draws in its rest pose.
+* Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
+  through their own GL programs and have no WebGPU draw.
+* Zone lights, zone probes, a zone's camera and layering and planar reflections: each is a view of the scene
+  drawn into a target of its own.
+
 
 .. _webgpu-document-lighting:
 
