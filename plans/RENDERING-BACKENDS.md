@@ -4,8 +4,7 @@
 2026-11-21 on branch `rendering-backends`, with a WebGPU first cut (phase 8, below)
 merged into it. Open: the GL implementation of the render device interface (phase 7's
 extraction), WebGPU's missing passes, the `OpenGL.GL` names on ES-only platforms
-(Decision G), and native Metal, Direct3D 12 or Vulkan (phase 9, decided after phase 8's
-numbers).
+(Decision G), and a native Vulkan backend (phase 9, decided after phase 8's numbers).
 
 ## Decision
 
@@ -289,9 +288,9 @@ injection. They are not hand-written per API, because 47 compile units written 4
 times is 188 files to keep in step. A target is reached by translation:
 
 - GL and ES, text rewrite (above).
-- WebGPU, Metal and Direct3D, GLSL to SPIR-V to the target language. The tools are
-  naga (inside wgpu, MIT or Apache-2.0), glslang (BSD-3) and SPIRV-Cross
-  (Apache-2.0). All are permissive. Spike S2 settles which and how it ships.
+- WebGPU, a WGSL source written by hand beside the GLSL (see "Shaders: two hand-written
+  sources"). Metal and Direct3D 12 are reached through wgpu, which translates WGSL with
+  naga.
 
 The `layout(location = N)` attribute numbering in `scenegraph/vertexsemantics.py`
 is the vertex-layout contract the pipeline objects reuse.
@@ -327,10 +326,11 @@ background upload thread. Spike S3 answers those.
 
 ### Native APIs, phase 9
 
-A native Metal, Direct3D 12 or Vulkan backend is a decision after phase 8
-reports: its frame time against the GL backend on the hill-runner scene, the
-bindings available for each API from Python, and which platforms users report
-that WebGPU does not serve. The interface from phase 7 is the same one.
+Metal and Direct3D 12 are not implemented directly: wgpu reaches both. A native Vulkan
+backend is the one candidate, a decision after phase 8 reports: its frame time against
+the WebGPU backend (wgpu already runs on Vulkan) on the hill-runner scene, the Python
+bindings available for Vulkan, and which features users need that WebGPU does not expose.
+The interface from phase 7 is the same one.
 
 ## Shaders: two hand-written sources, decided 2026-11-21
 
