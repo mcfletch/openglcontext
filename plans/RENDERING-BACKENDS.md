@@ -243,6 +243,15 @@ Today 589 files in `OpenGLContext/` import from `OpenGL`, and 2,702 calls to 227
 produced by a script that the extraction keeps (`tools/` in this project) and reports per
 package, so progress is a number going to zero.
 
+### Not rewritten
+
+The legacy tests and the tutorials that are explicitly about desktop OpenGL keep calling
+`OpenGL.GL` directly: `tests/tutorials/`, the demo scripts in `tests/` and the unit tests whose
+subject is a desktop GL call or the compatibility profile. They are run on the GL backend and
+are not moved behind the interface. The banned-import rule and `tools/gl_surface.py` cover the
+`OpenGLContext/` package only. A test that checks engine behaviour on every API goes through the
+interface or `glcompat`'s successor, as the ES-run tests already do.
+
 ### Layout
 
 ```text
@@ -262,8 +271,8 @@ OpenGLContext/backends/
 
 A backend module may import its own API binding and `common`; it may not import another
 backend. GL and GLES may share logic only through `common`, which is how they stay
-independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are banned outside `backends/` and PyOpenGL's
-own tests by a ruff banned-api rule plus an `oglc-check` rule; the exceptions are listed in
+independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are banned in `OpenGLContext/` outside `backends/` by a
+ruff banned-api rule plus an `oglc-check` rule; the exceptions are listed in
 `pyproject.toml` per package with the call count, and each seam shrinks the list. A package
 not yet moved is on the list; a package off the list cannot regress.
 
