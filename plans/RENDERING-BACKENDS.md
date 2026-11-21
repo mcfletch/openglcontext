@@ -761,6 +761,12 @@ along the seams of a cube read across a sphere (4% of the pixels, up to 140: Web
 Without the work the nine texture scenes differed by up to 255. Not done: zone probes and the per-draw weighting of zones (`zonepass.py`, `zoneprobes.py`, `zonelayers.py` are not ported: a layer of the
 environment array for each zone's probe, the zones' arithmetic in the shader and the capture schedule), `depthMap`, mips of a generated cube, glass and order-independent transparency inside a generated texture.
 
-Not drawn on WebGPU: zone probes, planar reflections and the overlay UI.
+Frame cost of the session's six increments (Radeon 8060S, RADV, 1280 by 720, under the bench lock with the GPU idle, alternating runs against the commit the work started from, completion waited for, median
+of three runs, ms): 150 spheres 1.36 before and 1.42 after, 150 spheres with a sun shadow 4.40 and 4.15. 1500 spheres is CPU bound and the machine's other jobs moved it between 9.6 and 21.7 ms in both
+trees, so no difference can be read from it; a profile of 20 frames of 1500 spheres on lavapipe gives `shape_draws` 0.41 s before and 0.36 s after, and `frame_parts` is 2.2 microseconds a frame.
+
+Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
+record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
+weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
