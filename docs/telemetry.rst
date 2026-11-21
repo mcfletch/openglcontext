@@ -49,9 +49,12 @@ not installed, so an application that does not use telemetry pays no cost.
 What the file holds
 -------------------
 
-The file is JSON lines, one record per line. Each record is written to disk
-before the next one is accepted, so a session that is killed keeps
-everything up to that moment.
+The file is JSON lines, one record per line. The header, exceptions, marks and
+the ending are on disk when the call that offered them returns, with every
+record before them, so a session that is killed keeps everything up to its last
+mark or exception. Input, frame times and state are written by a thread of the
+recorder's own, a few milliseconds behind, so that a slow disk is never a slow
+frame; a session killed outright can lose the last few of those.
 
 .. list-table::
    :widths: auto

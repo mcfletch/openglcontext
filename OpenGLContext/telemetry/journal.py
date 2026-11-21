@@ -1,8 +1,12 @@
 """The file a session recorder writes into.
 
-JSON lines, one record to a line, each on disk before the next is offered: a
-game killed outright -- which is how a game being diagnosed usually ends --
-keeps everything up to the moment it went.
+JSON lines, one record to a line. The header, exceptions, marks and the ending
+are on disk when the call that offered them returns: a game killed outright --
+which is how a game being diagnosed usually ends -- keeps everything up to the
+last of them, and every record before it. The routine traffic of input, frame
+times and state is written by a thread of the journal's own, a few milliseconds
+behind: a frame never waits for the disk, which on a busy machine takes tens of
+milliseconds at a time.
 
 Two things a journal must never be: the reason a game will not start, and the
 reason a disk fills.  A path that cannot be written is a warning and a disabled
@@ -17,7 +21,9 @@ import datetime
 import json
 import logging
 import os
+import queue
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
@@ -35,6 +41,10 @@ DEFAULT_MAX_BYTES = 128 * 1024 * 1024
 #: the ceiling drops can be summarised from what is already there; none of
 #: these can be reconstructed from anything.
 ESSENTIAL = frozenset(('header', 'exception', 'mark', 'end', 'truncated'))
+
+#: The longest a call waits for the writer thread, seconds: a disk that has stopped answering costs the recording
+#: and not the game.
+WRITE_TIMEOUT = 10.0
 
 
 def as_data(value: Any) -> Any:
@@ -81,6 +91,9 @@ class SessionJournal:
         self.written = 0
         self.bytes = 0
         self._handle: Any = None
+        #: Lines waiting for the writer thread, each with the event to set once it is on disk, or None.
+        self._lines: queue.SimpleQueue[Optional[tuple[str, Optional[threading.Event]]]] = queue.SimpleQueue()
+        self._writer: Optional[threading.Thread] = None
         self._open(header or {})
 
     # -- the file ---------------------------------------------------------
@@ -103,6 +116,8 @@ class SessionJournal:
             'platform': sys.platform,
         }
         record.update(header)
+        self._writer = threading.Thread(target=self._write_lines, name='telemetry-journal', daemon=True)
+        self._writer.start()
         self(record)
 
     def __call__(self, record: dict[str, Any]) -> None:
@@ -119,13 +134,8 @@ class SessionJournal:
             # that is not data -- must not take the rest of the session with it.
             log.debug('cannot serialise a telemetry record: %r', record)
             return
-        try:
-            self._handle.write(line)
-            self._handle.flush()
-        except (OSError, ValueError) as error:
-            log.warning('cannot append to the telemetry journal %s (%s); '
-                        'no more will be recorded', self.path, error)
-            self.disabled = True
+        self._offer(line, wait=kind in ESSENTIAL)
+        if self.disabled:
             return
         self.written += 1
         self.bytes += len(line)
@@ -137,8 +147,41 @@ class SessionJournal:
                         self.path, self.bytes)
             self({'kind': 'truncated', 'bytes': self.bytes})
 
+    def _offer(self, line: str, wait: bool) -> None:
+        """Queue a line for the writer thread; with ``wait``, return once it and every line before it is on disk"""
+        if self._writer is None:
+            return
+        written = threading.Event() if wait else None
+        self._lines.put((line, written))
+        if written is not None:
+            written.wait(WRITE_TIMEOUT)
+
+    def _write_lines(self) -> None:
+        """The writer thread: append the queued lines in order, flushing when nothing more is waiting"""
+        while True:
+            item = self._lines.get()
+            if item is None:
+                return
+            line, written = item
+            handle = self._handle
+            try:
+                if handle is not None and not self.disabled:
+                    handle.write(line)
+                    if written is not None or self._lines.empty():
+                        handle.flush()
+            except (OSError, ValueError) as error:
+                log.warning('cannot append to the telemetry journal %s (%s); '
+                            'no more will be recorded', self.path, error)
+                self.disabled = True
+            if written is not None:
+                written.set()
+
     def close(self) -> None:
-        """Finish with the file. Safe to call twice."""
+        """Write what is waiting and finish with the file. Safe to call twice."""
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            self._lines.put(None)
+            writer.join(WRITE_TIMEOUT)
         handle, self._handle = self._handle, None
         if handle is not None:
             try:

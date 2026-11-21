@@ -6,6 +6,8 @@ game that is being recorded.
 """
 
 import sys
+import threading
+import time
 import json
 
 
@@ -157,4 +159,87 @@ class TestWhenTheFileGoesAwayMidSession:
         journal({'kind': 'mark', 'name': 'after'})
         assert journal.disabled
         journal({'kind': 'mark', 'name': 'later'})      # must not raise
+        journal.close()
+
+
+class _SlowFile:
+    """A file whose writes and flushes take a while, as a busy disk's can"""
+
+    def __init__(self, handle, seconds):
+        self._handle = handle
+        self._seconds = seconds
+
+    def write(self, text):
+        time.sleep(self._seconds)
+        return self._handle.write(text)
+
+    def flush(self):
+        time.sleep(self._seconds)
+        self._handle.flush()
+
+    def close(self):
+        self._handle.close()
+
+
+class TestARoutineRecordDoesNotWaitForTheDisk:
+    def test_a_frame_record_is_offered_and_returns_before_the_disk_has_it(self, tmp_path):
+        target = tmp_path / 'session.jsonl'
+        journal = SessionJournal(target)
+        journal._handle = _SlowFile(journal._handle, 0.2)  # noqa: SLF001 a disk that takes 200 ms for a write
+        started = time.perf_counter()
+        journal({'kind': 'frames', 'ms': [16.0]})
+        assert time.perf_counter() - started < 0.1
+        journal.close()
+        assert [record['kind'] for record in lines(target)] == ['header', 'frames']
+
+    def test_routine_records_reach_the_file_in_the_order_they_were_offered(self, tmp_path):
+        target = tmp_path / 'session.jsonl'
+        journal = SessionJournal(target)
+        for number in range(200):
+            journal({'kind': 'frames', 'n': number})
+        journal.close()
+        assert [record['n'] for record in lines(target)[1:]] == list(range(200))
+
+    def test_a_mark_is_on_disk_when_it_returns_and_the_records_before_it_are_too(self, tmp_path):
+        target = tmp_path / 'session.jsonl'
+        journal = SessionJournal(target)
+        for number in range(20):
+            journal({'kind': 'frames', 'n': number})
+        journal({'kind': 'mark', 'name': 'now'})
+        assert [record['kind'] for record in lines(target)] == ['header'] + ['frames'] * 20 + ['mark']
+        journal.close()
+
+    def test_a_routine_record_is_on_disk_soon_without_anything_closing_the_journal(self, tmp_path):
+        target = tmp_path / 'session.jsonl'
+        journal = SessionJournal(target)
+        journal({'kind': 'frames', 'n': 1})
+        deadline = time.perf_counter() + 2.0
+        while len(lines(target)) < 2 and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        assert len(lines(target)) == 2
+        journal.close()
+
+    def test_closing_writes_what_is_still_waiting(self, tmp_path):
+        target = tmp_path / 'session.jsonl'
+        journal = SessionJournal(target)
+        journal._handle = _SlowFile(journal._handle, 0.01)  # noqa: SLF001 slow enough that records queue up
+        for number in range(30):
+            journal({'kind': 'frames', 'n': number})
+        journal.close()
+        assert len(lines(target)) == 31
+
+    def test_the_journal_has_no_thread_left_after_it_is_closed(self, tmp_path):
+        before = threading.active_count()
+        journal = SessionJournal(tmp_path / 'session.jsonl')
+        journal.close()
+        assert threading.active_count() == before
+
+    def test_a_failed_write_of_a_routine_record_stops_the_journal_and_not_the_game(self, tmp_path):
+        journal = SessionJournal(tmp_path / 'session.jsonl')
+        journal._handle.close()  # noqa: SLF001 closes the file under it, as a full disk would
+        journal({'kind': 'frames', 'n': 1})                 # must not raise
+        deadline = time.perf_counter() + 2.0
+        while not journal.disabled and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        assert journal.disabled
         journal.close()
