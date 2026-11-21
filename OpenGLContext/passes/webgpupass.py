@@ -1,0 +1,341 @@
+"""The render pass of a ``api='webgpu'`` context.
+
+:class:`WebGPUPass` draws a context's scenegraph through its WebGPU device.  It
+takes everything it can from the GL pass's own Python so a scene means the same
+here: the camera is the context's view platform, the lights are recorded by
+:func:`~OpenGLContext.passes.shaderpass.configure_light_from_node`, a material's
+factors are :func:`~OpenGLContext.passes.pbrpass._material_factors`, and the
+display settings are :func:`~OpenGLContext.passes.tonemapping.display`.
+
+What it draws: the triangles of every shape whose geometry answers
+``meshArrays()``, lit by the engine's directional, point and spot lights and the
+headlight over a flat ambient fill, with metallic/roughness materials, a base
+colour texture from a PixelTexture, vertex colours, exposure and the tone curve.
+Opaque shapes are drawn in scene order and blended ones after them, back to
+front.
+
+What it does not draw: backgrounds and fog, lines and points and text, shadows,
+image-based light, bloom, transmission, order-independent transparency,
+instancing, normal and other material maps, and the overlay UI.  A shape that
+needs one of these is drawn without it.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import weakref
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext.passes import tonemapping, webgpuscene
+from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.renderapi import rhi
+from OpenGLContext.scenegraph.meshdata import geometry_arrays
+
+log = logging.getLogger(__name__)
+
+__all__ = ['WebGPUPass']
+
+_SHADER: Optional[str] = None
+
+
+def shader_source() -> str:
+    """The WGSL of the lit surface, read once."""
+    global _SHADER
+    if _SHADER is None:
+        with open(os.path.join(SHADER_DIR, 'pbr_lit.wgsl'), encoding='utf-8') as handle:
+            _SHADER = handle.read()
+    return _SHADER
+
+
+FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both'),)
+OBJECT_GROUP = (
+    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
+    rhi.BindingLayout(1, 'texture', 'fragment'),
+    rhi.BindingLayout(2, 'sampler', 'fragment'),
+)
+
+
+class _Mesh:
+    """A geometry's vertices on the device, with the arrays they were made from."""
+
+    def __init__(self, device: rhi.Device, arrays: Any) -> None:
+        self.arrays = arrays
+        data, self.vertex_count, self.indices = webgpuscene.vertex_data(arrays)
+        self.index_count = len(self.indices)
+        self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX, data=data)
+        self.index_buffer = device.create_buffer(rhi.BufferUsage.INDEX, data=self.indices)
+
+    def matches(self, arrays: Any) -> bool:
+        """Whether ``arrays`` are the ones this was made from: every attribute and every index."""
+        held = self.arrays
+        if held.attributes.keys() != arrays.attributes.keys():
+            return False
+        if any(not np.array_equal(held.attributes[k], arrays.attributes[k]) for k in held.attributes):
+            return False
+        if (held.indices is None) != (arrays.indices is None):
+            return False
+        return held.indices is None or bool(np.array_equal(held.indices, arrays.indices))
+
+
+class _Draw:
+    """One shape ready to draw this frame."""
+
+    def __init__(self, mesh: _Mesh, block: bytes, texture: Any, sampler: Any,
+                 cull: str, front_face: str, blended: bool, depth: float) -> None:
+        self.mesh = mesh
+        self.block = block
+        self.texture = texture
+        self.sampler = sampler
+        self.cull = cull
+        self.front_face = front_face
+        self.blended = blended
+        self.depth = depth
+
+
+class WebGPUPass:
+    """Draws a frame of a context's scene through its WebGPU device."""
+
+    def __init__(self, context: Any) -> None:
+        self.context = context
+        self._device: Optional[rhi.Device] = None
+        self._pipelines: dict[tuple, rhi.Pipeline] = {}
+        self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
+        self._textures: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, rhi.Texture]]' = (
+            weakref.WeakKeyDictionary())
+        self._samplers: dict[str, rhi.Sampler] = {}
+        self._white: Optional[rhi.Texture] = None
+        self._frame_buffer: Optional[rhi.Buffer] = None
+        #: Every draw's object block, one per ``stride`` bytes, in one buffer.
+        self._objects: Optional[rhi.Buffer] = None
+        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._noted: set[str] = set()
+
+    # -- the frame ----------------------------------------------------------
+    def __call__(self, context: Any) -> bool:
+        system = context.windowsystem
+        device = system.device
+        if device is not self._device:
+            self._forget(device)
+        draws, frame_block = self.prepare(context)
+        frame = device.begin_frame()
+        with frame.render_pass(system.color, system.depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+            self.encode(device, encoder, draws, frame_block)
+        device.submit(frame)
+        context.presentFrame()
+        return True
+
+    def _forget(self, device: rhi.Device) -> None:
+        """Drop what was made on another device: a context that was given a new one starts again."""
+        self._device = device
+        self._pipelines.clear()
+        self._meshes = weakref.WeakKeyDictionary()
+        self._textures = weakref.WeakKeyDictionary()
+        self._samplers.clear()
+        self._white = None
+        self._frame_buffer = None
+        self._objects = None
+        self._groups.clear()
+
+    def note(self, key: str, message: str) -> None:
+        """Say once that something the scene asks for is not drawn."""
+        if key not in self._noted:
+            self._noted.add(key)
+            log.info(message)
+
+    # -- working out the frame ---------------------------------------------
+    def camera(self, context: Any) -> tuple[np.ndarray, np.ndarray]:
+        """``(projection, model_view)`` of the context's view platform, row-vector."""
+        getter = getattr(context, 'getViewPlatform', None)
+        if getter is None:
+            width, height = context.windowsystem.drawableSize()
+            from OpenGLContext.move import viewplatform
+
+            platform = viewplatform.ViewPlatform(aspect=width / float(height or 1))
+        else:
+            platform = getter()
+        return (np.asarray(platform.viewMatrix(), dtype=np.float64),
+                np.asarray(platform.modelMatrix(), dtype=np.float64))
+
+    def prepare(self, context: Any) -> tuple[list[_Draw], bytes]:
+        """The draws of this frame, in order, and the frame's uniform block."""
+        device = self._device
+        assert device is not None
+        projection, model_view = self.camera(context)
+        scene = context.getSceneGraph()
+        nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
+        walked = webgpuscene.walk(nodes)
+
+        shown = tonemapping.display(context, scene)
+        ambient = webgpuscene.scene_ambient(context, shown.document)
+        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), model_view))
+                 for node, path in walked.lights][:webgpuscene.MAX_LIGHTS]
+        headlight = (webgpuscene.has_headlight(len(lamps), shown.document)
+                     and len(lamps) < webgpuscene.MAX_LIGHTS)
+        lights = webgpuscene.light_records(lamps, headlight)
+        if str(getattr(context.contextDefinition, 'ibl', 'off')) != 'off':
+            self.note('ibl', 'image-based light is not drawn on WebGPU; the flat ambient fill stands in')
+        frame_block = webgpuscene.pack_frame(
+            webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
+            tonemapping.operator_code(shown.operator),
+            tonemapping.color_space_code(shown.color_space) != 0)
+
+        draws = []
+        for shape, path in walked.shapes:
+            try:
+                made = self.draw_for(device, shape, np.dot(np.asarray(path.transformMatrix()), model_view))
+            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if made is not None:
+                draws.append(made)
+        opaque = [d for d in draws if not d.blended]
+        blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
+        return opaque + blended, frame_block
+
+    def draw_for(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
+        """The draw for ``shape`` under ``model_view``, or None where it has no triangles."""
+        from OpenGLContext.passes import pbrpass
+
+        geometry = shape.geometry
+        arrays = geometry_arrays(geometry)
+        if arrays is None:
+            self.note('geometry:%s' % type(geometry).__name__,
+                      '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
+            return None
+        mesh = self._meshes.get(geometry)
+        if mesh is None or not mesh.matches(arrays):
+            mesh = self._meshes[geometry] = _Mesh(device, arrays)
+
+        appearance = shape.appearance or None
+        factors = pbrpass._material_factors(pbrpass.drawn_material(appearance, geometry))
+        opacity = self.opacity(appearance)
+        texture_node = getattr(appearance, 'texture', None) if appearance is not None else None
+        texels = webgpuscene.texture_texels(texture_node) if texture_node else None
+        texture = self.texture_for(device, texture_node, texels) if texels is not None else self.white(device)
+        sampler = self.sampler_for(device, texture_node if texels is not None else None)
+        block = webgpuscene.pack_object(
+            model_view, factors, opacity, texels is not None, 'COLOR_0' in arrays.attributes)
+        solid = bool(getattr(geometry, 'solid', True))
+        ccw = bool(getattr(geometry, 'ccw', True))
+        centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
+        depth = float((centre @ model_view)[2])
+        return _Draw(mesh, block, texture, sampler, 'back' if solid else 'none',
+                     'ccw' if ccw else 'cw',
+                     blended=opacity < 1.0 or (texels is not None and bool((texels[..., 3] < 255).any())),
+                     depth=depth)
+
+    @staticmethod
+    def opacity(appearance: Any) -> float:
+        """1 minus the appearance's material's ``transparency``; opaque where it has none."""
+        material = getattr(appearance, 'material', None) if appearance is not None else None
+        if material is None or not hasattr(material, 'transparency'):
+            return 1.0
+        return float(min(max(1.0 - float(material.transparency), 0.0), 1.0))
+
+    def white(self, device: rhi.Device) -> rhi.Texture:
+        """The 1x1 white texture an untextured draw binds."""
+        if self._white is None:
+            self._white = device.create_texture(
+                1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            self._white.write(np.full((1, 1, 4), 255, dtype=np.uint8))
+        return self._white
+
+    def texture_for(self, device: rhi.Device, node: Any, texels: np.ndarray) -> rhi.Texture:
+        """``node``'s texture on the device, made again when its texels change."""
+        held = self._textures.get(node)
+        if held is not None and np.array_equal(held[0], texels):
+            return held[1]
+        height, width = texels.shape[:2]
+        made = device.create_texture(
+            width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        made.write(texels)
+        self._textures[node] = (texels.copy(), made)
+        return made
+
+    def sampler_for(self, device: rhi.Device, node: Any) -> rhi.Sampler:
+        """A linear sampler that repeats where the texture node says it does."""
+        repeats = node is None or (bool(getattr(node, 'repeatS', True)) and bool(getattr(node, 'repeatT', True)))
+        key = 'repeat' if repeats else 'clamp'
+        if key not in self._samplers:
+            self._samplers[key] = device.create_sampler(filter='linear', wrap=key)
+        return self._samplers[key]
+
+    # -- drawing ------------------------------------------------------------
+    def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
+        key = (draw.blended, draw.cull, draw.front_face)
+        if key not in self._pipelines:
+            from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+
+            self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
+                shader=shader_source(), vertex_entry='vertex_main', fragment_entry='fragment_main',
+                vertex_layouts=(webgpuscene.VERTEX_LAYOUT,),
+                bind_groups=(FRAME_GROUP, OBJECT_GROUP),
+                cull=draw.cull, front_face=draw.front_face,
+                blend=rhi.BlendState.alpha_over() if draw.blended else None,
+                depth=rhi.DepthState(write=not draw.blended, compare='less'),
+                color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
+        return self._pipelines[key]
+
+    def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
+                  key: tuple, entries: list[Any], used: dict[tuple, rhi.BindGroup]) -> rhi.BindGroup:
+        """The bind group of ``key``: the one made for an earlier frame where there is one.
+
+        What a frame does not ask for is let go: ``used`` is the next frame's
+        table, so a texture that has been replaced is not held by a group.
+        """
+        group = self._groups.get(key)
+        if group is None:
+            group = device.create_bind_group(pipeline, index, entries)
+        used[key] = group
+        return group
+
+    def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder,
+               draws: list[_Draw], frame_block: bytes) -> None:
+        """Record every draw into ``encoder``.
+
+        The draws' object blocks go into one buffer, a block to each
+        ``uniform_alignment`` step, in a single write; each draw is given the
+        offset of its own block.
+        """
+        if not draws:
+            return
+        system = self.context.windowsystem
+        stride = -(-webgpuscene.OBJECT_BYTES // device.uniform_alignment) * device.uniform_alignment
+        needed = stride * len(draws)
+        if self._objects is None or self._objects.size < needed:
+            capacity = max(needed, 2 * (self._objects.size if self._objects else 0))
+            self._objects = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
+            self._groups.clear()
+        blocks = bytearray(needed)
+        for index, draw in enumerate(draws):
+            blocks[index * stride:index * stride + len(draw.block)] = draw.block
+        self._objects.write(bytes(blocks))
+        if self._frame_buffer is None:
+            self._frame_buffer = device.create_buffer(
+                rhi.BufferUsage.UNIFORM, size=webgpuscene.FRAME_BYTES)
+            self._groups.clear()
+        self._frame_buffer.write(frame_block)
+
+        used: dict[tuple, rhi.BindGroup] = {}
+        current: Optional[rhi.Pipeline] = None
+        for index, draw in enumerate(draws):
+            pipeline = self.pipeline(device, system, draw)
+            kind = (draw.blended, draw.cull, draw.front_face)
+            if pipeline is not current:
+                encoder.set_pipeline(pipeline)
+                encoder.set_bind_group(0, self.group_for(
+                    device, pipeline, 0, ('frame', kind),
+                    [rhi.BufferBinding(0, self._frame_buffer)], used))
+                current = pipeline
+            encoder.set_bind_group(1, self.group_for(
+                device, pipeline, 1, ('object', kind, draw.texture, draw.sampler),
+                [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES),
+                 rhi.TextureBinding(1, draw.texture),
+                 rhi.SamplerBinding(2, draw.sampler)], used),
+                offsets=(index * stride,))
+            encoder.set_vertex_buffer(0, draw.mesh.vertices)
+            encoder.set_index_buffer(draw.mesh.index_buffer)
+            encoder.draw_indexed(draw.mesh.index_count)
+        self._groups = used

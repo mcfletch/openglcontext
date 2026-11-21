@@ -127,6 +127,10 @@ def drawn_image(context: Any) -> np.ndarray:
     screenshot reads: after the swap the back buffer's contents are
     undefined.
     """
+    if not context.windowsystem.drawsWithGL:
+        context.OnDraw(force=1)
+        frame: np.ndarray = context.windowsystem.readFrame()
+        return frame
     from OpenGLContext.capture import read_back_buffer
     frames: list[np.ndarray] = []
     presented = type(context).SwapBuffers

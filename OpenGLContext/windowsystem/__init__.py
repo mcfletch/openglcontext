@@ -68,7 +68,7 @@ DEFAULT_OFFSCREEN = 'egl'
 
 #: The windowless systems, which an empty request never falls back to: a
 #: program that asked for nothing in particular is asking for a window.
-OFFSCREEN_SYSTEMS = frozenset(['egl', 'wgl'])
+OFFSCREEN_SYSTEMS = frozenset(['egl', 'wgl', 'webgpu'])
 
 
 class WindowSystemUnavailable(RuntimeError):

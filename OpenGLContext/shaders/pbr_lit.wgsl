@@ -1,0 +1,249 @@
+// The metallic/roughness surface of pbr.frag in WGSL, for a WebGPU context.
+//
+// What it computes: the glTF GGX/Smith/Schlick specular and Lambert diffuse
+// over the engine's directional, point and spot lights in eye space, a flat
+// ambient fill, emissive colour, the camera exposure, the tone curve and the
+// sRGB encode, with a base colour factor, vertex colours and a base colour
+// texture.  The rest of pbr.frag (shadows, image-based light, clearcoat, sheen,
+// transmission and the other material extensions) is not here.
+//
+// Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
+// the column-vector matrices that are their transposes: `m * v` is v * M.
+
+const MAX_LIGHTS: u32 = 8u;
+const PI: f32 = 3.14159265358979;
+const INV_PI: f32 = 0.31830988618379;
+const DIELECTRIC_F0: f32 = 0.04;   // an index of refraction of 1.5
+
+struct Light {
+    // x: 0 off, 1 directional, 2 point, 3 spot. y: intensity. z: radius (0 for none). w: attenuation floor.
+    kind: vec4<f32>,
+    color: vec4<f32>,
+    position: vec4<f32>,
+    direction: vec4<f32>,
+    // constant, linear, quadratic, range (0 for none)
+    attenuation: vec4<f32>,
+    // beam width, cut-off angle (radians)
+    spot: vec4<f32>,
+}
+
+struct Frame {
+    projection: mat4x4<f32>,
+    // rgb: the flat ambient fill
+    ambient: vec4<f32>,
+    // x: exposure, y: tone curve code, z: 1 where colours are lit in linear light, w: lights in use
+    display: vec4<f32>,
+    lights: array<Light, 8>,
+}
+
+struct Object {
+    model_view: mat4x4<f32>,
+    normal_matrix: mat4x4<f32>,
+    // rgb: base colour factor in linear light, a: opacity
+    base_color: vec4<f32>,
+    emissive: vec4<f32>,
+    // x: metallic, y: roughness, z: 1 with a base colour texture, w: 1 with vertex colours
+    params: vec4<f32>,
+    // x: 1 for an unlit surface
+    flags: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(0) var<uniform> object: Object;
+@group(1) @binding(1) var base_texture: texture_2d<f32>;
+@group(1) @binding(2) var base_sampler: sampler;
+
+struct VertexInput {
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+struct VertexOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) eye: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+@vertex
+fn vertex_main(input: VertexInput) -> VertexOutput {
+    var out: VertexOutput;
+    let placed = object.model_view * vec4<f32>(input.position, 1.0);
+    out.eye = placed.xyz;
+    out.clip = frame.projection * placed;
+    out.normal = (object.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
+    out.uv = input.uv;
+    out.color = input.color;
+    return out;
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+fn linear_to_srgb(value: vec3<f32>) -> vec3<f32> {
+    let c = clamp(value, vec3<f32>(0.0), vec3<f32>(1.0));
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(high, low, c <= vec3<f32>(0.0031308));
+}
+
+fn tone_aces_narkowicz(x: vec3<f32>) -> vec3<f32> {
+    let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The columns of the matrices pbr.frag writes row by row, as WGSL reads them.
+const ACES_INPUT = mat3x3<f32>(
+    vec3<f32>(0.59719, 0.07600, 0.02840),
+    vec3<f32>(0.35458, 0.90834, 0.13383),
+    vec3<f32>(0.04823, 0.01566, 0.83777));
+const ACES_OUTPUT = mat3x3<f32>(
+    vec3<f32>(1.60475, -0.10208, -0.00327),
+    vec3<f32>(-0.53108, 1.10813, -0.07276),
+    vec3<f32>(-0.07367, -0.00605, 1.07602));
+
+fn tone_aces_hill(x: vec3<f32>) -> vec3<f32> {
+    let v = ACES_INPUT * x;
+    let a = v * (v + vec3<f32>(0.0245786)) - vec3<f32>(0.000090537);
+    let b = v * (0.983729 * v + vec3<f32>(0.4329510)) + vec3<f32>(0.238081);
+    return clamp(ACES_OUTPUT * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn tone_khronos_neutral(input: vec3<f32>) -> vec3<f32> {
+    let start = 0.8 - 0.04;
+    let desaturation = 0.15;
+    var color = input;
+    let low = min(color.r, min(color.g, color.b));
+    var offset = 0.04;
+    if (low < 0.08) { offset = low - 6.25 * low * low; }
+    color = color - vec3<f32>(offset);
+    let peak = max(color.r, max(color.g, color.b));
+    if (peak < start) { return color; }
+    let d = 1.0 - start;
+    let new_peak = 1.0 - d * d / (peak + d - start);
+    color = color * (new_peak / peak);
+    let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+    return mix(color, vec3<f32>(new_peak), g);
+}
+
+fn tone_curve(x: vec3<f32>) -> vec3<f32> {
+    let code = i32(frame.display.y + 0.5);
+    if (code == 1) { return tone_aces_narkowicz(x); }
+    if (code == 2) { return tone_aces_hill(x); }
+    if (code == 3) { return tone_aces_hill(x / 0.6); }
+    if (code == 4) { return tone_khronos_neutral(x); }
+    return x;
+}
+
+fn d_ggx(n_dot_h: f32, alpha: f32) -> f32 {
+    let a2 = alpha * alpha;
+    let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * d * d, 1e-7);
+}
+
+fn v_smith_ggx_correlated(n_dot_v: f32, n_dot_l: f32, alpha: f32) -> f32 {
+    let a2 = alpha * alpha;
+    let ggx_v = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
+    let ggx_l = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
+    return 0.5 / max(ggx_v + ggx_l, 1e-5);
+}
+
+fn f_schlick(cos_theta: f32, f0: vec3<f32>, f90: f32) -> vec3<f32> {
+    return f0 + (vec3<f32>(f90) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
+
+fn spot_attenuation(light: Light, to_light: vec3<f32>) -> f32 {
+    let spot_direction = normalize(light.direction.xyz);
+    let cos_a = dot(-to_light, spot_direction);
+    let cutoff = cos(light.spot.y);
+    let beam = cos(light.spot.x);
+    let t = clamp((cos_a - cutoff) / max(beam - cutoff, 1e-4), 0.0, 1.0);
+    return t * t;
+}
+
+@fragment
+fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let draw_linear = frame.display.z > 0.5;
+    let exposure = frame.display.x;
+
+    var albedo = object.base_color.rgb;
+    var alpha = object.base_color.a;
+    if (object.params.z > 0.5) {
+        let texel = textureSample(base_texture, base_sampler, input.uv);
+        var rgb = texel.rgb;
+        if (draw_linear) { rgb = srgb_to_linear(rgb); }
+        albedo = albedo * rgb;
+        alpha = alpha * texel.a;
+    }
+    if (object.params.w > 0.5) {
+        albedo = albedo * input.color.rgb;
+        alpha = alpha * input.color.a;
+    }
+
+    if (object.flags.x > 0.5) {
+        var shown = albedo;
+        if (draw_linear) { shown = linear_to_srgb(albedo); } else { shown = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0)); }
+        return vec4<f32>(shown, alpha);
+    }
+
+    var n = normalize(input.normal);
+    if (!front) { n = -n; }
+    let v = normalize(-input.eye);
+    let n_dot_v = max(dot(n, v), 1e-4);
+
+    let metallic = object.params.x;
+    let roughness = clamp(object.params.y, 0.04, 1.0);
+    let alpha_r = roughness * roughness;
+    let f0 = mix(vec3<f32>(DIELECTRIC_F0), albedo, metallic);
+    let f90 = 1.0;
+
+    var diffuse_sum = vec3<f32>(0.0);
+    var specular_sum = vec3<f32>(0.0);
+    let count = min(u32(frame.display.w + 0.5), MAX_LIGHTS);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let light = frame.lights[i];
+        let kind = i32(light.kind.x + 0.5);
+        if (kind == 0) { continue; }
+        var l: vec3<f32>;
+        var attenuation = 1.0;
+        if (kind == 1) {
+            l = normalize(-light.direction.xyz);
+        } else {
+            let to_light = light.position.xyz - input.eye;
+            let dist = length(to_light);
+            l = to_light / max(dist, 1e-4);
+            let a = light.attenuation.xyz;
+            attenuation = 1.0 / max(a.x + a.y * dist + a.z * dist * dist, max(light.kind.w, 1e-4));
+            if (light.attenuation.w > 0.0) {
+                attenuation = attenuation * clamp(1.0 - pow(dist / light.attenuation.w, 4.0), 0.0, 1.0);
+            }
+            if (light.kind.z > 0.0 && dist > light.kind.z) { attenuation = 0.0; }
+            if (kind == 3) { attenuation = attenuation * spot_attenuation(light, l); }
+        }
+        let n_dot_l = max(dot(n, l), 0.0);
+        if (attenuation <= 0.0 || n_dot_l <= 0.0) { continue; }
+        let radiance = light.color.rgb * light.kind.y * attenuation * n_dot_l;
+        let h = normalize(l + v);
+        let n_dot_h = max(dot(n, h), 0.0);
+        let v_dot_h = max(dot(h, v), 0.0);
+        let d = d_ggx(n_dot_h, alpha_r);
+        let vis = v_smith_ggx_correlated(n_dot_v, n_dot_l, alpha_r);
+        let f = f_schlick(v_dot_h, f0, f90);
+        let kd = (vec3<f32>(1.0) - f) * (1.0 - metallic);
+        diffuse_sum = diffuse_sum + kd * albedo * INV_PI * radiance;
+        specular_sum = specular_sum + d * vis * f * radiance;
+    }
+
+    let ambient = frame.ambient.rgb * albedo * (1.0 - metallic);
+    var color = ambient + diffuse_sum + specular_sum + object.emissive.rgb;
+    color = color * exposure;
+    color = tone_curve(color);
+    if (draw_linear) { color = linear_to_srgb(color); } else { color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    return vec4<f32>(color, alpha);
+}

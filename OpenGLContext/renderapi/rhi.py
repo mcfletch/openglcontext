@@ -1,0 +1,346 @@
+"""The render device interface: the objects every modern graphics API has.
+
+Metal, Direct3D 12, Vulkan and WebGPU draw with the same kinds of object that
+OpenGL hides behind its global state: buffers and textures made by a device,
+pipelines that fix the shaders and every piece of fixed-function state before
+a draw, bind groups that hand a pipeline its resources, and render passes that
+say what is drawn into and what happens to it first.  This module is those
+objects as plain data and abstract classes.  A backend implements :class:`Device`;
+:mod:`OpenGLContext.renderapi.webgpu` is the WebGPU one.
+
+Nothing here touches GL.  The GL and ES render passes keep calling GL; they are
+not written against this interface.
+"""
+from __future__ import annotations
+
+import abc
+import enum
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import numpy as np
+
+__all__ = [
+    'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
+    'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
+    'Frame', 'Pipeline', 'PipelineDescription', 'RenderPassEncoder', 'Sampler',
+    'SamplerBinding', 'Texture', 'TextureBinding', 'TextureUsage',
+    'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
+]
+
+
+class DeviceUnavailable(RuntimeError):
+    """No device of the kind asked for can be made on this machine."""
+
+
+class DeviceClosed(RuntimeError):
+    """A device was used after :meth:`Device.close`."""
+
+
+class BufferUsage(enum.Flag):
+    """What a buffer is used for."""
+
+    VERTEX = enum.auto()
+    INDEX = enum.auto()
+    UNIFORM = enum.auto()
+    STORAGE = enum.auto()
+    COPY_SRC = enum.auto()
+    COPY_DST = enum.auto()
+
+
+class TextureUsage(enum.Flag):
+    """What a texture is used for."""
+
+    SAMPLED = enum.auto()
+    RENDER = enum.auto()
+    COPY_SRC = enum.auto()
+    COPY_DST = enum.auto()
+
+
+#: Bytes a pixel of each texture format takes.  Depth formats are not readable
+#: and have no entry.
+_PIXEL_BYTES = {
+    'r8unorm': 1,
+    'rg8unorm': 2,
+    'rgba8unorm': 4,
+    'rgba8unorm-srgb': 4,
+    'bgra8unorm': 4,
+    'r16float': 2,
+    'rgba16float': 8,
+    'r32float': 4,
+    'rgba32float': 16,
+}
+
+
+def bytes_per_pixel(format: str) -> int:
+    """The bytes one pixel of a colour ``format`` takes; ``ValueError`` for one not listed."""
+    try:
+        return _PIXEL_BYTES[format]
+    except KeyError:
+        raise ValueError('no pixel size is known for the texture format %r' % (format,)) from None
+
+
+@dataclass(frozen=True)
+class VertexAttribute:
+    """One vertex input: its WebGPU ``format`` (``float32x3``), byte offset and shader location."""
+
+    format: str
+    offset: int
+    location: int
+
+
+@dataclass(frozen=True)
+class VertexLayout:
+    """One vertex buffer's layout: the bytes between vertices and the attributes in them."""
+
+    stride: int
+    attributes: tuple[VertexAttribute, ...]
+    #: ``'vertex'`` for per-vertex data, ``'instance'`` for per-instance data.
+    step: str = 'vertex'
+
+
+@dataclass(frozen=True)
+class BlendState:
+    """How a fragment combines with the pixel under it."""
+
+    source: str
+    destination: str
+    operation: str = 'add'
+    alpha_source: str = 'one'
+    alpha_destination: str = 'one-minus-src-alpha'
+
+    @classmethod
+    def alpha_over(cls) -> 'BlendState':
+        """Straight alpha over what is there: ``src * a + dst * (1 - a)``."""
+        return cls('src-alpha', 'one-minus-src-alpha')
+
+
+@dataclass(frozen=True)
+class DepthState:
+    """Depth testing: whether the pass writes depth, and the comparison that passes."""
+
+    write: bool = True
+    compare: str = 'less'
+
+
+_TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
+_CULLS = ('none', 'front', 'back')
+_BINDING_KINDS = ('uniform', 'storage', 'texture', 'sampler')
+_STAGES = ('vertex', 'fragment', 'both')
+
+
+@dataclass(frozen=True)
+class BindingLayout:
+    """One slot of a bind group a pipeline reads: its ``kind`` and the stages that see it."""
+
+    index: int
+    kind: str
+    visibility: str
+    #: For a buffer: the draw gives an offset into it, so one buffer holds
+    #: every draw's block (see :attr:`Device.uniform_alignment`).
+    dynamic: bool = False
+
+    def __post_init__(self) -> None:
+        if self.kind not in _BINDING_KINDS:
+            raise ValueError('binding kind %r is not one of %s'
+                             % (self.kind, ', '.join(map(repr, _BINDING_KINDS))))
+        if self.visibility not in _STAGES:
+            raise ValueError('binding visibility %r is not one of %s'
+                             % (self.visibility, ', '.join(map(repr, _STAGES))))
+
+
+@dataclass(frozen=True)
+class PipelineDescription:
+    """Everything a draw fixes before it starts: shaders, vertex inputs, state, targets.
+
+    ``shader`` is the source of one module holding both entry points, in the
+    language the device takes (WGSL for WebGPU).  ``bind_groups`` declares each
+    group's slots, in group order, so the layout does not depend on which of
+    them an entry point happens to read.  ``color_format`` and ``depth_format``
+    are the formats of the render pass the pipeline is used in; a
+    ``depth_format`` of ``None`` is a pass with no depth buffer.
+    """
+
+    shader: str
+    vertex_entry: str
+    fragment_entry: str
+    vertex_layouts: Sequence[VertexLayout] = ()
+    bind_groups: Sequence[Sequence[BindingLayout]] = ()
+    topology: str = 'triangle-list'
+    cull: str = 'none'
+    front_face: str = 'ccw'
+    blend: Optional[BlendState] = None
+    depth: Optional[DepthState] = None
+    color_format: str = 'rgba8unorm'
+    depth_format: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        if self.topology not in _TOPOLOGIES:
+            raise ValueError('topology %r is not one of %s'
+                             % (self.topology, ', '.join(map(repr, _TOPOLOGIES))))
+        if self.cull not in _CULLS:
+            raise ValueError('cull mode %r is not one of %s'
+                             % (self.cull, ', '.join(map(repr, _CULLS))))
+        if self.front_face not in ('ccw', 'cw'):
+            raise ValueError("front_face %r is not 'ccw' or 'cw'" % (self.front_face,))
+
+
+@dataclass(frozen=True)
+class BufferBinding:
+    """A buffer in slot ``index`` of a bind group.
+
+    ``size`` is the bytes a draw sees; the whole buffer where it is None.  A
+    dynamic binding names the size of one block, and each draw's offset says
+    which block.
+    """
+
+    index: int
+    buffer: 'Buffer'
+    size: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class TextureBinding:
+    """A texture in slot ``index`` of a bind group."""
+
+    index: int
+    texture: 'Texture'
+
+
+@dataclass(frozen=True)
+class SamplerBinding:
+    """A sampler in slot ``index`` of a bind group."""
+
+    index: int
+    sampler: 'Sampler'
+
+
+class Buffer(abc.ABC):
+    """A block of device memory."""
+
+    size: int
+
+    @abc.abstractmethod
+    def write(self, data: Any, offset: int = 0) -> None:
+        """Copy ``data``, an array or bytes, into the buffer at byte ``offset``."""
+
+
+class Texture(abc.ABC):
+    """A device image."""
+
+    width: int
+    height: int
+    format: str
+
+    @abc.abstractmethod
+    def write(self, texels: np.ndarray) -> None:
+        """Copy a ``(height, width, channels)`` array into mip level 0."""
+
+
+class Sampler:
+    """How a shader reads a texture: filtering and edge behaviour."""
+
+
+class Pipeline:
+    """Shaders and fixed-function state, compiled once."""
+
+
+class BindGroup:
+    """The resources one group of a pipeline reads."""
+
+
+class RenderPassEncoder(abc.ABC):
+    """The commands of one render pass."""
+
+    @abc.abstractmethod
+    def set_pipeline(self, pipeline: Pipeline) -> None:
+        """Draw with ``pipeline`` from here."""
+
+    @abc.abstractmethod
+    def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
+        """Give group ``index`` of the pipeline ``group``.
+
+        ``offsets`` are the byte offsets into the group's dynamic buffers, in
+        slot order, each a multiple of :attr:`Device.uniform_alignment`.
+        """
+
+    @abc.abstractmethod
+    def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
+        """Read vertex buffer ``slot`` from ``buffer``."""
+
+    @abc.abstractmethod
+    def set_index_buffer(self, buffer: Buffer) -> None:
+        """Read 32-bit indices from ``buffer``."""
+
+    @abc.abstractmethod
+    def draw(self, vertex_count: int, instance_count: int = 1) -> None:
+        """Draw ``vertex_count`` vertices in order."""
+
+    @abc.abstractmethod
+    def draw_indexed(self, index_count: int, instance_count: int = 1) -> None:
+        """Draw ``index_count`` indices of the bound index buffer."""
+
+
+class Frame(abc.ABC):
+    """The commands recorded for one submission."""
+
+    @abc.abstractmethod
+    def render_pass(
+        self, color: Texture, depth: Optional[Texture] = None,
+        clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0),
+    ) -> AbstractContextManager[RenderPassEncoder]:
+        """A pass drawing into ``color`` and ``depth``, cleared first.
+
+        ``clear`` is the colour the target starts as, and ``None`` keeps what
+        it held.  Depth, where there is a texture, starts at 1.  Use as a
+        ``with`` block; the pass ends when it does.
+        """
+
+
+class Device(abc.ABC):
+    """A graphics device: makes resources, records frames, submits them."""
+
+    #: The API this device is: ``'webgpu'``.
+    api: str
+    #: A line naming the adapter, for a log.
+    description: str
+    #: The multiple a dynamic uniform offset has to be.
+    uniform_alignment: int
+
+    @abc.abstractmethod
+    def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:
+        """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``."""
+
+    @abc.abstractmethod
+    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage) -> Texture:
+        """A 2D texture."""
+
+    @abc.abstractmethod
+    def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat') -> Sampler:
+        """A sampler: ``filter`` is ``nearest`` or ``linear``, ``wrap`` is ``repeat``, ``clamp`` or ``mirror``."""
+
+    @abc.abstractmethod
+    def create_pipeline(self, description: PipelineDescription) -> Pipeline:
+        """Compile a pipeline."""
+
+    @abc.abstractmethod
+    def create_bind_group(self, pipeline: Pipeline, index: int, entries: Sequence[Any]) -> BindGroup:
+        """Group ``index`` of ``pipeline`` filled with ``entries``, which are bindings."""
+
+    @abc.abstractmethod
+    def begin_frame(self) -> Frame:
+        """Start recording commands."""
+
+    @abc.abstractmethod
+    def submit(self, frame: Frame) -> None:
+        """Run what ``frame`` recorded."""
+
+    @abc.abstractmethod
+    def read_texture(self, texture: Texture) -> np.ndarray:
+        """``texture`` as a ``(height, width, channels)`` array, top row first."""
+
+    @abc.abstractmethod
+    def close(self) -> None:
+        """Release the device; later use raises :class:`DeviceClosed`."""

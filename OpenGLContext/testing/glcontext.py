@@ -952,6 +952,29 @@ def es_unavailable() -> str | None:
     return _ES_REFUSAL[0]
 
 
+_WEBGPU_REFUSAL: list[Optional[str]] = []
+
+
+def webgpu_unavailable() -> str | None:
+    """Why this machine will not give a WebGPU device, or ``None``.
+
+    One probe device for the process, on the adapter the environment chooses.
+    """
+    if not _WEBGPU_REFUSAL:
+        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+        try:
+            WebGPUDevice.create().close()
+        except rhi.DeviceUnavailable as err:
+            _WEBGPU_REFUSAL.append('no WebGPU device here: %s' % (err,))
+        except Exception as err:               # pragma: no cover - driver-specific
+            _WEBGPU_REFUSAL.append('asking for a WebGPU device here failed: %s' % (err,))
+        else:
+            _WEBGPU_REFUSAL.append(None)
+    return _WEBGPU_REFUSAL[0]
+
+
 def api_unavailable(api: str, profile: str = 'core') -> str | None:
     """Why this machine will not give a context of ``api``, or ``None``.
 
@@ -959,6 +982,8 @@ def api_unavailable(api: str, profile: str = 'core') -> str | None:
     """
     if api == 'gles':
         return es_unavailable()
+    if api == 'webgpu':
+        return webgpu_unavailable()
     return profile_unavailable(profile)
 
 

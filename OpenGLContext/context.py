@@ -785,7 +785,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # Over the class's own declaration, but under what the caller
             # passed: a program that asked for PygameContext meant pygame,
             # whatever its base declared.
-            definition.windowsystem = cls.windowSystemName
+            definition.windowsystem = (
+                'webgpu' if definition.api == 'webgpu' else cls.windowSystemName)
         renderapi_contexts.settle(
             definition, profile_named=_fieldIsSet(definition, 'profile'))
         return definition
@@ -1876,7 +1877,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 self.OnQuit()
                 return 0
         finally:
-            glFlush()
+            if self.windowsystem.drawsWithGL:
+                glFlush()
             self.drawing = None
             self.unsetCurrent()
 
@@ -2163,7 +2165,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.setCurrent()
         try:
             self.viewportDimensions = width, height
-            glViewport(0, 0, int(width), int(height))
+            if self.windowsystem.drawsWithGL:
+                glViewport(0, 0, int(width), int(height))
         finally:
             self.unsetCurrent()
         if self.contextDefinition:

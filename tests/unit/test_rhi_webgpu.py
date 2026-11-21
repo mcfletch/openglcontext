@@ -1,0 +1,354 @@
+"""The render device interface, and the WebGPU device behind it.
+
+The descriptors are plain data and are checked without a device.  The live
+cases make a device on the CPU adapter and draw small pictures: a triangle, a
+depth test, alpha blending, a sampled texture, an indexed draw.  Every picture
+is read back and compared with what the pixels have to be.
+"""
+
+import numpy as np
+import pytest
+
+from OpenGLContext.renderapi import rhi
+
+SHADER = """
+struct Frame { tint: vec4<f32>, };
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(0) var tex: texture_2d<f32>;
+@group(1) @binding(1) var smp: sampler;
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32>, @location(1) uv: vec2<f32>, };
+
+@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) col: vec4<f32>, @location(2) uv: vec2<f32>) -> VOut {
+    var o: VOut;
+    o.p = vec4<f32>(pos, 1.0);
+    o.c = col;
+    o.uv = uv;
+    return o;
+}
+
+@fragment fn flat(i: VOut) -> @location(0) vec4<f32> { return i.c * frame.tint; }
+@fragment fn sampled(i: VOut) -> @location(0) vec4<f32> { return textureSample(tex, smp, i.uv); }
+"""
+
+
+def vertices(*rows):
+    return np.array(rows, dtype=np.float32)
+
+
+QUAD = lambda z, colour: vertices(                       # noqa: E731 a fixture's one-line builder
+    (-1, -1, z, *colour, 0, 1), (1, -1, z, *colour, 1, 1),
+    (1, 1, z, *colour, 1, 0), (-1, 1, z, *colour, 0, 0),
+)
+QUAD_INDICES = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
+LAYOUT = rhi.VertexLayout(stride=36, attributes=(
+    rhi.VertexAttribute('float32x3', 0, 0),
+    rhi.VertexAttribute('float32x4', 12, 1),
+    rhi.VertexAttribute('float32x2', 28, 2),
+))
+
+
+GROUPS = (
+    (rhi.BindingLayout(0, 'uniform', 'both'),),
+    (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),
+)
+
+
+class TestDescriptors:
+    def test_a_binding_layout_names_its_kind_and_stage(self):
+        assert GROUPS[0][0].kind == 'uniform'
+        assert GROUPS[1][1].visibility == 'fragment'
+
+    def test_a_binding_layout_of_an_unknown_kind_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="kind.*'image'"):
+            rhi.BindingLayout(0, 'image', 'fragment')
+
+    def test_a_binding_layout_for_an_unknown_stage_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="visibility.*'geometry'"):
+            rhi.BindingLayout(0, 'uniform', 'geometry')
+
+    def test_a_buffer_usage_is_a_set_of_flags(self):
+        usage = rhi.BufferUsage.VERTEX | rhi.BufferUsage.COPY_DST
+        assert rhi.BufferUsage.VERTEX in usage
+        assert rhi.BufferUsage.INDEX not in usage
+
+    def test_a_vertex_layout_knows_its_stride_and_locations(self):
+        assert LAYOUT.stride == 36
+        assert [a.location for a in LAYOUT.attributes] == [0, 1, 2]
+
+    def test_a_blend_state_is_alpha_over_by_default(self):
+        blend = rhi.BlendState.alpha_over()
+        assert (blend.source, blend.destination) == ('src-alpha', 'one-minus-src-alpha')
+
+    def test_a_pipeline_description_defaults_to_filled_opaque_triangles(self):
+        description = rhi.PipelineDescription(shader=SHADER, vertex_entry='vs',
+                                              fragment_entry='flat', vertex_layouts=(LAYOUT,))
+        assert description.topology == 'triangle-list'
+        assert description.cull == 'none'
+        assert description.blend is None
+        assert description.depth is None
+
+    def test_a_bad_topology_is_refused_by_name(self):
+        with pytest.raises(ValueError, match='topology.*quad-list'):
+            rhi.PipelineDescription(shader='', vertex_entry='v', fragment_entry='f',
+                                    topology='quad-list')
+
+    def test_a_bad_cull_mode_is_refused_by_name(self):
+        with pytest.raises(ValueError, match='cull.*both'):
+            rhi.PipelineDescription(shader='', vertex_entry='v', fragment_entry='f',
+                                    cull='both')
+
+    def test_bytes_per_pixel_of_a_format(self):
+        assert rhi.bytes_per_pixel('rgba8unorm') == 4
+        assert rhi.bytes_per_pixel('rgba16float') == 8
+        with pytest.raises(ValueError, match='rg11'):
+            rhi.bytes_per_pixel('rg11')
+
+
+def webgpu_unavailable():
+    """Why this machine has no WebGPU software adapter, or None where it has one."""
+    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+    try:
+        webgpudevice.WebGPUDevice.create(prefer='software').close()
+    except rhi.DeviceUnavailable as err:
+        return str(err)
+    return None
+
+
+@pytest.fixture(scope='module')
+def device():
+    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    made = webgpudevice.WebGPUDevice.create(prefer='software')
+    yield made
+    made.close()
+
+
+def draw(device, meshes, size=(8, 8), clear=(0.0, 0.0, 0.0, 1.0)):
+    """Each ``(pipeline, vertices, indices, groups)`` drawn in order; the picture read back."""
+    color = device.create_texture(*size, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+    depth = device.create_texture(*size, 'depth24plus', rhi.TextureUsage.RENDER)
+    frame = device.begin_frame()
+    with frame.render_pass(color, depth, clear=clear) as pass_:
+        for pipeline, verts, indices, groups in meshes:
+            pass_.set_pipeline(pipeline)
+            for index, group in enumerate(groups):
+                pass_.set_bind_group(index, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=verts))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=indices))
+            pass_.draw_indexed(len(indices))
+    device.submit(frame)
+    return device.read_texture(color)
+
+
+def tint_group(device, pipeline, tint=(1, 1, 1, 1)):
+    buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(tint, np.float32))
+    return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
+
+
+def texture_group(device, pipeline, texels):
+    texture = device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+    texture.write(texels)
+    sampler = device.create_sampler(filter='nearest', wrap='clamp')
+    return device.create_bind_group(
+        pipeline, 1, [rhi.TextureBinding(0, texture), rhi.SamplerBinding(1, sampler)])
+
+
+def flat_pipeline(device, **overrides):
+    return device.create_pipeline(rhi.PipelineDescription(
+        shader=SHADER, vertex_entry='vs', fragment_entry='flat', vertex_layouts=(LAYOUT,),
+        bind_groups=GROUPS[:1], color_format='rgba8unorm', depth_format='depth24plus', **overrides))
+
+
+class TestDrawing:
+    def test_a_quad_covers_the_target_in_its_colour(self, device):
+        pipeline = flat_pipeline(device)
+        picture = draw(device, [(pipeline, QUAD(0.5, (1, 0, 0, 1)), QUAD_INDICES,
+                                 [tint_group(device, pipeline)])])
+        assert picture.shape == (8, 8, 4)
+        assert (picture == [255, 0, 0, 255]).all()
+
+    def test_the_clear_colour_shows_where_nothing_is_drawn(self, device):
+        picture = draw(device, [], clear=(0.0, 0.0, 1.0, 1.0))
+        assert (picture == [0, 0, 255, 255]).all()
+
+    def test_a_nearer_quad_hides_a_farther_one_whatever_the_order(self, device):
+        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        group = tint_group(device, pipeline)
+        near, far = QUAD(0.2, (0, 1, 0, 1)), QUAD(0.8, (1, 0, 0, 1))
+        for order in ((near, far), (far, near)):
+            picture = draw(device, [(pipeline, v, QUAD_INDICES, [group]) for v in order])
+            assert (picture == [0, 255, 0, 255]).all()
+
+    def test_alpha_blending_mixes_a_translucent_quad_with_what_is_behind(self, device):
+        opaque = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        glass = flat_pipeline(device, depth=rhi.DepthState(write=False, compare='less'),
+                              blend=rhi.BlendState.alpha_over())
+        group = tint_group(device, opaque)
+        picture = draw(device, [
+            (opaque, QUAD(0.8, (1, 0, 0, 1)), QUAD_INDICES, [group]),
+            (glass, QUAD(0.2, (0, 0, 1, 0.5)), QUAD_INDICES, [group]),
+        ])
+        assert abs(int(picture[4, 4, 0]) - 128) <= 1
+        assert abs(int(picture[4, 4, 2]) - 128) <= 1
+
+    def test_a_uniform_changes_the_colour(self, device):
+        pipeline = flat_pipeline(device)
+        picture = draw(device, [(pipeline, QUAD(0.5, (1, 1, 1, 1)), QUAD_INDICES,
+                                 [tint_group(device, pipeline, (0.0, 1.0, 0.0, 1.0))])])
+        assert (picture == [0, 255, 0, 255]).all()
+
+    def test_a_sampled_texture_is_read_by_nearest_filtering(self, device):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=SHADER, vertex_entry='vs', fragment_entry='sampled', vertex_layouts=(LAYOUT,),
+            bind_groups=GROUPS, color_format='rgba8unorm', depth_format='depth24plus'))
+        texels = np.array([[[255, 0, 0, 255], [0, 255, 0, 255]],
+                           [[0, 0, 255, 255], [255, 255, 255, 255]]], np.uint8)
+        picture = draw(device, [(pipeline, QUAD(0.5, (1, 1, 1, 1)), QUAD_INDICES,
+                                 [tint_group(device, pipeline), texture_group(device, pipeline, texels)])])
+        assert tuple(picture[1, 1]) == (255, 0, 0, 255)
+        assert tuple(picture[1, 6]) == (0, 255, 0, 255)
+        assert tuple(picture[6, 1]) == (0, 0, 255, 255)
+        assert tuple(picture[6, 6]) == (255, 255, 255, 255)
+
+    def test_back_faces_can_be_culled(self, device):
+        pipeline = flat_pipeline(device, cull='back', front_face='ccw')
+        group = tint_group(device, pipeline)
+        front = QUAD_INDICES
+        back = QUAD_INDICES.reshape(-1, 3)[:, ::-1].ravel().copy()
+        mesh = QUAD(0.5, (1, 0, 0, 1))
+        shown = draw(device, [(pipeline, mesh, front, [group])])
+        hidden = draw(device, [(pipeline, mesh, back, [group])])
+        assert (shown == [255, 0, 0, 255]).all()
+        assert (hidden == [0, 0, 0, 255]).all()
+
+
+class TestDynamicOffsets:
+    """One uniform buffer holds every draw's block; each draw is given its offset."""
+
+    def pipeline(self, device):
+        groups = ((rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),),)
+        return device.create_pipeline(rhi.PipelineDescription(
+            shader=SHADER, vertex_entry='vs', fragment_entry='flat', vertex_layouts=(LAYOUT,),
+            bind_groups=groups, color_format='rgba8unorm', depth_format='depth24plus'))
+
+    def test_a_binding_layout_can_be_dynamic(self):
+        assert rhi.BindingLayout(0, 'uniform', 'both', dynamic=True).dynamic
+        assert not rhi.BindingLayout(0, 'uniform', 'both').dynamic
+
+    def test_two_draws_read_two_blocks_of_one_buffer(self, device):
+        pipeline = self.pipeline(device)
+        alignment = device.uniform_alignment
+        blocks = bytearray(alignment * 2)
+        blocks[0:16] = np.array([1, 0, 0, 1], np.float32).tobytes()
+        blocks[alignment:alignment + 16] = np.array([0, 1, 0, 1], np.float32).tobytes()
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=bytes(blocks))
+        group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer, size=16)])
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        left = vertices((-1, -1, 0.5, 1, 1, 1, 1, 0, 0), (0, -1, 0.5, 1, 1, 1, 1, 0, 0),
+                        (0, 1, 0.5, 1, 1, 1, 1, 0, 0), (-1, 1, 0.5, 1, 1, 1, 1, 0, 0))
+        right = vertices((0, -1, 0.5, 1, 1, 1, 1, 0, 0), (1, -1, 0.5, 1, 1, 1, 1, 0, 0),
+                         (1, 1, 0.5, 1, 1, 1, 1, 0, 0), (0, 1, 0.5, 1, 1, 1, 1, 0, 0))
+        frame = device.begin_frame()
+        with frame.render_pass(color, depth) as pass_:
+            pass_.set_pipeline(pipeline)
+            for offset, mesh in ((0, left), (alignment, right)):
+                pass_.set_bind_group(0, group, offsets=(offset,))
+                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=mesh))
+                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.draw_indexed(6)
+        device.submit(frame)
+        picture = device.read_texture(color)
+        assert tuple(picture[4, 1]) == (255, 0, 0, 255)
+        assert tuple(picture[4, 6]) == (0, 255, 0, 255)
+
+    def test_the_offset_alignment_is_a_power_of_two_the_device_reports(self, device):
+        alignment = device.uniform_alignment
+        assert alignment >= 16 and alignment & (alignment - 1) == 0
+
+
+class TestTheDeviceItself:
+    def test_it_names_the_adapter(self, device):
+        assert device.description
+        assert device.api == 'webgpu'
+
+    def test_a_buffer_remembers_its_size(self, device):
+        buffer = device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(10, np.float32))
+        assert buffer.size == 40
+
+    def test_a_texture_remembers_its_size_and_format(self, device):
+        texture = device.create_texture(5, 3, 'rgba8unorm', rhi.TextureUsage.SAMPLED)
+        assert (texture.width, texture.height, texture.format) == (5, 3, 'rgba8unorm')
+
+    def test_a_texture_upload_of_the_wrong_shape_is_refused(self, device):
+        texture = device.create_texture(2, 2, 'rgba8unorm',
+                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        with pytest.raises(ValueError, match=r'\(2, 2, 4\).*\(3, 3, 4\)'):
+            texture.write(np.zeros((3, 3, 4), np.uint8))
+
+    def test_a_closed_device_refuses_work(self):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        reason = webgpu_unavailable()
+        if reason:
+            pytest.skip(reason)
+        made = webgpudevice.WebGPUDevice.create(prefer='software')
+        made.close()
+        with pytest.raises(rhi.DeviceClosed):
+            made.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+
+
+class FakeAdapter:
+    def __init__(self, name, kind, backend='Vulkan'):
+        self.info = {'device': name, 'adapter_type': kind, 'backend_type': backend}
+
+
+ADAPTERS = [
+    FakeAdapter('Radeon 8060S (RADV)', 'IntegratedGPU'),
+    FakeAdapter('llvmpipe (LLVM 20)', 'CPU'),
+    FakeAdapter('Radeon 8060S (radeonsi)', 'Unknown', 'OpenGL'),
+]
+
+
+class TestAdapterChoice:
+    @pytest.fixture
+    def choose(self):
+        from OpenGLContext.renderapi.webgpu.device import choose_adapter
+
+        return choose_adapter
+
+    def test_hardware_is_the_default(self, choose):
+        assert choose(ADAPTERS, environ={}).info['device'] == 'Radeon 8060S (RADV)'
+
+    def test_software_asks_for_the_cpu_adapter(self, choose):
+        assert choose(ADAPTERS, prefer='software', environ={}).info['device'].startswith('llvmpipe')
+
+    def test_the_software_environment_the_gl_suite_uses_asks_for_it_too(self, choose):
+        assert choose(ADAPTERS, environ={'LIBGL_ALWAYS_SOFTWARE': '1'}).info['adapter_type'] == 'CPU'
+
+    def test_the_off_spellings_of_that_variable_do_not(self, choose):
+        assert choose(ADAPTERS, environ={'LIBGL_ALWAYS_SOFTWARE': '0'}).info['adapter_type'] != 'CPU'
+
+    def test_the_adapter_variable_outranks_the_argument(self, choose):
+        found = choose(ADAPTERS, prefer='hardware', environ={'OPENGLCONTEXT_WEBGPU_ADAPTER': 'software'})
+        assert found.info['adapter_type'] == 'CPU'
+
+    def test_a_part_of_a_device_name_picks_that_adapter(self, choose):
+        assert choose(ADAPTERS, prefer='radeonsi', environ={}).info['backend_type'] == 'OpenGL'
+
+    def test_a_machine_with_only_the_opengl_backend_still_has_hardware_through_it(self, choose):
+        only_gl = [FakeAdapter('Radeon 8060S (radeonsi)', 'IntegratedGPU', 'OpenGL')]
+        assert choose(only_gl, prefer='hardware', environ={}) is only_gl[0]
+
+    def test_nothing_matching_names_what_was_asked_and_what_exists(self, choose):
+        with pytest.raises(rhi.DeviceUnavailable, match=r"'warp'.*llvmpipe"):
+            choose(ADAPTERS, prefer='warp', environ={})
+
+    def test_no_cpu_adapter_for_software_is_an_error(self, choose):
+        with pytest.raises(rhi.DeviceUnavailable, match="software"):
+            choose([ADAPTERS[0]], prefer='software', environ={})

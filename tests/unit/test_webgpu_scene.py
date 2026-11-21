@@ -1,0 +1,302 @@
+"""What a WebGPU frame is made from, worked out with no device.
+
+The scene's shapes and lights, the camera's matrices in WebGPU's clip space,
+the interleaved vertices, the uniform blocks: all plain arrays and bytes.
+"""
+
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import webgpuscene as scene
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.meshdata import geometry_arrays
+
+
+def perspective(fov=1.0, aspect=1.0, near=0.1, far=100.0):
+    """An OpenGL projection as the engine stores it: row-vector."""
+    f = 1.0 / np.tan(fov / 2.0)
+    m = np.zeros((4, 4))
+    m[0, 0] = f / aspect
+    m[1, 1] = f
+    m[2, 2] = (far + near) / (near - far)
+    m[2, 3] = -1.0
+    m[3, 2] = 2.0 * far * near / (near - far)
+    return m
+
+
+class TestClipSpace:
+    def test_the_near_plane_maps_to_depth_zero_and_the_far_plane_to_one(self):
+        clip = scene.webgpu_clip(perspective(near=0.1, far=100.0))
+        near = np.array([0.0, 0.0, -0.1, 1.0]) @ clip
+        far = np.array([0.0, 0.0, -100.0, 1.0]) @ clip
+        assert near[2] / near[3] == pytest.approx(0.0, abs=1e-6)
+        assert far[2] / far[3] == pytest.approx(1.0, abs=1e-6)
+
+    def test_x_and_y_are_untouched(self):
+        projection = perspective()
+        point = np.array([0.3, -0.2, -5.0, 1.0])
+        gl = point @ projection
+        wgpu = point @ scene.webgpu_clip(projection)
+        assert wgpu[0] == pytest.approx(gl[0])
+        assert wgpu[1] == pytest.approx(gl[1])
+        assert wgpu[3] == pytest.approx(gl[3])
+
+
+class TestUploadLayout:
+    def test_a_row_vector_matrix_is_uploaded_in_c_order(self):
+        matrix = np.arange(16, dtype=np.float64).reshape(4, 4)
+        assert scene.matrix_bytes(matrix) == matrix.astype(np.float32).tobytes()
+
+    def test_wgsl_reads_the_upload_as_the_transpose_and_so_as_a_column_matrix(self):
+        translate = np.eye(4)
+        translate[3, :3] = (1.0, 2.0, 3.0)          # row-vector: p @ M moves p
+        flat = np.frombuffer(scene.matrix_bytes(translate), np.float32)
+        column_major = flat.reshape(4, 4).T         # what WGSL's mat4x4 holds
+        moved = column_major @ np.array([0.0, 0.0, 0.0, 1.0])
+        assert tuple(moved[:3]) == (1.0, 2.0, 3.0)
+
+    def test_the_normal_matrix_keeps_normals_perpendicular_under_a_stretch(self):
+        stretch = np.diag([4.0, 1.0, 1.0, 1.0])
+        flat = np.frombuffer(scene.normal_matrix_bytes(stretch), np.float32).reshape(4, 4).T
+        tangent = np.array([1.0, 1.0, 0.0])
+        normal = np.array([1.0, -1.0, 0.0])
+        assert float(tangent @ normal) == 0.0
+        moved_tangent = tangent @ stretch[:3, :3]
+        moved_normal = flat[:3, :3] @ normal
+        assert float(moved_tangent @ moved_normal) == pytest.approx(0.0, abs=1e-6)
+
+
+class TestVertices:
+    def arrays(self, **extra):
+        found = {'POSITION': np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32),
+                 'NORMAL': np.array([[0, 0, 1]] * 3, np.float32)}
+        found.update(extra)
+        from OpenGLContext.scenegraph.composedgeometry import ComposedArrays
+
+        return ComposedArrays(attributes=found, indices=None)
+
+    def test_a_vertex_is_position_normal_uv_and_colour(self):
+        data, count, indices = scene.vertex_data(self.arrays())
+        assert count == 3
+        assert len(data) == 3 * scene.VERTEX_FLOATS * 4
+        assert scene.VERTEX_FLOATS == 12
+
+    def test_missing_uvs_are_zero_and_missing_colours_are_white(self):
+        data, _count, _indices = scene.vertex_data(self.arrays())
+        rows = np.frombuffer(data, np.float32).reshape(3, 12)
+        assert (rows[:, 6:8] == 0).all()
+        assert (rows[:, 8:12] == 1).all()
+
+    def test_rgb_colours_get_an_opaque_alpha(self):
+        colours = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]], np.float32)
+        data, _count, _indices = scene.vertex_data(self.arrays(COLOR_0=colours))
+        rows = np.frombuffer(data, np.float32).reshape(3, 12)
+        assert (rows[:, 11] == 1).all()
+        assert tuple(rows[1, 8:11]) == (0.0, 1.0, 0.0)
+
+    def test_the_corners_are_indices_or_every_three_vertices(self):
+        _data, _count, indices = scene.vertex_data(self.arrays())
+        assert list(indices) == [0, 1, 2]
+        assert indices.dtype == np.uint32
+
+    def test_a_box_has_thirty_six_corners(self):
+        data, count, indices = scene.vertex_data(geometry_arrays(basenodes.Box(size=(1, 1, 1))))
+        assert len(indices) == 36
+        assert count == 36 or count == 24
+
+    def test_the_vertex_layout_matches_the_shader_inputs(self):
+        layout = scene.VERTEX_LAYOUT
+        assert layout.stride == 48
+        assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
+            (0, 0, 'float32x3'), (1, 12, 'float32x3'), (2, 24, 'float32x2'), (3, 32, 'float32x4')]
+
+
+class TestBlocks:
+    def test_an_object_block_is_two_matrices_and_four_vectors(self):
+        block = scene.pack_object(
+            np.eye(4), {'base_color': (0.5, 0.25, 0.125), 'metallic': 0.1, 'roughness': 0.6,
+                        'emissive': (0.0, 0.0, 1.0), 'unlit': 0},
+            alpha=0.5, textured=True, vertex_colours=False)
+        assert len(block) == scene.OBJECT_BYTES == 192
+        tail = np.frombuffer(block[128:], np.float32).reshape(4, 4)
+        assert tuple(tail[0]) == (0.5, 0.25, 0.125, 0.5)
+        assert tuple(tail[1][:3]) == (0.0, 0.0, 1.0)
+        assert tuple(tail[2]) == pytest.approx((0.1, 0.6, 1.0, 0.0))
+
+    def test_a_frame_block_names_the_lights_in_use(self):
+        lights = [scene.LightRecord(kind=1, direction=(0, 0, -1))]
+        block = scene.pack_frame(np.eye(4), lights, ambient=(0.2, 0.2, 0.2),
+                                 exposure=1.5, tone_curve=1, linear=True)
+        assert len(block) == scene.FRAME_BYTES
+        head = np.frombuffer(block[64:96], np.float32).reshape(2, 4)
+        assert tuple(head[0][:3]) == pytest.approx((0.2, 0.2, 0.2))
+        assert tuple(head[1]) == (1.5, 1.0, 1.0, 1.0)
+
+    def test_more_lights_than_the_shader_holds_are_left_out(self):
+        lights = [scene.LightRecord(kind=1)] * (scene.MAX_LIGHTS + 3)
+        block = scene.pack_frame(np.eye(4), lights, (0, 0, 0), 1.0, 0, True)
+        head = np.frombuffer(block[64:96], np.float32).reshape(2, 4)
+        assert head[1][3] == scene.MAX_LIGHTS
+
+
+class TestLights:
+    def eye_matrix(self):
+        return np.eye(4)
+
+    def lamps(self, *nodes):
+        from OpenGLContext.scenegraph import nodepath
+
+        out = []
+        for node in nodes:
+            out.append((node, nodepath.NodePath([node]), np.eye(4)))
+        return out
+
+    def test_a_directional_light_is_a_direction_in_eye_space(self):
+        light = basenodes.DirectionalLight(direction=(0, -1, 0), intensity=0.5, color=(1, 0.5, 0.25))
+        (record,) = scene.light_records(self.lamps(light), headlight=False)
+        assert record.kind == 1
+        assert record.direction == pytest.approx((0.0, -1.0, 0.0))
+        assert record.intensity == 0.5
+        assert record.color == pytest.approx((1.0, 0.5, 0.25))
+
+    def test_a_point_light_has_a_position_and_attenuation(self):
+        light = basenodes.PointLight(location=(1, 2, 3), attenuation=(1, 0.5, 0.25), radius=40)
+        (record,) = scene.light_records(self.lamps(light), headlight=False)
+        assert record.kind == 2
+        assert record.position == pytest.approx((1.0, 2.0, 3.0))
+        assert record.attenuation == pytest.approx((1.0, 0.5, 0.25))
+        assert record.radius == 40
+
+    def test_a_spot_light_has_cone_angles(self):
+        light = basenodes.SpotLight(location=(0, 3, 0), direction=(0, -1, 0), cutOffAngle=0.7, beamWidth=0.3)
+        (record,) = scene.light_records(self.lamps(light), headlight=False)
+        assert record.kind == 3
+        assert (record.beam_width, record.cutoff_angle) == pytest.approx((0.3, 0.7))
+
+    def test_a_light_that_is_off_lights_nothing(self):
+        light = basenodes.DirectionalLight(on=False)
+        assert scene.light_records(self.lamps(light), headlight=False) == []
+
+    def test_the_headlight_is_a_white_directional_light_along_the_view(self):
+        (record,) = scene.light_records([], headlight=True)
+        assert record.kind == 1
+        assert record.direction == (0.0, 0.0, -1.0)
+        assert record.color == (1.0, 1.0, 1.0)
+
+    def test_the_headlight_follows_the_scene_lights(self):
+        light = basenodes.DirectionalLight()
+        records = scene.light_records(self.lamps(light), headlight=True)
+        assert [r.kind for r in records] == [1, 1]
+        assert records[-1].direction == (0.0, 0.0, -1.0)
+
+    def test_the_view_turns_a_lights_direction(self):
+        from OpenGLContext.scenegraph import nodepath
+
+        light = basenodes.DirectionalLight(direction=(0, 0, -1))
+        turn = np.eye(4)
+        turn[:3, :3] = [[0, 1, 0], [-1, 0, 0], [0, 0, 1]]      # row-vector: d @ R
+        (record,) = scene.light_records([(light, nodepath.NodePath([light]), turn)], headlight=False)
+        assert record.direction == pytest.approx((0.0, 0.0, -1.0))
+        turned = basenodes.DirectionalLight(direction=(1, 0, 0))
+        (record,) = scene.light_records([(turned, nodepath.NodePath([turned]), turn)], headlight=False)
+        assert record.direction == pytest.approx((0.0, 1.0, 0.0))
+
+    def test_the_headlight_rule_is_the_gl_passes(self):
+        assert scene.has_headlight(lights=0) is True
+        assert scene.has_headlight(lights=2) is False
+
+
+class TestWalking:
+    def test_shapes_and_lights_are_found_with_their_transforms(self):
+        box = basenodes.Shape(geometry=basenodes.Box())
+        light = basenodes.PointLight(location=(0, 0, 0))
+        moved = basenodes.Transform(translation=(2, 0, 0), children=[box, light])
+        walked = scene.walk([moved])
+        shapes = [(s, path) for s, path in walked.shapes]
+        lamps = [(n, path) for n, path in walked.lights]
+        assert len(shapes) == 1 and len(lamps) == 1
+        assert shapes[0][0] is box
+        assert np.asarray(shapes[0][1].transformMatrix())[3, :3] == pytest.approx((2.0, 0.0, 0.0))
+
+    def test_a_shape_with_no_geometry_is_not_drawn(self):
+        walked = scene.walk([basenodes.Shape()])
+        assert walked.shapes == []
+
+
+class TestTextures:
+    def test_a_pixel_texture_is_rgba_texels_with_the_first_row_first(self):
+        texture = basenodes.PixelTexture(image=[2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00])
+        texels = scene.texture_texels(texture)
+        assert texels.shape == (2, 2, 4)
+        assert texels.dtype == np.uint8
+        assert tuple(texels[0, 0]) == (255, 0, 0, 255)
+        assert tuple(texels[1, 1]) == (255, 255, 0, 255)
+
+    def test_a_grey_texture_is_grey_in_all_three_channels(self):
+        texture = basenodes.PixelTexture(image=[1, 1, 1, 0x80])
+        assert tuple(scene.texture_texels(texture)[0, 0]) == (128, 128, 128, 255)
+
+    def test_a_grey_alpha_texture_keeps_its_alpha(self):
+        texture = basenodes.PixelTexture(image=[1, 1, 2, 0x8040])
+        assert tuple(scene.texture_texels(texture)[0, 0]) == (128, 128, 128, 64)
+
+    def image_texture(self, array):
+        from PIL import Image
+
+        picture = Image.fromarray(array)
+        picture.info['url'] = 'memory:test'
+        node = basenodes.ImageTexture()
+        node.setImage(picture)
+        return node
+
+    def test_an_image_texture_is_its_pictures_texels_bottom_row_first(self):
+        top, bottom = [255, 0, 0, 255], [0, 0, 255, 255]
+        array = np.array([[top, top], [bottom, bottom]], np.uint8)
+        texels = scene.texture_texels(self.image_texture(array))
+        assert texels.shape == (2, 2, 4)
+        assert tuple(texels[0, 0]) == tuple(bottom)
+        assert tuple(texels[1, 0]) == tuple(top)
+
+    def test_a_node_that_stores_its_top_row_first_keeps_the_pictures_order(self):
+        top, bottom = [255, 0, 0, 255], [0, 0, 255, 255]
+        array = np.array([[top, top], [bottom, bottom]], np.uint8)
+        node = self.image_texture(array)
+        node.TOP_FIRST = True
+        texels = scene.texture_texels(node)
+        assert tuple(texels[0, 0]) == tuple(top)
+
+    def test_an_rgb_picture_is_opaque(self):
+        array = np.zeros((2, 2, 3), np.uint8)
+        array[..., 1] = 200
+        texels = scene.texture_texels(self.image_texture(array))
+        assert (texels[..., 3] == 255).all() and (texels[..., 1] == 200).all()
+
+    def test_an_image_texture_that_has_not_loaded_has_no_texels(self):
+        assert scene.texture_texels(basenodes.ImageTexture()) is None
+
+    def test_a_node_with_no_pixels_has_no_texels(self):
+        assert scene.texture_texels(basenodes.PixelTexture()) is None
+        assert scene.texture_texels(None) is None
+
+
+class TestAmbient:
+    class Context:
+        def __init__(self, **named):
+            self.__dict__.update(named)
+
+    def test_the_pbr_passs_fill_is_none_unless_the_context_names_one(self):
+        assert scene.scene_ambient(self.Context(), document=False) == (0.0, 0.0, 0.0)
+
+    def test_a_grey_level_fills_all_three_channels(self):
+        assert scene.scene_ambient(self.Context(gltf_scene_ambient=0.3), document=False) == (0.3, 0.3, 0.3)
+
+    def test_an_rgb_colour_is_used_as_it_is(self):
+        context = self.Context(gltf_scene_ambient=(0.1, 0.2, 0.3, 0.9))
+        assert scene.scene_ambient(context, document=False) == pytest.approx((0.1, 0.2, 0.3))
+
+    def test_a_document_has_no_fill_whatever_the_context_says(self):
+        assert scene.scene_ambient(self.Context(gltf_scene_ambient=0.5), document=True) == (0.0, 0.0, 0.0)
+
+    @pytest.mark.parametrize('value', ['bright', (1.0, 2.0), float('nan'), None])
+    def test_a_value_that_is_not_a_level_or_a_colour_leaves_the_default(self, value):
+        assert scene.scene_ambient(self.Context(gltf_scene_ambient=value), document=False) == (0.0, 0.0, 0.0)

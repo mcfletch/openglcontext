@@ -46,11 +46,12 @@ def _patch_gl(monkeypatch, width, height, fill, has_back_buffer=True):
     # some earlier test happened to leave one behind.
     monkeypatch.setattr(capture, 'glBindFramebuffer', lambda _t, _f: None)
 
-    def fake_read(_x, y, w, h, _fmt, _typ):
-        # emulate glReadPixels honouring the y-offset + height we pass it
-        return b''.join(bytes(fill(px, y + py)) for py in range(h) for px in range(w))
+    def fake_read(_x, y, w, h):
+        # emulate the read honouring the y-offset + height it is given
+        rows = [[tuple(fill(px, y + py)) for px in range(w)] for py in range(h)]
+        return np.array(rows, dtype=np.uint8)
 
-    monkeypatch.setattr(capture, 'glReadPixels', fake_read)
+    monkeypatch.setattr(capture.glcompat, 'read_pixels_rgb', fake_read)
 
 
 def test_read_back_buffer_flips_to_top_down(monkeypatch):

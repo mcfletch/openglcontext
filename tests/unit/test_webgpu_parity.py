@@ -1,0 +1,77 @@
+"""The same scene drawn on desktop GL and on WebGPU comes out the same.
+
+Both draw the scene with the engine's own camera, lights and material factors,
+with image-based light off (the WebGPU pass has no environment).  The two
+pictures are compared pixel by pixel.  Measured on the CPU rasterisers
+(llvmpipe for GL, lavapipe for WebGPU) the largest difference of any channel in
+any scene is 1 of 255 and the mean is under 0.02: two shader compilers round
+the last bit of a float differently.  The tolerance allows 2, and 0.1% of the
+pixels to differ by more than 1, so a change in the lighting maths fails and a
+compiler's rounding does not.
+"""
+
+import logging
+
+import numpy as np
+import pytest
+
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_scenes as scenes
+
+MAX_DIFFERENCE = 2
+MAX_MEAN = 0.1
+MAX_SHARE_OVER_ONE = 0.001
+
+
+class _Errors(logging.Handler):
+    """The engine's ERROR records during a render."""
+
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append('%s: %s' % (record.name, record.getMessage()[:400]))
+
+
+def render(api, children, **definition):
+    """The last of three frames as ints, and the errors the engine logged drawing them."""
+    errors = _Errors()
+    root = logging.getLogger('OpenGLContext')
+    root.addHandler(errors)
+    try:
+        with scene_context(children, size=scenes.SIZE, api=api, ibl='off', **definition) as context:
+            image = None
+            for _ in range(3):
+                image = drawn_image(context)
+    finally:
+        root.removeHandler(errors)
+    return image.astype(int), errors.messages
+
+
+@pytest.fixture(autouse=True)
+def both_apis_are_available():
+    for api in ('gl', 'webgpu'):
+        reason = api_unavailable(api)
+        if reason:
+            pytest.skip(reason)
+
+
+CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES}
+
+
+@pytest.mark.parametrize('name', sorted(CASES))
+def test_the_picture_matches_desktop_gl(name):
+    definition = scenes.DEFINITIONS.get(name, {})
+    desktop, desktop_errors = render('gl', CASES[name](), **definition)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), **definition)
+    assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
+    assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
+    assert desktop.any(), 'the desktop picture is empty'
+    assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
+    difference = np.abs(desktop - webgpu).max(axis=2)
+    assert difference.max() <= MAX_DIFFERENCE, (
+        '%s: the largest channel difference is %d' % (name, difference.max()))
+    assert float((difference > 1).mean()) <= MAX_SHARE_OVER_ONE
+    assert float(difference.mean()) <= MAX_MEAN
