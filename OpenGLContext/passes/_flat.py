@@ -49,6 +49,7 @@ from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
+from OpenGLContext.passes.variantdraw import VariantSelection
 from vrml.vrml97 import nodetypes
 from vrml import olist
 from vrml.x3d import binding
@@ -134,7 +135,8 @@ def disable_object_id_blend() -> None:
         log.debug("indexed blend disable unavailable: %s", err)
 
 
-def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
+def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
+                    program: Optional[Callable[[Any], Any]] = None) -> list[tuple[Any, Any]]:
     """``(index, record)`` pairs in the order the opaque shapes are drawn.
 
     Grouped by appearance, since a CAD assembly is hundreds of parts sharing a
@@ -145,7 +147,9 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
     land at the same depth the later draw is the one seen, so an order that
     changed from run to run would change the frame. A shape whose appearance
     sets its own blend or depth state comes after the others, so a DepthMode's
-    test is made against the rest of the scene.
+    test is made against the rest of the scene. Where ``program`` says which lit
+    program a record is drawn with, the shapes of one program are drawn together,
+    the programs in the order their first shape comes.
     """
     def material(record: Any) -> Any:
         appearance = getattr(record[5], 'appearance', None)
@@ -155,10 +159,16 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]]) -> list[tuple[Any, Any]]:
         return rendermodes.has_modes(getattr(record[5], 'appearance', None))
 
     rank: dict[Any, int] = {}
+    programs: dict[Any, int] = {}
     for _index, record in opaque:
         rank.setdefault(material(record), len(rank))
-    return sorted(opaque, key=lambda item: (moded(item[1]), rank[material(item[1])],
-                                            -item[1][1][3][2]))
+        if program is not None:
+            programs.setdefault(program(record), len(programs))
+    if program is None:
+        return sorted(opaque, key=lambda item: (moded(item[1]), rank[material(item[1])],
+                                                -item[1][1][3][2]))
+    return sorted(opaque, key=lambda item: (moded(item[1]), programs[program(item[1])],
+                                            rank[material(item[1])], -item[1][1][3][2]))
 
 
 class GatheredPaths( NamedTuple ):
@@ -1017,7 +1027,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # The original toRender index is kept as the stable picking object id.
         opaque: list[tuple[Optional[int], Any]] = [(i, rec) for i, rec in enumerate(toRender)
                   if not rec[0][0] and not (skip and i in skip)]
-        opaque = opaqueDrawOrder(opaque)
+        selection = VariantSelection.for_pass(self, shader, id_map is not None)
+        instancing = bool(getattr(self, 'instancing_enabled', False))
+        # An instanced group is drawn by the program its members need together, so
+        # the shapes batching leaves alone are ordered by program once it is done.
+        opaque = opaqueDrawOrder(
+            opaque, selection.program_key if selection and not instancing else None)
 
         prog = shader.program
 
@@ -1059,11 +1074,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             singles = sorted(((None, rec) for rec in single_recs),
                              key=lambda item: rendermodes.has_modes(
                                  getattr(item[1][5], 'appearance', None)))
+            if selection is not None:
+                groups = selection.grouped(groups)
+                singles = selection.ordered(singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
+            if selection is not None:
+                selection.begin()
             for group in groups:
                 try:
+                    if selection is not None:
+                        prog = selection.select(selection.variant_of_group(group))
                     self._drawInstanceGroup(group, shader, prog, id_map)
                 except Exception as err:
                     self.renderFailed('instanced', group, err)
@@ -1082,6 +1104,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # Whatever moved since it was last drawn is classified against the
         # zones together, before the draws ask one at a time.
         self.refreshZones([record for _obj_index, record in singles])
+        if selection is not None:
+            selection.begin()
         # Draws of pooled meshes are held while the state they share lasts, and made together
         begin = getattr(shader, 'beginDrawQueue', None)
         if begin is not None:
@@ -1091,6 +1115,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                if selection is not None:
+                    prog = selection.select(selection.variant_of(node))
 
                 # A geometry that draws with a program of its own reads none of what is set
                 # here for this one: it is drawn where `self.matrix` says.
@@ -1124,6 +1150,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             end_queue = getattr(shader, 'endDrawQueue', None)
             if end_queue is not None:
                 end_queue()
+            if selection is not None:
+                selection.finish()
 
         shader.unuse()
 
