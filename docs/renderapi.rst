@@ -503,6 +503,12 @@ group 1) in ``Object.scope.y``; the state at index 0 is all zeros, which a draw 
 is 13 vectors of four floats (208 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light and up to 8 planes.
 A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
 
+The fragment stage reads the table, the planes, the zones and the mirror only in a pipeline compiled for them: the shader's ``FEATURES``
+(a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those four, and a pipeline is made for the union of what its draws
+carry (``PipelineDescription.constants``).  A draw with no state is drawn by a pipeline with none of the reads.  Each read left in costs
+a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with all four): a state read in
+a branch of a uniform value is not removed by the driver's compiler, a constant is.
+
 * ``LocalFog`` fogs the siblings in its parent group and their descendants in place of the scene's ``Fog``, the deepest group's where
   they nest, with the fog's own mode, density (the reciprocal of ``visibilityRange`` scaled by the group's matrix) and colour
   (``localfog.fog_for``).  A LocalFog of no range gives its group no fog.  The fragment stage reads the draw's fog in place of the frame's

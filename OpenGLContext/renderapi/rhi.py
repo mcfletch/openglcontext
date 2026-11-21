@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import abc
 import enum
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
@@ -188,6 +188,9 @@ class PipelineDescription:
     #: The formats of further colour targets, which the fragment entry writes to locations 1 and up
     #: and which blend as the first does.
     extra_color_formats: Sequence[str] = ()
+    #: The values of the shader's pipeline-overridable constants (WGSL ``override``), by name.  The fragment stage is
+    #: compiled with them, so a branch on one that is not taken costs the draw nothing.
+    constants: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.topology not in _TOPOLOGIES:

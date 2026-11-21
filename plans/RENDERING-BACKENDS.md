@@ -949,6 +949,14 @@ reads the frame's shadow maps through its own camera, and `ZoneMirrors` is the p
 With planar reflections off, so that a mirror shows the probe, the scenes differ from GL by up to 178 (mean 0.95 to 7.4 over the picture; the polished floor 53, the mirror in fog 31). The default budget is a difference from GL on a machine whose strategy draws many views in one submission
 (16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: water (no WebGPU draw), mirrors reflecting in captures, and `reflectionMilliseconds`.
 
+Increment 2026-11-21 (frame cost, branch `wgpu-parity`): 150 spheres with a sun shadow (1280 by 720, 2 cascades, Radeon 8060S, queue wait included, six alternating runs) took 4.01 ms at `2fb581dd`
+and 4.17 ms at `fb44b3aa`. The CPU side did not move: 60 wgpu calls a frame in both trees, the throughput of 60 frames in flight 2.73 against 2.75 ms, `prepare` 2.24 against 2.28 ms on lavapipe.
+The GPU side did, and a fragment-bound scene shows it (24 large spheres at 3840 by 2160, no shadows): 0.85 ms at `2fb581dd`, 0.87 at the skinning commit, 1.0 with the state table,
+1.07 with zones, 1.15 with mirrors, 1.23 at `fb44b3aa`. `shade` read the draw's state, looped over its planes, and set up the zones and the mirror for every fragment of every draw, a read the driver's compiler cannot remove
+where the index is a value of the draw. The shader's `FEATURES` override (`webgpustate.shader_features`) compiles each of the four out of a pipeline whose draws do not carry it; the fragment-bound scene is 0.86 ms again
+(1.5 ms against 1.9 with shadows) and the 150 spheres are 4.11 ms (4.05 median). The 150, 500 and 1500 sphere frames, with and without shadows, are CPU bound in `shape_draws`, `walk`, `collapse` and, with shadows, `caster_records`
+(`getPoints` 4.5 us and `casts_shadow` twice a shape); a shape's `casts_shadow` is kept in its `_Static` now. The frame times of those six scenes on the adapter agree between the trees to within the run-to-run spread (150: 1.16, 1.18, 1.20 ms; 1500: 14.3, 14.3, 14.7).
+
 Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors and the water wave, both of layers that have no WebGPU draw). The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

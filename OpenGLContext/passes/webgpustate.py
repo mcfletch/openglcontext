@@ -16,7 +16,8 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['MAX_PLANES', 'STATE_BYTES', 'StateTable', 'carries_lightmap', 'fog_depths_of', 'grid_light', 'pack_state', 'state_scope']
+__all__ = ['CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'StateTable', 'ZONES', 'carries_lightmap', 'fog_depths_of', 'grid_light',
+           'pack_state', 'shader_features', 'state_scope']
 
 #: Planes that clip one draw, the GL pass's own limit (``clipscope.MAX_PLANES``).
 MAX_PLANES = 8
@@ -26,6 +27,21 @@ STATE_BYTES = (5 + MAX_PLANES) * 16
 
 #: The state of a draw that has none.
 NO_STATE = bytes(STATE_BYTES)
+
+#: What a lit draw's fragment stage reads of its state, the bits of the shader's ``FEATURES`` constant (``FEATURE_*`` in ``pbr_lit.wgsl``):
+#: the table entry (the LocalFog, the fog depths, the baked light), the planes that clip, the zones' layers and the mirror's reflection.
+#: A pipeline is compiled for the union of what its draws read, so that a draw with none pays for none of it.
+READS_STATE = 1
+CLIPS = 2
+ZONES = 4
+MIRRORS = 8
+
+
+def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool) -> int:
+    """The ``FEATURES`` of a draw whose state is at ``index`` of the table (0 for none), clipped by planes, in zones and reading a mirror."""
+    if not index:
+        return 0
+    return (READS_STATE | (CLIPS if clipped else 0) | (ZONES if zoned else 0) | (MIRRORS if mirrored else 0))
 
 
 def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,

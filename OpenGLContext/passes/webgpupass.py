@@ -57,6 +57,7 @@ import contextlib
 from types import SimpleNamespace
 import functools
 import hashlib
+import operator
 import logging
 import os
 import collections
@@ -347,6 +348,8 @@ class _Draw:
     clipped = False
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
+    #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
+    features = 0
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -446,6 +449,8 @@ class _Static:
         self.back: Optional[_Static] = None
         #: Whether the shape has a bounding volume, which lets the frame's projection be trimmed.
         self.bounded = False
+        #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
+        self.casts = True
         #: Whether its material scatters light beneath its surface (KHR_materials_volume_scatter).
         self.scatters = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
@@ -1712,6 +1717,7 @@ class WebGPUPass:
                 made = _Draw(draw.mesh, block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                              kind='mesh', mapping=draw.mapping, extras=draw.extras)
                 made.skin = draw.skin
+                made.features = draw.features
                 made.pick, made.first_instance = True, offset + len(paths) if draw.pickable else webgpupick.NOTHING
                 picks.append(made)
         return picks, paths
@@ -2162,7 +2168,7 @@ class WebGPUPass:
                 if self._picking:
                     each.path = path
                     each.pickable = bool(getattr(shape, 'pickable', True))
-                each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and shadowmath.casts_shadow(shape)
+                each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
 
@@ -2185,10 +2191,12 @@ class WebGPUPass:
         if static.skin is not None and self._wire is None:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
+        features = 0
         if self._sources and path is not None:
-            tail, planes = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack, mirror)
+            tail, planes, features = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack, mirror)
         elif static.fog_depths:
             tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
+            features = webgpustate.READS_STATE
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
                      webgpuscene.turned_front_face(static.front_face, mirrored != self._flip_winding),
                      static.blended, float(depth), kind=static.kind,
@@ -2198,6 +2206,7 @@ class WebGPUPass:
         made.skin = static.skin if self._wire is None else None
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
+        made.features = features
         made.group_key = static.group_key
         made.scatters = static.scatters
         if static.glass:
@@ -2214,8 +2223,8 @@ class WebGPUPass:
         return made
 
     def stated_tail(self, tail: bytes, static: _Static, shape: Any, path: Any, world: Optional[np.ndarray],
-                    zone_pack: Optional[Any] = None, mirror: int = 0) -> tuple[bytes, Optional[np.ndarray]]:
-        """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes, a light grid or zones, and the planes that clip it.
+                    zone_pack: Optional[Any] = None, mirror: int = 0) -> tuple[bytes, Optional[np.ndarray], int]:
+        """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes, a light grid or zones, the planes that clip it and the ``FEATURES`` its fragments read.
 
         The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the shape's own
         space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own; the zones are
@@ -2234,10 +2243,12 @@ class WebGPUPass:
         if grid is not None and not webgpustate.carries_lightmap(shape):
             light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
         if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror:
-            return tail, planes
+            return tail, planes, 0
         zone = 0 if zone_pack is None else self._zone_states.add(webgpuzones.pack_zone_state(zone_pack))
         block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror)
-        return webgpustate.state_scope(tail, self._states.add(block)), planes
+        index = self._states.add(block)
+        features = webgpustate.shader_features(index, clipped=planes is not None and len(planes) > 0, zoned=zone > 0, mirrored=mirror > 0)
+        return webgpustate.state_scope(tail, index), planes, features
 
     # -- planar reflections ----------------------------------------------------
     def mirrors_enabled(self) -> bool:
@@ -2737,6 +2748,7 @@ class WebGPUPass:
                      kind='mesh', mapping=head.mapping, extras=head.extras)
         draw.instanced, draw.instances = True, count
         draw.scatters = head.scatters
+        draw.features = functools.reduce(operator.or_, (member.features for member in members), 0)
         draw.instance_blocks = b''.join(
             member.block if member.placements is None
             else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
@@ -2751,6 +2763,7 @@ class WebGPUPass:
             return cast(_Static, held)
         made = self.build_static(device, shape)
         made.bounded = self.has_bounds(shape)
+        made.casts = shadowmath.casts_shadow(shape)
         holder = cache.holder(shape, made, _STATIC_KEY)
         _depend_on_fields(holder, shape, [])
         return made
@@ -3296,11 +3309,12 @@ class WebGPUPass:
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow')
+               draw.clipped and draw.kind == 'shadow', draw.features)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
             topology = 'triangle-list'
+            lit = False
             depth = rhi.DepthState(write=not draw.blended, compare='less')
             groups: tuple[Any, ...] = (FRAME_GROUP, PLAIN_GROUP)
             color: Optional[str] = HDR_FORMAT if self._hdr else COLOR_FORMAT
@@ -3352,6 +3366,7 @@ class WebGPUPass:
                     # A depth bias is the offset of polygons: GL's polygon offset does not reach a line or a point.
                     depth = rhi.DepthState(write=True, compare='less')
             else:
+                lit = True
                 stem = 'vertex_instanced' if draw.instanced else 'vertex_main'
                 entries = (stem + '_mapped' if draw.extras and draw.instanced
                            else 'vertex_mapped' if draw.extras else stem,
@@ -3396,7 +3411,7 @@ class WebGPUPass:
                 vertex_layouts=layouts, bind_groups=groups,
                 topology=topology, cull='none' if draw.wire else draw.cull, front_face=draw.front_face,
                 blend=blend, depth=depth, color_format=color, depth_format=depth_format,
-                extra_color_formats=extra))
+                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit else {}))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,

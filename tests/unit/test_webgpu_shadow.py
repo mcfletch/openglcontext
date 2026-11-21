@@ -373,6 +373,20 @@ class TestCulling:
             drawn_image(context)
             return drawn_image(context).astype(int)
 
+    def test_a_shape_made_not_to_cast_after_frames_were_drawn_leaves_the_maps(self):
+        from OpenGLContext.testing.scenes import drawn_image, scene_context
+
+        children = scenes.sun_shadow()
+        sphere = children[-1].children[0]
+        with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            drawn_image(context)
+            before = sum(context._webgpuPass.layer_draw_counts)
+            sphere.castShadow = False
+            drawn_image(context)
+            after = sum(context._webgpuPass.layer_draw_counts)
+        assert before > after
+
 
 class TestWhichLightsReachTheView:
     """A spot or point light whose range does not touch the view's frustum takes no shadow map."""

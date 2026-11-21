@@ -22,6 +22,14 @@
 // Matrices arrive as the engine keeps them, row-vector, and are read by WGSL as
 // the column-vector matrices that are their transposes: `m * v` is v * M.
 
+// What a draw's fragment stage reads of its state (webgpustate.shader_features), set for each pipeline from the draws it serves: a
+// state read, the clip planes, the zones and the mirror.  A bit that is clear compiles its code out of the stage.
+override FEATURES: u32 = 15u;
+const FEATURE_STATE: u32 = 1u;
+const FEATURE_PLANES: u32 = 2u;
+const FEATURE_ZONES: u32 = 4u;
+const FEATURE_MIRRORS: u32 = 8u;
+
 const MAX_LIGHTS: u32 = 8u;
 const PI: f32 = 3.14159265358979;
 const INV_PI: f32 = 0.31830988618379;
@@ -1873,15 +1881,18 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     let unlit = surface.flags.x > 0.5;
     let lights_off = u32(surface.scope.x + 0.5);
     environment_scoped_out = surface.scope.z > 0.5;
-    let state = draw_states[u32(surface.scope.y + 0.5)];
+    // The state is the zero one, which reads as none of its effects, where the pipeline has none of its draws read it.
+    var state: DrawState;
+    if ((FEATURES & FEATURE_STATE) != 0u) { state = draw_states[u32(surface.scope.y + 0.5)]; }
     // The planes of X3D's ClipPlane: a fragment beyond one is where the clip distance of the vertices' interpolation is negative.
-    let plane_count = u32(state.flags.z + 0.5);
+    var plane_count = 0u;
+    if ((FEATURES & FEATURE_PLANES) != 0u) { plane_count = u32(state.flags.z + 0.5); }
     for (var plane = 0u; plane < plane_count; plane = plane + 1u) {
         if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
     }
     // The zones reaching the draw, weighed where the fragment is in the world.
-    mirror_slot = u32(state.grid_ambient.w + 0.5);
-    zone_slot = u32(state.grid_direction.w + 0.5);
+    if ((FEATURES & FEATURE_MIRRORS) != 0u) { mirror_slot = u32(state.grid_ambient.w + 0.5); }
+    if ((FEATURES & FEATURE_ZONES) != 0u) { zone_slot = u32(state.grid_direction.w + 0.5); }
     if (zone_slot > 0u) {
         zone_shares((frame.eye_to_world * vec4<f32>(input.eye, 1.0)).xyz, ibl_mode() > 1.5);
     }

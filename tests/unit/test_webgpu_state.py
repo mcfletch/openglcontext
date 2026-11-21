@@ -306,3 +306,65 @@ class TestEditingAnInput:
                 other = drawn_image(context).astype(int)
         assert pixel(faced).min() > 200, 'the card faces the viewer'
         assert np.abs(faced - other).max() > 100, 'about the x axis the card cannot turn to face a viewer on the x axis'
+
+
+class TestShaderFeatures:
+    """The parts of a draw's state its fragment stage reads, given to the pipeline as the shader's ``FEATURES`` constant."""
+
+    def test_a_draw_with_no_state_reads_none(self):
+        assert webgpustate.shader_features(0, clipped=False, zoned=False, mirrored=False) == 0
+
+    def test_a_draw_with_a_state_reads_the_table_and_what_else_it_names(self):
+        assert webgpustate.shader_features(3, clipped=False, zoned=False, mirrored=False) == webgpustate.READS_STATE
+        everything = webgpustate.shader_features(3, clipped=True, zoned=True, mirrored=True)
+        assert everything == (webgpustate.READS_STATE | webgpustate.CLIPS | webgpustate.ZONES | webgpustate.MIRRORS)
+
+    def test_the_bits_are_the_ones_the_shader_declares(self):
+        from OpenGLContext.passes import webgpupass
+
+        source = webgpupass.shader_source()
+        for name, bit in (('FEATURE_STATE', webgpustate.READS_STATE), ('FEATURE_PLANES', webgpustate.CLIPS),
+                          ('FEATURE_ZONES', webgpustate.ZONES), ('FEATURE_MIRRORS', webgpustate.MIRRORS)):
+            assert 'const %s: u32 = %du;' % (name, bit) in source
+
+
+@pytest.mark.usefixtures('webgpu_is_available')
+class TestPipelinesAreMadeForWhatTheirDrawsRead:
+    """A lit pipeline compiles out the state reads, the planes, the zones and the mirror that none of its draws has."""
+
+    def lit_features(self, children, **definition):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off', **definition) as context:
+            drawn_image(context)
+            device = context.windowsystem.device
+            made = []
+            real = device.create_pipeline
+
+            def record(description):
+                made.append(description)
+                return real(description)
+
+            device.create_pipeline = record
+            webgpu_pass(context)._pipelines.clear()
+            drawn_image(context)
+        return {description.constants['FEATURES'] for description in made
+                if description.fragment_entry in ('fragment_main', 'fragment_instanced')}
+
+    def test_a_plain_scene_is_drawn_with_none(self):
+        assert self.lit_features([seen_from_six(), emissive_ball()]) == {0}
+
+    def test_a_clipped_shape_reads_the_state_and_its_planes_and_a_plain_one_beside_it_none(self):
+        group = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 0)), emissive_ball()])
+        found = self.lit_features([seen_from_six(), group, basenodes.Transform(translation=(0, 3, 0), children=[emissive_ball(0.2)])])
+        assert found == {0, webgpustate.READS_STATE | webgpustate.CLIPS}
+
+    def test_a_local_fog_reads_the_state_alone(self):
+        group = basenodes.Group(children=[LocalFog(color=(1, 0, 0), visibilityRange=9.0), emissive_ball()])
+        assert self.lit_features([seen_from_six(), group]) == {webgpustate.READS_STATE}
+
+    def test_an_instanced_draw_reads_what_any_of_its_shapes_does(self):
+        clipped = basenodes.Group(children=[x3dnodes.ClipPlane(plane=(1, 0, 0, 5)), emissive_ball(0.2)])
+        balls = [emissive_ball(0.2) for _ in range(5)]
+        found = self.lit_features([seen_from_six(), clipped, *balls])
+        assert webgpustate.READS_STATE | webgpustate.CLIPS in found

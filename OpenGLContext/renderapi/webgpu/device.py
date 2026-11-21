@@ -559,6 +559,8 @@ class WebGPUDevice(rhi.Device):
             if description.color_format is not None:
                 targets.extend([target, *extras])
             fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
+            if description.constants:
+                fragment['constants'] = dict(description.constants)
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
             vertex={'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers},
