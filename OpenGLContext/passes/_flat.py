@@ -44,7 +44,7 @@ import numpy
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import lighting, renderoptions
-from OpenGLContext.passes import lightscope
+from OpenGLContext.passes import levelchoice, lightscope
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.debug.logs import getTraceback
@@ -230,11 +230,6 @@ class SGObserver( object ):
     _placings: Optional[dict[int, tuple[Any, Any, Any, Any]]] = None
     #: The frame being drawn, from :meth:`drawingFrame`; None between frames.
     frameState: Optional[FrameState] = None
-    #: What the last :meth:`chooseLevels` chose for: the path generation, the
-    #: level-of-detail fields' generation, the nodes' world matrices as the
-    #: transform cache handed them over, and the cameras. A frame matching all
-    #: four is choosing again what it chose last time.
-    _levelChoice: Optional[tuple[tuple[int, int], list[Any], bytes]] = None
     #: Which copies of each declared set this gather's frustum kept, by ``id``
     #: of the record's path. Belongs to the gather rather than to the shapes: a
     #: depth pass culling against a light must not read the camera's answer.
@@ -1703,40 +1698,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         Each viewer costs one product of the stacked world matrices and two
         array expressions, as a single camera does.
         """
-        paths = self.paths.get( lod.Levelled, () )
-        if not paths or not viewers:
-            return
-        placed = []
-        for path in paths:
-            try:
-                placed.append( (path[-1], path.transformMatrix()) )
-            except Exception as err:
-                self._levelFailed( path[-1], err )
-        if not placed:
-            return
-        own = [ world for _node, world in placed ]
-        if self._levelsAlreadyChosen( viewers, own ):
-            return
-        worlds = asarray( own, 'd' )
-        centres = [ node.distanceCentre() for node, _world in placed ]
-        answers: list[list[tuple[float, float, float]]] = [ [] for _ in placed ]
-        for viewer in viewers:
-            modelviews = worlds @ asarray( viewer.modelview, 'd' )
-            distances = lod.viewer_distances( centres, modelviews )
-            scales = lod.uniform_scales( modelviews )
-            tangents = viewer.tangents( distances )
-            for index, (distance, scale, tangent) in enumerate(
-                    zip( distances, scales, tangents ) ):
-                answers[index].append( ( float(distance), float(scale), float(tangent) ) )
-        for (node, _world), asked in zip( placed, answers ):
-            try:
-                if len( asked ) == 1:
-                    node.selectAt( *asked[0] )
-                else:
-                    node.show( lod.finest(
-                        [ node.levelAt( *numbers ) for numbers in asked ] ) )
-            except Exception as err:
-                self._levelFailed( node, err )
+        self.levels.choose( self.paths.get( lod.Levelled, () ), viewers, self._pathGeneration )
 
     def faceBillboards( self, modelview: Any ) -> None:
         """Turn every Billboard toward the camera whose modelview is ``modelview``
@@ -1755,56 +1717,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     #: What turns the Billboards, holding what each was last turned for.
     _facing: Optional[billboard.Facing] = None
 
-    #: The level-of-detail nodes already reported as unable to choose a level.
-    _levelsFailed: Optional['weakref.WeakSet[Any]'] = None
+    #: What chooses the level of each LOD node of a frame, made when the first is chosen.
+    _levels: Optional[levelchoice.LevelChoice] = None
 
-    def _levelFailed( self, node: Any, err: Exception ) -> None:
-        """Report a node that could not choose its level, once for that node.
-
-        It is asked again every frame, and fails the same way every frame.
-        """
-        failed = self._levelsFailed
-        if failed is None:
-            failed = self._levelsFailed = weakref.WeakSet()
-        try:
-            if node in failed:
-                return
-            failed.add( node )
-        except TypeError:
-            pass                    # a node that cannot be referred to weakly
-        log.warning( 'could not place an LOD node: %s', err )
-
-    def _levelsAlreadyChosen( self, viewers: Sequence['lod.Viewer'],
-                              own: list[Any] ) -> bool:
-        """Whether this frame's levels are the ones already chosen.
-
-        Nothing moved, no camera did either and no field deciding a level was
-        set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every
-        node would work out the coverage it worked out last frame and announce
-        no change. How
-        often that holds is the application's business; asking costs one
-        identity comparison per node, because the scenegraph's transform cache
-        hands back the same matrix object while a node is unmoved.
-
-        The matrices themselves are kept rather than their ``id()`` values: a freed
-        matrix's address can be handed to the one that replaced it, and a
-        comparison against an address nothing holds would then read a move as a
-        stillness. Holding them also costs one frame of four-by-fours.
-        """
-        previous = self._levelChoice
-        generations = ( self._pathGeneration, lod.level_generation() )
-        camera = b''.join(
-            asarray( viewer.modelview, 'f' ).tobytes()
-            + array( (viewer.tangent, float(viewer.orthographic)), 'd' ).tobytes()
-            for viewer in viewers )
-        if ( previous is not None
-             and previous[0] == generations
-             and previous[2] == camera
-             and len(previous[1]) == len(own)
-             and all( a is b for a, b in zip( previous[1], own ) ) ):
-            return True
-        self._levelChoice = ( generations, own, camera )
-        return False
+    @property
+    def levels( self ) -> levelchoice.LevelChoice:
+        """The pass's level choice, which holds what the last frame's was made from."""
+        if self._levels is None:
+            self._levels = levelchoice.LevelChoice()
+        return self._levels
 
     def fieldOfView( self ) -> Optional[float]:
         """The viewer's vertical field of view in degrees, where it has one.

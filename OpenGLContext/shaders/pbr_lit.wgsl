@@ -23,13 +23,14 @@
 // the column-vector matrices that are their transposes: `m * v` is v * M.
 
 // What a draw's fragment stage reads of its state (webgpustate.shader_features), set for each pipeline from the draws it serves: a
-// state read, the clip planes, the zones, the mirror and the water's wave.  A bit that is clear compiles its code out of the stage.
+// state read, the clip planes, the zones, the mirror, the water's wave and the octahedral impostor's card.  A bit that is clear compiles its code out of the stage.
 override FEATURES: u32 = 15u;
 const FEATURE_STATE: u32 = 1u;
 const FEATURE_PLANES: u32 = 2u;
 const FEATURE_ZONES: u32 = 4u;
 const FEATURE_MIRRORS: u32 = 8u;
 const FEATURE_WAVES: u32 = 16u;
+const FEATURE_CARDS: u32 = 32u;
 
 const MAX_LIGHTS: u32 = 8u;
 const PI: f32 = 3.14159265358979;
@@ -117,6 +118,9 @@ struct DrawState {
     // flow in x and z, and the time.  A wavelength of 0 is a draw that is not water.
     wave0: vec4<f32>,
     wave1: vec4<f32>,
+    // an octahedral impostor: x the views along a side of its atlas (0 for a draw that is not one), y 1 for the upper hemisphere only, z the inset of
+    // a view's tile, half a texel of the atlas
+    card: vec4<f32>,
 }
 
 // What a mirror in a view reads its reflection through (reflectionplanner.Lookup).
@@ -431,6 +435,22 @@ fn wave_ripple(surface: vec2<f32>, footprint: f32, wave0: vec4<f32>, wave1: vec4
     return slope;
 }
 
+// Where on the unit square a direction's baked view lives (octahedral.direction_to_uv; pbr.vert's octahedralUV).
+fn octahedral_uv(direction: vec3<f32>, hemi: bool) -> vec2<f32> {
+    var d = normalize(direction);
+    if (hemi) { d.y = abs(d.y); }
+    d = d / (abs(d.x) + abs(d.y) + abs(d.z));
+    var uv: vec2<f32>;
+    if (hemi) {
+        uv = vec2<f32>(d.x + d.z, d.z - d.x);
+    } else if (d.y >= 0.0) {
+        uv = d.xz;
+    } else {
+        uv = vec2<f32>((1.0 - abs(d.z)) * select(-1.0, 1.0, d.x >= 0.0), (1.0 - abs(d.x)) * select(-1.0, 1.0, d.z >= 0.0));
+    }
+    return clamp(uv * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+}
+
 fn place(input_vertex: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     var input = input_vertex;
     var out: VertexOutput;
@@ -441,15 +461,32 @@ fn place(input_vertex: MappedInput, surface: Object, instance: u32) -> VertexOut
         input.normal = moved.normal;
         out.surface = input.position.xz;
     }
-    let placed = surface.model_view * vec4<f32>(input.position, 1.0);
-    out.eye = placed.xyz;
-    out.clip = frame.projection * placed;
+    var placed = surface.model_view * vec4<f32>(input.position, 1.0);
     // Normalised here as pbr.vert does: vertices whose normals the matrix leaves of different lengths (a non-uniform
     // scale) then interpolate the same weights.
     let turned = (surface.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
     let turned_length = length(turned);
     out.normal = select(turned, turned / turned_length, turned_length > 0.0);
     out.uv = input.uv;
+    if ((FEATURES & FEATURE_CARDS) != 0u) {
+        let card = draw_states[u32(surface.scope.y + 0.5)].card;
+        if (card.x > 0.0) {
+            // An octahedral impostor: the quad hangs off the object's origin, turned flat to the viewer and as large as the model it stands
+            // for, showing the view of the atlas that matches the direction the object is looked at from, half a texel in from the tile's edge.
+            let mv = surface.model_view;
+            let origin = (mv * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
+            let scale = (length(mv[0].xyz) + length(mv[1].xyz) + length(mv[2].xyz)) / 3.0;
+            let to_eye = transpose(mat3x3<f32>(mv[0].xyz, mv[1].xyz, mv[2].xyz)) * (-origin);
+            let views = card.x;
+            let cell = floor(min(octahedral_uv(to_eye, card.y > 0.5) * views, vec2<f32>(views - 0.001)));
+            let side = 1.0 / views;
+            placed = vec4<f32>(origin + vec3<f32>(input.position.xy * scale, 0.0), 1.0);
+            out.normal = vec3<f32>(0.0, 0.0, 1.0);
+            out.uv = cell * side + card.z + input.uv * (side - 2.0 * card.z);
+        }
+    }
+    out.eye = placed.xyz;
+    out.clip = frame.projection * placed;
     if (mapping.layer_generator.x > 0u) {
         // X3D's TextureCoordinateGenerator makes the first coordinate set from the vertex.
         out.uv = tex_gen_make(mapping.layer_generator.x, mapping.layer_generator_parameters[0],

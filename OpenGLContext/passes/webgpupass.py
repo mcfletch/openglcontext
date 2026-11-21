@@ -69,7 +69,7 @@ import numpy as np
 
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
-    clipscope, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
@@ -459,6 +459,8 @@ class _Static:
         self.casts = True
         #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
         self.wave: Any = None
+        #: The vector that draws the shape as an octahedral impostor's card (``webgpustate.card_row``), None for a shape that is not one.
+        self.card: Optional[np.ndarray] = None
         #: Whether its material scatters light beneath its surface (KHR_materials_volume_scatter).
         self.scatters = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
@@ -697,6 +699,12 @@ class WebGPUPass:
         self._projection = np.identity(4)
         #: The last walk's paths, kept so each answers its transform from the scenegraph's cache.
         self._paths: dict = {}
+        #: The scene's top-level nodes of the frame being prepared, which a walk starts from again when a level changes.
+        self._nodes: Iterable[Any] = ()
+        #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
+        self._levels = levelchoice.LevelChoice()
+        self._levelled: list[Any] = []
+        self._level_generation = 0
         self._held_worlds: list = []
         self._viewpoint_keys: list[tuple] = []
         self._viewpoint_paths: list[Any] = []
@@ -1238,7 +1246,7 @@ class WebGPUPass:
         self._frames += 1
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
-        nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
+        nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
         walked = webgpuscene.walk(nodes, self._paths)
         self.stats.reset()
         self._states.reset()
@@ -1257,6 +1265,7 @@ class WebGPUPass:
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
+            walked = self.level_walk(walked, None, window)
             self.face_billboards(walked, None, window)
             self.place_layouts(walked, None, window)
             mirror_views = self.plan_mirror_views(context, scene, walked, None, window)
@@ -1370,6 +1379,8 @@ class WebGPUPass:
         navigated = next((part for part in parts if part.navigated), parts[0])
         active = self._part_state.restrict(walked, navigated)
         bound = self.bind_cameras(context, scene, active)
+        walked = self.level_walk(walked, parts, window)
+        active = self._part_state.restrict(walked, navigated)
         shadows_for = next((part for part in parts if part.fitted and part.navigated), navigated)
         for part in parts:
             if not part.driven:
@@ -1399,6 +1410,27 @@ class WebGPUPass:
                     plan.shadow_block = webgpushadow.pack_shadows(primary.shadows, plan.model_view)
         primary.stack = plans
         return primary
+
+    def level_walk(self, walked: Any, parts: Optional[list[webgpuparts.Part]], window: tuple[int, int]) -> Any:
+        """``walked``, or the walk of the scene again where choosing the LOD nodes' levels for this frame's cameras changed one.
+
+        The cameras are the context's, or those of each part of the frame; a node draws the finest level any of them asks for, as the GL pass chooses.
+        """
+        if not walked.levelled:
+            return walked
+        from OpenGLContext.scenegraph import lod  # noqa: PLC0415 kept with its use
+
+        viewers = []
+        for part in ([None] if parts is None else parts):
+            with (contextlib.nullcontext() if part is None else webgpuparts.camera_context(part, window)):
+                projection, model_view = self.camera(self.context, None, None if part is None else part.camera)
+            platform = self.context.getViewPlatform() if part is None or part.camera is None else part.camera
+            viewers.append(lod.viewer_for(platform, model_view, projection))
+        if len(self._levelled) != len(walked.levelled) or any(a is not b for a, b in zip(self._levelled, walked.levelled, strict=True)):
+            self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
+        if not self._levels.choose(walked.levelled, viewers, self._level_generation):
+            return walked
+        return webgpuscene.walk(self._nodes, self._paths)
 
     def face_billboards(self, walked: Any, parts: Optional[list[webgpuparts.Part]], window: tuple[int, int]) -> None:
         """Turn the scene's Billboards toward the camera, as the GL pass turns them once a frame.
@@ -2201,7 +2233,7 @@ class WebGPUPass:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
         features = 0
-        if (self._sources or static.wave is not None) and path is not None:
+        if (self._sources or static.wave is not None or static.card is not None) and path is not None:
             tail, planes, features = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack, mirror)
         elif static.fog_depths:
             tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
@@ -2253,13 +2285,15 @@ class WebGPUPass:
         if grid is not None and not webgpustate.carries_lightmap(shape):
             light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
         wave = webgpustate.wave_rows(static.wave)
-        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror and wave is None:
+        card = static.card
+        if (fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror
+                and wave is None and card is None):
             return tail, planes, 0
         zone = 0 if zone_pack is None else self._zone_states.add(webgpuzones.pack_zone_state(zone_pack))
-        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror, wave=wave)
+        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror, wave=wave, card=card)
         index = self._states.add(block)
         features = webgpustate.shader_features(index, clipped=planes is not None and len(planes) > 0, zoned=zone > 0, mirrored=mirror > 0,
-                                               waved=wave is not None)
+                                               waved=wave is not None, carded=card is not None)
         return webgpustate.state_scope(tail, index), planes, features
 
     # -- planar reflections ----------------------------------------------------
@@ -2885,6 +2919,8 @@ class WebGPUPass:
         static.weighted = bool(shape.drawsWeighted())
         if getattr(geometry, 'waveStyle', None):
             static.wave = geometry
+        atlas = maps.get('baseColor') or maps.get('emissive')
+        static.card = webgpustate.card_row(material, 1 if atlas is None or atlas.texels is None else atlas.texels.shape[1])
         # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.
         static.group_key = None if routed.glass or sides or static.skin is not None or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)

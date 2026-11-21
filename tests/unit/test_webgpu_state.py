@@ -19,7 +19,7 @@ class TestPackedState:
 
     def test_a_draw_with_none_has_a_block_of_zeros_of_the_size_the_shader_reads(self):
         assert webgpustate.pack_state() == bytes(webgpustate.STATE_BYTES)
-        assert webgpustate.STATE_BYTES == 15 * 16
+        assert webgpustate.STATE_BYTES == 16 * 16
 
     def test_a_local_fog_is_its_colour_density_and_its_mode_plus_one(self):
         rows = self.vectors(webgpustate.pack_state(fog=(FOG_LINEAR, 0.25, (1.0, 0.5, 0.0))))

@@ -329,6 +329,8 @@ OpenGLContext/
 │   │                 # -- docs/x3d.rst
 │   ├── clippass.py   # The pass's side: each draw given its planes, the
 │   │                 # shaders' clip distances or glClipPlane
+│   ├── levelchoice.py # Which level each LOD node of a frame draws, from the
+│   │                 # frame's cameras -- no GL -- docs/lod.rst
 │   ├── zonepass.py   # The pass's side of zones: placing them each frame,
 │   │                 # what each draw is given, captures -- docs/zones-internals.rst
 │   ├── zonelayers.py # What zones give a draw, a camera, a listener -- no GL

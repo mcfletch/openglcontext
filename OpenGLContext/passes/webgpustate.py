@@ -1,10 +1,10 @@
-"""What a few draws of a WebGPU frame have that the others do not: a LocalFog, ClipPlanes, a baked light, a fog depth for each vertex and the wave of water.
+"""What a few draws of a WebGPU frame have that the others do not: a LocalFog, ClipPlanes, a baked light, a fog depth for each vertex the wave of water and the card of an octahedral impostor.
 
 A lit draw carries an index into the frame's table of states in the second float of the object block's scope row (``Object.scope.y``).
-The state at index 0 is all zeros, which is what a draw with none of these reads.  A state is 15 vectors of four floats
+The state at index 0 is all zeros, which is what a draw with none of these reads.  A state is 16 vectors of four floats
 (``DrawState`` in ``shaders/pbr_lit.wgsl``): the LocalFog's colour and density; its mode plus one, whether the geometry has a
 FogCoordinate, how many planes clip the draw and whether the light grid lights it; the grid's light at the object; and up to
-8 planes in the object's own space, and the water's wave: two vectors.
+8 planes in the object's own space, the water's wave (two vectors) and the impostor's card (one).
 
 The state is worked out with no device: :func:`pack_state` for one draw, :class:`StateTable` for the draws of a frame, and
 :func:`grid_light` and :func:`carries_lightmap` for the baked light.  The GL pass's own scope rules
@@ -16,14 +16,14 @@ from typing import Any, Optional
 
 import numpy as np
 
-__all__ = ['CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'StateTable', 'WAVES', 'ZONES', 'carries_lightmap', 'fog_depths_of',
+__all__ = ['CARDS', 'CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'StateTable', 'WAVES', 'ZONES', 'card_row', 'carries_lightmap', 'fog_depths_of',
            'grid_light', 'pack_state', 'raised', 'shader_features', 'state_scope', 'wave_reach', 'wave_rows']
 
 #: Planes that clip one draw, the GL pass's own limit (``clipscope.MAX_PLANES``).
 MAX_PLANES = 8
 
 #: Bytes of one state: ``DrawState``'s 13 vectors.
-STATE_BYTES = (5 + MAX_PLANES + 2) * 16
+STATE_BYTES = (5 + MAX_PLANES + 3) * 16
 
 #: The state of a draw that has none.
 NO_STATE = bytes(STATE_BYTES)
@@ -36,13 +36,14 @@ CLIPS = 2
 ZONES = 4
 MIRRORS = 8
 WAVES = 16
+CARDS = 32
 
 
-def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool, waved: bool = False) -> int:
-    """The ``FEATURES`` of a draw whose state is at ``index`` of the table (0 for none), clipped by planes, in zones, reading a mirror and moved by a wave."""
+def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool, waved: bool = False, carded: bool = False) -> int:
+    """The ``FEATURES`` of a draw whose state is at ``index`` of the table (0 for none), clipped by planes, in zones, reading a mirror, moved by a wave and drawn as an impostor's card."""
     if not index:
         return 0
-    return (READS_STATE | (CLIPS if clipped else 0) | (ZONES if zoned else 0) | (MIRRORS if mirrored else 0) | (WAVES if waved else 0))
+    return (READS_STATE | (CLIPS if clipped else 0) | (ZONES if zoned else 0) | (MIRRORS if mirrored else 0) | (WAVES if waved else 0) | (CARDS if carded else 0))
 
 
 #: Each train's share of the amplitude (``WAVE_TRAINS`` of ``pbr_lit.wgsl``), which sum to the highest the surface rises.
@@ -64,6 +65,18 @@ def raised(corners: Any, reach: float) -> np.ndarray:
     return found
 
 
+def card_row(material: Any, width: int) -> Optional[np.ndarray]:
+    """The vector that draws a shape of ``material`` as an octahedral impostor's card, or None for a material that is not one.
+
+    The views along a side of the atlas, 1 for the upper hemisphere only, and half a texel of an atlas ``width`` texels across: a view's tile is
+    read from that far inside its edge, so the filter does not reach the view next door.
+    """
+    views = int(getattr(material, 'octahedralViews', 0) or 0)
+    if views <= 0:
+        return None
+    return np.array([views, 1.0 if getattr(material, 'octahedralHemi', True) else 0.0, 0.5 / max(float(width), 1.0), 0.0], dtype=np.float32)
+
+
 def wave_rows(geometry: Any) -> Optional[np.ndarray]:
     """The two vectors of the wave a water ``geometry`` is moved by, or None for a geometry that is not water.
 
@@ -79,7 +92,7 @@ def wave_rows(geometry: Any) -> Optional[np.ndarray]:
 
 def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,
                planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0, mirror: int = 0,
-               wave: Optional[np.ndarray] = None) -> bytes:
+               wave: Optional[np.ndarray] = None, card: Optional[np.ndarray] = None) -> bytes:
     """The state of a draw as the bytes of a ``DrawState``.
 
     ``fog`` is a LocalFog's ``(mode, density, colour)`` as :meth:`~OpenGLContext.scenegraph.fog.FogCurve.fogParameters` answers
@@ -87,9 +100,9 @@ def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = No
     clip it, at most :data:`MAX_PLANES` of them; ``grid`` the ``(ambient, directional, direction)`` of the light grid at the object;
     ``zone`` the index of the zones that reach it in the table of zone states (:mod:`~OpenGLContext.passes.webgpuzones`) and ``mirror`` the
     index of the reflection it reads in the table of mirror states (:mod:`~OpenGLContext.passes.webgpumirrors`), 0 for none.  ``wave`` is the
-    two vectors :func:`wave_rows` makes, in the last two rows.
+    two vectors :func:`wave_rows` makes and ``card`` the vector :func:`card_row` makes, in the last three rows.
     """
-    block = np.zeros((5 + MAX_PLANES + 2, 4), dtype=np.float32)
+    block = np.zeros((5 + MAX_PLANES + 3, 4), dtype=np.float32)
     if fog is not None:
         mode, density, colour = fog
         block[0] = (*colour[:3], density)
@@ -108,7 +121,9 @@ def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = No
     block[4, 3] = float(zone)
     block[2, 3] = float(mirror)
     if wave is not None:
-        block[5 + MAX_PLANES:] = wave
+        block[5 + MAX_PLANES:7 + MAX_PLANES] = wave
+    if card is not None:
+        block[7 + MAX_PLANES] = card
     return block.tobytes()
 
 

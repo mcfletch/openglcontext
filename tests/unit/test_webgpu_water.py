@@ -25,8 +25,8 @@ class TestTheWaveOfADraw:
     def test_the_rows_are_the_last_two_vectors_of_a_state(self):
         rows = webgpustate.wave_rows(water.sheet(CHOPPY, when=1.0))
         block = np.frombuffer(webgpustate.pack_state(wave=rows), dtype=np.float32).reshape(-1, 4)
-        assert block[-2:].tolist() == rows.tolist()
-        assert not block[:-2].any()
+        assert block[-3:-1].tolist() == rows.tolist()
+        assert not block[:-3].any() and not block[-1].any()
 
     def test_the_wave_is_a_bit_of_the_features(self):
         assert webgpustate.shader_features(2, clipped=False, zoned=False, mirrored=False, waved=True) == (

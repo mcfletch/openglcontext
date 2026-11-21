@@ -500,12 +500,12 @@ Local fog, clip planes, fog coordinates, baked light and billboards
 A lit draw reads four things that belong to the draw and not to the frame, as ``pbr.frag`` and ``pbr.vert`` read them
 (``webgpustate``).  The draws of a frame that have any of them are given an index into a table of states (a storage buffer, binding 31 of
 group 1) in ``Object.scope.y``; the state at index 0 is all zeros, which a draw with none reads, and equal states are one entry.  A state
-is 15 vectors of four floats (240 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light, up to 8 planes and the
+is 16 vectors of four floats (256 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light, up to 8 planes and the
 water's wave (:ref:`webgpu-water`).
 A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
 
-The vertex and fragment stages read the table, the planes, the zones, the mirror and the wave only in a pipeline compiled for them: the shader's
-``FEATURES`` (a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those five, and a pipeline is made for the union of what its draws
+The vertex and fragment stages read the table, the planes, the zones, the mirror, the wave and the impostor's card only in a pipeline compiled for them: the shader's
+``FEATURES`` (a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those six, and a pipeline is made for the union of what its draws
 carry (``PipelineDescription.constants``).  A draw with no state is drawn by a pipeline with none of the reads.  Each read left in costs
 a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with the first four): a state read in
 a branch of a uniform value is not removed by the driver's compiler, a constant is.
@@ -650,6 +650,27 @@ The 17 scenes of ``tests/unit/webgpu_water_scenes.py`` (still, breeze, choppy an
 water built with the wave in its vertices, a shore the sheet reflects, a lake to the horizon, a river, a bed under the sheet, the shadow of the wave, a
 camera under water and under slime, and the medium switched off) match desktop GL to 1 of 255 over most of the picture, up to 9 on at most 11 pixels at a crest, a reflected edge or a shadow's edge, with a mean difference of 0.09
 to 0.53: the ripple is a sum of sines and cosines of arguments in the hundreds of radians, which the two compilers round differently.
+
+.. _webgpu-lod:
+
+Levels of detail and impostors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``LOD`` and ``ScreenCoverageLOD`` (:doc:`lod`) draw the level the frame's cameras choose.  The pass finds the LOD nodes in its walk, and once
+the frame's camera is bound (each part's, for a window of several views or a layer stack) it asks ``levelchoice.LevelChoice``, the choice the GL passes make
+with no GL in it, which level each node draws: the finest any camera asks for, by distance for an ``LOD`` and by the share of the window's height
+the node's bounding sphere spans for a ``ScreenCoverageLOD``, with the node's hysteresis.  A frame in which a level changes walks the scene again; a
+frame that changes none walks it once.  The shadow maps and the pick pass see the level the camera chose.
+
+A material with ``octahedralViews`` is an impostor: its draw carries the atlas's views along a side, its layout and half a texel of the atlas in the
+card row of its state, and the vertex stage (``place`` in ``pbr_lit.wgsl``, from ``pbr.vert``) hangs the quad off the object's origin turned flat to the
+viewer, scaled by the model-view's mean scale, with the texture coordinate moved into the tile of the direction it is looked at from
+(``octahedral_uv``, the arithmetic of ``scenegraph/octahedral.py``).  Impostors of one material may be one instanced draw.  An impostor casts no
+shadow, as on GL (``shadowmath.casts_shadow``).
+
+The 22 scenes of ``tests/unit/webgpu_lod_scenes.py`` (a distance and a coverage node near, in the middle, far and below every coverage, a centre, a row
+of nodes, a node in a scaled group, the shadow of a far level, and cards turned about two axes, seen from below on a hemisphere and a sphere atlas, with a
+cut-out, lit, scaled, instanced, and as the last level of a chain) match desktop GL to 1 of 255.
 
 .. _webgpu-gaps:
 

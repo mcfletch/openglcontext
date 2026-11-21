@@ -964,6 +964,11 @@ The shadow scenes found a defect on desktop GL: `Shape._render_shader` returned 
 mean picture level 21.5 against 28.2 for the same wave built into the vertices), and a wave left set on the depth program by one caster stayed set for the instanced groups of the next frame. The shadow branch sets the wave of every caster now and
 `_renderDepthGroup` clears it (`tests/unit/test_water_shadow.py`, both APIs).
 
+Increment 2026-11-21 (levels of detail and impostors, branch `wgpu-parity`): the pass did not choose the levels of `LOD` and `ScreenCoverageLOD` nodes, so every chain drew its finest level. The choice is
+`passes/levelchoice.py` now (`LevelChoice`, moved out of `FlatPass.chooseLevels` and shared by the GL passes), made once the frame's cameras are bound, with a second walk where a level changed (`WebGPUPass.level_walk`).
+An octahedral impostor is a card in the vertex stage (`FEATURE_CARDS`, `card` row of the state, `octahedral_uv`). Twenty-two parity scenes (`tests/unit/webgpu_lod_scenes.py`): 1 of 255. Without the work the chains differed by up to 172
+and the cards by up to 223. Tessellation levels of procedural geometry (`tessellationLOD`): see the gap list.
+
 Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors). The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

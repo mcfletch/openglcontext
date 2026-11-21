@@ -26,6 +26,7 @@ import pytest
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
+from tests.unit import webgpu_lod_scenes as lod_scenes
 from tests.unit import webgpu_scenes as scenes
 from tests.unit import webgpu_water_scenes as water_scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
@@ -127,10 +128,11 @@ def both_apis_are_available():
             pytest.skip(reason)
 
 
-CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES, **water_scenes.SCENES}
+CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES, **water_scenes.SCENES, **lod_scenes.SCENES}
 scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
 scenes.DEFINITIONS.update(mirror_scenes.DEFINITIONS)
 scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(lod_scenes.DEFINITIONS)
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
