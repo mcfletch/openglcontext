@@ -489,6 +489,8 @@ Limits
   the scene's HDR or cubemap sky where it has one, and a procedural one
   otherwise, which a VRML97 ``Background``'s colours do not change.
 - Sixteen mirror views per submission; more cost another submission.
+- On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2, and the water layer has no WebGPU draw
+  (:ref:`webgpu-mirrors`).
 - A driver whose fragment stage has fewer than 32 texture units compiles
   reflections out, and every mirror reflects the probe.
 - An exception while drawing reflections -- a driver refusing the atlas's

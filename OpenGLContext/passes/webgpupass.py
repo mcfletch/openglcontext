@@ -54,6 +54,7 @@ What it does not draw: the pieces of ``docs/renderapi.rst#webgpu-gaps`` and the 
 from __future__ import annotations
 
 import contextlib
+from types import SimpleNamespace
 import functools
 import hashlib
 import logging
@@ -68,7 +69,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones)
+    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
@@ -124,6 +125,8 @@ OBJECT_GROUP = (
     rhi.BindingLayout(31, 'storage', 'fragment'),
     # The table of zone states: the environment layers of the zones that reach a draw (webgpuzones.py).
     rhi.BindingLayout(32, 'storage', 'fragment'),
+    # The table of mirror states: the reflection a mirror draw reads (webgpumirrors.py).
+    rhi.BindingLayout(33, 'storage', 'fragment'),
 )
 
 
@@ -152,7 +155,8 @@ SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 #: and the backdrop a transmissive draw refracts.
 ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'),
                      rhi.BindingLayout(5, 'texture-array', 'fragment'),
-                     rhi.BindingLayout(6, 'texture-unfilterable', 'fragment'), rhi.BindingLayout(7, 'uniform', 'fragment'))
+                     rhi.BindingLayout(6, 'texture-unfilterable', 'fragment'), rhi.BindingLayout(7, 'uniform', 'fragment'),
+                     rhi.BindingLayout(8, 'texture', 'fragment'))
 
 SHADOW_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),
@@ -341,6 +345,8 @@ class _Draw:
     skin: Any = None
     #: Whether ClipPlanes clip the draw, which a shadow map's draw of the shape then is too.
     clipped = False
+    #: Whether the draw is of a mirror, which reads a reflection of the atlas.
+    mirror = False
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -456,6 +462,8 @@ class _Static:
         #: has it: with no transmission, since GL draws glass into a generated texture as an opaque surface.
         self.transmissive = False
         self.captured: Optional[_Static] = None
+        #: Whether the shape's material carries a reflector (or the shape is water), so that the surface mirrors the scene.
+        self.mirror = False
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
@@ -569,6 +577,16 @@ class _Planned:
         #: For a drawing of a zone's probe: whether it is drawn as linear HDR, and the layer its cube is convolved into once its last face is drawn.
         self.hdr = False
         self.convolve: Optional[int] = None
+        #: For a drawing of a mirror view: the tile of the atlas it is drawn into, and whether the mirrors seen in it read the copy of
+        #: the atlas the frame began with, as against the atlas.
+        self.tile: Optional[tuple[int, int, int, int]] = None
+        self.reads_kept = False
+        #: For the first mirror view of a frame, whether the atlas is copied aside before any is drawn, and for the last, whether the blurred
+        #: levels are made after.
+        self.keep_atlas = False
+        self.mipmap_atlas = False
+        #: Whether the plan reads a reflection (its draws are mirrors), and so binds the atlas.
+        self.reflects = False
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -720,6 +738,25 @@ class WebGPUPass:
         self._capture_hdr = False
         self._probe_capacity = 1
         self._hidden: frozenset[Any] = frozenset()
+        #: The planner of the mirror views and the atlas they are drawn into; the lookups the frame's mirrors read and the last frame's (which
+        #: the mirrors seen in mirror views read), the view the plan being made is of, the lookups its draws read, and the levels they may blur to.
+        self._mirror_planner: Optional[Any] = None
+        self._mirror_guard: Optional[Any] = None
+        self._atlas: Optional[webgpumirrors.Atlas] = None
+        self._mirror_lookups: dict[Any, Any] = {}
+        self._previous_lookups: dict[Any, Any] = {}
+        self._reading_lookups: dict[Any, Any] = {}
+        self._part_view: Any = None
+        self._base_view: Any = None
+        self._mirror_levels = 0.0
+        self._incomplete: set[Any] = set()
+        self._mirror_states = webgpustate.StateTable(webgpumirrors.MIRROR_BYTES)
+        self._mirror_buffer: Optional[rhi.Buffer] = None
+        self._mirror_cache: Optional[tuple[int, list[tuple[Any, Any]], list[bool]]] = None
+        self._stack_mirrors: list[_Planned] = []
+        self._no_atlas: Optional[rhi.Texture] = None
+        self._reading_atlas: Optional[rhi.Texture] = None
+        self._cull: Optional[np.ndarray] = None
         self._sources: Optional[tuple[Any, Any, Any, bool]] = None
         #: What turns the Billboards of each layer, and of the scene's own, holding what each was last turned for.
         self._facings: 'weakref.WeakKeyDictionary[Any, billboard.Facing]' = weakref.WeakKeyDictionary()
@@ -782,6 +819,9 @@ class WebGPUPass:
         self._shadow_slot = self._shadow_off_slot
         for plan in planned.generated_plans:
             assert plan.capture is not None
+            if plan.tile is not None:
+                self.encode_mirror_view(device, frame, plan, maps, cubes)
+                continue
             _node, held, face = plan.capture
             self._hdr = plan.hdr
             first = True
@@ -803,6 +843,7 @@ class WebGPUPass:
                 webgpuibl.convolve_cube(device, self._probe, held.color, plan.convolve, frame)
             self._hdr = False
         self._hdr = planned.bloom
+        self._reading_atlas = None if self._atlas is None else self._atlas.color
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
         first = True
@@ -894,6 +935,39 @@ class WebGPUPass:
             return None
         area = webgpuparts.area_of(part, target.height)
         return None if area == (0, 0, target.width, target.height) else area
+
+    def encode_mirror_view(self, device: rhi.Device, frame: rhi.Frame, plan: '_Planned', maps: rhi.Texture, cubes: rhi.Texture) -> None:
+        """Draw a mirror view into its tile of the atlas: the tile and its gutter cleared to nothing, then the plan's draws within the tile.
+
+        The first view of a frame copies the atlas aside when a mirror seen in a mirror view will read it, and the last makes the blurred levels.
+        The mirrors in a mirror view read the copy: a pass may not read the texture it draws into.
+        """
+        atlas = self._atlas
+        assert atlas is not None and plan.tile is not None
+        if plan.keep_atlas:
+            atlas.keep(frame)
+        atlas.clear(frame, plan.tile)
+        self._hdr = True
+        self._reading_atlas = atlas.kept
+        self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
+        for step in plan.steps:
+            with frame.render_pass(atlas.color, atlas.depth, clear=None, keep_depth=True) as encoder:
+                encoder.set_area(*plan.tile)
+                self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
+        self._hdr = False
+        self._reading_atlas = None
+        self._shadow_slot = self._shadow_off_slot
+        if plan.mipmap_atlas:
+            atlas.mipmap(frame)
+
+    def atlas_texture(self, device: rhi.Device) -> rhi.Texture:
+        """The atlas the plan being encoded reads, or a one texel stand-in where there is none."""
+        if self._reading_atlas is not None:
+            return self._reading_atlas
+        if self._no_atlas is None:
+            self._no_atlas = device.create_texture(1, 1, webgpumirrors.FORMAT, rhi.TextureUsage.SAMPLED)
+            self._groups.clear()
+        return self._no_atlas
 
     def encode_fill(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, frame_slot: int) -> None:
         """Draw the fill colour of the frame block ``frame_slot`` and the far depth over the area the pass draws into."""
@@ -1099,6 +1173,12 @@ class WebGPUPass:
         self._zone_layers = None
         self._zone_cubes = weakref.WeakKeyDictionary()
         self._probe_capacity = 1
+        self._atlas = None
+        self._mirror_buffer = None
+        self._no_atlas = None
+        self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
+        if self._mirror_planner is not None:
+            self._mirror_planner.reset()
         self._scatter = None
         self._reading_scatter = None
         self._no_scatter = None
@@ -1149,6 +1229,9 @@ class WebGPUPass:
         self.stats.reset()
         self._states.reset()
         self._zone_states.reset()
+        self._mirror_states.reset()
+        # A capture (a generated texture, a zone probe) is seen from where no mirror was drawn for, so its mirrors reflect the probe.
+        self._reading_lookups = {}
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         # The generated textures are drawn before the camera of the frame is bound, from the one the last frame left; the
@@ -1162,9 +1245,15 @@ class WebGPUPass:
             navigation = self.bind_cameras(context, scene, walked)
             self.face_billboards(walked, None, window)
             self.place_layouts(walked, None, window)
+            mirror_views = self.plan_mirror_views(context, scene, walked, None, window)
+            self._part_view = None
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
+            self.shade_mirror_views(planned, mirror_views)
+            captures = captures + mirror_views
         else:
             planned = self.prepare_stack(context, scene, walked, parts, window)
+            self.shade_mirror_views(planned, self._stack_mirrors)
+            captures = captures + self._stack_mirrors
         planned.generated_plans = captures
         planned.pick_events = self.pick_events(context)
         if planned.pick_events:
@@ -1273,6 +1362,7 @@ class WebGPUPass:
                 part.camera = self._part_state.cameras.camera(
                     part.node, [p for p in walked.viewpoints if webgpuparts.layers.layer_of(p) is part.node])
         self.face_billboards(walked, parts, window)
+        self._stack_mirrors = self.plan_mirror_views(context, scene, walked, parts, window)
         plans = []
         placed_for = None
         for part in parts:
@@ -1281,6 +1371,7 @@ class WebGPUPass:
                 placed_for = part.view
                 self.place_layouts(walked, [each for each in parts if each.view is part.view], window)
             visible = self._part_state.restrict(walked, part)
+            self._part_view = part.view
             node = bound if part.driven else None
             if not part.driven:
                 path = binding.current_path(list(visible.navigations))
@@ -1494,7 +1585,7 @@ class WebGPUPass:
         grid = lightgrid.bound_grid(walked.light_grids)
         if self._zones.place(walked.zones) and self._zone_layers is not None:
             self._zone_layers.keep(self._zones.zones)
-        if not fogs and not self._clips and grid is None and not self._zones.active:
+        if not fogs and not self._clips and grid is None and not self._zones.active and not self._reading_lookups:
             return None
         return fogs, self._clips, grid, self._zones.active
 
@@ -1874,7 +1965,8 @@ class WebGPUPass:
                 rhi.TextureBinding(4, self.backdrop_texture(device)),
                 rhi.TextureBinding(5, self.projector_texture(device)),
                 rhi.TextureBinding(6, scatter),
-                rhi.BufferBinding(7, self.scatter_sample_buffer(device))]
+                rhi.BufferBinding(7, self.scatter_sample_buffer(device)),
+                rhi.TextureBinding(8, self.atlas_texture(device))]
 
     def scatter_sample_buffer(self, device: rhi.Device) -> rhi.Buffer:
         """The uniform of the offsets the scatter buffer is read at, made once."""
@@ -2082,6 +2174,11 @@ class WebGPUPass:
         zone = None
         if self._sources is not None and self._sources[3] and path is not None:
             zone = self._zones.answer(path, world if world is not None else path.transformMatrix(), self.bounds_of(shape), self.zone_probe_layer)
+        mirror = 0
+        if static.mirror and path is not None and self._reading_lookups:
+            found = self.mirror_lookup(path)
+            if found is not None:
+                mirror = self._mirror_states.add(webgpumirrors.pack_mirror(found, self._mirror_levels))
         tail = webgpuscene.scoped_tail(
             static.tail, (self._scopes.mask(path) | (0 if zone is None else zone.mask)) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
@@ -2089,7 +2186,7 @@ class WebGPUPass:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
         if self._sources and path is not None:
-            tail, planes = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack)
+            tail, planes = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack, mirror)
         elif static.fog_depths:
             tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
@@ -2100,6 +2197,7 @@ class WebGPUPass:
         made.model_view = model_view
         made.skin = static.skin if self._wire is None else None
         made.clipped = planes is not None and len(planes) > 0
+        made.mirror = mirror > 0
         made.group_key = static.group_key
         made.scatters = static.scatters
         if static.glass:
@@ -2116,7 +2214,7 @@ class WebGPUPass:
         return made
 
     def stated_tail(self, tail: bytes, static: _Static, shape: Any, path: Any, world: Optional[np.ndarray],
-                    zone_pack: Optional[Any] = None) -> tuple[bytes, Optional[np.ndarray]]:
+                    zone_pack: Optional[Any] = None, mirror: int = 0) -> tuple[bytes, Optional[np.ndarray]]:
         """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes, a light grid or zones, and the planes that clip it.
 
         The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the shape's own
@@ -2135,11 +2233,233 @@ class WebGPUPass:
         light = None
         if grid is not None and not webgpustate.carries_lightmap(shape):
             light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
-        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None:
+        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror:
             return tail, planes
         zone = 0 if zone_pack is None else self._zone_states.add(webgpuzones.pack_zone_state(zone_pack))
-        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone)
+        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror)
         return webgpustate.state_scope(tail, self._states.add(block)), planes
+
+    # -- planar reflections ----------------------------------------------------
+    def mirrors_enabled(self) -> bool:
+        """Whether mirrors and water reflect the scene this frame: the definition's ``planarReflections``, until a drawing of them fails."""
+        if self._mirror_guard is not None and self._mirror_guard.failed:
+            return False
+        return renderoptions.flag(self.context, 'planarReflections', renderoptions.env_flag_once('OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
+
+    def scene_mirrors(self, walked: Any) -> list[tuple[Any, Any]]:
+        """``(shape, path)`` of each shape of the frame that is a mirror, kept while the scene's shapes and what decides which are mirrors stay as they were."""
+        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
+
+        shapes = walked.shapes
+        generation = reflection.mirror_generation()
+        held = self._mirror_cache
+        if held is None or held[0] != generation or held[1] != shapes:
+            held = self._mirror_cache = (generation, list(shapes), [reflection.shape_reflector(shape) is not None for shape, _path in shapes])
+        return [pair for pair, flag in zip(shapes, held[2], strict=True) if flag]
+
+    def plan_mirror_views(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
+                          window: tuple[int, int]) -> list['_Planned']:
+        """The mirror views of this frame: the scene drawn through each mirror's camera into a tile of the atlas, one pass each.
+
+        The planner (:class:`~OpenGLContext.passes.reflectionplanner.ReflectionPlanner`, the GL pass's own) is told each view's mirrors and
+        says which reflections to draw this frame, within the definition's budget, and which tile each mirror reads.  A failure
+        is logged once and switches planar reflections off, every mirror reflecting the probe from then on
+        (:class:`~OpenGLContext.passes.layerguard.LayerGuard`).
+        """
+        from OpenGLContext.passes.layerguard import LayerGuard  # noqa: PLC0415 kept with its use
+
+        if self._mirror_guard is None:
+            self._mirror_guard = LayerGuard('planar reflection', off=self.mirrors_off, logger=log)
+        found = self._mirror_guard.run(self.plan_mirrors, context, scene, walked, parts, window)
+        return found or []
+
+    def mirrors_off(self) -> None:
+        """Leave nothing a mirror would read: each reflects the probe."""
+        self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
+        self._incomplete = set()
+
+    def mirror_budget(self, window: tuple[int, int]) -> Any:
+        """The most this frame's reflections may cost, from the definition: ``reflectionViews`` mirror views (2 where unset, since each is a draw of the scene) in an atlas of ``reflectionAtlas`` of the window."""
+        from OpenGLContext.passes.reflectionatlas import FILL, atlas_size  # noqa: PLC0415 the GL pass's module
+        from OpenGLContext.passes.reflectiontiles import Budget  # noqa: PLC0415 kept with its use
+
+        views = int(renderoptions.number(self.context, 'reflectionViews', renderoptions.env_number_once(
+            'OPENGLCONTEXT_REFLECTION_VIEWS', 0, integer=True)))
+        share = max(0.05, float(renderoptions.number(self.context, 'reflectionAtlas', renderoptions.env_number_once(
+            'OPENGLCONTEXT_REFLECTION_ATLAS', 0.5))))
+        width, height = atlas_size(int(window[0]), int(window[1]), share)
+        separate = int(renderoptions.number(self.context, 'reflectionSeparateViews', renderoptions.env_number_once(
+            'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
+        return (width, height), Budget(views=views if views > 0 else 2, separate_views=separate, texels=int(width * height * FILL))
+
+    def plan_mirrors(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
+                     window: tuple[int, int]) -> list['_Planned']:
+        from OpenGLContext.multiview.strategy import ViewFrame  # noqa: PLC0415 the GL pass's module
+        from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes.reflectionplanner import ReflectionPlanner  # noqa: PLC0415 kept with its use
+
+        device = self._device
+        assert device is not None
+        self._previous_lookups = {}
+        previous, self._mirror_lookups = self._mirror_lookups, {}
+        self._reading_lookups = self._mirror_lookups
+        self._incomplete = set()
+        mirrors = self.scene_mirrors(walked) if self.mirrors_enabled() else []
+        if self._mirror_planner is None:
+            self._mirror_planner = ReflectionPlanner()
+        planner = self._mirror_planner
+        if not mirrors:
+            planner.reset()
+            return []
+        size, budget = self.mirror_budget(window)
+        records = [webgpumirrors.mirror_record(shape, path, path.transformMatrix(), self.bounds_of(shape), np.identity(4)) for shape, path in mirrors]
+        if self._base_view is None:
+            self._base_view = View()
+        frames = []
+        for part in (parts if parts is not None else [None]):
+            with (contextlib.nullcontext() if part is None else webgpuparts.camera_context(part, window)):
+                projection, model_view = self.camera(context, None, None if part is None else part.camera)
+            rect = (0, 0, int(window[0]), int(window[1])) if part is None else (int(part.rect[0]), int(part.rect[1]), int(part.rect[2]), int(part.rect[3]))
+            frame = ViewFrame(self._base_view if part is None else part.view, None if part is None else part.camera, rect, model_view,
+                              projection, np.dot(model_view, projection), None)
+            frame.toRender = [(sort, (np.asarray(world, dtype=np.float64) @ np.asarray(model_view, dtype=np.float64)).astype(np.float32),
+                               world, bounds, path, shape) for sort, _mv, world, bounds, path, shape in records]
+            frames.append(frame)
+        planner.allowed = self._zones.mirror_allowed if self._zones.mirrors_zoned() else None
+        bounces = int(renderoptions.number(self.context, 'reflectionBounces', renderoptions.env_number_once(
+            'OPENGLCONTEXT_REFLECTION_BOUNCES', 2, integer=True)))
+        mirror_paths = [path for _shape, path in mirrors]
+
+        def mirrors_in(frame: Any) -> list[Any]:
+            return self.mirrors_seen_through(frame, records)
+
+        plan = planner.plan(frames, size, budget, inside=mirrors_in, bounces=bounces,
+                            shown=lambda frame: [record for record in frame.toRender if any(record[4] is path for path in mirror_paths)])
+        if not plan.lookups:
+            if plan.unfinished:
+                self.request_redraw()
+            return []
+        atlas = self._atlas
+        if atlas is None or atlas.size != size:
+            from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+
+            atlas = self._atlas = webgpumirrors.Atlas(device, size[0], size[1], DEPTH_FORMAT)
+            self._groups.clear()
+            previous = {}
+            drawn = {draw.key for draw in plan.draws}
+            planner.keep_only(drawn)
+            plan.lookups = {key: lookup for key, lookup in plan.lookups.items() if plan.canonical(key) in drawn}
+            if not plan.lookups:
+                return []
+        self._mirror_lookups = plan.lookups
+        # Only what was drawn once the pass settled is passed on to another mirror.
+        self._previous_lookups = {key: lookup for key, lookup in previous.items() if not lookup.provisional}
+        atlas.mipmapped = plan.rough
+        plans: list[_Planned] = []
+        bounce = False
+        self._capturing, self._capture_hdr = True, True
+        try:
+            for draw in plan.draws:
+                self._part_view = draw.view
+                self._reading_lookups = self._previous_lookups
+                self._mirror_levels = 0.0
+                made = self.plan_mirror_view(context, scene, walked, draw, plan, planner, atlas, window, records, mirrors_in)
+                bounce = bounce or made.reflects
+                plans.append(made)
+        finally:
+            self._capturing, self._capture_hdr = False, False
+            self._part_view = None
+            self._reading_lookups = self._mirror_lookups
+            self._mirror_levels = atlas.levels
+        if self._incomplete:
+            planner.redo(self._incomplete)
+        for made in plans:
+            made.reads_kept = True
+        if plans:
+            plans[0].keep_atlas = bounce
+        if plans:
+            plans[-1].mipmap_atlas = plan.rough
+        if plan.unfinished or self._incomplete:
+            self.request_redraw()
+        return plans
+
+    @staticmethod
+    def shade_mirror_views(primary: '_Planned', views: list['_Planned']) -> None:
+        """Let the mirror views read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's mirror views do."""
+        if primary.shadows is None:
+            return
+        for view in views:
+            view.reads_shadows = True
+            view.shadow_block = webgpushadow.pack_shadows(primary.shadows, view.model_view)
+
+    def mirrors_seen_through(self, frame: Any, records: list[tuple]) -> list[Any]:
+        """The scene's mirrors inside the frustum of a mirror view's ``frame``, as draw records."""
+        if not records:
+            return []
+        world = np.asarray([np.asarray(record[2], dtype=np.float64) for record in records]).reshape(-1, 4, 4)
+        boxes = np.asarray([webgpuzones.world_box(record[2], record[3]) for record in records])
+        corners = np.stack([np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+                            for low, high in boxes])
+        seen = webgpushadow.inside_frustum(corners, np.identity(4), frame.modelproj)
+        modelview = np.asarray(frame.modelView, dtype=np.float64)
+        return [(record[0], (world[index] @ modelview).astype(np.float32), record[2], record[3], record[4], record[5])
+                for index, (record, kept) in enumerate(zip(records, seen, strict=True)) if kept]
+
+    def plan_mirror_view(self, context: Any, scene: Any, walked: Any, draw: Any, plan: Any, planner: Any, atlas: webgpumirrors.Atlas,
+                         window: tuple[int, int], records: list[tuple], mirrors_in: Any) -> '_Planned':
+        """The plan of one mirror view: the opaque shapes its camera sees, drawn as linear HDR into its tile of the atlas.
+
+        The mirror's own surface is left out, and so is a mirror in the view whose reflection for it is drawn this frame for the first
+        time (the view is drawn again the next frame, when that reflection is there to read).
+        """
+        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
+
+        mirror = draw.mirror
+        camera = webgpugenerated.FixedCamera(mirror.modelView, mirror.projection)
+        frame = SimpleNamespace(view=draw.view, modelView=mirror.modelView, modelproj=mirror.modelproj, projection=mirror.projection)
+        inside = mirrors_in(frame)
+        kept, left_out = planner.contents(plan, draw, inside, self._previous_lookups)
+        if left_out:
+            self._incomplete.add(draw.key)
+        kept_paths = [record[4] for record in kept]
+        left = [record[4] for record in inside if not any(record[4] is path for path in kept_paths)]
+        own = set(draw.paths)
+        part = webgpuparts.Part(draw.view, camera, draw.tile.rect)
+        part.clip = 'flipped'
+        part.shape_mask = [id(path) not in own and not any(path is gone for gone in left) for _shape, path in walked.shapes]  # noqa: OGC131 the planner names a view's own mirrors by the id of their live paths
+        visible = self._part_state.restrict(walked, part)
+        self._cull = np.asarray(mirror.modelproj, dtype=np.float64)
+        try:
+            made = self.prepare_part(context, scene, visible, part, self.navigation_of(walked), (atlas.size[0], atlas.size[1]),
+                                     shadows=False, reads_shadows=False)
+        finally:
+            self._cull = None
+        made.steps = [_Step('colour', [d for d in made.draws if not d.blended and not d.glass])]
+        made.hdr = True
+        made.tile = tuple(int(v) for v in draw.tile.rect)  # type: ignore[assignment]  # four ints
+        made.capture = (None, atlas, None)
+        made.reflects = any(d.mirror for d in made.draws)
+        return made
+
+    def navigation_of(self, walked: Any) -> Any:
+        """The NavigationInfo bound in ``walked``, whose headlight a drawing of the scene takes."""
+        path = binding.current_path(list(walked.navigations))
+        return None if path is None else path[-1]
+
+    def mirror_lookup(self, path: Any) -> Optional[Any]:
+        """What the mirror at ``path`` reads in the view being planned: the lookup for the view, or for the view it is seen from, and so on to the viewer's."""
+        from OpenGLContext.passes.reflectionplanner import ReflectedView, lookup_key  # noqa: PLC0415 kept with its use
+
+        lookups = self._reading_lookups
+        if not lookups:
+            return None
+        view = self._part_view if self._part_view is not None else self._base_view
+        found = lookups.get(lookup_key(view, path))
+        while found is None and isinstance(view, ReflectedView):
+            view = view.source
+            found = lookups.get(lookup_key(view, path))
+        return found
 
     def zone_layers(self) -> webgpuzones.ProbeLayers:
         """The layers of the probe that zones are given, made when the first is asked for."""
@@ -2330,6 +2650,13 @@ class WebGPUPass:
             self.context, 'zoneCaptureFaces',
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES', FACES_PER_FRAME, integer=True)))))
 
+    @staticmethod
+    def is_mirror(shape: Any) -> bool:
+        """Whether ``shape``'s surface mirrors the scene: its material carries a reflector, or it is water."""
+        from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
+
+        return reflection.shape_reflector(shape) is not None
+
     def bounds_of(self, shape: Any) -> Any:
         """``shape``'s bounding volume, or None for a shape with none."""
         from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 kept with its use
@@ -2464,6 +2791,7 @@ class WebGPUPass:
                 mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
+        static.mirror = self.is_mirror(shape)
         if static.transmissive:
             static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
         if two_sided(appearance) and not getattr(geometry, 'solid', True):
@@ -3158,6 +3486,13 @@ class WebGPUPass:
             self._groups.clear()
         if len(self._states) > 1:
             self._state_buffer.write(data)
+        mirrors = self._mirror_states.data()
+        if self._mirror_buffer is None or self._mirror_buffer.size < len(mirrors):
+            held = 0 if self._mirror_buffer is None else self._mirror_buffer.size
+            self._mirror_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(mirrors), 2 * held))
+            self._groups.clear()
+        if len(self._mirror_states) > 1:
+            self._mirror_buffer.write(mirrors)
         zones = self._zone_states.data()
         if self._zone_buffer is None or self._zone_buffer.size < len(zones):
             held = 0 if self._zone_buffer is None else self._zone_buffer.size
@@ -3353,7 +3688,7 @@ class WebGPUPass:
                         device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
                                               None if probe is None else probe.prefilter,
                                               self.backdrop_texture(device), self.projector_texture(device),
-                                              scatter),
+                                              scatter, self.atlas_texture(device)),
                         functools.partial(self.environment_bindings, device, scatter), used))
                 current = pipeline
                 bound = None
@@ -3434,10 +3769,10 @@ class WebGPUPass:
 
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
-        assert self._mappings is not None and self._state_buffer is not None and self._zone_buffer is not None
+        assert self._mappings is not None and self._state_buffer is not None and self._zone_buffer is not None and self._mirror_buffer is not None
         count = len(resources.textures)
         return [*extra, rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
-                rhi.BufferBinding(31, self._state_buffer), rhi.BufferBinding(32, self._zone_buffer),
+                rhi.BufferBinding(31, self._state_buffer), rhi.BufferBinding(32, self._zone_buffer), rhi.BufferBinding(33, self._mirror_buffer),
                 *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
                 *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers)),
                 rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1]),

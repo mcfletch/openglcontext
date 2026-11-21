@@ -106,6 +106,21 @@ struct DrawState {
     planes: array<vec4<f32>, 8>,
 }
 
+// What a mirror in a view reads its reflection through (reflectionplanner.Lookup).
+struct MirrorState {
+    // world space to the mirrored camera's clip space, before the crop
+    matrix: mat4x4<f32>,
+    // that camera's NDC to the atlas: xy scale, zw offset
+    tile: vec4<f32>,
+    // the tile in atlas coordinates, half a texel in
+    bounds: vec4<f32>,
+    // xyz: the mirror's plane normal in the world, w: widths of the mirror's view per unit of normal tilt
+    normal: vec4<f32>,
+    // x: 1 to show the reflection in place of the shading, y: the share of the light the mirror reflects, z: the blurred
+    // mip levels a rough mirror may read
+    flags: vec4<f32>,
+}
+
 // The environment layers of the zones that reach a draw (_zone_inc.glsl's uniforms), bottom first.
 struct ZoneState {
     // x: how many layers are in use
@@ -211,6 +226,8 @@ struct Mapping {
 @group(1) @binding(31) var<storage, read> draw_states: array<DrawState>;
 // The zones that reach a draw (webgpuzones.py), up to 4 layers, which `DrawState.grid_direction.w` indexes; index 0 is none.
 @group(1) @binding(32) var<storage, read> zone_states: array<ZoneState>;
+// The mirror a draw reads (webgpumirrors.py), which `DrawState.grid_ambient.w` indexes; index 0 is none.
+@group(1) @binding(33) var<storage, read> mirror_states: array<MirrorState>;
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
 @group(1) @binding(20) var layer_texture0: texture_2d<f32>;
@@ -266,6 +283,9 @@ struct Shadows {
 // samples the angle, the radius and 1 over the probability, then the least radius in x.
 @group(3) @binding(6) var scatter_buffer: texture_2d<f32>;
 @group(3) @binding(7) var<uniform> scatter_samples: array<vec4<f32>, 56>;
+// The atlas of planar reflections (webgpumirrors.py): the scene mirrored in each mirror's plane, in linear HDR, alpha 1 where there
+// was something to mirror, a tile for each mirror view.  A one texel stand-in where the frame has none.
+@group(3) @binding(8) var planar_atlas: texture_2d<f32>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -1319,6 +1339,39 @@ fn ibl_mode() -> f32 {
     return frame.ibl.x;
 }
 
+// --- Planar reflections: pbr.frag's planarSample and planarReflected ----------------------------------
+
+// The mirror the draw being shaded reads, 0 for a draw that is not one.
+var<private> mirror_slot: u32 = 0u;
+
+// The roughness that reads the most blurred level (reflection.ROUGHEST).
+const PLANAR_ROUGHEST: f32 = 0.6;
+
+// The mirrored scene at this fragment, alpha 0 where there was nothing to mirror or the fragment falls outside the tile.  The lookup
+// is pushed by how far `n` tilts from the mirror's plane, and read from a blurred level for a rough surface.
+fn planar_sample(eye: vec3<f32>, n: vec3<f32>, rough: f32) -> vec4<f32> {
+    if (mirror_slot == 0u) { return vec4<f32>(0.0); }
+    let mirror = mirror_states[mirror_slot];
+    let clip = mirror.matrix * (frame.eye_to_world * vec4<f32>(eye, 1.0));
+    if (clip.w <= 0.0) { return vec4<f32>(0.0); }
+    var uv = (clip.xy / clip.w) * mirror.tile.xy + mirror.tile.zw;
+    if (any(uv < mirror.bounds.xy) || any(uv > mirror.bounds.zw)) { return vec4<f32>(0.0); }
+    let to_eye = transpose(mat3x3<f32>(frame.eye_to_world[0].xyz, frame.eye_to_world[1].xyz, frame.eye_to_world[2].xyz));
+    var level = normalize(to_eye * mirror.normal.xyz);
+    if (dot(level, n) < 0.0) { level = -level; }
+    uv = clamp(uv + (n - level).xy * mirror.normal.w * 2.0 * mirror.tile.xy, mirror.bounds.xy, mirror.bounds.zw);
+    let lod = mirror.flags.z * clamp(rough / PLANAR_ROUGHEST, 0.0, 1.0);
+    return textureSampleLevel(planar_atlas, environment_sampler, uv, lod);
+}
+
+// The environment a surface reflects: the mirrored scene where there was something to mirror and `probe` where there was not, less what
+// a mirror does not reflect; any other surface, the probe.  The atlas holds colour already multiplied by the exposure.
+fn planar_reflected(eye: vec3<f32>, probe: vec3<f32>, n: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (mirror_slot == 0u) { return probe; }
+    let mirrored = planar_sample(eye, n, rough);
+    return mirror_states[mirror_slot].flags.y * mix(probe, mirrored.rgb / max(frame.display.x, 1e-6), mirrored.a);
+}
+
 // --- Zones: _zone_inc.glsl ----------------------------------------------------------------------
 
 // The zones reaching the draw being shaded, and the share of the environment each layer and the scene's own have at the fragment.
@@ -1827,6 +1880,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
         if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
     }
     // The zones reaching the draw, weighed where the fragment is in the world.
+    mirror_slot = u32(state.grid_ambient.w + 0.5);
     zone_slot = u32(state.grid_direction.w + 0.5);
     if (zone_slot > 0u) {
         zone_shares((frame.eye_to_world * vec4<f32>(input.eye, 1.0)).xyz, ibl_mode() > 1.5);
@@ -1961,6 +2015,11 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     }
     let v = normalize(-input.eye);
     let n_dot_v = max(dot(n, v), 1e-4);
+    // A mirror that shows only its reflection: nothing of the material is applied, and where there was nothing to mirror it shows the sky.
+    if (mirror_slot > 0u && mirror_states[mirror_slot].flags.x > 0.5) {
+        let sky = env_radiance(to_world(reflect(-v, n)), 0.0);
+        return vec4<f32>(finish(planar_reflected(input.eye, sky, n, 0.0) * exposure, true, eye_distance, draw_linear), alpha);
+    }
     let nc_dot_v = max(dot(n_coat, v), 1e-4);
 
     if (phong) {
@@ -2233,7 +2292,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
         } else {
             ab_table = env_brdf_approx(n_dot_v, roughness);
         }
-        let radiance = env_radiance(r_world, roughness) * mix(fill, 1.0, metallic);
+        let radiance = planar_reflected(input.eye, env_radiance(r_world, roughness) * mix(fill, 1.0, metallic), n, roughness);
         reflection = radiance * (f0 * ab_table.x + f90 * ab_table.y) * shade;
         if (retro > 0.0) {
             // Mirrored, the reflection is the light arriving from the eye's side.

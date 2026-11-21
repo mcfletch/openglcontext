@@ -928,8 +928,15 @@ shadow on GL, against `docs/zones-internals.rst`, which says the active view's s
 scenes: 1 of 255 except at the hard edge of a zone with no blend (up to 12 pixels, 16 for a zone not enabled). Without the work the dimming scenes differed from GL by up to 99 (mean 17 to 25 over the picture), the capture
 scene by 117 and the light scenes by up to 152. Not done: `ZoneMirrors`, with the planar reflections, and GL's batched classification and slack, so a moved object is classified when it is next drawn.
 
-Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
-record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
-weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.
+Increment 2026-11-21 (planar reflections, branch `wgpu-parity`): the mirror views of a frame are drawn into an atlas and read by the mirror's draws (`passes/webgpumirrors.py`: `Atlas`, `pack_mirror`, `mirror_record`;
+`shaders/mirrors.wgsl`: clear, copy and downsample passes; `planar_reflected` of `pbr_lit.wgsl` from `pbr.frag`'s `planarReflection`). The planner, the tile packer and the mirror's camera are the GL pass's own (`ReflectionPlanner`,
+`reflectiontiles`, `reflection.plan_mirror`); the strategy is the sequential one, a pass for each mirror view, with a default budget of 2 views a frame. A `MirrorState` table (binding 33, 128 bytes, indexed from
+`DrawState.grid_ambient.w`) holds each mirror's lookup, and the atlas is group 3 binding 8: the atlas itself for the main views and a copy made before the frame's mirror views for a mirror seen in a mirror view. A mirror view
+reads the frame's shadow maps through its own camera, and `ZoneMirrors` is the planner's `allowed` (`FrameZones.mirror_allowed`); a capture (generated texture, zone probe) has its mirrors reflect the probe. Seventeen parity scenes
+(`tests/unit/webgpu_mirror_scenes.py`): 2 of 255 except one texel of a sphere's silhouette in the atlas, which one rasteriser covers and the other does not (up to 12 pixels, a difference of up to 129 at the edge of a reflected ball).
+With planar reflections off, so that a mirror shows the probe, the scenes differ from GL by up to 178 (mean 0.95 to 7.4 over the picture; the polished floor 53, the mirror in fog 31). The default budget is a difference from GL on a machine whose strategy draws many views in one submission
+(16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: water (no WebGPU draw), mirrors reflecting in captures, and `reflectionMilliseconds`.
+
+Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors and the water wave, both of layers that have no WebGPU draw). The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

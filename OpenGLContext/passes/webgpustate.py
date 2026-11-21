@@ -29,13 +29,14 @@ NO_STATE = bytes(STATE_BYTES)
 
 
 def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,
-               planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0) -> bytes:
+               planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0, mirror: int = 0) -> bytes:
     """The state of a draw as the bytes of a ``DrawState``.
 
     ``fog`` is a LocalFog's ``(mode, density, colour)`` as :meth:`~OpenGLContext.scenegraph.fog.FogCurve.fogParameters` answers
     it; ``fog_depths`` is whether the geometry has a FogCoordinate; ``planes`` the ``(n, 4)`` planes in the object's space that
     clip it, at most :data:`MAX_PLANES` of them; ``grid`` the ``(ambient, directional, direction)`` of the light grid at the object;
-    ``zone`` the index of the zones that reach it in the table of zone states (:mod:`~OpenGLContext.passes.webgpuzones`), 0 for none.
+    ``zone`` the index of the zones that reach it in the table of zone states (:mod:`~OpenGLContext.passes.webgpuzones`) and ``mirror`` the
+    index of the reflection it reads in the table of mirror states (:mod:`~OpenGLContext.passes.webgpumirrors`), 0 for none.
     """
     block = np.zeros((5 + MAX_PLANES, 4), dtype=np.float32)
     if fog is not None:
@@ -54,6 +55,7 @@ def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = No
         block[3, :3] = directional
         block[4, :3] = direction
     block[4, 3] = float(zone)
+    block[2, 3] = float(mirror)
     return block.tobytes()
 
 

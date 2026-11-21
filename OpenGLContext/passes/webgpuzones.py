@@ -20,7 +20,8 @@ import numpy as np
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.passes.zonelayers import ZonePack
 from OpenGLContext.scenegraph import zone as zonenodes
-from OpenGLContext.scenegraph.zone import ENVIRONMENT, LIGHTS, PlacedZone
+from OpenGLContext.scenegraph import zones as zonemath
+from OpenGLContext.scenegraph.zone import ENVIRONMENT, LIGHTS, MIRRORS, PlacedZone
 
 log = logging.getLogger(__name__)
 
@@ -219,6 +220,35 @@ class FrameZones:
         if point is None or not self.zones:
             return frozenset()
         return zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+
+    def mirrors_zoned(self) -> bool:
+        """Whether any zone has a say over which mirrors draw a reflection."""
+        return any(zone.setting(MIRRORS) is not None for zone in self.zones)
+
+    def mirror_allowed(self, record: Any, eye: Any) -> bool:
+        """Whether the mirror ``record`` (a draw record, its path at index 4) draws its reflection for a camera at ``eye``.
+
+        A mirror a ``ZoneMirrors`` names draws its reflection only for a camera inside a zone naming it.  Any other mirror draws its
+        reflection except for a camera wholly inside a zone that switches mirrors off.
+        """
+        on_path = set(record[4])
+        candidates = []
+        names: dict[Any, list[Any]] = {}
+        controlled = False
+        weights = self.weights_at(eye)
+        for zone in self.zones:
+            setting = zone.setting(MIRRORS)
+            if setting is None:
+                continue
+            candidate = zone.candidate(MIRRORS, weights[zone])
+            candidates.append(candidate)
+            if candidate[1] is not None and any(node in on_path for node in getattr(setting, 'nodes', None) or ()):
+                controlled = True
+                names[candidate[0]] = ['mirror']
+        stack = zonemath.layers(candidates)
+        if controlled:
+            return zonemath.named_shares(stack, names).get('mirror', 0.0) > 0.0
+        return sum(layer.share for layer in stack if layer.block is None) < 1.0
 
     def camera_point(self) -> Optional[np.ndarray]:
         """The camera of the view begun last, in the world; None where there is no view, or its matrix has no inverse."""

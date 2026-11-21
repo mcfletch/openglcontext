@@ -25,6 +25,7 @@ import pytest
 
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_mirror_scenes as mirror_scenes
 from tests.unit import webgpu_scenes as scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
 
@@ -41,6 +42,12 @@ LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a b
 #: The pixels that may differ by more than MAX_DIFFERENCE.
 HARD_ZONE_EDGES = {'a zone dims the environment': 12, 'a zone dims a metal': 12, 'a zone that is not enabled': 16,
                    'a zone lit by an image light': 12, 'a zone that captures its probe': 12}
+#: Scenes of a mirror in front of a sphere: one texel of the sphere's silhouette in the atlas is covered by one rasteriser and not the
+#: other (the left edge of the red ball, 1 texel of 6400), and the mirror reads it bilinearly over a few pixels of the picture.
+#: The pixels that may differ by more than MAX_DIFFERENCE.
+MIRROR_EDGES = {'a mirror on the wall': 16, 'a mirror that replaces the surface': 16, 'a dim mirror': 16, 'a mirror with distortion': 16,
+                'two mirrors in one plane': 16, 'two mirrors facing each other': 16, 'a ball in front of a mirror': 16,
+                'a mirror a zone names': 16, 'a mirror showing shadows': 16, 'a mirror in fog': 16, 'two mirrors in a corner': 16}
 #: A node a zone hides still moves the desktop picture: 56 pixels in the middle of the floor are up to 3 levels darker than in the
 #: same scene without the node, which the WebGPU picture, drawn without the node, does not show.
 HIDDEN_NODE = {}
@@ -115,8 +122,9 @@ def both_apis_are_available():
             pytest.skip(reason)
 
 
-CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES}
+CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES}
 scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(mirror_scenes.DEFINITIONS)
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
@@ -166,8 +174,9 @@ def assert_the_pictures_match(name, desktop, webgpu):
         assert int((difference > MAX_DIFFERENCE).sum()) <= pixels, '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
         assert float(difference.mean()) <= mean
         return
-    if name in HARD_ZONE_EDGES or name in HIDDEN_NODE:
-        allowed, largest = (HARD_ZONE_EDGES[name], MAX_DIFFERENCE) if name in HARD_ZONE_EDGES else (HIDDEN_NODE[name][0], HIDDEN_NODE[name][1])
+    edges = {**HARD_ZONE_EDGES, **MIRROR_EDGES}
+    if name in edges or name in HIDDEN_NODE:
+        allowed, largest = (edges[name], MAX_DIFFERENCE) if name in edges else (HIDDEN_NODE[name][0], HIDDEN_NODE[name][1])
         assert int((difference > largest).sum()) <= allowed, '%s: %d pixels differ by more than %d' % (name, (difference > largest).sum(), largest)
         assert float(difference.mean()) <= MAX_MEAN * 2
         return

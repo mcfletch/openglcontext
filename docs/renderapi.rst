@@ -487,7 +487,7 @@ unchanged scene is a dictionary lookup.  A scene with no zone pays nothing a fra
   its captures, for the camera of the frame (``zonelayers.hidden_nodes``, which ``zoneHiddenAt`` uses on GL).  The GL shadow pass leaves such a
   node out as well.
 
-Not drawn: a zone's ``ZoneMirrors`` (planar reflections, :ref:`webgpu-gaps`), and a probe layer is not read in a frame drawn without the prefiltered probe.  An object that
+``ZoneMirrors`` decides which mirrors draw a reflection for the camera (:ref:`webgpu-mirrors`).  A probe layer is not read in a frame drawn without the prefiltered probe.  An object that
 crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; GL's
 batched classification of every moved object at once and its slack (the room an object has before a zone could see it differently) are not ported, so
 a moved object is classified when it is next drawn.  The audio, reverb and gravity settings are not render settings.
@@ -497,6 +497,41 @@ enabled, sphere, capsule, cylinder and ellipsoid zones, two zones layered by pri
 a node a zone shows and one it hides, a zone lit by an image-based light and a zone that captures its probe) match desktop GL to 1 of 255, except at
 the edge of a zone with no ``blend``, where up to 12 pixels (16 for a zone that is not enabled) differ at the edge of the floor.
 
+.. _webgpu-mirrors:
+
+Planar reflections
+~~~~~~~~~~~~~~~~~~
+
+A surface whose material carries a ``PlanarReflector`` (:doc:`reflections`) reflects the scene on WebGPU as it does on GL.  The planner, the tile packer and the
+mirror's camera are the GL pass's own and hold no GL (``reflectionplanner.ReflectionPlanner``, ``reflectiontiles``, ``reflection.plan_mirror``); the WebGPU
+pass makes the draw records they read (``webgpumirrors.mirror_record``) and draws what they plan, with the strategy that draws each mirror view as a pass of its own.
+
+* The atlas (``webgpumirrors.Atlas``) is one ``rgba16float`` texture and its depth, sized from the window by ``reflectionAtlas`` as on GL.  A tile is cleared
+  with its gutter to alpha 0 and the far plane, and its mirror view is the scene's opaque draws through the mirror's camera, as linear HDR, with no sky and no
+  transparent shapes.  The mirror's own surface is left out of its view, and a mirror seen in a mirror view is left out until the reflection it would
+  show has been drawn (the view is drawn again the next frame).  The rows of the atlas run as GL's, so a tile's rectangle and a lookup's matrix and bounds are
+  the planner's numbers unchanged.  A mirror view reads the frame's shadow maps through its own camera, and takes the fog, clip planes, light grid and skinning of
+  the scene's draws.
+* A mirror's draw reads its reflection through a ``MirrorState`` (``mirror_states``, a storage buffer, binding 33 of group 1, 128 bytes: the matrix, the
+  transform, the bounds, the plane normal and distortion, and whether the surface is replaced, its reflectance and the blurred levels).  The draw's state names
+  it in ``DrawState.grid_ambient.w`` (:ref:`webgpu-local-state`).  The atlas is a texture of group 3 (binding 8): the one the frame's mirror views are drawn into for the main
+  views, and a copy of it made before the frame's mirror views are drawn for a mirror seen in a mirror view, since a pass may not read the texture it draws into.
+  ``planar_reflected`` of ``pbr_lit.wgsl`` is ``pbr.frag``'s ``planarReflection``: the lookup through the lookup matrix, the crop, the distortion by the normal
+  map, the blurred level a rough surface reads, the probe where the tile drew nothing, and the surface's own colour and Fresnel or, with ``replace``, none of them.
+* The blurred levels are the bilinear read of the level above, made after the frame's last mirror view where a reflector is rough (``Atlas.mipmap``).
+* The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
+  ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
+  order.  ``planarReflections`` switches every mirror to the probe.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
+  (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
+
+Not drawn: water (``Water`` has no WebGPU draw), a mirror in a texture a capture draws (a generated texture and a zone probe see their mirrors reflect the probe), and
+``reflectionMilliseconds``, the timer that adjusts the budget from the measured GPU time.
+
+The scenes of ``tests/unit/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
+of the pixels, distortion, two mirrors in one plane, two facing each other, two in a corner, a ball before a mirror, shadows, fog, and a mirror a zone switches off or names) match desktop
+GL to 2 of 255.  Where a shape's silhouette stands in the atlas, one texel (of 6400) is covered by one rasteriser and not the other, and the mirror reads it over a few pixels: up to 12 pixels
+differ by up to 129.
+
 .. _webgpu-gaps:
 
 What GL's lit programs read that WebGPU does not
@@ -504,11 +539,10 @@ What GL's lit programs read that WebGPU does not
 
 ``pbr.frag``, ``pbr.vert`` and the pass that feeds them read these, and the WebGPU pass does not.  Each needs a piece the
 WebGPU pass has not been given, and a shape that uses one is drawn without it.  (Skinning, ``FogCoordinate``, ``LocalFog``,
-``ClipPlane`` and ``LightGrid`` are drawn: :ref:`webgpu-skinning`, :ref:`webgpu-local-state`.)
+``ClipPlane``, ``LightGrid`` and planar reflections are drawn: :ref:`webgpu-skinning`, :ref:`webgpu-local-state`, :ref:`webgpu-mirrors`.)
 
 * Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
   through their own GL programs and have no WebGPU draw.
-* Planar reflections: the mirror's view of the scene drawn into a tile of an atlas, read by the mirror's draws.
 
 
 .. _webgpu-document-lighting:
