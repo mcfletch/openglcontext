@@ -42,9 +42,10 @@ from OpenGL.GL import (
     glBlendFunc, glBufferData, glDeleteBuffers, glDeleteTextures,
     glDeleteProgram, glDeleteVertexArrays, glDisable, glDrawArrays, glEnable,
     glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGetUniformLocation, glScissor, glTexImage2D, glTexParameteri,
-    glUniform1i, glUniform2f, glUseProgram, glVertexAttribPointer,
+    glScissor, glTexImage2D, glTexParameteri,
+    glUseProgram, glVertexAttribPointer,
 )
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.render import shading as GL_shaders
 
 import numpy as np
@@ -67,7 +68,9 @@ layout(location = 0) in vec2 aPosition;   // pixels, bottom-left origin
 layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in float aMask;      // 1 = sample alpha only (glyphs)
-uniform vec2 viewport;
+layout(std140) uniform OverlayBlock {
+    vec2 viewport;
+};
 out vec2 vTexCoord;
 out vec4 vColor;
 out float vMask;
@@ -140,6 +143,7 @@ class OverlayRenderer:
         self.metrics: Any = None
         self.skin: Any = None
         self._program: Any = None
+        self._block = uniforms.BlockState(blocks.OVERLAY)
         self._vao: Any = None
         self._vbo: Any = None
         self._white: Any = None
@@ -216,6 +220,7 @@ class OverlayRenderer:
                 GL_shaders.compileShader(_FRAGMENT, GL_FRAGMENT_SHADER),
                 validate=False,
             )
+            uniforms.set_sampler_units(self._program, {'image': 0})
             self._vao = glGenVertexArrays(1)
             self._vbo = glGenBuffers(1)
             self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
@@ -252,6 +257,7 @@ class OverlayRenderer:
         """
         if self._program is not None:
             glDeleteProgram(self._program)
+        self._block.release()
         for deleter, value in ((glDeleteVertexArrays, self._vao),
                                (glDeleteBuffers, self._vbo)):
             if value is not None:
@@ -633,9 +639,8 @@ class OverlayRenderer:
             return False
         self._viewport = (width, height)
         glUseProgram(self._program)
-        glUniform2f(glGetUniformLocation(self._program, 'viewport'),
-                    float(width), float(height))
-        glUniform1i(glGetUniformLocation(self._program, 'image'), 0)
+        self._block.set('viewport', (width, height))
+        self._block.commit()
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_CULL_FACE)
         glEnable(GL_BLEND)

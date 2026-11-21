@@ -228,7 +228,15 @@ class TestRegistry:
         with pytest.raises(ValueError, match='binding'):
             uniforms.BlockRegistry().define('A', uniforms.MAX_BINDINGS, [UniformField('x', F)])
 
+    def test_local_blocks_share_a_binding_point_and_shared_blocks_do_not(self):
+        registry = uniforms.BlockRegistry()
+        registry.define('A', uniforms.LOCAL_BINDINGS, [UniformField('x', F)])
+        registry.define('B', uniforms.LOCAL_BINDINGS, [UniformField('x', F)])
+        registry.define('C', 3, [UniformField('x', F)])
+        with pytest.raises(ValueError, match='binding'):
+            registry.define('D', 3, [UniformField('x', F)])
+
     def test_the_engine_blocks_have_distinct_names_and_bindings(self):
         from OpenGLContext.render import blocks
-        found = blocks.REGISTRY.blocks()
-        assert len({b.binding for b in found}) == len(found)
+        shared = [b.binding for b in blocks.REGISTRY.blocks() if b.binding < uniforms.LOCAL_BINDINGS]
+        assert len(set(shared)) == len(shared)

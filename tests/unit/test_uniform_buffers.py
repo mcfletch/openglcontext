@@ -173,6 +173,46 @@ class TestBuffer:
         assert pixels.tolist() == [[1, 0, 0, 0]]
 
 
+class TestBlockState:
+    def test_a_commit_makes_the_values_the_ones_the_program_reads(self, api_context):
+        registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        state = uniforms.BlockState(block)
+        try:
+            state.set('v', (1, 2, 3, 4))
+            state.commit()
+            first = probe(registry, 'State', '    vec4 v;\n', ['v'], lambda: None)
+            state.set('v', (5, 6, 7, 8))
+            state.commit()
+            second = probe(registry, 'State', '    vec4 v;\n', ['v'], lambda: None)
+        finally:
+            state.release()
+        assert first.tolist() == [[1, 2, 3, 4]]
+        assert second.tolist() == [[5, 6, 7, 8]]
+
+    def test_a_ring_state_takes_a_new_record_at_each_commit(self, api_context):
+        registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        state = uniforms.BlockState(block, records=4)
+        try:
+            seen = []
+            for n in range(6):
+                state.set('v', (n, 0, 0, 0))
+                state.commit()
+                seen.append(probe(registry, 'State', '    vec4 v;\n', ['v'], lambda: None)[0][0])
+        finally:
+            state.release()
+        assert seen == [0, 1, 2, 3, 4, 5]
+
+    def test_a_released_state_makes_its_buffer_again_at_the_next_commit(self, api_context):
+        _registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        state = uniforms.BlockState(block)
+        state.commit()
+        state.release()
+        assert state.buffer is None
+        state.commit()
+        assert state.buffer is not None
+        state.release()
+
+
 class TestLinking:
     def test_the_engine_link_points_a_registered_block_at_its_binding(self, api_context, monkeypatch):
         from OpenGLContext.render import blocks

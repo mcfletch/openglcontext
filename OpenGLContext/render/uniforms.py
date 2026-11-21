@@ -30,12 +30,18 @@ from OpenGLContext.render.device import (
 )
 
 __all__ = [
-    'BlockRegistry', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
+    'BlockRegistry', 'BlockState', 'LOCAL_BINDINGS', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
     'bind_blocks', 'make_buffer', 'set_foreign', 'set_sampler_units',
 ]
 
 #: The binding points every API has (OpenGL ES 3.0's floor; desktop OpenGL has 36 or more).
 MAX_BINDINGS = 24
+
+#: The first binding point a local block may use.  A block of one pass or one node is local: its
+#: owner binds it before each draw it matters to, so blocks of different owners share the points
+#: from here up.  A shared block (one a buffer binds once for every program) has a point of
+#: its own below this.
+LOCAL_BINDINGS = 16
 
 #: Per type: the numpy dtype of its components, the components in a column and the columns.
 _SHAPES = {
@@ -177,8 +183,9 @@ class BlockRegistry:
     def define(self, name: str, binding: int, fields: Sequence[UniformField]) -> UniformBlock:
         """Add the block ``name`` at ``binding``; the same definition again answers the first.
 
-        ``ValueError`` for a name or a binding point that another block has, or a binding
-        point past :data:`MAX_BINDINGS`.
+        A binding point from :data:`LOCAL_BINDINGS` up is shared by every local block that
+        names it.  ``ValueError`` for a name used twice, a shared point another block has, or
+        a point past :data:`MAX_BINDINGS`.
         """
         layout = UniformBlockLayout.std140(fields)
         existing = self._by_name.get(name)
@@ -195,7 +202,8 @@ class BlockRegistry:
             raise ValueError('the binding %d of %s is already %s\'s' % (binding, name, other.name))
         block = UniformBlock(name, binding, layout)
         self._by_name[name] = block
-        self._by_binding[binding] = block
+        if binding < LOCAL_BINDINGS:
+            self._by_binding[binding] = block
         return block
 
     def get(self, name: str) -> Optional[UniformBlock]:
@@ -210,6 +218,46 @@ class BlockRegistry:
     def blocks(self) -> list[UniformBlock]:
         """Every block, in binding order."""
         return sorted(self._by_name.values(), key=lambda block: block.binding)
+
+
+class BlockState:
+    """One block's values and its buffer, owned by a pass, a node or a program object.
+
+    ``values`` is written by name (:meth:`UniformValues.set`) and :meth:`commit` makes the buffer
+    hold them and binds it at the block's binding point, so the draws that follow read them.
+    A state of one record writes only when a value changed.  A state of several records is a ring
+    that takes a new record at each commit, for values that change every draw.  The buffer is made
+    at the first commit, with the context current, and :meth:`release` frees it.
+    """
+
+    __slots__ = ('block', 'values', 'records', 'buffer')
+
+    def __init__(self, block: UniformBlock, records: int = 1) -> None:
+        self.block = block
+        self.values = block.new_values()
+        self.records = records
+        self.buffer: Optional[UniformBuffer] = None
+
+    def set(self, name: str, value: Any, transpose: bool = False) -> None:
+        """Write ``value`` to the member ``name`` of the values; see :meth:`UniformValues.set`."""
+        self.values.set(name, value, transpose)
+
+    def commit(self) -> None:
+        """Bind a buffer holding the values at the block's binding point."""
+        buffer = self.buffer
+        if buffer is None:
+            buffer = self.buffer = make_buffer(self.block.layout, self.records)
+        if self.records == 1:
+            buffer.update(self.values)
+            buffer.bind(self.block.binding)
+        else:
+            buffer.push(self.values, self.block.binding)
+
+    def release(self) -> None:
+        """Free the buffer, with the context it was made in current; a later commit makes it again."""
+        buffer, self.buffer = self.buffer, None
+        if buffer is not None:
+            buffer.delete()
 
 
 class UniformBuffer(Protocol):

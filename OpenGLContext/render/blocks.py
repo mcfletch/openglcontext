@@ -8,9 +8,18 @@ program that declares the block.
 """
 from __future__ import annotations
 
-from OpenGLContext.render.uniforms import BlockRegistry
+from OpenGLContext.render.device import UniformField, UniformType
+from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['REGISTRY']
+__all__ = ['OVERLAY', 'REGISTRY']
 
 #: Binding 0 and 1 are the view table and the material block, which their passes bind.
 REGISTRY = BlockRegistry()
+
+
+# -- local blocks: bound by their owner before each draw, at a point other local blocks share ------
+
+#: ``ui/draw.py``: the size of the surface the overlay draws in, in pixels.
+OVERLAY = REGISTRY.define('OverlayBlock', LOCAL_BINDINGS, [
+    UniformField('viewport', UniformType.VEC2),
+])
