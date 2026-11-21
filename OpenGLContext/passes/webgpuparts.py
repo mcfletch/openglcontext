@@ -41,6 +41,8 @@ class Part:
         self.fitted = fitted
         #: Which of the frame's shapes this part draws, one flag a shape, for a layer stack; None for every shape.
         self.shape_mask: Any = None
+        #: ``flipped`` for a drawing into a generated texture, whose first row is the bottom of the picture as GL's is, ``view`` otherwise.
+        self.clip = 'view'
         #: The camera's matrices for this part, row-vector, set when the part is planned.
         self.model_view: Any = None
         self.projection: Any = None

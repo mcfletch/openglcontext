@@ -751,6 +751,16 @@ and a pick in each of four views (24 points of shape and depth): at most 1 of 25
 draws no blended shape in a window of several views (a veil sphere in front of a box is absent in all four views; it is drawn in a window of one), which is a defect in the GL pass left for its
 own change; WebGPU blends them and a test of its own holds that.
 
-Not drawn on WebGPU: a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
+Increment 2026-11-21 (generated textures, branch `wgpu-parity`): `GeneratedCubeMapTexture` and `RenderedTexture` draw as `generatedtextures.py` draws them (`passes/webgpugenerated.py`):
+a shape that wears one asks each frame (`GeneratedSchedule`, unchanged), and the frame after, the texture is drawn before anything else as the plans of parts through a `FixedCamera`
+(six GL face views of a cube, or a picture from the node's viewpoint or the camera's), without the wearer, into a `CubeTarget` (rgba8 cube, depth) or a `PictureTarget` (picture, depth and a mip-mapped
+copy made with `webgpuglass.Backdrop`). The drawings use the projection with y negated (`Part.clip` of `flipped`, the winding turned) so the rows are GL's. A picture's own scene, background and fog
+and its viewpoint's camera are read. An `EnvironmentLight` whose `specularTexture` is a generated cube is the scene's environment: the cube is copied into the 128 texel environment cube
+(`cube_copy_fragment`) and convolved, turned and scaled (the irradiance pass takes the turn and scale now), each time it is drawn again. Twelve parity scenes: at most 1 of 255 except
+along the seams of a cube read across a sphere (4% of the pixels, up to 140: WebGPU filters across face edges and GL does not) and at the edges of stripes minified to a few pixels (4%, up to 49).
+Without the work the nine texture scenes differed by up to 255. Not done: zone probes and the per-draw weighting of zones (`zonepass.py`, `zoneprobes.py`, `zonelayers.py` are not ported: a layer of the
+environment array for each zone's probe, the zones' arithmetic in the shader and the capture schedule), `depthMap`, mips of a generated cube, glass and order-independent transparency inside a generated texture.
+
+Not drawn on WebGPU: zone probes, planar reflections and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

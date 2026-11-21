@@ -390,8 +390,10 @@ WebGPU pass has not been given, and a shape that uses one is drawn without it.
 * Skinning (``JOINTS_0`` and ``WEIGHTS_0`` with a palette texture): a skinned mesh draws in its rest pose.
 * Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
   through their own GL programs and have no WebGPU draw.
-* Zone lights, zone probes, a zone's camera and layering and planar reflections: each is a view of the scene
-  drawn into a target of its own.
+* Zone lights, zone probes, a zone's camera and layering: the zones' arithmetic (``zonelayers``, 720 lines) and their
+  captures (``zonepass``, ``zoneprobes``) are not ported, and a probe of its own per zone needs a layer of the environment array
+  for each and a per-draw weighting in the shader.
+* Planar reflections: the mirror's view of the scene drawn into a tile of an atlas, read by the mirror's draws.
 
 
 .. _webgpu-document-lighting:
@@ -549,9 +551,9 @@ The environment is the first of these that exists:
    the mip level of its chain that each of the probe's roughness levels falls on, turned
    by its ``rotation`` and scaled by its ``intensity``; a light of one image (an
    ``EnvironmentLight``'s ``specularTexture``) is filtered for each roughness.  A light
-   with no images, or fewer than nine coefficients, is not an environment, and neither is
-   an ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture``
-   (the scene drawn into a cube, which WebGPU does not draw).  An ``EnvironmentLight``
+   with no images, or fewer than nine coefficients, is not an environment.  An
+   ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture`` has the cube as drawn
+   (:ref:`webgpu-generated`).  An ``EnvironmentLight`` 
    whose ``global`` is false lights only the descendants of its parent group: a draw outside
    it is lit as with ``ibl`` off, by the flat ambient fill, through a flag in the draw's block
    (``Object.scope.z``), as GL does with the ``lightsOff`` bit ``ENVIRONMENT_SCOPE_BIT``.  A scene with an
@@ -739,6 +741,38 @@ lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``
 display styled out of the orthographic views, and in wireframe) match desktop GL to 1 of 255 (wireframe by the coverage of its edges).
 ``test_webgpu_parts.py`` resolves a pick through a layer, past a layer that is not pickable and past the layer that did not draw the hit, and in
 each of four views, with the shape and depth desktop GL answers.
+
+.. _webgpu-generated:
+
+Generated textures
+~~~~~~~~~~~~~~~~~~
+
+A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube from the local origin of the shape wearing it, and a
+``RenderedTexture`` the scene, or its own ``scene``, drawn into a picture from its ``viewpoint`` or the camera's, with its own
+``background`` and ``fog`` where it has them (``webgpugenerated``, ``generatedtextures``).  They are drawn as the GL pass draws them:
+
+* A shape that wears one asks for it each frame it is drawn, and a texture asked for last frame that its ``update`` makes due is
+  drawn before anything else this frame (``GeneratedSchedule``): ``NONE`` once, ``NEXT_FRAME_ONLY`` once more and then ``NONE``,
+  ``ALWAYS`` every frame.  The first drawing therefore shows a frame after the shape does, and the pass asks the context for that frame.
+* Each drawing is the plan of a part (:ref:`webgpu-parts`) through a fixed camera, without the shapes that wear the texture.  A cube
+  face is drawn with the GL face views and a picture through the camera of its viewpoint, both with the rows of the target in GL's order
+  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  The drawings are
+  blended draws in order: a generated texture shows no glass and no order-independent transparency of its own, and no shadows.
+* A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
+  (``webgpuglass.Backdrop``); a ``GeneratedCubeMapTexture`` has no mip chain, so a cube read at a distance aliases where GL's blurs.  A
+  ``RenderedTexture`` with ``depthMap`` true is drawn as the colour picture, not as the depth.
+* A cube read through a ``MultiTexture`` layer or an appearance's ``texture`` reflects the world as a cube map layer does
+  (:ref:`webgpu-texture-layers`).  WebGPU filters across the edges of a cube's faces, which GL does not, so the pixels along each
+  seam of a reflection on a sphere differ (about 4% of the pixels of the parity scene).
+* As the ``specularTexture`` of an ``EnvironmentLight``, the cube is the scene's environment (:ref:`webgpu-environment-probe`):
+  it is drawn from the light's ``origin``, copied into the 128 texel environment cube (``cube_copy_fragment``) and convolved
+  into the irradiance and specular maps, turned by ``rotation`` and scaled by ``intensity`` and ``color``, each time it is drawn
+  again.  Before its first drawing the studio lights the scene.
+
+The scenes of ``GENERATED_SCENES`` and ``GENERATED_ENVIRONMENT_SCENES`` (twelve: a cube that reflects the scene, at ``NONE``, on a
+sphere and a lit sphere; pictures from a viewpoint, of their own scene and background, of the camera view, minified; three
+environments) match desktop GL to 1 of 255 except along the seams of a cube read across a curved surface and at the edges of a
+picture minified to a few pixels.  Zone probes and a zone's weighting of each draw are not drawn on WebGPU (:ref:`webgpu-gaps`).
 
 .. _webgpu-point-shadows:
 

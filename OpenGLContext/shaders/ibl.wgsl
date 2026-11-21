@@ -89,6 +89,13 @@ fn equirect_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f3
     return vec4<f32>(textureSample(equirect_map, env_sampler, dir_to_equirect(d)).rgb, 1.0);
 }
 
+// A cube drawn on the device (a GeneratedCubeMapTexture) as the environment's first level.
+@fragment
+fn cube_copy_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let d = face_direction(i32(params.args.x), frag);
+    return vec4<f32>(textureSample(env_cube, env_sampler, d, 0).rgb, 1.0);
+}
+
 // A level of a face is the average of the four texels of the level above it that it covers.
 @fragment
 fn downsample_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
