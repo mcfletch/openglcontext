@@ -83,6 +83,7 @@ from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from vrml.x3d.scene import X3DScene
@@ -227,8 +228,10 @@ class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
     def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Any = None,
-                 fog: Optional[np.ndarray] = None) -> None:
+                 fog: Optional[np.ndarray] = None, estimate: bool = True) -> None:
         self.arrays = arrays
+        #: Whether a mesh with no tangents is given estimated ones, as GL's procedural meshes are; a ``PBRMesh`` is not.
+        self.estimate = estimate
         #: A FogCoordinate's depth for each vertex, which is part of the second vertex buffer; None for a mesh with none.
         self.fog = fog
         #: The skinned geometry whose joints and weights are the mesh's third vertex buffer; None for a mesh that is not posed.
@@ -261,7 +264,7 @@ class _Mesh:
         """The tangents and second coordinate set, made when a draw first reads them."""
         if self._extras is None:
             self._extras = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog))
+                rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
         return self._extras
 
     def skin_buffer(self) -> rhi.Buffer:
@@ -271,8 +274,10 @@ class _Mesh:
                 rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=webgpuskin.skin_vertex_data(self.skin_source))
         return self._skin_buffer
 
-    def matches(self, arrays: Any, fog: Optional[np.ndarray] = None) -> bool:
-        """Whether ``arrays`` and the fog depths ``fog`` are the ones this was made from: every attribute and every index."""
+    def matches(self, arrays: Any, fog: Optional[np.ndarray] = None, estimate: bool = True) -> bool:
+        """Whether ``arrays``, the fog depths ``fog`` and the tangent rule are the ones this was made from: every attribute and every index."""
+        if estimate != self.estimate:
+            return False
         if self.fog is None or fog is None:
             if self.fog is not fog:
                 return False
@@ -2883,15 +2888,17 @@ class WebGPUPass:
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
         fog = webgpustate.fog_depths_of(geometry)
-        if mesh is None or not mesh.matches(arrays, fog):
+        estimate = not isinstance(geometry, PBRMesh)
+        if mesh is None or not mesh.matches(arrays, fog, estimate):
             if webgpuskin.is_skinned(geometry) or fog is not None:
                 # Joints, weights and fog depths belong to the geometry, so its mesh is not shared with one that has the same triangles.
-                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry if webgpuskin.is_skinned(geometry) else None, fog=fog)
+                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry if webgpuskin.is_skinned(geometry) else None, fog=fog,
+                                                      estimate=estimate)
             else:
-                key = webgpuscene.content_key(geometry, arrays)
+                key = (webgpuscene.content_key(geometry, arrays), estimate)
                 shared = self._contents.get(key)
                 if shared is None:
-                    shared = self._contents[key] = _Mesh(device, arrays)
+                    shared = self._contents[key] = _Mesh(device, arrays, estimate=estimate)
                 mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
@@ -2966,8 +2973,9 @@ class WebGPUPass:
             static.wave = geometry
         atlas = maps.get('baseColor') or maps.get('emissive')
         static.card = webgpustate.card_row(material, 1 if atlas is None or atlas.texels is None else atlas.texels.shape[1])
-        # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.
-        static.group_key = None if routed.glass or sides or static.skin is not None or static.wave is not None else (
+        # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.  Shapes of one skinned mesh
+        # are in one pose, so they group.
+        static.group_key = None if routed.glass or sides or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         return static
 

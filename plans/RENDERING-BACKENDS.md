@@ -974,6 +974,10 @@ Increment 2026-11-21 (skinned wireframe, placements, the millisecond budget and 
 `reflectionMilliseconds` is measured by `rhi.GpuTimer` (two timestamps around the frame's mirror views, `WebGPUDevice.create_timer`) and moves the planner's time scale (`WebGPUPass.measure_mirror_views`).
 A lightmap whose picture has not loaded is bound by neither API; desktop GL left the grid light of the draw before set on the program for it (a stale sample), and clears it now. Parity scenes: six of `SKIN_PLACEMENT_SCENES` and one of `GRID_SCENES`: 1 of 255, wireframes by coverage.
 
-Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors). The overlay UI is not drawn.
+Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
+as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
+
+Left undone on WebGPU, as the gap list gives it: the layers with GL objects of their own (vegetation, terrain, particles, volumes, splats), the overlay UI and the views' chrome, `LocalFog`, `ClipPlane` and `FogCoordinate`
+on lines, points and text, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

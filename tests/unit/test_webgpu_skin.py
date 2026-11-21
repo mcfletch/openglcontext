@@ -189,6 +189,26 @@ class TestOnTheDevice:
         assert sorted(bases) == [0.0, 2.0], 'two bars of two joints, side by side in the palette'
         assert all(d.extras for d in draws), 'a posed tangent needs the second buffer'
 
+    def test_shapes_of_one_posed_mesh_are_one_instanced_draw_in_its_range_of_the_palette(self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.five_skinned_bars_of_one_mesh(), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            draws = webgpu_pass(context).prepare(context).draws
+        (found,) = [d for d in draws if d.skin is not None]
+        assert found.instanced and found.instances == 5
+        records = np.frombuffer(found.instance_blocks, dtype=np.float32).reshape(5, -1)
+        assert set(records[:, -1]) == {1.0}, 'each instance poses from the first joint of the mesh'
+
+    def test_a_skinned_shape_of_placements_is_one_instanced_draw(self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.a_skinned_bar_at_three_placements(), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            draws = webgpu_pass(context).prepare(context).draws
+        (found,) = [d for d in draws if d.skin is not None]
+        assert found.instanced and found.instances == 3
+
     def test_a_mesh_that_is_not_posed_yet_has_no_joint(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 

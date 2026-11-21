@@ -351,8 +351,8 @@ emissive and light maps of its material, the six channels
   green channel and metallic by its blue.
 * A normal map turns the shading normal in the frame of the vertex's tangent
   and the handedness in its fourth component, scaled by ``normalScale`` along the
-  surface.  A geometry that has no tangents is given the estimate the GL mesh
-  makes from its first coordinate set; a vertex whose tangent is zero is shaded
+  surface.  A procedural geometry that has no tangents is given the estimate the GL mesh
+  makes from its first coordinate set; a ``PBRMesh`` that has none, and a vertex whose tangent is zero, is shaded
   with its own normal.
 * An occlusion map scales the ambient light and the environment reflection by
   ``1 + occlusionStrength * (texel - 1)``, and a light map adds baked light, times
@@ -489,12 +489,15 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A skinned ``InstancedShape`` is one instanced draw (``vertex_skinned_instanced``): each instance's record is the shape's block placed, with the shape's range of the
   palette.  Its shadow is drawn at each placement, by the shadow entry of a skinned caster, as is the shadow of a clipped or waved shape of placements.
 
-Not the same as GL: shapes that share one skinned mesh are not collapsed into an instanced draw, and GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run, so a
-figure is posed from the matrices the mixer computes on the CPU.  A mesh with no ``tangents`` is drawn with the estimate of ``vertex_extras`` on WebGPU, where GL draws it without a normal map.
+* Shapes of one skinned mesh are in one pose, so they group into one instanced draw (``vertex_skinned_instanced``) as shapes of any mesh do.
+* A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
+  other node types are given estimated tangents, as GL's are.
+
+GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is the same pose.
 
 The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
-a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255, and so do the six of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
-and as points, two poses in wireframe, three placements posed and at rest, their shadow), the wireframes by the coverage rule of :ref:`webgpu-document-lighting`; a pick over
+a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
+and as points, two poses in wireframe, three placements posed and at rest, their shadow, five bars of one mesh), the wireframes by the coverage rule of :ref:`webgpu-document-lighting`; a pick over
 the bent bar finds the same shape and depth as GL.
 
 .. _webgpu-local-state:
@@ -682,14 +685,28 @@ cut-out, lit, scaled, instanced, and as the last level of a chain) match desktop
 
 .. _webgpu-gaps:
 
-What GL's lit programs read that WebGPU does not
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+What GL draws that WebGPU does not
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``pbr.frag``, ``pbr.vert`` and the pass that feeds them read these, and the WebGPU pass does not.  Each needs a piece the
-WebGPU pass has not been given, and a shape that uses one is drawn without it.  (Skinning, ``FogCoordinate``, ``LocalFog``,
-``ClipPlane``, ``LightGrid`` and planar reflections are drawn: :ref:`webgpu-skinning`, :ref:`webgpu-local-state`, :ref:`webgpu-mirrors`.)
+The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`` in full: skinning, ``FogCoordinate``, ``LocalFog``, ``ClipPlane``,
+``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
+:ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
-* Octahedral impostors (``impostorGrid``) of the vegetation layers, which draw through their own GL programs and have no WebGPU draw.
+* Layers that make GL objects of their own (vegetation, terrain, particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
+  and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader.  The octahedral impostors of the
+  vegetation layers are among them.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, and skips these.
+* The overlay UI and a view's chrome (``ViewStyle.grid``, the splitters, the names): ``ui/draw.py`` is a batcher over a GL program of its own, and the
+  views' chrome is drawn by it.
+* A ``LocalFog``, ``ClipPlane`` or ``FogCoordinate`` does not reach a draw of lines, points or text: those entry points read their object block alone and
+  not the table of states (:ref:`webgpu-local-state`).
+* ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
+  asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
+* A generated texture is drawn without shadows, a depth picture of a texture whose ``update`` is ``NONE`` is not made after ``depthMap`` is set, the
+  Billboards of a drawing in a scene with a ``LayerSet`` are turned for the previous frame's camera, and the mirrors in a drawing and in a zone's capture
+  reflect the probe (:ref:`webgpu-generated`, :ref:`webgpu-mirrors`).
+* GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is
+  the same pose (:ref:`webgpu-skinning`).
+* The path through a real GLFW window and wgpu's surface has not been run on a display (:ref:`webgpu-window`).
 
 
 .. _webgpu-document-lighting:

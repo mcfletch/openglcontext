@@ -491,6 +491,19 @@ def normal_mapped_sphere():
     return mapped_scene(normalTexture=bumps())
 
 
+def normal_mapped_mesh_with_no_tangents():
+    """A PBRMesh of a tilted quad with a normal map and no tangents: both APIs draw it without the map."""
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+    positions = np.array([(-2, -2, 0), (2, -2, 0), (2, 2, 0), (-2, 2, 0)], 'f')
+    normals = np.tile(np.array([0, 0, 1], 'f'), (4, 1))
+    texcoords = np.array([(0, 0), (1, 0), (1, 1), (0, 1)], 'f')
+    mesh = PBRMesh(positions=positions, normals=normals, texcoords=texcoords, indices=np.array([0, 1, 2, 0, 2, 3], 'uint32'), solid=False)
+    material = basenodes.PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), normalTexture=bumps(), roughness=0.4)
+    quad = basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=mesh)
+    return [sun(), basenodes.Transform(rotation=(0, 1, 0, 0.5), children=[quad])]
+
+
 def normal_mapped_box():
     return [sun(), mapped(basenodes.Box(size=(2.5, 2.5, 2.5)), normalTexture=bumps(), normalScale=1.5)]
 
@@ -899,6 +912,7 @@ MAP_SCENES = {
     'base colour map': base_colour_map,
     'metallic roughness map': roughness_metal_map,
     'normal map on a sphere': normal_mapped_sphere,
+    'a normal map on a mesh with no tangents': normal_mapped_mesh_with_no_tangents,
     'normal map on a box': normal_mapped_box,
     'occlusion map': occlusion_mapped,
     'occlusion map on the sky': occlusion_mapped,
@@ -2980,6 +2994,14 @@ def a_skinned_bar_at_three_placements_before_it_is_posed():
     return [basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.8), sun(), skinned_placements(None)]
 
 
+def five_skinned_bars_of_one_mesh():
+    """Five shapes that share one posed mesh: one instanced draw, each bar in the one pose."""
+    bar = skinned_bar([np.eye(4), bend(0.9)])
+    shapes = [basenodes.Transform(translation=(-2.4 + 1.2 * index, 0.0, -0.4 * index), scale=(0.6, 0.6, 0.6), children=[
+        basenodes.Shape(appearance=bar.appearance, geometry=bar.geometry)]) for index in range(5)]
+    return [basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.8), sun(), *shapes]
+
+
 def the_shadow_of_a_skinned_bar_at_three_placements():
     ground = basenodes.Transform(translation=(0, -2.5, 0), children=[skinned_placements([np.eye(4), bend(0.9)])])
     return shadow_ground(ground)
@@ -2992,6 +3014,7 @@ SKIN_PLACEMENT_SCENES = {
     'a skinned bar at three placements': a_skinned_bar_at_three_placements,
     'a skinned bar at three placements before it is posed': a_skinned_bar_at_three_placements_before_it_is_posed,
     'the shadow of a skinned bar at three placements': the_shadow_of_a_skinned_bar_at_three_placements,
+    'five skinned bars of one mesh': five_skinned_bars_of_one_mesh,
 }
 SCENES.update(SKIN_PLACEMENT_SCENES)
 DEFINITIONS['a skinned bar in wireframe'] = {'shading': 'wireframe'}

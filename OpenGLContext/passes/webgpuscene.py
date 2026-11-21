@@ -400,13 +400,13 @@ def wants_extras(maps: int, mapping: Any, tangents: bool = False, layers: bool =
                for word in mapping.codes for index in range(texturemapping.PER_WORD))
 
 
-def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None) -> bytes:
+def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None, estimate: bool = True) -> bytes:
     """The tangent, second coordinate set, 3D coordinates and fog depth of every vertex of ``arrays``, for :data:`EXTRAS_LAYOUT`.
 
     The tangent is the geometry's own, or Lengyel's estimate from the first
-    coordinate set and the normals where it has none, which is what the GL
-    mesh does; zero where there are no coordinates, which switches normal
-    mapping off for the vertex.  The second coordinate set is zero where the
+    coordinate set and the normals where it has none and ``estimate`` is true, which is what the GL
+    mesh of a procedural geometry does; zero where there are no coordinates or ``estimate`` is false (a ``PBRMesh`` made without tangents,
+    which GL draws without its normal map), which switches normal mapping off for the vertex.  The second coordinate set is zero where the
     geometry has none.  The fog depth is ``fog_depths``, one for each vertex, and zero where there are none.
     """
     positions = np.asarray(arrays.attributes['POSITION'], dtype=np.float32).reshape(-1, 3)
@@ -414,7 +414,7 @@ def vertex_extras(arrays: Any, fog_depths: Optional[np.ndarray] = None) -> bytes
     rows = np.zeros((count, 11), dtype=np.float32)
     tangents = arrays.attributes.get('TANGENT')
     first = arrays.attributes.get('TEXCOORD_0')
-    if tangents is None and first is not None:
+    if tangents is None and first is not None and estimate:
         from OpenGLContext.loaders.gltf.meshes import estimate_tangents  # noqa: PLC0415 the loader package imports GL
 
         tangents = estimate_tangents(positions, np.asarray(arrays.attributes['NORMAL'], dtype=np.float32).reshape(-1, 3),
