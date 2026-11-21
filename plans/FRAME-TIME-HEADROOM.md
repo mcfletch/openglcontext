@@ -396,3 +396,21 @@ out in the order their programs are drawn, which differs from the order `all` dr
 thread is a first-draw hitch; with `backgroundUploads` on it compiles on the upload thread and the full program draws
 meanwhile.
 
+
+## Gallery at 4K, `shaderFeatures` `all` against `auto` (2026-11-21)
+
+Three alternating pairs on the offscreen EGL gate, 3840 x 2160, Radeon 8060S, under the GPU lock. Other sessions ran CPU
+work beside the runs (a unit suite on one core, with bursts to several), so the pairs differ from one another by more than
+the modes differ.
+
+| Run | all | auto |
+|---|---|---|
+| 1 | p50 7.6, p99 17.1, worst second 50 fps | p50 7.0, p99 20.3, worst second 41 fps |
+| 2 | p50 7.7, p99 15.7, worst second 58 fps | p50 6.9, p99 15.2, worst second 55 fps |
+| 3 | p50 7.8, p99 16.5, worst second 56 fps | p50 7.0, p99 17.8, worst second 48 fps |
+
+Both modes miss the gate. `auto` lowers the median by 0.7 to 0.8 ms (and the p99 outside the stretch below, 11.5 to 9.7 ms).
+Every frame over 16.7 ms but a handful falls in one stretch of the walk, 200 to 222 s in, near x 640, z -2890: in that
+stretch the median is 8.3 to 8.5 ms with `auto` and 9.2 to 9.8 ms with `all`, and the p99 is 21 to 26 ms in both. Draw time
+there is 5.6 ms of CPU, so the stretch is GPU-bound. The quietest pair (run 2) shows the modes equal in the stretch;
+the runs where `auto` is worse overlapped bursts of other work. Neither mode has a frame over 33 ms.
