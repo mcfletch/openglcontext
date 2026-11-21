@@ -26,12 +26,12 @@ from typing import Any, Optional, Protocol
 import numpy as np
 from OpenGL.GL import (
     GL_ARRAY_BUFFER, GL_BUFFER_UPDATE_BARRIER_BIT, GL_COMMAND_BARRIER_BIT, GL_COMPUTE_SHADER,
-    GL_CURRENT_PROGRAM, GL_DRAW_INDIRECT_BUFFER, GL_DYNAMIC_COPY, GL_EXTENSIONS,
-    GL_MAJOR_VERSION, GL_NUM_EXTENSIONS, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW, GL_TRIANGLES,
+    GL_CURRENT_PROGRAM, GL_DRAW_INDIRECT_BUFFER, GL_DYNAMIC_COPY,
+    GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW, GL_TRIANGLES,
     GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glBindBuffer, glBindBufferBase,
     glBufferData, glBufferSubData, glDeleteBuffers, glDeleteProgram, glDispatchCompute,
     glDrawArraysIndirect, glDrawElementsIndirect, glGenBuffers, glGetBufferSubData,
-    glGetIntegerv, glGetStringi, glGetUniformLocation, glMemoryBarrier, glUniform1i,
+    glGetIntegerv, glGetUniformLocation, glMemoryBarrier, glUniform1i,
     glUniform1ui, glUniform3f, glUniform4fv, glUseProgram,
 )
 from OpenGLContext.renderapi import shaders as GL_shaders
@@ -89,20 +89,19 @@ def gpu_cull_is_enabled() -> bool:
 def gpu_cull_is_available() -> bool:
     """Whether culling is on and this context can run the compute pass and an indirect draw.
 
-    Compute shaders and shader storage buffers are GL 4.3, and a driver may offer them to
-    an older context as extensions; indirect draws are GL 4.0. Asked once and kept.
+    Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1, indirect draws
+    GL 4.0 and ES 3.1; a driver may offer them to an older desktop context as extensions.
+    Asked once and kept.
     """
     if not gpu_cull_is_enabled():
         return False
     global _AVAILABLE
     if _AVAILABLE is None:
         try:
-            names = {glGetStringi(GL_EXTENSIONS, i).decode()
-                     for i in range(int(glGetIntegerv(GL_NUM_EXTENSIONS)))}
-            _AVAILABLE = ('GL_ARB_compute_shader' in names
-                          and 'GL_ARB_shader_storage_buffer_object' in names
-                          and (int(glGetIntegerv(GL_MAJOR_VERSION)) >= 4
-                               or 'GL_ARB_draw_indirect' in names))
+            from OpenGLContext.renderapi.capabilities import RenderCapabilities
+            device = RenderCapabilities.detect()
+            _AVAILABLE = (device.has('compute') and device.has('storage_buffers')
+                          and device.has('indirect_draw'))
         except Exception as err:        # pragma: no cover - needs a driver that refuses
             log.info('compute-shader detection failed (%s); vegetation is culled on the CPU',
                      err)

@@ -99,21 +99,17 @@ def compute_skeleton_is_enabled() -> bool:
 def compute_is_available() -> bool:
     """Whether this context can run a compute shader, asked once and kept.
 
-    ``ARB_compute_shader`` and ``ARB_shader_storage_buffer_object`` are GL 4.3
-    features, and a driver may expose both to a 3.3 context; asking for the
-    extensions rather than the version is what lets it.
+    Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1
+    features, and a driver may offer them to an older desktop context as
+    extensions; :class:`RenderCapabilities` answers for each case.
     """
     global _AVAILABLE
     if _AVAILABLE is not None:
         return _AVAILABLE
     try:
-        from OpenGL.GL import (
-            GL_EXTENSIONS, GL_NUM_EXTENSIONS, glGetIntegerv, glGetStringi,
-        )
-        count = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-        names = {glGetStringi(GL_EXTENSIONS, i).decode() for i in range(count)}
-        _AVAILABLE = ('GL_ARB_compute_shader' in names
-                      and 'GL_ARB_shader_storage_buffer_object' in names)
+        from OpenGLContext.renderapi.capabilities import RenderCapabilities
+        device = RenderCapabilities.detect()
+        _AVAILABLE = device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses
         log.info('compute-shader detection failed (%s); skeletons stay on the CPU',
                  err)
