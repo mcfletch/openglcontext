@@ -298,3 +298,33 @@ allows a stage by default.  Lines, points, the background and shadow depth passe
 bind none of them.  A draw reads a map's pixels as ``rgba8unorm`` texels, a Basis
 Universal image as its first level decoded.  The maps of the material extensions
 (clearcoat, sheen, transmission and the others) are not read.
+
+.. _webgpu-backgrounds:
+
+Backgrounds
+~~~~~~~~~~~
+
+The bound Background is drawn first, at the far plane around the camera, so the
+camera's position does not move it.  Each kind draws what the GL pass draws:
+
+* ``Background``, ``TextureBackground`` and ``SphereBackground``: the sky and ground
+  colours as a gradient sphere, blended at ``1 - transparency``.  A transparency
+  above 0 clears the target to transparent black first, and a transparency of 1
+  draws no gradient.  The colours are the displayed colours a document gives, as
+  for lines and points.
+* ``Background`` and ``TextureBackground`` with images, and ``CubeBackground``: a
+  quad for each side that has an image, drawn over the gradient with the image's own
+  alpha.  A side is read as X3D turns it, or as a GL cube map face where
+  ``faceLayout`` is ``CUBEMAP``; its image has mip levels and clamps at its edges.  A
+  side with no image yet shows the sky, and is drawn once its image loads.  The
+  images are read as ``rgba8unorm`` texels, a PixelTexture's included.
+* ``HDRBackground``: the equirectangular panorama on a cube about the viewer, read
+  by longitude and latitude (the ``dirToEquirect`` of the GL pass) from a
+  half-float texture, so a value above 1 is kept up to 65504.  The node's
+  ``exposure``, the context's ``gltf_exposure`` and the frame's exposure scale it, and
+  the tone curve and sRGB encoding follow unless bloom is on, as for lit surfaces.
+  The panorama also registers as the image-based light's environment on GL.  On
+  WebGPU the scene's light stays the analytic sky, so the panorama lights nothing.
+
+Several bound backgrounds follow X3D's binding: the one on top of the stack is
+drawn.

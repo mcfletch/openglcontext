@@ -405,9 +405,63 @@ fn displayed_x3d(color: vec3<f32>) -> vec3<f32> {
     return color;
 }
 
+// A gradient sky is drawn at the opacity of its Background, which `object.base_color.a` holds.
 @fragment
 fn background_fragment(input: BackgroundOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(displayed_x3d(input.color), 1.0);
+    return vec4<f32>(displayed_x3d(input.color), object.base_color.a);
+}
+
+// A Background's image sides: a quad for each, its image's texture coordinates as X3D gives them,
+// drawn at the far plane over the sky.  The base colour map is the side's image.
+struct FaceOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn face_vertex(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> FaceOutput {
+    var out: FaceOutput;
+    let clip = frame.projection * object.model_view * vec4<f32>(position, 1.0);
+    out.clip = vec4<f32>(clip.x, clip.y, clip.w, clip.w);
+    out.uv = uv;
+    return out;
+}
+
+@fragment
+fn face_fragment(input: FaceOutput) -> @location(0) vec4<f32> {
+    let texel = textureSample(base_texture, base_sampler, input.uv);
+    return vec4<f32>(displayed_x3d(texel.rgb), texel.a);
+}
+
+// An equirectangular panorama of linear radiance on a cube about the viewer: the cube's corners are
+// the directions, which pbr.frag's dirToEquirect turns into the panorama's longitude and latitude.
+// `object.params.x` is the exposure.
+struct PanoramaOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) direction: vec3<f32>,
+}
+
+@vertex
+fn panorama_vertex(@location(0) position: vec3<f32>) -> PanoramaOutput {
+    var out: PanoramaOutput;
+    let clip = frame.projection * object.model_view * vec4<f32>(position, 1.0);
+    out.clip = vec4<f32>(clip.x, clip.y, clip.w, clip.w);
+    out.direction = position;
+    return out;
+}
+
+const INV_TWO_PI: f32 = 0.1591549;
+
+@fragment
+fn panorama_fragment(input: PanoramaOutput) -> @location(0) vec4<f32> {
+    let d = normalize(input.direction);
+    let uv = vec2<f32>(atan2(d.z, d.x) * INV_TWO_PI + 0.5, acos(clamp(d.y, -1.0, 1.0)) * INV_PI);
+    var color = textureSample(base_texture, base_sampler, uv).rgb * object.params.x;
+    if (frame.extras.w <= 0.5) {
+        color = tone_curve(color);
+        if (frame.display.z > 0.5) { color = linear_to_srgb(color); } else { color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)); }
+    }
+    return vec4<f32>(color, 1.0);
 }
 
 struct LineOutput {

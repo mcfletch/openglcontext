@@ -34,6 +34,8 @@ __all__ = [
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
+    'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
+    'half_panorama', 'panorama_tail',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -166,6 +168,52 @@ def object_tail(factors: dict, alpha: float, maps: int, vertex_colours: bool,
     flags = (1.0 if factors.get('unlit') else 0.0, float(factors.get('occlusion', 1.0)),
              float(factors.get('normal_scale', 1.0)), float(alpha_cutoff))
     return np.array([base, emissive, params, flags], dtype=np.float32).tobytes()
+
+
+#: A Background side's vertex: its corner on the cube and the corner of its image.
+FACE_LAYOUT = rhi.VertexLayout(
+    stride=20,
+    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x2', 12, 1)),
+)
+#: The two triangles of a side's quad.
+FACE_INDICES = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
+
+#: A panorama's cube: positions only, which are also the directions the panorama is read in.
+SKYBOX_LAYOUT = rhi.VertexLayout(stride=12, attributes=(rhi.VertexAttribute('float32x3', 0, 0),))
+SKYBOX_POSITIONS = np.array(
+    [(-1, 1, 1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, -1), (-1, -1, -1), (1, -1, -1), (1, 1, -1)],
+    dtype=np.float32)
+SKYBOX_INDICES = np.array(
+    [3, 2, 1, 3, 1, 0, 0, 1, 5, 0, 5, 4, 7, 6, 2, 7, 2, 3, 4, 5, 6, 4, 6, 7, 4, 7, 3, 4, 3, 0, 1, 2, 6, 1, 6, 5],
+    dtype=np.uint32)
+
+
+def face_vertices(side: str, layout: str = 'X3D') -> bytes:
+    """A Background side's four vertices (:data:`FACE_LAYOUT`), its image in ``layout`` (``X3D`` or ``CUBEMAP``).
+
+    The corners and texture coordinates are those the GL pass draws the side with
+    (:func:`~OpenGLContext.scenegraph.cubebackground.face_quad`); the indices are :data:`FACE_INDICES`.
+    """
+    from OpenGLContext.scenegraph.cubebackground import face_quad  # noqa: PLC0415 the background module imports GL
+
+    positions, texcoords = face_quad(side, layout)
+    return np.concatenate([positions, texcoords], axis=1).astype(np.float32).tobytes()
+
+
+def half_panorama(radiance: Any) -> np.ndarray:
+    """An ``(h, w, 3)`` panorama of linear radiance as ``(h, w, 4)`` half floats, opaque, clamped to what a half holds."""
+    rows = np.asarray(radiance, dtype=np.float32)
+    limit = float(np.finfo(np.float16).max)
+    out = np.ones(rows.shape[:2] + (4,), dtype=np.float16)
+    out[..., :3] = np.clip(rows[..., :3], -limit, limit)
+    return out
+
+
+def panorama_tail(exposure: float) -> bytes:
+    """The material half of a panorama's ``Object`` block: its exposure, where the shader reads it."""
+    rows = np.zeros((4, 4), dtype=np.float32)
+    rows[2, 0] = float(exposure)
+    return rows.tobytes()
 
 
 def content_key(geometry: Any, arrays: Any) -> tuple:

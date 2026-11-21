@@ -558,7 +558,13 @@ bench lock with the GPU idle before each, median of the run medians in ms):
 WebGPU without instancing draws one shape at a time at 1.37 ms against 1.56 ms before the maps and instancing work (CPU time of a frame 1.30 ms against
 1.43 ms); the 150 shapes are 2 draws with it.
 
-Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
+Increment 2026-11-21 (backgrounds, branch `wgpu-parity`): `Background`, `TextureBackground` and `CubeBackground` draw their image sides (a quad each, blended
+over the gradient, X3D or cube-map layout, mip levels), `HDRBackground` draws its panorama from an `rgba16float` texture at the node's, the context's and the
+frame's exposure, and `transparency` blends the gradient at `1 - transparency` over a target cleared to transparent black. The sides and the panorama are drawn
+at the far plane, so a view whose far plane is nearer than the GL pass's cube of 100 units still sees them. Eleven parity scenes, at most 1 of 255; the three
+that blend at a fraction or tone-map a half float differ by 1 over much of the picture (mean up to 0.9). The panorama does not light the scene on WebGPU.
+
+Not drawn on WebGPU: point-light shadows, a prefiltered environment probe,
 transmission, order-independent transparency, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still

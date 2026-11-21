@@ -414,6 +414,139 @@ class TestInstancing:
         assert (stats.draws, stats.instanceGroups) == (12, 0)
 
 
+class TestBackgrounds:
+    """Image sides, panoramas and transparency: what a frame holds, kept between frames and drawn again when it changes."""
+
+    @pytest.fixture(autouse=True)
+    def no_environment_is_left_registered(self):
+        from OpenGLContext.passes import ibl
+
+        yield
+        ibl.set_equirect_env(None)
+
+    def frame(self, children, frames=2, **definition):
+        definition = {'ibl': 'off', **definition}
+        with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
+            for _ in range(frames):
+                image = drawn_image(context)
+            device = context.windowsystem.device
+            return image.astype(int), device.read_texture(context.windowsystem.color).astype(int)
+
+    def test_a_sides_image_is_drawn_where_the_side_is_seen(self):
+        face, _rgba = self.frame([scenes.looking_about(), scenes.cube_background(('front',))])
+        nothing, _rgba = self.frame([scenes.looking_about(), scenes.cube_background(())])
+        assert not nothing.any()
+        assert face.any()
+
+    def test_every_side_is_drawn_from_the_view_that_sees_it(self):
+        looks = {'front': (0, 0, 1, 0), 'back': (0, 1, 0, 3.14159), 'left': (0, 1, 0, 1.5708),
+                 'right': (0, 1, 0, -1.5708), 'top': (1, 0, 0, 1.5708), 'bottom': (1, 0, 0, -1.5708)}
+        for side, orientation in looks.items():
+            view = basenodes.Viewpoint(position=(0, 0, 0), orientation=orientation, fieldOfView=0.8)
+            seen, _rgba = self.frame([view, scenes.cube_background((side,))], frames=1)
+            others = [name for name in scenes.SIDES if name != side]
+            hidden, _rgba = self.frame([view, scenes.cube_background(others)], frames=1)
+            assert seen.any() and not hidden.any(), side
+
+    def test_a_side_whose_image_loads_later_is_drawn_once_it_has(self):
+        background = scenes.cube_background(())
+        view = basenodes.Viewpoint(position=(0, 0, 0), fieldOfView=0.8)
+        with scene_context([view, background], size=(32, 32), api='webgpu', ibl='off') as context:
+            before = drawn_image(context).astype(int)
+            background.front.setImage(scenes.side_picture(4))
+            after = drawn_image(context).astype(int)
+        assert not before.any() and after.any()
+
+    def test_a_still_background_uploads_its_images_once(self, monkeypatch):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        with scene_context([scenes.looking_about(), scenes.cube_background()], size=(32, 32), api='webgpu',
+                           ibl='off') as context:
+            drawn_image(context)
+            made = []
+            real = webgpudevice.WebGPUDevice.create_texture
+
+            def counting(self, *args, **kwargs):
+                made.append(args)
+                return real(self, *args, **kwargs)
+
+            monkeypatch.setattr(webgpudevice.WebGPUDevice, 'create_texture', counting)
+            for _ in range(3):
+                drawn_image(context)
+        assert not made
+
+    def test_the_sides_are_drawn_over_the_sky_and_a_transparent_part_shows_it(self):
+        view = basenodes.Viewpoint(position=(0, 0, 0), fieldOfView=0.8)
+        sky = {'skyColor': [(0.0, 1.0, 0.0)]}
+        opaque = self.frame([view, scenes.cube_background(('front',), **sky)], frames=1)[0]
+        see_through = self.frame([view, scenes.cube_background(('front',), alpha=True, **sky)], frames=1)[0]
+        assert see_through[:, 40:, 1].mean() > opaque[:, 40:, 1].mean() + 20, 'the sky shows through the clear half'
+
+    def test_a_texture_background_draws_the_sides_that_are_images(self):
+        image, _rgba = self.frame(scenes.texture_background())
+        assert image.any()
+
+    def test_a_transparent_background_clears_to_transparent_black_and_blends_its_sky(self):
+        _image, rgba = self.frame([basenodes.Background(skyColor=[(1.0, 1.0, 1.0)], transparency=0.5)])
+        assert abs(int(rgba[24, 24, 3]) - 128) <= 1
+        assert abs(int(rgba[24, 24, 0]) - 128) <= 2
+
+    def test_a_background_that_is_clear_draws_nothing_and_leaves_the_target_transparent(self):
+        _image, rgba = self.frame([basenodes.Background(skyColor=[(1.0, 1.0, 1.0)], transparency=1.0)])
+        assert not rgba[..., :].any()
+
+    def test_an_opaque_background_leaves_the_target_opaque(self):
+        _image, rgba = self.frame([basenodes.Background(skyColor=[(1.0, 0.0, 0.0)])])
+        assert (rgba[..., 3] == 255).all()
+
+    def test_a_panorama_is_drawn_and_one_set_later_replaces_it(self):
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+        background = HDRBackground()
+        view = basenodes.Viewpoint(position=(0, 0, 0), fieldOfView=1.0)
+        with scene_context([view, background], size=(32, 32), api='webgpu', ibl='off') as context:
+            none = drawn_image(context).astype(int)
+            background.setImage(np.full((8, 16, 3), (1.0, 0.0, 0.0), np.float32))
+            red = drawn_image(context).astype(int)
+            background.setImage(np.full((8, 16, 3), (0.0, 0.0, 1.0), np.float32))
+            blue = drawn_image(context).astype(int)
+        assert not none.any()
+        assert red[16, 16, 0] > 100 and red[16, 16, 2] < 20
+        assert blue[16, 16, 2] > 100 and blue[16, 16, 0] < 20
+
+    def test_the_panoramas_exposure_scales_it(self):
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+        background = HDRBackground(image=np.full((8, 16, 3), (0.2, 0.2, 0.2), np.float32), exposure=1.0)
+        view = basenodes.Viewpoint(position=(0, 0, 0), fieldOfView=1.0)
+        with scene_context([view, background], size=(32, 32), api='webgpu', ibl='off',
+                           toneMapping='none') as context:
+            dim = drawn_image(context).astype(int)
+            background.exposure = 2.0
+            bright = drawn_image(context).astype(int)
+        # sRGB encoded: twice the radiance of 0.2 is 170 where 0.2 is 124
+        assert abs(int(dim[16, 16, 0]) - 124) <= 1 and abs(int(bright[16, 16, 0]) - 170) <= 1
+
+    def test_the_panorama_is_kept_between_frames(self, monkeypatch):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+        from OpenGLContext.scenegraph.hdrbackground import HDRBackground
+
+        background = HDRBackground(image=scenes.panorama())
+        with scene_context([scenes.looking_about(), background], size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            made = []
+            real = webgpudevice.WebGPUDevice.create_texture
+
+            def counting(self, *args, **kwargs):
+                made.append(args)
+                return real(self, *args, **kwargs)
+
+            monkeypatch.setattr(webgpudevice.WebGPUDevice, 'create_texture', counting)
+            for _ in range(3):
+                drawn_image(context)
+        assert not made
+
+
 class TestBloom:
     def test_a_sky_is_the_same_colour_with_bloom_on_as_off(self):
         scene = scenes.glowing_over_a_sky()[:1] + scenes.sphere()

@@ -538,6 +538,48 @@ class TestInstanceRecords:
         assert scene.turned_front_face('ccw', False) == 'ccw'
 
 
+class TestBackgroundParts:
+    def test_a_side_is_four_vertices_of_a_corner_and_an_image_corner(self):
+        from OpenGLContext.scenegraph.cubebackground import face_quad
+
+        rows = np.frombuffer(scene.face_vertices('front'), np.float32).reshape(4, 5)
+        positions, texcoords = face_quad('front')
+        assert rows[:, :3].tolist() == np.asarray(positions, np.float32).tolist()
+        assert rows[:, 3:].tolist() == np.asarray(texcoords, np.float32).tolist()
+        assert scene.FACE_LAYOUT.stride == 20 and len(scene.FACE_INDICES) == 6
+
+    def test_a_cube_map_layout_mirrors_the_image_coordinates(self):
+        x3d = np.frombuffer(scene.face_vertices('front', 'X3D'), np.float32).reshape(4, 5)
+        mirrored = np.frombuffer(scene.face_vertices('front', 'CUBEMAP'), np.float32).reshape(4, 5)
+        assert mirrored[:, 3].tolist() == (1.0 - x3d[:, 3]).tolist()
+        assert mirrored[:, 4].tolist() == x3d[:, 4].tolist()
+
+    def test_a_layout_that_is_neither_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="'SIDEWAYS'"):
+            scene.face_vertices('front', 'SIDEWAYS')
+
+    def test_a_panorama_is_opaque_half_floats_that_keep_what_is_brighter_than_one(self):
+        radiance = np.zeros((2, 4, 3), np.float32)
+        radiance[0, 0] = (30.0, 0.5, 0.0)
+        half = scene.half_panorama(radiance)
+        assert half.dtype == np.float16 and half.shape == (2, 4, 4)
+        assert half[0, 0].tolist() == [30.0, 0.5, 0.0, 1.0]
+        assert (half[..., 3] == 1.0).all()
+
+    def test_a_radiance_past_a_halfs_range_is_held_at_its_largest_value(self):
+        half = scene.half_panorama(np.full((1, 1, 3), 1e9, np.float32))
+        assert half[0, 0, 0] == np.finfo(np.float16).max
+
+    def test_the_exposure_is_where_the_shader_reads_it(self):
+        tail = np.frombuffer(scene.panorama_tail(2.5), np.float32).reshape(4, 4)
+        assert tail[2, 0] == 2.5 and tail.sum() == 2.5
+
+    def test_the_skybox_is_a_cube_of_twelve_triangles_on_eight_corners(self):
+        assert scene.SKYBOX_POSITIONS.shape == (8, 3) and len(scene.SKYBOX_INDICES) == 36
+        assert set(scene.SKYBOX_INDICES.tolist()) == set(range(8))
+        assert scene.SKYBOX_LAYOUT.stride == 12
+
+
 class TestAmbient:
     class Context:
         def __init__(self, **named):

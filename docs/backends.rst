@@ -289,8 +289,9 @@ What the WebGPU pass draws: the triangles of every shape whose geometry offers
 headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
 pass converts it), vertex colours, the base colour, metallic-roughness, normal,
 occlusion, emissive and light maps of the material (:ref:`webgpu-material-maps`),
-the context's exposure and tone curve, the bound gradient ``Background`` (sky and
-ground colours) and ``Fog`` (linear and exponential, as X3D's equations are
+the context's exposure and tone curve, the bound ``Background`` of any kind (sky and ground
+gradient, image sides, ``HDRBackground`` panorama, transparency;
+:ref:`webgpu-backgrounds`) and ``Fog`` (linear and exponential, as X3D's equations are
 applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
 or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
 points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
@@ -319,7 +320,7 @@ lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
 a prefiltered environment probe,
 transmission, order-independent transparency, the material
 extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A

@@ -292,6 +292,9 @@ class _Static:
 
 _STATIC_KEY = 'webgpu.shape'
 
+#: A draw that has no material of its own (a background) reads white factors.
+_PLAIN_FACTORS = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 1.0}
+
 
 def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
     """The world matrix of each instance a draw stands for: its own, or one for each placement."""
@@ -347,6 +350,8 @@ class _Planned:
         self.layer_draws: list[list[_Draw]] = []
         #: The draws that cast shadows, whether or not the colour pass draws them instanced.
         self.casters: list[_Draw] = []
+        #: The colour the target starts as: transparent black under a Background that is not opaque.
+        self.clear = (0.0, 0.0, 0.0, 1.0)
 
 
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
@@ -383,6 +388,12 @@ class WebGPUPass:
         self.stats = RenderStats()
         self.layer_draw_counts: list[int] = []
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
+            weakref.WeakKeyDictionary())
+        #: A Background's image sides (layout, the picture of each side, and a mesh and maps for each that has one),
+        #: and an HDRBackground's panorama (the radiance it was made from, its cube and its map).
+        self._faces: 'weakref.WeakKeyDictionary[Any, tuple[str, tuple, list[tuple[_Mesh, _Resources]]]]' = (
+            weakref.WeakKeyDictionary())
+        self._panoramas: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh, _Resources]]' = (
             weakref.WeakKeyDictionary())
         #: Line and point vertices on the device, with the bytes they were made from.
         self._samplers: dict[Any, rhi.Sampler] = {}
@@ -432,7 +443,7 @@ class WebGPUPass:
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
-        with frame.render_pass(target, system.depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+        with frame.render_pass(target, system.depth, clear=planned.clear) as encoder:
             self.encode(device, encoder, planned.draws, 0, maps)
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
@@ -452,6 +463,8 @@ class WebGPUPass:
         self._instances = None
         self._caster_views = None
         self._skies = weakref.WeakKeyDictionary()
+        self._faces = weakref.WeakKeyDictionary()
+        self._panoramas = weakref.WeakKeyDictionary()
         self._samplers.clear()
         self._white = None
         self._frame_buffer = None
@@ -515,7 +528,7 @@ class WebGPUPass:
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom)
-        sky_draw = self.sky_draw(device, walked, model_view)
+        sky_draws = self.background_draws(device, walked, model_view, shown.exposure)
 
         self.stats.reset()
         draws = self.shape_draws(device, walked.shapes, model_view)
@@ -523,8 +536,11 @@ class WebGPUPass:
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
         casters = [d for d in draws if d.caster]
         opaque = self.collapse(device, opaque)
-        planned = _Planned(([sky_draw] if sky_draw is not None else []) + opaque + blended, frame_block)
+        planned = _Planned(sky_draws + opaque + blended, frame_block)
         planned.casters = casters
+        bound = binding.current_path([p for _n, p in walked.backgrounds])
+        if bound is not None and self.background_opacity(bound[-1]) < 1.0:
+            planned.clear = (0.0, 0.0, 0.0, 0.0)
         self.stats.shapes = len(draws)
         self.stats.opaque = len(opaque)
         self.stats.transparent = len(blended)
@@ -615,18 +631,45 @@ class WebGPUPass:
                              scale=viewpointbinding.speed_scale(context))
         return node
 
-    def sky_draw(self, device: rhi.Device, walked: Any, model_view: np.ndarray) -> Optional[_Draw]:
-        """The draw of the bound gradient Background, or None where there is none."""
+    def background_draws(self, device: rhi.Device, walked: Any, model_view: np.ndarray,
+                         exposure: float) -> list[_Draw]:
+        """The draws of the bound Background: its sky and ground gradient, its image sides, or its panorama.
+
+        A Background and a TextureBackground draw the gradient, then each side that has an image over
+        it; a CubeBackground draws its sides alone and an HDRBackground its panorama.  Each is drawn
+        at the far plane around the camera, whatever the camera's position.  ``exposure`` is the frame's.
+        """
         path = binding.current_path([p for _n, p in walked.backgrounds])
         if path is None:
-            return None
+            return []
         node = path[-1]
-        if not hasattr(node, 'buildSphere'):
-            self.note('background:%s' % type(node).__name__,
-                      '%s is not drawn on WebGPU; only gradient backgrounds are' % type(node).__name__)
+        placed = webgpuscene.without_translation(model_view)
+        draws: list[_Draw] = []
+        if hasattr(node, 'buildSphere'):
+            gradient = self.gradient_draw(device, node, placed)
+            if gradient is not None:
+                draws.append(gradient)
+        if hasattr(node, 'hasImages'):
+            draws.extend(self.face_draws(device, node, placed))
+        if hasattr(node, '_equirect'):
+            panorama = self.panorama_draw(device, node, placed, exposure)
+            if panorama is not None:
+                draws.append(panorama)
+        if not draws and not hasattr(node, 'buildSphere') and not hasattr(node, 'hasImages') \
+                and not hasattr(node, '_equirect'):
+            self.note('background:%s' % type(node).__name__, '%s is not drawn on WebGPU' % type(node).__name__)
+        return draws
+
+    @staticmethod
+    def background_opacity(node: Any) -> float:
+        """How opaque a Background's sky and ground are: 1 less its ``transparency``, in 0 to 1."""
+        return float(min(max(1.0 - float(getattr(node, 'transparency', 0.0) or 0.0), 0.0), 1.0))
+
+    def gradient_draw(self, device: rhi.Device, node: Any, placed: np.ndarray) -> Optional[_Draw]:
+        """The draw of a Background's sky and ground colours, blended at its opacity; None where it has none or is clear."""
+        opacity = self.background_opacity(node)
+        if opacity <= 0.0:
             return None
-        if float(getattr(node, 'transparency', 0.0) or 0.0) > 0.0:
-            self.note('background:transparent', 'a transparent Background is drawn opaque on WebGPU')
         colours = np.asarray(node.colorSet(), dtype=np.float64)
         held = self._skies.get(node)
         if held is None or not np.array_equal(held[0], colours):
@@ -636,10 +679,55 @@ class WebGPUPass:
             positions, shades, corners = built
             data = np.concatenate([positions, shades], axis=1).astype(np.float32).tobytes()
             held = self._skies[node] = (colours.copy(), _Mesh(device, None, (data, len(positions), corners)))
-        factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0), 'metallic': 0.0, 'roughness': 1.0}
-        block = webgpuscene.pack_object(
-            webgpuscene.without_translation(model_view), factors, 1.0, 0, False)
-        return _Draw(held[1], block, None, 'none', 'ccw', False, 0.0, background=True)
+        block = webgpuscene.pack_object(placed, _PLAIN_FACTORS, opacity, 0, False)
+        return _Draw(held[1], block, None, 'none', 'ccw', opacity < 1.0, 0.0, background=True)
+
+    def face_draws(self, device: rhi.Device, node: Any, placed: np.ndarray) -> list[_Draw]:
+        """A draw for each side of a Background that has an image, blended over what is drawn before it."""
+        from OpenGLContext.scenegraph import cubebackground  # noqa: PLC0415 the background module imports GL
+
+        layout = str(getattr(node, 'faceLayout', 'X3D'))
+        sides = [getattr(node, name) for name in cubebackground.FACES]
+        pictures = tuple(getattr(side, 'image', None) if cubebackground.has_image(side) else None for side in sides)
+        held = self._faces.get(node)
+        if held is None or held[0] != layout or any(a is not b for a, b in zip(held[1], pictures)):
+            made: list[tuple[_Mesh, _Resources]] = []
+            state = webgpuscene.SamplerState('linear', 'linear', 'linear', 'clamp', 'clamp', True)
+            sampler = self.sampler_for(device, state)
+            for name, side, picture in zip(cubebackground.FACES, sides, pictures):
+                texels = webgpuscene.texture_texels(side) if picture is not None else None
+                if texels is None:
+                    continue
+                mesh = _Mesh(device, None, (webgpuscene.face_vertices(name, layout), 4, webgpuscene.FACE_INDICES))
+                texture = self.upload_texture(device, texels, True)
+                made.append((mesh, self.resources_for(device, {'baseColor': _Map(texture, sampler, texels)})))
+            held = self._faces[node] = (layout, pictures, made)
+        block = webgpuscene.pack_object(placed, _PLAIN_FACTORS, 1.0, webgpuscene.MAP_BITS['baseColor'], False)
+        mapping = webgpuscene.mapping_bytes(texturemapping.IDENTITY)
+        return [_Draw(mesh, block, resources, 'none', 'ccw', True, 0.0, kind='face', mapping=mapping)
+                for mesh, resources in held[2]]
+
+    def panorama_draw(self, device: rhi.Device, node: Any, placed: np.ndarray, exposure: float) -> Optional[_Draw]:
+        """The draw of an HDRBackground's panorama, at the exposure the node, the context and the frame give; None until it loads."""
+        radiance = node._equirect
+        if radiance is None:
+            return None
+        held = self._panoramas.get(node)
+        if held is None or held[0] is not radiance:
+            texels = webgpuscene.half_panorama(radiance)
+            height, width = texels.shape[:2]
+            texture = device.create_texture(
+                width, height, 'rgba16float', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            texture.write(texels)
+            sampler = self.sampler_for(device, webgpuscene.SamplerState('linear', 'linear', 'linear', 'repeat', 'clamp', False))
+            mesh = _Mesh(device, None, (webgpuscene.SKYBOX_POSITIONS.tobytes(), 8, webgpuscene.SKYBOX_INDICES))
+            held = self._panoramas[node] = (
+                radiance, mesh, self.resources_for(device, {'baseColor': _Map(texture, sampler)}))
+        scale = float(node._effective_exposure(_TextMode(self.context))) * exposure
+        block = (webgpuscene.matrix_bytes(placed) + webgpuscene.normal_matrix_bytes(placed)
+                 + webgpuscene.panorama_tail(scale))
+        mapping = webgpuscene.mapping_bytes(texturemapping.IDENTITY)
+        return _Draw(held[1], block, held[2], 'none', 'ccw', False, 0.0, kind='panorama', mapping=mapping)
 
     def shape_draws(self, device: rhi.Device, shapes: list, camera: np.ndarray) -> list[_Draw]:
         """The draws of every shape of the frame.
@@ -960,6 +1048,13 @@ class WebGPUPass:
         held = self._textures.get(node)
         if held is not None and held[1] == mips and np.array_equal(held[0], texels):
             return held[2]
+        made = self.upload_texture(device, texels, mips)
+        self._textures[node] = (texels.copy(), mips, made)
+        return made
+
+    @staticmethod
+    def upload_texture(device: rhi.Device, texels: np.ndarray, mips: bool) -> rhi.Texture:
+        """A device texture of ``texels``, with its mip levels where ``mips``."""
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if mips else [texels]
         made = device.create_texture(
@@ -967,7 +1062,6 @@ class WebGPUPass:
             mip_levels=len(levels))
         for level, data in enumerate(levels):
             made.write(data, level=level)
-        self._textures[node] = (texels.copy(), mips, made)
         return made
 
     def sampler_for(self, device: rhi.Device, state: Optional[webgpuscene.SamplerState]) -> rhi.Sampler:
@@ -995,6 +1089,16 @@ class WebGPUPass:
             if draw.kind == 'background':
                 entries: tuple[str, Optional[str]] = ('background_vertex', 'background_fragment')
                 layouts: tuple[rhi.VertexLayout, ...] = (webgpuscene.BACKGROUND_LAYOUT,)
+                depth = rhi.DepthState(write=False, compare='always')
+            elif draw.kind == 'face':
+                entries = ('face_vertex', 'face_fragment')
+                layouts = (webgpuscene.FACE_LAYOUT,)
+                groups = (FRAME_GROUP, OBJECT_GROUP)
+                depth = rhi.DepthState(write=False, compare='always')
+            elif draw.kind == 'panorama':
+                entries = ('panorama_vertex', 'panorama_fragment')
+                layouts = (webgpuscene.SKYBOX_LAYOUT,)
+                groups = (FRAME_GROUP, OBJECT_GROUP)
                 depth = rhi.DepthState(write=False, compare='always')
             elif draw.kind == 'line':
                 entries = ('line_vertex', 'line_fragment')
@@ -1258,7 +1362,7 @@ class WebGPUPass:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
                 if draw.extras:
                     encoder.set_vertex_buffer(1, draw.mesh.extras())
-                if draw.kind in ('mesh', 'shadow', 'background'):
+                if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama'):
                     assert draw.mesh.index_buffer is not None
                     encoder.set_index_buffer(draw.mesh.index_buffer)
                 bound = draw.mesh

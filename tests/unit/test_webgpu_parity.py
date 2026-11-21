@@ -34,6 +34,11 @@ MAX_SHARE_OVER_ONE = 0.001
 #: line by the diamond-exit rule and Vulkan by its own, so a segment's end pixel is lit
 #: by one and not the other: measured 1 to 2 pixels per scene, at segment ends only.
 LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4}
+#: Scenes whose pixels differ by 1 over much of the picture, and the mean difference allowed: a colour blended
+#: at a fraction or taken through a half float is rounded to 8 bits one way by one rasteriser and the other by
+#: the other.  The largest difference stays 1 of 255.
+ROUNDED_MEAN = {'transparent background': 1.0, 'cube background of part transparent sides': 1.0,
+                'hdr background with the hill curve': 1.0}
 
 
 class _Errors(logging.Handler):
@@ -61,6 +66,15 @@ def render(api, children, **definition):
     finally:
         root.removeHandler(errors)
     return image.astype(int), errors.messages
+
+
+@pytest.fixture(autouse=True)
+def no_environment_is_left_registered():
+    """An HDRBackground registers its panorama as the image-based light's environment for the process."""
+    from OpenGLContext.passes import ibl
+
+    yield
+    ibl.set_equirect_env(None)
 
 
 @pytest.fixture(autouse=True)
@@ -92,4 +106,6 @@ def test_the_picture_matches_desktop_gl(name):
     assert difference.max() <= MAX_DIFFERENCE, (
         '%s: the largest channel difference is %d' % (name, difference.max()))
     assert float((difference > 1).mean()) <= MAX_SHARE_OVER_ONE
-    assert float(difference.mean()) <= MAX_MEAN
+    if name in ROUNDED_MEAN:
+        assert difference.max() <= 1, '%s: the rounding differs by 1 and no more' % name
+    assert float(difference.mean()) <= ROUNDED_MEAN.get(name, MAX_MEAN)
