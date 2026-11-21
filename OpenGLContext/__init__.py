@@ -52,6 +52,8 @@ WindowSystem( 'wx', 'OpenGLContext.windowsystem.wx.WxWindowSystem' )
 # one a machine can actually create is a question its answer already gives.
 WindowSystem( 'egl', 'OpenGLContext.windowsystem.egl.EGLWindowSystem' )
 WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
+# WebGPU through wgpu: a device and offscreen targets, no GL context at all.
+WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
 
 # The movement modes a navigation declaration names, and the gestures a view
 # is moved by, each a factory making a new node.  See

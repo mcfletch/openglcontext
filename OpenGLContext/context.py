@@ -1876,7 +1876,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 self.OnQuit()
                 return 0
         finally:
-            glFlush()
+            if self.windowsystem.drawsWithGL:
+                glFlush()
             self.drawing = None
             self.unsetCurrent()
 
@@ -2163,7 +2164,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.setCurrent()
         try:
             self.viewportDimensions = width, height
-            glViewport(0, 0, int(width), int(height))
+            if self.windowsystem.drawsWithGL:
+                glViewport(0, 0, int(width), int(height))
         finally:
             self.unsetCurrent()
         if self.contextDefinition:
