@@ -38,6 +38,7 @@ from OpenGL.GL import *
 from OpenGLContext import contextresources, texturecache, plugins, renderoptions
 from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
+from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Optional, TypeVar, cast
@@ -543,7 +544,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
 
     def createWindowSystem(self, definition: ContextDefinition) -> WindowSystem:
         """The window system this context draws through, not yet opened."""
-        chosen = _windowsystem.load(self.chooseWindowSystem(definition))
+        name = self.chooseWindowSystem(definition)
+        renderapi_contexts.require_window_system(str(definition.api), name)
+        chosen = _windowsystem.load(name)
         return chosen(_composed(self))
 
     @property
@@ -783,6 +786,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # passed: a program that asked for PygameContext meant pygame,
             # whatever its base declared.
             definition.windowsystem = cls.windowSystemName
+        renderapi_contexts.settle(
+            definition, profile_named=_fieldIsSet(definition, 'profile'))
         return definition
 
     def setDefinition(

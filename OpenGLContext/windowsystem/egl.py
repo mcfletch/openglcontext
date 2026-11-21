@@ -76,6 +76,7 @@ from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
 from OpenGL.EGL.EXT.platform_device import EGL_PLATFORM_DEVICE_EXT
 
 from OpenGLContext import renderoptions
+from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,8 @@ __all__ = (
     'contextAttributes',
     'createContext',
     'createPbufferSurface',
+    'createFirstContext',
+    'definitionAttributeLists',
     'definitionAttributes',
     'devices',
     'openDisplay',
@@ -199,8 +202,12 @@ def configAttributes(
     rgb: bool = True,
     multisampleSamples: int = 0,
     multisampleBuffer: int = 0,
+    api: str = 'gl',
 ) -> list[int]:
     """The ``eglChooseConfig`` attribute list for these buffer settings.
+
+    ``api`` is ``'gl'`` for a config that renders desktop OpenGL and ``'gles'``
+    for one that renders OpenGL ES 3.
 
     Sizes of zero or less are left out rather than requested as zero, so the
     implementation picks; that is what a :class:`ContextDefinition` default of
@@ -209,7 +216,8 @@ def configAttributes(
     """
     attributes: list[int] = [
         EGL.EGL_SURFACE_TYPE, EGL.EGL_PBUFFER_BIT,
-        EGL.EGL_RENDERABLE_TYPE, EGL.EGL_OPENGL_BIT,
+        EGL.EGL_RENDERABLE_TYPE,
+        EGL.EGL_OPENGL_ES3_BIT if api == 'gles' else EGL.EGL_OPENGL_BIT,
         # ``rgb`` picks the kind of colour buffer, not merely how many bits of
         # one: asking for RGB and then declining to say how wide each channel is
         # would leave the parameter with nothing to do.
@@ -245,6 +253,7 @@ def contextAttributes(
     profile: str = 'core',
     version: Sequence[int] = (3, 3),
     forwardCompatible: bool = False,
+    api: str = 'gl',
 ) -> list[int]:
     """The ``eglCreateContext`` attribute list for this profile and version.
 
@@ -253,7 +262,16 @@ def contextAttributes(
     GL 3.2 there is no profile mask to ask about.  A context asked for as core
     is additionally forward-compatible where ``forwardCompatible`` says so,
     which is the pair the windowed backends ask for.
+
+    ``api='gles'`` names the version and no profile: an ES context has neither
+    a profile mask nor a forward-compatible flag.
     """
+    if api == 'gles':
+        return [
+            EGL.EGL_CONTEXT_MAJOR_VERSION, int(version[0]),
+            EGL.EGL_CONTEXT_MINOR_VERSION, int(version[1]),
+            EGL.EGL_NONE,
+        ]
     if profile not in PROFILES:
         # A ValueError rather than an EGLContextError: the name came from the
         # caller's own source, so this is a typo to fix and not a machine that
@@ -277,7 +295,9 @@ def contextAttributes(
     return attributes
 
 
-def definitionAttributes(definition: Any) -> list[int]:
+def definitionAttributes(
+    definition: Any, version: Optional[Sequence[int]] = None
+) -> list[int]:
     """The ``eglCreateContext`` attribute list a :class:`ContextDefinition` asks for.
 
     The same request the windowed backends make of their toolkits: a core
@@ -285,7 +305,15 @@ def definitionAttributes(definition: Any) -> list[int]:
     profile where the definition names a version of 3.2 or later, which is
     where the profile mask begins; and otherwise the context the
     implementation makes by default.
+
+    For ``api='gles'`` it is the ES version ``version`` names, or the highest
+    :func:`~OpenGLContext.renderapi.contexts.es_versions` gives the definition's
+    version where there is none; :func:`definitionAttributeLists` gives all of
+    them.
     """
+    if str(definition.api) == 'gles':
+        asked = version or es_versions(definition.version)[0]
+        return contextAttributes(api='gles', version=asked)
     profile = str(definition.profile)
     version = (int(definition.version[0]), int(definition.version[1]))
     if profile == 'core':
@@ -293,6 +321,19 @@ def definitionAttributes(definition: Any) -> list[int]:
     if profile == 'compatibility' and version >= (3, 2):
         return contextAttributes('compatibility', version)
     return contextAttributes('any')
+
+
+def definitionAttributeLists(definition: Any) -> list[list[int]]:
+    """Every attribute list to try for a definition, in the order to try them.
+
+    One for desktop GL.  For ES one per version from the highest the definition
+    allows down to 3.0, since a driver that offers 3.1 refuses a request for
+    3.2 and the engine runs on either.
+    """
+    if str(definition.api) != 'gles':
+        return [definitionAttributes(definition)]
+    return [definitionAttributes(definition, asked)
+            for asked in es_versions(definition.version)]
 
 
 def selectDevice(environ: Optional[Mapping[str, str]] = None) -> DeviceInfo:
@@ -377,14 +418,18 @@ def closeDisplay(display: Any) -> bool:
     return True
 
 
-def chooseConfig(display: Any, attributes: Sequence[int], asked: str = '') -> Any:
+def chooseConfig(display: Any, attributes: Sequence[int], asked: str = '',
+                 api: str = 'gl') -> Any:
     """The first EGL config on ``display`` matching ``attributes``.
 
     ``asked`` describes the request in the error raised where nothing matches,
     since the attribute list itself is a flat array of enum values and tells a
     reader very little.
     """
-    if not EGL.eglBindAPI(EGL.EGL_OPENGL_API):
+    if api == 'gles':
+        if not EGL.eglBindAPI(EGL.EGL_OPENGL_ES_API):
+            raise EGLContextError('eglBindAPI(EGL_OPENGL_ES_API) failed; no OpenGL ES here')
+    elif not EGL.eglBindAPI(EGL.EGL_OPENGL_API):
         raise EGLContextError('eglBindAPI(EGL_OPENGL_API) failed; no desktop GL here')
     configs = (EGL.EGLConfig * 1)()
     found = (EGL.EGLint * 1)()
@@ -409,6 +454,23 @@ def createContext(display: Any, config: Any,
     if not context or context == EGL.EGL_NO_CONTEXT:
         raise EGLContextError('eglCreateContext failed')
     return context
+
+
+def createFirstContext(display: Any, config: Any,
+                       attributeLists: Sequence[Sequence[int]]) -> Any:
+    """The first context ``eglCreateContext`` makes from these attribute lists.
+
+    Each is tried in order and the error of the last is raised where none works,
+    so an ES request for 3.2 lands on 3.1 or 3.0 where that is what the driver
+    has.
+    """
+    failure = EGLContextError('no attribute list to create a context from')
+    for attributes in attributeLists:
+        try:
+            return createContext(display, config, attributes)
+        except EGLContextError as err:
+            failure = err
+    raise failure
 
 
 def createPbufferSurface(display: Any, config: Any, width: int, height: int) -> Any:
@@ -453,7 +515,8 @@ class PbufferContext:
                  forwardCompatible: bool = False,
                  depthBuffer: int = 24, stencilBuffer: int = 8,
                  alpha: bool = False,
-                 environ: Optional[Mapping[str, str]] = None) -> None:
+                 environ: Optional[Mapping[str, str]] = None,
+                 api: str = 'gl') -> None:
         self.width = int(width)
         self.height = int(height)
         try:
@@ -462,11 +525,18 @@ class PbufferContext:
             config = chooseConfig(
                 self.display,
                 configAttributes(depthBuffer=depthBuffer,
-                                 stencilBuffer=stencilBuffer, alpha=alpha),
-                'depth=%s stencil=%s alpha=%s' % (depthBuffer, stencilBuffer, alpha))
-            self.context = createContext(
-                self.display, config,
-                contextAttributes(profile, version, forwardCompatible))
+                                 stencilBuffer=stencilBuffer, alpha=alpha, api=api),
+                'depth=%s stencil=%s alpha=%s' % (depthBuffer, stencilBuffer, alpha),
+                api=api)
+            if api == 'gles':
+                self.context = createFirstContext(
+                    self.display, config,
+                    [contextAttributes(api='gles', version=asked)
+                     for asked in es_versions(version)])
+            else:
+                self.context = createContext(
+                    self.display, config,
+                    contextAttributes(profile, version, forwardCompatible))
             self.surface = createPbufferSurface(
                 self.display, config, self.width, self.height)
             self.make_current()
@@ -593,6 +663,8 @@ class EGLWindowSystem(WindowSystem):
     size: tuple[int, int] = (0, 0)
     #: What the context was asked for, for the contexts made to share with it.
     definition: Any = None
+    #: The attribute list ``eglCreateContext`` accepted, once there is a context.
+    contextAttributesUsed: Optional[Sequence[int]] = None
     _sharedContexts: Optional[list[EGLSharedContext]] = None
 
     # -- construction, one step per EGL call that can fail ------------------
@@ -638,6 +710,7 @@ class EGLWindowSystem(WindowSystem):
             rgb=bool(definition.rgb),
             multisampleSamples=max(0, definition.multisampleSamples),
             multisampleBuffer=max(0, definition.multisampleBuffer),
+            api=str(definition.api),
         )
         return chooseConfig(
             self.display, attributes,
@@ -648,10 +721,24 @@ class EGLWindowSystem(WindowSystem):
                 definition.alpha,
                 definition.multisampleSamples,
             ),
+            api=str(definition.api),
         )
 
     def createContext(self, definition: Any, config: Any) -> Any:
-        return createContext(self.display, config, definitionAttributes(definition))
+        failure = EGLContextError('eglCreateContext failed')
+        for attributes in definitionAttributeLists(definition):
+            try:
+                context = createContext(self.display, config, attributes)
+            except EGLContextError as err:
+                failure = err
+                continue
+            self.contextAttributesUsed = attributes
+            return context
+        raise failure
+
+    def sharedAttributes(self) -> Sequence[int]:
+        """The attribute list the context was made with, for one that shares with it."""
+        return self.contextAttributesUsed or definitionAttributes(self.definition)
 
     def createSurface(self, config: Any, width: int, height: int) -> Any:
         return createPbufferSurface(self.display, config, width, height)
@@ -674,7 +761,7 @@ class EGLWindowSystem(WindowSystem):
         """A context on this display that shares this one's buffers and textures; None once this has been released"""
         if self.display is None or self.eglContext is None:
             return None
-        shared = EGLSharedContext(self.display, self.config, definitionAttributes(self.definition), self.eglContext)
+        shared = EGLSharedContext(self.display, self.config, self.sharedAttributes(), self.eglContext)
         if self._sharedContexts is None:
             self._sharedContexts = []
         self._sharedContexts.append(shared)

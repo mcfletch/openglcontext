@@ -520,7 +520,7 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
 
 @contextlib.contextmanager
 def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
-                 forward_compatible: bool) -> Iterator[Any]:
+                 forward_compatible: bool, api: str = 'gl') -> Iterator[Any]:
     """A GL context on an EGL pbuffer, current for the body.
 
     The windowless path on Linux.  EGL renders on a *device* rather than on a
@@ -547,10 +547,11 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
             # window: it is the pair the engine's own backends ask for, and a
             # test must get the same context whichever mode the run is in.
             forwardCompatible=forward_compatible or profile == 'core',
+            api=api,
         )
     except EGLContextError as err:
         refuse('the driver would not give a %dx%d %s offscreen context: %s'
-               % (width, height, profile, err), err)
+               % (width, height, profile if api == 'gl' else 'OpenGL ES', err), err)
     given_a_surface()
     try:
         yield context
@@ -575,8 +576,11 @@ def offscreen_window(title: str = 'OpenGLContext test',
                      profile: str = 'core',
                      version: Sequence[int] = DEFAULT_VERSION,
                      forward_compatible: bool = False,
-                     hints: Mapping[str, int] | None = None) -> Iterator[Any]:
+                     hints: Mapping[str, int] | None = None,
+                     api: str = 'gl') -> Iterator[Any]:
     """A GL context on no window at all, current for the body.
+
+    ``api='gles'`` makes an OpenGL ES context, which only the EGL backend can.
 
     Takes the same arguments as :func:`hidden_window` and yields the offscreen
     context object in place of a window handle. ``hints`` are GLFW's vocabulary
@@ -601,9 +605,12 @@ def offscreen_window(title: str = 'OpenGLContext test',
     # OpenGLContext context inside this one gets the offscreen backend too.
     os.environ.setdefault('OPENGLCONTEXT_BACKEND', backend)
     if backend == 'egl':
-        with _egl_pbuffer(size, profile, version, forward_compatible) as context:
+        with _egl_pbuffer(size, profile, version, forward_compatible, api) as context:
             yield context
         return
+    if api != 'gl':
+        raise GLUnavailable('the %r offscreen backend makes desktop GL contexts only, '
+                            'not api=%r' % (backend, api))
     from OpenGL.WGL import offscreen
 
     missing = offscreen.available('legacy' if profile == 'any' else profile)
@@ -644,8 +651,13 @@ def hidden_window(title: str = 'OpenGLContext test',
                   profile: str = 'core',
                   version: Sequence[int] = DEFAULT_VERSION,
                   forward_compatible: bool = False,
-                  hints: Mapping[str, int] | None = None) -> Iterator[Any]:
+                  hints: Mapping[str, int] | None = None,
+                  api: str = 'gl') -> Iterator[Any]:
     """A GL context, current for the body, gone afterwards.
+
+    ``api='gles'`` is an OpenGL ES context, made on the EGL device with no
+    window (``version`` is then the highest ES version to ask for, and ``profile``
+    is not used).
 
     ``title`` names the window (a diagnostic; nothing shows it), ``size`` is
     ``(width, height)`` in pixels, and ``profile`` is one of :data:`PROFILES`.
@@ -676,6 +688,12 @@ def hidden_window(title: str = 'OpenGLContext test',
     window.
     """
     global _BACKEND
+    if api == 'gles':
+        with offscreen_window(title, size, 'core', version, False, hints,
+                              api='gles') as context:
+            _BACKEND = 'offscreen'
+            yield context
+        return
     if windowing() == 'offscreen':
         # Asked for outright, so neither of the window paths below is tried:
         # the point of asking is that this machine is not to open one.

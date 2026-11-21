@@ -77,7 +77,7 @@ def is_render_configuration(name: str) -> bool:
 #: anything spawning a renderer to compare its pixels needs the *list* rather
 #: than the readers: see :func:`clean_environment`.
 ENVIRONMENT: tuple[str, ...] = (
-    'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
+    'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
     'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
@@ -208,6 +208,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'ibl': ('auto', 'full', 'analytic', 'off'),
     'transmission': ('auto', 'full', 'blend', 'off'),
     'profile': ('compatibility', 'core'),
+    'api': ('gl', 'gles'),
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
@@ -223,6 +224,7 @@ LABELS: dict[str, tuple[str, ...]] = {
     'ibl': ('Automatic', 'Full probe', 'Analytic', 'Off'),
     'transmission': ('Automatic', 'Refractive', 'Blended', 'Off'),
     'profile': ('Compatibility', 'Core'),
+    'api': ('OpenGL', 'OpenGL ES'),
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),

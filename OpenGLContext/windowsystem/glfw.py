@@ -24,6 +24,7 @@ from collections.abc import Hashable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 from OpenGLContext import renderoptions
+from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.events.glfwevents import (
     GLFWKeyboardEvent, GLFWKeypressEvent, GLFWMouseButtonEvent,
     GLFWMouseMoveEvent,
@@ -83,12 +84,44 @@ def fullscreenMonitor(definition: Any) -> Any:
     return glfw.get_primary_monitor() or None
 
 
-def setWindowHints(definition: Any) -> None:
+def contextHints(definition: Any, version: Optional[Sequence[int]] = None) -> list[tuple[int, int]]:
+    """The ``(hint, value)`` pairs that choose the API, version and profile of the context.
+
+    Desktop GL names the version where the definition has one and the profile
+    it asks for.  For ``api='gles'`` the client API is OpenGL ES, created
+    through EGL (the only way GLFW makes one), at ``version`` or the highest
+    :func:`~OpenGLContext.renderapi.contexts.es_versions` gives the
+    definition's; an ES context has no profile.
+    """
+    if str(definition.api) == 'gles':
+        major, minor = version or es_versions(definition.version)[0]
+        return [
+            (glfw.CLIENT_API, glfw.OPENGL_ES_API),
+            (glfw.CONTEXT_CREATION_API, glfw.EGL_CONTEXT_API),
+            (glfw.CONTEXT_VERSION_MAJOR, int(major)),
+            (glfw.CONTEXT_VERSION_MINOR, int(minor)),
+        ]
+    hints: list[tuple[int, int]] = []
+    if definition.version[0] > 0:
+        hints.append((glfw.CONTEXT_VERSION_MAJOR, int(definition.version[0])))
+        hints.append((glfw.CONTEXT_VERSION_MINOR, int(definition.version[1])))
+    if definition.profile == "core":
+        hints.append((glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE))
+        hints.append((glfw.OPENGL_FORWARD_COMPAT, glfw.TRUE))
+    elif definition.profile == "compatibility" and definition.version[0] >= 3:
+        # A profile exists only from GL 3.0 up; asking for one below that is
+        # a request the driver refuses.
+        hints.append((glfw.OPENGL_PROFILE, glfw.OPENGL_COMPAT_PROFILE))
+    return hints
+
+
+def setWindowHints(definition: Any, version: Optional[Sequence[int]] = None) -> None:
     """Ask GLFW for the window ``definition`` describes
 
     GLFW keeps window hints as process-global state, so they are reset to the
     defaults first: a hint only ever set is a hint left over for the next
-    window.
+    window.  ``version`` is the ES version to ask for, where the definition
+    is for ES and the caller is working down from the highest.
     """
     glfw.default_window_hints()
     glfw.window_hint(glfw.DOUBLEBUFFER,
@@ -110,16 +143,8 @@ def setWindowHints(definition: Any) -> None:
         glfw.window_hint(glfw.SAMPLES, definition.multisampleSamples)
     if definition.stereo > 0:
         glfw.window_hint(glfw.STEREO, glfw.TRUE)
-    if definition.version[0] > 0:
-        glfw.window_hint(glfw.CONTEXT_VERSION_MAJOR, int(definition.version[0]))
-        glfw.window_hint(glfw.CONTEXT_VERSION_MINOR, int(definition.version[1]))
-    if definition.profile == "core":
-        glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
-        glfw.window_hint(glfw.OPENGL_FORWARD_COMPAT, glfw.TRUE)
-    elif definition.profile == "compatibility" and definition.version[0] >= 3:
-        # A profile exists only from GL 3.0 up; asking for one below that is
-        # a request the driver refuses.
-        glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_COMPAT_PROFILE)
+    for hint, value in contextHints(definition, version):
+        glfw.window_hint(hint, value)
     if definition.debug:
         glfw.window_hint(glfw.OPENGL_DEBUG_CONTEXT, glfw.TRUE)
     glfw.window_hint(glfw.RESIZABLE, glfw.TRUE)
@@ -142,8 +167,9 @@ class GLFWSharedContext(SharedContext):
     current is for any thread, one at a time.
     """
 
-    def __init__(self, definition: Any, parent: Any) -> None:
-        setWindowHints(definition)
+    def __init__(self, definition: Any, parent: Any,
+                 version: Optional[Sequence[int]] = None) -> None:
+        setWindowHints(definition, version)
         glfw.window_hint(glfw.VISIBLE, glfw.FALSE)
         glfw.window_hint(glfw.DECORATED, glfw.FALSE)
         self.window: Any = glfw.create_window(1, 1, 'upload', None, parent)
@@ -198,6 +224,8 @@ class GLFWWindowSystem(WindowSystem):
     wheelRemainder: float = 0.0
     #: What the window was asked for, for the contexts made to share with it.
     definition: Optional[ContextDefinition] = None
+    #: The ES version the window's context was made at, or None for desktop GL.
+    versionUsed: Optional[Sequence[int]] = None
     _sharedContexts: Optional[list[GLFWSharedContext]] = None
 
     # -- lifetime ----------------------------------------------------------
@@ -205,7 +233,6 @@ class GLFWWindowSystem(WindowSystem):
     def open(self, definition: ContextDefinition, parent: Any = None) -> bool:
         if not glfw.init():
             raise RuntimeError("Failed to initialize GLFW")
-        setWindowHints(definition)
         self.definition = definition
         width, height = [int(i) for i in definition.size]
         title = definition.title or self.context.getApplicationName()
@@ -216,7 +243,16 @@ class GLFWWindowSystem(WindowSystem):
         monitor = fullscreenMonitor(definition)
         if monitor is not None:
             width, height = self.fillMonitor(monitor)
-        window = glfw.create_window(width, height, title, monitor, None)
+        # Desktop GL asks once.  ES asks for the highest version and works down,
+        # since a driver that has 3.1 refuses a request for 3.2.
+        window = None
+        for version in (es_versions(definition.version)
+                        if str(definition.api) == 'gles' else [None]):
+            setWindowHints(definition, version)
+            window = glfw.create_window(width, height, title, monitor, None)
+            if window:
+                self.versionUsed = version
+                break
         if not window:
             glfw.terminate()
             raise RuntimeError("Failed to create GLFW window")
@@ -251,7 +287,7 @@ class GLFWWindowSystem(WindowSystem):
         """A hidden window's context sharing this window's buffers and textures; None once the window is gone"""
         if not self.window or self.definition is None:
             return None
-        shared = GLFWSharedContext(self.definition, self.window)
+        shared = GLFWSharedContext(self.definition, self.window, self.versionUsed)
         if self._sharedContexts is None:
             self._sharedContexts = []
         self._sharedContexts.append(shared)

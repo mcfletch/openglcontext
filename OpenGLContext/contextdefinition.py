@@ -48,6 +48,16 @@ def version_for_profile(profile: str) -> tuple[int, int]:
     return (3, 3) if profile == 'core' else (0, 0)
 
 
+def _get_default_api() -> str:
+    """The graphics API a definition asks for: ``OPENGLCONTEXT_API``, else ``'gl'``.
+
+    One of :data:`~OpenGLContext.renderoptions.CHOICES` ``['api']``; see
+    :mod:`OpenGLContext.renderapi.contexts`.
+    """
+    return renderoptions.env_choice_once(
+        'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
+
+
 def _get_default_version() -> tuple[int, int]:
     """The version field's default, from the profile the environment names."""
     return version_for_profile(_get_default_profile())
@@ -223,6 +233,10 @@ class ContextDefinition( node.Node ):
     # OpenGL profile selection - can be overridden by OPENGLCONTEXT_PROFILE env var
     # "core" requires GLFW or another backend that supports core profile contexts
     profile = field.newField( "profile", "SFString", 1, _get_default_profile )
+    # The graphics API the context is made for: 'gl' (desktop OpenGL) or 'gles'
+    # (OpenGL ES 3, shader path only). env: OPENGLCONTEXT_API. See
+    # OpenGLContext.renderapi.contexts.
+    api = field.newField( "api", "SFString", 1, _get_default_api )
     version = field.newField( "version", "SFVec2f", 1, _get_default_version )
 
     # -- rendering features -------------------------------------------------

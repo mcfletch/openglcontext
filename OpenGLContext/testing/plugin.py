@@ -519,6 +519,31 @@ def gl_context(gl_window: Callable[..., Any]) -> Any:
 
 
 @pytest.fixture
+def es_window() -> Iterator[Callable[..., Any]]:
+    """Make OpenGL ES contexts on the EGL device; every one is destroyed when the test ends.
+
+    The factory takes the arguments of
+    :func:`~OpenGLContext.testing.glcontext.hidden_window` with ``api='gles'``
+    and returns the context object, current.  Skips where the machine has no
+    ES context to give.
+    """
+    with contextlib.ExitStack() as windows:
+        def make(title: str = 'OpenGLContext ES test', **named: Any) -> Any:
+            try:
+                return windows.enter_context(
+                    hidden_window(title, api='gles', **named))
+            except GLUnavailable as err:
+                unavailable(err)
+        yield make
+
+
+@pytest.fixture
+def es_context(es_window: Callable[..., Any]) -> Any:
+    """An OpenGL ES 3 context on the EGL device, current for the test."""
+    return es_window('es_context')
+
+
+@pytest.fixture
 def gl_context_compat(gl_window: Callable[..., Any]) -> Any:
     """A hidden compatibility-profile 3.3 window, current for the test.
 
