@@ -23,12 +23,13 @@
 // the column-vector matrices that are their transposes: `m * v` is v * M.
 
 // What a draw's fragment stage reads of its state (webgpustate.shader_features), set for each pipeline from the draws it serves: a
-// state read, the clip planes, the zones and the mirror.  A bit that is clear compiles its code out of the stage.
+// state read, the clip planes, the zones, the mirror and the water's wave.  A bit that is clear compiles its code out of the stage.
 override FEATURES: u32 = 15u;
 const FEATURE_STATE: u32 = 1u;
 const FEATURE_PLANES: u32 = 2u;
 const FEATURE_ZONES: u32 = 4u;
 const FEATURE_MIRRORS: u32 = 8u;
+const FEATURE_WAVES: u32 = 16u;
 
 const MAX_LIGHTS: u32 = 8u;
 const PI: f32 = 3.14159265358979;
@@ -112,6 +113,10 @@ struct DrawState {
     grid_direction: vec4<f32>,
     // the planes that clip the draw, in the object's own space: kept where a*x + b*y + c*z + d is zero or more
     planes: array<vec4<f32>, 8>,
+    // the water's wave (_wave_inc.glsl's uniforms): amplitude, wavelength, speed and the steepness of the ripple; the ripple's scale, the
+    // flow in x and z, and the time.  A wavelength of 0 is a draw that is not water.
+    wave0: vec4<f32>,
+    wave1: vec4<f32>,
 }
 
 // What a mirror in a view reads its reflection through (reflectionplanner.Lookup).
@@ -332,10 +337,110 @@ struct VertexOutput {
     // the vertex's own position, which a ClipPlane's planes are in the space of, and a FogCoordinate's depth
     @location(8) local: vec3<f32>,
     @location(9) fog_depth: f32,
+    // where on the water this is, in the plane its sheet was meshed in (0 for a draw that is not water)
+    @location(10) surface: vec2<f32>,
 }
 
-fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
+// The wave field of _wave_inc.glsl, three crossing trains read from the position in the sheet's own x and z: each train's turn from the
+// style's heading, its share of the amplitude and how much longer its wavelength is.
+const WAVE_TRAINS = array<vec3<f32>, 3>(vec3<f32>(0.0, 1.0, 1.0), vec3<f32>(0.62, 0.55, 0.61), vec3<f32>(-1.13, 0.34, 1.47));
+const TWO_PI: f32 = 6.283185307179586;
+
+fn wave_heading(flow: vec2<f32>) -> f32 {
+    if (flow.x != 0.0 || flow.y != 0.0) { return atan2(flow.y, flow.x); }
+    return 0.0;
+}
+
+struct Waved {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+}
+
+// A model-space position displaced by the wave and the normal re-derived from its slopes.
+fn waved(position: vec3<f32>, normal: vec3<f32>, wave0: vec4<f32>, wave1: vec4<f32>) -> Waved {
+    var out = Waved(position, normal);
+    if (wave0.y <= 0.0) { return out; }
+    let heading = wave_heading(wave1.yz);
+    var height = 0.0;
+    var slope = vec2<f32>(0.0);
+    for (var i = 0u; i < 3u; i = i + 1u) {
+        let angle = heading + WAVE_TRAINS[i].x;
+        let amplitude = wave0.x * WAVE_TRAINS[i].y;
+        let number = TWO_PI / max(wave0.y * WAVE_TRAINS[i].z, 1e-6);
+        let along = position.x * cos(angle) + position.z * sin(angle);
+        let phase = number * along - number * wave0.z * wave1.w;
+        height = height + amplitude * sin(phase);
+        let rate = amplitude * number * cos(phase);
+        slope = slope + rate * vec2<f32>(cos(angle), sin(angle));
+    }
+    out.position.y = position.y + height;
+    out.normal = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
+    return out;
+}
+
+// The fine ripple of _wave_inc.glsl: six trains, each one's turn from the heading, its share of the steepness and its wavelength as a share of
+// the style's ripple scale.
+const RIPPLE_TRAINS = array<vec3<f32>, 6>(
+    vec3<f32>(0.0, 1.0, 1.0), vec3<f32>(0.9, 0.8, 0.73), vec3<f32>(-0.7, 0.6, 0.53),
+    vec3<f32>(2.1, 0.5, 1.37), vec3<f32>(-1.9, 0.45, 0.41), vec3<f32>(0.35, 0.35, 1.83));
+const WAVE_GRAVITY: f32 = 9.81;
+// The gusts the ripple's strength varies with: a turn from the heading and a length in multiples of the ripple scale.
+const GUST_TRAINS = array<vec2<f32>, 2>(vec2<f32>(0.4, 23.0), vec2<f32>(-1.3, 37.0));
+const GUST_CALM: f32 = 0.1;
+const GUST_PEAK: f32 = 1.6;
+const GUST_DRIFT: f32 = 0.6;
+// A train fades out as its wavelength falls from this many pixels across to half as many.
+const PIXELS_PER_WAVE: f32 = 4.0;
+
+fn wave_gust(point: vec2<f32>, heading: f32, when: f32, scale: f32, speed: f32) -> f32 {
+    let drift = speed * GUST_DRIFT * when;
+    var total = 0.0;
+    for (var i = 0u; i < 2u; i = i + 1u) {
+        let angle = heading + GUST_TRAINS[i].x;
+        let along = point.x * cos(angle) + point.y * sin(angle) - drift;
+        total = total + sin(TWO_PI * along / (scale * GUST_TRAINS[i].y));
+    }
+    return GUST_CALM + (GUST_PEAK - GUST_CALM) * (0.5 + 0.25 * total);
+}
+
+// The ripple's slopes at a point of the sheet, ``footprint`` metres of surface to a pixel.
+fn wave_ripple(surface: vec2<f32>, footprint: f32, wave0: vec4<f32>, wave1: vec4<f32>) -> vec2<f32> {
+    if (wave0.y <= 0.0 || wave0.w <= 0.0) { return vec2<f32>(0.0); }
+    let flow = wave1.yz;
+    let flowing = flow.x != 0.0 || flow.y != 0.0;
+    let moving = (wave0.x != 0.0 && wave0.z != 0.0) || flowing;
+    var when = 0.0;
+    if (moving) { when = wave1.w; }
+    let drift = surface - flow * when;
+    let heading = wave_heading(flow);
+    let scale = max(wave1.x, 1e-6);
+    let strength = wave0.w * wave_gust(drift, heading, when, scale, wave0.z);
+    var slope = vec2<f32>(0.0);
+    for (var i = 0u; i < 6u; i = i + 1u) {
+        let wavelength = scale * RIPPLE_TRAINS[i].z;
+        var shown = 1.0;
+        if (footprint > 0.0) {
+            shown = clamp((wavelength / footprint - PIXELS_PER_WAVE * 0.5) / (PIXELS_PER_WAVE * 0.5), 0.0, 1.0);
+        }
+        let angle = heading + RIPPLE_TRAINS[i].x;
+        let number = TWO_PI / wavelength;
+        let along = drift.x * cos(angle) + drift.y * sin(angle);
+        let tilt = strength * RIPPLE_TRAINS[i].y * shown * cos(number * along - sqrt(WAVE_GRAVITY * number) * when);
+        slope = slope + tilt * vec2<f32>(cos(angle), sin(angle));
+    }
+    return slope;
+}
+
+fn place(input_vertex: MappedInput, surface: Object, instance: u32) -> VertexOutput {
+    var input = input_vertex;
     var out: VertexOutput;
+    if ((FEATURES & FEATURE_WAVES) != 0u) {
+        let state = u32(surface.scope.y + 0.5);
+        let moved = waved(input.position, input.normal, draw_states[state].wave0, draw_states[state].wave1);
+        input.position = moved.position;
+        input.normal = moved.normal;
+        out.surface = input.position.xz;
+    }
     let placed = surface.model_view * vec4<f32>(input.position, 1.0);
     out.eye = placed.xyz;
     out.clip = frame.projection * placed;
@@ -1083,6 +1188,14 @@ fn posed_position(position: vec3<f32>, joints: vec4<f32>, weights: vec4<f32>) ->
 fn shadow_skinned_vertex(@location(0) position: vec3<f32>, @location(7) joints: vec4<f32>, @location(8) weights: vec4<f32>
                          ) -> @builtin(position) vec4<f32> {
     return frame.projection * object.model_view * vec4<f32>(posed_position(position, joints, weights), 1.0);
+}
+
+// A caster that is water: displaced by the wave of its state, placed in the light's view.
+@vertex
+fn shadow_waved_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let state = u32(object.scope.y + 0.5);
+    let moved = waved(position, vec3<f32>(0.0, 1.0, 0.0), draw_states[state].wave0, draw_states[state].wave1);
+    return frame.projection * object.model_view * vec4<f32>(moved.position, 1.0);
 }
 
 // A caster that ClipPlanes clip: the vertex's own position goes to the fragment, which discards beyond a plane.
@@ -1905,6 +2018,9 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     if (phong || (flags & 1024u) != 0u || (unlit && document)) { draw_linear = frame.x3d.y > 0.5; }
     // The face's own normal, from the eye-space position's derivatives; the window's rows run down, GL's up.
     let face_normal = normalize(cross(dpdy(input.eye), dpdx(input.eye)));
+    // How much of the sheet a pixel covers, which the ripple's finest trains fade by.
+    var footprint = 0.0;
+    if ((FEATURES & FEATURE_WAVES) != 0u) { footprint = length(fwidth(input.surface)); }
 
     // Every map is read here, where the control flow depends on the uniform block alone.
     var base_texel = vec4<f32>(1.0);
@@ -2005,6 +2121,15 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     var n = normalize(input.normal);
     if (!front) { n = -n; }
     if (frame.x3d.x > 0.5) { n = face_normal; }
+    if ((FEATURES & FEATURE_WAVES) != 0u) {
+        // Water's fine ripple tilts the normal along the sheet's own axes (the normal matrix's x and z columns), per fragment.
+        let ripple = wave_ripple(input.surface, footprint, state.wave0, state.wave1);
+        if (ripple.x != 0.0 || ripple.y != 0.0) {
+            let surface_x = (surface.normal_matrix * vec4<f32>(1.0, 0.0, 0.0, 0.0)).xyz;
+            let surface_z = (surface.normal_matrix * vec4<f32>(0.0, 0.0, 1.0, 0.0)).xyz;
+            n = normalize(n - ripple.x * surface_x - ripple.y * surface_z);
+        }
+    }
     let n_geom = n;
     var handedness = input.tangent.w;
     if (handedness == 0.0) { handedness = 1.0; }

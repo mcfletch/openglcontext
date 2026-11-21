@@ -122,8 +122,8 @@ OBJECT_GROUP = (
     *(rhi.BindingLayout(20 + MAX_LAYERS + index, 'sampler', 'fragment') for index in range(MAX_LAYERS)),
     rhi.BindingLayout(28, 'texture-cube-array', 'fragment'),
     rhi.BindingLayout(29, 'texture-3d', 'fragment'),
-    # The table of states: a draw's LocalFog, ClipPlanes and baked light (webgpustate.py).
-    rhi.BindingLayout(31, 'storage', 'fragment'),
+    # The table of states: a draw's LocalFog, ClipPlanes, baked light and wave (webgpustate.py), which water's vertex stage reads too.
+    rhi.BindingLayout(31, 'storage', 'both'),
     # The table of zone states: the environment layers of the zones that reach a draw (webgpuzones.py).
     rhi.BindingLayout(32, 'storage', 'fragment'),
     # The table of mirror states: the reflection a mirror draw reads (webgpumirrors.py).
@@ -141,6 +141,8 @@ SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 #: A shadow caster that ClipPlanes clip reads its planes from the table of states.
 CLIPPED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
 SKINNED_CLIPPED_PLAIN_GROUP = (*SKINNED_PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
+#: A shadow caster that is water reads its wave from the table of states in the vertex stage.
+WAVED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'vertex'))
 
 #: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
 INSTANCED_OBJECT_GROUP = (
@@ -348,6 +350,10 @@ class _Draw:
     clipped = False
     #: Whether the draw is of a mirror, which reads a reflection of the atlas.
     mirror = False
+    #: Whether the draw is water, which its vertex stage moves by the wave of its state, a shadow map's draw of it as well.
+    waved = False
+    #: How far the wave moves a draw of water above and below its sheet (``webgpustate.wave_reach``), which a shadow map's culling box allows for.
+    reach = 0.0
     #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
     features = 0
 
@@ -451,6 +457,8 @@ class _Static:
         self.bounded = False
         #: Whether the shape is drawn into the shadow maps (``shadowmath.casts_shadow``), which a field of it or of its material changes.
         self.casts = True
+        #: The geometry, where it is water: its ``waveStyle`` and ``wave_time`` move it in the vertex stage.
+        self.wave: Any = None
         #: Whether its material scatters light beneath its surface (KHR_materials_volume_scatter).
         self.scatters = False
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
@@ -606,11 +614,12 @@ def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     A skinned caster keeps the first joint of its range and a clipped one the index of its state, which are in the scope row of
     its own block, and is posed and clipped as it is drawn.
     """
-    if caster.skin is not None or caster.clipped:
+    if caster.skin is not None or caster.clipped or caster.waved:
         block = block[:-12] + caster.tail[-12:]
     draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
     draw.skin = caster.skin
     draw.clipped = caster.clipped
+    draw.waved = caster.waved
     return draw
 
 
@@ -1757,8 +1766,8 @@ class WebGPUPass:
         casters = [d for d in planned.casters if d.kind == 'mesh']
         # A skinned caster is posed by its own range of the palette, so it is drawn alone.
         # A clipped one reads its planes, and a posed one its joints.
-        alone = [d for d in casters if d.skin is not None or d.clipped]
-        casters = [d for d in casters if d.skin is None and not d.clipped]
+        alone = [d for d in casters if d.skin is not None or d.clipped or d.waved]
+        casters = [d for d in casters if d.skin is None and not d.clipped and not d.waved]
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
         casters = [*casters, *alone]
@@ -1768,8 +1777,8 @@ class WebGPUPass:
                        for (mesh, _members), worlds in zip(groups, group_worlds)]
         single_worlds = np.asarray([_world_of(d) for d in casters]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
-            np.asarray([d.mesh.corners() if d.skin is None else webgpuskin.posed_corners(d.skin) for d in casters]
-                       ).reshape(-1, 8, 3), single_worlds)
+            np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
+                        else webgpuskin.posed_corners(d.skin) for d in casters]).reshape(-1, 8, 3), single_worlds)
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
@@ -2192,7 +2201,7 @@ class WebGPUPass:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
         features = 0
-        if self._sources and path is not None:
+        if (self._sources or static.wave is not None) and path is not None:
             tail, planes, features = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack, mirror)
         elif static.fog_depths:
             tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
@@ -2207,6 +2216,8 @@ class WebGPUPass:
         made.clipped = planes is not None and len(planes) > 0
         made.mirror = mirror > 0
         made.features = features
+        made.waved = static.wave is not None
+        made.reach = webgpustate.wave_reach(static.wave)
         made.group_key = static.group_key
         made.scatters = static.scatters
         if static.glass:
@@ -2228,10 +2239,9 @@ class WebGPUPass:
 
         The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the shape's own
         space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own; the zones are
-        the layers of environment that reach the shape (``zone_pack``).
+        the layers of environment that reach the shape (``zone_pack``); the wave is the water geometry's, at its ``wave_time``.
         """
-        assert self._sources is not None
-        fogs, clips, grid, _zones = self._sources
+        fogs, clips, grid, _zones = self._sources or (None, None, None, False)
         fog = None
         found = localfog.fog_for(fogs, path) if fogs else None
         if found is not None:
@@ -2242,12 +2252,14 @@ class WebGPUPass:
         light = None
         if grid is not None and not webgpustate.carries_lightmap(shape):
             light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
-        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror:
+        wave = webgpustate.wave_rows(static.wave)
+        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None and not mirror and wave is None:
             return tail, planes, 0
         zone = 0 if zone_pack is None else self._zone_states.add(webgpuzones.pack_zone_state(zone_pack))
-        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror)
+        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone, mirror=mirror, wave=wave)
         index = self._states.add(block)
-        features = webgpustate.shader_features(index, clipped=planes is not None and len(planes) > 0, zoned=zone > 0, mirrored=mirror > 0)
+        features = webgpustate.shader_features(index, clipped=planes is not None and len(planes) > 0, zoned=zone > 0, mirrored=mirror > 0,
+                                               waved=wave is not None)
         return webgpustate.state_scope(tail, index), planes, features
 
     # -- planar reflections ----------------------------------------------------
@@ -2871,8 +2883,10 @@ class WebGPUPass:
         static.glass = routed.glass
         static.scatters = bool(int(factors['flags']) & pbrpass.VOLUME_SCATTER_BIT)
         static.weighted = bool(shape.drawsWeighted())
-        # Glass draws alone, in the order of its origins.
-        static.group_key = None if routed.glass or sides or static.skin is not None else (
+        if getattr(geometry, 'waveStyle', None):
+            static.wave = geometry
+        # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.
+        static.group_key = None if routed.glass or sides or static.skin is not None or static.wave is not None else (
             static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         return static
 
@@ -3309,7 +3323,7 @@ class WebGPUPass:
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow', draw.features)
+               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow')
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -3351,6 +3365,9 @@ class WebGPUPass:
                     entries = ('shadow_skinned_vertex', None)
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuskin.SKIN_LAYOUT)
                     groups = (FRAME_GROUP, SKINNED_PLAIN_GROUP)
+                if draw.waved and draw.stream is None:
+                    entries = ('shadow_waved_vertex', None)
+                    groups = (FRAME_GROUP, WAVED_PLAIN_GROUP)
                 if draw.clipped and draw.stream is None:
                     # The planes of ClipPlanes discard fragments of a depth pass of its own, since a vertex stage has no clip distances.
                     entries = ('shadow_skinned_clipped_vertex' if draw.skin is not None else 'shadow_clipped_vertex',
@@ -3750,7 +3767,7 @@ class WebGPUPass:
         assert objects is not None
         palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
-            states = self._state_buffer if draw.clipped and draw.kind == 'shadow' else None
+            states = self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow' else None
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('object', kind, palette, states),
                 lambda: self.skin_bindings([rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states), used),
@@ -3774,7 +3791,7 @@ class WebGPUPass:
 
     @staticmethod
     def skin_bindings(bindings: list[Any], palette: Optional[rhi.Buffer], states: Optional[rhi.Buffer] = None) -> list[Any]:
-        """``bindings`` with the joint palette beside them for a draw that is skinned, and the table of states for a shadow caster that is clipped."""
+        """``bindings`` with the joint palette beside them for a draw that is skinned, and the table of states for a shadow caster that is clipped or is water."""
         found = list(bindings)
         if palette is not None:
             found.append(rhi.BufferBinding(30, palette))

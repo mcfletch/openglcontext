@@ -553,6 +553,9 @@ class WebGPUDevice(rhi.Device):
                 'depth_bias': state.bias,
                 'depth_bias_slope_scale': state.slope_bias,
             }
+        vertex: dict[str, Any] = {'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers}
+        if description.constants:
+            vertex['constants'] = dict(description.constants)
         fragment = None
         if description.fragment_entry is not None:
             # A fragment stage that only discards writes no colour.
@@ -563,7 +566,7 @@ class WebGPUDevice(rhi.Device):
                 fragment['constants'] = dict(description.constants)
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
-            vertex={'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers},
+            vertex=vertex,
             primitive={'topology': description.topology, 'cull_mode': description.cull,
                        'front_face': description.front_face},
             depth_stencil=depth_stencil,

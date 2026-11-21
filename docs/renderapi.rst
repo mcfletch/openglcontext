@@ -500,13 +500,14 @@ Local fog, clip planes, fog coordinates, baked light and billboards
 A lit draw reads four things that belong to the draw and not to the frame, as ``pbr.frag`` and ``pbr.vert`` read them
 (``webgpustate``).  The draws of a frame that have any of them are given an index into a table of states (a storage buffer, binding 31 of
 group 1) in ``Object.scope.y``; the state at index 0 is all zeros, which a draw with none reads, and equal states are one entry.  A state
-is 13 vectors of four floats (208 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light and up to 8 planes.
+is 15 vectors of four floats (240 bytes): the fog colour and density, the LocalFog's mode plus one, flags, the grid's light, up to 8 planes and the
+water's wave (:ref:`webgpu-water`).
 A frame whose scene has none of the nodes below draws as before: its table is the empty state and its draws carry index 0.
 
-The fragment stage reads the table, the planes, the zones and the mirror only in a pipeline compiled for them: the shader's ``FEATURES``
-(a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those four, and a pipeline is made for the union of what its draws
+The vertex and fragment stages read the table, the planes, the zones, the mirror and the wave only in a pipeline compiled for them: the shader's
+``FEATURES`` (a WGSL ``override``, ``webgpustate.shader_features``) has a bit for each of those five, and a pipeline is made for the union of what its draws
 carry (``PipelineDescription.constants``).  A draw with no state is drawn by a pipeline with none of the reads.  Each read left in costs
-a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with all four): a state read in
+a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with the first four): a state read in
 a branch of a uniform value is not removed by the driver's compiler, a constant is.
 
 * ``LocalFog`` fogs the siblings in its parent group and their descendants in place of the scene's ``Fog``, the deepest group's where
@@ -615,13 +616,40 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
   order.  ``planarReflections`` switches every mirror to the probe.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
 
-Not drawn: water (``Water`` has no WebGPU draw), a mirror in a texture a capture draws (a generated texture and a zone probe see their mirrors reflect the probe), and
-``reflectionMilliseconds``, the timer that adjusts the budget from the measured GPU time.
+Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  Not drawn: a mirror in a texture a capture draws (a generated texture and a zone probe see
+their mirrors reflect the probe), and ``reflectionMilliseconds``, the timer that adjusts the budget from the measured GPU time.
 
 The scenes of ``tests/unit/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
 of the pixels, distortion, two mirrors in one plane, two facing each other, two in a corner, a ball before a mirror, shadows, fog, and a mirror a zone switches off or names) match desktop
 GL to 2 of 255.  Where a shape's silhouette stands in the atlas, one texel (of 6400) is covered by one rasteriser and not the other, and the mirror reads it over a few pixels: up to 12 pixels
 differ by up to 129.
+
+.. _webgpu-water:
+
+Water
+~~~~~
+
+A mesh with a ``waveStyle`` (:doc:`water`: ``water_surface``, ``water_ribbon`` and ``water_glints`` with ``on_gpu=True``, a tagged glTF surface) is
+moved and shaded as GL moves and shades it.  Its draw carries the style's amplitude, wavelength, speed, steepness, ripple scale and flow, and the
+geometry's ``wave_time``, in the last two vectors of its state (``webgpustate.wave_rows``), read from the table once a frame, so that advancing
+``wave_time`` uploads nothing but the table.
+
+* The vertex stage (``waved`` in ``pbr_lit.wgsl``, from ``_wave_inc.glsl``'s ``applyWave``) adds the three crossing trains to the vertex's height from its
+  own x and z and sets the normal from their slopes, before the model-view places it.  Every vertex entry that places a vertex does this,
+  so the pick pass, the wireframe and point shadings and the mirror views see the moved sheet.
+* The fragment stage tilts the normal by the ripple (``wave_ripple``, from ``waveRipple``: six trains in gusts, each fading as its wavelength falls from four
+  pixels to two, measured by ``fwidth`` of the position in the sheet) along the sheet's own axes, before a normal map is read.
+* A shadow map moves water as the lit pass does (``shadow_waved_vertex``).  The caster's bounds are raised and lowered by the three trains' sum of
+  amplitudes (``webgpustate.wave_reach``) where the map is fitted, and where a map decides whether it sees the sheet.  The desktop shadow pass
+  sets the wave of every caster as well.
+* Water is a mirror (``reflection.shape_reflector``), so it reflects the scene through the mirror machinery of :ref:`webgpu-mirrors`, and the
+  environment probe where nothing was mirrored; a camera under the surface gets no reflection.  A draw of water is never part of an instanced group.
+* The medium is the fog of ``submerge`` and ``medium_fog``, which the pass draws as it draws any ``Fog``.
+
+The 17 scenes of ``tests/unit/webgpu_water_scenes.py`` (still, breeze, choppy and flowing styles at three times, a style of the scene, a sheet at a level,
+water built with the wave in its vertices, a shore the sheet reflects, a lake to the horizon, a river, a bed under the sheet, the shadow of the wave, a
+camera under water and under slime, and the medium switched off) match desktop GL to 1 of 255 over most of the picture, up to 9 on at most 11 pixels at a crest, a reflected edge or a shadow's edge, with a mean difference of 0.09
+to 0.53: the ripple is a sum of sines and cosines of arguments in the hundreds of radians, which the two compilers round differently.
 
 .. _webgpu-gaps:
 
@@ -632,8 +660,7 @@ What GL's lit programs read that WebGPU does not
 WebGPU pass has not been given, and a shape that uses one is drawn without it.  (Skinning, ``FogCoordinate``, ``LocalFog``,
 ``ClipPlane``, ``LightGrid`` and planar reflections are drawn: :ref:`webgpu-skinning`, :ref:`webgpu-local-state`, :ref:`webgpu-mirrors`.)
 
-* Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
-  through their own GL programs and have no WebGPU draw.
+* Octahedral impostors (``impostorGrid``) of the vegetation layers, which draw through their own GL programs and have no WebGPU draw.
 
 
 .. _webgpu-document-lighting:

@@ -947,7 +947,7 @@ Increment 2026-11-21 (planar reflections, branch `wgpu-parity`): the mirror view
 reads the frame's shadow maps through its own camera, and `ZoneMirrors` is the planner's `allowed` (`FrameZones.mirror_allowed`); a capture (generated texture, zone probe) has its mirrors reflect the probe. Seventeen parity scenes
 (`tests/unit/webgpu_mirror_scenes.py`): 2 of 255 except one texel of a sphere's silhouette in the atlas, which one rasteriser covers and the other does not (up to 12 pixels, a difference of up to 129 at the edge of a reflected ball).
 With planar reflections off, so that a mirror shows the probe, the scenes differ from GL by up to 178 (mean 0.95 to 7.4 over the picture; the polished floor 53, the mirror in fog 31). The default budget is a difference from GL on a machine whose strategy draws many views in one submission
-(16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: water (no WebGPU draw), mirrors reflecting in captures, and `reflectionMilliseconds`.
+(16 views); the parity scenes set `reflectionViews` to 4 on both. Not done: mirrors reflecting in captures, and `reflectionMilliseconds`.
 
 Increment 2026-11-21 (frame cost, branch `wgpu-parity`): 150 spheres with a sun shadow (1280 by 720, 2 cascades, Radeon 8060S, queue wait included, six alternating runs) took 4.01 ms at `2fb581dd`
 and 4.17 ms at `fb44b3aa`. The CPU side did not move: 60 wgpu calls a frame in both trees, the throughput of 60 frames in flight 2.73 against 2.75 ms, `prepare` 2.24 against 2.28 ms on lavapipe.
@@ -957,6 +957,13 @@ where the index is a value of the draw. The shader's `FEATURES` override (`webgp
 (1.5 ms against 1.9 with shadows) and the 150 spheres are 4.11 ms (4.05 median). The 150, 500 and 1500 sphere frames, with and without shadows, are CPU bound in `shape_draws`, `walk`, `collapse` and, with shadows, `caster_records`
 (`getPoints` 4.5 us and `casts_shadow` twice a shape); a shape's `casts_shadow` is kept in its `_Static` now. The frame times of those six scenes on the adapter agree between the trees to within the run-to-run spread (150: 1.16, 1.18, 1.20 ms; 1500: 14.3, 14.3, 14.7).
 
-Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors and the water wave, both of layers that have no WebGPU draw). The overlay UI is not drawn.
+Increment 2026-11-21 (water, branch `wgpu-parity`): a mesh with a `waveStyle` is moved in the vertex stage by the three trains and tilted in the fragment stage by the ripple
+(`waved`, `wave_ripple` of `pbr_lit.wgsl`), from the last two vectors of the draw's state (`webgpustate.wave_rows`, `FEATURE_WAVES`); the shadow depth pass moves it too (`shadow_waved_vertex`, bounds raised
+by `wave_reach`); its planar reflection is the mirror machinery's, and the medium is the exponential fog. Seventeen parity scenes (`tests/unit/webgpu_water_scenes.py`): 1 of 255 over most of the picture, up to 9 on at most 11 pixels, mean 0.09 to 0.53.
+The shadow scenes found a defect on desktop GL: `Shape._render_shader` returned from its shadow branch before `set_wave`, so the depth program never moved water (a sheet that on_gpu moved in the lit pass cast the shadow of the flat sheet,
+mean picture level 21.5 against 28.2 for the same wave built into the vertices), and a wave left set on the depth program by one caster stayed set for the instanced groups of the next frame. The shadow branch sets the wave of every caster now and
+`_renderDepthGroup` clears it (`tests/unit/test_water_shadow.py`, both APIs).
+
+Left undone on WebGPU: GL's batched zone classification and slack, and the pieces of `docs/renderapi.rst#webgpu-gaps` that remain (octahedral impostors). The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

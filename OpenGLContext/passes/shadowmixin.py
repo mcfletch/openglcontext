@@ -1066,6 +1066,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # under instancing but set for completeness.
         shader.set_matrices(modelviews[0], self.projection, program=depth_prog)
         shader.set_instancing(True, program=depth_prog)
+        waving = getattr(shader, 'set_wave', None)
+        if waving is not None:
+            # A batch is never water, and the wave of the last caster of the frame before is still set on the program.
+            waving(None, program=depth_prog)
         skinning = getattr(shader, 'set_skinning', None)
         if skinning is not None:
             skinning(0 if bases is not None else None, program=depth_prog,

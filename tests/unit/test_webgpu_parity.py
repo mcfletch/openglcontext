@@ -27,6 +27,7 @@ from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_mirror_scenes as mirror_scenes
 from tests.unit import webgpu_scenes as scenes
+from tests.unit import webgpu_water_scenes as water_scenes
 from tests.unit import webgpu_zone_scenes as zone_scenes
 
 MAX_DIFFERENCE = 2
@@ -48,6 +49,10 @@ HARD_ZONE_EDGES = {'a zone dims the environment': 12, 'a zone dims a metal': 12,
 MIRROR_EDGES = {'a mirror on the wall': 16, 'a mirror that replaces the surface': 16, 'a dim mirror': 16, 'a mirror with distortion': 16,
                 'two mirrors in one plane': 16, 'two mirrors facing each other': 16, 'a ball in front of a mirror': 16,
                 'a mirror a zone names': 16, 'a mirror showing shadows': 16, 'a mirror in fog': 16, 'two mirrors in a corner': 16}
+#: Scenes of water: the ripple is six trains of sines and cosines of the world position over the wavelength and the vertex stage sums three more, which the two
+#: compilers round differently, so most of the sheet differs by 1 (the mean) and up to 11 pixels by up to 9 where a crest, a reflected edge or a shadow's
+#: edge stands.  The largest difference, the pixels over MAX_DIFFERENCE and the mean allowed.
+WATER = {'largest': 10, 'pixels': 16, 'mean': 0.6}
 #: A node a zone hides still moves the desktop picture: 56 pixels in the middle of the floor are up to 3 levels darker than in the
 #: same scene without the node, which the WebGPU picture, drawn without the node, does not show.
 HIDDEN_NODE = {}
@@ -122,9 +127,10 @@ def both_apis_are_available():
             pytest.skip(reason)
 
 
-CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES}
+CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES, **mirror_scenes.SCENES, **water_scenes.SCENES}
 scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
 scenes.DEFINITIONS.update(mirror_scenes.DEFINITIONS)
+scenes.DEFINITIONS.update(water_scenes.DEFINITIONS)
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
@@ -168,6 +174,11 @@ def assert_the_pictures_match(name, desktop, webgpu):
         largest, mean = RESAMPLED[name]
         assert difference.max() <= largest, '%s: the largest channel difference is %d' % (name, difference.max())
         assert float(difference.mean()) <= mean
+        return
+    if name in water_scenes.SCENES:
+        assert difference.max() <= WATER['largest'], '%s: the largest channel difference is %d' % (name, difference.max())
+        assert int((difference > MAX_DIFFERENCE).sum()) <= WATER['pixels'], '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
+        assert float(difference.mean()) <= WATER['mean']
         return
     if name in CUBE_SEAMS:
         pixels, mean = CUBE_SEAMS[name]

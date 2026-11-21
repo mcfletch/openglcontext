@@ -20,7 +20,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.passes import shadowmath, webgpuscene
+from OpenGLContext.passes import shadowmath, webgpuscene, webgpustate
 from OpenGLContext.scenegraph import light as light_module
 
 __all__ = [
@@ -125,9 +125,25 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
     records = []
     for shape, path in shapes:
         if shadowmath.casts_shadow(shape):
+            volume = shape.boundingVolume(mode)
+            reach = webgpustate.wave_reach(shape.geometry)
             records.append((None, None, np.asarray(path.transformMatrix(), dtype='d'),
-                            shape.boundingVolume(mode), path, shape))
+                            _Raised(volume, reach) if reach else volume, path, shape))
     return records
+
+
+class _Raised:
+    """The bounding volume of water: the sheet's, with the height the wave moves it to above and below, so that the shadow maps are fitted to the crests."""
+
+    def __init__(self, volume: Any, reach: float) -> None:
+        self.volume = volume
+        self.reach = reach
+
+    def getPoints(self) -> Optional[np.ndarray]:
+        points = self.volume.getPoints()
+        if points is None or not len(points):
+            return None
+        return webgpustate.raised(np.asarray(points, dtype=np.float64).reshape(-1, 4), self.reach)
 
 
 def inside_frustum(corners: Any, view: Any, projection: Any) -> np.ndarray:

@@ -263,6 +263,11 @@ class Shape(basenodes.Shape):
         # Shadow depth pass: only positions matter, skip appearance/material/texture.
         # Matrices and program are configured by the shadow pass itself.
         if getattr(mode, 'shadow_pass', False):
+            # The depth program moves water as the lit one does, and every caster says whether it is water: the uniform outlives the draw.
+            if hasattr(shader_program, 'set_wave'):
+                shader_program.set_wave(
+                    getattr(self.geometry, 'waveStyle', None) or None,
+                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
             depth = getattr(self.geometry, 'depthDraw', None)
             if depth is None or not depth(mode):
                 self.geometry.render(textured=False, mode=mode)
