@@ -464,3 +464,35 @@ class TestLinesAndPoints:
         shape = basenodes.Shape(appearance=appearance, geometry=self.lines())
         assert scene.solid_colour(shape) == pytest.approx((0.9, 0.8, 0.7))
         assert scene.solid_colour(basenodes.Shape(geometry=self.lines())) == (1.0, 1.0, 1.0)
+
+
+class TestObjectHeads:
+    def matrices(self):
+        rng = np.random.default_rng(3)
+        found = []
+        for _ in range(5):
+            moved = np.eye(4)
+            moved[:3, :3] = rng.normal(size=(3, 3)) + 2 * np.eye(3)
+            moved[3, :3] = rng.normal(size=3)
+            found.append(moved)
+        return np.array(found)
+
+    def test_each_head_is_the_matrix_and_its_normal_matrix_made_one_at_a_time(self):
+        stack = self.matrices()
+        heads = scene.object_heads(stack)
+        assert len(heads) == 5
+        for head, each in zip(heads, stack):
+            assert head == scene.matrix_bytes(each) + scene.normal_matrix_bytes(each)
+
+    def test_a_singular_matrix_in_the_stack_has_the_identity_for_a_normal_matrix(self):
+        stack = self.matrices()
+        stack[2, :3, :3] = 0.0
+        heads = scene.object_heads(stack)
+        assert heads[2] == scene.matrix_bytes(stack[2]) + scene.normal_matrix_bytes(stack[2])
+        assert heads[1] == scene.matrix_bytes(stack[1]) + scene.normal_matrix_bytes(stack[1])
+
+    def test_a_head_and_a_tail_are_an_object_block(self):
+        factors = {'base_color': (0.5, 0.25, 1.0), 'emissive': (0.0, 0.5, 0.0), 'metallic': 0.3, 'roughness': 0.6}
+        moved = self.matrices()[0]
+        block = scene.object_heads(moved[None])[0] + scene.object_tail(factors, 0.8, True, False)
+        assert block == scene.pack_object(moved, factors, 0.8, True, False)

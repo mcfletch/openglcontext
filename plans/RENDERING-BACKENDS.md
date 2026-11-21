@@ -427,6 +427,15 @@ Scenes with a `Viewpoint` or `NavigationInfo` now bind them as GL does. Parity o
 nine shadow scenes at most 1 of 255 (mean under 0.001). Not drawn: point-light shadows and a spot wider than
 one perspective map (a cube map on GL), shadows of lines, points and text, the far-interval option.
 
+Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL, 512 by 512, 150 lit shapes, image-based
+light off, `glFinish` and queue work-done after each frame, GPU idle before each run, five alternating pairs, median of
+the five run medians): without shadows GL 4.6 ms and WebGPU 1.9 ms; with two cascades GL 9.0 and WebGPU 6.1; with 3000
+points, 200 line segments and ten text lines added GL 9.6 and WebGPU 7.7. What a shape draws with (mesh, material block,
+texture, order) is kept on the shape's cache holder, dependent on every field of the shape and the nodes it holds; paths
+are kept between frames so their transforms hit the scenegraph's cache; model-view and normal matrices are worked out for
+all shapes in one NumPy call. Before that the same scene cost 11.8 ms on WebGPU (CPU bound, per-shape matrix, material and
+array work).
+
 Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, image-based light,
 bloom, transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI, picking, and the screenshot and auto-exit

@@ -140,6 +140,52 @@ class _Found:
         self.paths = paths
 
 
+class _Static:
+    """What a shape draws with that does not change from frame to frame, kept until a field it was made from does.
+
+    ``kind`` is ``mesh``, ``line``, ``point``, ``text`` (drawn from the node each frame) or ``none``
+    for a shape that draws nothing on WebGPU.  ``tail`` is the material half of the object block.
+    ``centre`` is the point in the shape's own frame its blended order is judged at.
+    """
+
+    def __init__(self, device: rhi.Device, kind: str) -> None:
+        self.device = device
+        self.kind = kind
+        self.mesh: Optional[_Mesh] = None
+        self.tail = b''
+        self.texture: Any = None
+        self.sampler: Any = None
+        self.cull = 'none'
+        self.front_face = 'ccw'
+        self.blended = False
+        self.centre = np.array([0.0, 0.0, 0.0, 1.0])
+        #: The picture of the shape's texture it was made from: a new one is a texture that has loaded or changed.
+        self.texture_node: Any = None
+        self.image: Any = None
+
+    def current(self) -> bool:
+        """Whether the texture is the picture it was made with."""
+        return self.texture_node is None or self.image is getattr(self.texture_node, 'image', None)
+
+
+_STATIC_KEY = 'webgpu.shape'
+
+
+def _depend_on_fields(holder: Any, node: Any, seen: set) -> None:
+    """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set."""
+    from vrml import protofunctions
+
+    if id(node) in seen:
+        return
+    seen.add(id(node))
+    for each in protofunctions.getFields(node):
+        holder.depend(node, each.name)
+        value = getattr(node, each.name, None)
+        for held in value if isinstance(value, (list, tuple)) else (value,):
+            if hasattr(held, 'PROTO'):
+                _depend_on_fields(holder, held, seen)
+
+
 class _Planned:
     """A frame ready to encode: its draws and uniform blocks, and the draws of each shadow map."""
 
@@ -171,8 +217,6 @@ class WebGPUPass:
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
             weakref.WeakKeyDictionary())
         #: Line and point vertices on the device, with the bytes they were made from.
-        self._streams: 'weakref.WeakKeyDictionary[Any, tuple[bytes, _Mesh]]' = (
-            weakref.WeakKeyDictionary())
         self._samplers: dict[str, rhi.Sampler] = {}
         self._white: Optional[rhi.Texture] = None
         self._frame_buffer: Optional[rhi.Buffer] = None
@@ -188,6 +232,9 @@ class WebGPUPass:
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
         self._frames = 0
         self._projection = np.identity(4)
+        #: The last walk's paths, kept so each answers its transform from the scenegraph's cache.
+        self._paths: dict = {}
+        self._held_worlds: list = []
         self._viewpoint_keys: list[tuple] = []
         self._viewpoint_paths: list[Any] = []
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
@@ -223,7 +270,6 @@ class WebGPUPass:
         self._meshes = weakref.WeakKeyDictionary()
         self._textures = weakref.WeakKeyDictionary()
         self._skies = weakref.WeakKeyDictionary()
-        self._streams = weakref.WeakKeyDictionary()
         self._samplers.clear()
         self._white = None
         self._frame_buffer = None
@@ -262,7 +308,7 @@ class WebGPUPass:
         self._frames += 1
         scene = context.getSceneGraph()
         nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
-        walked = webgpuscene.walk(nodes)
+        walked = webgpuscene.walk(nodes, self._paths)
         navigation = self.bind_cameras(context, scene, walked)
         projection, model_view = self.camera(context)
         self._projection = projection
@@ -284,18 +330,7 @@ class WebGPUPass:
             document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize())
         sky = self.sky_draw(device, walked, model_view)
 
-        draws = []
-        for shape, path in walked.shapes:
-            world = np.asarray(path.transformMatrix(), dtype=np.float64)
-            try:
-                made = self.draw_for(device, shape, np.dot(world, model_view))
-            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
-                log.exception('the shape %r could not be prepared for WebGPU', shape)
-                continue
-            for each in made if isinstance(made, list) else [made] if made is not None else []:
-                each.world = world
-                each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
-                draws.append(each)
+        draws = self.shape_draws(device, walked.shapes, model_view)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
         planned = _Planned(([sky] if sky is not None else []) + opaque + blended, frame_block)
@@ -381,43 +416,130 @@ class WebGPUPass:
         return _Draw(held[1], block, self.white(device), self.sampler_for(device, None),
                      'none', 'ccw', False, 0.0, background=True)
 
-    def draw_for(self, device: rhi.Device, shape: Any,
-                 model_view: np.ndarray) -> Union[_Draw, list[_Draw], None]:
-        """The draw for ``shape`` under ``model_view``: a list for text, one for each atlas page; None where it draws nothing."""
+    def shape_draws(self, device: rhi.Device, shapes: list, camera: np.ndarray) -> list[_Draw]:
+        """The draws of every shape of the frame.
+
+        Each shape's transform is asked of its path, and every model-view and normal matrix is
+        worked out for the frame together.  What a shape draws with is :class:`_Static`'s.
+        """
+        entries = []
+        worlds = []
+        for shape, path in shapes:
+            matrix = path.transformMatrix()
+            worlds.append(matrix)
+            try:
+                static = self.static_for(device, shape)
+            except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+                log.exception('the shape %r could not be prepared for WebGPU', shape)
+                continue
+            if static.kind != 'none':
+                entries.append((shape, static, matrix))
+        # The scenegraph answers a path's transform from the matrix object it gave last, which
+        # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
+        self._held_worlds = worlds
+        if not entries:
+            return []
+        stack = np.matmul(np.asarray([e[2] for e in entries], dtype=np.float64), camera)
+        heads = webgpuscene.object_heads(stack)
+        centres = np.asarray([e[1].centre for e in entries])
+        depths = np.einsum('ni,nij->nj', centres, stack)[:, 2]
+        draws = []
+        for index, (shape, static, matrix) in enumerate(entries):
+            world = np.asarray(matrix, dtype=np.float64)
+            if static.kind == 'text':
+                try:
+                    made = self.text_draws(device, shape, stack[index])
+                except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
+                    log.exception('the shape %r could not be prepared for WebGPU', shape)
+                    continue
+            else:
+                block = heads[index] + static.tail
+                made = [_Draw(static.mesh, block, static.texture, static.sampler, static.cull,
+                              static.front_face, static.blended, float(depths[index]), kind=static.kind)]
+            for each in made:
+                each.world = world
+                each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
+                draws.append(each)
+        return draws
+
+    def static_for(self, device: rhi.Device, shape: Any) -> _Static:
+        """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set."""
+        cache = self.context.cache
+        held = cache.getData(shape, _STATIC_KEY)
+        if held is not None and held.device is device and held.current():
+            return held
+        made = self.build_static(device, shape)
+        holder = cache.holder(shape, made, _STATIC_KEY)
+        _depend_on_fields(holder, shape, set())
+        return made
+
+    def build_static(self, device: rhi.Device, shape: Any) -> _Static:
         from OpenGLContext.passes import pbrpass
 
         geometry = shape.geometry
         if hasattr(geometry, 'effectiveFontStyle'):
-            return self.text_draws(device, shape, model_view)
+            return _Static(device, 'text')
         arrays = geometry_arrays(geometry)
         if arrays is None:
-            stream = self.stream_draw(device, shape, model_view)
-            if stream is not None:
-                return stream
+            built = self.stream_static(device, shape)
+            if built is not None:
+                return built
             self.note('geometry:%s' % type(geometry).__name__,
                       '%s draws no triangles and is not drawn on WebGPU' % type(geometry).__name__)
-            return None
+            return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
         if mesh is None or not mesh.matches(arrays):
             mesh = self._meshes[geometry] = _Mesh(device, arrays)
-
+        static = _Static(device, 'mesh')
+        static.mesh = mesh
         appearance = shape.appearance or None
         factors = pbrpass._material_factors(pbrpass.drawn_material(appearance, geometry))
         opacity = self.opacity(appearance)
         texture_node = getattr(appearance, 'texture', None) if appearance is not None else None
         texels = webgpuscene.texture_texels(texture_node) if texture_node else None
-        texture = self.texture_for(device, texture_node, texels) if texels is not None else self.white(device)
-        sampler = self.sampler_for(device, texture_node if texels is not None else None)
-        block = webgpuscene.pack_object(
-            model_view, factors, opacity, texels is not None, 'COLOR_0' in arrays.attributes)
-        solid = bool(getattr(geometry, 'solid', True))
-        ccw = bool(getattr(geometry, 'ccw', True))
-        centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
-        depth = float((centre @ model_view)[2])
-        return _Draw(mesh, block, texture, sampler, 'back' if solid else 'none',
-                     'ccw' if ccw else 'cw',
-                     blended=opacity < 1.0 or (texels is not None and bool((texels[..., 3] < 255).any())),
-                     depth=depth)
+        static.texture = self.texture_for(device, texture_node, texels) if texels is not None else self.white(device)
+        static.sampler = self.sampler_for(device, texture_node if texels is not None else None)
+        static.tail = webgpuscene.object_tail(factors, opacity, texels is not None, 'COLOR_0' in arrays.attributes)
+        static.cull = 'back' if bool(getattr(geometry, 'solid', True)) else 'none'
+        static.front_face = 'ccw' if bool(getattr(geometry, 'ccw', True)) else 'cw'
+        static.blended = opacity < 1.0 or (texels is not None and bool((texels[..., 3] < 255).any()))
+        static.centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
+        if texture_node:
+            static.texture_node, static.image = texture_node, getattr(texture_node, 'image', None)
+        return static
+
+    def stream_static(self, device: rhi.Device, shape: Any) -> Optional[_Static]:
+        """The static of a shape's lines or points, or None where its geometry is neither."""
+        geometry = shape.geometry
+        solid = webgpuscene.solid_colour(shape)
+        if getattr(geometry, '_expand_line_vertices', None) is not None:
+            made = webgpuscene.line_vertices(geometry, solid)
+            kind = 'line'
+            appearance = shape.drawnAppearance
+            if made is not None and not drawproperties.line_style(
+                    getattr(appearance, 'lineProperties', None)).plain:
+                self.note('lines:wide', 'line width and style are not drawn on WebGPU; lines are one pixel')
+        elif getattr(geometry, 'hasPointColours', None) is not None:
+            made = webgpuscene.point_vertices(geometry, solid)
+            kind = 'point'
+        else:
+            return None
+        if made is None:
+            return _Static(device, 'none')
+        data, count = made
+        static = _Static(device, kind)
+        static.mesh = _Mesh(device, None, (data, count, None))
+        if kind == 'line':
+            factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0),
+                       'metallic': 0.0, 'roughness': 1.0}
+            static.tail = webgpuscene.object_tail(factors, 1.0, False, False)
+        else:
+            size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
+            static.tail = webgpuscene.point_tail(size)
+        static.sampler = self.sampler_for(device, None)
+        static.texture = self.white(device)
+        static.centre = np.append(np.frombuffer(data, np.float32).reshape(-1, 6)[:, :3].astype(np.float64).mean(axis=0), 1.0)
+        return static
 
     def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> list[_Draw]:
         """A Text node's draws, one for each atlas page its lines are on; none where it has no ink."""
@@ -473,40 +595,6 @@ class WebGPUPass:
         for each in draws:
             each.may_cast = False
         return draws
-
-    def stream_draw(self, device: rhi.Device, shape: Any, model_view: np.ndarray) -> Optional[_Draw]:
-        """The draw of a shape's lines or points, or None where its geometry is neither."""
-        geometry = shape.geometry
-        solid = webgpuscene.solid_colour(shape)
-        if getattr(geometry, '_expand_line_vertices', None) is not None:
-            made = webgpuscene.line_vertices(geometry, solid)
-            kind = 'line'
-            appearance = shape.drawnAppearance
-            if made is not None and not drawproperties.line_style(
-                    getattr(appearance, 'lineProperties', None)).plain:
-                self.note('lines:wide', 'line width and style are not drawn on WebGPU; lines are one pixel')
-        elif getattr(geometry, 'hasPointColours', None) is not None:
-            made = webgpuscene.point_vertices(geometry, solid)
-            kind = 'point'
-        else:
-            return None
-        if made is None:
-            return None
-        data, count = made
-        held = self._streams.get(geometry)
-        if held is None or held[0] != data:
-            held = self._streams[geometry] = (data, _Mesh(device, None, (data, count, None)))
-        if kind == 'line':
-            factors = {'base_color': (1.0, 1.0, 1.0), 'emissive': (0.0, 0.0, 0.0),
-                       'metallic': 0.0, 'roughness': 1.0}
-            block = webgpuscene.pack_object(model_view, factors, 1.0, False, False)
-        else:
-            size = webgpuscene.point_size_of(geometry, getattr(shape.drawnAppearance, 'pointProperties', None))
-            block = webgpuscene.pack_point_object(model_view, size)
-        centre = np.append(np.asarray(held[1].vertex_count and np.frombuffer(
-            data, np.float32).reshape(-1, 6)[:, :3].mean(axis=0), dtype=np.float64), 1.0)
-        return _Draw(held[1], block, self.white(device), self.sampler_for(device, None),
-                     'none', 'ccw', False, float((centre @ model_view)[2]), kind=kind)
 
     @staticmethod
     def opacity(appearance: Any) -> float:
@@ -664,6 +752,7 @@ class WebGPUPass:
             self._samplers['shadow'] = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
         used = self._used_groups
         current: Optional[rhi.Pipeline] = None
+        bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face)
@@ -680,18 +769,22 @@ class WebGPUPass:
                          rhi.TextureBinding(1, maps),
                          rhi.SamplerBinding(2, self._samplers['shadow'])], used))
                 current = pipeline
+                bound = None
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('object', kind, draw.texture, draw.sampler),
                 [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES),
                  rhi.TextureBinding(1, draw.texture),
                  rhi.SamplerBinding(2, draw.sampler)], used),
                 offsets=(draw.offset,))
-            encoder.set_vertex_buffer(0, draw.mesh.vertices)
+            if draw.mesh is not bound:
+                encoder.set_vertex_buffer(0, draw.mesh.vertices)
+                if draw.kind in ('mesh', 'shadow', 'background'):
+                    assert draw.mesh.index_buffer is not None
+                    encoder.set_index_buffer(draw.mesh.index_buffer)
+                bound = draw.mesh
             if draw.kind == 'line':
                 encoder.draw(draw.mesh.vertex_count)
             elif draw.kind == 'point':
                 encoder.draw(6, draw.mesh.vertex_count)
             else:
-                assert draw.mesh.index_buffer is not None
-                encoder.set_index_buffer(draw.mesh.index_buffer)
                 encoder.draw_indexed(draw.mesh.index_count)

@@ -30,7 +30,7 @@ __all__ = [
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
-    'pack_depth_object', 'pack_layer_frame',
+    'pack_depth_object', 'pack_layer_frame', 'object_tail', 'object_heads', 'point_tail',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -129,9 +129,8 @@ def vertex_data(arrays: Any) -> tuple[bytes, int, np.ndarray]:
     return rows.tobytes(), count, indices
 
 
-def pack_object(model_view: Any, factors: dict, alpha: float, textured: bool,
-                vertex_colours: bool) -> bytes:
-    """One draw's ``Object`` block: its matrices, material factors and switches.
+def object_tail(factors: dict, alpha: float, textured: bool, vertex_colours: bool) -> bytes:
+    """The part of an ``Object`` block that is the material: colour, emissive, metallic, roughness, switches.
 
     ``factors`` is :func:`OpenGLContext.passes.pbrpass._material_factors`'s
     answer for the shape's material; ``alpha`` is its opacity.
@@ -141,8 +140,39 @@ def pack_object(model_view: Any, factors: dict, alpha: float, textured: bool,
     params = (float(factors['metallic']), float(factors['roughness']),
               1.0 if textured else 0.0, 1.0 if vertex_colours else 0.0)
     flags = (1.0 if factors.get('unlit') else 0.0, 0.0, 0.0, 0.0)
+    return np.array([base, emissive, params, flags], dtype=np.float32).tobytes()
+
+
+def object_heads(model_views: Any) -> list[bytes]:
+    """The matrices of each ``(n, 4, 4)`` model-view in a stack: it and its normal matrix, as upload bytes.
+
+    The same bytes :func:`matrix_bytes` and :func:`normal_matrix_bytes` make one
+    at a time, worked out for the stack in a few NumPy calls.
+    """
+    stack = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
+    linear = stack[:, :3, :3]
+    try:
+        inverse = np.linalg.inv(linear)
+    except np.linalg.LinAlgError:
+        inverse = np.empty_like(linear)
+        for index, each in enumerate(linear):
+            try:
+                inverse[index] = np.linalg.inv(each)
+            except np.linalg.LinAlgError:
+                inverse[index] = np.eye(3)
+    padded = np.zeros((len(stack), 4, 4))
+    padded[:, :3, :3] = inverse
+    padded[:, 3, 3] = 1.0
+    rows = np.concatenate([stack.reshape(-1, 16), padded.transpose(0, 2, 1).reshape(-1, 16)], axis=1)
+    packed = np.ascontiguousarray(rows, dtype=np.float32)
+    return [packed[index].tobytes() for index in range(len(packed))]
+
+
+def pack_object(model_view: Any, factors: dict, alpha: float, textured: bool,
+                vertex_colours: bool) -> bytes:
+    """One draw's ``Object`` block: its matrices, material factors and switches."""
     block = (matrix_bytes(model_view) + normal_matrix_bytes(model_view)
-             + np.array([base, emissive, params, flags], dtype=np.float32).tobytes())
+             + object_tail(factors, alpha, textured, vertex_colours))
     assert len(block) == OBJECT_BYTES
     return block
 
@@ -337,10 +367,14 @@ def pack_layer_frame(clip: Any) -> bytes:
     return matrix_bytes(clip) + bytes(FRAME_BYTES - 64)
 
 
+def point_tail(size: Any) -> bytes:
+    """The material half of a point draw's ``Object`` block: the size rows where the shader reads them."""
+    return bytes(16) + point_block(size) + bytes(16)
+
+
 def pack_point_object(model_view: Any, size: Any) -> bytes:
     """A point draw's ``Object`` block: the matrices, with the size rows where the shader reads them."""
-    block = (matrix_bytes(model_view) + normal_matrix_bytes(model_view)
-             + bytes(16) + point_block(size) + bytes(16))
+    block = matrix_bytes(model_view) + normal_matrix_bytes(model_view) + point_tail(size)
     assert len(block) == OBJECT_BYTES
     return block
 
@@ -422,17 +456,28 @@ class Walked:
     navigations: list[Any] = field(default_factory=list)
 
 
-def _children(nodes: Iterable[Any], parent: Any) -> Iterator[tuple[Any, Any]]:
+def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
     for node in nodes:
-        path = parent + node
+        key = (id(parent), id(node))
+        found = kept.get(key)
+        # The entry holds its parent and node, so a key that is now another object's address is not taken for this one's
+        if found is not None and found[0] is parent and found[1] is node:
+            path = found[2]
+        else:
+            path = parent + node
+        fresh[key] = (parent, node, path)
         yield node, path
         rendered = getattr(node, 'renderedChildren', None)
         if rendered is not None:
-            yield from _children(rendered(), path)
+            yield from _children(rendered(), path, kept, fresh)
 
 
-def walk(nodes: Iterable[Any]) -> Walked:
+def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     """The shapes with geometry and the lights under ``nodes``, walked as the render pass walks.
+
+    ``paths`` is the table of the last walk's paths, which this one reuses where a node is
+    under the same parent and leaves holding this walk's: a path that is kept answers its
+    transform from the scenegraph's cache, where a new one works it out.
 
     A light that is not on, an environment light and a texture projector are
     left out, as the GL pass leaves them out of its lamps.
@@ -441,7 +486,12 @@ def walk(nodes: Iterable[Any]) -> Walked:
     from OpenGLContext.scenegraph import nodepath
 
     found = Walked()
-    for node, path in _children(nodes, nodepath.NodePath([])):
+    kept = paths if paths is not None else {}
+    root = kept.get('root')
+    if root is None:    # an empty path is false, so not `or`
+        root = nodepath.NodePath([])
+    fresh: dict = {'root': root}
+    for node, path in _children(nodes, root, kept, fresh):
         if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
             found.shapes.append((node, path))
         elif isinstance(node, nodetypes.Background):
@@ -457,6 +507,8 @@ def walk(nodes: Iterable[Any]) -> Walked:
                 continue
             if getattr(node, 'on', False):
                 found.lights.append((node, path))
+    kept.clear()
+    kept.update(fresh)
     return found
 
 
