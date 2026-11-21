@@ -6,7 +6,7 @@ from typing import Any, Optional
 from OpenGL import GLES3, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
-from OpenGLContext.backends.gles import depthprobe, immediate, shaders
+from OpenGLContext.backends.gles import depthprobe, immediate, shaders, uniforms
 from OpenGLContext.backends.gles.dialect import ShaderDialect
 from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
 
@@ -34,6 +34,11 @@ class GLESBackend:
     set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
+
+    make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
+    bind_uniform_blocks = staticmethod(uniforms.bind_blocks)
+    set_sampler_units = staticmethod(uniforms.set_sampler_units)
+    set_foreign = staticmethod(uniforms.set_foreign)
 
     def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
         """``source`` as an ES compiler takes it, for the current context's version and extensions."""

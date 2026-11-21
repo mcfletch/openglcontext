@@ -6,7 +6,7 @@ from typing import Any
 from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
-from OpenGLContext.backends.gl import depthprobe, dialect, immediate, shaders
+from OpenGLContext.backends.gl import depthprobe, dialect, immediate, shaders, uniforms
 from OpenGLContext.render.capabilities import DriverReport
 
 __all__ = ['GLBackend']
@@ -34,6 +34,11 @@ class GLBackend:
     set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
+
+    make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
+    bind_uniform_blocks = staticmethod(uniforms.bind_blocks)
+    set_sampler_units = staticmethod(uniforms.set_sampler_units)
+    set_foreign = staticmethod(uniforms.set_foreign)
 
     def context_key(self) -> Any:
         """The handle of the GL context current on this thread, or None."""

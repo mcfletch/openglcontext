@@ -1,0 +1,271 @@
+"""Uniform blocks: the values a shader reads in a buffer, and the engine's registry of them.
+
+A program takes its uniforms from blocks (``layout(std140) uniform FogBlock { ... };``)
+that a buffer holds.  This module is the API-free half.  :class:`UniformValues` is
+one record of a block in memory, written by name.  :class:`BlockRegistry` names each
+of the engine's blocks and the binding point that every program using it reads it at,
+so a buffer bound once serves each program that declares the block.  The buffers
+themselves, and the link step that points a program's blocks at their binding points,
+are the current backend's: :func:`make_buffer` makes a :class:`UniformBuffer`.
+
+A sampler is not a block member.  :func:`set_sampler_units` gives a program's samplers
+their texture units, and a program written by someone else (an X3D ``ComposedShader``)
+is set field by field through :func:`set_foreign` since its uniforms are its author's.
+"""
+from __future__ import annotations
+
+import ctypes
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping, Optional, Protocol
+
+import numpy as np
+
+from OpenGLContext.render import backend as _backend
+from OpenGLContext.render.device import (
+    UniformBlockLayout,
+    UniformField,
+    UniformSlot,
+    UniformType,
+)
+
+__all__ = [
+    'BlockRegistry', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
+    'bind_blocks', 'make_buffer', 'set_foreign', 'set_sampler_units',
+]
+
+#: The binding points every API has (OpenGL ES 3.0's floor; desktop OpenGL has 36 or more).
+MAX_BINDINGS = 24
+
+#: Per type: the numpy dtype of its components, the components in a column and the columns.
+_SHAPES = {
+    UniformType.FLOAT: (np.float32, 1, 1),
+    UniformType.INT: (np.int32, 1, 1),
+    UniformType.UINT: (np.uint32, 1, 1),
+    UniformType.VEC2: (np.float32, 2, 1),
+    UniformType.VEC3: (np.float32, 3, 1),
+    UniformType.VEC4: (np.float32, 4, 1),
+    UniformType.IVEC4: (np.int32, 4, 1),
+    UniformType.MAT2: (np.float32, 2, 2),
+    UniformType.MAT3: (np.float32, 3, 3),
+    UniformType.MAT4: (np.float32, 4, 4),
+}
+
+Writer = Callable[[Any], None]
+
+
+class UniformValues:
+    """One record of a block in memory: ``data`` holds the bytes the buffer is given.
+
+    A value is written by the name of the member it belongs to (``'fogDensity'``,
+    ``'lights[2].position'``) and read back the same way.  A matrix is written in the order
+    ``glUniformMatrix*`` takes it with no transpose: its columns one after another, as a
+    ``(4, 4)`` array or a flat sequence.  A scalar array takes a sequence no longer than its
+    count and leaves the elements after it as they were.  A name the block lacks raises
+    ``KeyError``, and a value of the wrong size raises ``ValueError``.
+    """
+
+    __slots__ = ('layout', 'data', 'pointer', '_arrays', '_writers', '_transposed')
+
+    def __init__(self, layout: UniformBlockLayout) -> None:
+        self.layout = layout
+        self.data = np.zeros(layout.size, np.uint8)
+        #: The address of ``data``, for a buffer upload that takes a pointer.
+        self.pointer = ctypes.c_void_p(self.data.ctypes.data)
+        self._arrays = {
+            np.float32: self.data.view(np.float32),
+            np.int32: self.data.view(np.int32),
+            np.uint32: self.data.view(np.uint32),
+        }
+        self._writers: dict[str, Writer] = {}
+        self._transposed: dict[str, Writer] = {}
+
+    def set(self, name: str, value: Any, transpose: bool = False) -> None:
+        """Write ``value`` to the member ``name``; ``transpose`` reads a matrix as rows."""
+        writers = self._transposed if transpose else self._writers
+        writer = writers.get(name)
+        if writer is None:
+            writer = writers[name] = self._writer(name, transpose)
+        writer(value)
+
+    def get(self, name: str) -> np.ndarray:
+        """A copy of the member ``name``: a scalar as a one-element array, a matrix as columns."""
+        return np.array(self._view(self.layout.slot(name)))
+
+    def copy(self) -> UniformValues:
+        """A record of the same block holding the same bytes."""
+        other = UniformValues(self.layout)
+        other.data[:] = self.data
+        return other
+
+    def same_as(self, other: UniformValues) -> bool:
+        """Whether ``other`` holds the same bytes."""
+        return bool(np.array_equal(self.data, other.data))
+
+    def _view(self, slot: UniformSlot) -> np.ndarray:
+        """The numpy view of ``slot``: ``(rows,)``, ``(columns, rows)``, or one more axis for an array."""
+        dtype, rows, columns = _SHAPES[slot.type]
+        array = self._arrays[dtype]
+        word = slot.offset // 4
+        if slot.count == 0:
+            if columns == 1:
+                return array[word:word + rows]
+            return array[word:word + columns * 4].reshape(columns, 4)[:, :rows]
+        if columns == 1:
+            elements = array[word:word + slot.count * 4].reshape(slot.count, 4)
+            return elements[:, 0] if rows == 1 else elements[:, :rows]
+        return array[word:word + slot.count * columns * 4].reshape(slot.count, columns, 4)[:, :, :rows]
+
+    def _writer(self, name: str, transpose: bool) -> Writer:
+        slot = self.layout.slot(name)
+        dtype, rows, columns = _SHAPES[slot.type]
+        view = self._view(slot)
+        if slot.count:
+            if transpose:
+                raise ValueError('%s: an array of matrices is not written transposed' % (name,))
+            per_element = rows * columns
+            shape = view.shape[1:]
+
+            def write_array(value: Any) -> None:
+                values = np.asarray(value, dtype)
+                count, remainder = divmod(values.size, per_element)
+                if remainder or count > view.shape[0]:
+                    raise ValueError('%s takes up to %d elements of %d values, not %d values'
+                                     % (name, view.shape[0], per_element, values.size))
+                view[:count] = values.reshape((count,) + shape)
+
+            return write_array
+        if columns > 1:
+            if transpose:
+                def write_transposed(value: Any) -> None:
+                    view[...] = np.asarray(value, dtype).reshape(rows, columns).T
+                return write_transposed
+
+            def write_matrix(value: Any) -> None:
+                view[...] = np.asarray(value, dtype).reshape(columns, rows)
+            return write_matrix
+        if rows == 1:
+            def write_scalar(value: Any) -> None:
+                view[0] = value
+            return write_scalar
+
+        def write_vector(value: Any) -> None:
+            view[...] = np.asarray(value, dtype).reshape(rows)
+        return write_vector
+
+
+@dataclass(frozen=True)
+class UniformBlock:
+    """A block of the engine: its GLSL ``name``, the ``binding`` point programs read it at, its ``layout``."""
+
+    name: str
+    binding: int
+    layout: UniformBlockLayout
+
+    def new_values(self) -> UniformValues:
+        """A zeroed record of the block."""
+        return UniformValues(self.layout)
+
+
+class BlockRegistry:
+    """The blocks of a program family by name, each with its own binding point."""
+
+    def __init__(self) -> None:
+        self._by_name: dict[str, UniformBlock] = {}
+        self._by_binding: dict[int, UniformBlock] = {}
+
+    def define(self, name: str, binding: int, fields: Sequence[UniformField]) -> UniformBlock:
+        """Add the block ``name`` at ``binding``; the same definition again answers the first.
+
+        ``ValueError`` for a name or a binding point that another block has, or a binding
+        point past :data:`MAX_BINDINGS`.
+        """
+        layout = UniformBlockLayout.std140(fields)
+        existing = self._by_name.get(name)
+        if existing is not None:
+            if existing.binding == binding and existing.layout == layout:
+                return existing
+            raise ValueError('the block name %s is already defined, at binding %d'
+                             % (name, existing.binding))
+        if not 0 <= binding < MAX_BINDINGS:
+            raise ValueError('the binding %d of %s is outside 0 to %d, the points every API has'
+                             % (binding, name, MAX_BINDINGS - 1))
+        other = self._by_binding.get(binding)
+        if other is not None:
+            raise ValueError('the binding %d of %s is already %s\'s' % (binding, name, other.name))
+        block = UniformBlock(name, binding, layout)
+        self._by_name[name] = block
+        self._by_binding[binding] = block
+        return block
+
+    def get(self, name: str) -> Optional[UniformBlock]:
+        """The block called ``name``, or None for a block the registry lacks."""
+        return self._by_name.get(name)
+
+    def binding_of(self, name: str) -> Optional[int]:
+        """The binding point of the block called ``name``, or None."""
+        block = self._by_name.get(name)
+        return None if block is None else block.binding
+
+    def blocks(self) -> list[UniformBlock]:
+        """Every block, in binding order."""
+        return sorted(self._by_name.values(), key=lambda block: block.binding)
+
+
+class UniformBuffer(Protocol):
+    """The GPU storage of one block: one record, or a ring of them for values that change each draw."""
+
+    layout: UniformBlockLayout
+    #: The records the buffer holds.
+    records: int
+
+    def update(self, values: UniformValues) -> bool:
+        """Write ``values`` as record 0 unless the buffer already holds them; answers whether it wrote."""
+
+    def bind(self, binding: int, index: int = 0) -> None:
+        """Make record ``index`` the one programs read their block at ``binding`` from."""
+
+    def push(self, values: UniformValues, binding: int) -> int:
+        """Write ``values`` to the next record of the ring, bind it at ``binding`` and answer its index.
+
+        The ring starts again at record 0 after the last one, and the records of draws already
+        issued keep their contents.
+        """
+
+    def delete(self) -> None:
+        """Free the buffer; it is not used again."""
+
+
+def make_buffer(layout: UniformBlockLayout, records: int = 1) -> UniformBuffer:
+    """A buffer of ``records`` records of ``layout`` on the current context."""
+    buffer: UniformBuffer = _backend.current_gl().make_uniform_buffer(layout, records)
+    return buffer  
+
+
+def bind_blocks(program: int, registry: Optional[BlockRegistry] = None) -> None:
+    """Point the blocks of ``program`` that ``registry`` (default: the engine's) names at their binding points.
+
+    A backend does this when it links a program (:func:`OpenGLContext.render.shading.compileProgram`),
+    so a caller needs it only for a registry of its own.  ``RuntimeError`` where the driver gives a
+    block a size other than its layout's.
+    """
+    _backend.current_gl().bind_uniform_blocks(program, registry)
+
+
+def set_sampler_units(program: int, units: Mapping[str, int]) -> None:
+    """Give the samplers ``units`` (name to texture unit) of ``program`` their units.
+
+    A sampler cannot be a block member and the GLSL ``binding`` qualifier is not in the
+    versions every API has, so the unit is set on the program.  Names the program lacks
+    are skipped.  The program is left in use.
+    """
+    _backend.current_gl().set_sampler_units(program, units)
+
+
+def set_foreign(program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None:
+    """Set the loose uniform ``name`` of a program someone else wrote; the program is in use.
+
+    ``kind`` is the GLSL type (``'float'``, ``'vec3'``, ``'mat4'``, ``'int'`` and so on).  The
+    engine's own programs use blocks and never call this.
+    """
+    _backend.current_gl().set_foreign(program, name, kind, value, location)

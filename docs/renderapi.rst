@@ -211,6 +211,36 @@ that moves them is in ``plans/RENDERING-BACKENDS.md``. The WebGPU
 implementation in ``OpenGLContext.renderapi.webgpu`` is written against
 ``OpenGLContext.renderapi.rhi``, which names WebGPU's formats as strings.
 
+
+Uniform blocks
+~~~~~~~~~~~~~~
+
+The engine's programs read their uniforms from std140 blocks that a buffer holds.
+:mod:`OpenGLContext.render.blocks`
+registers each block by its GLSL name, with one binding point for every program, so a
+buffer bound once at a binding serves every program that declares the block. A program is
+pointed at the binding points once, when ``render.shading.compileProgram`` links it, and the
+backend checks each block's size against the driver then: a GLSL declaration whose members or
+order differ from the ``UniformField`` list raises ``RuntimeError`` at the link.
+
+``UniformValues`` is one record of a block in memory. ``values.set('lights[1].position', p)``
+writes a member by name; a matrix is written in the order ``glUniformMatrix*`` takes with no
+transpose, ``transpose=True`` reads it as rows, and an array takes a sequence no longer than its
+count. ``UniformBlockLayout.std140`` gives each member its byte offset: a ``vec3`` takes 16 bytes
+unless a float follows it, an array element or a matrix column takes 16, and a ``UniformStruct``
+aligns to 16. ``render.uniforms.make_buffer(layout, records)`` makes the GPU buffer on the
+current backend. A buffer of one record takes ``update(values)``, which writes only when the bytes
+differ from what it holds, then ``bind(binding)``. A buffer of several records is a ring for values
+that change every draw: ``push(values, binding)`` writes the next record, binds it and answers its
+index, and the ring starts over with fresh storage after the last record while draws already
+issued keep reading theirs. The GL backend uses ``glBindBufferRange`` for both; the ES backend
+makes the same calls through ``OpenGL.GLES3`` in a module of its own.
+
+A sampler is not a member of a block, and the ``layout(binding = n)`` qualifier is not in
+desktop GL 3.3 or ES 3.0. ``render.uniforms.set_sampler_units(program, {'name': unit})`` gives a
+program's samplers their units. A program someone else wrote, an X3D ``ComposedShader``, has
+uniforms its author named, and ``render.uniforms.set_foreign`` sets those by name and GLSL type.
+
 Shader source
 -------------
 

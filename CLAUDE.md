@@ -100,9 +100,11 @@ OpenGLContext/
 ├── backends/         # The graphics APIs, one package each -- docs/renderapi.rst
 │   ├── common/       # Pure Python the backends share; no API import: shader
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
-│   │                 # probe shaders, the driver's limit names
+│   │                 # probe shaders, the driver's limit names, uniform ring
+│   │                 # arithmetic
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
-│   │                 # text step, compile, immediate calls, depth probe
+│   │                 # text step, compile, immediate calls, depth probe,
+│   │                 # uniform buffers and block binding
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
@@ -458,13 +460,16 @@ OpenGLContext/
 │   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
 │   │                 # language, extensions, limits and named features, from the
 │   │                 # driver's strings; detect() reads through the backend
+│   ├── blocks.py     # The engine's uniform blocks: GLSL name, binding point, layout
 │   ├── depthprobe.py # Depth read where the API cannot read it: the byte
 │   │                 # encoding and the probe's interface
 │   ├── device.py     # The device interface: enums, descriptions, protocols
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
-│   └── shading.py    # compileShader, compileProgram and translate, on the
-│                     # current backend; ShaderDialectError
+│   ├── shading.py    # compileShader, compileProgram and translate, on the
+│   │                 # current backend; ShaderDialectError
+│   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,
+│                     # UniformBuffer and make_buffer, sampler units, foreign uniforms
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes

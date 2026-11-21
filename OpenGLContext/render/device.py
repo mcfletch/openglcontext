@@ -22,6 +22,7 @@ backend's.
 from __future__ import annotations
 
 import enum
+import re
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ __all__ = [
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureTarget', 'TextureUsage',
-    'UniformBlockLayout', 'UniformField', 'UniformType', 'VertexAttribute', 'VertexFormat',
+    'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
     'VertexLayout', 'VertexStep', 'WrapMode',
 ]
 
@@ -405,11 +406,25 @@ _STD140 = {
 
 
 @dataclass(frozen=True)
+class UniformStruct:
+    """A GLSL ``struct`` as a block member: its ``fields`` in declaration order."""
+
+    fields: tuple[UniformField, ...]
+
+    def __post_init__(self) -> None:
+        if not self.fields:
+            raise ValueError('a uniform struct has no members')
+
+
+@dataclass(frozen=True)
 class UniformField:
-    """One member of a uniform block: its ``name``, its ``type`` and, for an array, its ``count``."""
+    """One member of a uniform block: its ``name``, its ``type`` and, for an array, its ``count``.
+
+    ``type`` is a :class:`UniformType` or a :class:`UniformStruct`.
+    """
 
     name: str
-    type: UniformType
+    type: UniformType | UniformStruct
     count: int = 1
 
     def __post_init__(self) -> None:
@@ -418,13 +433,63 @@ class UniformField:
 
 
 @dataclass(frozen=True)
+class UniformSlot:
+    """Where one settable value lies in a block: ``offset`` in bytes, its leaf ``type``, ``count`` and ``stride``.
+
+    ``count`` is 0 for a single value and the length of the array for a whole array; ``stride``
+    is the bytes between the elements of an array and 0 for a single value.
+    """
+
+    offset: int
+    type: UniformType
+    count: int
+    stride: int
+
+
+def _round_up(value: int, multiple: int) -> int:
+    return -(-value // multiple) * multiple
+
+
+def _measure(item: UniformField) -> tuple[int, int, int]:
+    """``(alignment, size of one element, stride between elements)`` of a field under std140."""
+    kind = item.type
+    if isinstance(kind, UniformStruct):
+        _, size = _struct_offsets(kind)
+        size = _round_up(size, 16)
+        return 16, size, size
+    return _STD140[kind]
+
+
+def _struct_offsets(struct: UniformStruct) -> tuple[tuple[int, ...], int]:
+    """The byte offset of each member of ``struct`` and the unrounded end of its last."""
+    offsets = []
+    cursor = 0
+    for item in struct.fields:
+        alignment, size, stride = _measure(item)
+        if item.count > 1:
+            alignment = max(alignment, 16)
+            cursor = _round_up(cursor, alignment)
+            offsets.append(cursor)
+            cursor += stride * item.count
+        else:
+            cursor = _round_up(cursor, alignment)
+            offsets.append(cursor)
+            cursor += size
+    return tuple(offsets), cursor
+
+
+_PATH = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?')
+
+
+@dataclass(frozen=True)
 class UniformBlockLayout:
     """Where each field of a uniform block lies, in bytes, under the std140 rules.
 
     std140 is the layout every API's uniform buffers can be given: a scalar aligns
     to 4 bytes, a two-component vector to 8, three- and four-component vectors to 16;
-    an array element or a matrix column takes a multiple of 16; the block's size is
-    a multiple of 16.
+    an array element or a matrix column takes a multiple of 16; a struct aligns to 16
+    and its size is a multiple of 16; the block's size is a multiple of 16.  A struct
+    member is named by a path: ``lights[2].position``.
     """
 
     fields: tuple[UniformField, ...]
@@ -440,20 +505,8 @@ class UniformBlockLayout:
         for name in names:
             if names.count(name) > 1:
                 raise ValueError('the uniform %r appears twice in the block' % (name,))
-        offsets = []
-        cursor = 0
-        for item in fields:
-            alignment, size, stride = _STD140[item.type]
-            if item.count > 1:
-                alignment = max(alignment, 16)
-                cursor = -(-cursor // alignment) * alignment
-                offsets.append(cursor)
-                cursor += stride * item.count
-            else:
-                cursor = -(-cursor // alignment) * alignment
-                offsets.append(cursor)
-                cursor += size
-        return cls(tuple(fields), tuple(offsets), -(-cursor // 16) * 16)
+        offsets, end = _struct_offsets(UniformStruct(tuple(fields)))
+        return cls(tuple(fields), offsets, _round_up(end, 16))
 
     def _index(self, name: str) -> int:
         for index, item in enumerate(self.fields):
@@ -467,7 +520,49 @@ class UniformBlockLayout:
 
     def stride(self, name: str) -> int:
         """The bytes between the elements of the array field ``name``."""
-        return _STD140[self.fields[self._index(name)].type][2]
+        return _measure(self.fields[self._index(name)])[2]
+
+    def slot(self, path: str) -> UniformSlot:
+        """The slot ``path`` names: ``name``, ``name[i]``, ``name[i].member`` and so on.
+
+        ``KeyError`` for a name the block lacks or a struct, which is set by its members, and
+        ``IndexError`` for an index past the end of an array.
+        """
+        members: Sequence[UniformField] = self.fields
+        member_offsets: Sequence[int] = self.offsets
+        base = 0
+        parts = path.split('.')
+        for number, part in enumerate(parts):
+            found = _PATH.fullmatch(part)
+            if found is None:
+                raise KeyError(path)
+            name, index = found.group(1), found.group(2)
+            position = next((i for i, member in enumerate(members) if member.name == name), None)
+            if position is None:
+                raise KeyError(path)
+            item = members[position]
+            offset = base + member_offsets[position]
+            stride = _measure(item)[2]
+            if index is not None:
+                if item.count == 1:
+                    raise KeyError('%s: %s is not an array' % (path, name))
+                if int(index) >= item.count:
+                    raise IndexError('%s: the array has %d elements' % (path, item.count))
+                offset += int(index) * stride
+            last = number == len(parts) - 1
+            if isinstance(item.type, UniformStruct):
+                if last:
+                    raise KeyError('%s is a struct, set by its members' % (path,))
+                if item.count > 1 and index is None:
+                    raise KeyError('%s is an array of structs, set by element and member' % (path,))
+                members, member_offsets, base = item.type.fields, _struct_offsets(item.type)[0], offset
+                continue
+            if not last:
+                raise KeyError('%s: %s has no members' % (path, name))
+            if index is not None or item.count == 1:
+                return UniformSlot(offset, item.type, 0, 0)
+            return UniformSlot(offset, item.type, item.count, stride)
+        raise KeyError(path)
 
 
 # -- descriptions --------------------------------------------------------------------------------

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import importlib
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Optional, Protocol
 
@@ -25,7 +25,7 @@ import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
-from OpenGLContext.render.device import DeviceUnavailable
+from OpenGLContext.render.device import DeviceUnavailable, UniformBlockLayout
 
 __all__ = ['Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'default_api', 'deactivate', 'use']
 
@@ -81,6 +81,17 @@ class GLFamilyBackend(Backend, Protocol):
     def set_depth_clamp(self, enabled: bool) -> bool: ...
     def set_program_point_size(self, enabled: bool) -> bool: ...
     def set_seamless_cube_maps(self, enabled: bool) -> bool: ...
+
+    # -- uniform blocks and loose uniforms: see OpenGLContext.render.uniforms
+
+    def make_uniform_buffer(self, layout: UniformBlockLayout, records: int = 1) -> Any:
+        """A new :class:`~OpenGLContext.render.uniforms.UniformBuffer` of ``records`` records of ``layout``."""
+
+    def bind_uniform_blocks(self, program: int, registry: Any = None) -> None:
+        """Point the blocks of ``program`` that ``registry`` (default the engine's) names at their binding points."""
+
+    def set_sampler_units(self, program: int, units: Mapping[str, int]) -> None: ...
+    def set_foreign(self, program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None: ...
 
     def depth_probe(self) -> DepthProbe:
         """A new depth probe for the current context; see :mod:`OpenGLContext.render.depthprobe`."""
