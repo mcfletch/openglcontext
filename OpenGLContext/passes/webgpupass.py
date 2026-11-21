@@ -51,7 +51,7 @@ def shader_source() -> str:
 
 FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both'),)
 OBJECT_GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both'),
+    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
     rhi.BindingLayout(1, 'texture', 'fragment'),
     rhi.BindingLayout(2, 'sampler', 'fragment'),
 )
@@ -107,7 +107,9 @@ class WebGPUPass:
         self._samplers: dict[str, rhi.Sampler] = {}
         self._white: Optional[rhi.Texture] = None
         self._frame_buffer: Optional[rhi.Buffer] = None
-        self._slots: list[rhi.Buffer] = []
+        #: Every draw's object block, one per ``stride`` bytes, in one buffer.
+        self._objects: Optional[rhi.Buffer] = None
+        self._groups: dict[tuple, rhi.BindGroup] = {}
         self._noted: set[str] = set()
 
     # -- the frame ----------------------------------------------------------
@@ -133,7 +135,8 @@ class WebGPUPass:
         self._samplers.clear()
         self._white = None
         self._frame_buffer = None
-        self._slots.clear()
+        self._objects = None
+        self._groups.clear()
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -275,32 +278,64 @@ class WebGPUPass:
                 color_format=COLOR_FORMAT, depth_format=DEPTH_FORMAT))
         return self._pipelines[key]
 
+    def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
+                  key: tuple, entries: list[Any], used: dict[tuple, rhi.BindGroup]) -> rhi.BindGroup:
+        """The bind group of ``key``: the one made for an earlier frame where there is one.
+
+        What a frame does not ask for is let go: ``used`` is the next frame's
+        table, so a texture that has been replaced is not held by a group.
+        """
+        group = self._groups.get(key)
+        if group is None:
+            group = device.create_bind_group(pipeline, index, entries)
+        used[key] = group
+        return group
+
     def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder,
                draws: list[_Draw], frame_block: bytes) -> None:
-        """Record every draw into ``encoder``."""
+        """Record every draw into ``encoder``.
+
+        The draws' object blocks go into one buffer, a block to each
+        ``uniform_alignment`` step, in a single write; each draw is given the
+        offset of its own block.
+        """
         if not draws:
             return
         system = self.context.windowsystem
+        stride = -(-webgpuscene.OBJECT_BYTES // device.uniform_alignment) * device.uniform_alignment
+        needed = stride * len(draws)
+        if self._objects is None or self._objects.size < needed:
+            capacity = max(needed, 2 * (self._objects.size if self._objects else 0))
+            self._objects = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
+            self._groups.clear()
+        blocks = bytearray(needed)
+        for index, draw in enumerate(draws):
+            blocks[index * stride:index * stride + len(draw.block)] = draw.block
+        self._objects.write(bytes(blocks))
         if self._frame_buffer is None:
             self._frame_buffer = device.create_buffer(
                 rhi.BufferUsage.UNIFORM, size=webgpuscene.FRAME_BYTES)
+            self._groups.clear()
         self._frame_buffer.write(frame_block)
-        while len(self._slots) < len(draws):
-            self._slots.append(device.create_buffer(
-                rhi.BufferUsage.UNIFORM, size=webgpuscene.OBJECT_BYTES))
+
+        used: dict[tuple, rhi.BindGroup] = {}
         current: Optional[rhi.Pipeline] = None
-        for slot, draw in zip(self._slots, draws):
+        for index, draw in enumerate(draws):
             pipeline = self.pipeline(device, system, draw)
+            kind = (draw.blended, draw.cull, draw.front_face)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
-                encoder.set_bind_group(0, device.create_bind_group(
-                    pipeline, 0, [rhi.BufferBinding(0, self._frame_buffer)]))
+                encoder.set_bind_group(0, self.group_for(
+                    device, pipeline, 0, ('frame', kind),
+                    [rhi.BufferBinding(0, self._frame_buffer)], used))
                 current = pipeline
-            slot.write(draw.block)
-            encoder.set_bind_group(1, device.create_bind_group(pipeline, 1, [
-                rhi.BufferBinding(0, slot),
-                rhi.TextureBinding(1, draw.texture),
-                rhi.SamplerBinding(2, draw.sampler)]))
+            encoder.set_bind_group(1, self.group_for(
+                device, pipeline, 1, ('object', kind, draw.texture, draw.sampler),
+                [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES),
+                 rhi.TextureBinding(1, draw.texture),
+                 rhi.SamplerBinding(2, draw.sampler)], used),
+                offsets=(index * stride,))
             encoder.set_vertex_buffer(0, draw.mesh.vertices)
             encoder.set_index_buffer(draw.mesh.index_buffer)
             encoder.draw_indexed(draw.mesh.index_count)
+        self._groups = used

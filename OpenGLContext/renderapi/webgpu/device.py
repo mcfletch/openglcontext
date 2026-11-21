@@ -136,9 +136,9 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(pipeline, _Pipeline)
         self._pass.set_pipeline(pipeline.wgpu)
 
-    def set_bind_group(self, index: int, group: rhi.BindGroup) -> None:
+    def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _BindGroupHandle)
-        self._pass.set_bind_group(index, group.group)
+        self._pass.set_bind_group(index, group.group, [int(o) for o in offsets])
 
     def set_vertex_buffer(self, slot: int, buffer: rhi.Buffer) -> None:
         assert isinstance(buffer, _Buffer)
@@ -199,6 +199,7 @@ class WebGPUDevice(rhi.Device):
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
         self.wgpu: Any = adapter.request_device_sync()
+        self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self._open = True
         log.info('WebGPU device on %s', self.description)
 
@@ -276,7 +277,7 @@ class WebGPUDevice(rhi.Device):
             for slot in group:
                 entry: dict[str, Any] = {'binding': slot.index, 'visibility': self._stage(slot.visibility)}
                 if slot.kind == 'uniform':
-                    entry['buffer'] = {'type': 'uniform'}
+                    entry['buffer'] = {'type': 'uniform', 'has_dynamic_offset': slot.dynamic}
                 elif slot.kind == 'storage':
                     entry['buffer'] = {'type': 'read-only-storage'}
                 elif slot.kind == 'texture':
@@ -334,7 +335,8 @@ class WebGPUDevice(rhi.Device):
                 buffer = entry.buffer
                 assert isinstance(buffer, _Buffer)
                 made.append({'binding': entry.index,
-                             'resource': {'buffer': buffer.wgpu, 'offset': 0, 'size': buffer.wgpu.size}})
+                             'resource': {'buffer': buffer.wgpu, 'offset': 0,
+                                          'size': entry.size or buffer.wgpu.size}})
             elif isinstance(entry, rhi.TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, _Texture)

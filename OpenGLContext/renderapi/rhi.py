@@ -138,6 +138,9 @@ class BindingLayout:
     index: int
     kind: str
     visibility: str
+    #: For a buffer: the draw gives an offset into it, so one buffer holds
+    #: every draw's block (see :attr:`Device.uniform_alignment`).
+    dynamic: bool = False
 
     def __post_init__(self) -> None:
         if self.kind not in _BINDING_KINDS:
@@ -186,10 +189,16 @@ class PipelineDescription:
 
 @dataclass(frozen=True)
 class BufferBinding:
-    """A buffer in slot ``index`` of a bind group."""
+    """A buffer in slot ``index`` of a bind group.
+
+    ``size`` is the bytes a draw sees; the whole buffer where it is None.  A
+    dynamic binding names the size of one block, and each draw's offset says
+    which block.
+    """
 
     index: int
     buffer: 'Buffer'
+    size: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -250,8 +259,12 @@ class RenderPassEncoder(abc.ABC):
         """Draw with ``pipeline`` from here."""
 
     @abc.abstractmethod
-    def set_bind_group(self, index: int, group: BindGroup) -> None:
-        """Give group ``index`` of the pipeline ``group``."""
+    def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
+        """Give group ``index`` of the pipeline ``group``.
+
+        ``offsets`` are the byte offsets into the group's dynamic buffers, in
+        slot order, each a multiple of :attr:`Device.uniform_alignment`.
+        """
 
     @abc.abstractmethod
     def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
@@ -293,6 +306,8 @@ class Device(abc.ABC):
     api: str
     #: A line naming the adapter, for a log.
     description: str
+    #: The multiple a dynamic uniform offset has to be.
+    uniform_alignment: int
 
     @abc.abstractmethod
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:

@@ -227,6 +227,51 @@ class TestDrawing:
         assert (hidden == [0, 0, 0, 255]).all()
 
 
+class TestDynamicOffsets:
+    """One uniform buffer holds every draw's block; each draw is given its offset."""
+
+    def pipeline(self, device):
+        groups = ((rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),),)
+        return device.create_pipeline(rhi.PipelineDescription(
+            shader=SHADER, vertex_entry='vs', fragment_entry='flat', vertex_layouts=(LAYOUT,),
+            bind_groups=groups, color_format='rgba8unorm', depth_format='depth24plus'))
+
+    def test_a_binding_layout_can_be_dynamic(self):
+        assert rhi.BindingLayout(0, 'uniform', 'both', dynamic=True).dynamic
+        assert not rhi.BindingLayout(0, 'uniform', 'both').dynamic
+
+    def test_two_draws_read_two_blocks_of_one_buffer(self, device):
+        pipeline = self.pipeline(device)
+        alignment = device.uniform_alignment
+        blocks = bytearray(alignment * 2)
+        blocks[0:16] = np.array([1, 0, 0, 1], np.float32).tobytes()
+        blocks[alignment:alignment + 16] = np.array([0, 1, 0, 1], np.float32).tobytes()
+        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=bytes(blocks))
+        group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer, size=16)])
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        left = vertices((-1, -1, 0.5, 1, 1, 1, 1, 0, 0), (0, -1, 0.5, 1, 1, 1, 1, 0, 0),
+                        (0, 1, 0.5, 1, 1, 1, 1, 0, 0), (-1, 1, 0.5, 1, 1, 1, 1, 0, 0))
+        right = vertices((0, -1, 0.5, 1, 1, 1, 1, 0, 0), (1, -1, 0.5, 1, 1, 1, 1, 0, 0),
+                         (1, 1, 0.5, 1, 1, 1, 1, 0, 0), (0, 1, 0.5, 1, 1, 1, 1, 0, 0))
+        frame = device.begin_frame()
+        with frame.render_pass(color, depth) as pass_:
+            pass_.set_pipeline(pipeline)
+            for offset, mesh in ((0, left), (alignment, right)):
+                pass_.set_bind_group(0, group, offsets=(offset,))
+                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=mesh))
+                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.draw_indexed(6)
+        device.submit(frame)
+        picture = device.read_texture(color)
+        assert tuple(picture[4, 1]) == (255, 0, 0, 255)
+        assert tuple(picture[4, 6]) == (0, 255, 0, 255)
+
+    def test_the_offset_alignment_is_a_power_of_two_the_device_reports(self, device):
+        alignment = device.uniform_alignment
+        assert alignment >= 16 and alignment & (alignment - 1) == 0
+
+
 class TestTheDeviceItself:
     def test_it_names_the_adapter(self, device):
         assert device.description
