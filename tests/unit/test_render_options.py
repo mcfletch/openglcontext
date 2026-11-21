@@ -432,6 +432,12 @@ class TestACleanRenderingEnvironment:
             # what running the suite on that engine means; a capture that needs
             # one engine pins it. See OpenGLContext.physics.settings.
             'OPENGLCONTEXT_PHYSICS_ENGINE',
+            # Which WebGPU adapter a process renders on: a device, as
+            # LIBGL_ALWAYS_SOFTWARE is for GL. The same scene on a GPU or a CPU
+            # adapter is the same picture to within rounding, and a child that
+            # did not inherit it would render on a different device from the run
+            # that started it. See OpenGLContext.renderapi.webgpu.device.
+            'OPENGLCONTEXT_WEBGPU_ADAPTER',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 
