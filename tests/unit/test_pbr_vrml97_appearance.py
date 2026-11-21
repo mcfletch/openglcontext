@@ -12,6 +12,7 @@ from PIL import Image
 
 from vrml import cache
 
+from OpenGLContext.renderapi import glcompat
 from OpenGLContext.passes.pbrpass import (
     MATERIAL_BLOCK_KEY, PBRShaderProgram, _pack_material_block, pack_material_block,
 )
@@ -173,10 +174,10 @@ class TestAnEditedMaterialsBlock:
         from OpenGL import GL
         GL.glBindBuffer(GL.GL_UNIFORM_BUFFER, buffer)
         try:
-            data = GL.glGetBufferSubData(GL.GL_UNIFORM_BUFFER, 0, nbytes)
+            data = glcompat.read_buffer(GL.GL_UNIFORM_BUFFER, 0, nbytes)
         finally:
             GL.glBindBuffer(GL.GL_UNIFORM_BUFFER, 0)
-        return np.frombuffer(bytes(data), dtype=np.float32)
+        return np.frombuffer(data, dtype=np.float32)
 
     @pytest.mark.parametrize('kind', ['vrml97', 'pbr'])
     def test_the_buffer_is_refilled_not_replaced(self, gl_context, kind):
