@@ -826,6 +826,74 @@ again on a resize or a changed mode or a lost surface, and copies by pixel with 
 callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened: the real GLFW window and wgpu surface path has not been shown on a display.** Input events are
 the GL GLFW window system's own callbacks.
 
-Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture`, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
+Increment 2026-11-21 (texture layers, projectors, specular-glossiness, branch `wgpu-parity`): `MultiTexture`, a cube map and a 3D texture in an
+appearance draw as `texturelayers.texture_layers` says (`texture_layered` of `pbr_lit.wgsl` is `_layers_inc.glsl`, `passes/webgpulayers.py` packs
+the 496 byte chain at the end of `Mapping`): all 20 modes with split colour and alpha, sources, functions, `FACTOR`, per-layer coordinate sets and
+transforms, `TextureCoordinateGenerator` in its 11 modes per fragment (`tex_gen_make` is `_texgen_inc.glsl`) and for the first coordinate set per vertex,
+`TextureCoordinate3D` and `4D` and the bounds for a 3D texture, the reflected view for a cube map; in a `PhysicalMaterial`, an unlit material and a
+document's Phong and Gouraud shading. The four 2D places, a cube array and a 3D texture are bindings 20 to 29 of group 1, so the lit pipelines need 20 sampled
+textures and 17 samplers: the device now asks for 24 and 20 where the adapter offers more than the 16 WebGPU guarantees (every Vulkan, Metal and D3D12 adapter
+here does; wgpu's OpenGL backend offers 16 and cannot make the lit pipelines). The RHI gained 3D textures (`depth` of `create_texture`, the `texture-3d` binding,
+`wrap_r`). `TextureProjector` and `TextureProjectorParallel` (`projected_color` is `_projectors_inc.glsl`) cast up to four pictures, each stretched to 512 texels
+with `glBlitFramebuffer`'s bilinear read (`webgpuscene.blit_linear`; Pillow's resize averages alpha as premultiplied and differed by 17), with the GL pass's scope
+bits and `aspectRatio`; their fields are the end of `Frame` (464 bytes) and their array is binding 5 of group 3. `SpecularGlossinessMaterial` draws by flag
+512 of the block it already carried. `PBRMesh.meshArrays()` answers `TEXCOORD_3D`; the extras vertex buffer is 40 bytes (tangent, second set, 3D set).
+Forty-eight parity scenes (28 MultiTexture, 13 projector, 7 specular-glossiness), at most 1 of 255, mean under 0.22. Differences left: a 3D texture is read
+from its first level (GL builds a mip chain), a cube map is filtered across its edges (GL's is not seamless) and at a pixel exactly between two faces the two choose
+differently (the scenes view the cube off its axes), `MovieTexture` and `RenderedTexture` pictures do not cast, a `GeneratedCubeMapTexture` layer has no faces to read.
+CPU time of `prepare` for 1500 spheres is the same with and without (0.30 and 0.32 s for 20 frames, lavapipe); GPU frame time on the Radeon 8060S (RADV, 1280 by 720, under
+the bench lock with the GPU idle, three alternating runs, completion waited for, median of the run medians) is 1.26 ms before and 1.27 ms after for 150 spheres, 9.0 and 9.7 for
+1500 (runs 12.2, 9.0, 9.0 and 10.1, 9.7, 9.0), 4.5 and 4.1 for 150 with a sun shadow.
+
+Increment 2026-11-21 (volume scatter, branch `wgpu-parity`): a material with a `VolumeScatterMaterialExtension` draws as `pbr.frag` draws it. Its opaque and glass draws are
+drawn first into an `rgba32float` target with a depth buffer of its own (`passes/webgpuscatter.py`, the `fragment_scatter` entry points, `shade` takes `scatter_pass`): the
+light the diffuse transmission takes in, from the lamps and the environment, and the distance in front of the eye. The colour passes read it with `textureLoad` at the 55
+offsets of `scatter.scatter_samples` (a uniform, binding 7 of group 3) weighted by the Burley profile (`subsurface_light`), and the back lobes give up the light scattered
+many times (`back_share`). Blended draws, pick draws and the scatter pass read an empty one-texel buffer, which is GL's `hasScatterBuffer` false. The RHI gained the
+`texture-unfilterable` binding. The retroreflection and multiscatter colour maps are layers 14 and 16 of the extension array, read only where the sampler they share on GL
+(iridescence, clearcoat normal) has no map; the layer words are now five bits a map in three words. `Mapping` is 832 bytes. Six parity scenes (no scatter, scatter, a
+point light, two spheres, under the analytic sky, behind glass): at most 1 of 255, mean under 0.13; without the buffer they differ from GL by 105 to 135. The diff of GL's
+lit programs against the pass found these left, each listed in `docs/renderapi.rst#webgpu-gaps` with what it needs: `FogCoordinate`, `LocalFog`, `ClipPlane`, `LightGrid`,
+skinning, impostors, the water wave, zones and planar reflections. CPU time of 20 frames of 1500 spheres is the same with and without (profile: `shape_draws` 0.34 and 0.33 s); GPU frame time on the Radeon 8060S
+(under the bench lock, alternating runs, completion waited for, 1280 by 720): 1.26 and 1.29 ms for 150 spheres (medians of three), 4.0 and 4.0 ms with a sun shadow, 12.4 and 13.7 ms
+for 1500 (seven runs each, 9.0 to 14.8 ms, the spread of the machine).
+
+Increment 2026-11-21 (layer stacks, branch `wgpu-parity`): a scene with a `LayerSet`, `Viewport` nodes or `LayoutGroup` viewports draws as a stack of parts
+(`passes/webgpuparts.py`, which uses `multiview/layers.py` as `layerpass.py` does): `prepare` answers the plan of the part navigation drives with `stack` holding
+the plan of every part, bottom first, each with its own `Frame` block (the slots of the frame buffer), draws, lights, background, fog, bindables and camera. The RHI render pass
+gained `set_area` (viewport and scissor); a layer above the bottom clears the depth in its rectangle with a depth-only draw of the far plane (`depth_reset_vertex`);
+`Frame` gained the part's area and the target's size, which glass, the scatter buffer and the hatch read; layout nodes are placed per view before its parts are planned;
+shadow maps are made for the navigated layer and the others read a `Shadows` block of none; the pick pass draws part by part, skips a layer that is not `pickable`, shares one table of
+paths, and `resolve_pick` (the GL pass's `layers.resolve_pick`) takes an event through the layer that drew what it hit. Seventeen layer parity scenes: at most 1 of 255 (0 for 13
+of them), and a pick through a layer, past a layer that is not pickable and beyond a layer that cleared the depth, with the shape, the layer and the depth GL's. Without the work
+12 of the 17 scenes differ from GL by up to 255. `Billboard` nodes are not turned on WebGPU. `frame_parts` costs 2.2 microseconds a frame for a scene that is one part. GPU frame time
+was not measured: another job held the GPU (busy 57 to 62%) for the whole of the attempt.
+
+Increment 2026-11-21 (several views, branch `wgpu-parity`): each view of the context's `ViewLayout` is a part of the same machinery (`webgpuparts.frame_parts`): the view's rectangle,
+its camera or the context's, the tile projection, a `background` colour as a fill (`fill_fragment`, depth included) in place of the scene's background, `wireframe` as the wireframe shading, `layers`
+false as the navigated layer alone, layout nodes placed for each view before its parts are planned. The scene is drawn once for each view, GL's per-view strategy. The directional shadow cascades are
+fitted to the active view, and each view reads them through a `Shadows` block of its own (the eye-to-light matrices of its camera; the `Shadows` binding takes a dynamic offset); before that a
+view other than the fitted one was shadowed wrongly (the parity scene of a lit scene differed by 162 on 4% of its pixels). A pick resolves through the view that holds the pointer. Six parity scenes
+and a pick in each of four views (24 points of shape and depth): at most 1 of 255 and the same shapes and depths as desktop GL. `ViewStyle.grid` and the views' chrome are not drawn. Desktop GL
+draws no blended shape in a window of several views (a veil sphere in front of a box is absent in all four views; it is drawn in a window of one), which is a defect in the GL pass left for its
+own change; WebGPU blends them and a test of its own holds that.
+
+Increment 2026-11-21 (generated textures, branch `wgpu-parity`): `GeneratedCubeMapTexture` and `RenderedTexture` draw as `generatedtextures.py` draws them (`passes/webgpugenerated.py`):
+a shape that wears one asks each frame (`GeneratedSchedule`, unchanged), and the frame after, the texture is drawn before anything else as the plans of parts through a `FixedCamera`
+(six GL face views of a cube, or a picture from the node's viewpoint or the camera's), without the wearer, into a `CubeTarget` (rgba8 cube, depth) or a `PictureTarget` (picture, depth and a mip-mapped
+copy made with `webgpuglass.Backdrop`). The drawings use the projection with y negated (`Part.clip` of `flipped`, the winding turned) so the rows are GL's. A picture's own scene, background and fog
+and its viewpoint's camera are read. An `EnvironmentLight` whose `specularTexture` is a generated cube is the scene's environment: the cube is copied into the 128 texel environment cube
+(`cube_copy_fragment`) and convolved, turned and scaled (the irradiance pass takes the turn and scale now), each time it is drawn again. Twelve parity scenes: at most 1 of 255 except
+along the seams of a cube read across a sphere (4% of the pixels, up to 140: WebGPU filters across face edges and GL does not) and at the edges of stripes minified to a few pixels (4%, up to 49).
+Without the work the nine texture scenes differed by up to 255. Not done: zone probes and the per-draw weighting of zones (`zonepass.py`, `zoneprobes.py`, `zonelayers.py` are not ported: a layer of the
+environment array for each zone's probe, the zones' arithmetic in the shader and the capture schedule), `depthMap`, mips of a generated cube, glass and order-independent transparency inside a generated texture.
+
+Frame cost of the session's six increments (Radeon 8060S, RADV, 1280 by 720, under the bench lock with the GPU idle, alternating runs against the commit the work started from, completion waited for, median
+of three runs, ms): 150 spheres 1.36 before and 1.42 after, 150 spheres with a sun shadow 4.40 and 4.15. 1500 spheres is CPU bound and the machine's other jobs moved it between 9.6 and 21.7 ms in both
+trees, so no difference can be read from it; a profile of 20 frames of 1500 spheres on lavapipe gives `shape_draws` 0.41 s before and 0.36 s after, and `frame_parts` is 2.2 microseconds a frame.
+
+Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
+record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
+weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

@@ -337,7 +337,7 @@ class TestMaterialMaps:
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 320
+        assert len(block) == scene.MAPPING_BYTES == 336 + 496
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
         rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
@@ -395,10 +395,10 @@ class TestMaterialMaps:
     def test_the_mapping_block_ends_in_the_extensions_which_are_none_by_default(self):
         from OpenGLContext.scenegraph import texturemapping
 
-        block = scene.mapping_bytes(texturemapping.IDENTITY)[176:]
-        assert len(block) == 144
+        block = scene.mapping_bytes(texturemapping.IDENTITY)[176:336]
+        assert len(block) == 160
         assert np.frombuffer(block[:16], np.uint32).tolist() == [0, 0, 0, 0]
-        rows = np.frombuffer(block[16:], np.float32).reshape(8, 4)
+        rows = np.frombuffer(block[16:], np.float32).reshape(9, 4)
         assert rows[0].tolist() == [0.0, 0.0, 1.0, 0.0]       # no coat, no retroreflection
         assert rows[1].tolist() == [0.0, 0.0, 0.0, 0.0]       # no sheen
         assert rows[2].tolist() == [1.0, 1.0, 1.0, 1.0]       # an untinted specular of full weight
@@ -413,31 +413,60 @@ class TestMaterialMaps:
         return ComposedArrays(attributes=found, indices=np.array([0, 1, 2, 0, 2, 3], np.uint32))
 
     def test_the_extras_hold_an_estimated_tangent_along_the_first_coordinate_set(self):
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays()), np.float32).reshape(4, 6)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays()), np.float32).reshape(4, 10)
         assert rows[:, :3].tolist() == [[1.0, 0.0, 0.0]] * 4
         assert (np.abs(rows[:, 3]) == 1.0).all()
 
     def test_the_extras_hold_the_geometrys_own_tangent_where_it_has_one(self):
         own = np.array([(0, 1, 0, -1)] * 4, np.float32)
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TANGENT=own)), np.float32).reshape(4, 6)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TANGENT=own)), np.float32).reshape(4, 10)
         assert rows[:, :4].tolist() == own.tolist()
 
     def test_the_extras_hold_the_second_coordinate_set(self):
         second = np.array([(1, 0), (0, 0), (0, 1), (1, 1)], np.float32)
-        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_1=second)), np.float32).reshape(4, 6)
-        assert rows[:, 4:].tolist() == second.tolist()
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_1=second)), np.float32).reshape(4, 10)
+        assert rows[:, 4:6].tolist() == second.tolist()
+        assert not rows[:, 6:].any()
+
+    def test_the_extras_hold_a_3d_texture_s_coordinates(self):
+        volume = np.array([(0, 0, 0, 1), (1, 0, 0.5, 1), (1, 1, 1, 1), (0, 1, 0.5, 1)], np.float32)
+        rows = np.frombuffer(scene.vertex_extras(self.quad_arrays(TEXCOORD_3D=volume)), np.float32).reshape(4, 10)
+        assert rows[:, 6:].tolist() == volume.tolist()
 
     def test_with_no_coordinates_the_tangent_is_zero_so_normal_mapping_is_off(self):
         arrays = self.quad_arrays()
         del arrays.attributes['TEXCOORD_0']
-        rows = np.frombuffer(scene.vertex_extras(arrays), np.float32).reshape(4, 6)
+        rows = np.frombuffer(scene.vertex_extras(arrays), np.float32).reshape(4, 10)
         assert not rows.any()
 
     def test_the_extras_layout_reads_what_the_extras_hold(self):
         layout = scene.EXTRAS_LAYOUT
-        assert layout.stride == 24
+        assert layout.stride == 40
         assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
-            (4, 0, 'float32x4'), (5, 16, 'float32x2')]
+            (4, 0, 'float32x4'), (5, 16, 'float32x2'), (6, 24, 'float32x4')]
+
+    def test_a_texture_layer_that_reads_more_coordinates_wants_the_extras(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        assert not scene.wants_extras(0, texturemapping.IDENTITY)
+        assert scene.wants_extras(0, texturemapping.IDENTITY, layers=True)
+
+    def test_rgba_of_reads_channels_as_gl_does(self):
+        grey = scene.rgba_of(np.array([[[7], [9]]], np.uint8))
+        assert grey.tolist() == [[[7, 7, 7, 255], [9, 9, 9, 255]]]
+        luminance_alpha = scene.rgba_of(np.array([[[7, 100]]], np.uint8))
+        assert luminance_alpha.tolist() == [[[7, 7, 7, 100]]]
+        assert scene.rgba_of(np.array([[[1, 2, 3]]], np.uint8)).tolist() == [[[1, 2, 3, 255]]]
+        assert scene.rgba_of(np.array([[[1, 2, 3, 4]]], np.uint8)).tolist() == [[[1, 2, 3, 4]]]
+
+    def test_blit_linear_reads_each_texel_bilinearly_at_its_centre_and_repeats_the_edge(self):
+        texels = np.array([[[0, 0, 0, 0], [200, 100, 50, 255]]], np.uint8)
+        stretched = scene.blit_linear(texels, 4)
+        assert stretched.shape == (4, 4, 4)
+        # Four texels across two: centres at -0.25, 0.25, 0.75, 1.25 in source texels.
+        assert stretched[0, :, 0].tolist() == [0, 50, 150, 200]
+        assert stretched[0, :, 3].tolist() == [0, 64, 191, 255]
+        assert (stretched[1:] == stretched[0]).all()
 
 
 class TestMipChains:

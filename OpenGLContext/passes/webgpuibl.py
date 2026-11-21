@@ -74,8 +74,9 @@ class EnvironmentSource:
     """Where a probe's environment comes from.
 
     ``kind`` is ``light`` (``data`` is an ImageBasedLight), ``equirect`` (``data`` is an ``(h, w, 3)``
-    float panorama), ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array) or
-    ``studio`` (no data).  ``key`` names what it was made from, which changes when a probe has to be built again.
+    float panorama), ``cube`` (``data`` maps a face's GL offset to a ``(128, 128, 3)`` float array),
+    ``generated`` (``data`` is the device cube a ``GeneratedCubeMapTexture`` was drawn into and the light that
+    names it) or ``studio`` (no data).  ``key`` names what it was made from, which changes when a probe has to be built again.
     """
 
     kind: str
@@ -93,6 +94,8 @@ class EnvironmentSource:
             return False
         if self.kind == 'light':
             return self.data is other.data and self.key == other.key
+        if self.kind == 'generated':
+            return self.data[0] is other.data[0] and self.key == other.key
         return self.key == other.key
 
 
@@ -101,8 +104,8 @@ def choose_source(light: Any, panorama: Optional[np.ndarray], generation: int, p
     """The environment a probe is built from, in the order the GL probe takes them.
 
     ``light`` is the scene's image-based light or None; it counts only where it has specular images and
-    the nine coefficients of its irradiance, and is not a generated cube (a scene drawn into a cube, which
-    WebGPU does not draw).  ``panorama``
+    the nine coefficients of its irradiance, and is not a generated cube (the pass chooses those, from the cube
+    it has drawn).  ``panorama``
     and its ``generation`` are the registered equirectangular image; ``prefix`` names a face set and
     ``faces`` is a function that reads it, answering None where a face is missing.
     """
@@ -233,6 +236,7 @@ class _Recorder:
             'irradiance_fragment': (rhi.BindingLayout(1, 'sampler', 'fragment'),
                                     rhi.BindingLayout(2, 'texture-cube-array', 'fragment')),
         }
+        self.layouts['cube_copy_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['prefilter_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['resample_fragment'] = self.layouts['irradiance_fragment']
 
@@ -296,6 +300,15 @@ def build_probe(device: rhi.Device, source: EnvironmentSource) -> Probe:
     brdf = device.create_texture(BRDF_SIZE, BRDF_SIZE, FORMAT, _USAGE)
     if source.kind == 'light':
         _light_passes(recorder, device, source.data, irradiance, prefilter)
+    elif source.kind == 'generated':
+        from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix  # noqa: PLC0415 kept with its use
+
+        light = source.data[1]
+        env = _environment_cube(recorder, device, source)
+        intensity = float(light.intensity)
+        scale = tuple(intensity * float(tint) for tint in getattr(light, 'tint', (1.0, 1.0, 1.0)))
+        turn = _rotation_matrix(light.rotation) if light.rotated else None
+        _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE), turn, scale)  # type: ignore[arg-type]  # three floats
     else:
         env = _environment_cube(recorder, device, source)
         _convolutions(recorder, env, irradiance, prefilter, float(ENV_SIZE))
@@ -321,6 +334,10 @@ def _environment_cube(recorder: _Recorder, device: rhi.Device, source: Environme
     elif source.kind == 'cube':
         for offset, pixels in source.data.items():
             env.write(half_faces(pixels), level=0, layer=offset)
+    elif source.kind == 'generated':
+        for face in range(6):
+            recorder.draw('cube_copy_fragment', env, face, 0, _Block(face=face, size=float(ENV_SIZE)),
+                          (rhi.SamplerBinding(1, recorder.sampler), rhi.TextureBinding(2, source.data[0])))
     else:
         for face in range(6):
             recorder.draw('studio_fragment', env, face, 0, _Block(face=face, size=float(ENV_SIZE)))
@@ -340,7 +357,7 @@ def _convolutions(recorder: _Recorder, env: rhi.Texture, irradiance: rhi.Texture
     if with_irradiance:
         for face in range(6):
             recorder.draw('irradiance_fragment', irradiance, face, 0,
-                          _Block(face=face, size=float(IRRADIANCE_SIZE)), reading)
+                          _Block(turn=turn, scale=scale, face=face, size=float(IRRADIANCE_SIZE)), reading)
     for level in range(PREFILTER_LEVELS):
         size = max(1, PREFILTER_SIZE >> level)
         roughness = level / float(max(1, PREFILTER_LEVELS - 1))

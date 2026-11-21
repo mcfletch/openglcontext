@@ -337,10 +337,10 @@ A ``PhysicalMaterial``'s glTF extensions are drawn with the formulas of ``pbr.fr
   ``dispersion`` are :ref:`webgpu-transmission`; the transmission and thickness maps scale
   the factors.
 
-The maps of the extensions (14 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
+The maps of the extensions (17 channels, ``webgpumaterial.EXTENSION_CHANNELS``) are the
 layers of one ``rgba8unorm`` array texture with a mip chain, a layer for each map the material
 has.  The block of factors, and the layer of each map, are at the end of the draw's ``Mapping``
-block (288 bytes), so two draws with different extension factors are separate instanced groups.
+block, so two draws with different extension factors are separate instanced groups.
 Each map reads the coordinate set and transform of its channel, as the core maps do.  The
 maps of one material are resampled bilinearly to the largest width and height among them,
 and are read through the first of their sampler states (filters and edge rules), where GL
@@ -349,8 +349,52 @@ Colour maps (specular colour, sheen colour, diffuse transmission colour) are dec
 where the frame is lit in linear light.  The tangents an anisotropic material or a clearcoat
 normal map reads are the geometry's, or the estimate of the core normal map.
 
-Not drawn: volume scatter and its maps, the retroreflection and scatter maps (the factor is
-read), and ``SpecularGlossinessMaterial``.
+The retroreflection and multiscatter colour maps share the sampler of the iridescence and clearcoat normal maps on GL, and are
+read only where the material has no map for the sampler they share.  The pass drops them in that case too.  The scatter strength
+map is carried and read by no shader, as on GL.  ``SpecularGlossinessMaterial`` is :ref:`webgpu-texture-layers`.
+
+.. _webgpu-volume-scatter:
+
+Volume scatter
+~~~~~~~~~~~~~~
+
+A material with a ``VolumeScatterMaterialExtension`` (``scatter.has_volume_scatter``, flag bit 256) is drawn as
+``pbr.frag`` draws it.  Before the colour passes the opaque and glass draws of such materials are drawn into a 32-bit float
+target of the frame's size with a depth buffer of its own (``webgpuscatter.ScatterTargets``, the ``fragment_scatter`` entry
+points): the light their diffuse transmission takes in, lit from the front by the single scatter and from behind through the
+volume, and from the environment, in the colour channels, and the distance in front of the eye in the alpha.  The
+light scattered many times leaves the back lobes (``back_share``).  The colour passes read the buffer texel by texel
+(``textureLoad``, as GL's buffer is read with nearest filtering) at the 55 golden-angle offsets of
+``scatter.scatter_samples`` (the uniform of ``webgpuscatter.samples_block``), weighting each by the Burley profile over the
+distance between the two points (``subsurface_light``) and adding the result, tinted by the diffuse transmission colour, to
+the lit colour.  The blended draws, the pick draws and the scatter pass itself read an empty buffer, so a scattering material
+that blends gets no subsurface light, as on GL.  The buffer is bound at binding 6 of group 3 and the samples at binding 7; the
+retroreflection and multiscatter maps are layers 14 and 16 of the extension array, five bits a layer in the block's three
+layer words.
+
+The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
+
+.. _webgpu-gaps:
+
+What GL's lit programs read that WebGPU does not
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``pbr.frag``, ``pbr.vert`` and the pass that feeds them read these, and the WebGPU pass does not.  Each needs a piece the
+WebGPU pass has not been given, and a shape that uses one is drawn without it.
+
+* ``FogCoordinate`` (``hasFogDepths``): a fog depth for each vertex, read by the fog in the fragment stage, which needs
+  a vertex buffer of them beside the mesh's.
+* ``LocalFog`` and ``ClipPlane`` scopes (``localfog``, ``clippass``): per-draw fog and planes.  GL clips with clip distances
+  in the vertex stage, which WGSL has no counterpart of; the draw would discard in the fragment stage.
+* ``LightGrid`` (``hasLightGrid``): the baked irradiance sampled for each draw.
+* Skinning (``JOINTS_0`` and ``WEIGHTS_0`` with a palette texture): a skinned mesh draws in its rest pose.
+* Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
+  through their own GL programs and have no WebGPU draw.
+* Zone lights, zone probes, a zone's camera and layering: the zones' arithmetic (``zonelayers``, 720 lines) and their
+  captures (``zonepass``, ``zoneprobes``) are not ported, and a probe of its own per zone needs a layer of the environment array
+  for each and a per-draw weighting in the shader.
+* Planar reflections: the mirror's view of the scene drawn into a tile of an atlas, read by the mirror's draws.
+
 
 .. _webgpu-document-lighting:
 
@@ -371,7 +415,7 @@ A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
   beam width.  The occlusion map scales the sum of the lights, the ambient, shininess and specular
   maps are on the channels the GL pass gives them (the light map, the alpha of the metallic-roughness map and
   the specular colour map), and the headlight is on unless a ``NavigationInfo`` turns it off.  A scene with no
-  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are not drawn.
+  appearance is unlit white.  Texture projectors, ``MultiTexture`` and cube and 3D textures are :ref:`webgpu-texture-layers`.
 * The colours X3D gives as displayed (a ``Material``, an unlit appearance, lines, points and backgrounds) take
   the context's exposure and tone curve, and are lit in linear light only where ``colorSpace`` is ``linear``.
 * ``shading`` (:mod:`OpenGLContext.passes.shading`): ``phong`` multiplies the diffuse colour by the texture;
@@ -395,6 +439,57 @@ A scene read from a VRML97 or X3D document is lit by X3D's rules, as on GL
   its lines, spaced 8 pixels, in the window's coordinates counted from the bottom row as GL counts them.
 * Vertex colours that are baked light (``bakedLight``) are added to the surface as emission, and their alpha
   scales the ambient light and the environment reflection.
+
+.. _webgpu-texture-layers:
+
+Texture layers, texture projectors and specular-glossiness
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A ``MultiTexture``, a cube map or a 3D texture in an appearance's ``texture`` field is drawn as the stage chain
+of ``texturelayers.texture_layers``, with the arithmetic of ``_layers_inc.glsl`` (``texture_layered`` in
+``pbr_lit.wgsl``).  The chain starts from the diffuse colour (the base colour of a ``PhysicalMaterial``, the
+emissive colour of an ``UnlitMaterial``, the vertex colour where the geometry has one) and ends as the surface's
+diffuse colour, in a ``PhysicalMaterial`` and, as GL has it, in a document's Material: ``phong`` shading multiplies the
+chain into the diffuse colour and ``gouraud`` shading puts the lit colour through it.
+
+* All 20 modes, a different one for the colour and the alpha (``"MODULATE,REPLACE"``), the sources ``DIFFUSE``,
+  ``SPECULAR`` and ``FACTOR`` (the MultiTexture's ``color`` and ``alpha``) and the functions ``COMPLEMENT`` and
+  ``ALPHA_REPLICATE`` are GL's.  The textures and ``FACTOR`` are decoded from sRGB where the frame is lit in linear light.
+* Each layer reads the coordinate set of its position in a ``MultiTextureCoordinate`` (TEXCOORD_0 or TEXCOORD_1) through
+  the entry of a ``MultiTextureTransform`` at its position, or a ``TextureCoordinateGenerator``, which makes the
+  coordinates per fragment in any of its 11 modes (``texgen.MODES``).  A generator that is the geometry's first
+  coordinate set, with or without a MultiTexture, makes it per vertex.  A 3D texture reads the geometry's
+  ``TextureCoordinate3D`` or ``4D``, a generator, or its position across the geometry's bounds.  A cube map layer shows
+  the world-space reflection of the view.
+* At most 4 layers are combined, one cube map and one 3D texture among them, as on GL; the others are reported once and left out.
+  A layer whose texture has no pixels yet is left out until it has.
+* A 2D layer is read through its own texture's filters, edge rules and mip levels.  A cube map has a mip chain of each face and is
+  read through its node's sampler; WebGPU filters across the edges of a cube's faces, which GL does not, and where a
+  reflection is exactly as near to two faces the two APIs choose differently (the pixels on the diagonal of a sphere
+  seen straight on).  A 3D texture is read from its first level; GL minifies one through a mip chain.  The
+  noise generators hash with ``sin``, so a shader compiler that rounds it differently moves the noise.
+
+The chain is 496 bytes at the end of the draw's ``Mapping`` block: a draw with a chain is never part of an instanced group.  Its
+textures are bindings 20 to 29 of group 1: a 2D texture and sampler for each of the four places in the chain, a cube array and a 3D
+texture.  The lit pipelines read more than the 16 textures and 16 samplers a WebGPU stage is guaranteed, so the device asks
+for 24 textures and 20 samplers where its adapter offers them (``device.STAGE_TEXTURES``, ``STAGE_SAMPLERS``).  An adapter that
+offers 16, which wgpu's OpenGL backend does, cannot make the lit pipelines.
+
+A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:
+``projectorpass.cast_projectors`` chooses up to 4, each picture is stretched to 512 by 512 texels with a bilinear
+read at the texel centres (``webgpuscene.blit_linear``, what ``glBlitFramebuffer`` does) into a layer of one array, and
+the projectors' matrices, colours and places are the end of the ``Frame`` block.  A projector multiplies the diffuse
+colour on the faces turned toward it, the Phong diffuse colour of a document and the emissive colour of an unlit surface; its
+scope is a light's and its bit of the scope mask is 16 and up.  It sends its picture's proportions as ``aspectRatio``.  A picture that
+is a ``MovieTexture`` or a texture with no pixels casts nothing.
+
+A ``SpecularGlossinessMaterial`` is drawn by the flag the GL block carries (512): the roughness is 1 less the glossiness
+scaled by the alpha of the specular-glossiness map, there is no metal, and the specular colour, scaled by the map's colour, is the
+reflectance at normal incidence in place of the index of refraction's.  Its diffuse, emissive, occlusion and normal maps are the
+core channels.
+
+The scenes of ``tests/unit/webgpu_scenes.py`` (``MULTITEXTURE_SCENES``, ``PROJECTOR_SCENES``,
+``SPECULAR_GLOSSINESS_SCENES``) match desktop GL to 1 of 255 in every channel.
 
 .. _webgpu-backgrounds:
 
@@ -456,9 +551,9 @@ The environment is the first of these that exists:
    the mip level of its chain that each of the probe's roughness levels falls on, turned
    by its ``rotation`` and scaled by its ``intensity``; a light of one image (an
    ``EnvironmentLight``'s ``specularTexture``) is filtered for each roughness.  A light
-   with no images, or fewer than nine coefficients, is not an environment, and neither is
-   an ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture``
-   (the scene drawn into a cube, which WebGPU does not draw).  An ``EnvironmentLight``
+   with no images, or fewer than nine coefficients, is not an environment.  An
+   ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture`` has the cube as drawn
+   (:ref:`webgpu-generated`).  An ``EnvironmentLight`` 
    whose ``global`` is false lights only the descendants of its parent group: a draw outside
    it is lit as with ``ibl`` off, by the flat ambient fill, through a flag in the draw's block
    (``Object.scope.z``), as GL does with the ``lightsOff`` bit ``ENVIRONMENT_SCOPE_BIT``.  A scene with an
@@ -595,8 +690,89 @@ bounding volume, the pass trims the projection's far plane as the GL pass does
 (``greatestDepth``, a depth of ``-101 * 1.01``, which the perspective matrix reads as a plane depth never
 reaches), and draws with the platform's own far plane where one shape has none.  A line is picked where
 it is drawn: GL and Vulkan light the pixels of a line that is not parallel to an axis differently, so a diagonal
-line is picked at pixels a pixel from GL's.  The layers of an X3D layer stack are not drawn on WebGPU, and a
-frame has one view; layers are not picked.
+line is picked at pixels a pixel from GL's.  In a layer stack a pick is resolved through the layer that drew
+what it hit (:ref:`webgpu-parts`).
+
+.. _webgpu-parts:
+
+Layer stacks and views
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A context with several views (:doc:`multiview`) draws each view of its ``ViewLayout`` as parts too, and a scene with a ``LayerSet``, or with ``Viewport`` nodes or ``LayoutGroup`` viewports that clip their children, is drawn as a stack
+of parts (``webgpuparts``, ``multiview/layers.py``), as :mod:`OpenGLContext.passes.layerpass` draws it.  Each part is a rectangle of
+the target drawn through a camera with its own ``Frame`` block, draws, lights, background, fog and bindables:
+
+* The layers of ``order`` are drawn bottom first, each over the one beneath it.  A layer above the bottom clears the depth in its
+  rectangle first, by drawing the far depth there (``depth_reset_vertex``, a depth-only pass with the render pass's ``set_area``
+  viewport and scissor), and draws the background it binds, if any, within the rectangle.  The bottom layer clears the whole target to
+  black, or to transparent where its background blends.  A layer's ``viewport`` and each ``Viewport`` or ``LayoutGroup`` viewport
+  in it confine the draws to part of its rectangle (``layers.stack_parts``); a part of no pixels is left out.
+* A layer is seen from the viewpoint its bind stack has on top, and from X3D's default one where it binds none (``LayerCameras``), except
+  the layer ``activeLayer`` names, which is seen through the context's own camera that navigation moves.  A part projects for its own
+  rectangle's proportions.
+* The lights, background, fog, viewpoints, navigation info, image-based lights and texture projectors of a part are those of its
+  layer where the scene has a ``LayerSet``.  A light lights its own layer; the headlight follows the navigation info bound in the layer.
+* The shadow maps are made for the layer navigation drives and only its parts read them (the other layers are drawn with a ``Shadows`` block
+  of no shadows).  The environment probe is chosen once for the frame.
+* ``LayoutLayer``, ``LayoutGroup`` and ``ScreenGroup`` nodes are placed each frame for the camera and rectangle of the part that draws them
+  (``layout.place_layouts``), before any part is planned, as the GL pass places them.
+* Order-independent transparency, glass, scatter and bloom work in a part.  The OIT targets and the backdrop are the target's size and a part
+  draws into its area of them; a transmissive draw reads the backdrop at the part's area of the target (``Frame.area``).  Bloom is applied
+  once to the finished frame.
+* A pick is drawn into the id and depth targets part by part, a layer that is not ``pickable`` writing none, with one table of paths.  The
+  event is resolved through the part that drew the path it hit (``layers.resolve_pick``): where a layer drawn after it cleared the depth
+  at the point the depth is measured on the shape, and a pick that hit nothing goes through the part navigation drives.  The event's
+  ``layer`` is that layer node.
+
+A window of several views draws the scene once for each view, which is the GL pass's strategy of one draw per view (the vertex-stage
+and geometry-stage routing that serves every view with one submission are GL's).  Each view is a part of its rectangle through its
+camera (its own, or the context's for the window's view), projecting for the view's tile.  A view styled with a ``background`` colour is
+cleared to it, depth included, in place of the scene's background (``fill_fragment``); ``wireframe`` draws its polygons as edges (the
+``wireframe`` shading); ``layers`` false draws the layer navigation drives alone.  Lights are placed in each view's eye space, and the
+directional shadow cascades are fitted to the active view and read by every view through a ``Shadows`` block of its own, which holds the
+eye-to-light matrices of that view's camera (a dynamic offset into one buffer).  A pick is drawn into the id target view by view and resolved
+through the view that contains the pointer.  ``ViewStyle.grid`` and the views' chrome are not drawn.  Desktop GL draws no blended shape in a
+window of several views; WebGPU blends them (``test_webgpu_parts.py``), so the parity scenes leave blending out of the views.
+
+``Billboard`` nodes are not turned toward the camera on WebGPU, in a stack or out of one.  The scenes of ``LAYER_SCENES`` (17: stack order,
+a layer left out or hidden, a layer's viewport, a viewport group, a layer's background in its viewport, a layer's own and default viewpoint,
+lights, fog and transparency per layer, a ``LayoutLayer`` heads-up display, a ``ScreenGroup``, lit physical materials) and the six scenes of
+``VIEW_SCENES`` (a quad of views of a lit scene, of a shadow, of a ``ScreenGroup``, of a ``LayoutLayer`` heads-up display, with the heads-up
+display styled out of the orthographic views, and in wireframe) match desktop GL to 1 of 255 (wireframe by the coverage of its edges).
+``test_webgpu_parts.py`` resolves a pick through a layer, past a layer that is not pickable and past the layer that did not draw the hit, and in
+each of four views, with the shape and depth desktop GL answers.
+
+.. _webgpu-generated:
+
+Generated textures
+~~~~~~~~~~~~~~~~~~
+
+A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube from the local origin of the shape wearing it, and a
+``RenderedTexture`` the scene, or its own ``scene``, drawn into a picture from its ``viewpoint`` or the camera's, with its own
+``background`` and ``fog`` where it has them (``webgpugenerated``, ``generatedtextures``).  They are drawn as the GL pass draws them:
+
+* A shape that wears one asks for it each frame it is drawn, and a texture asked for last frame that its ``update`` makes due is
+  drawn before anything else this frame (``GeneratedSchedule``): ``NONE`` once, ``NEXT_FRAME_ONLY`` once more and then ``NONE``,
+  ``ALWAYS`` every frame.  The first drawing therefore shows a frame after the shape does, and the pass asks the context for that frame.
+* Each drawing is the plan of a part (:ref:`webgpu-parts`) through a fixed camera, without the shapes that wear the texture.  A cube
+  face is drawn with the GL face views and a picture through the camera of its viewpoint, both with the rows of the target in GL's order
+  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  The drawings are
+  blended draws in order: a generated texture shows no glass and no order-independent transparency of its own, and no shadows.
+* A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
+  (``webgpuglass.Backdrop``); a ``GeneratedCubeMapTexture`` has no mip chain, so a cube read at a distance aliases where GL's blurs.  A
+  ``RenderedTexture`` with ``depthMap`` true is drawn as the colour picture, not as the depth.
+* A cube read through a ``MultiTexture`` layer or an appearance's ``texture`` reflects the world as a cube map layer does
+  (:ref:`webgpu-texture-layers`).  WebGPU filters across the edges of a cube's faces, which GL does not, so the pixels along each
+  seam of a reflection on a sphere differ (about 4% of the pixels of the parity scene).
+* As the ``specularTexture`` of an ``EnvironmentLight``, the cube is the scene's environment (:ref:`webgpu-environment-probe`):
+  it is drawn from the light's ``origin``, copied into the 128 texel environment cube (``cube_copy_fragment``) and convolved
+  into the irradiance and specular maps, turned by ``rotation`` and scaled by ``intensity`` and ``color``, each time it is drawn
+  again.  Before its first drawing the studio lights the scene.
+
+The scenes of ``GENERATED_SCENES`` and ``GENERATED_ENVIRONMENT_SCENES`` (twelve: a cube that reflects the scene, at ``NONE``, on a
+sphere and a lit sphere; pictures from a viewpoint, of their own scene and background, of the camera view, minified; three
+environments) match desktop GL to 1 of 255 except along the seams of a cube read across a curved surface and at the edges of a
+picture minified to a few pixels.  Zone probes and a zone's weighting of each draw are not drawn on WebGPU (:ref:`webgpu-gaps`).
 
 .. _webgpu-point-shadows:
 

@@ -19,7 +19,7 @@ def factors_of(**fields):
 
 
 def rows_of(block):
-    return np.frombuffer(block[16:], np.float32).reshape(8, 4)
+    return np.frombuffer(block[16:], np.float32).reshape(9, 4)
 
 
 class TestTheLayersOfTheMaps:
@@ -30,19 +30,20 @@ class TestTheLayersOfTheMaps:
         layers = material.extension_layers(['sheenColor', 'baseColor', 'clearcoat', 'thickness'])
         assert layers == {'clearcoat': 0, 'thickness': 1, 'sheenColor': 2}
 
-    def test_every_extension_map_fits_the_four_bits_a_layer_has_in_the_block(self):
-        assert len(material.EXTENSION_CHANNELS) == 14
+    def test_every_extension_map_fits_the_five_bits_a_layer_has_in_the_block(self):
+        assert len(material.EXTENSION_CHANNELS) == 17
         layers = material.extension_layers(list(material.EXTENSION_CHANNELS))
         block = material.pack_extension(factors_of(), layers)
-        words = np.frombuffer(block[:8], np.uint32)
-        decoded = [(int(words[i // 8]) >> (4 * (i % 8))) & 15 for i in range(14)]
-        assert decoded == [layer + 1 for layer in range(14)]
+        words = np.frombuffer(block[:16], np.uint32)
+        # The first six maps are in the first word, the next six in the second and the rest in the fourth.
+        decoded = [(int(words[(0, 1, 3)[i // 6]]) >> (5 * (i % 6))) & 31 for i in range(17)]
+        assert decoded == [layer + 1 for layer in range(17)]
 
     def test_the_channels_are_in_the_order_the_mapping_numbers_them(self):
         from OpenGLContext.scenegraph import texturemapping
 
         first = material.FIRST_EXTENSION_CHANNEL
-        assert texturemapping.CHANNELS[first:first + 14] == material.EXTENSION_CHANNELS
+        assert texturemapping.CHANNELS[first:first + 17] == material.EXTENSION_CHANNELS
 
 
 class TestTheBlock:
@@ -64,10 +65,17 @@ class TestTheBlock:
         assert rows[4].tolist() == pytest.approx([math.cos(0.5), math.sin(0.5), 0.9, 0.0])
         assert rows[5].tolist() == pytest.approx([0.4, 0.5, 0.6, 0.3])
 
+    def test_the_multiscatter_colour_and_the_distance_are_the_last_row(self):
+        block = material.pack_extension(factors_of(multiscatterColor=(0.1, 0.2, 0.3), attenuationDistance=0.25, thickness=1.0))
+        assert rows_of(block)[8].tolist() == pytest.approx([0.1, 0.2, 0.3, 0.25])
+
+    def test_a_material_that_does_not_scatter_has_no_distance(self):
+        assert rows_of(material.pack_extension(factors_of()))[8].tolist() == [0.0, 0.0, 0.0, 0.0]
+
     def test_the_layers_are_in_the_first_words(self):
-        block = material.pack_extension(factors_of(), {'clearcoat': 0, 'diffuseTransmission': 1})
-        low, high = np.frombuffer(block[:8], np.uint32)
-        assert low == 1 << (4 * 2) and high == 2 << (4 * 5)
+        block = material.pack_extension(factors_of(), {'clearcoat': 0, 'diffuseTransmission': 1, 'multiscatterColor': 2})
+        low, high, _unfilled, rest = np.frombuffer(block[:16], np.uint32)
+        assert low == 1 << (5 * 2) and high == 0 and rest == (2 << 5) | (3 << (5 * 4))
 
 
 class TestTangents:

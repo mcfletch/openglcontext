@@ -11,7 +11,7 @@ emissive map, which differs by 2 on 0.01% of its pixels.  The 8 instancing scene
 the spheres among glass, which differs by 2 on 0.03% of its pixels.  Outside the
 line scenes the largest difference of any channel is 2 of 255 (the moved shapes, on 0.01% of their pixels) and the
 mean is under 0.08: two shader compilers round the last bit of a float
-differently (the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 16 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
+differently (the 28 MultiTexture, 13 texture projector and 7 specular-glossiness scenes are within 1, with a mean under 0.22, the 11 prefiltered-probe scenes and the face-set scene are within 1, with a mean under 0.01, the 20 glass scenes are within 1, 16 of them identical, and the 13 transparency scenes identical), and a sky's gradient is interpolated at 1 level apart on about 6%
 of its pixels.  Line scenes differ at the end pixels of a segment, 1 or 2
 pixels a scene, where the two rasterisers' end rules disagree.  The tolerance
 allows 2, a mean of 0.1, and 0.1% of the pixels differing by more than 1, so a
@@ -39,11 +39,18 @@ LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a b
 #: at a fraction or taken through a half float is rounded to 8 bits one way by one rasteriser and the other by
 #: the other.  The largest difference stays 1 of 255.
 ROUNDED_MEAN = {'transparent background': 1.0, 'cube background of part transparent sides': 1.0,
-                'hdr background with the hill curve': 1.0}
+                'hdr background with the hill curve': 1.0, 'a generated cube map as the environment': 0.2,
+                'a generated environment turned and scaled': 0.2}
 #: Scenes whose extension maps differ in size.  WebGPU reads the maps of one material from one array, so a
 #: smaller picture is resampled to the largest bilinearly and then filtered again by the sampler, where GL
 #: filters the picture itself once.  The largest difference allowed for each, and the mean.
 RESAMPLED = {'extension maps of two sizes': (16, 0.3)}
+#: Scenes whose texture is filtered where the two APIs filter differently: a generated cube map read across a sphere (WebGPU filters
+#: across the edges of a cube's faces and GL does not, so the pixels along each seam differ), and a picture of stripes minified to a
+#: few pixels (the two rasterisers choose a different mip level at the edges of a stripe).  The pixels that may differ by more than
+#: MAX_DIFFERENCE, and the mean allowed.
+CUBE_SEAMS = {'a generated cube map on a sphere': (450, 2.0), 'a generated cube map on a lit sphere': (300, 0.5),
+              'a minified rendered texture': (500, 1.5), 'a generated environment of a metal': (400, 0.5)}
 #: Scenes whose polygons are drawn as edges.  GL rasterises a line by the diamond-exit rule and Vulkan as a
 #: one pixel wide rectangle, which lights the pixels of a diagonal line differently, so the edges are
 #: compared as coverage: each lit pixel has a lit pixel of the other picture within one pixel, the counts of lit
@@ -62,14 +69,14 @@ class _Errors(logging.Handler):
         self.messages.append('%s: %s' % (record.name, record.getMessage()[:400]))
 
 
-def render(api, children, **definition):
+def render(api, children, size=scenes.SIZE, base=None, **definition):
     """The last of three frames as ints, and the errors the engine logged drawing them."""
     errors = _Errors()
     root = logging.getLogger('OpenGLContext')
     root.addHandler(errors)
     definition = {'ibl': 'off', 'shadowCascades': 2, **definition}
     try:
-        with scene_context(children, size=scenes.SIZE, api=api, **definition) as context:
+        with scene_context(children, size=size, api=api, base=base, **definition) as context:
             image = None
             for _ in range(3):
                 image = drawn_image(context)
@@ -101,8 +108,10 @@ CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES}
 @pytest.mark.parametrize('name', sorted(CASES))
 def test_the_picture_matches_desktop_gl(name):
     definition = scenes.DEFINITIONS.get(name, {})
-    desktop, desktop_errors = render('gl', CASES[name](), **definition)
-    webgpu, webgpu_errors = render('webgpu', CASES[name](), **definition)
+    made = scenes.CONTEXTS.get(name)
+    where = {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None}
+    desktop, desktop_errors = render('gl', CASES[name](), **where, **definition)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert_the_pictures_match(name, desktop, webgpu)
@@ -136,6 +145,11 @@ def assert_the_pictures_match(name, desktop, webgpu):
     if name in RESAMPLED:
         largest, mean = RESAMPLED[name]
         assert difference.max() <= largest, '%s: the largest channel difference is %d' % (name, difference.max())
+        assert float(difference.mean()) <= mean
+        return
+    if name in CUBE_SEAMS:
+        pixels, mean = CUBE_SEAMS[name]
+        assert int((difference > MAX_DIFFERENCE).sum()) <= pixels, '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
         assert float(difference.mean()) <= mean
         return
     if name in LINE_END_PIXELS:

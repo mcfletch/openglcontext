@@ -1689,12 +1689,12 @@ SCENES.update(EXTENSION_INSTANCE_SCENES)
 
 # --- Documents lit by X3D's rules ---------------------------------------------------------------
 
-def document(body, lights=b'', headlight=False, extra=b''):
+def document(body, lights=b'', headlight=False, extra=b'', head=b'', viewpoint=b"<Viewpoint position='0 0 6' fieldOfView='1.0'/>"):
     """A scene read from X3D text, so that X3D's lighting rules draw it: ``body`` is the shapes."""
     from OpenGLContext.loaders.loader import Loader
 
     navigation = b'' if headlight else b"<NavigationInfo headlight='false'/>"
-    text = (b"<X3D version='4.0'><Scene><Viewpoint position='0 0 6' fieldOfView='1.0'/>"
+    text = (b"<X3D version='4.0'>" + head + b"<Scene>" + viewpoint
             + navigation + extra + lights + body + b"</Scene></X3D>")
     return Loader.loads(text, 'parity.x3d')
 
@@ -1960,3 +1960,855 @@ SHADOW_STREAM_SCENES = {
 }
 SCENES.update(SHADOW_STREAM_SCENES)
 
+
+
+# --- MultiTexture, texture projectors and specular-glossiness materials ------------------------------
+
+def pixels(rows):
+    """A PixelTexture of ``rows`` of 0xRRGGBB (or 0xRRGGBBAA, four components) values."""
+    components = 4 if any(value > 0xFFFFFF for row in rows for value in row) else 3
+    text = ' '.join('0x%0*X' % (2 * components, value) for row in rows for value in row)
+    return ("<PixelTexture image='%d %d %d %s'/>" % (len(rows[0]), len(rows), components, text)).encode()
+
+
+CHECKER = pixels([[0xFF3030, 0xFFFFFF] * 2, [0xFFFFFF, 0xFF3030] * 2] * 2)
+STRIPES = pixels([[0x2040FF, 0x20C0FF, 0x40FF80, 0xFFE040, 0xFF8040, 0xFF2020]] * 2)
+RAMP = pixels([[0x202020, 0x606060, 0xA0A0A0, 0xE0E0E0], [0xE0E0E0, 0xA0A0A0, 0x606060, 0x202020]])
+SOFT = pixels([[0xFF000080, 0x00FF0040, 0x0000FFC0, 0xFFFF00FF]] * 2)
+
+
+def multitexture(*textures, mode='', source='', function='', color='1 1 1', alpha='1'):
+    """A MultiTexture of ``textures``; ``mode``, ``source`` and ``function`` are lists of names, quoted as X3D has them."""
+    names = {'mode': mode, 'source': source, 'function': function}
+    fields = b''.join(b" %s='%s'" % (key.encode(), ' '.join('"%s"' % n for n in value.split()).encode())
+                      for key, value in names.items() if value)
+    return (b"<MultiTexture color='" + color.encode() + b"' alpha='" + alpha.encode() + b"'" + fields + b'>'
+            + b''.join(textures) + b'</MultiTexture>')
+
+
+def layered_sphere(texture, material=b"<Material diffuseColor='0.9 0.9 0.9' specularColor='0.4 0.4 0.4' shininess='0.4'/>",
+                   geometry=SPHERE, extra=b'', lights=SUN, **named):
+    return document(shape(material + texture + extra, geometry), lights, **named)
+
+
+def modulated_layers():
+    return layered_sphere(multitexture(CHECKER, STRIPES, mode='MODULATE MODULATE'))
+
+
+def added_layers():
+    return layered_sphere(multitexture(STRIPES, RAMP, mode='MODULATE ADD'))
+
+
+def layer_mode_row(modes, textures=(CHECKER, STRIPES), **named):
+    """A row of boxes, one for each of ``modes``, each a MultiTexture of ``textures`` combined by it."""
+    boxes = []
+    for index, mode in enumerate(modes):
+        placed = b"<Transform translation='%.1f %.1f 0'>" % (-2.25 + 1.5 * (index % 4), 0.85 - 1.7 * (index // 4))
+        boxes.append(placed + shape(
+            b"<Material diffuseColor='0.8 0.8 0.8'/>" + multitexture(*textures, mode='MODULATE ' + mode, **named),
+            b"<Box size='1.3 1.3 1.3'/>") + b'</Transform>')
+    return document(b''.join(boxes), SUN)
+
+
+def modes_of_the_first_half():
+    return layer_mode_row(['REPLACE', 'MODULATE_2X', 'MODULATE_4X', 'ADD', 'ADD_SIGNED', 'ADD_SIGNED_2X', 'ADD_SMOOTH', 'SUBTRACT'])
+
+
+def modes_of_the_second_half():
+    return layer_mode_row(['BLEND_DIFFUSE_ALPHA', 'BLEND_TEXTURE_ALPHA', 'BLEND_FACTOR_ALPHA', 'BLEND_CURRENT_ALPHA',
+                           'MODULATE_ALPHA_ADD_COLOR', 'MODULATE_INV_ALPHA_ADD_COLOR', 'MODULATE_INV_COLOR_ADD_ALPHA',
+                           'DOT_PRODUCT_3'], textures=(SOFT, STRIPES), color='0.9 0.5 0.2', alpha='0.4')
+
+
+def modes_of_colour_and_alpha():
+    return layer_mode_row(['SELECT_ARG1', 'SELECT_ARG2', 'OFF', 'MODULATE,REPLACE', 'REPLACE,MODULATE', 'ADD,SUBTRACT',
+                           'BLENDTEXTUREALPHA', 'MODULATEALPHA_ADDCOLOR'], textures=(SOFT, CHECKER))
+
+
+def sources_and_functions():
+    """Six boxes, each reading a source or a function on its second layer."""
+    boxes = []
+    for index, (source, function) in enumerate([('DIFFUSE', ''), ('SPECULAR', ''), ('FACTOR', ''), ('', 'COMPLEMENT'),
+                                                 ('', 'ALPHA_REPLICATE'), ('FACTOR', 'COMPLEMENT')]):
+        text = multitexture(SOFT, CHECKER, mode='MODULATE ADD', color='0.3 0.5 1.0', alpha='0.6')
+        for key, value in (('source', source), ('function', function)):
+            if value:
+                text = text.replace(b"<MultiTexture ", b"<MultiTexture %s='\"\" \"%s\"' " % (key.encode(), value.encode()))
+        placed = b"<Transform translation='%.1f %.1f 0'>" % (-2.0 + 2.0 * (index % 3), 0.95 - 1.9 * (index // 3))
+        boxes.append(placed + shape(
+            b"<Material diffuseColor='0.9 0.6 0.3' specularColor='0.2 0.8 0.5' shininess='0.3'/>" + text,
+            b"<Box size='1.5 1.5 1.5'/>") + b'</Transform>')
+    return document(b''.join(boxes), SUN)
+
+
+def layer_transforms():
+    transforms = (b"<MultiTextureTransform><TextureTransform scale='2 1'/>"
+                  b"<TextureTransform translation='0.25 0' rotation='0.6' center='0.5 0.5'/></MultiTextureTransform>")
+    return layered_sphere(multitexture(CHECKER, STRIPES, mode='MODULATE MODULATE'), extra=transforms)
+
+
+def two_coordinate_sets():
+    """Two layers, each on a coordinate set of its own: the second set is the first turned a quarter."""
+    face = (b"<IndexedTriangleSet index='0 1 2 0 2 3' solid='false'><Coordinate point='-2 -2 0 2 -2 0 2 2 0 -2 2 0'/>"
+            b"<MultiTextureCoordinate><TextureCoordinate point='0 0 1 0 1 1 0 1'/>"
+            b"<TextureCoordinate point='0 1 0 0 1 0 1 1'/></MultiTextureCoordinate></IndexedTriangleSet>")
+    return document(shape(b"<Material diffuseColor='0.9 0.9 0.9'/>" + multitexture(
+        STRIPES, CHECKER, mode='MODULATE MODULATE'), face), SUN)
+
+
+def one_layer_alone():
+    return layered_sphere(multitexture(CHECKER, mode='MODULATE'))
+
+
+def layers_beyond_four():
+    return layered_sphere(multitexture(CHECKER, STRIPES, RAMP, SOFT, CHECKER, mode='MODULATE MODULATE MODULATE MODULATE'))
+
+
+def generated_layer_sphere(generators):
+    """A sphere whose layers each read a TextureCoordinateGenerator of ``generators`` (mode, parameters)."""
+    coordinates = b'<MultiTextureCoordinate>' + b''.join(
+        b"<TextureCoordinateGenerator mode='%s' parameter='%s'/>" % (mode.encode(), parameters.encode())
+        for mode, parameters in generators) + b'</MultiTextureCoordinate>'
+    geometry = (b"<IndexedFaceSet solid='true' coordIndex='%s'>" % _OCTAHEDRON_INDEX
+                + b"<Coordinate point='" + _OCTAHEDRON_POINTS + b"'/>" + coordinates + b"</IndexedFaceSet>")
+    return document(shape(b"<Material diffuseColor='0.9 0.9 0.9'/>" + multitexture(
+        *([STRIPES, CHECKER, RAMP][:len(generators)]), mode=' '.join(['MODULATE'] * len(generators))), geometry), SUN)
+
+
+_OCTAHEDRON_POINTS = b'2 0 0 -2 0 0 0 2 0 0 -2 0 0 0 2 0 0 -2 1 1 1 -1 1 1 1 -1 1 1 1 -1'
+_OCTAHEDRON_INDEX = b'0 2 4 -1 2 1 4 -1 1 3 4 -1 3 0 4 -1 2 0 5 -1 1 2 5 -1 3 1 5 -1 0 3 5 -1'
+
+
+def sphere_map_generators():
+    return generated_layer_sphere([('SPHERE', ''), ('CAMERA_SPACE_NORMAL', '')])
+
+
+def position_generators():
+    return generated_layer_sphere([('COORD', ''), ('CAMERA_SPACE_POSITION', ''), ('COORD_EYE', '')])
+
+
+def local_sphere_generators():
+    return generated_layer_sphere([('SPHERE_LOCAL', ''), ('CAMERA_SPACE_REFLECTION_VECTOR', '')])
+
+
+def noise_generators():
+    return generated_layer_sphere([('NOISE', '2 2 2 0 0 0'), ('NOISE_EYE', '1 1 1 0.5 0 0')])
+
+
+def refracting_generators():
+    return generated_layer_sphere([('SPHERE_REFLECT', '1.5 0.3'), ('SPHERE_REFLECT_LOCAL', '1.2 0.0')])
+
+
+def a_generator_for_the_first_set():
+    """A plain texture on geometry whose coordinates are a generator's, with no MultiTexture."""
+    geometry = (b"<IndexedFaceSet solid='true' coordIndex='%s'>" % _OCTAHEDRON_INDEX
+                + b"<Coordinate point='" + _OCTAHEDRON_POINTS + b"'/>"
+                + b"<TextureCoordinateGenerator mode='SPHERE'/></IndexedFaceSet>")
+    return document(shape(b"<Material diffuseColor='0.9 0.9 0.9'/>" + STRIPES, geometry), SUN)
+
+
+FACES = ('frontTexture', 'backTexture', 'leftTexture', 'rightTexture', 'topTexture', 'bottomTexture')
+
+
+def cube_map(colours=(0xFF2020, 0x20FF20, 0x2020FF, 0xFFFF20, 0x20FFFF, 0xFF20FF)):
+    """A ComposedCubeMapTexture of six 2 by 2 faces, each a colour in two brightnesses."""
+    faces = b''.join(
+        b"<PixelTexture containerField='%s' image='2 2 3 0x%06X 0x%06X 0x%06X 0x%06X'/>" % (
+            name.encode(), colour, colour // 2 & 0x7F7F7F, colour // 2 & 0x7F7F7F, colour)
+        for name, colour in zip(FACES, colours))
+    return b'<ComposedCubeMapTexture>' + faces + b'</ComposedCubeMapTexture>'
+
+
+#: A camera off the axes of the cube map: on them, the reflection of a sphere crosses the seams between faces exactly at
+#: pixel centres, and GL and WebGPU choose a face differently where two are equally near.
+OFF_AXIS = b"<Viewpoint position='0.37 0.23 6' orientation='0.3 0.4 1 0.2' fieldOfView='1.0'/>"
+
+
+def cube_map_alone():
+    return layered_sphere(cube_map(), viewpoint=OFF_AXIS)
+
+
+def cube_map_layer():
+    return layered_sphere(multitexture(CHECKER, cube_map(), mode='MODULATE MODULATE'), viewpoint=OFF_AXIS)
+
+
+VOLUME = b"<PixelTexture3D image='3 2 2 2 0xFF0000 0x00FF00 0x0000FF 0xFFFF00 0xFF00FF 0x00FFFF 0xFFFFFF 0x404040'/>"
+
+
+def volume_across_the_bounds():
+    return layered_sphere(VOLUME)
+
+
+def volume_in_a_multitexture():
+    return layered_sphere(multitexture(CHECKER, VOLUME, mode='MODULATE MODULATE'))
+
+
+def volume_coordinates():
+    geometry = (b"<IndexedTriangleSet index='0 1 2 0 2 3' solid='false'><Coordinate point='-2 -2 0 2 -2 0 2 2 0 -2 2 0'/>"
+                b"<TextureCoordinate3D point='0 0 0 1 0 0.5 1 1 1 0 1 0.5'/></IndexedTriangleSet>")
+    return document(shape(b"<Material diffuseColor='0.9 0.9 0.9'/>" + VOLUME, geometry), SUN)
+
+
+def layers_with_gouraud():
+    return layered_sphere(multitexture(CHECKER, STRIPES, mode='MODULATE ADD'))
+
+
+def layers_on_a_metal():
+    return document(shape(b"<PhysicalMaterial baseColor='0.9 0.7 0.3' metallic='1' roughness='0.35'/>"
+                          + multitexture(CHECKER, STRIPES, mode='MODULATE MODULATE')), SUN)
+
+
+def layers_on_a_dielectric():
+    return document(shape(b"<PhysicalMaterial baseColor='0.8 0.8 0.8' metallic='0' roughness='0.5'/>"
+                          + multitexture(STRIPES, SOFT, mode='MODULATE BLEND_TEXTURE_ALPHA')), SUN)
+
+
+def layers_of_an_unlit_surface():
+    return document(shape(b"<UnlitMaterial emissiveColor='0.9 0.8 0.7'/>" + multitexture(CHECKER, STRIPES, mode='MODULATE ADD')), SUN)
+
+
+def layers_with_a_cut_out():
+    body = (b"<Shape><Appearance alphaMode='MASK' alphaCutoff='0.5'><PhysicalMaterial baseColor='0.8 0.8 0.8' metallic='0' "
+            b"roughness='0.5'/>" + multitexture(SOFT, STRIPES, mode='MODULATE MODULATE') + b"</Appearance>" + SPHERE + b"</Shape>")
+    return document(body, SUN)
+
+
+def layers_with_vertex_colours():
+    face = (b"<IndexedFaceSet solid='false' colorPerVertex='true' coordIndex='0 1 2 -1'>"
+            b"<Coordinate point='-2 -2 0 2 -2 0 0 2 0'/><Color color='1 0.3 0.3 0.3 1 0.3 0.3 0.3 1'/>"
+            b"<TextureCoordinate point='0 0 1 0 0.5 1'/></IndexedFaceSet>")
+    return document(shape(b"<Material diffuseColor='1 1 1'/>" + multitexture(STRIPES, CHECKER, mode='MODULATE MODULATE'), face), SUN)
+
+
+MULTITEXTURE_SCENES = {
+    'two layers modulated': modulated_layers,
+    'two layers added': added_layers,
+    'the first eight modes': modes_of_the_first_half,
+    'the blending modes': modes_of_the_second_half,
+    'select, off and split modes': modes_of_colour_and_alpha,
+    'sources and functions': sources_and_functions,
+    'layer transforms': layer_transforms,
+    'a coordinate set for each layer': two_coordinate_sets,
+    'one layer': one_layer_alone,
+    'more layers than are combined': layers_beyond_four,
+    'sphere maps of a view': sphere_map_generators,
+    'position generators': position_generators,
+    'local sphere map and reflection vector': local_sphere_generators,
+    'noise generators': noise_generators,
+    'refracting sphere maps': refracting_generators,
+    'a generator for the first set': a_generator_for_the_first_set,
+    'a cube map': cube_map_alone,
+    'a cube map layer': cube_map_layer,
+    'a volume across the bounds': volume_across_the_bounds,
+    'a volume in a multitexture': volume_in_a_multitexture,
+    'volume coordinates': volume_coordinates,
+    'layers under gouraud shading': layers_with_gouraud,
+    'layers on a metal': layers_on_a_metal,
+    'layers on a dielectric': layers_on_a_dielectric,
+    'layers of an unlit surface': layers_of_an_unlit_surface,
+    'layers with a cut out': layers_with_a_cut_out,
+    'layers with vertex colours': layers_with_vertex_colours,
+    'layers in linear light': modulated_layers,
+}
+DEFINITIONS['layers under gouraud shading'] = {'shading': 'gouraud'}
+DEFINITIONS['layers in linear light'] = {'colorSpace': 'linear'}
+SCENES.update(MULTITEXTURE_SCENES)
+
+
+def projector_ground(projectors, ball_material=b"<Material diffuseColor='0.8 0.8 0.8'/>", appearance=b'', unlit=False):
+    """A floor and a sphere seen from above and in front, with ``projectors`` (X3D text) over them and a weak light."""
+    floor = (b"<Transform translation='0 -1.5 0'>" + shape(b"<Material diffuseColor='0.8 0.8 0.8'/>", b"<Box size='8 0.2 8'/>")
+             + b"</Transform>")
+    ball = b"<Transform translation='0 -0.5 0'>" + shape(ball_material + appearance, b"<Sphere radius='0.9'/>") + b"</Transform>"
+    view = b"<Viewpoint position='0 5 5' orientation='1 0 0 -0.78' fieldOfView='1.1'/>"
+    return document(floor + ball, SUN.replace(b"-1 -1 -1", b"0 -1 -0.3") + projectors, viewpoint=view)
+
+
+def projector(texture=CHECKER, location='0 4 0', direction='0 -1 0', field='0.9', parallel=False, **fields):
+    named = b''.join(b" %s='%s'" % (key.encode(), str(value).encode()) for key, value in fields.items())
+    tag = b'TextureProjectorParallel' if parallel else b'TextureProjector'
+    return (b'<' + tag + b" location='" + location.encode() + b"' direction='" + direction.encode()
+            + b"' fieldOfView='" + field.encode() + b"'" + named + b'>' + texture + b'</' + tag + b'>')
+
+
+def a_projector_on_the_ground():
+    return projector_ground(projector())
+
+
+def a_parallel_projector():
+    return projector_ground(projector(parallel=True, field='-2 -2 2 2'))
+
+
+def a_projector_with_alpha():
+    return projector_ground(projector(SOFT, intensity='0.8', color='1 0.8 0.5'))
+
+
+def two_projectors():
+    return projector_ground(projector(location='-1.5 4 0', field='0.6') + projector(STRIPES, location='1.5 4 0', field='0.6'))
+
+
+def a_projector_that_is_off():
+    return projector_ground(projector(on='false'))
+
+
+def a_projector_in_a_group():
+    """A projector that is not global casts only on its group's shapes."""
+    ball = shape(b"<Material diffuseColor='0.8 0.8 0.8'/>", b"<Sphere radius='0.9'/>")
+    floor = (b"<Transform translation='0 -1.5 0'>" + shape(b"<Material diffuseColor='0.8 0.8 0.8'/>", b"<Box size='8 0.2 8'/>")
+             + b"</Transform>")
+    view = b"<Viewpoint position='0 5 5' orientation='1 0 0 -0.78' fieldOfView='1.1'/>"
+    body = floor + b"<Group>" + projector(global_='false').replace(b'global_', b'global') + ball + b"</Group>"
+    return document(body, SUN.replace(b"-1 -1 -1", b"0 -1 -0.3"), viewpoint=view)
+
+
+def a_projector_with_a_near_bound():
+    return projector_ground(projector(nearDistance='4.5', farDistance='6'))
+
+
+def a_projector_on_a_metal():
+    return projector_ground(projector(), ball_material=b"<PhysicalMaterial baseColor='0.9 0.7 0.3' metallic='1' roughness='0.3'/>")
+
+
+def a_projector_on_a_layered_surface():
+    return projector_ground(projector(), appearance=multitexture(STRIPES, RAMP, mode='MODULATE MODULATE'))
+
+
+def a_projector_on_a_textured_surface():
+    return projector_ground(projector(), appearance=CHECKER)
+
+
+def a_projector_on_an_unlit_surface():
+    return projector_ground(projector(), ball_material=b"<UnlitMaterial emissiveColor='0.9 0.9 0.9'/>")
+
+
+def a_turned_projector():
+    return projector_ground(projector(upVector='1 0 0', location='0.5 4 0.5', direction='0 -1 -0.2'))
+
+
+def a_projector_without_a_picture():
+    return projector_ground(projector(texture=b''))
+
+
+PROJECTOR_SCENES = {
+    'a projector on the ground': a_projector_on_the_ground,
+    'a parallel projector': a_parallel_projector,
+    'a projector with alpha': a_projector_with_alpha,
+    'two projectors': two_projectors,
+    'a projector that is off': a_projector_that_is_off,
+    'a projector that is not global': a_projector_in_a_group,
+    'a projector with a near bound': a_projector_with_a_near_bound,
+    'a projector on a metal': a_projector_on_a_metal,
+    'a projector on a layered surface': a_projector_on_a_layered_surface,
+    'a projector on a textured surface': a_projector_on_a_textured_surface,
+    'a projector on an unlit surface': a_projector_on_an_unlit_surface,
+    'a turned projector': a_turned_projector,
+    'a projector without a picture': a_projector_without_a_picture,
+}
+SCENES.update(PROJECTOR_SCENES)
+
+
+def glossy(material, geometry=SPHERE, lights=b"<PointLight location='3 3 4' intensity='1.5' global='true'/>"):
+    return document(shape(material, geometry), lights, head=b"<head><component name='X_ITE' level='1'/></head>")
+
+
+def specular_glossiness_sphere():
+    return glossy(b"<SpecularGlossinessMaterial diffuseColor='0.2 0.3 0.8' specularColor='0.9 0.6 0.3' glossiness='0.7'/>")
+
+
+def rough_specular_glossiness_sphere():
+    return glossy(b"<SpecularGlossinessMaterial diffuseColor='0.7 0.2 0.2' specularColor='0.3 0.3 0.3' glossiness='0.25'/>")
+
+
+def specular_glossiness_metal():
+    return glossy(b"<SpecularGlossinessMaterial diffuseColor='0 0 0' specularColor='1 0.8 0.3' glossiness='0.85'/>")
+
+
+def specular_glossiness_map():
+    return glossy(b"<SpecularGlossinessMaterial diffuseColor='0.8 0.8 0.8' specularColor='1 1 1' glossiness='1'>" + SOFT_MAP
+                  + b"</SpecularGlossinessMaterial>")
+
+
+SOFT_MAP = pixels([[0xFF8040FF, 0x40FF80C0, 0x4080FF60, 0xFFFFFF20]] * 2).replace(
+    b"<PixelTexture ", b"<PixelTexture containerField='specularGlossinessTexture' ")
+
+
+def specular_glossiness_diffuse_map():
+    return glossy(b"<SpecularGlossinessMaterial specularColor='0.5 0.5 0.5' glossiness='0.6'>"
+                  + CHECKER.replace(b"<PixelTexture ", b"<PixelTexture containerField='diffuseTexture' ")
+                  + b"</SpecularGlossinessMaterial>")
+
+
+def specular_glossiness_emissive():
+    return glossy(b"<SpecularGlossinessMaterial diffuseColor='0.4 0.4 0.4' specularColor='0.5 0.5 0.5' glossiness='0.5' "
+                  b"emissiveColor='0.3 0.05 0.0' transparency='0.3'/>")
+
+
+SPECULAR_GLOSSINESS_SCENES = {
+    'specular glossiness': specular_glossiness_sphere,
+    'rough specular glossiness': rough_specular_glossiness_sphere,
+    'specular glossiness as a metal': specular_glossiness_metal,
+    'a specular glossiness map': specular_glossiness_map,
+    'a specular glossiness diffuse map': specular_glossiness_diffuse_map,
+    'specular glossiness emissive and transparent': specular_glossiness_emissive,
+    'specular glossiness with image based light': specular_glossiness_sphere,
+}
+DEFINITIONS['specular glossiness with image based light'] = {'ibl': 'analytic'}
+SCENES.update(SPECULAR_GLOSSINESS_SCENES)
+
+
+# --- KHR_materials_volume_scatter -----------------------------------------------------------------
+
+def scattering_sphere(extension=b"<VolumeScatterMaterialExtension multiscatterColor='0.8 0.4 0.3'/>", transmission=0.0,
+                      geometry=SPHERE, light=b"<DirectionalLight direction='-1 0 -0.3' intensity='2' global='true'/>", **material):
+    """A sphere of diffuse transmission, with the volume of attenuation distance 0.3, scattering light under ``extension``."""
+    fields = {'baseColor': '0.9 0.8 0.7', 'metallic': '0', 'roughness': '0.5', **{k: str(v) for k, v in material.items()}}
+    named = b''.join(b" %s='%s'" % (k.encode(), v.encode()) for k, v in fields.items())
+    return document(
+        shape(b"<PhysicalMaterial" + named + b">"
+              b"<DiffuseTransmissionMaterialExtension diffuseTransmission='0.8'/>"
+              b"<VolumeMaterialExtension thickness='1' attenuationDistance='0.3' attenuationColor='0.9 0.3 0.2'/>"
+              + extension + b"</PhysicalMaterial>", geometry), light,
+        head=b"<head><component name='X_ITE' level='1'/></head>")
+
+
+def sphere_without_scatter():
+    return scattering_sphere(extension=b'')
+
+
+def sphere_that_scatters():
+    return scattering_sphere()
+
+
+def sphere_that_scatters_a_long_way():
+    return scattering_sphere(b"<VolumeScatterMaterialExtension multiscatterColor='0.9 0.7 0.5'/>",
+                             light=b"<PointLight location='3 2 -2' intensity='6' global='true'/>")
+
+
+def two_scattering_spheres():
+    inner = (b"<PhysicalMaterial baseColor='0.7 0.9 0.8' metallic='0' roughness='0.4'>"
+             b"<DiffuseTransmissionMaterialExtension diffuseTransmission='0.9'/>"
+             b"<VolumeMaterialExtension thickness='1' attenuationDistance='0.4' attenuationColor='0.4 0.9 0.5'/>"
+             b"<VolumeScatterMaterialExtension multiscatterColor='0.3 0.8 0.6'/></PhysicalMaterial>")
+    spheres = (b"<Transform translation='-1.3 0 0'>" + shape(inner, b"<Sphere radius='1.1'/>") + b"</Transform>"
+               b"<Transform translation='1.3 0 0'>" + shape(inner, b"<Sphere radius='1.1'/>") + b"</Transform>")
+    return document(spheres, b"<DirectionalLight direction='-1 0 -0.5' intensity='2' global='true'/>",
+                    head=b"<head><component name='X_ITE' level='1'/></head>")
+
+
+def scattering_sphere_under_the_sky():
+    """Built in code, so that the engine's lighting rules give it the studio sky."""
+    material = basenodes.PhysicalMaterial(
+        baseColor=(0.9, 0.8, 0.7), metallic=0.0, roughness=0.5, diffuseTransmission=0.8, thickness=1.0,
+        attenuationDistance=0.3, attenuationColor=(0.9, 0.3, 0.2), multiscatterColor=(0.8, 0.4, 0.3))
+    return [basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=basenodes.Sphere(radius=1.8))]
+
+
+def scattering_sphere_behind_glass():
+    scene = b"<Transform translation='0 0 2'>" + shape(
+        b"<PhysicalMaterial baseColor='1 1 1' metallic='0' roughness='0.1'><TransmissionMaterialExtension transmission='0.9'/>"
+        b"</PhysicalMaterial>", b"<Sphere radius='0.8'/>") + b"</Transform>"
+    return document(scene + shape(
+        b"<PhysicalMaterial baseColor='0.9 0.8 0.7' metallic='0' roughness='0.5'>"
+        b"<DiffuseTransmissionMaterialExtension diffuseTransmission='0.8'/>"
+        b"<VolumeMaterialExtension thickness='1' attenuationDistance='0.3' attenuationColor='0.9 0.3 0.2'/>"
+        b"<VolumeScatterMaterialExtension multiscatterColor='0.8 0.4 0.3'/></PhysicalMaterial>", SPHERE),
+        b"<DirectionalLight direction='-1 0 -0.3' intensity='2' global='true'/>",
+        head=b"<head><component name='X_ITE' level='1'/></head>")
+
+
+VOLUME_SCATTER_SCENES = {
+    'a volume with no scatter': sphere_without_scatter,
+    'volume scatter': sphere_that_scatters,
+    'volume scatter far': sphere_that_scatters_a_long_way,
+    'two spheres that scatter': two_scattering_spheres,
+    'volume scatter in the sky': scattering_sphere_under_the_sky,
+    'volume scatter behind glass': scattering_sphere_behind_glass,
+}
+DEFINITIONS['volume scatter in the sky'] = {'ibl': 'analytic'}
+SCENES.update(VOLUME_SCATTER_SCENES)
+
+
+# --- X3D layer stacks and several views -------------------------------------------------------------
+
+LAYER_RED, LAYER_GREEN, LAYER_BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+
+
+def glowing_layer_shape(colour, geometry=b"<Box size='4 4 4'/>"):
+    """A shape lit by its own emissive colour alone."""
+    red, green, blue = (value / 255.0 for value in colour)
+    return (b"<Shape><Appearance><Material diffuseColor='0 0 0' emissiveColor='%g %g %g'/></Appearance>" % (red, green, blue)
+            + geometry + b"</Shape>")
+
+
+def layers_document(body):
+    from OpenGLContext.loaders.loader import Loader
+
+    return Loader.loads(b"<X3D version='4.0'><Scene>" + body + b"</Scene></X3D>", 'layers.x3d')
+
+
+NEAR_RED = b"<Viewpoint position='0 0 10'/><Transform translation='0 0 5'>" + glowing_layer_shape(LAYER_RED) + b"</Transform>"
+FAR_GREEN = b"<Transform translation='0 0 -20'>" + glowing_layer_shape(LAYER_GREEN) + b"</Transform>"
+
+
+def layer_over_the_one_beneath():
+    return layers_document(b"<LayerSet order='0 1'><Layer>" + FAR_GREEN + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+def layer_zero_on_top():
+    return layers_document(b"<LayerSet order='1 0'><Layer>" + FAR_GREEN + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+def layer_left_out_of_the_order():
+    return layers_document(b"<LayerSet order='0'><Layer>" + FAR_GREEN + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+def hidden_layer():
+    return layers_document(b"<LayerSet order='0 1'><Layer visible='false'>" + FAR_GREEN + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+BIG_GREEN = b"<Transform translation='0 0 -20'>" + glowing_layer_shape(LAYER_GREEN, b"<Box size='100 100 1'/>") + b"</Transform>"
+
+
+def layer_in_its_viewport():
+    return layers_document(b"<LayerSet order='0 1'><Layer><Viewport containerField='viewport' clipBoundary='0.5 1 0.5 1'/>"
+                           + BIG_GREEN + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+def viewport_group():
+    return layers_document(b"<Viewpoint position='0 0 10'/><Viewport clipBoundary='0 0.5 0 1'>" + BIG_GREEN + b"</Viewport>")
+
+
+def layer_background_in_its_viewport():
+    return layers_document(b"<LayerSet order='0 1'><Layer><Viewport containerField='viewport' clipBoundary='0 0.5 0 0.5'/>"
+                           b"<Background skyColor='0 0 1'/></Layer></LayerSet>" + NEAR_RED)
+
+
+def layer_with_its_own_viewpoint():
+    aside = b"<Transform translation='100 0 0'>" + glowing_layer_shape(LAYER_GREEN) + b"</Transform>"
+    return layers_document(b"<LayerSet order='0 1'><Layer><Viewpoint position='100 0 10'/>" + aside
+                           + b"</Layer></LayerSet><Viewpoint position='0 0 10'/>")
+
+
+def layer_with_the_default_viewpoint():
+    return layers_document(b"<LayerSet order='0 1'><Layer>" + glowing_layer_shape(LAYER_GREEN) + b"</Layer></LayerSet>"
+                           b"<Viewpoint position='100 100 100'/>")
+
+
+def two_layers_with_two_viewpoints():
+    small = b"<Box size='2 2 2'/>"
+    return layers_document(
+        b"<LayerSet order='0 1' activeLayer='1'><Layer><Viewpoint position='0 0 10'/><Transform translation='0 2 0'>"
+        + glowing_layer_shape(LAYER_GREEN, small) + b"</Transform></Layer></LayerSet><Viewpoint position='0 0 10'/>"
+        b"<Transform translation='0 -2 0'>" + glowing_layer_shape(LAYER_RED, small) + b"</Transform>")
+
+
+def a_light_lights_only_its_layer():
+    lit = b"<Shape><Appearance><Material diffuseColor='1 1 1'/></Appearance><Box size='4 4 4'/></Shape>"
+    return layers_document(
+        b"<NavigationInfo headlight='false'/><Viewpoint position='0 0 10'/><Transform translation='-3 0 0'>" + lit
+        + b"</Transform><LayerSet order='0 1'><Layer><NavigationInfo headlight='false'/>"
+        b"<PointLight location='0 0 10' radius='1000' global='true'/><Transform translation='3 0 0'>" + lit
+        + b"</Transform></Layer></LayerSet>")
+
+
+def lit_layers_with_a_headlight_each():
+    sphere = b"<Shape><Appearance><Material diffuseColor='0.8 0.4 0.2' specularColor='0.5 0.5 0.5'/></Appearance><Sphere radius='1.5'/></Shape>"
+    box = b"<Shape><Appearance><Material diffuseColor='0.2 0.5 0.8'/></Appearance><Box size='2 2 2'/></Shape>"
+    return layers_document(
+        b"<Viewpoint position='0 0 8'/><Transform translation='-1.5 0 0'>" + sphere + b"</Transform>"
+        b"<LayerSet order='0 1'><Layer><NavigationInfo headlight='false'/><DirectionalLight direction='-1 -1 -1' global='true'/>"
+        b"<Viewpoint position='0 0 8'/><Transform translation='1.5 0 0'>" + box + b"</Transform></Layer></LayerSet>")
+
+
+def a_layer_with_fog():
+    return layers_document(
+        b"<Viewpoint position='0 0 10'/><Transform translation='-3 0 0'>" + glowing_layer_shape(LAYER_RED, b"<Box size='3 3 3'/>")
+        + b"</Transform><LayerSet order='0 1'><Layer><Fog color='0.2 0.2 0.8' visibilityRange='15' fogType='LINEAR'/>"
+        b"<Viewpoint position='0 0 10'/><Transform translation='3 0 0'>" + glowing_layer_shape(LAYER_GREEN, b"<Box size='3 3 3'/>")
+        + b"</Transform></Layer></LayerSet>")
+
+
+def a_transparent_layer_over_another():
+    veil = (b"<Shape><Appearance><Material diffuseColor='0 0 1' transparency='0.5'/></Appearance><Box size='5 5 5'/></Shape>")
+    return layers_document(b"<LayerSet order='0 1'><Layer><NavigationInfo headlight='true'/><Viewpoint position='0 0 10'/>" + veil
+                           + b"</Layer></LayerSet>" + NEAR_RED)
+
+
+def a_hud_over_the_scene():
+    hud = glowing_layer_shape(LAYER_BLUE, b"<Rectangle2D size='20 10'/>")
+    return layers_document(
+        b"<LayerSet order='0 1'><LayoutLayer><Layout containerField='layout' size='20 10' sizeUnits='\"PIXEL\"' "
+        b"align='\"LEFT\" \"BOTTOM\"' scaleMode='\"PIXEL\"'/>" + hud + b"</LayoutLayer></LayerSet>" + NEAR_RED)
+
+
+def a_screen_group_in_pixels():
+    square = glowing_layer_shape(LAYER_BLUE, b"<Rectangle2D size='10 10'/>")
+    return layers_document(b"<Viewpoint position='0 0 10'/><Transform translation='0 0 -50'><ScreenGroup>" + square
+                           + b"</ScreenGroup></Transform>")
+
+
+def layers_of_lit_pbr_shapes():
+    metal = (b"<Shape><Appearance><PhysicalMaterial baseColor='0.9 0.7 0.3' metallic='1' roughness='0.3'/></Appearance>"
+             b"<Sphere radius='1.5'/></Shape>")
+    return layers_document(
+        b"<Viewpoint position='0 0 8'/><DirectionalLight direction='-1 -1 -1' global='true'/>"
+        b"<LayerSet order='0 1'><Layer><DirectionalLight direction='1 -1 -1' global='true'/><Viewpoint position='0 0 8'/>"
+        b"<Transform translation='1.5 0 0'>" + metal + b"</Transform></Layer></LayerSet>"
+        b"<Transform translation='-1.5 0 0'>" + metal + b"</Transform>")
+
+
+LAYER_SCENES = {
+    'a layer over the one beneath': layer_over_the_one_beneath,
+    'layer zero on top': layer_zero_on_top,
+    'a layer left out of the order': layer_left_out_of_the_order,
+    'a hidden layer': hidden_layer,
+    'a layer in its viewport': layer_in_its_viewport,
+    'a viewport group': viewport_group,
+    'a layer background in its viewport': layer_background_in_its_viewport,
+    'a layer with its own viewpoint': layer_with_its_own_viewpoint,
+    'a layer with the default viewpoint': layer_with_the_default_viewpoint,
+    'two layers with two viewpoints': two_layers_with_two_viewpoints,
+    'a light lights only its layer': a_light_lights_only_its_layer,
+    'lit layers with lights of their own': lit_layers_with_a_headlight_each,
+    'a layer with fog': a_layer_with_fog,
+    'a transparent layer over another': a_transparent_layer_over_another,
+    'a hud over the scene': a_hud_over_the_scene,
+    'a screen group in pixels': a_screen_group_in_pixels,
+    'layers of lit pbr shapes': layers_of_lit_pbr_shapes,
+}
+SCENES.update(LAYER_SCENES)
+
+
+def pickable_layer(pickable='true'):
+    """A green box in a layer over a red box that fills the view: a click at the middle is on the layer, one at a corner is not."""
+    return layers_document(
+        b"<LayerSet order='0 1'><Layer pickable='" + pickable.encode() + b"'><Group>"
+        + glowing_layer_shape(LAYER_GREEN, b"<Box size='2 2 2'/>") + b"</Group></Layer></LayerSet>"
+        b"<Viewpoint position='0 0 10'/><Group><Transform translation='0 0 5'>" + glowing_layer_shape(LAYER_RED)
+        + b"</Transform></Group>")
+
+
+LAYER_PICK_SCENES = {
+    'a pickable layer over the world': lambda: pickable_layer('true'),
+    'a layer that is not pickable': lambda: pickable_layer('false'),
+}
+
+
+# --- Several views ---------------------------------------------------------------------------------
+
+def quad_views_context(arrangement='quad', unlayered=False, wireframe=False):
+    """A context class whose window is split into views (three along the axes and one perspective for ``quad``).
+
+    ``unlayered`` styles the three orthographic views without layers, and ``wireframe`` draws them as edges.
+    """
+    import dataclasses
+
+    from OpenGLContext.context import MultiViewContext
+
+    class Views(MultiViewContext):
+        def setupViews(self):
+            for view in self.startViews(arrangement=arrangement, chrome=False).views:
+                if unlayered and not view.windowView:
+                    view.style = dataclasses.replace(view.style, layers=False)
+                if wireframe and not view.windowView:
+                    view.style = dataclasses.replace(view.style, wireframe=True)
+
+    return Views
+
+
+def views_of_a_lit_scene():
+    return [sun(), basenodes.Transform(translation=(-1.2, 0, 0), children=[lit(basenodes.Box(size=(1.6, 1.6, 1.6)))]),
+            basenodes.Transform(translation=(1.2, 0.4, 0), children=[lit(basenodes.Sphere(radius=0.9), (0.2, 0.6, 0.9))]),
+            basenodes.Viewpoint(position=(0, 0, 8), fieldOfView=0.9)]
+
+
+def views_of_a_screen_group():
+    return layers_document(b"<Viewpoint position='0 0 10'/><ScreenGroup>" + glowing_layer_shape(
+        LAYER_BLUE, b"<Rectangle2D size='6 6'/>") + b"</ScreenGroup>")
+
+
+def views_with_a_hud_layer():
+    hud = glowing_layer_shape(LAYER_BLUE, b"<Rectangle2D size='20 10'/>")
+    return layers_document(
+        b"<LayerSet order='0 1'><LayoutLayer><Layout containerField='layout' size='20 10' sizeUnits='\"PIXEL\"' "
+        b"align='\"LEFT\" \"BOTTOM\"' scaleMode='\"PIXEL\"'/>" + hud + b"</LayoutLayer></LayerSet>" + NEAR_RED)
+
+
+def views_of_glass_and_a_veil():
+    """A blended sphere in front of a box that is behind it along the z axis."""
+    return [sun(), basenodes.Viewpoint(position=(0, 0, 8), fieldOfView=0.9),
+            basenodes.Transform(translation=(0, 0, -2), children=[lit(basenodes.Box(size=(3.0, 3.0, 1.0)), (0.1, 0.6, 0.2))]),
+            lit(basenodes.Sphere(radius=1.2), (0.9, 0.1, 0.1), transparency=0.5)]
+
+
+def views_of_a_shadow():
+    floor = basenodes.Transform(translation=(0, -1.5, 0), children=[lit(basenodes.Box(size=(9, 0.2, 9)), (0.7, 0.7, 0.7))])
+    return [basenodes.DirectionalLight(direction=(0, -1, 0), intensity=1.5, shadowMapResolution=256), floor,
+            basenodes.Transform(translation=(0, 0, 0), children=[lit(basenodes.Sphere(radius=0.9), (0.8, 0.3, 0.2))]),
+            basenodes.Viewpoint(position=(0, 3, 7), orientation=(1, 0, 0, -0.4), fieldOfView=1.0)]
+
+
+#: A blended sphere over a box in each view.  Desktop GL draws the sphere black in a window of several views, which the parity scenes leave out.
+BLENDED_VIEW_SCENE = views_of_glass_and_a_veil
+
+VIEW_SCENES = {
+    'quad views in wireframe': views_of_a_lit_scene,
+    'quad views of a lit scene': views_of_a_lit_scene,
+    'quad views of a screen group': views_of_a_screen_group,
+    'quad views of a hud layer': views_with_a_hud_layer,
+    'quad views without layers': views_with_a_hud_layer,
+    'quad views of a shadow': views_of_a_shadow,
+}
+CONTEXTS = {
+    'quad views in wireframe': lambda: quad_views_context(wireframe=True),
+    'quad views of a lit scene': quad_views_context,
+    'quad views of a screen group': quad_views_context,
+    'quad views of a hud layer': quad_views_context,
+    'quad views without layers': lambda: quad_views_context(unlayered=True),
+    'quad views of a shadow': quad_views_context,
+}
+SIZES = {name: (128, 128) for name in VIEW_SCENES}
+WIRE_SCENES['quad views in wireframe'] = views_of_a_lit_scene
+SCENES.update(VIEW_SCENES)
+
+
+# --- GeneratedCubeMapTexture and RenderedTexture ----------------------------------------------------
+
+def generated_document(body, camera=b"<Viewpoint position='0 0 2.4'/>"):
+    from OpenGLContext.loaders.loader import Loader
+
+    return Loader.loads(b"<X3D version='4.1'><Scene><Background skyColor='0 0 0'/>" + camera + b"<NavigationInfo headlight='false'/>"
+                        + body + b"</Scene></X3D>", 'generated.x3d')
+
+
+SQUARE_SHEET = (b"<IndexedTriangleSet index='0 1 2 0 2 3' solid='false'><Coordinate point='-1 -1 0 1 -1 0 1 1 0 -1 1 0'/>"
+                b"<TextureCoordinate point='0 0 1 0 1 1 0 1'/></IndexedTriangleSet>")
+
+
+def backdrop_wall(colour, z, name=b'Wall'):
+    return (b"<Transform translation='0 0 %s'><Shape><Appearance><UnlitMaterial DEF='%s' emissiveColor='%s'/></Appearance>"
+            b"<Box size='40 40 0.1'/></Shape></Transform>" % (z, name, colour))
+
+
+def cube_mirror(update=b'ALWAYS', size=b'64'):
+    return (b"<Shape><Appearance><UnlitMaterial emissiveColor='1 1 1'/><GeneratedCubeMapTexture DEF='Cube' size='" + size
+            + b"' update='" + update + b"'/></Appearance>" + SQUARE_SHEET + b"</Shape>")
+
+
+def a_generated_cube_reflects_the_scene():
+    return generated_document(cube_mirror() + backdrop_wall(b'0 1 0', b'6'))
+
+
+def a_generated_cube_that_stays_at_none():
+    return generated_document(cube_mirror(b'NONE') + backdrop_wall(b'0 1 0', b'6'))
+
+
+def a_generated_cube_on_a_sphere():
+    """A sphere that reflects the walls around it: red behind the camera, blue to the left, green ahead."""
+    sphere = (b"<Shape><Appearance><UnlitMaterial emissiveColor='1 1 1'/><GeneratedCubeMapTexture size='64' update='ALWAYS'/>"
+              b"</Appearance><Sphere radius='0.8'/></Shape>")
+    walls = (b"<Transform translation='0 0 6'><Shape><Appearance><UnlitMaterial emissiveColor='1 0 0'/></Appearance>"
+             b"<Box size='40 40 0.1'/></Shape></Transform>"
+             b"<Transform translation='-6 0 0'><Shape><Appearance><UnlitMaterial emissiveColor='0 0 1'/></Appearance>"
+             b"<Box size='0.1 40 40'/></Shape></Transform>"
+             b"<Transform translation='0 0 -6'><Shape><Appearance><UnlitMaterial emissiveColor='0 1 0'/></Appearance>"
+             b"<Box size='40 40 0.1'/></Shape></Transform>"
+             b"<Transform translation='0 6 0'><Shape><Appearance><UnlitMaterial emissiveColor='1 1 0'/></Appearance>"
+             b"<Box size='40 0.1 40'/></Shape></Transform>")
+    return generated_document(sphere + walls, camera=b"<Viewpoint position='0 0 3' fieldOfView='1.0'/>")
+
+
+def a_generated_cube_on_a_lit_sphere():
+    sphere = (b"<Shape><Appearance><PhysicalMaterial baseColor='0.9 0.9 0.9' metallic='0' roughness='0.5'/>"
+              b"<GeneratedCubeMapTexture size='32' update='ALWAYS'/></Appearance><Sphere radius='0.8'/></Shape>")
+    walls = (b"<Transform translation='0 0 6'><Shape><Appearance><UnlitMaterial emissiveColor='1 0.3 0.1'/></Appearance>"
+             b"<Box size='40 40 0.1'/></Shape></Transform>")
+    return generated_document(b"<DirectionalLight direction='-1 -1 -1' global='true'/>" + sphere + walls,
+                              camera=b"<Viewpoint position='0 0 3' fieldOfView='1.0'/>")
+
+
+def picture_sheet(fields=b'', children=b'', material=b"<UnlitMaterial emissiveColor='1 1 1'/>", width=b'32'):
+    return (b"<Shape><Appearance>" + material + b"<RenderedTexture width='" + width + b"' height='" + width
+            + b"' update='ALWAYS' " + fields + b">" + children + b"</RenderedTexture></Appearance>" + SQUARE_SHEET + b"</Shape>")
+
+
+def a_rendered_texture_from_a_viewpoint():
+    body = (picture_sheet(children=b"<Viewpoint containerField='viewpoint' position='0 0 1' orientation='0 1 0 3.14159'/>")
+            + backdrop_wall(b'0 0 1', b'6') + backdrop_wall(b'1 0 0', b'-6', b'Back'))
+    return generated_document(body)
+
+
+def a_rendered_texture_of_its_own_scene():
+    inner = (b"<Group containerField='scene'><Transform translation='0 0 -3'><Shape><Appearance><UnlitMaterial emissiveColor='1 1 0'/>"
+             b"</Appearance><Box size='40 40 0.1'/></Shape></Transform></Group>")
+    return generated_document(picture_sheet(children=inner) + backdrop_wall(b'1 0 0', b'-6'))
+
+
+def a_rendered_texture_with_its_own_background():
+    return generated_document(picture_sheet(children=b"<Background containerField='background' skyColor='0 0 1'/>"))
+
+
+def a_rendered_texture_of_the_camera_view():
+    """A picture of the scene from the camera's place, on a sheet that is left out of it."""
+    return generated_document(picture_sheet() + backdrop_wall(b'0.2 0.8 0.4', b'-4') + b"<Transform translation='0.5 0.5 -2'>"
+                              + glowing_layer_shape(LAYER_RED, b"<Sphere radius='0.7'/>") + b"</Transform>")
+
+
+def a_minified_rendered_texture():
+    """A 64 pixel picture of thin stripes on a sheet ten pixels across: the picture's mip levels are read."""
+    stripes = b''.join(
+        b"<Transform translation='%g 0 -3'>" % (-1.4 + 0.2 * index) + glowing_layer_shape(
+            LAYER_GREEN if index % 2 else LAYER_RED, b"<Box size='0.1 4 0.1'/>") + b"</Transform>" for index in range(15))
+    return generated_document(
+        b"<Transform scale='0.35 0.35 1'>" + picture_sheet(
+            children=b"<Viewpoint containerField='viewpoint' position='0 0 0'/>", width=b'64') + b"</Transform>"
+        b"<Transform translation='0 0 -8'>" + glowing_layer_shape(LAYER_BLUE, b"<Box size='60 60 0.1'/>") + b"</Transform>" + stripes,
+        camera=b"<Viewpoint position='0 0 4' fieldOfView='0.8'/>")
+
+
+GENERATED_SCENES = {
+    'a generated cube map reflects the scene': a_generated_cube_reflects_the_scene,
+    'a generated cube map left at none': a_generated_cube_that_stays_at_none,
+    'a generated cube map on a sphere': a_generated_cube_on_a_sphere,
+    'a generated cube map on a lit sphere': a_generated_cube_on_a_lit_sphere,
+    'a rendered texture from a viewpoint': a_rendered_texture_from_a_viewpoint,
+    'a rendered texture of its own scene': a_rendered_texture_of_its_own_scene,
+    'a rendered texture with its own background': a_rendered_texture_with_its_own_background,
+    'a rendered texture of the camera view': a_rendered_texture_of_the_camera_view,
+    'a minified rendered texture': a_minified_rendered_texture,
+}
+SCENES.update(GENERATED_SCENES)
+
+
+def environment_walls():
+    """Three walls round the origin in three colours, in front of, to the right of and above the camera's view of the middle."""
+    return b''.join(
+        b"<Transform translation='%s'><Shape><Appearance><UnlitMaterial emissiveColor='%s'/></Appearance><Box size='%s'/></Shape></Transform>"
+        % (place, colour, size) for place, colour, size in (
+            (b'0 0 8', b'1 0.2 0.1', b'30 30 0.1'), (b'8 0 0', b'0.1 0.3 1', b'0.1 30 30'), (b'0 8 0', b'0.9 0.9 0.2', b'30 0.1 30')))
+
+
+def generated_environment(light_fields=b'', material=b"<PhysicalMaterial baseColor='1 1 1' roughness='0.6' metallic='0'/>"):
+    """A sphere among three coloured walls, lit by an EnvironmentLight whose environment is a cube drawn from the middle."""
+    light = (b"<EnvironmentLight " + light_fields + b"><GeneratedCubeMapTexture containerField='specularTexture' "
+             b"update='ALWAYS' size='32'/></EnvironmentLight>")
+    sphere = b"<Shape><Appearance>" + material + b"</Appearance><Sphere/></Shape>"
+    return generated_document(light + environment_walls() + sphere, camera=b"<Viewpoint position='0 0 4'/>")
+
+
+def generated_environment_turned_and_scaled():
+    return generated_environment(b"intensity='0.5' rotation='0 1 0 1.2'")
+
+
+def generated_environment_of_a_metal():
+    return generated_environment(material=b"<PhysicalMaterial baseColor='0.9 0.9 0.9' roughness='0.2' metallic='1'/>")
+
+
+GENERATED_ENVIRONMENT_SCENES = {
+    'a generated cube map as the environment': generated_environment,
+    'a generated environment turned and scaled': generated_environment_turned_and_scaled,
+    'a generated environment of a metal': generated_environment_of_a_metal,
+}
+for _name in GENERATED_ENVIRONMENT_SCENES:
+    DEFINITIONS[_name] = {'ibl': 'full'}
+SCENES.update(GENERATED_ENVIRONMENT_SCENES)

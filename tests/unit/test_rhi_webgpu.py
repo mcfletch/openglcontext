@@ -1110,3 +1110,94 @@ class TestReadingTexelsWithoutWaiting:
         texture = device.create_texture(4, 4, 'rgba16float', self.USAGE)
         with pytest.raises(ValueError, match='4 bytes'):
             device.begin_frame().read_texels([(texture, [(0, 0)])])
+
+
+VOLUME_SHADER = """
+@group(0) @binding(0) var volume: texture_3d<f32>;
+@group(0) @binding(1) var smp: sampler;
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32>, };
+
+@vertex fn vs(@location(0) pos: vec3<f32>, @location(1) col: vec4<f32>, @location(2) uv: vec2<f32>) -> VOut {
+    var o: VOut;
+    o.p = vec4<f32>(pos, 1.0);
+    o.uv = uv;
+    return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> { return textureSample(volume, smp, vec3<f32>(0.5, 0.5, i.uv.x)); }
+"""
+
+
+class TestVolumes:
+    """A 3D texture is written a slice at a time and read at (s, t, r) by a 3D binding."""
+
+    def volume(self, device):
+        made = device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=2)
+        made.write(np.full((2, 2, 4), (255, 0, 0, 255), np.uint8), layer=0)
+        made.write(np.full((2, 2, 4), (0, 0, 255, 255), np.uint8), layer=1)
+        return made
+
+    def across(self, device, volume, wrap_r='clamp'):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=VOLUME_SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=(LAYOUT,),
+            bind_groups=((rhi.BindingLayout(0, 'texture-3d', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),),
+            color_format='rgba8unorm'))
+        sampler = device.create_sampler(filter='linear', wrap='clamp', wrap_r=wrap_r)
+        group = device.create_bind_group(pipeline, 0, [rhi.TextureBinding(0, volume), rhi.SamplerBinding(1, sampler)])
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        frame = device.begin_frame()
+        with frame.render_pass(color, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.draw_indexed(6)
+        device.submit(frame)
+        return device.read_texture(color)
+
+    def test_a_volume_remembers_its_depth(self, device):
+        made = self.volume(device)
+        assert made.depth == 2 and made.layers == 0
+
+    def test_a_texture_that_is_not_a_volume_has_no_depth(self, device):
+        assert device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED).depth == 0
+
+    def test_the_slices_are_read_along_r(self, device):
+        picture = self.across(device, self.volume(device))
+        # The quad's u runs 0 to 1 across the target and is the r coordinate here: slice centres are at 0.25 and 0.75.
+        assert picture[4, :2, :3].tolist() == [[255, 0, 0]] * 2
+        assert picture[4, 6:, :3].tolist() == [[0, 0, 255]] * 2
+        assert picture[4, 3, :3].tolist() == [159, 0, 96], 'between two slices the colours blend'
+
+    def test_a_volume_has_one_mip_level_and_no_layers(self, device):
+        with pytest.raises(ValueError, match='one mip level and no layers'):
+            device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED, depth=2, layers=2)
+        with pytest.raises(ValueError, match='one mip level'):
+            device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED, depth=2, mip_levels=2)
+
+    def test_a_slice_past_the_depth_is_refused(self, device):
+        with pytest.raises(ValueError, match='layer 2 is not in a texture of 2 layers'):
+            self.volume(device).write(np.zeros((2, 2, 4), np.uint8), layer=2)
+
+
+class TestDeviceLimits:
+    def test_the_device_reads_more_textures_than_webgpu_guarantees_where_the_adapter_does(self, device):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        wanted = webgpudevice._wanted_limits(device.adapter.limits)
+        assert wanted['max-sampled-textures-per-shader-stage'] == webgpudevice.STAGE_TEXTURES
+        assert device.wgpu.limits['max-sampled-textures-per-shader-stage'] >= webgpudevice.STAGE_TEXTURES
+        assert device.wgpu.limits['max-samplers-per-shader-stage'] >= webgpudevice.STAGE_SAMPLERS
+
+    def test_an_adapter_that_offers_no_more_than_the_guaranteed_limit_is_asked_for_nothing_more(self):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 16,
+                                            'max-samplers-per-shader-stage': 16}) == {}
+
+    def test_an_adapter_that_offers_a_few_more_is_asked_for_what_it_offers(self):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 20,
+                                            'max-samplers-per-shader-stage': 1000}) == {
+            'max-sampled-textures-per-shader-stage': 20, 'max-samplers-per-shader-stage': webgpudevice.STAGE_SAMPLERS}

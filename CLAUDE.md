@@ -343,6 +343,14 @@ OpenGLContext/
 │   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
 │   │                 # block, the array of maps, the winding of a wireframe draw, with no
 │   │                 # device -- docs/renderapi.rst#webgpu-material-extensions
+│   ├── webgpulayers.py  # MultiTexture layers and texture projectors on WebGPU: the
+│   │                 # chain's block and the projectors' -- docs/renderapi.rst#webgpu-texture-layers
+│   ├── webgpuscatter.py  # Volume scatter on WebGPU: the buffer the scattering draws fill and
+│   │                 # the samples it is read by -- docs/renderapi.rst#webgpu-volume-scatter
+│   ├── webgpuparts.py  # The parts of a WebGPU frame: each view and each layer of an X3D
+│   │                 # layer stack, a rectangle drawn through a camera -- docs/renderapi.rst#webgpu-parts
+│   ├── webgpugenerated.py  # GeneratedCubeMapTexture and RenderedTexture on WebGPU: the
+│   │                 # targets and the cameras of each drawing -- docs/renderapi.rst#webgpu-generated
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
 │   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
 │   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels
