@@ -456,6 +456,88 @@ class TestSamplerState:
         assert (state.min_filter, state.mipmap, state.mips) == ('linear', 'nearest', True)
 
 
+class TestInstanceRecords:
+    """What instanced draws are made from: which geometries share a mesh, and the records of each instance."""
+
+    def arrays_of(self, geometry):
+        return geometry_arrays(geometry)
+
+    def test_geometries_that_say_they_are_alike_share_a_content_key(self):
+        first, second = basenodes.Sphere(radius=1.0), basenodes.Sphere(radius=1.0)
+        assert scene.content_key(first, self.arrays_of(first)) == scene.content_key(second, self.arrays_of(second))
+
+    def test_a_different_radius_is_a_different_key(self):
+        first, second = basenodes.Sphere(radius=1.0), basenodes.Sphere(radius=2.0)
+        assert scene.content_key(first, self.arrays_of(first)) != scene.content_key(second, self.arrays_of(second))
+
+    def test_a_geometry_with_no_key_of_its_own_is_named_by_its_arrays(self):
+        class Bare:
+            """A geometry that answers no content key."""
+
+        def face(height):
+            return geometry_arrays(basenodes.IndexedFaceSet(
+                coord=basenodes.Coordinate(point=[(0, 0, 0), (1, 0, 0), (1, height, 0)]), coordIndex=[0, 1, 2, -1]))
+
+        keys = [scene.content_key(Bare(), face(height)) for height in (1.0, 1.0, 2.0)]
+        assert keys[0] == keys[1] != keys[2]
+        assert keys[0][0] == 'arrays'
+
+    def test_a_placement_is_applied_before_the_shapes_own_matrix(self):
+        shift = np.eye(4)
+        shift[3, :3] = (1.0, 0.0, 0.0)
+        view = np.eye(4)
+        view[3, :3] = (0.0, 5.0, 0.0)
+        tail = bytes(range(64))
+        blocks = scene.placed_blocks(view, np.stack([shift, np.eye(4)]), tail)
+        assert len(blocks) == 2 * scene.OBJECT_BYTES
+        first = np.frombuffer(blocks[:64], np.float32).reshape(4, 4)
+        assert first[3, :3].tolist() == [1.0, 5.0, 0.0]
+        assert blocks[scene.OBJECT_BYTES - 64:scene.OBJECT_BYTES] == tail
+
+    def test_a_casters_matrix_in_the_lights_view_is_its_world_times_the_view(self):
+        world = np.eye(4)
+        world[3, :3] = (2.0, 0.0, 0.0)
+        view = np.eye(4)
+        view[3, :3] = (0.0, 0.0, -3.0)
+        moved = np.frombuffer(scene.caster_views([world, np.eye(4)], view), np.float32).reshape(2, 4, 4)
+        assert moved[0][3, :3].tolist() == [2.0, 0.0, -3.0]
+        assert moved[1][3, :3].tolist() == [0.0, 0.0, -3.0]
+
+    class Caster:
+        def __init__(self, mesh, placements=None):
+            self.mesh, self.placements = mesh, placements
+
+    def test_casters_of_one_mesh_are_a_group_when_there_are_enough(self):
+        casters = [self.Caster('a') for _ in range(4)] + [self.Caster('b'), self.Caster('b')]
+        groups, singles = scene.caster_groups(casters, 4)
+        assert [(mesh, len(members)) for mesh, members in groups] == [('a', 4)]
+        assert singles == casters[4:]
+
+    def test_a_caster_of_placements_counts_them_all(self):
+        placed = self.Caster('a', np.zeros((5, 4, 4)))
+        groups, singles = scene.caster_groups([placed], 4)
+        assert groups == [('a', [placed])] and singles == []
+
+    def test_a_caster_of_placements_is_a_group_below_the_minimum_too(self):
+        placed = self.Caster('a', np.zeros((2, 4, 4)))
+        groups, singles = scene.caster_groups([placed], 4)
+        assert groups == [('a', [placed])] and singles == []
+
+    def test_the_singles_keep_the_order_of_the_casters(self):
+        casters = [self.Caster('x'), self.Caster('a'), self.Caster('y'), self.Caster('a')]
+        _groups, singles = scene.caster_groups(casters, 4)
+        assert singles == casters
+
+    def test_a_matrix_that_mirrors_is_found_by_its_determinant(self):
+        stack = np.stack([np.eye(4), np.diag([-1.0, 1.0, 1.0, 1.0]), np.diag([-1.0, -1.0, 1.0, 1.0])])
+        assert scene.mirrored(stack).tolist() == [False, True, False]
+
+    def test_a_mirror_reverses_the_winding_and_nothing_else_does(self):
+        assert scene.turned_front_face('ccw', True) == 'cw'
+        assert scene.turned_front_face('cw', True) == 'ccw'
+        assert scene.turned_front_face('ccw', False) == 'ccw'
+
+
 class TestAmbient:
     class Context:
         def __init__(self, **named):

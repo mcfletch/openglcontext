@@ -33,6 +33,7 @@ __all__ = [
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
+    'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -165,6 +166,85 @@ def object_tail(factors: dict, alpha: float, maps: int, vertex_colours: bool,
     flags = (1.0 if factors.get('unlit') else 0.0, float(factors.get('occlusion', 1.0)),
              float(factors.get('normal_scale', 1.0)), float(alpha_cutoff))
     return np.array([base, emissive, params, flags], dtype=np.float32).tobytes()
+
+
+def content_key(geometry: Any, arrays: Any) -> tuple:
+    """A value two geometries share when their triangles are the same, so their shapes draw from one mesh.
+
+    A geometry that answers ``instanceContentKey()`` (a box of a size, a sphere of a
+    radius) is named by that answer and its vertex count.  Any other is named by a digest of
+    its arrays, which the render pass makes when a shape is prepared and not again until
+    one of its fields is set.
+    """
+    count = len(arrays.attributes['POSITION'])
+    explicit = getattr(geometry, 'instanceContentKey', None)
+    if callable(explicit):
+        key = explicit()
+        if key is not None:
+            return ('key', key, count)
+    import hashlib  # noqa: PLC0415 kept with its use
+
+    digest = hashlib.blake2b(digest_size=16)
+    for name in sorted(arrays.attributes):
+        digest.update(name.encode('ascii'))
+        digest.update(np.ascontiguousarray(arrays.attributes[name]).tobytes())
+    if arrays.indices is not None:
+        digest.update(np.ascontiguousarray(arrays.indices, dtype=np.uint32).tobytes())
+    return ('arrays', digest.hexdigest())
+
+
+def placed_blocks(model_view: Any, placements: Any, tail: bytes) -> bytes:
+    """The ``Object`` blocks of one shape drawn at each of ``placements``, joined: a block for each placement.
+
+    A placement is a local matrix in the row-vector convention, so it is applied before the shape's own
+    ``model_view``.  ``tail`` is the shape's material half, the same for every placement.
+    """
+    stack = np.matmul(np.asarray(placements, dtype=np.float64).reshape(-1, 4, 4),
+                      np.asarray(model_view, dtype=np.float64))
+    return b''.join(head + tail for head in object_heads(stack))
+
+
+def caster_views(worlds: Iterable[Any], view: Any) -> bytes:
+    """The model-view of each of ``worlds`` in a light's ``view`` as upload bytes, one matrix for each."""
+    stack = np.matmul(np.asarray(list(worlds), dtype=np.float64).reshape(-1, 4, 4),
+                      np.asarray(view, dtype=np.float64))
+    return np.ascontiguousarray(stack, dtype=np.float32).tobytes()
+
+
+def caster_groups(casters: Sequence[Any], minimum: int) -> tuple[list[tuple[Any, list[Any]]], list[Any]]:
+    """The shadow casters that draw from one mesh, and the ones that draw by themselves.
+
+    A caster has a ``mesh`` and a ``placements`` (an array of matrices, or None for one draw).  A mesh
+    drawn ``minimum`` times or more, counting each placement, is a group: its mesh and its casters in
+    order.  A caster that stands for placements is always in a group, since a draw of one block would
+    draw it once.  Every other caster is a single, in its order.
+    """
+    by_mesh: dict[Any, list[Any]] = {}
+    for caster in casters:
+        by_mesh.setdefault(caster.mesh, []).append(caster)
+    groups, singles = [], []
+    for mesh, members in by_mesh.items():
+        drawn = sum(1 if m.placements is None else len(m.placements) for m in members)
+        if drawn >= minimum or any(m.placements is not None for m in members):
+            groups.append((mesh, members))
+        else:
+            singles.extend(members)
+    order = {caster: index for index, caster in enumerate(casters)}
+    singles.sort(key=order.__getitem__)
+    return groups, singles
+
+
+def mirrored(model_views: Any) -> np.ndarray:
+    """Which of the ``(n, 4, 4)`` model-views mirror what they place: a negative determinant in the upper 3 by 3."""
+    stack = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
+    return np.asarray(np.linalg.det(stack[:, :3, :3]) < 0.0)
+
+
+def turned_front_face(front_face: str, mirrors: bool) -> str:
+    """The winding a draw's triangles have once placed: reversed where the placement ``mirrors``."""
+    if not mirrors:
+        return front_face
+    return 'cw' if front_face == 'ccw' else 'ccw'
 
 
 def map_bits(channels: Iterable[str]) -> int:

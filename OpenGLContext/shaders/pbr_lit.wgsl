@@ -87,6 +87,11 @@ struct Mapping {
 @group(1) @binding(11) var occlusion_sampler: sampler;
 @group(1) @binding(12) var emissive_sampler: sampler;
 @group(1) @binding(13) var light_sampler: sampler;
+// An instanced draw has no object block of its own: its surfaces are the records of this table, one for
+// each instance, read at the instance's index (the draw's first instance plus the instance's place in it).
+@group(1) @binding(14) var<storage, read> instances: array<Object>;
+// A shadow caster drawn instanced: its model-view in the light's view, one matrix for each instance.
+@group(1) @binding(15) var<storage, read> caster_views: array<mat4x4<f32>>;
 
 // The shadow maps (webgpushadow.pack_shadows): a layer of the depth array for each
 // spot light and each cascade of a directional one, and what reads them.
@@ -136,34 +141,49 @@ struct VertexOutput {
     // xyz: the unit tangent in eye space, zero where the vertex has none, w: the handedness
     @location(4) tangent: vec4<f32>,
     @location(5) uv1: vec2<f32>,
+    // the record of `instances` an instanced draw's fragments read (0 for a draw of one)
+    @location(6) @interpolate(flat) instance: u32,
 }
 
-fn place(input: MappedInput) -> VertexOutput {
+fn place(input: MappedInput, surface: Object, instance: u32) -> VertexOutput {
     var out: VertexOutput;
-    let placed = object.model_view * vec4<f32>(input.position, 1.0);
+    let placed = surface.model_view * vec4<f32>(input.position, 1.0);
     out.eye = placed.xyz;
     out.clip = frame.projection * placed;
-    out.normal = (object.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
+    out.normal = (surface.normal_matrix * vec4<f32>(input.normal, 0.0)).xyz;
     out.uv = input.uv;
     out.color = input.color;
     // A tangent is a direction along the surface: it turns with the model-view, not the normal matrix.
-    let tangent = (object.model_view * vec4<f32>(input.tangent.xyz, 0.0)).xyz;
+    let tangent = (surface.model_view * vec4<f32>(input.tangent.xyz, 0.0)).xyz;
     let length_of = length(tangent);
     var unit = vec3<f32>(0.0);
     if (length_of > 0.0) { unit = tangent / length_of; }
     out.tangent = vec4<f32>(unit, input.tangent.w);
     out.uv1 = input.uv1;
+    out.instance = instance;
     return out;
 }
 
 @vertex
 fn vertex_main(input: VertexInput) -> VertexOutput {
-    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)));
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+                 object, 0u);
 }
 
 @vertex
 fn vertex_mapped(input: MappedInput) -> VertexOutput {
-    return place(input);
+    return place(input, object, 0u);
+}
+
+@vertex
+fn vertex_instanced(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(MappedInput(input.position, input.normal, input.uv, input.color, vec4<f32>(0.0), vec2<f32>(0.0)),
+                 instances[instance], instance);
+}
+
+@vertex
+fn vertex_instanced_mapped(input: MappedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+    return place(input, instances[instance], instance);
 }
 
 // The coordinates a map is read at: the channel's coordinate set, through its transform.
@@ -593,11 +613,27 @@ fn shadow_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f3
     return frame.projection * object.model_view * vec4<f32>(position, 1.0);
 }
 
+@vertex
+fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_index) instance: u32
+                           ) -> @builtin(position) vec4<f32> {
+    return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade(input, front, object);
+}
+
+@fragment
+fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return shade(input, front, instances[input.instance]);
+}
+
+// The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.
+fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let draw_linear = frame.display.z > 0.5;
     let exposure = frame.display.x;
-    let maps = u32(object.params.z + 0.5);
+    let maps = u32(surface.params.z + 0.5);
 
     // Every map is read here, where the control flow depends on the uniform block alone.
     var base_texel = vec4<f32>(1.0);
@@ -615,7 +651,7 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
     var shade = 1.0;
     if ((maps & 8u) != 0u) {
         let occluded = textureSample(occlusion_texture, occlusion_sampler, uv_for(3u, input.uv, input.uv1)).r;
-        shade = 1.0 + object.flags.y * (occluded - 1.0);
+        shade = 1.0 + surface.flags.y * (occluded - 1.0);
     }
     var glow = vec3<f32>(1.0);
     if ((maps & 16u) != 0u) {
@@ -624,26 +660,26 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
     }
     var baked = vec3<f32>(0.0);
     if ((maps & 32u) != 0u) {
-        baked = textureSample(light_texture, light_sampler, uv_for(5u, input.uv, input.uv1)).rgb * object.emissive.w;
+        baked = textureSample(light_texture, light_sampler, uv_for(5u, input.uv, input.uv1)).rgb * surface.emissive.w;
     }
 
-    var albedo = object.base_color.rgb;
-    var alpha = object.base_color.a;
+    var albedo = surface.base_color.rgb;
+    var alpha = surface.base_color.a;
     if ((maps & 1u) != 0u) {
         var rgb = base_texel.rgb;
         if (draw_linear) { rgb = srgb_to_linear(rgb); }
         albedo = albedo * rgb;
         alpha = alpha * base_texel.a;
     }
-    if (object.params.w > 0.5) {
+    if (surface.params.w > 0.5) {
         albedo = albedo * input.color.rgb;
         alpha = alpha * input.color.a;
     }
 
-    if (alpha < object.flags.w) { discard; }
+    if (alpha < surface.flags.w) { discard; }
 
     let eye_distance = length(input.eye);
-    if (object.flags.x > 0.5) {
+    if (surface.flags.x > 0.5) {
         return vec4<f32>(finish(albedo, false, eye_distance), alpha);
     }
 
@@ -655,13 +691,13 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
         if (handedness == 0.0) { handedness = 1.0; }
         let b = cross(n, t) * handedness;
         let tangent_normal = normal_texel * 2.0 - vec3<f32>(1.0);
-        n = normalize(mat3x3<f32>(t, b, n) * vec3<f32>(tangent_normal.xy * object.flags.z, tangent_normal.z));
+        n = normalize(mat3x3<f32>(t, b, n) * vec3<f32>(tangent_normal.xy * surface.flags.z, tangent_normal.z));
     }
     let v = normalize(-input.eye);
     let n_dot_v = max(dot(n, v), 1e-4);
 
-    var metallic = object.params.x;
-    var roughness_factor = object.params.y;
+    var metallic = surface.params.x;
+    var roughness_factor = surface.params.y;
     if ((maps & 2u) != 0u) {
         roughness_factor = roughness_factor * mr_texel.g;
         metallic = metallic * mr_texel.b;
@@ -726,7 +762,7 @@ fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @lo
         ambient = ambient + baked * albedo * (1.0 - metallic) * shade;
         reflection = reflection + baked * (f0 * baked_ab.x + f90 * baked_ab.y) * shade;
     }
-    let emitted = object.emissive.rgb * glow;
+    let emitted = surface.emissive.rgb * glow;
     var color = ambient + reflection + diffuse_sum + specular_sum + emitted;
     color = color * exposure;
     return vec4<f32>(finish(color, true, eye_distance), alpha);

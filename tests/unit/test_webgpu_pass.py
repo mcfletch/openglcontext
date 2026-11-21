@@ -296,6 +296,124 @@ class TestMaterialMaps:
         assert np.abs(first - unlabelled).max() > 20
 
 
+class TestInstancing:
+    """Shapes that draw alike are one instanced draw, and the picture is the one their separate draws make."""
+
+    def drawn_stats(self, children, **definition):
+        definition = {'ibl': 'off', **definition}
+        with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
+            image = drawn_image(context)
+            drawn_image(context)
+            stats = context._webgpuPass.stats
+            counts = list(context._webgpuPass.layer_draw_counts)
+            return image, stats, counts
+
+    def test_twelve_spheres_of_one_radius_are_one_draw(self):
+        _image, stats, _counts = self.drawn_stats(scenes.sphere_field())
+        assert (stats.shapes, stats.draws, stats.instanceGroups, stats.instances) == (12, 1, 1, 12)
+
+    def test_the_instanced_picture_is_the_separate_draws_picture(self):
+        grouped, _stats, _counts = self.drawn_stats(scenes.sphere_field())
+        apart, stats, _counts = self.drawn_stats(scenes.sphere_field(), instancing=False)
+        assert stats.draws == 12 and stats.instanceGroups == 0
+        assert np.abs(grouped.astype(int) - apart.astype(int)).max() <= 1
+
+    def test_fewer_than_the_minimum_draw_singly(self):
+        _image, stats, _counts = self.drawn_stats(scenes.sphere_field()[:4])
+        assert (stats.shapes, stats.draws, stats.instanceGroups) == (3, 3, 0)
+
+    def test_shapes_of_different_radii_are_different_groups(self):
+        def radius(index):
+            return scenes.lit(basenodes.Sphere(radius=0.4 if index % 2 else 0.6), scenes.tint(index, 8))
+
+        _image, stats, _counts = self.drawn_stats([scenes.sun()] + scenes.ring(8, 2.4, radius))
+        assert (stats.draws, stats.instanceGroups, stats.instances) == (2, 2, 8)
+
+    def test_shapes_of_two_textures_are_two_groups(self):
+        first, second = scenes.weave(), scenes.bumps()
+        boxes = scenes.ring(8, 2.4, lambda i: scenes.mapped(
+            basenodes.Box(size=(0.8, 0.8, 0.8)), baseTexture=first if i % 2 else second))
+        _image, stats, _counts = self.drawn_stats([scenes.sun()] + boxes)
+        assert (stats.draws, stats.instanceGroups) == (2, 2)
+
+    def test_a_blended_shape_is_drawn_by_itself(self):
+        _image, stats, _counts = self.drawn_stats(scenes.spheres_among_glass())
+        assert (stats.shapes, stats.draws, stats.instanceGroups, stats.transparent) == (7, 2, 1, 1)
+
+    def test_mirrored_shapes_are_apart_from_the_others(self):
+        _image, stats, _counts = self.drawn_stats(scenes.mirrored_boxes())
+        assert (stats.draws, stats.instanceGroups) == (2, 2)
+
+    def test_a_shape_of_placements_is_a_draw_of_them_all_and_an_empty_one_draws_nothing(self):
+        _image, stats, _counts = self.drawn_stats(scenes.placed_shape())
+        assert (stats.draws, stats.instanceGroups, stats.instances) == (1, 1, 6)
+
+    def test_a_shape_of_two_placements_is_still_a_draw_of_both(self):
+        import numpy as np
+
+        from OpenGLContext.scenegraph.instancedshape import InstancedShape, placement_matrices
+
+        shape = InstancedShape(
+            geometry=basenodes.Box(size=(1, 1, 1)),
+            placements=placement_matrices(translations=np.array([(-1.5, 0, 0), (1.5, 0, 0)], 'f')))
+        image, stats, _counts = self.drawn_stats([scenes.sun(), shape])
+        assert (stats.draws, stats.instances) == (1, 2)
+        assert image[:, :22].any() and image[:, 26:].any() and not image[:, 23:25].any()
+
+    def test_shapes_with_equal_geometry_share_one_mesh_on_the_device(self):
+        field = scenes.sphere_field()
+        shapes = [placed.children[0] for placed in field[1:]]
+        with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            meshes = {id(context._webgpuPass._meshes[shape.geometry]) for shape in shapes}
+        assert len(meshes) == 1
+
+    def test_a_geometry_changed_after_sharing_a_mesh_has_a_mesh_of_its_own(self):
+        field = scenes.sphere_field()
+        shapes = [placed.children[0] for placed in field[1:]]
+        with scene_context(field, size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            shapes[0].geometry.radius = 1.2
+            drawn_image(context)
+            held = context._webgpuPass._meshes
+            assert held[shapes[0].geometry] is not held[shapes[1].geometry]
+            assert held[shapes[1].geometry] is held[shapes[2].geometry]
+            assert context._webgpuPass.stats.instanceGroups == 1
+
+    def test_each_shadow_map_draws_its_casters_instanced(self):
+        _image, stats, counts = self.drawn_stats(scenes.sphere_shadows_of_a_sun())
+        assert counts and all(count == 2 for count in counts), 'the floor, and the eight spheres'
+        assert stats.draws == 2
+
+    def test_a_shadow_map_draws_casters_singly_where_instancing_is_off(self):
+        _image, _stats, counts = self.drawn_stats(scenes.sphere_shadows_of_a_sun(), instancing=False)
+        assert counts and all(count == 9 for count in counts)
+
+    def test_a_still_scene_creates_no_buffers_after_its_first_frame(self, monkeypatch):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        with scene_context(scenes.sphere_field(), size=(32, 32), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            made = []
+            real = webgpudevice.WebGPUDevice.create_buffer
+
+            def counting(self, *args, **kwargs):
+                made.append(args)
+                return real(self, *args, **kwargs)
+
+            monkeypatch.setattr(webgpudevice.WebGPUDevice, 'create_buffer', counting)
+            for _ in range(3):
+                drawn_image(context)
+        assert not made
+
+    def test_groups_past_the_storage_binding_are_drawn_singly(self, monkeypatch):
+        with scene_context(scenes.sphere_field(), size=(32, 32), api='webgpu', ibl='off') as context:
+            monkeypatch.setattr(context.windowsystem.device, 'storage_limit', 5 * 192)
+            drawn_image(context)
+            stats = context._webgpuPass.stats
+        assert (stats.draws, stats.instanceGroups) == (12, 0)
+
+
 class TestBloom:
     def test_a_sky_is_the_same_colour_with_bloom_on_as_off(self):
         scene = scenes.glowing_over_a_sky()[:1] + scenes.sphere()

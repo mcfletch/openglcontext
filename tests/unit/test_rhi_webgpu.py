@@ -500,6 +500,68 @@ class TestMipChains:
             device.create_sampler(mip_levels=0)
 
 
+INSTANCE_SHADER = """
+@group(0) @binding(0) var<storage, read> tints: array<vec4<f32>>;
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c: vec4<f32>, };
+
+// Instance i is a quad over the horizontal band i of four, in the colour tints[i].
+@vertex fn vs(@location(0) pos: vec3<f32>, @builtin(instance_index) i: u32) -> VOut {
+    var o: VOut;
+    o.p = vec4<f32>(pos.x, pos.y * 0.25 + 0.75 - 0.5 * f32(i), 0.5, 1.0);
+    o.c = tints[i];
+    return o;
+}
+
+@fragment fn fs(i: VOut) -> @location(0) vec4<f32> { return i.c; }
+"""
+INSTANCE_LAYOUT = rhi.VertexLayout(stride=12, attributes=(rhi.VertexAttribute('float32x3', 0, 0),))
+
+
+class TestInstanceDraws:
+    """A draw of several instances, and a draw that starts at a later one, read a storage buffer by instance index."""
+
+    TINTS = np.array([(1, 0, 0, 1), (0, 1, 0, 1), (0, 0, 1, 1), (1, 1, 0, 1)], np.float32)
+
+    def instanced(self, device, drawing):
+        pipeline = device.create_pipeline(rhi.PipelineDescription(
+            shader=INSTANCE_SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=(INSTANCE_LAYOUT,),
+            bind_groups=((rhi.BindingLayout(0, 'storage', 'vertex'),),), color_format='rgba8unorm'))
+        group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(
+            0, device.create_buffer(rhi.BufferUsage.STORAGE, data=self.TINTS))])
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        corners = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], np.float32)
+        quad = corners[QUAD_INDICES]
+        frame = device.begin_frame()
+        with frame.render_pass(color, None) as pass_:
+            pass_.set_pipeline(pipeline)
+            pass_.set_bind_group(0, group)
+            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=quad))
+            pass_.set_index_buffer(device.create_buffer(
+                rhi.BufferUsage.INDEX, data=np.arange(6, dtype=np.uint32)))
+            drawing(pass_)
+        device.submit(frame)
+        return device.read_texture(color)
+
+    def bands(self, picture):
+        return [tuple(int(v) for v in picture[row, 4, :3]) for row in (1, 3, 5, 7)]
+
+    def test_each_instance_reads_its_own_record(self, device):
+        picture = self.instanced(device, lambda pass_: pass_.draw_indexed(6, 4))
+        assert self.bands(picture) == [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
+
+    def test_a_draw_can_start_at_a_later_instance(self, device):
+        picture = self.instanced(device, lambda pass_: pass_.draw_indexed(6, 2, first_instance=2))
+        bands = self.bands(picture)
+        assert (0, 0, 255) in bands and (255, 255, 0) in bands
+        assert (255, 0, 0) not in bands and (0, 255, 0) not in bands
+
+    def test_a_draw_of_vertices_starts_at_a_later_instance_too(self, device):
+        picture = self.instanced(device, lambda pass_: pass_.draw(6, 1, first_instance=1))
+        bands = self.bands(picture)
+        assert (0, 255, 0) in bands and (255, 0, 0) not in bands
+
+
 class TestDepthArrays:
     @pytest.fixture
     def maps(self, device):

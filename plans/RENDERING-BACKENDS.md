@@ -537,8 +537,29 @@ the material's transparency. Nineteen parity scenes (each map alone, all togethe
 coordinate set, clamped and repeated edges, a minified noise map, four alpha modes): at most 2 of 255, mean under 0.04. A sphere with a point light and a normal map differs
 from GL at the terminator (up to 18 of 255) because GL shadows it from the point light; that scene runs with shadows off until point-light shadows land.
 
+Increment 2026-11-21 (instancing, branch `wgpu-parity`): opaque shapes that share a mesh, textures, mapping, culling and winding draw
+as one instanced draw (`instancing.build_instance_groups`, `OPENGLCONTEXT_INSTANCE_MIN`, the `instancing` field). Each instance is
+a 192-byte record (model-view, normal matrix, material factors) of a storage buffer read by `instance_index`, so a group takes any
+number of materials; shadow casters of one mesh are one draw per map from a table of matrices. Geometries with equal triangles share
+one device mesh (`webgpuscene.content_key`). `InstancedShape` draws its placements, an empty one draws nothing, and a shape under a
+mirroring matrix has its winding turned (a group splits by it). Eight parity scenes, at most 2 of 255.
+
+Frame cost with instancing, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL, surfaceless EGL, 1280 by 720, spheres of one radius
+and a floor under a sun, image-based light off, completion waited for after each frame, 60 frames a run, three alternating runs under the
+bench lock with the GPU idle before each, median of the run medians in ms):
+
+| Scene | GL, instancing off | WebGPU, off | GL, on | WebGPU, on |
+|---|---|---|---|---|
+| 150 spheres, no shadows | 9.97 | 1.37 | 4.95 | 1.14 |
+| 150 spheres, sun shadow (2 cascades, 2048) | 13.04 | 4.41 | 8.42 | 3.13 |
+| 1500 spheres, no shadows | | | 49.73 | 9.84 |
+| 1500 spheres, sun shadow | | | 65.06 | 24.96 |
+
+WebGPU without instancing draws one shape at a time at 1.37 ms against 1.56 ms before the maps and instancing work (CPU time of a frame 1.30 ms against
+1.43 ms); the 150 shapes are 2 draws with it.
+
 Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
-transmission, order-independent transparency, instancing, the material extensions' maps,
+transmission, order-independent transparency, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

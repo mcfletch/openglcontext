@@ -169,11 +169,11 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(buffer, _Buffer)
         self._pass.set_index_buffer(buffer.wgpu, 'uint32')
 
-    def draw(self, vertex_count: int, instance_count: int = 1) -> None:
-        self._pass.draw(vertex_count, instance_count)
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        self._pass.draw(vertex_count, instance_count, first_instance=first_instance)
 
-    def draw_indexed(self, index_count: int, instance_count: int = 1) -> None:
-        self._pass.draw_indexed(index_count, instance_count)
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        self._pass.draw_indexed(index_count, instance_count, first_instance=first_instance)
 
 
 class _Frame(rhi.Frame):
@@ -226,6 +226,7 @@ class WebGPUDevice(rhi.Device):
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
         self.wgpu: Any = adapter.request_device_sync()
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
+        self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self._open = True
         log.info('WebGPU device on %s', self.description)
 

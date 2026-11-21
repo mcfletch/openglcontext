@@ -288,12 +288,15 @@ class RenderPassEncoder(abc.ABC):
         """Read 32-bit indices from ``buffer``."""
 
     @abc.abstractmethod
-    def draw(self, vertex_count: int, instance_count: int = 1) -> None:
-        """Draw ``vertex_count`` vertices in order."""
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        """Draw ``vertex_count`` vertices in order, ``instance_count`` times.
+
+        A shader's instance index starts at ``first_instance`` and counts up from there.
+        """
 
     @abc.abstractmethod
-    def draw_indexed(self, index_count: int, instance_count: int = 1) -> None:
-        """Draw ``index_count`` indices of the bound index buffer."""
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
+        """Draw ``index_count`` indices of the bound index buffer, ``instance_count`` times from ``first_instance``."""
 
 
 class Frame(abc.ABC):
@@ -323,6 +326,8 @@ class Device(abc.ABC):
     description: str
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
+    #: The most bytes of one storage buffer a bind group can show a shader.
+    storage_limit: int
 
     @abc.abstractmethod
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:

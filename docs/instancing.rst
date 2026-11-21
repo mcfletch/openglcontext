@@ -552,3 +552,32 @@ also casts its shadows with one draw per light. Geometry nodes opt in with
 ``indexedfaceset.py``. The design notes, including hardware-accelerated paths
 not yet implemented (SSBO material arrays, multi-draw-indirect, bindless
 textures), are in ``plans/INSTANCED-GEOMETRY.md``.
+
+.. _instancing-webgpu:
+
+Instancing on WebGPU
+--------------------
+
+The WebGPU pass (``api='webgpu'``, :ref:`webgpu-window-system`) batches with the
+same grouping engine and the same switches. ``build_instance_groups`` groups the
+frame's opaque shapes by mesh, textures, texture mapping, culling and winding, and
+``OPENGLCONTEXT_INSTANCING``, the ``instancing`` field and
+``OPENGLCONTEXT_INSTANCE_MIN`` mean what they mean for GL. Shapes whose geometries
+hold the same triangles (``instanceContentKey()``, or a digest of their arrays)
+draw from one mesh on the device.
+
+What differs from the GL path: each instance has its own model-view, normal
+matrix and material factors in a record of a storage buffer, which the draw
+reads by instance index, so a group has no limit of 73 materials and its
+instances differ in every factor of the object block. A group is one draw whose
+instance range starts at the group's first record. A mirrored shape (a negative
+determinant) is in a group apart from the others, as on GL, and a shape alone
+with a mirroring matrix has its winding turned. An :ref:`InstancedShape
+<instancedshape>` is drawn at each of its placements, whatever their number, and one
+with no placements draws nothing. The shadow depth passes draw the casters of one
+mesh as one instanced draw per shadow map, from a table of their matrices in the
+light's view. A frame's records are kept to the device's storage binding size
+(128 MiB by default, which is 699,050 instances of 192 bytes); the groups past
+that are drawn one shape at a time. Blended shapes are never grouped, as on GL.
+``context._webgpuPass.stats`` counts the frame's shapes, draws, instance groups and
+instances as ``RenderStats`` does for GL.

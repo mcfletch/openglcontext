@@ -26,6 +26,7 @@ import logging
 import os
 import collections
 import weakref
+from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
@@ -36,6 +37,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
+from OpenGLContext.passes.renderstats import RenderStats
 from OpenGLContext.scenegraph import drawproperties, texturemapping
 from OpenGLContext.scenegraph.meshdata import geometry_arrays
 from vrml.x3d import binding
@@ -70,6 +72,16 @@ OBJECT_GROUP = (
     *(rhi.BindingLayout(2 + len(webgpuscene.MAP_CHANNELS) + index, 'sampler', 'fragment')
       for index in range(len(webgpuscene.MAP_CHANNELS))),
 )
+
+
+#: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
+INSTANCED_OBJECT_GROUP = (
+    rhi.BindingLayout(1, 'uniform', 'fragment', dynamic=True),
+    *OBJECT_GROUP[2:],
+    rhi.BindingLayout(14, 'storage', 'both'),
+)
+#: A shadow caster drawn instanced reads the matrix of each instance from a table.
+SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 
 
 SHADOW_GROUP = (
@@ -202,6 +214,8 @@ class _Draw:
         self.background = background
         #: The triangles it draws; None for a line, point or text draw, which draw from the node.
         self.mesh: Any = mesh
+        #: What the instancing module's groups name as their geometry.
+        self.geometry: Any = mesh
         self.block = block
         #: The maps of a lit draw, and its ``Mapping`` block; None for a draw that has none.
         self.resources = resources
@@ -220,6 +234,22 @@ class _Draw:
         #: The byte offsets of its object block and its mapping block, given as the frame is uploaded.
         self.offset = 0
         self.mapping_offset = 0
+        #: What it was made from, for a draw of a shape: the material half of its block, its model-view,
+        #: the placements of an InstancedShape, and the key shapes that draw alike share.
+        self.tail = b''
+        self.model_view: Optional[np.ndarray] = None
+        self.placements: Optional[np.ndarray] = None
+        self.group_key: Any = None
+        #: An instanced draw: ``instances`` records, the first of them at ``first_instance`` of the
+        #: table the frame uploads, and the bytes of those records, which it has in place of a block.
+        self.instanced = False
+        self.instances = 1
+        self.first_instance = 0
+        self.instance_blocks = b''
+
+    def instancePlacements(self) -> Optional[np.ndarray]:
+        """The placements the shape stands for, or None for a shape of one draw: what the instancing module counts by."""
+        return self.placements
 
 
 class _Found:
@@ -246,6 +276,8 @@ class _Static:
         self.resources: Optional[_Resources] = None
         self.mapping: Optional[bytes] = None
         self.extras = False
+        #: What two shapes share when one instanced draw can draw them both, or None for a shape that draws alone.
+        self.group_key: Any = None
         self.cull = 'none'
         self.front_face = 'ccw'
         self.blended = False
@@ -259,6 +291,14 @@ class _Static:
 
 
 _STATIC_KEY = 'webgpu.shape'
+
+
+def _placed_worlds(draw: _Draw) -> Iterable[np.ndarray]:
+    """The world matrix of each instance a draw stands for: its own, or one for each placement."""
+    world = _world_of(draw)
+    if draw.placements is None:
+        return (world,)
+    return list(np.matmul(np.asarray(draw.placements, dtype=np.float64).reshape(-1, 4, 4), world))
 
 
 def _world_of(draw: _Draw) -> np.ndarray:
@@ -305,11 +345,20 @@ class _Planned:
         #: For each map: the ``Frame`` block its pass reads and its casters.
         self.layer_blocks: list[bytes] = []
         self.layer_draws: list[list[_Draw]] = []
+        #: The draws that cast shadows, whether or not the colour pass draws them instanced.
+        self.casters: list[_Draw] = []
 
 
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view."""
     return _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+
+
+def _shadow_instances(mesh: _Mesh, records: bytes, count: int) -> _Draw:
+    """A shadow map's one draw of ``count`` casters of ``mesh``, whose matrices in the light's view are ``records``."""
+    draw = _Draw(mesh, b'', None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.instanced, draw.instances, draw.instance_blocks = True, count, records
+    return draw
 
 
 class WebGPUPass:
@@ -325,6 +374,14 @@ class WebGPUPass:
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
         self._resources: 'weakref.WeakValueDictionary[tuple, _Resources]' = weakref.WeakValueDictionary()
         self._mappings: Optional[rhi.Buffer] = None
+        #: Meshes by what they hold (:func:`~OpenGLContext.passes.webgpuscene.content_key`), so geometries
+        #: with the same triangles draw from one, and the tables of every instance's record the frame uploads.
+        self._contents: 'weakref.WeakValueDictionary[tuple, _Mesh]' = weakref.WeakValueDictionary()
+        self._instances: Optional[rhi.Buffer] = None
+        self._caster_views: Optional[rhi.Buffer] = None
+        #: What the last frame cost, counted as the GL pass counts it, and the draws of each shadow map.
+        self.stats = RenderStats()
+        self.layer_draw_counts: list[int] = []
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
             weakref.WeakKeyDictionary())
         #: Line and point vertices on the device, with the bytes they were made from.
@@ -368,6 +425,7 @@ class WebGPUPass:
         self._used_groups = {}
         frame = device.begin_frame()
         maps = self.shadow_maps(device, planned.shadows)
+        self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
         for index, layer_draws in enumerate(planned.layer_draws):
             with frame.render_pass(None, maps, depth_layer=index) as encoder:
                 self.encode(device, encoder, layer_draws, 1 + index, maps)
@@ -390,6 +448,9 @@ class WebGPUPass:
         self._meshes = weakref.WeakKeyDictionary()
         self._textures = weakref.WeakKeyDictionary()
         self._resources = weakref.WeakValueDictionary()
+        self._contents = weakref.WeakValueDictionary()
+        self._instances = None
+        self._caster_views = None
         self._skies = weakref.WeakKeyDictionary()
         self._samplers.clear()
         self._white = None
@@ -456,10 +517,18 @@ class WebGPUPass:
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom)
         sky_draw = self.sky_draw(device, walked, model_view)
 
+        self.stats.reset()
         draws = self.shape_draws(device, walked.shapes, model_view)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
+        casters = [d for d in draws if d.caster]
+        opaque = self.collapse(device, opaque)
         planned = _Planned(([sky_draw] if sky_draw is not None else []) + opaque + blended, frame_block)
+        planned.casters = casters
+        self.stats.shapes = len(draws)
+        self.stats.opaque = len(opaque)
+        self.stats.transparent = len(blended)
+        self.stats.draws = len(opaque) + len(blended)
         planned.bloom = bloom
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
@@ -472,7 +541,7 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
-        if not casting or not any(d.caster for d in planned.draws):
+        if not casting or not planned.casters:
             return
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
         cascades = int(renderoptions.number(
@@ -489,12 +558,19 @@ class WebGPUPass:
             return
         planned.shadows = plan
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
-        casters = [d for d in planned.draws if d.caster]
+        groups: list[tuple[Any, list[_Draw]]] = []
+        casters = planned.casters
+        if self.instancing_enabled():
+            groups, casters = webgpuscene.caster_groups(planned.casters, self.instance_minimum())
         for layer in plan.layers:
+            view = np.asarray(layer.view, dtype=np.float64)
             planned.layer_blocks.append(webgpuscene.pack_layer_frame(webgpuscene.webgpu_clip(layer.projection)))
-            planned.layer_draws.append([
-                _shadow_draw(d, webgpuscene.pack_depth_object(
-                    np.dot(_world_of(d), np.asarray(layer.view, dtype=np.float64)))) for d in casters])
+            drawn = [_shadow_instances(mesh, webgpuscene.caster_views(
+                         (matrix for d in members for matrix in _placed_worlds(d)), view),
+                         sum(1 if d.placements is None else len(d.placements) for d in members))
+                     for mesh, members in groups]
+            drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(_world_of(d), view))) for d in casters]
+            planned.layer_draws.append(drawn)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray
                     ) -> tuple[tuple[int, float, float], np.ndarray]:
@@ -581,7 +657,7 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
-            if static.kind != 'none':
+            if static.kind != 'none' and not getattr(shape, 'drawsNothing', lambda: False)():
                 entries.append((shape, static, matrix))
         # The scenegraph answers a path's transform from the matrix object it gave last, which
         # it holds weakly: keeping this frame's is what lets the next frame's ask hit.
@@ -592,6 +668,7 @@ class WebGPUPass:
         heads = webgpuscene.object_heads(stack)
         centres = np.asarray([e[1].centre for e in entries])
         depths = np.einsum('ni,nij->nj', centres, stack)[:, 2]
+        mirrors = webgpuscene.mirrored(stack)
         draws = []
         for index, (shape, static, matrix) in enumerate(entries):
             world = np.asarray(matrix, dtype=np.float64)
@@ -604,13 +681,81 @@ class WebGPUPass:
             else:
                 block = heads[index] + static.tail
                 made = [_Draw(static.mesh, block, static.resources, static.cull,
-                              static.front_face, static.blended, float(depths[index]), kind=static.kind,
+                              webgpuscene.turned_front_face(static.front_face, bool(mirrors[index])),
+                              static.blended, float(depths[index]), kind=static.kind,
                               mapping=static.mapping, extras=static.extras)]
+                made[0].tail = static.tail
+                made[0].model_view = stack[index]
+                made[0].group_key = static.group_key
+                placements = getattr(shape, 'instancePlacements', None)
+                made[0].placements = None if placements is None else placements()
             for each in made:
                 each.world = world
                 each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
                 draws.append(each)
         return draws
+
+    def instancing_enabled(self) -> bool:
+        """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
+        return renderoptions.flag(self.context, 'instancing', renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+
+    @staticmethod
+    def instance_minimum() -> int:
+        """The fewest instances worth one instanced draw: ``OPENGLCONTEXT_INSTANCE_MIN``, 4 where it is unset."""
+        return int(renderoptions.env_number_once('OPENGLCONTEXT_INSTANCE_MIN', 4, integer=True))
+
+    def collapse(self, device: rhi.Device, draws: list[_Draw]) -> list[_Draw]:
+        """``draws`` with the opaque shapes that draw alike collapsed into instanced draws, as the GL pass collapses them.
+
+        Shapes share one draw where they have the same mesh, textures and mapping, the same culling and
+        winding once placed, and are not blended; their placements and material factors differ.  The
+        groups come first, then what is left, in scene order.  A group has at least
+        ``OPENGLCONTEXT_INSTANCE_MIN`` instances (4 by default), and a shape of placements is
+        a group of its own whatever its count.  The records of a frame are kept to the device's
+        storage binding size, and the groups past that are left as single draws.
+        """
+        if not draws or not self.instancing_enabled():
+            return draws
+        from OpenGLContext.passes import instancing  # noqa: PLC0415 the instancing module imports GL
+
+        records = [(None, d.model_view, d.world, None, None, d) for d in draws]
+        groups, left = instancing.build_instance_groups(
+            records, min_instances=self.instance_minimum(), key=lambda d: d.group_key,
+            instanceable=lambda d: d.group_key is not None and d.kind == 'mesh')
+        singles = [record[5] for record in left]
+        # A shape that stands for placements draws them all or nothing: a group of its own where it is alone.
+        for record in [r for r in left if r[5].placements is not None]:
+            singles.remove(record[5])
+            groups.append(instancing.InstanceGroup(record[5].group_key, record[5].mesh, None, [record]))
+        capacity = max(1, device.storage_limit // webgpuscene.OBJECT_BYTES)
+        made: list[_Draw] = []
+        used = 0
+        for group in groups:
+            members = [record[5] for record in group.members]
+            count = len(group)
+            if used + count > capacity:
+                singles.extend(members)
+                continue
+            used += count
+            made.append(self.instanced_draw(members, count))
+            self.stats.instanceGroups += 1
+            self.stats.instances += count
+        order = {draw: index for index, draw in enumerate(draws)}
+        singles.sort(key=order.__getitem__)
+        return made + singles
+
+    @staticmethod
+    def instanced_draw(members: list[_Draw], count: int) -> _Draw:
+        """One draw of ``members``, ``count`` instances counting each placement, in place of a draw each."""
+        head = members[0]
+        draw = _Draw(head.mesh, b'', head.resources, head.cull, head.front_face, False, head.depth,
+                     kind='mesh', mapping=head.mapping, extras=head.extras)
+        draw.instanced, draw.instances = True, count
+        draw.instance_blocks = b''.join(
+            member.block if member.placements is None
+            else webgpuscene.placed_blocks(member.model_view, member.placements, member.tail)
+            for member in members)
+        return draw
 
     def static_for(self, device: rhi.Device, shape: Any) -> _Static:
         """What ``shape`` draws with: the one made for an earlier frame while no field it was made from has been set."""
@@ -639,7 +784,11 @@ class WebGPUPass:
             return _Static(device, 'none')
         mesh = self._meshes.get(geometry)
         if mesh is None or not mesh.matches(arrays):
-            mesh = self._meshes[geometry] = _Mesh(device, arrays)
+            key = webgpuscene.content_key(geometry, arrays)
+            shared = self._contents.get(key)
+            if shared is None:
+                shared = self._contents[key] = _Mesh(device, arrays)
+            mesh = self._meshes[geometry] = shared
         static = _Static(device, 'mesh')
         static.mesh = mesh
         appearance = shape.appearance or None
@@ -661,6 +810,8 @@ class WebGPUPass:
         static.front_face = 'ccw' if bool(getattr(geometry, 'ccw', True)) else 'cw'
         static.blended = alpha_mode == 'BLEND'
         static.centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
+        static.group_key = (static.mesh, static.resources, static.mapping, static.extras, static.cull,
+                            static.front_face)
         return static
 
     def map_textures(self, device: rhi.Device, material: Any, static: _Static) -> dict[str, Optional[_Map]]:
@@ -831,7 +982,8 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
-        key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras)
+        key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
+               draw.instanced)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -852,15 +1004,20 @@ class WebGPUPass:
                 entries = ('point_vertex', 'line_fragment')
                 layouts = (webgpuscene.POINT_LAYOUT,)
             elif draw.kind == 'shadow':
-                entries = ('shadow_vertex', None)
+                entries = ('shadow_instanced_vertex' if draw.instanced else 'shadow_vertex', None)
                 layouts = (webgpuscene.VERTEX_LAYOUT,)
                 depth = SHADOW_DEPTH_BIAS
                 color, depth_format = None, SHADOW_FORMAT
+                if draw.instanced:
+                    groups = (FRAME_GROUP, SHADOW_INSTANCED_GROUP)
             else:
-                entries = ('vertex_mapped' if draw.extras else 'vertex_main', 'fragment_main')
+                stem = 'vertex_instanced' if draw.instanced else 'vertex_main'
+                entries = (stem + '_mapped' if draw.extras and draw.instanced
+                           else 'vertex_mapped' if draw.extras else stem,
+                           'fragment_instanced' if draw.instanced else 'fragment_main')
                 layouts = ((webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT) if draw.extras
                            else (webgpuscene.VERTEX_LAYOUT,))
-                groups = (FRAME_GROUP, OBJECT_GROUP, SHADOW_GROUP)
+                groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP)
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=groups,
@@ -870,15 +1027,16 @@ class WebGPUPass:
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
-                  key: tuple, entries: list[Any], used: dict[tuple, rhi.BindGroup]) -> rhi.BindGroup:
+                  key: tuple, entries: Callable[[], list[Any]], used: dict[tuple, rhi.BindGroup]) -> rhi.BindGroup:
         """The bind group of ``key``: the one made for an earlier frame where there is one.
 
+        ``entries`` makes the bindings, and is called only where the group is made.
         What a frame does not ask for is let go: ``used`` is the next frame's
         table, so a texture that has been replaced is not held by a group.
         """
         group = self._groups.get(key)
         if group is None:
-            group = device.create_bind_group(pipeline, index, entries)
+            group = device.create_bind_group(pipeline, index, entries())
         used[key] = group
         return group
 
@@ -891,7 +1049,7 @@ class WebGPUPass:
         """
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
-        lists = [planned.draws, *planned.layer_draws]
+        lists = [[d for d in each if not d.instanced] for each in (planned.draws, *planned.layer_draws)]
         total = sum(len(each) for each in lists)
         needed = stride * total
         if total:
@@ -908,6 +1066,11 @@ class WebGPUPass:
                     at += stride
             self._objects.write(bytes(blocks))
         self.upload_mappings(device, planned.draws)
+        self._instances = self.upload_instances(
+            device, self._instances, planned.draws, webgpuscene.OBJECT_BYTES, rhi.BufferUsage.STORAGE)
+        self._caster_views = self.upload_instances(
+            device, self._caster_views, [d for each in planned.layer_draws for d in each], 64,
+            rhi.BufferUsage.STORAGE)
         frames = [planned.frame_block, *planned.layer_blocks]
         self._frame_stride = -(-webgpuscene.FRAME_BYTES // align) * align
         wanted = self._frame_stride * len(frames)
@@ -923,6 +1086,29 @@ class WebGPUPass:
             self._shadow_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=webgpushadow.SHADOWS_BYTES)
             self._groups.clear()
         self._shadow_buffer.write(planned.shadow_block)
+
+    def upload_instances(self, device: rhi.Device, held: Optional[rhi.Buffer], draws: list[_Draw], record: int,
+                         usage: rhi.BufferUsage) -> Optional[rhi.Buffer]:
+        """Write the records of ``draws``' instances into one table, ``record`` bytes each, and give each draw its first.
+
+        Returns the buffer the table is in, ``held`` while it is large enough and a larger one when it is not;
+        None where no draw is instanced and there is nothing to read from it.
+        """
+        instanced = [d for d in draws if d.instanced]
+        if not instanced:
+            return held
+        at = 0
+        for draw in instanced:
+            draw.first_instance = at
+            at += draw.instances
+        data = b''.join(d.instance_blocks for d in instanced)
+        assert len(data) == at * record, 'every instance has a record of %d bytes' % record
+        if held is None or held.size < len(data):
+            held = device.create_buffer(usage, size=min(max(len(data), 2 * (held.size if held else 0)),
+                                                         max(device.storage_limit, len(data))))
+            self._groups.clear()
+        held.write(data)
+        return held
 
     def upload_mappings(self, device: rhi.Device, draws: list[_Draw]) -> None:
         """Write the distinct mapping blocks of the frame's lit draws, one to each ``uniform_alignment`` step.
@@ -1019,12 +1205,12 @@ class WebGPUPass:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('post-settings', pipeline),
-                    [rhi.BufferBinding(0, post, size=POST_BYTES)], used),
+                    lambda: [rhi.BufferBinding(0, post, size=POST_BYTES)], used),
                     offsets=(block * stride,))
                 encoder.set_bind_group(1, self.group_for(
                     device, pipeline, 1, ('post-images', pipeline, image, glow),
-                    [rhi.TextureBinding(0, image), rhi.SamplerBinding(1, sampler),
-                     rhi.TextureBinding(2, glow)], used))
+                    lambda: [rhi.TextureBinding(0, image), rhi.SamplerBinding(1, sampler),
+                             rhi.TextureBinding(2, glow)], used))
                 encoder.draw(3)
 
         bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
@@ -1043,7 +1229,8 @@ class WebGPUPass:
         if not draws:
             return
         system = self.context.windowsystem
-        assert self._frame_buffer is not None and self._objects is not None and self._shadow_buffer is not None
+        frames, shadows = self._frame_buffer, self._shadow_buffer
+        assert frames is not None and shadows is not None
         if 'shadow' not in self._samplers:
             self._samplers['shadow'] = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
         used = self._used_groups
@@ -1051,37 +1238,22 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         for draw in draws:
             pipeline = self.pipeline(device, system, draw)
-            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras)
+            kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
                     device, pipeline, 0, ('frame', kind),
-                    [rhi.BufferBinding(0, self._frame_buffer, size=webgpuscene.FRAME_BYTES)], used),
+                    lambda: [rhi.BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)], used),
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
                     encoder.set_bind_group(2, self.group_for(
                         device, pipeline, 2, ('shadows', kind, maps),
-                        [rhi.BufferBinding(0, self._shadow_buffer),
-                         rhi.TextureBinding(1, maps),
-                         rhi.SamplerBinding(2, self._samplers['shadow'])], used))
+                        lambda: [rhi.BufferBinding(0, shadows),
+                                 rhi.TextureBinding(1, maps),
+                                 rhi.SamplerBinding(2, self._samplers['shadow'])], used))
                 current = pipeline
                 bound = None
-            resources = draw.resources
-            if resources is None:
-                encoder.set_bind_group(1, self.group_for(
-                    device, pipeline, 1, ('object', kind),
-                    [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES)], used),
-                    offsets=(draw.offset,))
-            else:
-                assert self._mappings is not None
-                encoder.set_bind_group(1, self.group_for(
-                    device, pipeline, 1, ('object', kind, resources),
-                    [rhi.BufferBinding(0, self._objects, size=webgpuscene.OBJECT_BYTES),
-                     rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
-                     *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
-                     *(rhi.SamplerBinding(2 + len(resources.textures) + index, sampler)
-                       for index, sampler in enumerate(resources.samplers))], used),
-                    offsets=(draw.offset, draw.mapping_offset))
+            self.bind_object(device, encoder, pipeline, draw, kind)
             if draw.mesh is not bound:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
                 if draw.extras:
@@ -1095,4 +1267,43 @@ class WebGPUPass:
             elif draw.kind == 'point':
                 encoder.draw(6, draw.mesh.vertex_count)
             else:
-                encoder.draw_indexed(draw.mesh.index_count)
+                encoder.draw_indexed(draw.mesh.index_count, draw.instances, draw.first_instance)
+
+    def bind_object(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, pipeline: rhi.Pipeline,
+                    draw: _Draw, kind: tuple) -> None:
+        """Bind group 1 for ``draw``: its object block, its maps and mapping, or the table of its instances."""
+        used = self._used_groups
+        resources = draw.resources
+        if draw.instanced:
+            held = self._caster_views if draw.kind == 'shadow' else self._instances
+            assert held is not None
+            table: rhi.Buffer = held
+            if resources is None:
+                encoder.set_bind_group(1, self.group_for(
+                    device, pipeline, 1, ('instances', kind), lambda: [rhi.BufferBinding(15, table)], used))
+                return
+            encoder.set_bind_group(1, self.group_for(
+                device, pipeline, 1, ('instances', kind, resources),
+                lambda: self.map_bindings(resources, [rhi.BufferBinding(14, table)]), used),
+                offsets=(draw.mapping_offset,))
+            return
+        objects = self._objects
+        assert objects is not None
+        if resources is None:
+            encoder.set_bind_group(1, self.group_for(
+                device, pipeline, 1, ('object', kind),
+                lambda: [rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], used),
+                offsets=(draw.offset,))
+            return
+        encoder.set_bind_group(1, self.group_for(
+            device, pipeline, 1, ('object', kind, resources),
+            lambda: self.map_bindings(resources, [rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)]),
+            used), offsets=(draw.offset, draw.mapping_offset))
+
+    def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
+        """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
+        assert self._mappings is not None
+        count = len(resources.textures)
+        return [*extra, rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
+                *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
+                *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers))]
