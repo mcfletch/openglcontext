@@ -295,13 +295,18 @@ at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
 of GL's ``ibl='analytic'``: ``off`` draws the flat ambient fill, ``analytic``,
 ``auto`` and ``full`` draw the sky (``full`` is the sky as well, since there is no
 prefiltered probe), a document's own lighting draws none, and ``iblIntensity`` and
-``iblStudioFill`` scale it as they do on GL.  The
+``iblStudioFill`` scale it as they do on GL.  Bloom (``bloom`` and
+``OPENGLCONTEXT_BLOOM``) draws the scene as linear HDR into a half-float target,
+blurs what is brighter than 1 at half size (five horizontal and five vertical
+passes) and composites it at strength 0.6 through the frame's tone curve and
+encoding, as ``bloom.py`` does; a gradient sky and line and point colours keep
+the colour they have without bloom.  The
 lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
 What it does not draw yet: textured and cube backgrounds, transparent backgrounds, line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, shadows of point lights and of a spot wider than one perspective map (these take a cube map on GL), text casting no shadow,
-a prefiltered environment probe, bloom,
+a prefiltered environment probe,
 transmission, order-independent transparency, instancing, normal and the other
 material maps, X3D's Phong lighting for a document, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture

@@ -136,7 +136,8 @@ def object_tail(factors: dict, alpha: float, textured: bool, vertex_colours: boo
     answer for the shape's material; ``alpha`` is its opacity.
     """
     base = tuple(float(v) for v in factors['base_color'][:3]) + (float(alpha),)
-    emissive = tuple(float(v) for v in factors['emissive'][:3]) + (0.0,)
+    strength = float(factors.get('emissive_strength', 1.0))
+    emissive = tuple(float(v) * strength for v in factors['emissive'][:3]) + (0.0,)
     params = (float(factors['metallic']), float(factors['roughness']),
               1.0 if textured else 0.0, 1.0 if vertex_colours else 0.0)
     flags = (1.0 if factors.get('unlit') else 0.0, 0.0, 0.0, 0.0)
@@ -283,7 +284,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
                exposure: float, tone_curve: int, linear: bool, document: bool = False,
                fog: Optional[tuple[int, float, Sequence[float]]] = None,
                viewport: Sequence[float] = (1.0, 1.0),
-               ibl: tuple[int, float, float] = (0, 1.0, 1.0), eye_to_world: Any = None) -> bytes:
+               ibl: tuple[int, float, float] = (0, 1.0, 1.0), eye_to_world: Any = None,
+               hdr: bool = False) -> bytes:
     """The frame's ``Frame`` block: projection, fill light, display settings, fog and lights.
 
     ``document`` says the scene is drawn by X3D's rules, which tone-maps what a
@@ -292,7 +294,8 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
     size in pixels, which a point's size in pixels is placed against.  ``ibl`` is the
     environment light's mode (0 off, 1 the analytic sky), its intensity and the
     studio fill of a non-metal, and ``eye_to_world`` the inverse of the camera's
-    view, which turns an eye-space direction into the sky's.
+    view, which turns an eye-space direction into the sky's.  ``hdr`` draws linear
+    colour for the bloom composite to tone-map.
     """
     held = list(lights)[:MAX_LIGHTS]
     mode, density, colour = fog if fog is not None else (0, 0.0, (0.0, 0.0, 0.0))
@@ -300,7 +303,7 @@ def pack_frame(clip: Any, lights: Sequence[LightRecord], ambient: Sequence[float
         (float(ambient[0]), float(ambient[1]), float(ambient[2]), 1.0 if document else 0.0),
         (float(exposure), float(tone_curve), 1.0 if linear else 0.0, float(len(held))),
         (float(colour[0]), float(colour[1]), float(colour[2]), float(density)),
-        (float(mode), float(viewport[0]), float(viewport[1]), 0.0),
+        (float(mode), float(viewport[0]), float(viewport[1]), 1.0 if hdr else 0.0),
         (float(ibl[0]), float(ibl[1]), float(ibl[2]), 0.0),
     ], dtype=np.float32).tobytes()
     head += matrix_bytes(np.eye(4) if eye_to_world is None else eye_to_world)

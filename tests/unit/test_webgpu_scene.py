@@ -491,6 +491,12 @@ class TestObjectHeads:
         assert heads[2] == scene.matrix_bytes(stack[2]) + scene.normal_matrix_bytes(stack[2])
         assert heads[1] == scene.matrix_bytes(stack[1]) + scene.normal_matrix_bytes(stack[1])
 
+    def test_the_emissive_colour_is_scaled_by_its_strength(self):
+        factors = {'base_color': (1, 1, 1), 'emissive': (0.5, 0.25, 0.0), 'emissive_strength': 4.0,
+                   'metallic': 0.0, 'roughness': 1.0}
+        tail = np.frombuffer(scene.object_tail(factors, 1.0, False, False), np.float32).reshape(4, 4)
+        assert tail[1].tolist() == [2.0, 1.0, 0.0, 0.0]
+
     def test_a_head_and_a_tail_are_an_object_block(self):
         factors = {'base_color': (0.5, 0.25, 1.0), 'emissive': (0.0, 0.5, 0.0), 'metallic': 0.3, 'roughness': 0.6}
         moved = self.matrices()[0]

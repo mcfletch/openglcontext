@@ -285,6 +285,25 @@ def sky_and_two_lights():
     return two_lights()
 
 
+def glowing(strength=4.0, colour=(1.0, 0.8, 0.3)):
+    material = basenodes.PhysicalMaterial(baseColor=(0.2, 0.2, 0.2), emissiveColor=colour,
+                                          emissiveStrength=strength)
+    return [sun(), basenodes.Shape(appearance=basenodes.Appearance(material=material),
+                                   geometry=basenodes.Sphere(radius=1.2))]
+
+
+def glowing_beside_a_dim_sphere():
+    near = basenodes.Transform(translation=(-2.2, 0, 0), children=[lit(basenodes.Sphere(radius=0.9))])
+    far = basenodes.Transform(translation=(2.2, 0, 0), children=glowing(8.0, (0.3, 0.6, 1.0))[1:])
+    return [sun(), near, far]
+
+
+def glowing_over_a_sky():
+    return [basenodes.Background(skyColor=[(0.1, 0.2, 0.6), (0.7, 0.8, 1.0)], skyAngle=[1.5],
+                                 groundColor=[(0.2, 0.15, 0.1), (0.05, 0.05, 0.05)], groundAngle=[1.5])] \
+        + glowing()
+
+
 SCENES = {
     'box': box,
     'sphere': sphere,
@@ -328,10 +347,20 @@ SCENES = {
     'analytic sky and no lights': sky_without_lights,
     'analytic sky and two lights': sky_and_two_lights,
     'analytic sky at half strength': sky_on_a_metal_sphere,
+    'bloom of a glowing sphere': glowing,
+    'bloom of two spheres': glowing_beside_a_dim_sphere,
+    'bloom of a lit sphere': sphere,
+    'bloom at a stronger exposure': glowing,
+    'bloom with the hill curve': glowing,
 }
 
 #: Definition fields a scene is drawn with, beside the image-based light being off.
 DEFINITIONS = {
+    'bloom of a glowing sphere': {'bloom': True},
+    'bloom of two spheres': {'bloom': True},
+    'bloom of a lit sphere': {'bloom': True},
+    'bloom at a stronger exposure': {'bloom': True, 'exposure': 2.0},
+    'bloom with the hill curve': {'bloom': True, 'toneMapping': 'aces_hill'},
     'analytic sky on a sphere': {'ibl': 'analytic'},
     'analytic sky on a metal sphere': {'ibl': 'analytic'},
     'analytic sky on a rough metal sphere': {'ibl': 'analytic'},

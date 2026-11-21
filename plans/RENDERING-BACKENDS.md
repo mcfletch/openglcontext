@@ -432,6 +432,14 @@ gradient for diffuse and reflection, Karis' split-sum fit, `iblIntensity`, `iblS
 camera's eye-to-world matrix in the `Frame` block. Six parity scenes (diffuse sphere, metal, rough metal, no lights,
 two lights, half strength): identical to GL, largest difference 0 of 255.
 
+Increment 2026-11-21 (bloom): the frame is drawn as linear HDR into rgba16float (`Frame.extras.w`), then `shaders/bloom.wgsl`
+runs the bright pass, ten blur passes between two half-size targets and the composite (tone curve, sRGB where the frame is
+encoded), with `bloom.py`'s threshold, strength and iteration count. An emissive colour is now scaled by `emissiveStrength`
+on WebGPU as on GL. Five parity scenes (glowing sphere, two spheres, a stronger exposure, the hill curve, a lit sphere with
+nothing bright): at most 1 of 255, mean under 0.004. Desktop GL draws a gradient `Background` lighter with bloom on (its sky
+shader does not know `hdrOutput`, so the composite tone-maps display colours as if they were linear); WebGPU keeps the sky as
+it is without bloom, and the pair is not a parity scene. That GL behaviour is open.
+
 Frame cost, 2026-11-21 (Radeon 8060S, RADV for WebGPU and radeonsi for GL on a surfaceless EGL context, 1280 by 720, 150 lit
 spheres under a sun and a floor, image-based light off, `glFinish` and `queue.on_submitted_work_done_sync()` after each
 frame, 80 frames a run, GPU idle before each run (gtt 108 MB, busy 0 to 5%), three alternating pairs under the bench lock,
@@ -456,7 +464,7 @@ pass it. The base loop draws `OPENGLCONTEXT_AUTO_EXIT_FRAMES` frames in an offsc
 including a subprocess run of a context under the loop).
 
 Not drawn on WebGPU: textured and cube backgrounds, transparent backgrounds, point-light shadows, a prefiltered environment probe,
-bloom, transmission, order-independent transparency, instancing, normal and other material maps,
+transmission, order-independent transparency, instancing, normal and other material maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

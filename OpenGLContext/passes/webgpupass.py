@@ -74,6 +74,52 @@ SHADOW_FORMAT = 'depth32float'
 SHADOW_DEPTH_BIAS = rhi.DepthState(write=True, compare='less', bias=4, slope_bias=2.0)
 
 
+#: The linear HDR format the scene is drawn in while bloom is on, and the bloom chain's.
+HDR_FORMAT = 'rgba16float'
+
+POST_UNIFORM_GROUP = (rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),)
+POST_IMAGE_GROUP = (
+    rhi.BindingLayout(0, 'texture', 'fragment'),
+    rhi.BindingLayout(1, 'sampler', 'fragment'),
+    rhi.BindingLayout(2, 'texture', 'fragment'),
+)
+#: Bytes of one post-process block: settings, direction and bounds, four floats each.
+POST_BYTES = 48
+
+_BLOOM_SHADER: Optional[str] = None
+
+
+def bloom_source() -> str:
+    """The WGSL of the bloom chain, read once."""
+    global _BLOOM_SHADER
+    if _BLOOM_SHADER is None:
+        with open(os.path.join(SHADER_DIR, 'bloom.wgsl'), encoding='utf-8') as handle:
+            _BLOOM_SHADER = handle.read()
+    return _BLOOM_SHADER
+
+
+class _Bloom:
+    """The scene's HDR target and the two half-size targets the glow is blurred between."""
+
+    def __init__(self, device: rhi.Device, width: int, height: int) -> None:
+        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+        self.size = (width, height)
+        self.half = (max(1, width // 2), max(1, height // 2))
+        self.scene = device.create_texture(width, height, HDR_FORMAT, usage)
+        self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage),
+                     device.create_texture(*self.half, HDR_FORMAT, usage))
+
+
+def color_format_of(texture: rhi.Texture) -> str:
+    """The format of a colour target."""
+    return texture.format
+
+
+def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
+    """The texture coordinates of the first and last texel centres of a texture ``size`` pixels square-on."""
+    return (0.5 / size[0], 0.5 / size[1], 1.0 - 0.5 / size[0], 1.0 - 0.5 / size[1])
+
+
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
@@ -192,6 +238,10 @@ class _Planned:
     def __init__(self, draws: list[_Draw], frame_block: bytes) -> None:
         self.draws = draws
         self.frame_block = frame_block
+        #: Whether the frame is drawn as linear HDR and bloomed, and the tone curve and encoding it ends in.
+        self.bloom = False
+        self.tone = 0
+        self.linear = False
         self.shadows: Optional[webgpushadow.ShadowPlan] = None
         self.shadow_block = bytes(webgpushadow.SHADOWS_BYTES)
         #: For each map: the ``Frame`` block its pass reads and its casters.
@@ -239,6 +289,10 @@ class WebGPUPass:
         self._viewpoint_paths: list[Any] = []
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
         self._maps: Optional[rhi.Texture] = None
+        self._bloom: Optional[_Bloom] = None
+        self._post_buffer: Optional[rhi.Buffer] = None
+        #: Whether the colour pass being encoded draws linear HDR.
+        self._hdr = False
         self._no_maps: Optional[rhi.Texture] = None
         self._shadow_buffer: Optional[rhi.Buffer] = None
 
@@ -256,8 +310,13 @@ class WebGPUPass:
         for index, layer_draws in enumerate(planned.layer_draws):
             with frame.render_pass(None, maps, depth_layer=index) as encoder:
                 self.encode(device, encoder, layer_draws, 1 + index, maps)
-        with frame.render_pass(system.color, system.depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+        self._hdr = planned.bloom
+        chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
+        target = system.color if chain is None else chain.scene
+        with frame.render_pass(target, system.depth, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
             self.encode(device, encoder, planned.draws, 0, maps)
+        if chain is not None:
+            self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
         device.submit(frame)
         context.presentFrame()
@@ -278,6 +337,8 @@ class WebGPUPass:
         self._pages = None
         self._layouts.clear()
         self._maps = None
+        self._bloom = None
+        self._post_buffer = None
         self._no_maps = None
         self._shadow_buffer = None
 
@@ -321,19 +382,23 @@ class WebGPUPass:
                      and len(lamps) < webgpuscene.MAX_LIGHTS)
         lights = webgpuscene.light_records(lamps, headlight)
         sky = self.environment(context, shown.document, bool(lamps), model_view)
+        bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         frame_block = webgpuscene.pack_frame(
             webgpuscene.webgpu_clip(projection), lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=context.windowsystem.drawableSize(),
-            ibl=sky[0], eye_to_world=sky[1])
+            ibl=sky[0], eye_to_world=sky[1], hdr=bloom)
         sky_draw = self.sky_draw(device, walked, model_view)
 
         draws = self.shape_draws(device, walked.shapes, model_view)
         opaque = [d for d in draws if not d.blended]
         blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
         planned = _Planned(([sky_draw] if sky_draw is not None else []) + opaque + blended, frame_block)
+        planned.bloom = bloom
+        planned.tone = tonemapping.operator_code(shown.operator)
+        planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
@@ -655,14 +720,14 @@ class WebGPUPass:
 
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
-        key = (draw.kind, draw.blended, draw.cull, draw.front_face)
+        key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow')
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
             topology = 'triangle-list'
             depth = rhi.DepthState(write=not draw.blended, compare='less')
             groups = (FRAME_GROUP, OBJECT_GROUP)
-            color: Optional[str] = COLOR_FORMAT
+            color: Optional[str] = HDR_FORMAT if self._hdr else COLOR_FORMAT
             depth_format = DEPTH_FORMAT
             if draw.kind == 'background':
                 entries: tuple[str, Optional[str]] = ('background_vertex', 'background_fragment')
@@ -761,6 +826,76 @@ class WebGPUPass:
             self._groups.clear()
         assert self._maps is not None
         return self._maps
+
+    def bloom_chain(self, device: rhi.Device, width: int, height: int) -> _Bloom:
+        """The bloom targets for a frame of this size, made again when it changes."""
+        if self._bloom is None or self._bloom.size != (width, height):
+            self._bloom = _Bloom(device, width, height)
+            self._groups.clear()
+        return self._bloom
+
+    def post_pipeline(self, device: rhi.Device, name: str, entry: str, target: str) -> rhi.Pipeline:
+        key = ('post', name)
+        if key not in self._pipelines:
+            self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
+                shader=bloom_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+                bind_groups=(POST_UNIFORM_GROUP, POST_IMAGE_GROUP), color_format=target))
+        return self._pipelines[key]
+
+    def encode_bloom(self, device: rhi.Device, frame: rhi.Frame, chain: _Bloom, color: rhi.Texture,
+                     planned: _Planned) -> None:
+        """The bright pass, the blur and the composite of the HDR scene into ``color``, as bloom.py does them.
+
+        The scene's pixels above the threshold are blurred at half size and added back,
+        scaled, before the frame's tone curve and encoding.
+        """
+        from OpenGLContext.passes.bloom import BloomPass
+
+        steps = BloomPass.BLUR_ITERATIONS * 2
+        align = device.uniform_alignment
+        stride = -(-POST_BYTES // align) * align
+        full, half = texel_bounds(chain.size), texel_bounds(chain.half)
+        settings = (BloomPass.THRESHOLD, BloomPass.STRENGTH, float(planned.tone), 1.0 if planned.linear else 0.0)
+        blocks = [np.array([(settings[0], 0, 0, 0), (0, 0, 0, 0), full], dtype=np.float32)]
+        for index in range(steps):
+            direction = (1.0 / chain.half[0], 0.0) if index % 2 == 0 else (0.0, 1.0 / chain.half[1])
+            blocks.append(np.array([settings, (*direction, 0, 0), half], dtype=np.float32))
+        blocks.append(np.array([settings, (0, 0, 0, 0), half], dtype=np.float32))
+        packed = bytearray(stride * len(blocks))
+        for index, block in enumerate(blocks):
+            packed[index * stride:index * stride + POST_BYTES] = block.tobytes()
+        if self._post_buffer is None or self._post_buffer.size < len(packed):
+            self._post_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
+            self._groups.clear()
+        self._post_buffer.write(bytes(packed))
+        if 'post' not in self._samplers:
+            self._samplers['post'] = device.create_sampler(filter='linear', wrap='clamp')
+        sampler = self._samplers['post']
+        used = self._used_groups
+
+        def draw(pipeline: rhi.Pipeline, target: rhi.Texture, image: rhi.Texture, glow: rhi.Texture,
+                 block: int) -> None:
+            with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
+                encoder.set_pipeline(pipeline)
+                encoder.set_bind_group(0, self.group_for(
+                    device, pipeline, 0, ('post-settings', pipeline),
+                    [rhi.BufferBinding(0, self._post_buffer, size=POST_BYTES)], used),
+                    offsets=(block * stride,))
+                encoder.set_bind_group(1, self.group_for(
+                    device, pipeline, 1, ('post-images', pipeline, image, glow),
+                    [rhi.TextureBinding(0, image), rhi.SamplerBinding(1, sampler),
+                     rhi.TextureBinding(2, glow)], used))
+                encoder.draw(3)
+
+        bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
+        blur = self.post_pipeline(device, 'blur', 'blur_fragment', HDR_FORMAT)
+        composite = self.post_pipeline(device, 'composite', 'composite_fragment', color_format_of(color))
+        draw(bright, chain.ping[0], chain.scene, chain.scene, 0)
+        source = 0
+        for index in range(steps):
+            draw(blur, chain.ping[1 - source], chain.ping[source], chain.ping[source], 1 + index)
+            source = 1 - source
+        draw(composite, color, chain.scene, chain.ping[source], 1 + steps)
 
     def encode(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, draws: list[_Draw],
                frame_index: int, maps: rhi.Texture) -> None:

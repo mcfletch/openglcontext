@@ -200,3 +200,31 @@ class TestWhatIsKeptBetweenFrames:
             texture.image = [2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00]
             after = drawn_image(context).astype(int)
         assert np.abs(before - after).max() > 50
+
+
+class TestBloom:
+    def test_a_sky_is_the_same_colour_with_bloom_on_as_off(self):
+        scene = scenes.glowing_over_a_sky()[:1] + scenes.sphere()
+        plain = drawn(scene).astype(int)
+        bloomed = drawn(scene, bloom=True).astype(int)
+        assert np.abs(plain - bloomed).max() <= 2
+
+    @pytest.mark.parametrize('curve', ['none', 'aces_narkowicz', 'aces_hill', 'aces_hill_exposure_boost',
+                                       'khr_pbr_neutral'])
+    def test_a_scene_with_nothing_bright_is_the_same_under_each_curve(self, curve):
+        plain = drawn(scenes.sphere(), toneMapping=curve).astype(int)
+        bloomed = drawn(scenes.sphere(), toneMapping=curve, bloom=True).astype(int)
+        assert np.abs(plain - bloomed).max() <= 2
+
+    def test_a_glowing_sphere_lights_the_pixels_around_it(self):
+        plain = drawn(scenes.glowing()).astype(int)
+        bloomed = drawn(scenes.glowing(), bloom=True).astype(int)
+        assert plain[2, 2].sum() == 0
+        assert (bloomed.sum(axis=2) > plain.sum(axis=2) + 30).sum() > 100
+
+    def test_the_bloom_targets_are_kept_between_frames(self):
+        with scene_context(scenes.glowing(), size=(48, 48), api='webgpu', ibl='off', bloom=True) as context:
+            drawn_image(context)
+            first = context._webgpuPass._bloom
+            drawn_image(context)
+            assert context._webgpuPass._bloom is first

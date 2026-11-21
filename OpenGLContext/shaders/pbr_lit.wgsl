@@ -37,7 +37,8 @@ struct Frame {
     display: vec4<f32>,
     // rgb: the fog colour, w: its density (the reciprocal of the visibility range)
     fog: vec4<f32>,
-    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential
+    // x: the fog mode: 0 none, 1 aerial, 2 linear, 3 exponential, yz: the target's size in pixels,
+    // w: 1 where the frame is drawn as linear HDR for the bloom composite to tone-map
     extras: vec4<f32>,
     // x: the environment light, 0 off or 1 the analytic sky, y: its intensity, z: the studio fill of a non-metal
     ibl: vec4<f32>,
@@ -172,6 +173,63 @@ fn tone_curve(x: vec3<f32>) -> vec3<f32> {
     return x;
 }
 
+// The colour tone_curve takes to `y`, for y in [0, 1]: _tonemap_inc.glsl's untoneCurve.
+const ACES_INPUT_INVERSE = mat3x3<f32>(
+    vec3<f32>(1.764740972, -0.147027852, -0.036336830),
+    vec3<f32>(-0.675777678, 1.160251512, -0.162436437),
+    vec3<f32>(-0.088963294, -0.013223660, 1.198773267));
+const ACES_OUTPUT_INVERSE = mat3x3<f32>(
+    vec3<f32>(0.643038249, 0.059268690, 0.005961901),
+    vec3<f32>(0.311186752, 0.931436487, 0.063929016),
+    vec3<f32>(0.045775457, 0.009294916, 0.930118384));
+
+fn untone_curve(shown: vec3<f32>) -> vec3<f32> {
+    var y = clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0));
+    let code = i32(frame.display.y + 0.5);
+    if (code == 1) {
+        let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
+        y = min(y, vec3<f32>(1.0 - 1e-6));
+        let qa = c * y - vec3<f32>(a);
+        let qb = d * y - vec3<f32>(b);
+        let qc = e * y;
+        return (-qb - sqrt(max(qb * qb - 4.0 * qa * qc, vec3<f32>(0.0)))) / (2.0 * qa);
+    }
+    if (code == 2 || code == 3) {
+        let f = clamp(ACES_OUTPUT_INVERSE * y, vec3<f32>(0.0), vec3<f32>(1.0));
+        let qa = vec3<f32>(1.0) - 0.983729 * f;
+        let qb = vec3<f32>(0.0245786) - 0.4329510 * f;
+        let qc = -(vec3<f32>(0.000090537) + 0.238081 * f);
+        let v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, vec3<f32>(0.0)))) / (2.0 * qa);
+        let x = ACES_INPUT_INVERSE * v;
+        if (code == 3) { return x * 0.6; }
+        return x;
+    }
+    if (code == 4) {
+        y = min(y, vec3<f32>(1.0 - 1e-6));
+        let start = 0.8 - 0.04;
+        let new_peak = max(y.r, max(y.g, y.b));
+        var color = y;
+        if (new_peak >= start) {
+            let d = 1.0 - start;
+            let peak = d * d / (1.0 - new_peak) - d + start;
+            let g = 1.0 - 1.0 / (0.15 * (peak - new_peak) + 1.0);
+            color = (y - g * new_peak) / (1.0 - g) * (peak / new_peak);
+        }
+        let low = max(min(color.r, min(color.g, color.b)), 0.0);
+        var original = low + 0.04;
+        if (low < 0.04) { original = sqrt(low / 6.25); }
+        return color + vec3<f32>(original - low);
+    }
+    return y;
+}
+
+// The HDR colour the bloom composite turns into `shown`, a display colour in [0, 1].
+fn untoned(shown: vec3<f32>) -> vec3<f32> {
+    var y = clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (frame.display.z > 0.5) { y = srgb_to_linear(y); }
+    return untone_curve(y);
+}
+
 fn d_ggx(n_dot_h: f32, alpha: f32) -> f32 {
     let a2 = alpha * alpha;
     let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
@@ -221,11 +279,14 @@ fn x3d_fogged(color: vec3<f32>, eye_distance: f32) -> vec3<f32> {
 fn finish(color_in: vec3<f32>, toned: bool, eye_distance: f32) -> vec3<f32> {
     let draw_linear = frame.display.z > 0.5;
     let mode = i32(frame.extras.x + 0.5);
+    let hdr = frame.extras.w > 0.5;
     var color = color_in;
     if (mode == 1 || (mode > 1 && !draw_linear)) { color = x3d_fogged(color, eye_distance); }
+    if (hdr && toned && mode <= 1) { return color; }   // the bloom composite tone-maps and encodes
     if (toned) { color = tone_curve(color); }
     if (draw_linear) { color = linear_to_srgb(color); } else { color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)); }
     if (mode > 1 && draw_linear) { color = x3d_fogged(color, eye_distance); }
+    if (hdr) { return untoned(color); }
     return color;
 }
 
@@ -248,9 +309,12 @@ fn background_vertex(@location(0) position: vec3<f32>, @location(1) color: vec3<
 // A colour X3D gives as displayed (a background, a line, a point): as it is in the
 // engine's own scenes, and exposed and tone-mapped in a document (_displayed_inc.glsl).
 fn displayed_x3d(color: vec3<f32>) -> vec3<f32> {
+    let hdr = frame.extras.w > 0.5;
     if (frame.ambient.w > 0.5) {
+        if (hdr) { return color * frame.display.x; }
         return clamp(tone_curve(color * frame.display.x), vec3<f32>(0.0), vec3<f32>(1.0));
     }
+    if (hdr) { return untoned(color); }
     return color;
 }
 
