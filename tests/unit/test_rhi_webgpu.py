@@ -1028,3 +1028,85 @@ class TestReadingTexels:
         texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC)
         with pytest.raises(ValueError, match='region.*8x8'):
             device.read_texture(texture, region=(6, 0, 3, 1))
+
+
+class TestReadingTexelsWithoutWaiting:
+    """A frame copies single texels into a staging buffer, and the CPU reads them when the GPU has finished."""
+
+    USAGE = rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
+
+    def made(self, device, format_='r32uint', dtype=np.uint32):
+        texture = device.create_texture(8, 8, format_, self.USAGE)
+        texels = (np.arange(64, dtype=dtype) * 3).reshape(8, 8, 1)
+        texture.write(texels)
+        return texture, texels
+
+    def read(self, device, reads):
+        frame = device.begin_frame()
+        readback = frame.read_texels(reads)
+        device.submit(frame)
+        return readback
+
+    def test_each_texel_is_the_one_at_its_place_with_the_first_row_at_the_top(self, device):
+        texture, texels = self.made(device)
+        got, = self.read(device, [(texture, [(0, 0), (7, 0), (3, 5), (7, 7)])]).result()
+        assert got.dtype == np.uint32 and got.shape == (4, 1)
+        assert got[:, 0].tolist() == [texels[0, 0, 0], texels[0, 7, 0], texels[5, 3, 0], texels[7, 7, 0]]
+
+    def test_two_textures_are_two_results_in_order(self, device):
+        ids, id_texels = self.made(device)
+        floats, float_texels = self.made(device, 'r32float', np.float32)
+        first, second = self.read(device, [(ids, [(1, 1)]), (floats, [(2, 3), (4, 4)])]).result()
+        assert first.tolist() == [[id_texels[1, 1, 0]]]
+        assert second.dtype == np.float32 and second[:, 0].tolist() == [float_texels[3, 2, 0], float_texels[4, 4, 0]]
+
+    def test_the_copies_are_of_what_the_frame_drew_before_them(self, device):
+        texture = device.create_texture(8, 8, 'r32uint', self.USAGE | rhi.TextureUsage.RENDER)
+        frame = device.begin_frame()
+        with frame.render_pass(texture, None, clear=(9, 0, 0, 0)):
+            pass
+        readback = frame.read_texels([(texture, [(5, 5)])])
+        device.submit(frame)
+        assert readback.result()[0].tolist() == [[9]]
+
+    def test_a_result_is_ready_once_the_gpu_has_finished(self, device):
+        texture, _texels = self.made(device)
+        readback = self.read(device, [(texture, [(0, 0)])])
+        for _ in range(2000):
+            if readback.ready():
+                break
+            device.wgpu.queue.on_submitted_work_done_sync()
+        assert readback.ready()
+        readback.result()
+
+    def test_the_staging_buffer_goes_back_to_the_device_for_the_next_read(self, device):
+        texture, _texels = self.made(device)
+        self.read(device, [(texture, [(0, 0)])]).result()
+        held = list(device._readback_pool)
+        assert held
+        self.read(device, [(texture, [(1, 1)])]).result()
+        assert device._readback_pool == held or set(map(id, device._readback_pool)) == set(map(id, held))
+
+    def test_a_result_is_asked_for_once(self, device):
+        texture, _texels = self.made(device)
+        readback = self.read(device, [(texture, [(0, 0)])])
+        readback.result()
+        with pytest.raises(RuntimeError, match='released|read'):
+            readback.result()
+
+    def test_a_released_read_gives_its_buffer_back_unread(self, device):
+        texture, _texels = self.made(device)
+        readback = self.read(device, [(texture, [(0, 0)])])
+        readback.release()
+        readback.release()
+        assert readback.ready()
+
+    def test_a_texel_outside_the_texture_is_refused(self, device):
+        texture, _texels = self.made(device)
+        with pytest.raises(ValueError, match='not in a 8x8'):
+            device.begin_frame().read_texels([(texture, [(8, 0)])])
+
+    def test_a_format_that_is_not_four_bytes_is_refused(self, device):
+        texture = device.create_texture(4, 4, 'rgba16float', self.USAGE)
+        with pytest.raises(ValueError, match='4 bytes'):
+            device.begin_frame().read_texels([(texture, [(0, 0)])])

@@ -33,7 +33,7 @@ __all__ = [
     'vertex_data', 'walk', 'webgpu_clip', 'background_mesh', 'fog_parameters',
     'strip_triangles', 'without_translation', 'line_vertices', 'point_vertices',
     'point_size_of', 'point_block', 'solid_colour', 'pack_point_object', 'POINT_LAYOUT',
-    'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'object_heads', 'point_tail',
+    'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
@@ -173,6 +173,11 @@ def object_tail(factors: dict, alpha: float, maps: int, vertex_colours: bool,
     flags = (1.0 if factors.get('unlit') else 0.0, float(factors.get('occlusion', 1.0)),
              float(factors.get('normal_scale', 1.0)), float(alpha_cutoff))
     return np.array([base, emissive, params, flags, (0.0, 0.0, 0.0, 0.0)], dtype=np.float32).tobytes()
+
+
+def with_pick_id(block: bytes, ident: int) -> bytes:
+    """An ``Object`` block of a line or point draw with ``ident`` as the id the pick target is written with."""
+    return block[:-16] + np.array([0.0, float(ident), 0.0, 0.0], dtype=np.float32).tobytes()
 
 
 def scoped_tail(tail: bytes, lights_off: int) -> bytes:

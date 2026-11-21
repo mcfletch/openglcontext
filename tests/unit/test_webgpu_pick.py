@@ -54,11 +54,12 @@ def picked(api, children, points=POINTS, **definition):
 
 @pytest.mark.parametrize('name', sorted(scenes.PICK_SCENES))
 def test_the_object_and_depth_under_each_point_match_desktop_gl(name):
-    desktop = picked('gl', scenes.PICK_SCENES[name]())
-    webgpu = picked('webgpu', scenes.PICK_SCENES[name]())
-    assert desktop.keys() == set(POINTS) and webgpu.keys() == set(POINTS), 'every event was delivered'
+    points = scenes.PICK_POINTS.get(name, POINTS)
+    desktop = picked('gl', scenes.PICK_SCENES[name](), points)
+    webgpu = picked('webgpu', scenes.PICK_SCENES[name](), points)
+    assert desktop.keys() == set(points) and webgpu.keys() == set(points), 'every event was delivered'
     assert any(index is not None for index, _d, _e in desktop.values()), 'the scene has something to pick'
-    for point in POINTS:
+    for point in points:
         assert webgpu[point][0] == desktop[point][0], 'the shape at %s' % (point,)
         assert webgpu[point][1] == pytest.approx(desktop[point][1], abs=DEPTH_TOLERANCE), 'the depth at %s' % (point,)
 
@@ -175,3 +176,110 @@ class TestThePlainParts:
         from OpenGLContext.passes import webgpupick
 
         assert webgpupick.resolve([None], [(0, 0.0)], [])[0] == webgpupick.Pick([], 1.0)
+
+
+class TestWithoutWaiting:
+    """A frame that takes a pick copies the texel out and does not wait for it: the event comes on a frame that follows."""
+
+    @pytest.fixture
+    def context(self):
+        with scene_context(scenes.pick_row(), size=SIZE, api='webgpu', ibl='off') as made:
+            made.OnDraw(force=1)
+            yield made
+
+    @staticmethod
+    def listen(context):
+        """The events a handler on ``context`` is given; the handler is held by the context, which holds a handler weakly."""
+        found = []
+
+        def hit(event):
+            found.append(event)
+
+        context.__dict__.setdefault('_test_handlers', []).append(hit)
+        context.addEventHandler('mousebutton', button=0, state=1, function=hit)
+        return found
+
+    def click(self, context, point=(48, 48)):
+        found = self.listen(context)
+        event = MouseButtonEvent()
+        event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), point
+        context.addPickEvent(event)
+        return found
+
+    def test_no_texel_is_read_by_a_wait_of_its_own(self, context, monkeypatch):
+        def refuse(*_args, **_kwargs):
+            raise AssertionError('a pick read a texture and waited for it')
+
+        monkeypatch.setattr(context.windowsystem.device, 'read_texture', refuse)
+        found = self.click(context)
+        context.OnDraw(force=1)
+        context.flushPendingPicks()
+        assert found and found[0].getObjectPaths()[0]
+
+    def test_a_pick_that_the_gpu_has_not_finished_is_not_delivered_by_the_frame(self, context, monkeypatch):
+        from OpenGLContext.passes import webgpupick
+
+        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        found = self.click(context)
+        context.OnDraw(force=1)
+        pass_ = context._webgpuPass
+        assert not found and len(pass_._pick_batches) == 1
+        context.OnDraw(force=1)
+        assert not found, 'a later frame does not deliver it while the GPU is not done'
+        assert context.flushPendingPicks() == 1
+        assert found and not pass_._pick_batches
+
+    def test_a_later_frame_delivers_it_once_the_gpu_is_done(self, context):
+        found = self.click(context)
+        context.OnDraw(force=1)
+        for _ in range(200):
+            if not context._webgpuPass._pick_batches:
+                break
+            context.OnDraw(force=1)
+        context.DoEventCascade()
+        assert found and not context._webgpuPass._pick_batches
+
+    def test_the_event_is_answered_with_the_camera_of_the_frame_it_was_taken_in(self, context, monkeypatch):
+        from OpenGLContext.passes import webgpupick
+
+        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        found = self.click(context)
+        context.OnDraw(force=1)
+        taken = np.asarray(context._webgpuPass._pick_batches[0].model_view).copy()
+        context.platform.position = (0, 0, 20)
+        context.triggerRedraw(1)
+        context.OnDraw(force=1)
+        context.flushPendingPicks()
+        assert np.allclose(np.asarray(found[0].modelViewMatrix), taken)
+
+    def test_the_context_is_asked_for_another_frame_while_a_pick_is_in_flight(self, context, monkeypatch):
+        from OpenGLContext.passes import webgpupick
+
+        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        asked = []
+        monkeypatch.setattr(context, 'triggerRedraw', lambda force=0: asked.append(force))
+        self.click(context)
+        context.OnDraw(force=1)
+        assert asked
+        context.flushPendingPicks()
+
+    def test_past_the_most_in_flight_the_oldest_is_waited_for(self, context, monkeypatch):
+        from OpenGLContext.passes import webgpupick
+
+        monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
+        found = self.listen(context)
+        for index in range(context._webgpuPass.MAX_PICKS_IN_FLIGHT + 2):
+            event = MouseButtonEvent()
+            event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (10 + index, 48)
+            context.addPickEvent(event)
+            context.OnDraw(force=1)
+        assert len(context._webgpuPass._pick_batches) == context._webgpuPass.MAX_PICKS_IN_FLIGHT
+        context.flushPendingPicks()
+        assert len(found) == context._webgpuPass.MAX_PICKS_IN_FLIGHT + 2
+
+    def test_a_point_outside_the_targets_needs_no_copy(self, context):
+        found = self.click(context, (500, 500))
+        context.OnDraw(force=1)
+        assert not context._webgpuPass._pick_batches, 'nothing was copied, so there was nothing to wait for'
+        context.flushPendingPicks()
+        assert found[0].getObjectPaths() == [[]]

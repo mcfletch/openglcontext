@@ -226,11 +226,103 @@ class _RenderPass(rhi.RenderPassEncoder):
         self._pass.draw_indexed(index_count, instance_count, first_instance=first_instance)
 
 
+def _dtype_of(format: str) -> Any:
+    """The NumPy type a texel of ``format`` reads as."""
+    if format.endswith(('unorm', 'unorm-srgb')):
+        return np.uint8
+    if format.endswith('16float'):
+        return np.float16
+    if format.endswith('uint'):
+        return np.uint32
+    return np.float32
+
+
+def _transferred(promise: Any) -> bool:
+    """Whether the GPU has finished the work behind a buffer-map ``promise``, without waiting.
+
+    wgpu-native polls on a thread of its own and sets the promise's event from there.  A wgpu that does not
+    have the event is taken to be ready, and :meth:`Readback.result` waits for it.
+    """
+    event = getattr(promise, '_thread_event', None)
+    return True if event is None else bool(event.is_set())
+
+
+class _Readback(rhi.Readback):
+    """Single texels copied into a pooled staging buffer, mapped for reading once the frame is submitted."""
+
+    def __init__(self, device: 'WebGPUDevice', buffer: Any, reads: list[tuple[str, int]]) -> None:
+        self._device = device
+        self._buffer: Optional[Any] = buffer
+        #: The format and texel count of each read, in the order of the copies.
+        self._reads = reads
+        self._promise: Optional[Any] = None
+
+    def start(self) -> None:
+        """Ask for the buffer to be mapped, which the GPU does when it has finished the frame."""
+        assert self._buffer is not None and self._promise is None
+        self._promise = self._buffer.map_async('READ')
+
+    def ready(self) -> bool:
+        return self._buffer is None or (self._promise is not None and _transferred(self._promise))
+
+    def result(self) -> list[np.ndarray]:
+        buffer, promise = self._buffer, self._promise
+        if buffer is None or promise is None:
+            raise RuntimeError('the readback has no texels: it was read or released, or its frame was not submitted')
+        promise.sync_wait()
+        data = bytes(buffer.read_mapped())
+        found, at = [], 0
+        for format, count in self._reads:
+            found.append(np.frombuffer(data, dtype=_dtype_of(format), count=count, offset=at).reshape(count, -1).copy()
+                        )
+            at += 4 * count
+        self.release()
+        return found
+
+    def release(self) -> None:
+        buffer, self._buffer = self._buffer, None
+        promise, self._promise = self._promise, None
+        if buffer is None:
+            return
+        if promise is not None:
+            try:
+                promise.sync_wait()
+                buffer.unmap()
+            except Exception:  # noqa: BLE001 a buffer that could not be mapped has nothing to unmap
+                log.debug('unmapping a readback buffer failed', exc_info=True)
+        self._device.pool_readback(buffer)
+
+
 class _Frame(rhi.Frame):
     def __init__(self, device: 'WebGPUDevice') -> None:
         self._device = device
         self.encoder = device.wgpu.create_command_encoder()
         self.commands: Optional[Any] = None
+        #: The reads this frame copies out, which the device starts mapping once it is submitted.
+        self.readbacks: list[_Readback] = []
+
+    def read_texels(self, reads: Sequence[tuple[rhi.Texture, Sequence[tuple[int, int]]]]) -> rhi.Readback:
+        self._device._alive()
+        total = sum(4 * len(points) for _texture, points in reads)
+        buffer = self._device.take_readback(max(total, 4))
+        at = 0
+        described: list[tuple[str, int]] = []
+        for texture, points in reads:
+            assert isinstance(texture, _Texture)
+            if rhi.bytes_per_pixel(texture.format) != 4:
+                raise ValueError('a texel of %s is not 4 bytes, which a readback takes' % (texture.format,))
+            for x, y in points:
+                if not (0 <= x < texture.width and 0 <= y < texture.height):
+                    raise ValueError('the texel (%d, %d) is not in a %dx%d texture' % (x, y, texture.width, texture.height))
+                self.encoder.copy_texture_to_buffer(
+                    {'texture': texture.wgpu, 'origin': (x, y, 0), 'mip_level': 0},
+                    {'buffer': buffer, 'offset': at, 'bytes_per_row': 256},
+                    (1, 1, 1))
+                at += 4
+            described.append((texture.format, len(points)))
+        found = _Readback(self._device, buffer, described)
+        self.readbacks.append(found)
+        return found
 
     @contextmanager
     def render_pass(
@@ -287,6 +379,7 @@ class WebGPUDevice(rhi.Device):
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self._open = True
+        self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)
 
     @classmethod
@@ -480,6 +573,25 @@ class WebGPUDevice(rhi.Device):
         self._alive()
         assert isinstance(frame, _Frame)
         self.wgpu.queue.submit([frame.encoder.finish()])
+        for readback in frame.readbacks:
+            readback.start()
+        frame.readbacks = []
+
+    def take_readback(self, size: int) -> Any:
+        """A staging buffer of at least ``size`` bytes for a readback: one given back to the pool, or a new one."""
+        for index, held in enumerate(self._readback_pool):
+            if held.size >= size:
+                return self._readback_pool.pop(index)
+        wgpu = _wgpu()
+        return self.wgpu.create_buffer(
+            size=max(size + (-size) % 4, 256), usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+
+    def pool_readback(self, buffer: Any) -> None:
+        """Keep an unmapped staging buffer for the next readback; the pool holds a few."""
+        if not self._open or len(self._readback_pool) >= 8:
+            buffer.destroy()
+            return
+        self._readback_pool.append(buffer)
 
     def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
@@ -513,6 +625,12 @@ class WebGPUDevice(rhi.Device):
         if not self._open:
             return
         self._open = False
+        pool, self._readback_pool = self._readback_pool, []
+        for held in pool:
+            try:
+                held.destroy()
+            except Exception:  # noqa: BLE001 a buffer of a lost device has nothing to destroy
+                log.debug('destroying a readback buffer failed', exc_info=True)
         try:
             self.wgpu.destroy()
         except Exception:  # noqa: BLE001 a device that is already lost has nothing left to destroy

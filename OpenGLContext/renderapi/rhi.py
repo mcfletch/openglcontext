@@ -25,7 +25,7 @@ import numpy as np
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
-    'Frame', 'Pipeline', 'PipelineDescription', 'RenderPassEncoder', 'Sampler',
+    'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
@@ -314,8 +314,42 @@ class RenderPassEncoder(abc.ABC):
         """Draw ``index_count`` indices of the bound index buffer, ``instance_count`` times from ``first_instance``."""
 
 
+class Readback(abc.ABC):
+    """Texels a frame copies out of textures, to be read once the GPU has finished the frame.
+
+    :meth:`Frame.read_texels` records the copies; the device starts the read when the frame is submitted.
+    The CPU does not wait for the GPU until :meth:`result` is called, so a caller polls :meth:`ready`
+    on the frames that follow, or asks for the result at once where it must have it.
+    """
+
+    @abc.abstractmethod
+    def ready(self) -> bool:
+        """Whether :meth:`result` returns without waiting for the GPU."""
+
+    @abc.abstractmethod
+    def result(self) -> list[np.ndarray]:
+        """For each read of :meth:`Frame.read_texels`, a ``(points, channels)`` array of its texels, waiting if need be.
+
+        8-bit formats read as ``uint8``, float formats as ``float32`` and 32-bit integer formats as
+        ``uint32``.  The staging memory goes back to the device, so the result is asked for once.
+        """
+
+    @abc.abstractmethod
+    def release(self) -> None:
+        """Give the staging memory back without reading it; safe after :meth:`result`."""
+
+
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
+
+    @abc.abstractmethod
+    def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
+        """Copy single texels out of textures, after the passes recorded so far.
+
+        Each read is a texture and the ``(x, y)`` texels of its level 0, first row at the top.  The
+        texels must be inside the texture and of a 4-byte format, and the texture must be a copy
+        source.  Nothing is read until the frame is submitted; see :class:`Readback`.
+        """
 
     @abc.abstractmethod
     def render_pass(

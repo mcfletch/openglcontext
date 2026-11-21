@@ -70,7 +70,7 @@ struct Object {
     params: vec4<f32>,
     // x: 1 for an unlit surface, y: the occlusion strength, z: the normal scale, w: the alpha cut-off (0 for none)
     flags: vec4<f32>,
-    // x: the lights that do not light the draw, a bit each (X3D's light scope)
+    // x: the lights that do not light the draw, a bit each (X3D's light scope), y: the id a pick of lines or points writes
     scope: vec4<f32>,
 }
 // emissive.w is the light map's strength.
@@ -848,12 +848,11 @@ fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_i
     return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
 }
 
-// A point that casts a shadow: the square of point_vertex, sized in texels of the shadow map, as a depth.
-@vertex
-fn shadow_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<f32>
-                       ) -> @builtin(position) vec4<f32> {
+// The clip position of a corner of the square a point is drawn as: `size` pixels about the point, from
+// _pointsize_inc.glsl, on the target of `frame.extras.yz` pixels.
+fn point_square(corner: u32, position: vec3<f32>) -> vec4<f32> {
     let placed = object.model_view * vec4<f32>(position, 1.0);
-    var clip = frame.projection * placed;
+    let clip = frame.projection * placed;
     let distance = length(placed.xyz);
     let a = object.params.xyz;
     let divisor = a.x + a.y * distance + a.z * distance * distance;
@@ -862,6 +861,26 @@ fn shadow_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position
     size = clamp(size, object.emissive.y, object.emissive.z);
     let offset = QUAD_CORNERS[corner] * size * 2.0 / frame.extras.yz;
     return vec4<f32>(clip.xy + offset * clip.w, clip.z, clip.w);
+}
+
+// A point that casts a shadow, sized in texels of the shadow map.
+@vertex
+fn shadow_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<f32>
+                       ) -> @builtin(position) vec4<f32> {
+    return point_square(corner, position);
+}
+
+// Lines and points drawn into the pick targets.  The draw's id is in `object.scope.y`, since the instance
+// index of a point is its place in the set.
+@vertex
+fn pick_line_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return frame.projection * object.model_view * vec4<f32>(position, 1.0);
+}
+
+@vertex
+fn pick_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<f32>
+                     ) -> @builtin(position) vec4<f32> {
+    return point_square(corner, position);
 }
 
 @fragment
@@ -877,6 +896,14 @@ fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -
 struct PickOutput {
     @location(0) id: u32,
     @location(1) depth: f32,
+}
+
+@fragment
+fn fragment_pick_stream(@builtin(position) clip: vec4<f32>) -> PickOutput {
+    var out: PickOutput;
+    out.id = u32(object.scope.y + 0.5);
+    out.depth = clip.z;
+    return out;
 }
 
 @fragment

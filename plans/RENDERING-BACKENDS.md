@@ -645,6 +645,12 @@ Increment 2026-11-21 (shadow casters, branch `wgpu-parity`): `IndexedLineSet` an
 shadow slots go to the spot and point lights whose `effectiveRange` reaches the camera frustum (`shadowmath.sphere_reaches_frustum`, which `shadowmixin._lightInView` calls as well). A `Text` casts nothing on GL and does not on WebGPU. Five parity scenes
 (a line, points, a line beside a sphere, a line that does not cast, five lights of which three cannot reach the view): at most 1 of 255 for the points and the lights, 154 on at most 6 pixels for the lines, whose texels GL and Vulkan choose differently at a line's end.
 
+Increment 2026-11-21 (picking, branch `wgpu-parity`): the pick readback is asynchronous. `Frame.read_texels` copies the texel under each event of both targets into a pooled `MAP_READ` buffer in the frame
+that drew them, the device maps it when the frame is submitted, and `WebGPUPass.deliver_ready_picks` delivers the batches whose map has completed (`Readback.ready` reads the event wgpu-native's polling
+thread sets on the buffer-map promise, a private attribute of wgpu-py 0.33) on the frames that follow, as `asyncpick` does with its fences; `flushAsyncPicks` (`Context.flushPendingPicks`) waits. Lines and points
+are picked: `pick_line_vertex`, `pick_point_vertex` and `fragment_pick_stream` write the id kept in the draw's block. Ten pick scenes over a 5 by 5 grid, and 58 pixels across a line and 120 across a point set: the same
+shape at every pixel as GL, depth within 1.2e-7. Not done: X3D layers, which are not drawn on WebGPU, so there is no layer to resolve a pick through.
+
 Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture` and the overlay UI. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

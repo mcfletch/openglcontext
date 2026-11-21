@@ -2063,6 +2063,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         handler, and this empties that queue as a frame would.
         """
         pass_ = renderpass.current_pass()
+        if pass_ is None:
+            pass_ = getattr(self, '_webgpuPass', None)
         flush = getattr(pass_, 'flushAsyncPicks', None)
         delivered: int = flush() if flush is not None else 0
         self.DoEventCascade()

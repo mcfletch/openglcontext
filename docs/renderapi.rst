@@ -555,8 +555,9 @@ Picking
 ~~~~~~~
 
 A frame that has pointer events (``context.addPickEvent``, as a window's clicks and moves arrive) draws
-the pickable surfaces once more into two targets and delivers the events from them, in the frame that took
-them: ``flushPendingPicks()`` has nothing in flight to wait for.
+the pickable surfaces once more into two targets and delivers the events from them on a frame that follows,
+once the GPU has finished: the frame that took them does not wait.  ``flushPendingPicks()`` delivers what is
+in flight, waiting for the GPU, as it does on GL.
 
 * The events are the GL pass's: ``optimized_pick_events`` (:mod:`OpenGLContext.passes.selection`) drops the
   mouse moves no handler hears and keeps one event for each pixel, as ``SelectionMixin`` does.  A frame
@@ -565,12 +566,19 @@ them: ``flushPendingPicks()`` has nothing in flight to wait for.
   depths and a ``depth32float`` buffer that keeps the nearest surface.  Each mesh is drawn on its own,
   never in an instanced group, with its place in the frame's table of paths (from 1) as its first
   instance, which the fragment writes.  A shape of placements is drawn at each placement under one id.
+  A line set and a point set are drawn as in the lit pass (one pixel lines, squares of the point's size),
+  with the id in the draw's block, since a point's instance index is its place in the set.
   The fragment shades as a lit one does, so an alpha mask discards where it does and a cut-out cell
   is not picked.  Opaque, glass and blended surfaces are drawn alike: the nearest wins whether or not it blends.
   A shape whose ``pickable`` is false is drawn with the id 0, and hides what is behind it.
 * The pointer's texel is read from each target: ``(x, y)`` counts up from the bottom left of the view as
-  on GL.  Up to four events are read texel by texel and more from the whole targets.  The depth is a colour
-  target because a depth texture can be copied only whole.
+  on GL.  The frame that drew the targets copies the texel under each event into a pooled staging buffer
+  (``Frame.read_texels``, a copy of 4 bytes from each target for each event), and the buffer is mapped
+  when the frame is submitted.  Nothing waits: the pass asks each batch whether the GPU has finished it
+  (``Readback.ready``) after each frame and delivers those that have, oldest first, asking the context for
+  another frame while any is in flight so that an application which draws only on change is not left holding a
+  click.  A batch keeps the camera of the frame it was drawn in.  Past 4 batches in flight the oldest is
+  waited for.  The depth is a colour target because a depth texture can be copied only whole.
 * An event is given its path (``[[]]`` over nothing or outside the view), the pixel and the window depth
   as ``viewCoordinate`` (1 where nothing was drawn), the camera's model-view and projection matrices and the
   view's rectangle, through the same dispatch as the GL pass.
@@ -578,8 +586,10 @@ them: ``flushPendingPicks()`` has nothing in flight to wait for.
 The depth is the GL pass's to within 2e-7 because the projection is the same: where every shape has a
 bounding volume, the pass trims the projection's far plane as the GL pass does
 (``greatestDepth``, a depth of ``-101 * 1.01``, which the perspective matrix reads as a plane depth never
-reaches), and draws with the platform's own far plane where one shape has none.  Lines, points and the
-layers of an X3D layer stack are not picked on WebGPU, and a frame has one view.
+reaches), and draws with the platform's own far plane where one shape has none.  A line is picked where
+it is drawn: GL and Vulkan light the pixels of a line that is not parallel to an axis differently, so a diagonal
+line is picked at pixels a pixel from GL's.  The layers of an X3D layer stack are not drawn on WebGPU, and a
+frame has one view; layers are not picked.
 
 .. _webgpu-point-shadows:
 

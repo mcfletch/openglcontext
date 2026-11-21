@@ -6,7 +6,11 @@ depth, with the nearest surface winning, as it does in the GL pass's selection b
 (:mod:`OpenGLContext.passes.selectionbuffers`), by a depth buffer of its own.  The depth is a colour
 target because a depth texture can be copied only whole.  An id is a place in the frame's table of
 paths, from 1, and 0 is nothing.  The shader's side is ``fragment_pick`` of ``shaders/pbr_lit.wgsl`` and the pass's is
-:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.pick`.
+:meth:`~OpenGLContext.passes.webgpupass.WebGPUPass.queue_picks`.
+
+The texel under each pointer event is copied into a staging buffer by the frame that drew the targets
+(:meth:`Targets.copy_out`) and read on a frame that follows, once the GPU has finished: a frame with a
+pick does not wait for it.
 """
 from __future__ import annotations
 
@@ -15,7 +19,7 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.renderapi import rhi
 
-__all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
+__all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
 
 ID_FORMAT = 'r32uint'
 #: The window depth of each pixel's surface, and the depth buffer that chooses the nearest.
@@ -26,8 +30,6 @@ Z_FORMAT = 'depth32float'
 #: with the id 0, so that it hides what is behind it.
 NOTHING = 0
 FAR = 1.0
-#: Events up to this many are read texel by texel; more are read from the whole targets at once.
-TEXEL_READS = 4
 
 
 class Pick(NamedTuple):
@@ -48,6 +50,39 @@ def row_of(y: int, height: int) -> int:
     return height - 1 - y
 
 
+class PickRead:
+    """The texels under a frame's pointer events, copied out by the frame and read once the GPU has finished it.
+
+    Made by :meth:`Targets.copy_out`.  :meth:`ready` says whether :meth:`result` returns at once, and
+    :meth:`result` is the ``(id, depth)`` under each point, ``(0, 1)`` for a point outside the targets.
+    """
+
+    def __init__(self, readback: Optional[rhi.Readback], inside: list[bool]) -> None:
+        self._readback = readback
+        self._inside = inside
+
+    def ready(self) -> bool:
+        return self._readback is None or self._readback.ready()
+
+    def result(self) -> list[tuple[int, float]]:
+        found: list[tuple[int, float]] = []
+        if self._readback is None:
+            return [(NOTHING, FAR) for _ in self._inside]
+        ids, depths = self._readback.result()
+        taken = 0
+        for ok in self._inside:
+            if not ok:
+                found.append((NOTHING, FAR))
+                continue
+            found.append((int(ids[taken, 0]), float(depths[taken, 0])))
+            taken += 1
+        return found
+
+    def release(self) -> None:
+        if self._readback is not None:
+            self._readback.release()
+
+
 class Targets:
     """The id and depth targets of a frame's size, and the depth buffer the pass tests against."""
 
@@ -59,23 +94,18 @@ class Targets:
         self.depth = device.create_texture(width, height, DEPTH_FORMAT, usage)
         self.z = device.create_texture(width, height, Z_FORMAT, rhi.TextureUsage.RENDER)
 
-    def read(self, points: Sequence[tuple[int, int]]) -> list[tuple[int, float]]:
-        """``(id, depth)`` under each of ``points``, window coordinates; ``(0, 1)`` for one outside the targets."""
+    def copy_out(self, frame: rhi.Frame, points: Sequence[tuple[int, int]]) -> PickRead:
+        """Record the copies of the id and depth under each of ``points`` (window coordinates) into ``frame``.
+
+        The copies run when the frame does, and nothing waits for them: the :class:`PickRead` is read on a
+        later frame.  A point outside the targets reads as nothing, at the far depth.
+        """
         width, height = self.size
         inside = [0 <= x < width and 0 <= y < height for x, y in points]
-        if sum(inside) > TEXEL_READS:
-            ids, depths = self.device.read_texture(self.ids), self.device.read_texture(self.depth)
-            return [(int(ids[row_of(y, height), x, 0]), float(depths[row_of(y, height), x, 0])) if ok
-                    else (NOTHING, FAR) for (x, y), ok in zip(points, inside)]
-        found = []
-        for (x, y), ok in zip(points, inside):
-            if not ok:
-                found.append((NOTHING, FAR))
-                continue
-            region = (x, row_of(y, height), 1, 1)
-            found.append((int(self.device.read_texture(self.ids, region=region)[0, 0, 0]),
-                          float(self.device.read_texture(self.depth, region=region)[0, 0, 0])))
-        return found
+        texels = [(x, row_of(y, height)) for (x, y), ok in zip(points, inside) if ok]
+        if not texels:
+            return PickRead(None, inside)
+        return PickRead(frame.read_texels([(self.ids, texels), (self.depth, texels)]), inside)
 
 
 def resolve(events: Sequence[Any], read: list[tuple[int, float]], paths: Sequence[Any]) -> list[Pick]:

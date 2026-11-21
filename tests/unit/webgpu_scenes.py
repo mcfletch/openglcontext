@@ -1342,6 +1342,30 @@ def pick_text():
             lettering(('Pick',), (1.0, 1.0, 1.0), size=2.2)]
 
 
+def pick_a_line():
+    """A vertical line and a horizontal one, a box over part of the second."""
+    def line(a, b):
+        return basenodes.Shape(
+            appearance=basenodes.Appearance(material=basenodes.Material(emissiveColor=(1, 1, 0))),
+            geometry=basenodes.IndexedLineSet(coord=basenodes.Coordinate(point=[a, b]), coordIndex=[0, 1, -1]))
+
+    box = basenodes.Transform(translation=(1.2, -0.4, 1.0), children=[lit(basenodes.Box(size=(1.4, 1.2, 1.0)), (0.2, 0.6, 0.8))])
+    return [basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=1.0), sun(),
+            line((0.6, -2.0, 0.0), (0.6, 2.0, 0.0)), line((-2.5, 0.8, 0.0), (2.5, 0.8, 0.0)), box]
+
+
+def pick_points_of_a_set():
+    """A row of points and a pointset behind a sphere: the point of the set under the pointer is the set."""
+    row = basenodes.Shape(
+        appearance=basenodes.Appearance(material=basenodes.Material(emissiveColor=(1, 0.5, 0))),
+        geometry=basenodes.PointSet(coord=basenodes.Coordinate(point=[(-2.0 + 0.5 * i, 1.0, 0.0) for i in range(9)])))
+    ball = basenodes.Transform(translation=(0.0, -0.8, 1.0), children=[lit(basenodes.Sphere(radius=0.9), (0.8, 0.3, 0.2))])
+    behind = basenodes.Shape(
+        appearance=basenodes.Appearance(material=basenodes.Material(emissiveColor=(0, 1, 0.5))),
+        geometry=basenodes.PointSet(coord=basenodes.Coordinate(point=[(-0.5 + 0.25 * i, -0.8, -1.0) for i in range(5)])))
+    return [basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=1.0), sun(), row, ball, behind]
+
+
 PICK_SCENES = {
     'a row of shapes': pick_row,
     'a veil in front of a box': pick_through_a_veil,
@@ -1351,6 +1375,13 @@ PICK_SCENES = {
     'many alike': pick_many_alike,
     'placements': pick_placements,
     'text': pick_text,
+    'a line': pick_a_line,
+    'points of a set': pick_points_of_a_set,
+}
+#: The pixels a scene is picked at where they are not the grid every other scene uses: a row and a column through each line or point.
+PICK_POINTS = {
+    'a line': [(x, 48 + 12) for x in range(8, 90, 3)] + [(48 + 18, y) for y in range(4, 92, 3)],
+    'points of a set': [(x, 48 - 8) for x in range(20, 80)] + [(x, 48 + 8) for x in range(20, 80)],
 }
 
 

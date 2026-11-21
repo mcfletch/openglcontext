@@ -316,6 +316,21 @@ class _Draw:
         return self.placements
 
 
+class _PickBatch(NamedTuple):
+    """The pointer events of one frame and the texels under them, which the GPU is still reading.
+
+    The camera is the frame's, not the one a later frame has when the batch is delivered.
+    """
+
+    events: list[Any]
+    read: webgpupick.PickRead
+    points: list[tuple[int, int]]
+    paths: list[Any]
+    model_view: np.ndarray
+    projection: np.ndarray
+    viewport: tuple[int, int, int, int]
+
+
 class _Found:
     """What :func:`viewpointbinding.publish_viewpoints` reads of a pass: its scene and the paths it found."""
 
@@ -551,6 +566,8 @@ class WebGPUPass:
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
         self._pick: Optional[webgpupick.Targets] = None
+        #: The picks the GPU has not finished, oldest first.
+        self._pick_batches: list[_PickBatch] = []
         #: Whether every shape of the frame has bounds, so that its projection is trimmed.
         self._bounded = False
         #: Whether the frame being planned has pointer events, so that its draws carry their paths.
@@ -602,16 +619,19 @@ class WebGPUPass:
             first = False
         self._reading_backdrop = None
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events else None
+        reading = None
         if picks is not None:
             with frame.render_pass(picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4,
                                    extra_colors=(picks.depth,)) as encoder:
                 self.encode(device, encoder, planned.pick_draws, 0, maps, cubes)
+            reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
         device.submit(frame)
-        if picks is not None:
-            self.deliver_picks(context, picks, planned)
+        if reading is not None and picks is not None:
+            self.queue_picks(context, reading, planned, picks.size)
+        self.deliver_ready_picks(context)
         context.presentFrame()
         return True
 
@@ -621,8 +641,53 @@ class WebGPUPass:
             self._pick = webgpupick.Targets(device, width, height)
         return self._pick
 
-    def deliver_picks(self, context: Any, picks: webgpupick.Targets, planned: _Planned) -> None:
-        """Read what is under each pointer event of the frame and hand the events to the context, as the GL pass does.
+    #: The picks in flight past which the oldest is waited for, so that events are delivered and staging buffers return.
+    MAX_PICKS_IN_FLIGHT = 4
+
+    def queue_picks(self, context: Any, read: webgpupick.PickRead, planned: _Planned, size: tuple[int, int]) -> None:
+        """Hold the texels under this frame's pointer events until the GPU has finished with them.
+
+        The events are delivered by :meth:`deliver_ready_picks` on a frame that follows, as the GL pass's
+        events are by its fenced readback, so a frame that takes a pick does not wait for the GPU.  The batch
+        keeps the camera of the frame it was drawn in.
+        """
+        _projection, model_view = self.camera(context)
+        self._pick_batches.append(_PickBatch(
+            planned.pick_events, read, [webgpupick.pick_point(event) for event in planned.pick_events],
+            planned.pick_paths, model_view, self._projection, (0, 0, size[0], size[1])))
+        while len(self._pick_batches) > self.MAX_PICKS_IN_FLIGHT:
+            self.deliver_batch(self._pick_batches.pop(0))
+
+    def deliver_ready_picks(self, context: Any) -> int:
+        """Deliver the batches the GPU has finished, oldest first, without waiting; answer how many.
+
+        While one is still being read the context is asked for another frame, so that an application
+        which draws only on change does not hold a click until the next unrelated event.
+        """
+        delivered = 0
+        while self._pick_batches and self._pick_batches[0].read.ready():
+            self.deliver_batch(self._pick_batches.pop(0))
+            delivered += 1
+        if self._pick_batches:
+            ask = getattr(context, 'triggerRedraw', None)
+            if ask is not None:
+                ask(0)
+        return delivered
+
+    def flushAsyncPicks(self, mode: Any = None) -> int:
+        """Deliver every pick in flight, waiting for the GPU; answer how many batches.
+
+        For a caller that has to act on a click before it goes on, or a test that asserts the click arrived;
+        :meth:`~OpenGLContext.context.Context.flushPendingPicks` calls it, as it calls the GL pass's of the
+        same name.  ``mode`` is the GL pass's argument and is not used.
+        """
+        batches, self._pick_batches = self._pick_batches, []
+        for batch in batches:
+            self.deliver_batch(batch)
+        return len(batches)
+
+    def deliver_batch(self, batch: _PickBatch) -> None:
+        """Hand the events of ``batch`` to the context, as the GL pass does.
 
         The events carry the path of the nearest pickable surface, or an empty one over nothing, and
         their view coordinate holds the pointer's pixel and the surface's window depth, with the
@@ -630,16 +695,16 @@ class WebGPUPass:
         """
         from OpenGLContext.passes.asyncpick import _AsyncPickMixin  # noqa: PLC0415 the GL pass's module imports GL
 
-        points = [webgpupick.pick_point(event) for event in planned.pick_events]
-        found = webgpupick.resolve(planned.pick_events, picks.read(points), planned.pick_paths)
-        width, height = picks.size
-        _projection, model_view = self.camera(context)
-        for event, (x, y), (path, depth) in zip(planned.pick_events, points, found):
+        found = webgpupick.resolve(batch.events, batch.read.result(), batch.paths)
+        for event, (x, y), (path, depth) in zip(batch.events, batch.points, found):
             _AsyncPickMixin._dispatchPickEvent(  # noqa: SLF001 the one place a pick event is filled in
-                self, event, [path] if path else [[]], x, y, depth, model_view, self._projection, (0, 0, width, height))
+                self, event, [path] if path else [[]], x, y, depth, batch.model_view, batch.projection, batch.viewport)
 
     def _forget(self, device: rhi.Device) -> None:
         """Drop what was made on another device: a context that was given a new one starts again."""
+        for batch in self._pick_batches:
+            batch.read.release()
+        self._pick_batches = []
         self._device = device
         self._pipelines.clear()
         self._meshes = weakref.WeakKeyDictionary()
@@ -844,10 +909,18 @@ class WebGPUPass:
         picks: list[_Draw] = []
         paths: list[Any] = []
         for draw in draws:
-            if draw.kind != 'mesh' or draw.path is None:
+            if draw.kind not in ('mesh', 'line', 'point') or draw.path is None:
                 continue
             if draw.pickable:
                 paths.append(draw.path)
+            if draw.kind != 'mesh':
+                # Lines and points: the id goes in the block, since a point's instance index is its place in the set.
+                ident = len(paths) if draw.pickable else webgpupick.NOTHING
+                made = _Draw(draw.mesh, webgpuscene.with_pick_id(draw.block, ident), None, 'none', 'ccw', False,
+                             draw.depth, kind=draw.kind)
+                made.pick = True
+                picks.append(made)
+                continue
             if draw.placements is None:
                 blocks = [draw.block]
             else:
@@ -1731,6 +1804,8 @@ class WebGPUPass:
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
                 entries = ('vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
+                if draw.kind in ('line', 'point'):
+                    entries = ('pick_%s_vertex' % draw.kind, 'fragment_pick_stream')
                 blend, color, depth_format = None, webgpupick.ID_FORMAT, webgpupick.Z_FORMAT
                 extra = (webgpupick.DEPTH_FORMAT,)
                 depth = rhi.DepthState(write=True, compare='less')
