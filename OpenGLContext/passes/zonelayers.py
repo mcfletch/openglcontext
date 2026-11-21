@@ -32,7 +32,7 @@ import numpy as np
 
 from OpenGLContext.scenegraph import zones
 from OpenGLContext.scenegraph.zone import (
-    ENVIRONMENT, LIGHTS, REVERB, PlacedZone, ZoneEnvironment,
+    ENVIRONMENT, LIGHTS, REVERB, VISIBILITY, PlacedZone, ZoneEnvironment, ZoneVisibility,
 )
 
 log = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ __all__ = [
     'Reach', 'reach', 'classified', 'stacked', 'chosen', 'probe_layers', 'pack_reach',
     'environment_layers', 'lights_off', 'light_decision', 'light_mask',
     'controlled_lights', 'point_weights', 'camera_shares',
-    'reverb_at', 'Reverb',
+    'reverb_at', 'Reverb', 'hidden_nodes',
 ]
 
 #: How many zones one draw can be reached by, which is the length of the
@@ -669,6 +669,40 @@ def camera_shares(placed: Sequence[PlacedZone], point: Any, key: str,
         if candidate[1] is not None:
             mapping[candidate[0]] = list(names(setting))
     return zones.named_shares(zones.layers(candidates), mapping)
+
+
+def hidden_nodes(placed: Sequence[PlacedZone],
+                 weights_of: Callable[[], Mapping[PlacedZone, float]]) -> frozenset[Any]:
+    """The nodes the zones hide from a camera, given each zone's weight there.
+
+    A node a ``ZoneVisibility`` shows is drawn only for a camera inside a
+    zone showing it, and one it hides is drawn only for a camera outside
+    every zone hiding it. Where several zones name one node, the one on top
+    at the camera decides. ``weights_of`` answers every zone's weight at the
+    camera, and is asked only when a zone has a visibility setting.
+    """
+    named: dict[Any, list[tuple[tuple[int, float], bool, float]]] = {}
+    weights: Optional[Mapping[PlacedZone, float]] = None
+    for zone in placed:
+        setting = zone.setting(VISIBILITY)
+        if not isinstance(setting, ZoneVisibility) or not bool(setting.enabled):
+            continue
+        if weights is None:
+            weights = weights_of()
+        weight = weights[zone]
+        for node in getattr(setting, 'nodes', None) or ():
+            named.setdefault(node, []).append(
+                ((zone.priority, -zone.volume), bool(setting.visible), weight))
+    hidden: set[Any] = set()
+    for node, entries in named.items():
+        inside = [entry for entry in entries if entry[2] > 0.0]
+        if inside:
+            shown = max(inside, key=lambda entry: entry[0])[1]
+        else:
+            shown = not max(entries, key=lambda entry: entry[0])[1]
+        if not shown:
+            hidden.add(node)
+    return frozenset(hidden)
 
 
 @dataclass(frozen=True)

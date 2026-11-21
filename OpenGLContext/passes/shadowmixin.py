@@ -104,7 +104,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         projection: np.ndarray
         _caster_points: Optional[np.ndarray]
         frameState: Any
+        _zoneHidden: Any
 
+        def zoneVisible(self, path: Any) -> bool: ...
         def getModelView(self) -> np.ndarray: ...
         def frameGather(self) -> Any: ...
         def renderFailed(self, where: str, node: Any, err: BaseException) -> None: ...
@@ -778,10 +780,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         gathered = self.frameGather()
         # A layered scene's casters are those of the layer the maps are made for
         among = self.layerMask(gathered)
+        # A node a zone hides from the camera casts no shadow, as it is not drawn
+        hidden = getattr(self, '_zoneHidden', None)
         records = []
         for index, (path, node, tmatrix, bvolume) in enumerate(zip(
                 gathered.paths, gathered.nodes, gathered.own, gathered.volumes)):
             if casts_shadow(node) and (among is None or among[index]):
+                if hidden and not self.zoneVisible(path):
+                    continue
                 records.append((None, None, tmatrix, bvolume, path, node))
         return records
 

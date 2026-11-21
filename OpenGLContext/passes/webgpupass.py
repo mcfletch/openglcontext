@@ -68,7 +68,9 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate)
+    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones)
+from OpenGLContext.passes import zonelayers
+from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -120,6 +122,8 @@ OBJECT_GROUP = (
     rhi.BindingLayout(29, 'texture-3d', 'fragment'),
     # The table of states: a draw's LocalFog, ClipPlanes and baked light (webgpustate.py).
     rhi.BindingLayout(31, 'storage', 'fragment'),
+    # The table of zone states: the environment layers of the zones that reach a draw (webgpuzones.py).
+    rhi.BindingLayout(32, 'storage', 'fragment'),
 )
 
 
@@ -562,6 +566,9 @@ class _Planned:
         #: the node, its target and the face of a cube it draws (None for a picture).
         self.generated_plans: list[_Planned] = []
         self.capture: Optional[tuple[Any, Any, Optional[int]]] = None
+        #: For a drawing of a zone's probe: whether it is drawn as linear HDR, and the layer its cube is convolved into once its last face is drawn.
+        self.hdr = False
+        self.convolve: Optional[int] = None
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -701,7 +708,19 @@ class WebGPUPass:
         #: and for the part being planned the LocalFogs, ClipPlanes and light grid that reach its draws, which are empty for a scene with none.
         self._states = webgpustate.StateTable()
         self._state_buffer: Optional[rhi.Buffer] = None
-        self._sources: Optional[tuple[Any, Any, Any]] = None
+        #: The zones of the scene and the table of the layers that reach each draw, with its buffer.
+        self._zones = webgpuzones.FrameZones()
+        self._zone_states = webgpustate.StateTable(webgpuzones.ZONE_BYTES)
+        self._zone_buffer: Optional[rhi.Buffer] = None
+        #: Which layer of the probe each zone's environment is in, the cube each capturing zone is drawn into, the zone being captured
+        #: now, the cubes the probe's arrays are made to hold, and the nodes the zones hide from the frame's camera.
+        self._zone_layers: Optional[webgpuzones.ProbeLayers] = None
+        self._zone_cubes: 'weakref.WeakKeyDictionary[Any, webgpugenerated.CubeTarget]' = weakref.WeakKeyDictionary()
+        self._zone_capturing: Any = None
+        self._capture_hdr = False
+        self._probe_capacity = 1
+        self._hidden: frozenset[Any] = frozenset()
+        self._sources: Optional[tuple[Any, Any, Any, bool]] = None
         #: What turns the Billboards of each layer, and of the scene's own, holding what each was last turned for.
         self._facings: 'weakref.WeakKeyDictionary[Any, billboard.Facing]' = weakref.WeakKeyDictionary()
         self._bottom_facing: Optional[billboard.Facing] = None
@@ -764,6 +783,7 @@ class WebGPUPass:
         for plan in planned.generated_plans:
             assert plan.capture is not None
             _node, held, face = plan.capture
+            self._hdr = plan.hdr
             first = True
             for step in plan.steps:
                 if step.kind == 'weighted':
@@ -779,6 +799,9 @@ class WebGPUPass:
                 first = False
             if face is None or face == 5:
                 held.record(frame)
+            if plan.convolve is not None and self._probe is not None:
+                webgpuibl.convolve_cube(device, self._probe, held.color, plan.convolve, frame)
+            self._hdr = False
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
@@ -1072,6 +1095,10 @@ class WebGPUPass:
         self._pick = None
         self._skin = None
         self._state_buffer = None
+        self._zone_buffer = None
+        self._zone_layers = None
+        self._zone_cubes = weakref.WeakKeyDictionary()
+        self._probe_capacity = 1
         self._scatter = None
         self._reading_scatter = None
         self._no_scatter = None
@@ -1121,13 +1148,15 @@ class WebGPUPass:
         walked = webgpuscene.walk(nodes, self._paths)
         self.stats.reset()
         self._states.reset()
+        self._zone_states.reset()
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
         # The generated textures are drawn before the camera of the frame is bound, from the one the last frame left; the
         # layers of a stack each turn their own from their own cameras.
         if not walked.layer_sets:
             self.face_billboards(walked, None, window)
-        captures = self.plan_generated(context, scene, walked)
+        self.upload_waiting_lights()
+        captures = self.plan_zone_captures(context, scene, walked) + self.plan_generated(context, scene, walked)
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
@@ -1385,13 +1414,19 @@ class WebGPUPass:
         ) + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
-        bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        bloom = self._capture_hdr or renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         fill = None if part is None or not (part.layer is None or part.layer.bottom) else part.view.style.clear_colour()
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
 
         self._flip_winding = part is not None and part.clip == 'flipped'
+        slot_lights: list[Any] = [None] * webgpuscene.MAX_LIGHTS
+        for lamp, slot in slots.items():
+            slot_lights[slot] = lamps[lamp][0]
         self._sources = self.local_sources(walked)
+        self._zones.view(model_view, slot_lights)
+        if not self._capturing:
+            self._hidden = self._zones.hidden_at(self._zones.camera_point()) if self._zones else frozenset()
         draws = self.shape_draws(device, walked.shapes, model_view)
         self._sources = None
         self._flip_winding = False
@@ -1450,16 +1485,18 @@ class WebGPUPass:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
-    def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any]]:
-        """The LocalFogs, ClipPlanes and light grid a part's draws are given, or None where the part has none of them."""
+    def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any, bool]]:
+        """The LocalFogs, ClipPlanes, light grid and zones a part's draws are given, or None where the part has none of them."""
         from OpenGLContext.scenegraph import lightgrid  # noqa: PLC0415 kept with its use
 
         fogs = localfog.local_fogs(walked.local_fogs)
         self._clips = self._clips.following(walked.clip_planes)
         grid = lightgrid.bound_grid(walked.light_grids)
-        if not fogs and not self._clips and grid is None:
+        if self._zones.place(walked.zones) and self._zone_layers is not None:
+            self._zone_layers.keep(self._zones.zones)
+        if not fogs and not self._clips and grid is None and not self._zones.active:
             return None
-        return fogs, self._clips, grid
+        return fogs, self._clips, grid, self._zones.active
 
     def projectors(self, device: rhi.Device, walked: Any) -> tuple[bytes, Any]:
         """The frame's texture projectors: their fields of the ``Frame`` block and the scope bits of the scoped ones.
@@ -1801,7 +1838,7 @@ class WebGPUPass:
         if self._probe_failed is not None and self._probe_failed.same_as(source):
             return None
         try:
-            built = webgpuibl.build_probe(device, source)
+            built = self.fill_layers(device, webgpuibl.build_probe(device, source, self._probe_capacity))
         except Exception:  # noqa: BLE001 a probe that cannot be built leaves the frame lit by the analytic sky
             log.exception('the environment probe could not be built on WebGPU; the analytic sky stands in')
             self._probe_failed = source
@@ -1985,9 +2022,12 @@ class WebGPUPass:
         entries = []
         worlds = []
         bounded = True
+        hidden = self._hidden
         for shape, path in shapes:
             matrix = path.transformMatrix()
             worlds.append(matrix)
+            if hidden and any(node in hidden for node in path):
+                continue
             try:
                 static = self.static_for(device, shape)
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
@@ -2039,14 +2079,17 @@ class WebGPUPass:
         """The draw of a shape's triangles placed by ``model_view`` (and ``world``, its object's place in the world), whose matrices are ``head``."""
         if self._capturing and static.captured is not None:
             static = static.captured
+        zone = None
+        if self._sources is not None and self._sources[3] and path is not None:
+            zone = self._zones.answer(path, world if world is not None else path.transformMatrix(), self.bounds_of(shape), self.zone_probe_layer)
         tail = webgpuscene.scoped_tail(
-            static.tail, self._scopes.mask(path) if path is not None else 0,
+            static.tail, (self._scopes.mask(path) | (0 if zone is None else zone.mask)) if path is not None else 0,
             bool(self._environment_scope.mask(path)) if path is not None else False)
         if static.skin is not None and self._wire is None:
             tail = webgpuskin.joint_scope(tail, self.joint_base(static.skin))
         planes = None
         if self._sources and path is not None:
-            tail, planes = self.stated_tail(tail, static, shape, path, world)
+            tail, planes = self.stated_tail(tail, static, shape, path, world, None if zone is None else zone.pack)
         elif static.fog_depths:
             tail = webgpustate.state_scope(tail, self._states.add(webgpustate.pack_state(fog_depths=True)))
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
@@ -2072,15 +2115,16 @@ class WebGPUPass:
             made.extras = False
         return made
 
-    def stated_tail(self, tail: bytes, static: _Static, shape: Any, path: Any, world: Optional[np.ndarray]
-                    ) -> tuple[bytes, Optional[np.ndarray]]:
-        """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes or a light grid, and the planes that clip it.
+    def stated_tail(self, tail: bytes, static: _Static, shape: Any, path: Any, world: Optional[np.ndarray],
+                    zone_pack: Optional[Any] = None) -> tuple[bytes, Optional[np.ndarray]]:
+        """``tail`` with the state a draw has when the frame has a LocalFog, ClipPlanes, a light grid or zones, and the planes that clip it.
 
         The fog is the deepest LocalFog whose group the path is in; the planes are those that reach the path, in the shape's own
-        space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own.
+        space; the grid's light is the grid's at the middle of the shape, for a shape that has no lightmap of its own; the zones are
+        the layers of environment that reach the shape (``zone_pack``).
         """
         assert self._sources is not None
-        fogs, clips, grid = self._sources
+        fogs, clips, grid, _zones = self._sources
         fog = None
         found = localfog.fog_for(fogs, path) if fogs else None
         if found is not None:
@@ -2091,10 +2135,200 @@ class WebGPUPass:
         light = None
         if grid is not None and not webgpustate.carries_lightmap(shape):
             light = webgpustate.grid_light(grid, world if world is not None else path.transformMatrix(), self.bounds_of(shape))
-        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None:
+        if fog is None and not static.fog_depths and (planes is None or not len(planes)) and light is None and zone_pack is None:
             return tail, planes
-        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light)
+        zone = 0 if zone_pack is None else self._zone_states.add(webgpuzones.pack_zone_state(zone_pack))
+        block = webgpustate.pack_state(fog=fog, fog_depths=static.fog_depths, planes=planes, grid=light, zone=zone)
         return webgpustate.state_scope(tail, self._states.add(block)), planes
+
+    def zone_layers(self) -> webgpuzones.ProbeLayers:
+        """The layers of the probe that zones are given, made when the first is asked for."""
+        if self._zone_layers is None:
+            self._zone_layers = webgpuzones.ProbeLayers()
+        return self._zone_layers
+
+    def zone_probe_layer(self, zone: Any) -> float:
+        """Which layer of the probe ``zone``'s environment reads this frame.
+
+        The scene's own environment for a zone that captures nothing, or whose probe is not the prefiltered one a frame lit by the
+        probe reads.  A capturing zone is asked for here, since this is where the pass learns something it lights is being drawn;
+        until its first capture it reads the scene's environment, except inside that capture, where it reads none.
+        """
+        from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight  # noqa: PLC0415 kept with its use
+
+        setting = zone.setting(ENVIRONMENT)
+        light = getattr(setting, 'light', None) if setting is not None else None
+        if self._lit_by is None:
+            return zonelayers.SCENE_PROBE
+        if isinstance(light, ImageBasedLight):
+            return self.image_light_layer(light)
+        if setting is None or not bool(getattr(setting, 'capture', False)):
+            return zonelayers.SCENE_PROBE
+        layers = self.zone_layers()
+        if layers.schedule.request(zone.zone):
+            self.request_redraw()
+        layer = layers.schedule.layer(zone.zone)
+        if layer is None:
+            return zonelayers.NO_ENVIRONMENT if self._zone_capturing is zone.zone else zonelayers.SCENE_PROBE
+        return float(layer)
+
+    def image_light_layer(self, light: Any) -> float:
+        """The layer an image-based light a zone names is in, once it has been uploaded; the scene's until then."""
+        layers = self.zone_layers()
+        if layers.schedule.reserve(light) or (
+                layers.schedule.layer(light) is not None and layers.uploaded.get(light) != light.version):
+            layers.waiting[light] = light
+            self.request_redraw()
+        layer = layers.schedule.layer(light)
+        return zonelayers.SCENE_PROBE if layer is None else float(layer)
+
+    def grow_probe(self, wanted: int) -> None:
+        """Make the probe again with arrays of room for ``wanted`` cubes, and fill each layer from what it was filled from."""
+        device = self._device
+        probe = self._probe
+        if device is None or probe is None:
+            return
+        self._probe_capacity = max(self._probe_capacity, webgpuzones.capacity_for(wanted))
+        if probe.layers >= self._probe_capacity:
+            return
+        self._probe = self.fill_layers(device, webgpuibl.build_probe(device, probe.source, self._probe_capacity))
+        self._lit_by = self._probe
+        self._groups.clear()
+        self._zones.probe_version += 1
+
+    def fill_layers(self, device: rhi.Device, probe: webgpuibl.Probe) -> webgpuibl.Probe:
+        """``probe`` with every zone layer filled again from what it was filled from before."""
+        layers = self._zone_layers
+        if layers is None:
+            return probe
+        for layer, (kind, source) in list(layers.sources.items()):
+            if layer >= probe.layers:
+                continue
+            if kind == 'capture':
+                webgpuibl.convolve_cube(device, probe, source.color, layer)
+            else:
+                webgpuibl.upload_light(device, probe, source, layer)
+        return probe
+
+    def upload_waiting_lights(self) -> None:
+        """Put each image-based light a zone names that is waiting for its layer into it."""
+        layers = self._zone_layers
+        probe = self._probe
+        device = self._device
+        if layers is None or probe is None or device is None or self._lit_by is None:
+            return
+        schedule = layers.schedule
+        if not layers.waiting:
+            return
+        if schedule.layers > probe.layers:
+            self.grow_probe(schedule.layers)
+            probe = self._probe
+            assert probe is not None
+        for key, light in list(layers.waiting.items()):
+            layer = schedule.layer_of(key)
+            current = layers.uploaded.get(key) == light.version
+            if layer is None or (schedule.layer(key) is not None and current):
+                del layers.waiting[key]
+                continue
+            try:
+                webgpuibl.upload_light(device, probe, light, layer)
+            except Exception:  # noqa: BLE001 a light that cannot be uploaded leaves its zone lit by the scene's environment
+                log.exception('the image-based light of a zone could not be uploaded; the zone is lit by the scene\'s environment')
+                del layers.waiting[key]
+                continue
+            del layers.waiting[key]
+            layers.uploaded[key] = light.version
+            layers.sources[layer] = ('light', light)
+            if schedule.layer(key) is None:
+                schedule.finished(key)
+            self._zones.probe_version += 1
+
+    def plan_zone_captures(self, context: Any, scene: Any, walked: Any) -> list['_Planned']:
+        """This frame's share of the zone captures: the faces of the nearest capturing zone's cube, drawn before the frame as linear HDR.
+
+        A zone is captured as GL captures it (:class:`~OpenGLContext.passes.zoneprobes.CaptureSchedule`): twice when something it lights is first drawn and once
+        more when the camera is first inside it, the first time with no environment of its own and each later one lit by the capture
+        before.  The cube is convolved into the zone's layer of the probe after its last face (``_Planned.convolve``).
+        """
+        from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes import shadowmath  # noqa: PLC0415 kept with its use
+        from OpenGLContext.windowsystem.webgpu import DEPTH_FORMAT  # noqa: PLC0415 kept with its use
+
+        layers = self._zone_layers
+        device = self._device
+        probe = self._probe
+        if layers is None or device is None or probe is None or self._lit_by is None or not self._zones.environment:
+            return []
+        schedule = layers.schedule
+        camera = self._zones.camera_point()
+        if camera is not None:
+            weights = self._zones.weights_at(camera)
+            for each in self._zones.environment:
+                if bool(getattr(each.setting(ENVIRONMENT), 'capture', False)) and weights.get(each, 0.0) >= 1.0:
+                    schedule.camera_inside(each.zone)
+        by_key: dict[Any, Any] = {each.zone: each for each in self._zones.environment}
+
+        def distance(key: Any) -> float:
+            found = by_key.get(key)
+            if found is None:
+                return float('inf')
+            return 0.0 if camera is None else max(0.0, float(found.shape.distance(camera)))
+
+        key = schedule.next(distance)
+        placed = None if key is None else by_key.get(key)
+        if key is None or placed is None:
+            return []
+        if schedule.layers > probe.layers:
+            self.grow_probe(schedule.layers)
+        platform = context.getViewPlatform()
+        near, far = webgpugenerated.depth_range(platform)
+        projection = shadowmath.cube_projection(near, far)
+        setting = placed.setting(ENVIRONMENT)
+        centre = placed.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
+        target = self._zone_cubes.get(placed.zone)
+        if target is None:
+            target = self._zone_cubes[placed.zone] = webgpugenerated.CubeTarget(
+                device, webgpuibl.ENV_SIZE, DEPTH_FORMAT, color_format=HDR_FORMAT)
+        faces = schedule.faces(key, self.zone_capture_faces())
+        navigation = binding.current_path(list(walked.navigations))
+        plans: list[_Planned] = []
+        self._zone_capturing = placed.zone
+        self._zones.probe_version += 1
+        self._capturing, self._capture_hdr = True, True
+        try:
+            for face in faces:
+                part = webgpuparts.Part(View(), webgpugenerated.FixedCamera(shadowmath.cube_face_view(centre, face), projection),
+                                        (0, 0, target.size, target.size))
+                part.clip = 'flipped'
+                visible = self._part_state.restrict(walked, part)
+                plan = self.prepare_part(context, scene, visible, part, None if navigation is None else navigation[-1],
+                                         (target.size, target.size), shadows=False, reads_shadows=False)
+                # Only the opaque surfaces are drawn, and the background behind them.
+                plan.steps = [_Step('colour', [draw for draw in plan.draws if not draw.blended and not draw.glass])]
+                plan.capture = (placed.zone, target, face)
+                plan.hdr = True
+                plans.append(plan)
+        finally:
+            self._capturing, self._capture_hdr = False, False
+            self._zone_capturing = None
+            self._zones.probe_version += 1
+        if schedule.drawn(key, len(faces)):
+            layer = schedule.layer_of(key)
+            assert layer is not None
+            plans[-1].convolve = layer
+            layers.sources[layer] = ('capture', target)
+            schedule.finished(key)
+            self._zones.probe_version += 1
+        self.request_redraw()
+        return plans
+
+    def zone_capture_faces(self) -> int:
+        """How many faces of a zone's cube may be drawn in one frame: the context's ``zoneCaptureFaces``, else ``OPENGLCONTEXT_ZONE_CAPTURE_FACES``, else 6."""
+        from OpenGLContext.passes.zoneprobes import FACES_PER_FRAME  # noqa: PLC0415 the GL pass's module imports GL
+
+        return max(1, min(6, int(renderoptions.number(
+            self.context, 'zoneCaptureFaces',
+            renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES', FACES_PER_FRAME, integer=True)))))
 
     def bounds_of(self, shape: Any) -> Any:
         """``shape``'s bounding volume, or None for a shape with none."""
@@ -2924,6 +3158,13 @@ class WebGPUPass:
             self._groups.clear()
         if len(self._states) > 1:
             self._state_buffer.write(data)
+        zones = self._zone_states.data()
+        if self._zone_buffer is None or self._zone_buffer.size < len(zones):
+            held = 0 if self._zone_buffer is None else self._zone_buffer.size
+            self._zone_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(zones), 2 * held))
+            self._groups.clear()
+        if len(self._zone_states) > 1:
+            self._zone_buffer.write(zones)
 
     def upload_instances(self, device: rhi.Device, held: Optional[rhi.Buffer], draws: list[_Draw], record: int,
                          usage: rhi.BufferUsage) -> Optional[rhi.Buffer]:
@@ -3193,10 +3434,10 @@ class WebGPUPass:
 
     def map_bindings(self, resources: _Resources, extra: list[Any]) -> list[Any]:
         """The bindings of a lit draw's maps: the mapping block, a texture and a sampler for each map, and ``extra``."""
-        assert self._mappings is not None and self._state_buffer is not None
+        assert self._mappings is not None and self._state_buffer is not None and self._zone_buffer is not None
         count = len(resources.textures)
         return [*extra, rhi.BufferBinding(1, self._mappings, size=webgpuscene.MAPPING_BYTES),
-                rhi.BufferBinding(31, self._state_buffer),
+                rhi.BufferBinding(31, self._state_buffer), rhi.BufferBinding(32, self._zone_buffer),
                 *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
                 *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers)),
                 rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1]),

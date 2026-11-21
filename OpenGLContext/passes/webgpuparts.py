@@ -100,6 +100,7 @@ class PartState:
         found.billboards, found.local_fogs = walked.billboards, of(walked.local_fogs) if by_layer else walked.local_fogs
         found.clip_planes = of(walked.clip_planes) if by_layer else walked.clip_planes
         found.light_grids = of(walked.light_grids) if by_layer else walked.light_grids
+        found.zones = of(walked.zones) if by_layer else walked.zones
         return found
 
 

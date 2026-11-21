@@ -29,12 +29,13 @@ NO_STATE = bytes(STATE_BYTES)
 
 
 def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,
-               planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None) -> bytes:
+               planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0) -> bytes:
     """The state of a draw as the bytes of a ``DrawState``.
 
     ``fog`` is a LocalFog's ``(mode, density, colour)`` as :meth:`~OpenGLContext.scenegraph.fog.FogCurve.fogParameters` answers
     it; ``fog_depths`` is whether the geometry has a FogCoordinate; ``planes`` the ``(n, 4)`` planes in the object's space that
-    clip it, at most :data:`MAX_PLANES` of them; ``grid`` the ``(ambient, directional, direction)`` of the light grid at the object.
+    clip it, at most :data:`MAX_PLANES` of them; ``grid`` the ``(ambient, directional, direction)`` of the light grid at the object;
+    ``zone`` the index of the zones that reach it in the table of zone states (:mod:`~OpenGLContext.passes.webgpuzones`), 0 for none.
     """
     block = np.zeros((5 + MAX_PLANES, 4), dtype=np.float32)
     if fog is not None:
@@ -52,6 +53,7 @@ def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = No
         block[2, :3] = ambient
         block[3, :3] = directional
         block[4, :3] = direction
+    block[4, 3] = float(zone)
     return block.tobytes()
 
 
@@ -63,19 +65,20 @@ def state_scope(tail: bytes, index: int) -> bytes:
 
 
 class StateTable:
-    """The states of a frame's draws, each distinct one once, with the empty state at index 0."""
+    """The states of a frame's draws, each distinct one once, with the empty state, ``size`` bytes of zeros, at index 0."""
 
-    def __init__(self) -> None:
-        self._index: dict[bytes, int] = {NO_STATE: 0}
-        self._blocks: list[bytes] = [NO_STATE]
+    def __init__(self, size: int = STATE_BYTES) -> None:
+        self._empty = bytes(size)
+        self._index: dict[bytes, int] = {self._empty: 0}
+        self._blocks: list[bytes] = [self._empty]
 
     def __len__(self) -> int:
         return len(self._blocks)
 
     def reset(self) -> None:
         """Forget every state, as a frame begins."""
-        self._index = {NO_STATE: 0}
-        self._blocks = [NO_STATE]
+        self._index = {self._empty: 0}
+        self._blocks = [self._empty]
 
     def add(self, block: bytes) -> int:
         """The index of ``block``, which a draw carries; the state is added where the table has not got it."""

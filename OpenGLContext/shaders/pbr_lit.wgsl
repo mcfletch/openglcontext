@@ -106,6 +106,20 @@ struct DrawState {
     planes: array<vec4<f32>, 8>,
 }
 
+// The environment layers of the zones that reach a draw (_zone_inc.glsl's uniforms), bottom first.
+struct ZoneState {
+    // x: how many layers are in use
+    count: vec4<f32>,
+    // each layer's shape: 0 where the object is wholly inside, so the layer is a constant, 1 box, 2 sphere, 3 ellipsoid, 4 capsule, 5 cylinder
+    kinds: vec4<f32>,
+    // world space to the shape's own frame
+    to_local: array<mat4x4<f32>, 4>,
+    // the shape's dimensions, by kind
+    shape: array<vec4<f32>, 4>,
+    // each layer's intensity, blend in metres and probe layer (-1 the scene's, -2 none)
+    light: array<vec4<f32>, 4>,
+}
+
 // Where each map reads its texture coordinates, and the transforms (pbr.frag's channelCodes and
 // uvTransformRows).  codes.x holds five bits for each channel in the order of the bits above: bits
 // 0 and 1 the coordinate set, bits 2 to 4 the transform slot, 0 for none.  Slot k is rows 2k-2 and 2k-1,
@@ -195,6 +209,8 @@ struct Mapping {
 // What a few draws have that the rest do not (webgpustate.py): the table of states `Object.scope.y` indexes; the state at 0 is the
 // zero one, which a draw with none reads.
 @group(1) @binding(31) var<storage, read> draw_states: array<DrawState>;
+// The zones that reach a draw (webgpuzones.py), up to 4 layers, which `DrawState.grid_direction.w` indexes; index 0 is none.
+@group(1) @binding(32) var<storage, read> zone_states: array<ZoneState>;
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
 @group(1) @binding(20) var layer_texture0: texture_2d<f32>;
@@ -1303,24 +1319,128 @@ fn ibl_mode() -> f32 {
     return frame.ibl.x;
 }
 
-// The diffuse light arriving from `d`: the probe, the analytic sky, or the flat ambient fill.
+// --- Zones: _zone_inc.glsl ----------------------------------------------------------------------
+
+// The zones reaching the draw being shaded, and the share of the environment each layer and the scene's own have at the fragment.
+var<private> zone_slot: u32 = 0u;
+var<private> zone_count: u32 = 0u;
+var<private> zone_share: array<f32, 4>;
+var<private> zone_scene: f32 = 1.0;
+var<private> zone_all: f32 = 1.0;
+
+// The signed distance from the shape of layer `i` to `p`, a point in the shape's own frame.
+fn zone_distance(i: u32, p: vec3<f32>) -> f32 {
+    let s = zone_states[zone_slot].shape[i];
+    let kind = i32(zone_states[zone_slot].kinds[i] + 0.5);
+    if (kind == 1) {
+        let q = abs(p) - s.xyz;
+        return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+    }
+    if (kind == 2) { return length(p) - s.x; }
+    if (kind == 3) {
+        let k0 = length(p / s.xyz);
+        let k1 = length(p / (s.xyz * s.xyz));
+        if (k1 > 1e-6) { return k0 * (k0 - 1.0) / k1; }
+        return -min(s.x, min(s.y, s.z));
+    }
+    let r1 = s.x;
+    let r2 = s.y;
+    let h = s.z;
+    var q = vec2<f32>(length(p.xz), p.y);
+    if (kind == 4) {
+        q.y = q.y + 0.5 * h;
+        let b = (r1 - r2) / max(h, 1e-6);
+        if (abs(b) >= 1.0) {
+            return length(q - vec2<f32>(0.0, select(h, 0.0, r1 >= r2))) - max(r1, r2);
+        }
+        let a = sqrt(1.0 - b * b);
+        let k = dot(q, vec2<f32>(-b, a));
+        if (k < 0.0) { return length(q) - r1; }
+        if (k > a * h) { return length(q - vec2<f32>(0.0, h)) - r2; }
+        return dot(q, vec2<f32>(a, b)) - r1;
+    }
+    let half_h = 0.5 * h;
+    let k1 = vec2<f32>(r2, half_h);
+    let k2 = vec2<f32>(r2 - r1, 2.0 * half_h);
+    let ca = vec2<f32>(q.x - min(q.x, select(r2, r1, q.y < 0.0)), abs(q.y) - half_h);
+    let cb = q - k1 + k2 * clamp(dot(k1 - q, k2) / max(dot(k2, k2), 1e-12), 0.0, 1.0);
+    let sign_of = select(1.0, -1.0, cb.x < 0.0 && ca.y < 0.0);
+    return sign_of * sqrt(min(dot(ca, ca), dot(cb, cb)));
+}
+
+// One on and inside the surface of layer `i`, nought `blend` metres out.
+fn zone_weight(i: u32, world: vec3<f32>) -> f32 {
+    if (zone_states[zone_slot].kinds[i] < 0.5) { return 1.0; }
+    let p = (zone_states[zone_slot].to_local[i] * vec4<f32>(world, 1.0)).xyz;
+    let d = zone_distance(i, p);
+    let blend = zone_states[zone_slot].light[i].y;
+    if (blend <= 0.0) { return select(0.0, 1.0, d <= 0.0); }
+    return 1.0 - smoothstep(0.0, blend, d);
+}
+
+// Every layer's share at this fragment, each laid over the ones below it by its weight.  `probes` says whether a layer's own probe
+// can be read; where it cannot, the layer reads the scene's environment at its own intensity.
+fn zone_shares(world: vec3<f32>, probes: bool) {
+    zone_scene = 1.0;
+    zone_all = 1.0;
+    zone_count = u32(zone_states[zone_slot].count.x + 0.5);
+    if (zone_count == 0u) { return; }
+    var left = 1.0;
+    var scene = 0.0;
+    var own = 0.0;
+    for (var k = 3; k >= 0; k = k - 1) {
+        let i = u32(k);
+        zone_share[i] = 0.0;
+        if (i >= zone_count) { continue; }
+        let share = zone_weight(i, world) * left;
+        left = left - share;
+        let light = zone_states[zone_slot].light[i];
+        let scaled = share * light.x;
+        if (light.z < -1.5) { continue; }
+        if (light.z < -0.5 || !probes) {
+            scene = scene + scaled;
+        } else {
+            zone_share[i] = scaled;
+            own = own + scaled;
+        }
+    }
+    zone_scene = scene + left;
+    zone_all = zone_scene + own;
+}
+
+// The diffuse light arriving from `d`: the probe as the zones this fragment is in make it, the analytic sky, or the flat ambient fill.
 fn env_irradiance(d: vec3<f32>) -> vec3<f32> {
     if (ibl_mode() > 1.5) {
-        return textureSampleLevel(irradiance_map, environment_sampler, d, 0, 0.0).rgb * frame.ibl.y * frame.ibl.z;
+        var c = textureSampleLevel(irradiance_map, environment_sampler, d, 0, 0.0).rgb * zone_scene * frame.ibl.z;
+        for (var i = 0u; i < zone_count; i = i + 1u) {
+            if (zone_share[i] > 0.0) {
+                c = c + textureSampleLevel(irradiance_map, environment_sampler, d,
+                                           i32(zone_states[zone_slot].light[i].z + 0.5), 0.0).rgb * zone_share[i];
+            }
+        }
+        return c * frame.ibl.y;
     }
-    if (ibl_mode() > 0.5) { return env_color(d) * frame.ibl.y * frame.ibl.z; }
-    return frame.ambient.rgb;
+    if (ibl_mode() > 0.5) { return env_color(d) * frame.ibl.y * zone_all * frame.ibl.z; }
+    return frame.ambient.rgb * zone_all;
 }
 
 // The light arriving from `d`, filtered for a surface of perceptual roughness `rough`.
 fn env_radiance(d: vec3<f32>, rough: f32) -> vec3<f32> {
     if (ibl_mode() > 1.5) {
-        return textureSampleLevel(prefilter_map, environment_sampler, d, 0, rough * frame.ibl.w).rgb * frame.ibl.y;
+        let lod = rough * frame.ibl.w;
+        var c = textureSampleLevel(prefilter_map, environment_sampler, d, 0, lod).rgb * zone_scene;
+        for (var i = 0u; i < zone_count; i = i + 1u) {
+            if (zone_share[i] > 0.0) {
+                c = c + textureSampleLevel(prefilter_map, environment_sampler, d,
+                                           i32(zone_states[zone_slot].light[i].z + 0.5), lod).rgb * zone_share[i];
+            }
+        }
+        return c * frame.ibl.y;
     }
     if (ibl_mode() > 0.5) {
-        return mix(env_color(d), vec3<f32>(0.5, 0.52, 0.55), rough * 0.8) * frame.ibl.y;
+        return mix(env_color(d), vec3<f32>(0.5, 0.52, 0.55), rough * 0.8) * frame.ibl.y * zone_all;
     }
-    return frame.ambient.rgb;
+    return frame.ambient.rgb * zone_all;
 }
 
 // --- X3D's Phong lighting (19775-1, 17.2.2.5): _phong_inc.glsl ---
@@ -1705,6 +1825,11 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     let plane_count = u32(state.flags.z + 0.5);
     for (var plane = 0u; plane < plane_count; plane = plane + 1u) {
         if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
+    }
+    // The zones reaching the draw, weighed where the fragment is in the world.
+    zone_slot = u32(state.grid_direction.w + 0.5);
+    if (zone_slot > 0u) {
+        zone_shares((frame.eye_to_world * vec4<f32>(input.eye, 1.0)).xyz, ibl_mode() > 1.5);
     }
     local_fog_mode = state.flags.x;
     local_fog = state.fog;
@@ -2150,7 +2275,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
             coat_environment = env_radiance(coat_direction, coat_roughness);
         } else {
             coat_environment = mix(env_color(coat_direction), vec3<f32>(0.5, 0.52, 0.55), coat_roughness * 0.8)
-                               * frame.ibl.y;
+                               * frame.ibl.y * zone_all;
         }
         let coat_f = 0.04 + 0.96 * pow(clamp(1.0 - nc_dot_v, 0.0, 1.0), 5.0);
         let coat_attenuation = 1.0 - coat * coat_f;

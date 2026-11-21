@@ -452,6 +452,51 @@ The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES``
 disabled plane, a metal, glass, a shadow), ``GRID_SCENES`` (5), ``BILLBOARD_SCENES`` (4) and ``STACK_SCENES`` (2) match desktop GL to 1 of
 255; a pick past a clipped ball finds the shape and depth GL does.
 
+.. _webgpu-zones:
+
+Zones
+~~~~~
+
+A ``Zone`` (:doc:`zones`) is placed once a frame by ``placed_zones``, and the arithmetic that says what each draw, the camera and the lights get of
+it is :mod:`OpenGLContext.passes.zonelayers`, the GL pass's own (``webgpuzones``).  A draw is asked once, and again when its object moves
+or has new bounds, a zone is placed again or edited, a probe layer changes or the lights are bound to other slots; an unmoved draw in an
+unchanged scene is a dictionary lookup.  A scene with no zone pays nothing a frame beyond one test.
+
+* The environment layers that reach a draw (at most 4, ``zonelayers.MAX_ZONE_LAYERS``) are a ``ZoneState`` of the table of zone states (a storage
+  buffer, binding 32 of group 1, 416 bytes a state, equal states one entry); the draw's state names it in the last float of ``grid_direction``
+  (:ref:`webgpu-local-state`).  The shader weighs each layer at the fragment's world position (``zone_distance``, ``zone_weight``, ``zone_shares``:
+  the signed distances of a box, sphere, ellipsoid, capsule and cylinder, one inside the surface and none ``blend`` metres out, each layer laid
+  over the ones below it) and scales the environment by the shares: ``env_irradiance`` and ``env_radiance`` read the scene's probe at the share
+  it keeps and a layer's own probe at the layer's share, the analytic sky and the flat ambient fill are scaled by all of them, as ``pbr.frag`` does.  A
+  layer whose setting is not enabled has no environment.
+* The probe is an array of cubes, 1 until a zone needs more and then the next power of two, which is made again, and every layer filled again from
+  what it was filled from, where a zone needs more (``Probe.layers``, ``webgpuibl.convolve_cube``, ``upload_light``).  Layer 0 is the scene's
+  environment.  A zone that names an ``ImageBasedLight`` has it in a layer, uploaded as the scene's own light is.  A zone with ``capture``
+  has the scene drawn into a 128 texel ``rgba16float`` cube from its capture centre, a face being the plan of a part through a fixed camera as a generated
+  texture's is (:ref:`webgpu-generated`): linear HDR (the frame's ``hdr`` flag), the opaque draws and the background, a transmissive surface as an
+  opaque one, no shadows.  The cube's mips are made as a generated cube's and the cube is convolved into the zone's layer in the frame that draws its last
+  face (``_Planned.convolve``).  The schedule is the GL pass's own (``CaptureSchedule``): a zone is asked for when something it lights is first drawn
+  and captured twice, the first with no environment of its own and the second lit by the first, and once more when the camera is first inside it;
+  the nearest zone is captured first and ``zoneCaptureFaces`` (``OPENGLCONTEXT_ZONE_CAPTURE_FACES``, 6 by default) faces are drawn a frame.  A zone reads the
+  scene's environment until its first capture is convolved.  Probe layers are read only where the frame is lit by the prefiltered probe (``ibl``
+  ``full``); in the analytic mode and with the environment off the shares scale the sky or the ambient fill.
+* ``ZoneLights`` gives a draw its light mask: a light a zone names lights the draws that reach the zone, and off outside every zone that names it, and a
+  zone with its lights setting not enabled darkens every light it does not name for what is wholly inside it (``zonelayers.light_mask``).  The mask is
+  joined to the draw's light scope in the first float of its scope row.
+* ``ZoneVisibility`` hides the nodes a zone does not show the camera: the draws whose path holds one are left out of the frame, its shadow maps and
+  its captures, for the camera of the frame (``zonelayers.hidden_nodes``, which ``zoneHiddenAt`` uses on GL).  The GL shadow pass leaves such a
+  node out as well.
+
+Not drawn: a zone's ``ZoneMirrors`` (planar reflections, :ref:`webgpu-gaps`), and a probe layer is not read in a frame drawn without the prefiltered probe.  An object that
+crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; GL's
+batched classification of every moved object at once and its slack (the room an object has before a zone could see it differently) are not ported, so
+a moved object is classified when it is next drawn.  The audio, reverb and gravity settings are not render settings.
+
+The 14 scenes of ``tests/unit/webgpu_zone_scenes.py`` (a zone dimming the environment of a rough and of a metal surface, a blended edge, a zone not
+enabled, sphere, capsule, cylinder and ellipsoid zones, two zones layered by priority, a zone that names a light, one that switches the lights off,
+a node a zone shows and one it hides, a zone lit by an image-based light and a zone that captures its probe) match desktop GL to 1 of 255, except at
+the edge of a zone with no ``blend``, where up to 12 pixels (16 for a zone that is not enabled) differ at the edge of the floor.
+
 .. _webgpu-gaps:
 
 What GL's lit programs read that WebGPU does not
@@ -463,9 +508,6 @@ WebGPU pass has not been given, and a shape that uses one is drawn without it.  
 
 * Octahedral impostors (``impostorGrid``) and the vertex-stage water wave: both belong to the vegetation and water layers, which draw
   through their own GL programs and have no WebGPU draw.
-* Zone lights, zone probes, a zone's camera and layering: the zones' arithmetic (``zonelayers``, 720 lines) and their
-  captures (``zonepass``, ``zoneprobes``) are not ported, and a probe of its own per zone needs a layer of the environment array
-  for each and a per-draw weighting in the shader.
 * Planar reflections: the mirror's view of the scene drawn into a tile of an atlas, read by the mirror's draws.
 
 
@@ -860,7 +902,7 @@ picture minified to a few pixels.  The scenes of ``REMAINING_GENERATED_SCENES`` 
 read from a few pixels, glass in a picture, lit shapes in a picture with and without a headlight, a veil in a picture, veils drawn
 order-independently in a picture of either order and in a cube, and in order in a cube) match to 1 of 255, except the cubes read
 across a curved surface, which differ along the sphere's silhouette and its seams, and the depth picture, whose half-float grey rounds
-to a neighbouring level over much of the picture.  Zone probes and a zone's weighting of each draw are not drawn on WebGPU (:ref:`webgpu-gaps`).
+to a neighbouring level over much of the picture.
 
 .. _webgpu-point-shadows:
 

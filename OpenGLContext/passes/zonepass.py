@@ -38,7 +38,7 @@ from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.zone import (
-    ENVIRONMENT, LIGHTS, MIRRORS, VISIBILITY, PlacedZone, Zone, ZoneVisibility,
+    ENVIRONMENT, LIGHTS, MIRRORS, PlacedZone, Zone,
 )
 
 log = logging.getLogger(__name__)
@@ -1101,30 +1101,7 @@ class ZonesMixin(PassResources):
         """
         if point is None or not self._zones:
             return frozenset()
-        named: dict[Any, list[tuple[tuple[int, float], bool, float]]] = {}
-        weights: Optional[dict[PlacedZone, float]] = None
-        for zone in self._zones:
-            setting = zone.setting(VISIBILITY)
-            if not isinstance(setting, ZoneVisibility) or not bool(setting.enabled):
-                continue
-            if weights is None:
-                weights = self.zoneWeightsAt(point)
-            weight = weights[zone]
-            for node in getattr(setting, 'nodes', None) or ():
-                named.setdefault(node, []).append(
-                    ((zone.priority, -zone.volume), bool(setting.visible), weight))
-        if not named:
-            return frozenset()
-        hidden: set[Any] = set()
-        for node, entries in named.items():
-            inside = [entry for entry in entries if entry[2] > 0.0]
-            if inside:
-                shown = max(inside, key=lambda entry: entry[0])[1]
-            else:
-                shown = not max(entries, key=lambda entry: entry[0])[1]
-            if not shown:
-                hidden.add(node)
-        return frozenset(hidden)
+        return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
 
     def zoneVisible(self, path: Any) -> bool:
         """Whether no node of ``path`` is hidden from the view being culled."""

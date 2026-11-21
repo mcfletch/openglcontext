@@ -42,6 +42,10 @@ The modules
      - The render pass's side: placing zones each frame, applying them per
        draw, drawing captures, and the camera's visibility and mirror
        decisions.
+   * - ``passes/webgpuzones.py``
+     - The WebGPU pass's side, over the same arithmetic: placing zones, the
+       layers and light mask each draw is given, the nodes hidden from the
+       camera, and the layers of the probe (:ref:`webgpu-zones`).
    * - ``shaders/_zone_inc.glsl``
      - The per-fragment signed distances and layering.
    * - ``audio/areas.py``

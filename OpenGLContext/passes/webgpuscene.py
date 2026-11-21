@@ -932,6 +932,8 @@ class Walked:
     local_fogs: list[Any] = field(default_factory=list)
     clip_planes: list[Any] = field(default_factory=list)
     light_grids: list[Any] = field(default_factory=list)
+    #: The paths of the scene's ``Zone`` nodes.
+    zones: list[Any] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -962,6 +964,7 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
     ``image_lights`` for the environment probe.
     """
     from OpenGLContext.scenegraph import billboard, lightgrid, nodepath
+    from OpenGLContext.scenegraph import zone as zonenodes
     from OpenGLContext.scenegraph import fog as fognode
 
     found = Walked()
@@ -983,6 +986,8 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
             found.light_grids.append(path)
         elif isinstance(node, billboard.Billboard):
             found.billboards.append(path)
+        elif isinstance(node, zonenodes.Zone):
+            found.zones.append(path)
         elif isinstance(node, x3dnodes.LayerSet):
             found.layer_sets.append(path)
         elif isinstance(node, x3dnodes.X3DViewportNode):

@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     'BRDF_SIZE', 'ENVIRONMENT_GROUP', 'ENV_SIZE', 'EnvironmentSource', 'IRRADIANCE_SIZE', 'PREFILTER_LEVELS',
     'PREFILTER_SIZE', 'Probe', 'build_probe', 'choose_source', 'dummy_probe_textures', 'float_mip_chain',
-    'half_faces', 'shader_source', 'turn_columns',
+    'half_faces', 'shader_source', 'turn_columns', 'convolve_cube', 'upload_light',
 ]
 
 #: The sizes the GL probe builds, which ``IBLProbe`` states.
@@ -187,15 +187,22 @@ _USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.C
 
 
 class Probe:
-    """The three textures a lit draw reads, and the environment they were made from."""
+    """The three textures a lit draw reads, and the environment they were made from.
+
+    The irradiance and specular maps are arrays of ``layers`` cubes: layer 0 is the scene's environment, and a zone's
+    probe (a capture of what is seen from inside the zone, or an image-based light the zone names) has a layer of its own
+    (:func:`convolve_cube`, :func:`upload_light`).
+    """
 
     def __init__(self, source: EnvironmentSource, irradiance: rhi.Texture, prefilter: rhi.Texture,
-                 brdf: rhi.Texture, sampler: rhi.Sampler) -> None:
+                 brdf: rhi.Texture, sampler: rhi.Sampler, layers: int = 1) -> None:
         self.source = source
         self.irradiance = irradiance
         self.prefilter = prefilter
         self.brdf = brdf
         self.sampler = sampler
+        #: How many cubes each of the two arrays holds.
+        self.layers = layers
 
     @property
     def studio(self) -> bool:
@@ -218,9 +225,11 @@ def dummy_probe_textures(device: rhi.Device) -> tuple[rhi.Texture, rhi.Texture]:
 class _Recorder:
     """The passes of one probe build: pipelines for each entry point, and a block of ``Params`` for each draw."""
 
-    def __init__(self, device: rhi.Device) -> None:
+    def __init__(self, device: rhi.Device, frame: Optional[rhi.Frame] = None) -> None:
         self.device = device
-        self.frame = device.begin_frame()
+        #: The frame the passes are recorded into, which the caller submits where it gave one and this submits where it did not.
+        self.own_frame = frame is None
+        self.frame = device.begin_frame() if frame is None else frame
         self.blocks: list[bytes] = []
         self.draws: list[tuple] = []
         self.pipelines: dict[str, rhi.Pipeline] = {}
@@ -272,31 +281,33 @@ class _Recorder:
                 if bindings:
                     encoder.set_bind_group(1, self.device.create_bind_group(pipeline, 1, list(bindings)))
                 encoder.draw(3)
-        self.device.submit(self.frame)
+        if self.own_frame:
+            self.device.submit(self.frame)
 
 
-def _cube(device: rhi.Device, size: int, levels: int) -> rhi.Texture:
-    return device.create_texture(size, size, FORMAT, _USAGE, layers=6, mip_levels=levels, cube=True)
+def _cube(device: rhi.Device, size: int, levels: int, cubes: int = 1) -> rhi.Texture:
+    return device.create_texture(size, size, FORMAT, _USAGE, layers=6 * cubes, mip_levels=levels, cube=True)
 
 
 def _levels_of(size: int) -> int:
     return max(1, size.bit_length())
 
 
-def _write_faces(texture: rhi.Texture, faces: list[np.ndarray], level: int = 0) -> None:
+def _write_faces(texture: rhi.Texture, faces: list[np.ndarray], level: int = 0, first: int = 0) -> None:
+    """Write six faces into the layers of ``texture`` from layer ``first``."""
     for face, pixels in enumerate(faces):
-        texture.write(half_faces(pixels), level=level, layer=face)
+        texture.write(half_faces(pixels), level=level, layer=first + face)
 
 
-def build_probe(device: rhi.Device, source: EnvironmentSource) -> Probe:
+def build_probe(device: rhi.Device, source: EnvironmentSource, layers: int = 1) -> Probe:
     """The irradiance map, the specular map and the BRDF table of ``source``, drawn on ``device``.
 
-    The passes are recorded into one frame and submitted before this returns, so a frame that
+    The environment is layer 0 of arrays of ``layers`` cubes.  The passes are recorded into one frame and submitted before this returns, so a frame that
     follows reads finished textures.
     """
     recorder = _Recorder(device)
-    irradiance = _cube(device, IRRADIANCE_SIZE, 1)
-    prefilter = _cube(device, PREFILTER_SIZE, PREFILTER_LEVELS)
+    irradiance = _cube(device, IRRADIANCE_SIZE, 1, layers)
+    prefilter = _cube(device, PREFILTER_SIZE, PREFILTER_LEVELS, layers)
     brdf = device.create_texture(BRDF_SIZE, BRDF_SIZE, FORMAT, _USAGE)
     if source.kind == 'light':
         _light_passes(recorder, device, source.data, irradiance, prefilter)
@@ -315,7 +326,29 @@ def build_probe(device: rhi.Device, source: EnvironmentSource) -> Probe:
     recorder.draw('brdf_fragment', brdf, 0, 0, _Block(size=float(BRDF_SIZE)))
     recorder.submit()
     sampler = device.create_sampler(filter='linear', wrap='clamp')
-    return Probe(source, irradiance, prefilter, brdf, sampler)
+    return Probe(source, irradiance, prefilter, brdf, sampler, layers)
+
+
+def convolve_cube(device: rhi.Device, probe: Probe, cube: rhi.Texture, layer: int, frame: Optional[rhi.Frame] = None) -> None:
+    """Fill layer ``layer`` of ``probe``'s maps from the cube ``cube``, which has a mip chain of 128 texel faces.
+
+    The passes are the ones the scene's environment is convolved with.  They are recorded into ``frame`` where one is given, to be submitted
+    after the faces of ``cube`` are drawn into it, and into a frame of their own, submitted before this returns, where it is not.
+    """
+    if not 0 < layer < probe.layers:
+        raise ValueError('layer %d is not a zone layer of a probe of %d layers' % (layer, probe.layers))
+    recorder = _Recorder(device, frame)
+    _convolutions(recorder, cube, probe.irradiance, probe.prefilter, float(ENV_SIZE), first=6 * layer)
+    recorder.submit()
+
+
+def upload_light(device: rhi.Device, probe: Probe, light: Any, layer: int) -> None:
+    """Fill layer ``layer`` of ``probe``'s maps from the image-based light ``light``, as the scene's own light fills layer 0."""
+    if not 0 < layer < probe.layers:
+        raise ValueError('layer %d is not a zone layer of a probe of %d layers' % (layer, probe.layers))
+    recorder = _Recorder(device)
+    _light_passes(recorder, device, light, probe.irradiance, probe.prefilter, first=6 * layer)
+    recorder.submit()
 
 
 def _environment_cube(recorder: _Recorder, device: rhi.Device, source: EnvironmentSource) -> rhi.Texture:
@@ -351,24 +384,24 @@ def _environment_cube(recorder: _Recorder, device: rhi.Device, source: Environme
 
 def _convolutions(recorder: _Recorder, env: rhi.Texture, irradiance: rhi.Texture, prefilter: rhi.Texture,
                   environment_size: float, turn: Any = None, scale: tuple[float, float, float] = (1.0, 1.0, 1.0),
-                  with_irradiance: bool = True) -> None:
-    """The irradiance map and every level of the specular map, convolved from the cube ``env``."""
+                  with_irradiance: bool = True, first: int = 0) -> None:
+    """The irradiance map and every level of the specular map, convolved from the cube ``env`` into the cube that starts at layer ``first``."""
     reading = (rhi.SamplerBinding(1, recorder.sampler), rhi.TextureBinding(2, env))
     if with_irradiance:
         for face in range(6):
-            recorder.draw('irradiance_fragment', irradiance, face, 0,
+            recorder.draw('irradiance_fragment', irradiance, first + face, 0,
                           _Block(turn=turn, scale=scale, face=face, size=float(IRRADIANCE_SIZE)), reading)
     for level in range(PREFILTER_LEVELS):
         size = max(1, PREFILTER_SIZE >> level)
         roughness = level / float(max(1, PREFILTER_LEVELS - 1))
         for face in range(6):
-            recorder.draw('prefilter_fragment', prefilter, face, level,
+            recorder.draw('prefilter_fragment', prefilter, first + face, level,
                           _Block(turn=turn, scale=scale, face=face, roughness=roughness,
                                  environment_size=environment_size, size=float(size)), reading)
 
 
 def _light_passes(recorder: _Recorder, device: rhi.Device, light: Any, irradiance: rhi.Texture,
-                  prefilter: rhi.Texture) -> None:
+                  prefilter: rhi.Texture, first: int = 0) -> None:
     """Fill the maps from an image-based light.
 
     The irradiance is its coefficients evaluated into the six faces.  A light whose images are
@@ -380,7 +413,7 @@ def _light_passes(recorder: _Recorder, device: rhi.Device, light: Any, irradianc
     from OpenGLContext.passes.ibl import _resized  # noqa: PLC0415 the GL probe's own resampling of a light's level
     from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix  # noqa: PLC0415 kept with its use
 
-    _write_faces(irradiance, light.irradiance_faces(IRRADIANCE_SIZE))
+    _write_faces(irradiance, light.irradiance_faces(IRRADIANCE_SIZE), first=first)
     intensity = float(light.intensity)
     turn = _rotation_matrix(light.rotation) if light.rotated else None
     scale = (intensity, intensity, intensity)
@@ -403,8 +436,8 @@ def _light_passes(recorder: _Recorder, device: rhi.Device, light: Any, irradianc
         for level in range(PREFILTER_LEVELS):
             lod = ibl.roughness_lod(level, count, PREFILTER_LEVELS)
             for face in range(6):
-                recorder.draw('resample_fragment', prefilter, face, level,
+                recorder.draw('resample_fragment', prefilter, first + face, level,
                               _Block(turn=turn, scale=scale, face=face,
                                      size=float(max(1, PREFILTER_SIZE >> level)), lod=lod), reading)
     else:
-        _convolutions(recorder, cube, irradiance, prefilter, float(size), turn, scale, with_irradiance=False)
+        _convolutions(recorder, cube, irradiance, prefilter, float(size), turn, scale, with_irradiance=False, first=first)

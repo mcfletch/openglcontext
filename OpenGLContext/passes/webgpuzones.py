@@ -1,0 +1,288 @@
+"""Zones on WebGPU: what they say about each draw and the camera, worked out with no device.
+
+:mod:`OpenGLContext.passes.zonepass` is the GL pass's side of :mod:`OpenGLContext.scenegraph.zone`; this module is the WebGPU pass's,
+over the same arithmetic (:mod:`OpenGLContext.passes.zonelayers`).  A frame's zones are placed once (:meth:`FrameZones.place`); each
+draw is then asked which environment layers reach it (:meth:`FrameZones.pack`, a :class:`~OpenGLContext.passes.zonelayers.ZonePack`
+as the shader's ``zone_states`` holds it), which of the lights zones control are off for it (:meth:`FrameZones.lights_off`), and
+the camera which nodes zones hide (:meth:`FrameZones.hidden_at`).  An answer is kept for a draw while its object, the zones, the probe
+layers and the lights' slots are what it was worked out for.
+
+A zone's probe layers and the captures that fill them are :mod:`~OpenGLContext.passes.webgpuprobes`'.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Sequence
+from typing import Any, Optional
+
+import numpy as np
+
+from OpenGLContext.passes import zonelayers
+from OpenGLContext.passes.zonelayers import ZonePack
+from OpenGLContext.scenegraph import zone as zonenodes
+from OpenGLContext.scenegraph.zone import ENVIRONMENT, LIGHTS, PlacedZone
+
+log = logging.getLogger(__name__)
+
+__all__ = ['FrameZones', 'ZONE_BYTES', 'pack_zone_state', 'world_box']
+
+#: Bytes of one zone state, the shader's ``ZoneState``: the layer count and the kinds (two vectors), the layers' world-to-shape
+#: matrices, their dimensions, and their intensity, blend and probe layer.
+ZONE_BYTES = 16 + 16 + zonelayers.MAX_ZONE_LAYERS * (64 + 16 + 16)
+
+#: The half-size of the box an object with no bounds is taken to fill: large enough to cross every zone.
+_UNBOUNDED = 1.0e7
+
+
+def pack_zone_state(pack: ZonePack) -> bytes:
+    """``pack``, the zones reaching a draw, as the bytes of a ``ZoneState``."""
+    layers = zonelayers.MAX_ZONE_LAYERS
+    head = np.zeros((2, 4), dtype=np.float32)
+    head[0, 0] = float(pack.count)
+    head[1, :layers] = np.asarray(pack.kinds, dtype=np.float32)[:layers]
+    return (head.tobytes() + np.ascontiguousarray(pack.to_local, dtype=np.float32).tobytes()
+            + np.ascontiguousarray(pack.shape, dtype=np.float32).tobytes()
+            + np.ascontiguousarray(pack.light, dtype=np.float32).tobytes())
+
+
+def world_box(world: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The box in the world round an object's ``bounds`` placed by the row-vector matrix ``world``; a vast one for an object with none."""
+    try:
+        points = bounds.getPoints() if bounds is not None else ()
+    except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+        points = ()
+    if points is None or not len(points):
+        big = np.full(3, _UNBOUNDED)
+        return -big, big
+    local = np.asarray(points, dtype='d')
+    if local.shape[-1] == 3:
+        local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
+    placed = (local @ np.asarray(world, dtype='d'))[:, :3]
+    return placed.min(axis=0), placed.max(axis=0)
+
+
+class _Answer:
+    """What one draw was last worked out to get: held with the objects it was made for, so none is collected and its id given to another."""
+
+    __slots__ = ('path', 'world', 'bounds', 'epoch', 'cell', 'version', 'slots', 'kept', 'reach', 'layers', 'pack', 'mask', 'lights')
+
+    def __init__(self, path: Any, world: Any, bounds: Any, epoch: int, cell: tuple[int, ...]) -> None:
+        self.path = path
+        self.world = world
+        self.bounds = bounds
+        self.epoch = epoch
+        self.cell = cell
+        self.version = -1
+        self.slots = -1
+        #: Every zone reaching the object, before the shader's limit.
+        self.kept: list[tuple[PlacedZone, bool]] = []
+        self.reach: Optional[zonelayers.Reach] = None
+        self.layers: tuple[float, ...] = ()
+        self.pack: Optional[ZonePack] = None
+        self.mask = 0
+        self.lights: tuple[frozenset[Any], bool] = (frozenset(), False)
+
+
+class FrameZones:
+    """The zones of the scene and what they say about each draw, kept from frame to frame."""
+
+    #: How many draws' answers are kept before the record starts afresh.
+    KEPT_LIMIT = 50000
+    #: The camera's cell, in metres, in which an object that crosses more zones than the shader holds keeps the zones it chose.
+    CAMERA_CELL = 32.0
+
+    def __init__(self) -> None:
+        self._placements: dict[tuple[Any, int], Any] = {}
+        self.zones: Sequence[PlacedZone] = ()
+        self.environment: Sequence[PlacedZone] = ()
+        self.lit: Sequence[PlacedZone] = ()
+        self.controlled: Any = {}
+        self._environment_table: Optional[zonelayers.ZoneTable] = None
+        self._light_table: Optional[zonelayers.ZoneTable] = None
+        self._all_table: Optional[zonelayers.ZoneTable] = None
+        self._answers: dict[int, _Answer] = {}
+        #: Moved when the zones change, which lets go of every answer.
+        self.epoch = 0
+        #: Moved when a probe layer's answer may have changed, and when lights are bound to other slots.
+        self.probe_version = 0
+        self.slot_version = 0
+        self._slots: tuple[Any, ...] = ()
+        self._model_view: Any = None
+        self._camera_known = False
+        self._camera_at: Optional[np.ndarray] = None
+        self._cell_at: tuple[int, ...] = ()
+        self._weights: Optional[tuple[Any, tuple[float, ...], dict[PlacedZone, float]]] = None
+        self._warned = False
+
+    def __bool__(self) -> bool:
+        return bool(self.zones)
+
+    @property
+    def active(self) -> bool:
+        """Whether any zone decides an environment or a light, which is what a draw asks of them."""
+        return bool(self.environment or self.controlled or self.lit)
+
+    # -- once a frame --------------------------------------------------------
+    def place(self, paths: Sequence[Any]) -> bool:
+        """Place the zones at the end of ``paths`` for this frame; whether they differ from the last frame's."""
+        found = [(path[-1], path.transformMatrix()) for path in paths if not getattr(path, 'broken', False)]
+        placed = zonenodes.placed_zones(found, self._placements)
+        if len(placed) == len(self.zones) and all(one is other for one, other in zip(placed, self.zones, strict=True)):
+            return False
+        seen: dict[Any, int] = {}
+        for node, _matrix in found:
+            seen[node] = seen.get(node, 0) + 1
+        for key in [key for key in self._placements if key[1] >= seen.get(key[0], 0)]:
+            del self._placements[key]
+        self.zones = placed
+        self.environment = [zone for zone in placed if zone.setting(ENVIRONMENT) is not None]
+        self.lit = [zone for zone in placed if zone.setting(LIGHTS) is not None]
+        self.controlled = zonelayers.controlled_lights(placed)
+        self._environment_table = zonelayers.ZoneTable(self.environment)
+        self._light_table = zonelayers.ZoneTable(self.lit)
+        self._all_table = zonelayers.ZoneTable(placed)
+        self._weights = None
+        self._answers.clear()
+        self.epoch += 1
+        return True
+
+    def view(self, model_view: Any, lights: Sequence[Any]) -> None:
+        """Begin a view: the camera it looks from (worked out when it is asked for), and the light node bound to each slot."""
+        self._model_view = model_view
+        self._camera_known = False
+        if not self.zones:
+            return
+        if len(self._answers) > self.KEPT_LIMIT:
+            self._answers.clear()
+        bound = tuple(lights)
+        if len(bound) != len(self._slots) or any(one is not other for one, other in zip(bound, self._slots, strict=True)):
+            self._slots = bound
+            self.slot_version += 1
+
+    # -- once a draw ---------------------------------------------------------
+    def answer(self, path: Any, world: Any, bounds: Any, probe_layer: Callable[[PlacedZone], float]) -> _Answer:
+        """What the zones give the object at the end of ``path``, placed by ``world``: its environment layers and its light mask."""
+        held = self._answers.get(id(path))
+        if held is None or held.path is not path or held.world is not world or held.bounds is not bounds or held.epoch != self.epoch:
+            held = self._classify(path, world, bounds)
+        if held.slots != self.slot_version:
+            held.slots = self.slot_version
+            held.mask = zonelayers.light_mask(held.lights, self._slots, self.controlled) if self.controlled or self.lit else 0
+        if held.reach is not None and held.reach.limited and held.cell != self._cell:
+            held.cell = self._cell
+            held.reach = zonelayers.chosen(held.kept, self._camera, self._warn, self._environment_table, None)
+            held.pack = None
+        if held.reach is not None and (held.pack is None or held.version != self.probe_version):
+            layers = zonelayers.probe_layers(held.reach, probe_layer)
+            if held.pack is None or layers != held.layers:
+                held.layers = layers
+                held.pack = zonelayers.pack_reach(held.reach, layers)
+            held.version = self.probe_version
+        return held
+
+    def _classify(self, path: Any, world: Any, bounds: Any) -> _Answer:
+        low, high = world_box(world, bounds)
+        held = _Answer(path, world, bounds, self.epoch, self._cell)
+        table = self._environment_table
+        reaching = table.classify(low, high) if table is not None and self.environment else []
+        held.kept = zonelayers.stacked(reaching)
+        held.reach = zonelayers.chosen(held.kept, self._camera, self._warn, table, None)
+        if self.controlled or self.lit:
+            lighting = self._light_table.classify(low, high) if self._light_table is not None else []
+            held.lights = zonelayers.light_decision(lighting)
+        if len(self._answers) >= self.KEPT_LIMIT:
+            self._answers.clear()
+        self._answers[id(path)] = held  # noqa: OGC131 the answer holds the path, so its id is not reused while it is kept
+        return held
+
+    def _warn(self, message: str) -> None:
+        if not self._warned:
+            self._warned = True
+            log.info('zones: %s; objects this large are given the zones nearest the camera, chosen again as it moves', message)
+
+    # -- the camera ----------------------------------------------------------
+    def weights_at(self, point: Any) -> dict[PlacedZone, float]:
+        """Every zone's weight at ``point``, kept for as long as the zones and the point are the same."""
+        table = self._all_table
+        if table is None:
+            return {}
+        where = tuple(float(value) for value in np.asarray(point, dtype='d')[:3])
+        kept = self._weights
+        if kept is not None and kept[0] is table and kept[1] == where:
+            return kept[2]
+        weights = zonelayers.point_weights(table, where)
+        self._weights = (table, where, weights)
+        return weights
+
+    def hidden_at(self, point: Optional[Any]) -> frozenset[Any]:
+        """The nodes the zones hide from a camera at ``point``."""
+        if point is None or not self.zones:
+            return frozenset()
+        return zonelayers.hidden_nodes(self.zones, lambda: self.weights_at(point))
+
+    def camera_point(self) -> Optional[np.ndarray]:
+        """The camera of the view begun last, in the world; None where there is no view, or its matrix has no inverse."""
+        if not self._camera_known:
+            self._camera_known = True
+            try:
+                self._camera_at = np.linalg.inv(np.asarray(self._model_view, dtype='d'))[3, :3]
+            except (np.linalg.LinAlgError, TypeError, ValueError):
+                self._camera_at = None
+            cell = self.CAMERA_CELL
+            self._cell_at = () if self._camera_at is None else tuple(int(np.floor(value / cell)) for value in self._camera_at)
+        return self._camera_at
+
+    @property
+    def _camera(self) -> Optional[np.ndarray]:
+        return self.camera_point()
+
+    @property
+    def _cell(self) -> tuple[int, ...]:
+        self.camera_point()
+        return self._cell_at
+
+
+def capacity_for(layers: int) -> int:
+    """How many cubes a probe's arrays are made to hold for ``layers`` of them in use: the next power of two, so growing is rare."""
+    return 1 << max(0, int(layers) - 1).bit_length()
+
+
+class ProbeLayers:
+    """Which layer of the probe each zone's environment is in, and what each layer was filled from.
+
+    The schedule is the GL pass's own (:class:`~OpenGLContext.passes.zoneprobes.CaptureSchedule`): a capturing zone is asked
+    for the first time something it lights is drawn, captured twice, and once more when the camera is first inside it.  A layer
+    is filled from a cube a capture was drawn into, or from an image-based light a zone names; the source is kept so that a probe made
+    again, or larger, is filled again.
+    """
+
+    def __init__(self) -> None:
+        from OpenGLContext.passes.zoneprobes import CaptureSchedule  # noqa: PLC0415 the GL pass's module imports GL
+
+        self.schedule = CaptureSchedule()
+        #: Layer to ``('capture', cube target)`` or ``('light', light)``.
+        self.sources: dict[int, tuple[str, Any]] = {}
+        #: The version each image-based light was last uploaded at, and the lights waiting to be uploaded.
+        self.uploaded: dict[Any, int] = {}
+        self.waiting: dict[Any, Any] = {}
+
+    def keys_of(self, placed: Sequence[PlacedZone]) -> set[Any]:
+        """What a layer may be held for: each zone, and each image-based light a zone names."""
+        from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight  # noqa: PLC0415 kept with its use
+
+        keys: set[Any] = set()
+        for zone in placed:
+            keys.add(zone.zone)
+            light = getattr(zone.setting(ENVIRONMENT), 'light', None)
+            if isinstance(light, ImageBasedLight):
+                keys.add(light)
+        return keys
+
+    def keep(self, placed: Sequence[PlacedZone]) -> None:
+        """Let go of the layers of zones and lights that are gone."""
+        self.schedule.keep(self.keys_of(placed))
+        held = {self.schedule.layer_of(key) for key in self.keys_of(placed)}
+        for layer in [layer for layer in self.sources if layer not in held]:
+            del self.sources[layer]
+        for key in [key for key in self.waiting if self.schedule.layer_of(key) is None]:
+            del self.waiting[key]

@@ -920,6 +920,14 @@ in a scene whose NavigationInfo has none (up to 250 of 255 on a ball); it takes 
 (200 to 600 pixels over 2, mean under 1.5: the sphere's silhouette and its seams, as the earlier cube scenes). Without the work the depth picture differed by 228, the cube of stripes by 183 and the glass pictures by 128 to 204.
 A depth picture of a texture whose `update` is `NONE` is not made after `depthMap` is set, and a drawing has no shadows.
 
+Increment 2026-11-21 (zones, branch `wgpu-parity`): per-draw environment layers (`passes/webgpuzones.py` over `zonelayers`; a `ZoneState` table, binding 32, indexed from `DrawState.grid_direction.w`; `zone_shares` and the environment
+reads of `pbr_lit.wgsl` ported from `_zone_inc.glsl` and `pbr.frag`), the light masks `ZoneLights` gives, the nodes `ZoneVisibility` hides (`zonelayers.hidden_nodes`, shared with GL's `zoneHiddenAt`), layered probes
+(`Probe.layers`, arrays of the next power of two cubes, `convolve_cube` and `upload_light` into a layer, the probe made again and refilled where a zone needs more) and the captures that fill them
+(`plan_zone_captures`: the GL `CaptureSchedule`, a 128 texel `rgba16float` cube drawn as HDR from the capture centre, convolved in the frame of its last face). A probe's convolution can be recorded into the frame being encoded. A hidden node cast a
+shadow on GL, against `docs/zones-internals.rst`, which says the active view's set stands for the shadows: GL's shadow casters leave it out now (`ShadowMapMixin._shadowCasterRecords`, `tests/unit/test_shadow_casters_zone_hidden.py`). Fourteen parity
+scenes: 1 of 255 except at the hard edge of a zone with no blend (up to 12 pixels, 16 for a zone not enabled). Without the work the dimming scenes differed from GL by up to 99 (mean 17 to 25 over the picture), the capture
+scene by 117 and the light scenes by up to 152. Not done: `ZoneMirrors`, with the planar reflections, and GL's batched classification and slack, so a moved object is classified when it is next drawn.
+
 Left undone on WebGPU: planar reflections (`reflection*.py`, 2800 lines of which the planner and the atlas packer, `reflectionplanner.py` and `reflectiontiles.py`, hold no GL and read a draw
 record the WebGPU pass does not make; the mirror's camera, a tile of an atlas for each mirror, and `planarReflection` and its eight uniforms in the shader are to be ported); zone probes and the per-draw
 weighting of zones (`zonepass.py`, `zonelayers.py`, `zoneprobes.py`); and the pieces of `docs/renderapi.rst#webgpu-gaps`. The overlay UI is not drawn.

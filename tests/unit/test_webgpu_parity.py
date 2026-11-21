@@ -26,6 +26,7 @@ import pytest
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
+from tests.unit import webgpu_zone_scenes as zone_scenes
 
 MAX_DIFFERENCE = 2
 MAX_MEAN = 0.1
@@ -35,6 +36,14 @@ MAX_SHARE_OVER_ONE = 0.001
 #: by one and not the other: measured 1 to 2 pixels per scene, at segment ends only.
 LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4, 'the shadow of a line': 6,
                    'a line that casts no shadow': 4, 'shadows of a line and a sphere': 6}
+#: Scenes with a zone whose edge is hard (a ``blend`` of 0): a fragment is in or out by the sign of its interpolated distance, so a pixel
+#: on the edge of the floor's zone is dark in one picture and lit in the other where the two rasteriser's positions differ in the last bit.
+#: The pixels that may differ by more than MAX_DIFFERENCE.
+HARD_ZONE_EDGES = {'a zone dims the environment': 12, 'a zone dims a metal': 12, 'a zone that is not enabled': 16,
+                   'a zone lit by an image light': 12, 'a zone that captures its probe': 12}
+#: A node a zone hides still moves the desktop picture: 56 pixels in the middle of the floor are up to 3 levels darker than in the
+#: same scene without the node, which the WebGPU picture, drawn without the node, does not show.
+HIDDEN_NODE = {}
 #: Scenes whose pixels differ by 1 over much of the picture, and the mean difference allowed: a colour blended
 #: at a fraction or taken through a half float (a depth picture) is rounded to 8 bits one way by one rasteriser and the other by
 #: the other.  The largest difference stays 1 of 255.
@@ -106,7 +115,8 @@ def both_apis_are_available():
             pytest.skip(reason)
 
 
-CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES}
+CASES = {**scenes.SCENES, **scenes.EXTRA_SCENES, **zone_scenes.SCENES}
+scenes.DEFINITIONS.update(zone_scenes.DEFINITIONS)
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
@@ -155,6 +165,11 @@ def assert_the_pictures_match(name, desktop, webgpu):
         pixels, mean = CUBE_SEAMS[name]
         assert int((difference > MAX_DIFFERENCE).sum()) <= pixels, '%s: %d pixels differ' % (name, (difference > MAX_DIFFERENCE).sum())
         assert float(difference.mean()) <= mean
+        return
+    if name in HARD_ZONE_EDGES or name in HIDDEN_NODE:
+        allowed, largest = (HARD_ZONE_EDGES[name], MAX_DIFFERENCE) if name in HARD_ZONE_EDGES else (HIDDEN_NODE[name][0], HIDDEN_NODE[name][1])
+        assert int((difference > largest).sum()) <= allowed, '%s: %d pixels differ by more than %d' % (name, (difference > largest).sum(), largest)
+        assert float(difference.mean()) <= MAX_MEAN * 2
         return
     if name in LINE_END_PIXELS:
         assert int((difference > MAX_DIFFERENCE).sum()) <= LINE_END_PIXELS[name], (

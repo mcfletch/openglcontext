@@ -354,6 +354,8 @@ OpenGLContext/
 │   │                 # drawing -- docs/renderapi.rst#webgpu-generated
 │   ├── webgpuskin.py  # Skinned meshes on WebGPU: each vertex's joints and weights, and
 │   │                 # the joint palette of the device -- docs/renderapi.rst#webgpu-skinning
+│   ├── webgpuzones.py  # Zones on WebGPU: what they give each draw, the camera and the lights,
+│   │                 # and the layers of the probe -- no device -- docs/renderapi.rst#webgpu-zones
 │   ├── webgpustate.py  # What a few draws of a WebGPU frame have: a LocalFog, ClipPlanes, a
 │   │                 # baked light and fog depths, as the table of states -- docs/renderapi.rst#webgpu-local-state
 │   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
