@@ -451,6 +451,7 @@ median of the three run medians; the runs are in the table):
 | the same with shadows (sun, two cascades, 2048) | 8.02 | 7.13 | 8.01, 8.02, 8.06 | 8.08, 6.16, 7.13 |
 | spheres, floor, 3000 points, 200 line segments, ten text lines, shadows off | 5.84 | 1.94 | 5.84, 5.69, 7.22 | 3.36, 1.94, 1.92 |
 
+With bloom on (spheres and floor, shadows off, same method, 1280 by 720): GL 6.83 ms (6.49, 6.83, 7.80), WebGPU 2.93 ms (3.18, 2.93, 2.79).
 The WebGPU shadows runs vary from 6.2 to 8.1 ms (p90 to 15.8 ms); GL's from 8.0 to 8.1. GL batches the spheres into
 instanced draws. What a shape draws with (mesh, material block,
 texture, order) is kept on the shape's cache holder, dependent on every field of the shape and the nodes it holds; paths
