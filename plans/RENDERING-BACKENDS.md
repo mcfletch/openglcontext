@@ -651,6 +651,11 @@ thread sets on the buffer-map promise, a private attribute of wgpu-py 0.33) on t
 are picked: `pick_line_vertex`, `pick_point_vertex` and `fragment_pick_stream` write the id kept in the draw's block. Ten pick scenes over a 5 by 5 grid, and 58 pixels across a line and 120 across a point set: the same
 shape at every pixel as GL, depth within 1.2e-7. Not done: X3D layers, which are not drawn on WebGPU, so there is no layer to resolve a pick through.
 
+Increment 2026-11-21 (environment scope and adaptation, branch `wgpu-parity`): an `EnvironmentLight` whose `global` is false lights only its group (`Object.scope.z`, read as `ibl_mode()` in `pbr_lit.wgsl`), and `ibl` `auto`
+moves between `full` and `analytic` by the frame rate through `ibl.IBLController`, pinned for a named mode and a capture. Three parity scenes (scoped, global in a group, scoped under the analytic sky):
+at most 1 of 255 against 51 and 164 before. Not done: a `GeneratedCubeMapTexture` environment and zone probes, which need the scene drawn into cubes (six frames from a point, with update modes and the wearer left out)
+and the zones' weighting per draw; neither is drawn on WebGPU.
+
 Increment 2026-11-21 (window, branch `wgpu-parity`): `Context(api='webgpu', windowsystem='glfw')` opens `webgpu-glfw` (`windowsystem/webgpuwindow.py`), a `GLFWWindowSystem` made with `CLIENT_API NO_API` that draws into
 the offscreen targets of `WebGPUTargets` at the framebuffer's size and presents through `webgpupresent.Presenter` into an `rhi.Surface` (`renderapi/webgpu/surface.py` over wgpu's canvas context, made from the native
 handles of the GLFW window). The Presenter chooses the format (`rgba8unorm`, `bgra8unorm`, other non-sRGB, sRGB decoded by `present.wgsl`) and the present mode (`fifo`, `mailbox`, `immediate` by `vsync`), configures
@@ -658,6 +663,6 @@ again on a resize or a changed mode or a lost surface, and copies by pixel with 
 callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened: the real GLFW window and wgpu surface path has not been shown on a display.** Input events are
 the GL GLFW window system's own callbacks.
 
-Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture` and the overlay UI.
+Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture`, X3D layer stacks, a `GeneratedCubeMapTexture` environment, zone probes and the overlay UI.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

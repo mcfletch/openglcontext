@@ -574,8 +574,12 @@ class WebGPUPass:
         self._picking = False
         #: ``line`` or ``point`` where the frame's shading draws polygons as edges or corners.
         self._wire: Optional[str] = None
-        #: The scope bits of each path under this frame's scoped lights.
+        #: The scope bits of each path under this frame's scoped lights, and which paths are outside the
+        #: scope of an EnvironmentLight whose ``global`` is false.
         self._scopes = lightscope.ScopeMasks()
+        self._environment_scope = lightscope.ScopeMasks()
+        #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
+        self._ibl_controller: Optional[Any] = None
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -802,6 +806,7 @@ class WebGPUPass:
             (slots[slot], ancestors)
             for slot, ancestors in lightscope.scoped_lights([path for _node, path, _matrix in lamps]) if slot in slots))
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
+        self._environment_scope = self.environment_scopes(walked)
         bloom = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         sky_draws = self.background_draws(device, walked, model_view, shown.exposure)
@@ -1007,9 +1012,9 @@ class WebGPUPass:
 
         The mode is the GL pass's choice for the definition's ``ibl``: ``full`` is the prefiltered
         probe, ``analytic`` the studio sky, ``off`` none, and ``auto`` the probe on a hardware adapter
-        and the sky on a software one.  A document's own lighting turns the studio off and keeps an
-        environment the scene supplies.  The mode does not adapt to the frame rate.  The tuple is the
-        mode's code, the intensity, the fill of a non-metal and the probe's highest mip level.
+        and the sky on a software one, dropping to the sky while the frame rate is low (:meth:`adapted_mode`).
+        A document's own lighting turns the studio off and keeps an environment the scene supplies.  The
+        tuple is the mode's code, the intensity, the fill of a non-metal and the probe's highest mip level.
         """
         from OpenGLContext.passes import ibl
 
@@ -1018,6 +1023,7 @@ class WebGPUPass:
         requested = renderoptions.choice(context, 'ibl', 'auto')
         renderer = device.description + (' software' if device.software else '')
         base = ibl.resolve_ibl_mode(renderer, requested=requested, probe=lambda: True)
+        base = self.adapted_mode(context, requested, base)
         source = self.environment_source(walked) if base == 'full' else None
         mode = ibl.scene_mode(base, source, document)
         probe = None
@@ -1033,6 +1039,40 @@ class WebGPUPass:
         return ((ibl.MODE_CODE[mode], intensity, ibl.fill_scale(mode, probe, scene_lit, studio),
                  0.0 if probe is None else probe.max_lod),
                 np.linalg.inv(camera))
+
+    def adapted_mode(self, context: Any, requested: str, base: str) -> str:
+        """``base``, the mode the definition asks for, as the frame rate lets it be drawn this frame.
+
+        ``auto`` drops from ``full`` to ``analytic`` while the recent frame rate stays under the floor of
+        :class:`~OpenGLContext.passes.ibl.IBLController` and climbs back with headroom, as the GL pass's
+        does; a mode that was named, and any frame of a capture, is drawn as it is.
+        """
+        from OpenGLContext.passes import ibl
+
+        controller = self._ibl_controller
+        if controller is None or controller.base_mode != base:
+            controller = self._ibl_controller = ibl.IBLController(
+                base, adaptive=ibl.ibl_is_adaptive(requested, capturing=bool(getattr(context, 'renderingForCapture', False))))
+        counter = getattr(context, 'frameCounter', None)
+        return controller.effective_mode(counter.recentFps() if counter is not None else 0.0)
+
+    @staticmethod
+    def environment_scopes(walked: Any) -> 'lightscope.ScopeMasks':
+        """The scope of the scene's EnvironmentLight where its ``global`` is false, else an empty one.
+
+        As the GL pass decides it: the first EnvironmentLight that has an image light, and none where the
+        scene has an ImageBasedLight, which lights the whole scene.
+        """
+        from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
+
+        usable = [(node, path) for node, path in walked.image_lights if not getattr(path, 'broken', False)]
+        if any(isinstance(node, ImageBasedLight) for node, _path in usable):
+            return lightscope.ScopeMasks()
+        for node, path in usable:
+            found = getattr(node, 'imageLight', None)
+            if found is not None and found() is not None:
+                return lightscope.ScopeMasks(lightscope.scoped_lights([path]))
+        return lightscope.ScopeMasks()
 
     @staticmethod
     def scene_light(walked: Any) -> Any:
@@ -1297,7 +1337,9 @@ class WebGPUPass:
     def mesh_draw(self, static: _Static, head: bytes, model_view: np.ndarray, depth: float, mirrored: bool,
                   shape: Any, path: Any) -> _Draw:
         """The draw of a shape's triangles placed by ``model_view``, whose matrices are ``head``."""
-        tail = webgpuscene.scoped_tail(static.tail, self._scopes.mask(path) if path is not None else 0)
+        tail = webgpuscene.scoped_tail(
+            static.tail, self._scopes.mask(path) if path is not None else 0,
+            bool(self._environment_scope.mask(path)) if path is not None else False)
         made = _Draw(static.mesh, head + tail, static.resources, static.cull,
                      webgpuscene.turned_front_face(static.front_face, mirrored),
                      static.blended, float(depth), kind=static.kind,

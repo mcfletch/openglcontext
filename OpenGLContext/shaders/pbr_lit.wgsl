@@ -70,7 +70,8 @@ struct Object {
     params: vec4<f32>,
     // x: 1 for an unlit surface, y: the occlusion strength, z: the normal scale, w: the alpha cut-off (0 for none)
     flags: vec4<f32>,
-    // x: the lights that do not light the draw, a bit each (X3D's light scope), y: the id a pick of lines or points writes
+    // x: the lights that do not light the draw, a bit each (X3D's light scope), y: the id a pick of lines or points
+    // writes, z: 1 where the draw is outside the scope of an EnvironmentLight whose `global` is false
     scope: vec4<f32>,
 }
 // emissive.w is the light map's strength.
@@ -1055,21 +1056,32 @@ fn eval_iridescence(outside_ior: f32, eta2: f32, cos_theta1: f32, thickness: f32
 
 // --- The environment a surface reads: pbr.frag's envIrradiance and envRadiance, for a world direction ---
 
+// Whether the draw being shaded is outside the group of an EnvironmentLight whose `global` is false, which
+// pbr.frag's `iblMode` reads from the `lightsOff` bit ENVIRONMENT_SCOPE_BIT.  Set at the top of `shade`.
+var<private> environment_scoped_out: bool = false;
+
+// The environment mode of the draw: the frame's (0 off, 1 the analytic sky, 2 the probe), or 0 where the draw is
+// outside the scope of the environment light.
+fn ibl_mode() -> f32 {
+    if (environment_scoped_out) { return 0.0; }
+    return frame.ibl.x;
+}
+
 // The diffuse light arriving from `d`: the probe, the analytic sky, or the flat ambient fill.
 fn env_irradiance(d: vec3<f32>) -> vec3<f32> {
-    if (frame.ibl.x > 1.5) {
+    if (ibl_mode() > 1.5) {
         return textureSampleLevel(irradiance_map, environment_sampler, d, 0, 0.0).rgb * frame.ibl.y * frame.ibl.z;
     }
-    if (frame.ibl.x > 0.5) { return env_color(d) * frame.ibl.y * frame.ibl.z; }
+    if (ibl_mode() > 0.5) { return env_color(d) * frame.ibl.y * frame.ibl.z; }
     return frame.ambient.rgb;
 }
 
 // The light arriving from `d`, filtered for a surface of perceptual roughness `rough`.
 fn env_radiance(d: vec3<f32>, rough: f32) -> vec3<f32> {
-    if (frame.ibl.x > 1.5) {
+    if (ibl_mode() > 1.5) {
         return textureSampleLevel(prefilter_map, environment_sampler, d, 0, rough * frame.ibl.w).rgb * frame.ibl.y;
     }
-    if (frame.ibl.x > 0.5) {
+    if (ibl_mode() > 0.5) {
         return mix(env_color(d), vec3<f32>(0.5, 0.52, 0.55), rough * 0.8) * frame.ibl.y;
     }
     return frame.ambient.rgb;
@@ -1153,6 +1165,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let document = frame.ambient.w > 0.5;
     let unlit = surface.flags.x > 0.5;
     let lights_off = u32(surface.scope.x + 0.5);
+    environment_scoped_out = surface.scope.z > 0.5;
     // A document's Material and unlit colours are display values, lit in linear light only where the colour space is.
     var draw_linear = frame.display.z > 0.5;
     if (phong || (flags & 1024u) != 0u || (unlit && document)) { draw_linear = frame.x3d.y > 0.5; }
@@ -1474,9 +1487,9 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     if (translucency > 0.0) { irradiance_back = env_irradiance(-n_world); }
     var reflection = vec3<f32>(0.0);
     let fill = frame.ibl.z;
-    if (frame.ibl.x > 0.5) {
+    if (ibl_mode() > 0.5) {
         var ab_table: vec2<f32>;
-        if (frame.ibl.x > 1.5) {
+        if (ibl_mode() > 1.5) {
             ab_table = textureSampleLevel(brdf_table, environment_sampler, vec2<f32>(n_dot_v, roughness), 0.0).rg;
         } else {
             ab_table = env_brdf_approx(n_dot_v, roughness);
@@ -1504,7 +1517,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     if (coat > 0.0) {
         let coat_direction = to_world(reflect(-v, n_coat));
         var coat_environment: vec3<f32>;
-        if (frame.ibl.x > 0.5) {
+        if (ibl_mode() > 0.5) {
             coat_environment = env_radiance(coat_direction, coat_roughness);
         } else {
             coat_environment = mix(env_color(coat_direction), vec3<f32>(0.5, 0.52, 0.55), coat_roughness * 0.8)
@@ -1522,7 +1535,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
         // The base layer gives up the sheen's directional albedo, and the sheen lights from the environment too.
         let sr = clamp(sheen_roughness, 0.0, 1.0);
         var sheen_albedo: f32;
-        if (frame.ibl.x > 1.5) {
+        if (ibl_mode() > 1.5) {
             sheen_albedo = textureSampleLevel(brdf_table, environment_sampler, vec2<f32>(n_dot_v, sr), 0.0).b;
         } else {
             sheen_albedo = mix(0.04, 0.72, sr) * (1.0 - 0.4 * n_dot_v);

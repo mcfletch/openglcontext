@@ -180,11 +180,16 @@ def with_pick_id(block: bytes, ident: int) -> bytes:
     return block[:-16] + np.array([0.0, float(ident), 0.0, 0.0], dtype=np.float32).tobytes()
 
 
-def scoped_tail(tail: bytes, lights_off: int) -> bytes:
-    """``tail`` with the lights a draw is outside the scope of: bit ``i`` set means light ``i`` does not light it."""
-    if not lights_off:
+def scoped_tail(tail: bytes, lights_off: int, environment_off: bool = False) -> bytes:
+    """``tail`` with the lights a draw is outside the scope of: bit ``i`` set means light ``i`` does not light it.
+
+    ``environment_off`` says the draw is outside the group of an EnvironmentLight whose ``global`` is false,
+    and so is lit by no environment.
+    """
+    if not lights_off and not environment_off:
         return tail
-    return tail[:-16] + np.array([float(lights_off), 0.0, 0.0, 0.0], dtype=np.float32).tobytes()
+    return tail[:-16] + np.array([float(lights_off), 0.0, 1.0 if environment_off else 0.0, 0.0],
+                                 dtype=np.float32).tobytes()
 
 
 #: A Background side's vertex: its corner on the cube and the corner of its image.

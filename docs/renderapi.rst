@@ -459,7 +459,10 @@ The environment is the first of these that exists:
    with no images, or fewer than nine coefficients, is not an environment, and neither is
    an ``EnvironmentLight`` whose ``specularTexture`` is a ``GeneratedCubeMapTexture``
    (the scene drawn into a cube, which WebGPU does not draw).  An ``EnvironmentLight``
-   whose ``global`` is false lights the whole scene.
+   whose ``global`` is false lights only the descendants of its parent group: a draw outside
+   it is lit as with ``ibl`` off, by the flat ambient fill, through a flag in the draw's block
+   (``Object.scope.z``), as GL does with the ``lightsOff`` bit ``ENVIRONMENT_SCOPE_BIT``.  A scene with an
+   ``ImageBasedLight`` has no scope; the light lights all of it.
 #. The registered panorama: an ``HDRBackground``'s image, or ``OPENGLCONTEXT_ENV_HDR``.
    It is projected onto the 128 texel faces of an environment cube, with the mip chain
    of the panorama read trilinearly and the chain of the cube made by 2 by 2 box
@@ -475,7 +478,11 @@ is clamped to 50 for each sample of a convolution, so a panorama's sun that is i
 does not give a black probe.  The probe is built on the first frame that asks for it, in
 one submission of 85 passes, and again when the light or its fields, the registered
 panorama or the face set changes.  A build that fails is logged once and the frame is lit
-by the analytic sky.  The mode does not adapt to the frame rate as GL's ``auto`` does.
+by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``full``, the mode drops to
+``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
+after 45 frames over 75 and a cooldown of 60 frames (:class:`OpenGLContext.passes.ibl.IBLController`, which the GL pass
+uses); a named mode, and every frame of a capture (``renderingForCapture``), are drawn as they are.  A
+zone's own probe is not drawn on WebGPU.
 
 A draw binds the probe as group 3: two cube-array textures, the table and a sampler, or
 one-texel stand-ins where the frame has no probe, and the glass backdrop beside them.

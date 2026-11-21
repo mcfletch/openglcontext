@@ -321,3 +321,62 @@ class TestWithNoProbe:
         assert (cube.width, cube.layers, cube.cube) == (1, 6, True)
         assert (table.width, table.height) == (1, 1)
         assert isinstance(cube, rhi.Texture)
+
+
+from tests.unit import webgpu_scenes as scenes  # noqa: E402 beside the tests that use it
+
+
+class TestAdaptingToTheFrameRate:
+    """``ibl`` ``auto`` drops from the probe to the analytic sky while the frame rate is low, and climbs back."""
+
+    @staticmethod
+    def mode_of(context):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        planned = webgpu_pass(context).prepare(context)
+        return int(np.frombuffer(planned.frame_block, np.float32)[16 + 4 * 4])
+
+    @pytest.fixture
+    def hardware_auto(self, monkeypatch):
+        """A scene drawn with ``auto`` on an adapter that would choose the probe, whose frame rate the test sets."""
+        from OpenGLContext.passes import ibl
+        from OpenGLContext.testing.scenes import scene_context
+
+        monkeypatch.setattr(ibl, 'resolve_ibl_mode', lambda renderer, requested='auto', probe=None: 'full')
+        with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(16, 16), api='webgpu', ibl='auto',
+                           environment={'OPENGLCONTEXT_IBL': 'auto'}) as context:
+            rates = {'fps': 100.0}
+            monkeypatch.setattr(type(context.frameCounter), 'recentFps', lambda self: rates['fps'])
+            context.OnDraw(force=1)
+            yield context, rates
+
+    def test_a_scene_that_draws_fast_keeps_the_probe(self, hardware_auto):
+        context, _rates = hardware_auto
+        assert [self.mode_of(context) for _ in range(5)] == [2] * 5
+
+    def test_a_scene_that_stays_slow_drops_to_the_sky_and_a_fast_one_climbs_back(self, hardware_auto):
+        from OpenGLContext.passes import ibl
+
+        context, rates = hardware_auto
+        rates['fps'] = 20.0
+        modes = [self.mode_of(context) for _ in range(ibl.IBLController.DOWN_FRAMES + 2)]
+        assert modes[0] == 2 and modes[-1] == 1
+        rates['fps'] = 120.0
+        modes = [self.mode_of(context) for _ in range(ibl.IBLController.COOLDOWN + ibl.IBLController.UP_FRAMES + 2)]
+        assert modes[0] == 1 and modes[-1] == 2
+
+    def test_a_mode_that_was_named_is_not_adapted(self, hardware_auto, monkeypatch):
+        from OpenGLContext.testing.scenes import scene_context
+
+        _context, rates = hardware_auto
+        rates['fps'] = 5.0
+        with scene_context(scenes.probe_of_the_studio_and_a_sun(), size=(16, 16), api='webgpu', ibl='full') as named:
+            named.OnDraw(force=1)
+            assert [self.mode_of(named) for _ in range(40)] == [2] * 40
+
+    def test_a_capture_is_not_adapted(self, hardware_auto, monkeypatch):
+        context, rates = hardware_auto
+        monkeypatch.setattr(type(context), 'renderingForCapture', property(lambda self: True))
+        context._webgpuPass._ibl_controller = None
+        rates['fps'] = 5.0
+        assert [self.mode_of(context) for _ in range(40)] == [2] * 40
