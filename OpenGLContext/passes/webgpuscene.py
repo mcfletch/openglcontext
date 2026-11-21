@@ -294,7 +294,7 @@ def texture_texels(node: Any) -> Optional[np.ndarray]:
     if node is None:
         return None
     image = getattr(node, 'image', None)
-    if hasattr(image, 'convert'):
+    if image is not None and hasattr(image, 'convert'):
         texels = np.asarray(image.convert('RGBA'), dtype=np.uint8)
         if not getattr(node, 'TOP_FIRST', False):
             texels = texels[::-1]
