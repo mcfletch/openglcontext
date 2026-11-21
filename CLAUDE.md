@@ -402,7 +402,21 @@ OpenGLContext/
 │   │                 # the walker's touches -- no GL
 │   └── x3drigid.py   # X3D's RigidBodyPhysics read from the nodes: collidables
 │                     # as Proxy, ContactRule, RigidSystem the engines' base -- no GL
-├── renderapi/        # Everything that names one graphics API -- plans/RENDERING-BACKENDS.md
+├── renderapi/        # Everything that names one graphics API -- docs/renderapi.rst,
+│   │                 # plans/RENDERING-BACKENDS.md
+│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
+│   │                 # language, extensions, limits and named features, from the
+│   │                 # driver's strings -- no GL until detect()
+│   ├── contexts.py   # The api field's values, the ES versions to try, which
+│   │                 # window systems make which API's contexts -- no GL
+│   ├── dialect.py    # ShaderDialect: GLSL 330 core rewritten for an ES device,
+│   │                 # and what it refuses -- no GL
+│   ├── shaders.py    # compileShader and compileProgram: every engine compile
+│   │                 # goes through the current device's dialect
+│   ├── glcompat.py   # The calls desktop GL and ES spell differently: depth range,
+│   │                 # draw buffers, pixel, buffer and texture read-back, polygon mode
+│   ├── depthprobe.py # Depth read where the API cannot read it, by sampling a
+│   │                 # depth texture into colour pixels
 │   ├── rhi.py        # The render device interface: buffers, textures, pipelines,
 │   │                 # bind groups, render passes -- no GL
 │   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, and its adapter choice

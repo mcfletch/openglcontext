@@ -1,8 +1,11 @@
 # Swappable rendering backends
 
-**Status:** 📋 Designed 2026-11-21, not started. The first backend is OpenGL ES.
-Later backends are WebGPU (through wgpu, the Rust implementation Firefox ships),
-then native Metal, Direct3D 12 or Vulkan if WebGPU's numbers or reach fall short.
+**Status:** 🟡 Phases 1 to 6 (the GL family: desktop OpenGL and OpenGL ES) landed
+2026-11-21 on branch `rendering-backends`, with a WebGPU first cut (phase 8, below)
+merged into it. Open: the GL implementation of the render device interface (phase 7's
+extraction), WebGPU's missing passes, the `OpenGL.GL` names on ES-only platforms
+(Decision G), and native Metal, Direct3D 12 or Vulkan (phase 9, decided after phase 8's
+numbers).
 
 ## Decision
 
@@ -365,6 +368,70 @@ field and `OPENGLCONTEXT_API` in `docs/profiles.rst`, the window-system matrix i
   interface is measured against.
 - [MULTI-VIEW-RENDERING.md](MULTI-VIEW-RENDERING.md) owns the geometry-stage
   strategy that WebGPU needs replaced.
+
+## Landed: the GL family (2026-11-21)
+
+`ContextDefinition.api` is `'gl'` (default) or `'gles'`, from `OPENGLCONTEXT_API`. The user
+documentation is `docs/renderapi.rst`.
+
+| Phase | What | Where |
+|---|---|---|
+| 1 | `RenderCapabilities`: API, version, shading language, extensions, limits, 30 named features; `ShadowCapabilities` and the instancing capabilities read it; an ES version string no longer parses as 3.3 | `renderapi/capabilities.py` |
+| 2 | ES contexts through EGL and GLFW; ES versions tried 3.2 down to 3.0; window systems refused by name; `es_context`, `es_window`, `hidden_window(api=)`, `scene_context(api=)` | `renderapi/contexts.py`, `windowsystem/egl.py`, `windowsystem/glfw.py`, `testing/` |
+| 3 | `ShaderDialect` and `renderapi.shaders.compileShader`; all 47 shader files compile on ES 3.2; every engine compile goes through it | `renderapi/dialect.py`, `renderapi/shaders.py` |
+| 4 | The desktop-only calls of the table above, replaced where the engine makes them | `renderapi/glcompat.py`, `renderapi/depthprobe.py` |
+| 5 | Fallbacks: wireframe on ES draws filled, picking depth by a depth probe, RGBA float uploads for RGBA16F, byte uploads for R8 | the passes and nodes named in the commits |
+| 6 | Parity and speed, below | `tests/unit/test_es_parity.py` |
+
+PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`88337123`), and the desktop
+image calls no longer send `GL_PACK_SWAP_BYTES` to an ES context (`7367013e`), which had left a
+stale `GL_INVALID_ENUM` that a later unrelated call reported. That was the cause of one
+intermittent bloom failure and of an intermittent depth-probe failure.
+
+### Picture parity
+
+`tests/unit/test_es_parity.py` renders 21 scenes on desktop GL and on ES on the same device and
+compares the pictures; every scene is pixel-identical (llvmpipe): box, sphere, cone, cylinder,
+two lights, spot light, textured, vertex colours, lines, points, fog, background, shadows,
+transparency, bloom, image-based light, a metallic PBR mesh, transmission, order-independent
+transparency, instancing and text. An error the engine logs during either render fails the test.
+The existing GL suites also run on ES (`OPENGLCONTEXT_API=gles`): of the 77 `*_gl.py` render
+test files, 132 tests failed at first and the ES-specific causes found were fixed in the engine
+(`glReadPixels` of depth, `glDrawBuffers` lists, `R8` uploads, `glGetTexImage`, RGB float
+uploads), with the rest being tests that read RGB or desktop-only state directly.
+
+### Speed (Radeon 8060S through EGL, `glFinish` per frame, runs locked under the bench lock and alternated)
+
+| Scene | Desktop GL | OpenGL ES | WebGPU (RADV) |
+|---|---|---|---|
+| 150 lit spheres and a floor, 1280 by 720, shadows on | 12.32, 12.32, 12.33 ms | 12.31, 12.23, 12.12 ms | not drawn |
+| the same with bloom | 12.23, 12.78, 13.14 ms | 12.85, 12.91, 12.78 ms | not drawn |
+| 500 shapes, 640 by 360 (CPU bound) | 34.07, 34.41, 34.23 ms | 33.99, 34.29, 34.23 ms | not measured |
+| 150 spheres and a floor, 1280 by 720, no shadows or image-based light | 9.10, 9.41, 9.23 ms | 9.33, 9.28, 9.30 ms | 7.57, 7.55, 7.59 ms |
+
+The desktop GL path of this branch against `develop` at the start of the work, same device and
+method: 150 spheres 12.33, 12.03, 12.07 ms against 12.37, 12.23, 12.08 ms; 500 shapes 33.74,
+33.81, 33.96 ms against 34.12, 33.89, 33.56 ms. WebGPU draws less than GL (no shadows, image-based
+light or picking), so its row compares the work it does and no more.
+
+### Known issues and limits
+
+- Planar reflections on ES (and on desktop with `OPENGLCONTEXT_MULTIVIEW=sequential`): a still
+  scene stops asking for frames one frame before the second bounce is drawn. ES takes the
+  sequential strategy because it has no `gl_ViewportIndex`. `test_planar_mirror_gl.py::
+  test_a_still_scene_settles_with_each_mirror_in_the_other` fails on an ES run for this reason;
+  the cause is in `ReflectionPlanner.plan`'s `unfinished` rule, which counts only the first
+  `SETTLE_FRAMES` frames.
+- ES draws wireframe and point shading, and the teapot's unsolid look, filled.
+- A pick with no selection buffer reports depth 1.0 on ES.
+- The `OpenGL.GL` names resolve on Linux (Mesa routes both libraries to the current context). On an
+  ES-only platform such as ANGLE on Windows they do not, which is Decision G and is not done.
+- GLFW and EGL are the only window systems that make ES contexts. The GLFW path is covered by
+  tests of its hints; no ES window was opened (the benchmark protocol forbids windows here).
+- The Mesa on-disk shader cache is keyed by source text, so an ES context can be handed a desktop
+  compile of the same string and accept it. A test that checks a translation asserts what the engine
+  sends the driver.
+- `OpenGL/GLES3/__init__.pyi` omits the GLES2 core and ES 3.2 names, which a checker reads as `Any`.
 
 ## WebGPU status (branch `rendering-backends-wgpu`, 2026-11-21)
 

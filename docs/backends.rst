@@ -240,6 +240,18 @@ no window.  The first ``frameCount`` frames run none of it.  :doc:`Rendering off
 <offscreen>` covers choosing a device, what each needs, and what to do on a
 platform with neither.
 
+.. _es-context:
+
+OpenGL ES
+---------
+
+``api='gles'`` asks the window system for an OpenGL ES 3 context.  The ``egl``
+window system makes one on a device with no window, and ``glfw`` asks EGL for
+one through GLFW's client API hints; every other window system refuses it when
+the context is made, with a message naming it and the API.  The version is the
+highest of 3.2, 3.1 and 3.0 the driver gives.  :doc:`renderapi` describes what an
+ES context runs and what differs from desktop GL.
+
 .. _webgpu-window-system:
 
 WebGPU

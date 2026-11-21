@@ -204,7 +204,7 @@ def read_texture_rgba(
         return pixels.copy()
     finally:
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, saved_read)
-        GL.glDeleteFramebuffers(1, [framebuffer])
+        GL.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
 
 
 def polygon_mode(mode: int) -> bool:

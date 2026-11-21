@@ -1,0 +1,242 @@
+.. _renderapi:
+
+Rendering APIs: OpenGL, OpenGL ES and WebGPU
+============================================
+
+.. rst-class:: introduction
+
+A context draws with one graphics API, named by the definition's ``api``
+field: ``'gl'`` for desktop OpenGL (the default), ``'gles'`` for OpenGL ES 3,
+and ``'webgpu'`` for WebGPU. The scenegraph, the render passes and the shaders
+are the same source for the OpenGL APIs. A device description says what the
+driver can do, a shader dialect rewrites the shader text for the driver that
+compiles it, and a few helpers make the calls that desktop GL and ES spell
+differently.
+
+Choosing an API
+---------------
+
+.. code-block:: python
+
+   from OpenGLContext.contextdefinition import ContextDefinition
+
+   definition = ContextDefinition(api='gles', size=(1280, 720))
+
+``OPENGLCONTEXT_API`` names the default for a run, and the field outranks it.
+The window system and the API are separate choices on one definition: the
+window system supplies the surface and the API draws into it.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 40 46
+
+   * - ``api``
+     - What it is
+     - Window systems that make it
+   * - ``gl``
+     - Desktop OpenGL, core or compatibility profile.
+     - every one
+   * - ``gles``
+     - OpenGL ES 3.0, 3.1 or 3.2, on the shader path.
+     - ``egl`` and ``glfw``
+   * - ``webgpu``
+     - WebGPU through wgpu, with no GL context. See :ref:`webgpu-window-system`.
+     - ``webgpu``
+
+A definition that names a window system which cannot make its API is refused
+when the context is made, with a message naming both.
+
+OpenGL ES
+~~~~~~~~~
+
+ES has no fixed-function pipeline, so ``api='gles'`` takes the core profile and
+``profile='compatibility'`` with it is a ``ValueError`` naming both fields. The
+engine asks for the highest ES version from 3.2 down to 3.0 that the driver
+gives, and ``version`` lowers the ceiling: ``version=(3, 1)`` tries 3.1 and then
+3.0. Compute shaders, storage buffers and indirect draws need 3.1. Geometry
+shaders, buffer textures, cube map arrays and base-vertex draws need 3.2 or the
+matching extension.
+
+An ES context is made on a device through EGL. ``egl`` makes one with no window
+(``windowsystem='egl'``, or ``'offscreen'`` on Linux). ``glfw`` asks EGL for the
+context through GLFW's client API hints, and falls back down the versions as the
+``egl`` window system does.
+
+.. code-block:: python
+
+   class Example(Context):
+       contextDefinition = ContextDefinition(api='gles', windowsystem='egl')
+
+What the device can do
+----------------------
+
+Code that needs a feature asks the device for it by name and never compares a
+version number. :class:`~OpenGLContext.renderapi.capabilities.RenderCapabilities`
+is made from the strings the driver reports (``GL_VERSION``, the shading
+language version and the extension names) and a dictionary of numeric limits:
+
+.. code-block:: python
+
+   from OpenGLContext.renderapi.capabilities import RenderCapabilities
+
+   device = RenderCapabilities.detect()          # the current context
+   device.api, device.version, device.glsl_version
+   device.has('compute')
+   device.limit('max_texture_units')
+
+``detect()`` answers once for each GL context. A device can also be built from
+literal strings with ``RenderCapabilities.from_strings('OpenGL ES 3.1',
+extensions)``, which needs no GL and is how the tests describe an ES 3.0, 3.1 or
+3.2 device.
+
+A feature is present when the API's version reaches the release that made it
+core, or when an extension that provides it is listed. The table below is the
+whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 37 37
+
+   * - Feature
+     - Desktop GL
+     - OpenGL ES
+   * - ``compute``, ``storage_buffers``, ``image_load_store``
+     - 4.3, 4.3, 4.2 or the ARB extension
+     - 3.1
+   * - ``geometry_stage``
+     - 3.2
+     - 3.2, ``EXT_geometry_shader``, ``OES_geometry_shader``
+   * - ``tessellation``
+     - 4.0
+     - 3.2 or the ``EXT`` or ``OES`` extension
+   * - ``cube_map_array``, ``texture_buffer``
+     - 4.0, 3.1
+     - 3.2 or the ``EXT`` or ``OES`` extension
+   * - ``base_vertex``, ``multi_draw``
+     - 3.2, 1.4
+     - 3.2 or ``EXT_draw_elements_base_vertex`` (``multi_draw`` by extension only)
+   * - ``immutable_storage``
+     - 4.2
+     - 3.0
+   * - ``float_render_target``
+     - 3.0
+     - 3.2 or ``EXT_color_buffer_float``
+   * - ``border_clamp``
+     - 1.3
+     - 3.2 or ``EXT_texture_border_clamp``
+   * - ``depth_clamp``, ``clip_distance``, ``timer_query``
+     - 3.2, 3.0, 3.3
+     - extension only: ``EXT_depth_clamp``, ``EXT_clip_cull_distance``,
+       ``EXT_disjoint_timer_query``
+   * - ``polygon_mode``, ``get_tex_image``, ``get_buffer_sub_data``,
+       ``draw_buffer``, ``point_size_state``, ``read_depth``
+     - present
+     - never present
+
+Shader source
+-------------
+
+Shaders are written once, as GLSL 330 core with ``#include`` and define
+injection. :class:`~OpenGLContext.renderapi.dialect.ShaderDialect` rewrites the
+text for the device that compiles it. Desktop GL gets the source as written. An
+ES device gets:
+
+- the ``#version`` line of its own shading language (``320 es``, ``310 es`` or
+  ``300 es``);
+- the precision defaults an ES shader has to declare, ``highp`` throughout;
+- ``GL_ARB_*`` ``#extension`` lines dropped where ES has the feature as core
+  (``explicit_attrib_location``, ``uniform_buffer_object`` and
+  ``draw_instanced`` from 3.0, the compute, storage buffer and image extensions
+  and ``explicit_uniform_location`` from 3.1, ``gpu_shader5`` from 3.2), and
+  cube map arrays requested by their ``EXT`` form below 3.2;
+- the extension a built-in needs, requested where the device has it:
+  ``gl_ClipDistance``, ``samplerBuffer``, ``samplerCubeArray`` and a geometry
+  stage below 3.2.
+
+``#line`` directives keep the compiler's line numbers the author's after the
+lines the dialect inserts. A shader that names something the device cannot do at
+all raises ``ShaderDialectError`` naming it: ``gl_ViewportIndex`` has no ES
+form, and ``gl_ClipDistance`` on a device without ``clip_distance`` is refused
+before the driver sees it.
+
+Every shader the engine compiles goes through
+:func:`OpenGLContext.renderapi.shaders.compileShader` and ``compileProgram``,
+which take what ``OpenGL.GL.shaders`` takes. A program built on the engine
+compiles its own shaders the same way to have them translated.
+
+Calls that differ
+-----------------
+
+:mod:`OpenGLContext.renderapi.glcompat` has one function for each job that
+desktop GL and ES do by different calls, and the engine uses them where it
+needs the job done:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Function
+     - What it does on each API
+   * - ``depth_range(near, far)``
+     - ``glDepthRangef`` on ES, ``glDepthRange`` on desktop.
+   * - ``select_no_colour()``, ``draw_to_attachments(*indices)``
+     - ``glDrawBuffers`` lists with each entry at its own position, which both
+       APIs accept; ES has no ``glDrawBuffer``.
+   * - ``read_pixels_rgb(x, y, w, h)``
+     - An RGBA read with the alpha dropped, since ES guarantees only RGBA.
+   * - ``read_buffer(target, offset, nbytes)``
+     - A mapped read of the buffer, since ES has no ``glGetBufferSubData``.
+   * - ``read_texture_rgba(texture, w, h, level=, target=, layer=)``
+     - The level through a framebuffer of its own, since ES has no
+       ``glGetTexImage``. The texture's format must be one that can be drawn to.
+   * - ``read_depth_pixel(x, y)``
+     - The depth of one pixel on desktop; 1.0 on ES, which cannot read depth.
+   * - ``polygon_mode(mode)``
+     - ``glPolygonMode`` on desktop. ES draws filled surfaces only, so
+       ``GL_LINE`` and ``GL_POINT`` answer ``False`` after a warning.
+   * - ``set_program_point_size(on)``, ``set_seamless_cube_maps(on)``,
+       ``set_depth_clamp(on)``
+     - The switch where the API has one. ES always reads ``gl_PointSize`` and
+       always filters across cube edges; depth clamping is an extension.
+
+:class:`~OpenGLContext.renderapi.depthprobe.DepthProbe` reads depth where there
+is no read-back: it samples a depth texture in a draw of one point for each
+sample and reads the result as colour. Picking uses it on ES, where the
+selection buffer's depth attachment is a texture.
+
+What differs on ES
+------------------
+
+- Wireframe and point shading, and the ``solid=False`` look of the teapot, draw
+  filled surfaces.
+- Picking resolves an object and its depth through the selection buffer. A pick
+  taken with no selection buffer reports depth 1.0, because the default
+  framebuffer's depth cannot be read.
+- Multi-view strategies that route views with ``gl_ViewportIndex`` are
+  desktop-only. ES draws each view in turn, so planar reflections draw two
+  mirror views a frame and a still scene settles a frame or two later than on
+  desktop.
+- The compatibility profile and everything that needs it (``glBegin``, the
+  matrix stack, display lists) are desktop GL's.
+
+Testing on each API
+-------------------
+
+The ``es_context`` and ``es_window`` fixtures of
+:mod:`OpenGLContext.testing.plugin` make ES contexts on the EGL device and skip
+where the machine has none. ``hidden_window(api='gles')`` and
+``scene_context(children, api='gles')`` do the same outside pytest. A run with
+``OPENGLCONTEXT_API=gles`` makes ES contexts of every fixture, and a test that
+asks for the compatibility profile is skipped there. Such a run reads RGB pixels
+through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
+``GL_RGB`` reads as the RGBA reads ES allows.
+
+``tests/unit/test_es_parity.py`` draws each of its scenes on desktop GL and on
+ES and compares the pictures; an error the engine logs during either render
+fails it.
+
+WebGPU
+------
+
+``api='webgpu'`` is described with the window systems, in
+:ref:`webgpu-window-system`.

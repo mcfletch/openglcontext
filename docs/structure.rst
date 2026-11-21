@@ -208,6 +208,12 @@ simulation packages update.
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
        :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
+   * - ``renderapi``
+     - What names one graphics API: the device description a pass asks what a
+       driver can do, the shader dialect and compile entry point, the calls
+       desktop GL and ES spell differently, the render device interface and its
+       WebGPU implementation.
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,
        ``Character``, ``Joint``, events, queries, materials, collision and

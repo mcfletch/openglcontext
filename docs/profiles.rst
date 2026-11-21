@@ -12,6 +12,10 @@ draws with GLSL shaders on an OpenGL 3.3 or later context. The
 OpenGLContext renders a scene in either, and every window system can create
 both.
 
+OpenGL ES has no profiles to choose between: ``api='gles'`` is always the
+shader path, and asking it for the compatibility profile is an error. See
+:doc:`renderapi`.
+
 The core profile
 ----------------
 

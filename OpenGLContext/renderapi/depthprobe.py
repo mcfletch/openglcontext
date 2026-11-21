@@ -68,6 +68,11 @@ def decode_depth(pixels: Any, count: Optional[int] = None) -> Any:
     return [float(value) for value in values[:count]]
 
 
+def _name(name: int) -> Any:
+    """A GL name as the one-value GLuint array a delete takes without copying it."""
+    return np.array([name], dtype=np.uint32)
+
+
 class DepthProbe:
     """Samples depth texels into colour pixels that can be read back."""
 
@@ -136,13 +141,13 @@ class DepthProbe:
         if self.program is not None:
             GL.glDeleteProgram(self.program)
         if self.vao is not None:
-            GL.glDeleteVertexArrays(1, [self.vao])
+            GL.glDeleteVertexArrays(1, _name(self.vao))
         if self.buffer is not None:
-            GL.glDeleteBuffers(1, [self.buffer])
+            GL.glDeleteBuffers(1, _name(self.buffer))
         if self.target is not None:
-            GL.glDeleteFramebuffers(1, [self.target])
+            GL.glDeleteFramebuffers(1, _name(self.target))
         if self._target_texture is not None:
-            GL.glDeleteTextures(1, [self._target_texture])
+            GL.glDeleteTextures(1, _name(self._target_texture))
         self.program = self.vao = self.buffer = self.target = self._target_texture = None
         self._width = 0
 
@@ -175,7 +180,7 @@ class DepthProbe:
             if self.target is None:
                 self.target = int(GL.glGenFramebuffers(1))
             if self._target_texture is not None:
-                GL.glDeleteTextures(1, [self._target_texture])
+                GL.glDeleteTextures(1, _name(self._target_texture))
             self._target_texture = int(GL.glGenTextures(1))
             GL.glBindTexture(GL.GL_TEXTURE_2D, self._target_texture)
             GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_RGBA8, width, 1)
