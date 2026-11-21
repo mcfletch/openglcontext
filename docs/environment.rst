@@ -84,6 +84,16 @@ Choosing the renderer
        throughout; ``compatibility`` provides the fixed-function pipeline. See
        :ref:`OpenGL core profile support <core-profile>` and
        :doc:`Core-profile rendering <renderpasses>`.
+   * - ``OPENGLCONTEXT_API``
+     - ``gl``, ``gles``, ``webgpu``
+     - ``gl``
+     - The graphics API a definition's ``api`` field names where it names none.
+       ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
+       ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
+       window system. Neither has a compatibility profile. See :ref:`WebGPU
+       <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``,
+       ``software`` or a part of an adapter's name) chooses the WebGPU adapter,
+       and with it unset ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system
