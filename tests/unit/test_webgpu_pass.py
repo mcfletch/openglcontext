@@ -157,6 +157,68 @@ class TestWhatItCannotDraw:
         assert (failed == drawn(scenes.probe_of_the_studio_and_a_sun(), frames=3, ibl='analytic')).all()
 
 
+class TestGlass:
+    """Transmissive draws: the mode chosen, the backdrop made, and what is drawn without one."""
+
+    def glass_scene(self, **fields):
+        return [*scenes.stripes(), scenes.glass(**fields)]
+
+    def test_a_software_adapter_blends_glass_by_default(self):
+        with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            assert context._webgpuPass.transmission_mode() == 'blend'
+            assert context._webgpuPass._backdrop is None
+
+    def test_a_hardware_adapter_refracts_glass_by_default(self):
+        with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off') as context:
+            device = context.windowsystem.device
+            device.software, device.description = False, 'AMD Radeon 8060S (IntegratedGPU, Vulkan)'
+            drawn_image(context)
+            assert context._webgpuPass.transmission_mode() == 'full'
+            assert context._webgpuPass._backdrop is not None
+
+    def test_the_backdrop_is_kept_while_the_target_is_the_same_size(self):
+        with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', transmission='full') as context:
+            drawn_image(context)
+            held = context._webgpuPass._backdrop
+            assert held is not None and held.size == (48, 48)
+            drawn_image(context)
+            assert context._webgpuPass._backdrop is held
+
+    def test_a_frame_with_no_glass_makes_no_backdrop(self):
+        with scene_context(scenes.box(), size=(48, 48), api='webgpu', ibl='off', transmission='full') as context:
+            drawn_image(context)
+            assert context._webgpuPass._backdrop is None
+
+    def test_glass_that_blends_by_its_alpha_mode_is_not_refracted(self):
+        shape = scenes.glass()
+        appearance = shape.children[0].appearance
+        appearance.alphaMode = 'BLEND'
+        with scene_context([*scenes.stripes(), shape], size=(48, 48), api='webgpu', ibl='off',
+                           transmission='full') as context:
+            drawn_image(context)
+            assert context._webgpuPass._backdrop is None
+
+    def test_glass_refracts_what_is_behind_it_in_full_and_is_solid_when_off(self):
+        full = drawn(self.glass_scene(), transmission='full')
+        solid = drawn(self.glass_scene(), transmission='off')
+        assert np.abs(full.astype(int) - solid.astype(int)).max() > 40
+
+    def test_glass_is_drawn_after_the_opaque_draws_whatever_the_order_of_the_scene(self):
+        front, behind = self.glass_scene(), [scenes.glass(), *scenes.stripes()]
+        assert (drawn(front, transmission='full') == drawn(behind, transmission='full')).all()
+
+    def test_a_changed_transmission_is_drawn_at_its_new_factor(self):
+        shape = scenes.glass(transmission=1.0)
+        material = shape.children[0].appearance.material
+        with scene_context([*scenes.stripes(), shape], size=(48, 48), api='webgpu', ibl='off',
+                           transmission='full') as context:
+            clear = drawn_image(context).astype(int)
+            material.transmission = 0.2
+            dim = drawn_image(context).astype(int)
+        assert np.abs(clear - dim).max() > 40
+
+
 def test_a_shape_that_fails_is_logged_and_the_rest_of_the_frame_is_drawn(monkeypatch, caplog):
     from OpenGLContext.passes import webgpupass
 

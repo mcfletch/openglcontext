@@ -329,11 +329,25 @@ class TestMaterialMaps:
         from OpenGLContext.scenegraph import texturemapping
 
         block = scene.mapping_bytes(texturemapping.IDENTITY)
-        assert len(block) == scene.MAPPING_BYTES == 144
+        assert len(block) == scene.MAPPING_BYTES == 176
         assert np.frombuffer(block[:4], np.uint32)[0] == 0
-        rows = np.frombuffer(block[16:], np.float32).reshape(8, 4)
+        rows = np.frombuffer(block[16:144], np.float32).reshape(8, 4)
         assert rows[0].tolist() == [1.0, 0.0, 0.0, 0.0]
         assert rows[1].tolist() == [0.0, 1.0, 0.0, 0.0]
+
+    def test_the_mapping_block_ends_in_the_glass_which_is_none_by_default(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY)[144:], np.float32).reshape(2, 4)
+        assert glass.tolist() == [[0.0, 1.5, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]]
+
+    def test_the_glass_is_the_factors_in_the_order_the_shader_reads_them(self):
+        from OpenGLContext.scenegraph import texturemapping
+
+        packed = scene.pack_glass(0.75, 1.33, 0.5, 2.0, (0.1, 0.2, 0.3), 4.0)
+        glass = np.frombuffer(scene.mapping_bytes(texturemapping.IDENTITY, packed)[144:], np.float32).reshape(2, 4)
+        assert glass[0].tolist() == pytest.approx([0.75, 1.33, 0.5, 2.0])
+        assert glass[1].tolist() == pytest.approx([0.1, 0.2, 0.3, 4.0])
 
     def test_a_second_coordinate_set_is_in_the_codes(self):
         from OpenGLContext.scenegraph import texturemapping

@@ -587,7 +587,19 @@ either. Building the probe takes 1.5 to 2.1 s on lavapipe, and on the Radeon 806
 first build, which compiles the 7 pipelines, then 30 ms for the studio and 42 ms for a 1024 by 512 panorama. The CPU cost of a frame of 150 spheres
 (lavapipe, 32 by 32, median of 40) is 22.0 to 22.8 ms with the change and 22.4 to 22.6 ms before it.
 
-Not drawn on WebGPU: transmission, order-independent transparency, the material extensions' maps,
+Increment 2026-11-21 (transmission, branch `wgpu-parity`): `PhysicalMaterial` glass draws as the GL pass draws it (`passes/webgpuglass.py`,
+`shaders/transmission.wgsl`, `transmitted_light` of `pbr_lit.wgsl`). `transmission` `full` ends the colour pass after the opaque draws, copies the
+target into an 8-bit backdrop with a mip chain (each level one bilinear read of the one above, which is what llvmpipe's `glGenerateMipmap` does
+and matched GL exactly where a 2 by 2 box average and a weighted average of an odd side did not), and draws the glass in a second pass that keeps
+colour and depth (the RHI render pass gained `keep_depth`), farthest first by origin depth; `blend` blends at opacity `1 - transmission` (at least 0.08);
+`off` draws solid. The volume's thickness (times the draw's scale), attenuation and dispersion, the roughness and index blur of the mip level and the
+index's F0 are `pbr.frag`'s. The glass is 32 bytes at the end of the `Mapping` block (176 bytes), so a glass draw is not instanced. The target
+gained the sampled usage. Twenty parity scenes (clear, rough, full roughness, tinted, absorbing, half, high and low index, dispersive, scaled, two panes,
+glass over and in front of a blended shape, behind a box, bloom, exposure, the probe, `blend`, `off`, a dielectric of index 2.4): at most 1 of 255,
+mean under 0.03, and 0 of 255 for 16 of them. The CPU time of a frame of 150 spheres (lavapipe, 32 by 32, median of 40) is 21.9 and 22.1 ms with the change and 22.1 and 23.9 ms before it. Not done: the transmission and thickness maps, diffuse transmission, volume scatter and a view of
+several tiles of one target.
+
+Not drawn on WebGPU: order-independent transparency, the material extensions' maps,
 X3D's Phong lighting for a document, the overlay UI and picking. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

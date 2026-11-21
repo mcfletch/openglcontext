@@ -37,6 +37,7 @@ __all__ = [
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
     'half_panorama', 'panorama_tail', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
+    'NO_GLASS', 'pack_glass',
 ]
 
 #: Lights the shader holds; ``shaders/pbr_lit.wgsl`` declares the same.
@@ -80,8 +81,8 @@ MAP_CHANNELS = ('baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissi
 #: The bit of ``Object.params.z`` that says a map is bound: the GL pass's ``materialTextures`` bits.
 MAP_BITS = {channel: 1 << index for index, channel in enumerate(MAP_CHANNELS)}
 
-#: The coordinate codes and the texture transforms of a draw: the shader's ``Mapping``.
-MAPPING_BYTES = 16 + 8 * 16
+#: The coordinate codes, the texture transforms and the glass of a draw: the shader's ``Mapping``.
+MAPPING_BYTES = 16 + 8 * 16 + 2 * 16
 
 #: Two matrices and four vectors: the shader's ``Object``.
 OBJECT_BYTES = 2 * 64 + 4 * 16
@@ -330,15 +331,34 @@ def map_bits(channels: Iterable[str]) -> int:
     return mask
 
 
-def mapping_bytes(mapping: Any) -> bytes:
-    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping`.
+def pack_glass(transmission: float = 0.0, ior: float = 1.5, thickness: float = 0.0, dispersion: float = 0.0,
+               attenuation_color: Sequence[float] = (1.0, 1.0, 1.0), attenuation_distance: float = 0.0) -> bytes:
+    """The glass half of a ``Mapping`` block.
+
+    The transmission factor (0 for a draw that transmits nothing), the index of refraction,
+    the volume's thickness in the draw's own units and the dispersion, then the volume's
+    attenuation colour and its distance, 0 for no absorption.  The defaults are a surface of
+    glTF's index, 1.5, that transmits nothing.
+    """
+    return np.array([(transmission, ior, thickness, dispersion),
+                     (*(float(c) for c in attenuation_color[:3]), attenuation_distance)],
+                    dtype=np.float32).tobytes()
+
+
+#: The glass of a draw that transmits nothing.
+NO_GLASS = pack_glass()
+
+
+def mapping_bytes(mapping: Any, glass: bytes = NO_GLASS) -> bytes:
+    """A draw's ``Mapping`` block from its :class:`~OpenGLContext.scenegraph.texturemapping.TextureMapping` and glass.
 
     The first word of the mapping's codes holds the six core channels, five bits
     each (the coordinate set, then the transform slot), as ``pbr.frag``'s
-    ``uvFor`` reads them; the rest of the block is the transforms' rows.
+    ``uvFor`` reads them; then come the transforms' rows and the glass of
+    :func:`pack_glass`.
     """
     head = np.array([mapping.codes[0], 0, 0, 0], dtype=np.uint32).tobytes()
-    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes()
+    block = head + np.asarray(mapping.rows, dtype=np.float32).tobytes() + glass
     assert len(block) == MAPPING_BYTES
     return block
 

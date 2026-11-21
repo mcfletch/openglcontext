@@ -297,7 +297,7 @@ or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
 points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
 the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
 ``ScreenFontStyle`` too), blended shapes back to front, opaque shapes that draw alike as one instanced
-draw (:ref:`instancing-webgpu`), and shadows.  Spot,
+draw (:ref:`instancing-webgpu`), glass (``transmission``, :ref:`webgpu-transmission`) and shadows.  Spot,
 directional and point lights cast shadows from depth maps drawn before the
 colour pass: a perspective map for a spot, ``shadowCascades`` orthographic
 cascades fitted to the view for a sun (2 where the field is 0, since the frame-rate
@@ -322,8 +322,7 @@ lighting, camera, ambient fill and display settings are the GL pass's own, and
 the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.
 
-What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow,
-transmission, order-independent transparency, the material
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, order-independent transparency, the material
 extensions' maps, X3D's Phong lighting for a document, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
 (``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and

@@ -315,7 +315,7 @@ class Frame(abc.ABC):
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
-        color_layer: int = 0, color_level: int = 0,
+        color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
@@ -324,7 +324,8 @@ class Frame(abc.ABC):
         layer ``depth_layer`` of an array.  ``color`` may be None for a pass
         that writes depth alone; a pass has a colour or a depth target.  A colour
         texture of layers or mip levels is drawn into at ``color_layer`` and
-        ``color_level``, and the pass is the size of that level.  Use as
+        ``color_level``, and the pass is the size of that level.  With ``keep_depth`` the depth
+        texture keeps what it held, as the colour does for a ``clear`` of None.  Use as
         a ``with`` block; the pass ends when it does.
         """
 

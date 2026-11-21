@@ -17,7 +17,6 @@
 const MAX_LIGHTS: u32 = 8u;
 const PI: f32 = 3.14159265358979;
 const INV_PI: f32 = 0.31830988618379;
-const DIELECTRIC_F0: f32 = 0.04;   // an index of refraction of 1.5
 
 struct Light {
     // x: 0 off, 1 directional, 2 point, 3 spot. y: intensity. z: radius (0 for none). w: attenuation floor.
@@ -68,9 +67,16 @@ struct Object {
 // uvTransformRows).  codes.x holds five bits for each channel in the order of the bits above: bits
 // 0 and 1 the coordinate set, bits 2 to 4 the transform slot, 0 for none.  Slot k is rows 2k-2 and 2k-1,
 // each (a, b, c) applied to (s, t, 1).
+//
+// The block also holds the draw's glass: x the transmission factor (0 for a draw that
+// transmits nothing), y the index of refraction, z the volume's thickness in the draw's own
+// units, w the dispersion; and the volume's attenuation colour with its distance in w (0 for
+// no absorption).
 struct Mapping {
     codes: vec4<u32>,
     rows: array<vec4<f32>, 8>,
+    glass: vec4<f32>,
+    attenuation: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -128,6 +134,8 @@ struct Shadows {
 @group(3) @binding(1) var prefilter_map: texture_cube_array<f32>;
 @group(3) @binding(2) var brdf_table: texture_2d<f32>;
 @group(3) @binding(3) var environment_sampler: sampler;
+// The opaque picture of the frame with a mip chain, which a transmissive draw reads (a stand-in of one texel elsewhere).
+@group(3) @binding(4) var backdrop_map: texture_2d<f32>;
 
 struct VertexInput {
     @location(0) position: vec3<f32>,
@@ -718,6 +726,50 @@ fn fragment_instanced(input: VertexOutput, @builtin(front_facing) front: bool) -
     return shade(input, front, instances[input.instance]);
 }
 
+// The backdrop at the screen position of the eye-space point `at`, as the light the lit side was drawn with.
+fn backdrop_at(at: vec3<f32>, mip: f32) -> vec3<f32> {
+    let clip = frame.projection * vec4<f32>(at, 1.0);
+    let ndc = clip.xy / clip.w;
+    let uv = clamp(vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+    var texel = textureSampleLevel(backdrop_map, environment_sampler, uv, mip).rgb;
+    if (frame.display.z > 0.5) { texel = srgb_to_linear(texel); }
+    return texel;
+}
+
+// KHR_materials_transmission: what a ray through the surface brings, the backdrop read where the
+// refracted ray leaves a volume of the draw's thickness (in world units: the draw's own scale), blurred by roughness
+// and the index of refraction, tinted by the albedo and the volume's Beer-Lambert absorption, and weighted by the
+// light the surface did not reflect.
+fn transmitted_light(n: vec3<f32>, v: vec3<f32>, eye: vec3<f32>, albedo: vec3<f32>, roughness: f32,
+                     f0: vec3<f32>, f90: f32, n_dot_v: f32, surface: Object) -> vec3<f32> {
+    let ior = mapping.glass.y;
+    let scale = (length(surface.model_view[0].xyz) + length(surface.model_view[1].xyz)
+                 + length(surface.model_view[2].xyz)) / 3.0;
+    let thickness = mapping.glass.z * scale;
+    var absorption = vec3<f32>(1.0);
+    if (mapping.attenuation.w > 0.0) {
+        let sigma = -log(clamp(mapping.attenuation.rgb, vec3<f32>(1e-4), vec3<f32>(1.0))) / mapping.attenuation.w;
+        absorption = exp(-sigma * thickness);
+    }
+    let mip = roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0) * f32(textureNumLevels(backdrop_map) - 1u);
+    var behind: vec3<f32>;
+    let dispersion = mapping.glass.w;
+    if (dispersion > 0.0) {
+        let half_spread = (ior - 1.0) * 0.025 * dispersion;
+        let iors = vec3<f32>(ior - half_spread, ior, ior + half_spread);
+        for (var c = 0; c < 3; c = c + 1) {
+            let refracted = refract(-v, n, 1.0 / max(iors[c], 1.0001));
+            behind[c] = backdrop_at(eye + refracted * max(thickness, 1e-3), mip)[c];
+        }
+    } else {
+        let refracted = refract(-v, n, 1.0 / max(ior, 1.0001));
+        behind = backdrop_at(eye + refracted * max(thickness, 1e-3), mip);
+    }
+    let table = env_brdf_approx(n_dot_v, roughness);
+    let reflected = f0 * table.x + f90 * table.y;
+    return behind * albedo * absorption * (vec3<f32>(1.0) - reflected);
+}
+
 // The lit colour of a fragment of `surface`: a draw's own block, or one instance's record.
 fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     let draw_linear = frame.display.z > 0.5;
@@ -793,7 +845,9 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
     }
     let roughness = clamp(roughness_factor, 0.04, 1.0);
     let alpha_r = roughness * roughness;
-    let f0 = mix(vec3<f32>(DIELECTRIC_F0), albedo, metallic);
+    let ior = mapping.glass.y;
+    let ior_f0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
+    let f0 = mix(vec3<f32>(ior_f0), albedo, metallic);
     let f90 = 1.0;
 
     var diffuse_sum = vec3<f32>(0.0);
@@ -862,7 +916,13 @@ fn shade(input: VertexOutput, front: bool, surface: Object) -> vec4<f32> {
         reflection = reflection + baked * (f0 * baked_ab.x + f90 * baked_ab.y) * shade;
     }
     let emitted = surface.emissive.rgb * glow;
-    var color = ambient + reflection + diffuse_sum + specular_sum + emitted;
+    var diffuse_term = ambient + diffuse_sum;
+    let transmission = mapping.glass.x;
+    if (transmission > 0.0) {
+        diffuse_term = mix(diffuse_term, transmitted_light(n, v, input.eye, albedo, roughness, f0, f90, n_dot_v, surface),
+                           transmission);
+    }
+    var color = diffuse_term + reflection + specular_sum + emitted;
     color = color * exposure;
     return vec4<f32>(finish(color, true, eye_distance), alpha);
 }

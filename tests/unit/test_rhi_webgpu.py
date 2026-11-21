@@ -860,3 +860,41 @@ class TestColourCubes:
             device.create_bind_group(pipeline, 1, [
                 rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
                 rhi.TextureBinding(2, cube, levels=(2, 2))])
+
+
+class TestKeepingDepth:
+    """A second pass into the same targets, with the depth the first left."""
+
+    def test_a_pass_that_keeps_the_depth_is_tested_against_it(self, device):
+        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+
+        def quad(frame, z, colour, **options):
+            with frame.render_pass(color, depth, **options) as pass_:
+                pass_.set_pipeline(pipeline)
+                pass_.set_bind_group(0, tint_group(device, pipeline))
+                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(z, colour)))
+                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.draw_indexed(6)
+
+        frame = device.begin_frame()
+        quad(frame, 0.25, (1, 0, 0, 1))
+        quad(frame, 0.5, (0, 1, 0, 1), clear=None, keep_depth=True)
+        device.submit(frame)
+        assert (device.read_texture(color) == [255, 0, 0, 255]).all(), 'the farther quad fails against the kept depth'
+
+    def test_a_pass_that_does_not_keep_the_depth_starts_it_again(self, device):
+        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        frame = device.begin_frame()
+        for z, colour, options in ((0.25, (1, 0, 0, 1), {}), (0.5, (0, 1, 0, 1), {'clear': None})):
+            with frame.render_pass(color, depth, **options) as pass_:
+                pass_.set_pipeline(pipeline)
+                pass_.set_bind_group(0, tint_group(device, pipeline))
+                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(z, colour)))
+                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.draw_indexed(6)
+        device.submit(frame)
+        assert (device.read_texture(color) == [0, 255, 0, 255]).all()

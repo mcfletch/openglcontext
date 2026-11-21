@@ -19,7 +19,11 @@ front.
 The environment is the analytic sky or, with ``ibl`` of ``full``, a prefiltered probe of the
 scene's image-based light, a panorama, a face set or the studio (:mod:`~OpenGLContext.passes.webgpuibl`).
 
-What it does not draw: transmission, order-independent transparency, the
+Transmissive materials (``transmission`` and the volume's thickness, attenuation and dispersion)
+refract a copy of the opaque picture, as the GL pass's ``transmission`` mode ``full`` does, or blend
+in ``blend`` (:mod:`~OpenGLContext.passes.webgpuglass`).
+
+What it does not draw: order-independent transparency, the
 material extensions' maps, and the overlay UI.  A shape that needs one of these is
 drawn without it.
 """
@@ -35,7 +39,7 @@ from typing import Any, NamedTuple, Optional, Union, cast
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import shadowmath, tonemapping, webgpuibl, webgpuscene, webgpushadow
+from OpenGLContext.passes import shadowmath, tonemapping, webgpuglass, webgpuibl, webgpuscene, webgpushadow
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -86,6 +90,10 @@ INSTANCED_OBJECT_GROUP = (
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
 SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
 
+
+#: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
+#: and the backdrop a transmissive draw refracts.
+ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'))
 
 SHADOW_GROUP = (
     rhi.BindingLayout(0, 'uniform', 'fragment'),
@@ -237,6 +245,8 @@ class _Draw:
         self.front_face = front_face
         self.blended = blended
         self.depth = depth
+        #: Whether the draw is glass, drawn after the opaque draws and over their picture.
+        self.glass = False
         #: Whether the shape is drawn into the shadow maps, and its world transform.
         self.caster = False
         #: False for a draw that is never a caster, text's quads, whatever its shape says.
@@ -292,6 +302,7 @@ class _Static:
         self.cull = 'none'
         self.front_face = 'ccw'
         self.blended = False
+        self.glass = False
         self.centre = np.array([0.0, 0.0, 0.0, 1.0])
         #: Each texture node of the shape's maps with the picture it was made from: a new picture is a texture that has loaded or changed.
         self.pictures: list[tuple[Any, Any]] = []
@@ -363,6 +374,14 @@ class _Planned:
         self.casters: list[_Draw] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
+        #: Where the glass starts in ``draws`` where it refracts the picture of the draws before it, else None.
+        self.split: Optional[int] = None
+
+
+def _origin_depth(draw: _Draw) -> float:
+    """The eye-space z of a draw's origin, which orders glass: ascending is farthest first."""
+    assert draw.model_view is not None
+    return float(draw.model_view[3][2])
 
 
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
@@ -448,6 +467,12 @@ class WebGPUPass:
         self._no_probe: Optional[tuple[rhi.Texture, rhi.Texture]] = None
         #: The probe the frame being planned is lit by, None for a frame lit by the analytic sky or by none.
         self._lit_by: Optional[webgpuibl.Probe] = None
+        #: How transmissive draws are drawn (resolved once), the backdrop of the target's size, the one the colour
+        #: pass being encoded reads, and the one-texel stand-in for a pass with none.
+        self._transmission_mode: Optional[str] = None
+        self._backdrop: Optional[webgpuglass.Backdrop] = None
+        self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        self._no_backdrop: Optional[rhi.Texture] = None
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
@@ -470,8 +495,17 @@ class WebGPUPass:
         self._hdr = planned.bloom
         chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
         target = system.color if chain is None else chain.scene
+        split = planned.split
+        self._reading_backdrop = None
         with frame.render_pass(target, system.depth, clear=planned.clear) as encoder:
-            self.encode(device, encoder, planned.draws, 0, maps, cubes)
+            self.encode(device, encoder, planned.draws if split is None else planned.draws[:split], 0, maps, cubes)
+        if split is not None:
+            backdrop = self.backdrop_for(device, target.width, target.height)
+            backdrop.record(frame, target)
+            self._reading_backdrop = backdrop
+            with frame.render_pass(target, system.depth, clear=None, keep_depth=True) as encoder:
+                self.encode(device, encoder, planned.draws[split:], 0, maps, cubes)
+            self._reading_backdrop = None
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
         self._groups = self._used_groups
@@ -514,6 +548,10 @@ class WebGPUPass:
         self._source_light = None
         self._no_probe = None
         self._lit_by = None
+        self._transmission_mode = None
+        self._backdrop = None
+        self._reading_backdrop = None
+        self._no_backdrop = None
 
     def note(self, key: str, message: str) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -568,11 +606,15 @@ class WebGPUPass:
 
         self.stats.reset()
         draws = self.shape_draws(device, walked.shapes, model_view)
-        opaque = [d for d in draws if not d.blended]
-        blended = sorted((d for d in draws if d.blended), key=lambda d: d.depth)
+        opaque = [d for d in draws if not d.blended and not d.glass]
+        # Glass is drawn farthest first by where its origin is, ahead of the blended draws.
+        glass = sorted((d for d in draws if d.glass), key=lambda d: _origin_depth(d))
+        blended = sorted((d for d in draws if d.blended and not d.glass), key=lambda d: d.depth)
         casters = [d for d in draws if d.caster]
         opaque = self.collapse(device, opaque)
-        planned = _Planned(sky_draws + opaque + blended, frame_block)
+        planned = _Planned(sky_draws + opaque + glass + blended, frame_block)
+        if glass and self.transmission_mode() == 'full':
+            planned.split = len(sky_draws) + len(opaque)
         planned.casters = casters
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
@@ -580,7 +622,7 @@ class WebGPUPass:
         self.stats.shapes = len(draws)
         self.stats.opaque = len(opaque)
         self.stats.transparent = len(blended)
-        self.stats.draws = len(opaque) + len(blended)
+        self.stats.draws = len(opaque) + len(glass) + len(blended)
         planned.bloom = bloom
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
@@ -742,7 +784,18 @@ class WebGPUPass:
                 self._samplers['environment'] = device.create_sampler(filter='linear', wrap='clamp')
             sampler = self._samplers['environment']
         return [rhi.TextureBinding(0, irradiance), rhi.TextureBinding(1, prefilter),
-                rhi.TextureBinding(2, table), rhi.SamplerBinding(3, sampler)]
+                rhi.TextureBinding(2, table), rhi.SamplerBinding(3, sampler),
+                rhi.TextureBinding(4, self.backdrop_texture(device))]
+
+    def backdrop_texture(self, device: rhi.Device) -> rhi.Texture:
+        """The picture a transmissive draw refracts in the colour pass being encoded, or a one-texel stand-in."""
+        if self._reading_backdrop is not None:
+            return self._reading_backdrop.texture
+        if self._no_backdrop is None:
+            self._no_backdrop = device.create_texture(
+                1, 1, webgpuglass.BACKDROP_FORMAT, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            self._groups.clear()
+        return self._no_backdrop
 
     def bind_cameras(self, context: Any, scene: Any, walked: Any) -> Any:
         """Move the view platform to the bound Viewpoint and apply the bound NavigationInfo, as the GL pass does.
@@ -910,6 +963,7 @@ class WebGPUPass:
                 made[0].tail = static.tail
                 made[0].model_view = stack[index]
                 made[0].group_key = static.group_key
+                made[0].glass = static.glass
                 placements = getattr(shape, 'instancePlacements', None)
                 made[0].placements = None if placements is None else placements()
             for each in made:
@@ -1021,21 +1075,59 @@ class WebGPUPass:
         maps = self.map_textures(device, material, static)
         mapping = texturemapping.texture_mapping(appearance, geometry)
         static.resources = self.resources_for(device, maps)
-        static.mapping = webgpuscene.mapping_bytes(mapping)
+        alpha_mode, cutoff = pbrpass.appearance_alpha(appearance)
+        routed = webgpuglass.route(self.transmission_of(material), self.transmission_mode(), alpha_mode == 'BLEND')
+        if routed.opacity is not None:
+            opacity = routed.opacity
+        static.mapping = webgpuscene.mapping_bytes(mapping, webgpuglass.glass_bytes(factors, routed.transmission))
         mask = webgpuscene.map_bits(channel for channel, found in maps.items() if found is not None)
         static.extras = webgpuscene.wants_extras(mask, mapping)
         lightmap = float(getattr(material, 'lightmapStrength', 1.0) or 0.0)
-        alpha_mode, cutoff = pbrpass.appearance_alpha(appearance)
         static.tail = webgpuscene.object_tail(
             factors, opacity, mask, 'COLOR_0' in arrays.attributes, lightmap,
             alpha_cutoff=cutoff if alpha_mode == 'MASK' else 0.0)
         static.cull = 'back' if bool(getattr(geometry, 'solid', True)) else 'none'
         static.front_face = 'ccw' if bool(getattr(geometry, 'ccw', True)) else 'cw'
-        static.blended = alpha_mode == 'BLEND'
+        static.blended = routed.blended
+        static.glass = routed.glass
         static.centre = np.append(np.asarray(arrays.attributes['POSITION'], dtype=np.float64).mean(axis=0), 1.0)
-        static.group_key = (static.mesh, static.resources, static.mapping, static.extras, static.cull,
-                            static.front_face)
+        # Glass draws alone, in the order of its origins.
+        static.group_key = None if routed.glass else (
+            static.mesh, static.resources, static.mapping, static.extras, static.cull, static.front_face)
         return static
+
+    def transmission_mode(self) -> str:
+        """How transmissive draws are drawn: ``full``, ``blend`` or ``off``, as :func:`~OpenGLContext.passes.transmission.resolve_mode` chooses for the definition's ``transmission``.
+
+        ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software one.  The answer is
+        kept for the life of the device, as the GL pass keeps its own.
+        """
+        if self._transmission_mode is None:
+            from OpenGLContext.passes import transmission  # noqa: PLC0415 the GL pass's module imports GL
+
+            device = self._device
+            assert device is not None
+            renderer = device.description + (' software' if device.software else '')
+            self._transmission_mode = transmission.resolve_mode(
+                renderer, requested=renderoptions.choice(self.context, 'transmission', 'auto'))
+        return self._transmission_mode
+
+    @staticmethod
+    def transmission_of(material: Any) -> float:
+        """The transmission factor of a PhysicalMaterial, 0 for any other material."""
+        from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, source_of  # noqa: PLC0415 kept with its use
+
+        source = source_of(material)
+        if not isinstance(source, ChannelMaterial):
+            return 0.0
+        return float(getattr(source, 'transmission', 0.0) or 0.0)
+
+    def backdrop_for(self, device: rhi.Device, width: int, height: int) -> webgpuglass.Backdrop:
+        """The backdrop for a target of this size, made again when the size changes."""
+        if self._backdrop is None or self._backdrop.size != (width, height):
+            self._backdrop = webgpuglass.Backdrop(device, width, height)
+            self._groups.clear()
+        return self._backdrop
 
     def map_textures(self, device: rhi.Device, material: Any, static: _Static) -> dict[str, Optional[_Map]]:
         """For each of the material's maps, its device texture, its sampler and its texels; None where it has no map.
@@ -1257,7 +1349,7 @@ class WebGPUPass:
                 layouts = ((webgpuscene.VERTEX_LAYOUT, webgpuscene.EXTRAS_LAYOUT) if draw.extras
                            else (webgpuscene.VERTEX_LAYOUT,))
                 groups = (FRAME_GROUP, INSTANCED_OBJECT_GROUP if draw.instanced else OBJECT_GROUP, SHADOW_GROUP,
-                          webgpuibl.ENVIRONMENT_GROUP)
+                          ENVIRONMENT_GROUP)
             self._pipelines[key] = device.create_pipeline(rhi.PipelineDescription(
                 shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=groups,
@@ -1512,7 +1604,8 @@ class WebGPUPass:
                     probe = self._lit_by
                     encoder.set_bind_group(3, self.group_for(
                         device, pipeline, 3, ('environment', None if probe is None else probe.irradiance,
-                                              None if probe is None else probe.prefilter),
+                                              None if probe is None else probe.prefilter,
+                                              self.backdrop_texture(device)),
                         lambda: self.environment_bindings(device), used))
                 current = pipeline
                 bound = None

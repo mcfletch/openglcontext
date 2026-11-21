@@ -292,9 +292,10 @@ the base colour texel's and the vertex colour's) is under ``alphaCutoff``, and
 with a ``transparency`` or a base colour image that has an alpha channel.
 
 A draw binds six textures and six samplers for the maps, a white texture standing
-in for each map the material lacks, and the shadow maps add one texture and one
-comparison sampler.  That is 7 of the 16 sampled textures and samplers WebGPU
-allows a stage by default.  Lines, points, the background and shadow depth passes
+in for each map the material lacks.  The shadow maps add two textures (the map array and
+the cube array) and a comparison sampler, the environment probe three textures and a
+sampler, and the glass backdrop a texture: 12 of the 16 sampled textures and 8 of
+the 16 samplers WebGPU allows a stage by default.  Lines, points, the background and shadow depth passes
 bind none of them.  A draw reads a map's pixels as ``rgba8unorm`` texels, a Basis
 Universal image as its first level decoded.  The maps of the material extensions
 (clearcoat, sheen, transmission and the others) are not read.
@@ -381,8 +382,47 @@ panorama or the face set changes.  A build that fails is logged once and the fra
 by the analytic sky.  The mode does not adapt to the frame rate as GL's ``auto`` does.
 
 A draw binds the probe as group 3: two cube-array textures, the table and a sampler, or
-one-texel stand-ins where the frame has no probe.  With the shadow maps that is 11 of the 16
-sampled textures a stage may read.
+one-texel stand-ins where the frame has no probe, and the glass backdrop beside them.
+
+.. _webgpu-transmission:
+
+Transmission
+~~~~~~~~~~~~
+
+A ``PhysicalMaterial`` with a ``transmission`` above 0 is drawn as glass, in the mode the
+definition's ``transmission`` field names (``OPENGLCONTEXT_TRANSMISSION``), which is chosen as
+on GL: ``auto`` is ``full`` on a hardware adapter and ``blend`` on a software one, and the
+answer is kept for the life of the device.
+
+* ``full``: the opaque draws and the background are drawn first.  The picture is then copied
+  into a backdrop, a texture of 8-bit channels with a mip chain down to one texel on its
+  longer side, and the glass is drawn over the same colour and depth targets, farthest
+  first by the eye-space depth of each draw's origin.  Level 0 is the picture clamped to 0 to
+  1 (a linear HDR frame under bloom is clamped as GL's 8-bit copy is), and each level is one bilinear
+  read of the level above at the middle of its texels, which is how a GPU blit
+  makes it: the 2 by 2 average where the level above has even sides.  The backdrop is made
+  again only when the target changes size, and a frame with no glass makes none.
+* ``blend``: the glass is a blended surface of opacity ``1 - transmission``, not under 0.08, drawn
+  after the opaque draws and before the other blended ones, farthest first.
+* ``off``: the glass is solid.
+
+A fragment of glass reads the backdrop where the refracted ray leaves a volume of the
+material's ``thickness`` (in the draw's own units, times the mean scale of its model-view
+matrix), at the mip level ``roughness * clamp(2 ior - 2, 0, 1) * (levels - 1)`` between levels.
+The texel is decoded from sRGB where the frame is lit in linear light, multiplied by the base
+colour, by the volume's Beer-Lambert absorption (``attenuationColor`` over
+``attenuationDistance``) and by the light the surface did not reflect, and it replaces the
+diffuse term in proportion to ``transmission``; the specular term stays.  A ``dispersion``
+above 0 reads the three channels at three indices of refraction.  A draw of any material has
+its dielectric F0 from ``ior``.
+
+The glass lives in the ``Mapping`` block of a draw, so a glass draw is never part of an
+instanced group.  A draw whose appearance blends (``alphaMode`` ``BLEND``, a ``transparency``)
+is drawn with the blended draws and transmits nothing, in every mode.  The transmission
+and thickness maps, diffuse transmission and volume scatter are not read.  A level of the
+backdrop under an odd side is a bilinear read, which is what GL's drivers do for
+``glGenerateMipmap``, and a driver that weights those texels differently draws the
+roughest glass slightly differently.
 
 .. _webgpu-point-shadows:
 
