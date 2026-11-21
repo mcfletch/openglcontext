@@ -423,6 +423,19 @@ test files, 132 tests failed at first and the ES-specific causes found were fixe
 (`glReadPixels` of depth, `glDrawBuffers` lists, `R8` uploads, `glGetTexImage`, RGB float
 uploads), with the rest being tests that read RGB or desktop-only state directly.
 
+Whole `tests/unit` run on llvmpipe, 2026-11-21: 217 failures on ES at the first full run, 7 at
+the last, against 8 on desktop GL. The engine causes fixed after the first run: compute and GPU
+culling asked the extension list (ES 3.1 has them as core), `compileShader` left a list of
+source strings untranslated, `glsl_version()` could not read an ES string, non-power-of-two
+textures were resized on ES, and the planar-reflection planner stopped asking for frames one
+frame before a mirror seen in a mirror was drawn into the mirror that shows it. The seven that
+remain on ES: `test_multisampling` and `test_x3d_movie_demo` (and on desktop, with
+`test_movietexture` and `test_gltf_texture_video`) need a hardware rasteriser and pass on the
+Radeon 8060S; four physics tutorial tests wait on a ball falling within a time limit and fail
+under the load of a full run; `test_x3d_particles_gl::test_a_line_is_drawn_as_wide_as_its_line_properties`
+counts 7 pixels against a lower bound of 8 in a full run and passes alone and in the V to X
+files.
+
 ### Speed (Radeon 8060S through EGL, `glFinish` per frame, runs locked under the bench lock and alternated)
 
 | Scene | Desktop GL | OpenGL ES | WebGPU (RADV) |
