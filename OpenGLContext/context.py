@@ -785,7 +785,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # Over the class's own declaration, but under what the caller
             # passed: a program that asked for PygameContext meant pygame,
             # whatever its base declared.
-            definition.windowsystem = cls.windowSystemName
+            definition.windowsystem = (
+                'webgpu' if definition.api == 'webgpu' else cls.windowSystemName)
         renderapi_contexts.settle(
             definition, profile_named=_fieldIsSet(definition, 'profile'))
         return definition

@@ -1,0 +1,110 @@
+"""Scenes the WebGPU parity tests draw on both desktop GL and WebGPU."""
+
+from OpenGLContext.scenegraph import basenodes
+
+SIZE = (96, 96)
+
+
+def lit(geometry, colour=(0.8, 0.2, 0.1), **material):
+    appearance = basenodes.Appearance(
+        material=basenodes.Material(diffuseColor=colour, **material))
+    return basenodes.Shape(appearance=appearance, geometry=geometry)
+
+
+def sun():
+    return basenodes.DirectionalLight(direction=(-1, -1, -1), intensity=1.0)
+
+
+def box():
+    return [sun(), lit(basenodes.Box(size=(2.5, 2.5, 2.5)))]
+
+
+def sphere():
+    return [sun(), lit(basenodes.Sphere(radius=1.8))]
+
+
+def cone():
+    return [sun(), lit(basenodes.Cone(bottomRadius=1.6, height=3.0))]
+
+
+def cylinder():
+    return [sun(), lit(basenodes.Cylinder(radius=1.5, height=3.0))]
+
+
+def two_lights():
+    return [
+        sun(),
+        basenodes.PointLight(location=(2, 2, 2), intensity=1.0, color=(0.2, 0.4, 1.0)),
+        lit(basenodes.Sphere(radius=1.8), (0.9, 0.9, 0.9), specularColor=(1, 1, 1), shininess=0.6),
+    ]
+
+
+def spot():
+    return [
+        basenodes.SpotLight(location=(0, 4, 4), direction=(0, -1, -1), cutOffAngle=0.7,
+                            beamWidth=0.4, intensity=1.5),
+        lit(basenodes.Box(size=(5, 0.4, 5)), (0.7, 0.7, 0.7)),
+    ]
+
+
+def headlit():
+    return [lit(basenodes.Sphere(radius=1.8), (0.4, 0.7, 0.3))]
+
+
+def textured():
+    texture = basenodes.PixelTexture(
+        image=[2, 2, 3, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00])
+    appearance = basenodes.Appearance(material=basenodes.Material(), texture=texture)
+    return [sun(), basenodes.Shape(appearance=appearance,
+                                   geometry=basenodes.Box(size=(2.5, 2.5, 2.5)))]
+
+
+def vertex_colours():
+    face = basenodes.IndexedFaceSet(
+        coord=basenodes.Coordinate(point=[(-2, -2, 0), (2, -2, 0), (0, 2, 0)]),
+        coordIndex=[0, 1, 2, -1],
+        color=basenodes.Color(color=[(1, 0, 0), (0, 1, 0), (0, 0, 1)]),
+        colorPerVertex=True, solid=False)
+    return [basenodes.Shape(geometry=face)]
+
+
+def transparency():
+    return [
+        sun(),
+        lit(basenodes.Box(size=(3, 3, 3)), (0.1, 0.6, 0.2)),
+        lit(basenodes.Sphere(radius=1.4), (0.9, 0.1, 0.1), transparency=0.5),
+    ]
+
+
+def moved_shapes():
+    return [
+        sun(),
+        basenodes.Transform(translation=(-1.5, 0, 0), rotation=(0, 1, 0, 0.6), children=[
+            lit(basenodes.Box(size=(1.6, 1.6, 1.6)), (0.2, 0.7, 0.9))]),
+        basenodes.Transform(translation=(1.5, 0.5, -1), scale=(1.0, 2.0, 1.0), children=[
+            lit(basenodes.Sphere(radius=0.9), (0.9, 0.8, 0.1))]),
+    ]
+
+
+SCENES = {
+    'box': box,
+    'sphere': sphere,
+    'cone': cone,
+    'cylinder': cylinder,
+    'two lights': two_lights,
+    'spot light': spot,
+    'headlight': headlit,
+    'textured': textured,
+    'vertex colours': vertex_colours,
+    'transparency': transparency,
+    'moved shapes': moved_shapes,
+}
+
+#: Definition fields a scene is drawn with, beside the image-based light being off.
+DEFINITIONS = {
+    'sphere with a stronger exposure': {'exposure': 2.5},
+    'sphere with the hill curve': {'toneMapping': 'aces_hill'},
+    'sphere with the neutral curve': {'toneMapping': 'khr_pbr_neutral'},
+    'sphere with no curve': {'toneMapping': 'none'},
+}
+EXTRA_SCENES = {name: sphere for name in DEFINITIONS}
