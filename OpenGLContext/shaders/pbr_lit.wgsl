@@ -848,6 +848,22 @@ fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_i
     return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
 }
 
+// A point that casts a shadow: the square of point_vertex, sized in texels of the shadow map, as a depth.
+@vertex
+fn shadow_point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<f32>
+                       ) -> @builtin(position) vec4<f32> {
+    let placed = object.model_view * vec4<f32>(position, 1.0);
+    var clip = frame.projection * placed;
+    let distance = length(placed.xyz);
+    let a = object.params.xyz;
+    let divisor = a.x + a.y * distance + a.z * distance * distance;
+    var size = object.emissive.z;
+    if (divisor > 0.0) { size = object.emissive.x / divisor; }
+    size = clamp(size, object.emissive.y, object.emissive.z);
+    let offset = QUAD_CORNERS[corner] * size * 2.0 / frame.extras.yz;
+    return vec4<f32>(clip.xy + offset * clip.w, clip.z, clip.w);
+}
+
 @fragment
 fn fragment_main(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     return shade(input, front, object);

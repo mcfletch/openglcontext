@@ -26,7 +26,7 @@ from OpenGLContext.scenegraph import light as light_module
 __all__ = [
     'DEFAULT_CASCADES', 'DEFAULT_RESOLUTION', 'KIND_DIRECTIONAL', 'KIND_POINT', 'KIND_SPOT', 'MAX_CASCADES',
     'MAX_SHADOW_LIGHTS', 'NORMAL_OFFSET', 'SHADOWS_BYTES', 'ShadowLayer', 'ShadowPlan', 'ShadowSlot',
-    'caster_records', 'inside_frustum', 'pack_shadows', 'plan_shadows', 'unshadowed',
+    'caster_records', 'inside_frustum', 'light_reaches_view', 'pack_shadows', 'plan_shadows', 'unshadowed',
 ]
 
 #: Lights that cast shadows in one frame, and the cascades of a directional one.
@@ -151,10 +151,29 @@ def _casts(light: Any) -> bool:
     return bool(getattr(light, 'shadows', True))
 
 
+def light_reaches_view(light: Any, position: Any, planes: Any) -> bool:
+    """Whether ``light``, at the world ``position``, can light anything inside the view whose frustum has ``planes``.
+
+    A light with an ``effectiveRange`` (a point or spot light that attenuates) reaches the view where the sphere of
+    that radius about it touches the frustum.  A light with no range, or no frustum to test against
+    (``planes`` None), reaches it.
+    """
+    if planes is None:
+        return True
+    ranged = getattr(light, 'effectiveRange', None)
+    try:
+        radius = None if ranged is None else ranged()
+    except Exception:  # noqa: BLE001 a light that cannot say how far it reaches is kept
+        radius = None
+    if radius is None:
+        return True
+    return shadowmath.sphere_reaches_frustum(position, radius, planes)
+
+
 def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple],
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
-                 distance: float = 0.0) -> ShadowPlan:
+                 distance: float = 0.0, view_planes: Any = None) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
     ``casters`` are :func:`caster_records`.  ``cascades`` is how many a
@@ -163,7 +182,9 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
     whose ``shadows`` field is set are given maps, up to
     :data:`MAX_SHADOW_LIGHTS`, in the lights' own order; there are none where no
     caster has a bounding volume.  A point light, and a spot wider than one
-    perspective map, have a cube.
+    perspective map, have a cube.  A spot or point light whose range does not reach into the view, the planes
+    of whose frustum are ``view_planes``, is given none (:func:`light_reaches_view`), so that a light which can
+    light nothing in view does not take one of the :data:`MAX_SHADOW_LIGHTS` slots.
     """
     plan = ShadowPlan(resolution=resolution, soft=soft,
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
@@ -179,6 +200,9 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
             continue
         tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         intensity = shadowmath.shadow_intensity(node)
+        if isinstance(node, (light_module.SpotLight, light_module.PointLight)) and not light_reaches_view(
+                node, shadowmath.world_point(node.location, tmatrix), view_planes):
+            continue
         if isinstance(node, light_module.SpotLight):
             cutoff = float(getattr(node, 'cutOffAngle', 0.785))
             position = shadowmath.world_point(node.location, tmatrix)

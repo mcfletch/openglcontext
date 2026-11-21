@@ -641,6 +641,10 @@ the draw's culling drops put beyond the far plane. `Object` grew to 208 bytes (t
 box edges identical; the edges of other meshes light pixels that differ from GL's by up to a pixel (coverage compared: no lit pixel is without a lit pixel of the other picture beside it,
 counts of lit pixels within 12%). Not drawn: texture projectors, `MultiTexture`, cube and 3D textures, shading modes in the compatibility sense for lines and points.
 
+Increment 2026-11-21 (shadow casters, branch `wgpu-parity`): `IndexedLineSet` and `PointSet` cast shadows as GL draws them into its depth maps (a one texel line list, point squares in map texels, no depth bias), and the four
+shadow slots go to the spot and point lights whose `effectiveRange` reaches the camera frustum (`shadowmath.sphere_reaches_frustum`, which `shadowmixin._lightInView` calls as well). A `Text` casts nothing on GL and does not on WebGPU. Five parity scenes
+(a line, points, a line beside a sphere, a line that does not cast, five lights of which three cannot reach the view): at most 1 of 255 for the points and the lights, 154 on at most 6 pixels for the lines, whose texels GL and Vulkan choose differently at a line's end.
+
 Not drawn on WebGPU: volume scatter, texture projectors, `MultiTexture` and the overlay UI. Presenting into a GLFW or rendercanvas window is not done.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.

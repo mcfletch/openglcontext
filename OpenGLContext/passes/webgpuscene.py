@@ -744,9 +744,16 @@ def pack_depth_object(model_view: Any) -> bytes:
     return matrix_bytes(model_view) + bytes(OBJECT_BYTES - 64)
 
 
-def pack_layer_frame(clip: Any) -> bytes:
-    """The ``Frame`` block of a shadow map's pass: the light's projection, which is all a depth pass reads."""
-    return matrix_bytes(clip) + bytes(FRAME_BYTES - 64)
+def pack_layer_frame(clip: Any, size: int = 1) -> bytes:
+    """The ``Frame`` block of a shadow map's pass: the light's projection, and the map's side in texels.
+
+    A depth pass reads the projection; a point that casts a shadow is sized in texels of the map, which
+    is the size where the lit pass has the target's pixels.
+    """
+    block = bytearray(matrix_bytes(clip) + bytes(FRAME_BYTES - 64))
+    at = 64 + 3 * 16 + 4
+    block[at:at + 8] = np.array([size, size], dtype=np.float32).tobytes()
+    return bytes(block)
 
 
 def point_tail(size: Any) -> bytes:

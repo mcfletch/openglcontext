@@ -308,7 +308,7 @@ cascades fitted to the view for a sun (2 where the field is 0, since the frame-r
 adaptation of the count is GL's), each with the GL pass's bias, 3 by 3 filtering,
 normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
 (contact-hardening for a spot, a wider kernel for a sun); a point light, and a spot whose cone is wider than one perspective map
-can hold, have a cube of six faces (:ref:`webgpu-point-shadows`).  Up to four lights cast
+can hold, have a cube of six faces (:ref:`webgpu-point-shadows`); lines and points cast too, and the slots go to the lights that reach the view (:ref:`webgpu-shadow-casters`).  Up to four lights cast
 at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
 ``shadowMapResolution`` sets the map size (2048).  A scene's ``Viewpoint`` and
 ``NavigationInfo`` bind as they do for GL.  Image-based light follows GL's ``ibl``:
@@ -327,7 +327,7 @@ the picture matches desktop GL's to 1 of 255 for the scenes in
 ``tests/unit/test_webgpu_parity.py``.  A pointer event is resolved to the same shape and window depth as on GL
 (:ref:`webgpu-picking`).
 
-What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, text casting no shadow, picking of lines and points, volume scatter, texture projectors and ``MultiTexture``, and the overlay UI.  A
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, picking of lines and points, volume scatter, texture projectors and ``MultiTexture``, and the overlay UI.  A
 shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
 (``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
 the settle capture write the frame the window system reads back

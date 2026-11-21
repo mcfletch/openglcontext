@@ -450,6 +450,18 @@ def shadow_matrix_eye(
     return m.astype('f')
 
 
+def sphere_reaches_frustum(centre: Vec3, radius: float, planes: Any) -> bool:
+    """Whether the sphere about ``centre`` of ``radius`` is in front of every plane of ``planes``, or touches the frustum.
+
+    ``planes`` are a frustum's normalised plane equations (``(6, 4)``, :class:`OpenGLContext.frustum.Frustum`'s
+    ``planes``), each facing in.  A sphere wholly behind any one is outside the frustum.  This is the test
+    that gives a light's shadow map to a light that reaches a view and not to one that cannot light
+    anything in it.
+    """
+    point = np.array([centre[0], centre[1], centre[2], 1.0], dtype='d')
+    return all(float(np.dot(np.asarray(plane, dtype='d'), point)) >= -radius for plane in planes)
+
+
 def casts_shadow(node: Any) -> bool:
     """Whether a renderable node is drawn into the shadow maps.
 

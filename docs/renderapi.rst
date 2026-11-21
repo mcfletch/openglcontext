@@ -608,3 +608,22 @@ off the screen still casts into the map of a light that sees it, and a cube face
 caster only where that face sees it.  Instanced casters are drawn from the matrices of
 those that are in view.  The near and far planes are not tested, since a map's depth range
 is fitted to its casters.
+
+.. _webgpu-shadow-casters:
+
+Shadow casters and the lights that cast
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The four shadow slots go to the lights that can light something in view.  A spot or point light
+whose ``effectiveRange`` (the distance at which its attenuated intensity falls under 1/255; a light with
+no attenuation has none) does not reach into the camera's frustum is passed over, and the slot goes to
+the next light, as ``shadowmixin`` decides it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
+light always casts.
+
+A ``IndexedLineSet`` and a ``PointSet`` cast shadows as the GL pass draws them into its depth maps: the
+line list is drawn one texel wide, and each point is a square of the size it has in the lit pass, in
+texels of the map.  Neither takes a depth bias, which is a polygon's offset on GL and in WebGPU.  They are
+drawn singly, never instanced, and into a map only where their bounding box is in its view.
+A line is rasterised by the diamond-exit rule on GL and as a rectangle by Vulkan, so a line that is not
+parallel to an axis of the map lights different texels; the parity scenes put the lines along the axes of
+a sun's map.  A shape with ``castShadow`` false casts nothing.  A ``Text`` casts no shadow on either API.

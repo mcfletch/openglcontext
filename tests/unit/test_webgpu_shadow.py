@@ -372,3 +372,68 @@ class TestCulling:
         with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
             return drawn_image(context).astype(int)
+
+
+class TestWhichLightsReachTheView:
+    """A spot or point light whose range does not touch the view's frustum takes no shadow map."""
+
+    @staticmethod
+    def planes_of(view):
+        from OpenGLContext import frustum
+
+        projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
+        return frustum.Frustum.fromViewingMatrix(np.dot(view, projection).astype('f'), normalize=1).planes
+
+    def view(self):
+        view = np.identity(4)
+        view[3, 2] = -8.0
+        return view
+
+    def test_a_sphere_in_the_frustum_reaches_it_and_one_far_to_the_side_does_not(self):
+        planes = self.planes_of(self.view())
+        assert shadowmath.sphere_reaches_frustum((0, 0, 0), 0.5, planes)
+        assert not shadowmath.sphere_reaches_frustum((60, 0, 0), 5.0, planes)
+
+    def test_a_sphere_whose_radius_reaches_across_the_edge_touches_it(self):
+        planes = self.planes_of(self.view())
+        assert not shadowmath.sphere_reaches_frustum((40, 0, 0), 1.0, planes)
+        assert shadowmath.sphere_reaches_frustum((40, 0, 0), 40.0, planes)
+
+    def test_a_light_with_no_range_reaches_every_view(self):
+        far = basenodes.PointLight(location=(500, 0, 0))
+        assert webgpushadow.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
+
+    def test_a_directional_light_reaches_every_view(self):
+        assert webgpushadow.light_reaches_view(SUN(), (500, 0, 0), self.planes_of(self.view()))
+
+    def test_a_light_is_kept_where_there_is_no_frustum_to_test(self):
+        far = basenodes.PointLight(location=(500, 0, 0), attenuation=(1, 0, 1))
+        assert webgpushadow.light_reaches_view(far, (500, 0, 0), None)
+
+    def test_a_light_that_attenuates_to_nothing_before_the_view_is_out(self):
+        far = basenodes.PointLight(location=(500, 0, 0), attenuation=(1, 0, 1))
+        assert not webgpushadow.light_reaches_view(far, (500, 0, 0), self.planes_of(self.view()))
+
+    def test_the_plan_skips_it_and_gives_its_slot_to_the_next_light(self):
+        def lamp(x):
+            return basenodes.PointLight(location=(x, 3, 0), attenuation=(1, 0, 1))
+
+        view = self.view()
+        planes = self.planes_of(view)
+        children = floor_and_sphere(lamp(500), lamp(-500), lamp(0), lamp(1), lamp(-1))
+        walked = webgpuscene.walk(children)
+        lamps = [(node, path, np.dot(np.asarray(path.transformMatrix()), view)) for node, path in walked.lights]
+        casters = webgpushadow.caster_records(walked.shapes, Mode())
+        projection = np.asarray(shadowmath.perspective_matrix(0.8, 1.0, 0.1, 100.0), dtype='d')
+        plan = webgpushadow.plan_shadows(lamps, casters, view, projection, view_planes=planes)
+        assert [slot.light_index for slot in plan.slots] == [2, 3, 4]
+        unculled = webgpushadow.plan_shadows(lamps, casters, view, projection)
+        assert [slot.light_index for slot in unculled.slots] == [0, 1, 2, 3]
+
+
+class TestLayerFrames:
+    def test_a_shadow_pass_frame_holds_the_maps_side_where_a_points_size_is_read(self):
+        block = np.frombuffer(webgpuscene.pack_layer_frame(np.eye(4), 128), np.float32)
+        assert len(block) * 4 == webgpuscene.FRAME_BYTES
+        extras = block[16 + 12:16 + 16]
+        assert extras.tolist() == [0.0, 128.0, 128.0, 0.0]

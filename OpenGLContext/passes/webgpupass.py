@@ -52,7 +52,7 @@ from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
 
-from OpenGLContext import lighting, renderoptions
+from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     lightscope, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpumaterial, webgpuoit, webgpupick, webgpuscene,
     webgpushadow)
@@ -188,11 +188,18 @@ class _Mesh:
         self._device = device
         self._extras: Optional[rhi.Buffer] = None
         self._corners: Optional[np.ndarray] = None
+        #: The positions of a mesh of lines, points or a background's quads, which has no arrays to take them from:
+        #: the first three floats of each vertex of the packed data.
+        self._positions = (None if arrays is not None or packed is None
+                           else np.frombuffer(packed[0], dtype=np.float32).reshape(self.vertex_count, -1)[:, :3])
 
     def corners(self) -> Optional[np.ndarray]:
-        """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with no arrays."""
-        if self._corners is None and self.arrays is not None:
-            self._corners = webgpuscene.box_corners(self.arrays.attributes['POSITION'])
+        """The eight corners of the box that holds the vertices, ``(8, 3)``; None for a mesh with neither arrays nor positions."""
+        if self._corners is None:
+            if self.arrays is not None:
+                self._corners = webgpuscene.box_corners(self.arrays.attributes['POSITION'])
+            elif self._positions is not None:
+                self._corners = webgpuscene.box_corners(self._positions)
         return self._corners
 
     def extras(self) -> rhi.Buffer:
@@ -259,6 +266,8 @@ class _Draw:
     pick = False
     #: ``line`` or ``point`` where the draw is the triangles' edges or corners (the ``wireframe`` and ``point`` shadings).
     wire: Optional[str] = None
+    #: ``line`` or ``point`` for a shadow draw of a line set's or point set's vertices.
+    stream: Optional[str] = None
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -440,6 +449,17 @@ def _origin_depth(draw: _Draw) -> float:
 def _shadow_draw(caster: _Draw, block: bytes) -> _Draw:
     """``caster`` as a shadow map's pass draws it: its mesh, placed in the light's view."""
     return _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+
+
+def _stream_shadow_draw(caster: '_Draw', model_view: np.ndarray) -> '_Draw':
+    """``caster``, a draw of lines or points, as a shadow map's pass draws it: placed in the light's view.
+
+    The block keeps the point size rows of the caster's own tail, which a point's quads are sized by.
+    """
+    block = webgpuscene.matrix_bytes(model_view) + bytes(64) + caster.tail
+    draw = _Draw(caster.mesh, block, None, 'none', 'ccw', False, 0.0, kind='shadow')
+    draw.stream = caster.kind
+    return draw
 
 
 def _shadow_instances(mesh: _Mesh, records: bytes, count: int) -> _Draw:
@@ -863,15 +883,19 @@ class WebGPUPass:
             resolution=resolution, cascades=cascades or webgpushadow.DEFAULT_CASCADES,
             soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
                 'OPENGLCONTEXT_SHADOWS_SOFT', False)),
-            distance=renderoptions.number(context, 'shadowDistance', 0.0))
+            distance=renderoptions.number(context, 'shadowDistance', 0.0),
+            view_planes=frustum.Frustum.fromViewingMatrix(
+                np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
             return
         planned.shadows = plan
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
         groups: list[tuple[Any, list[_Draw]]] = []
-        casters = planned.casters
+        # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
+        streams = [d for d in planned.casters if d.kind != 'mesh']
+        casters = [d for d in planned.casters if d.kind == 'mesh']
         if self.instancing_enabled():
-            groups, casters = webgpuscene.caster_groups(planned.casters, self.instance_minimum())
+            groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
         group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
                         for _mesh, members in groups]
         group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
@@ -879,12 +903,16 @@ class WebGPUPass:
         single_worlds = np.asarray([_world_of(d) for d in casters]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in casters]).reshape(-1, 8, 3), single_worlds)
+        stream_boxes = webgpuscene.world_corners(
+            np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
+            np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
         for faces, layers in ((False, plan.layers), (True, plan.faces)):
             for layer in layers:
                 view = np.asarray(layer.view, dtype=np.float64)
                 clip = (webgpuscene.cube_face_clip(layer.projection) if faces
                         else webgpuscene.webgpu_clip(layer.projection))
-                planned.layer_blocks.append(webgpuscene.pack_layer_frame(clip))
+                planned.layer_blocks.append(webgpuscene.pack_layer_frame(
+                    clip, plan.cube_resolution if faces else plan.resolution))
                 drawn = []
                 for (mesh, _members), worlds, boxes in zip(groups, group_worlds, group_boxes):
                     seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
@@ -895,6 +923,9 @@ class WebGPUPass:
                                         if len(casters) else [])
                 drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(_world_of(d), view)))
                           for d, seen in zip(casters, kept) if seen]
+                if streams:
+                    drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
+                        streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
                 planned.layer_draws.append(drawn)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
@@ -1186,7 +1217,7 @@ class WebGPUPass:
                 if self._picking:
                     each.path = path
                     each.pickable = bool(getattr(shape, 'pickable', True))
-                each.caster = each.may_cast and each.kind == 'mesh' and shadowmath.casts_shadow(shape)
+                each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and shadowmath.casts_shadow(shape)
                 draws.append(each)
         return draws
 
@@ -1207,7 +1238,7 @@ class WebGPUPass:
             made.weighted = True
         placements = getattr(shape, 'instancePlacements', None)
         made.placements = None if placements is None else placements()
-        if self._wire is not None:
+        if self._wire is not None and static.kind == 'mesh':
             # The triangles' edges or corners, from the mesh's own storage: not instanced, and with no tangents.
             made.wire = self._wire
             made.group_key = None
@@ -1633,7 +1664,7 @@ class WebGPUPass:
     # -- drawing ------------------------------------------------------------
     def pipeline(self, device: rhi.Device, system: Any, draw: _Draw) -> rhi.Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
-               draw.instanced, draw.weighted, draw.pick, draw.wire)
+               draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -1670,6 +1701,15 @@ class WebGPUPass:
                 color, depth_format = None, SHADOW_FORMAT
                 if draw.instanced:
                     groups = (FRAME_GROUP, SHADOW_INSTANCED_GROUP)
+                if draw.stream == 'line':
+                    layouts = (webgpuscene.BACKGROUND_LAYOUT,)
+                    topology = 'line-list'
+                elif draw.stream == 'point':
+                    entries = ('shadow_point_vertex', None)
+                    layouts = (webgpuscene.POINT_LAYOUT,)
+                if draw.stream is not None:
+                    # A depth bias is the offset of polygons: GL's polygon offset does not reach a line or a point.
+                    depth = rhi.DepthState(write=True, compare='less')
             else:
                 stem = 'vertex_instanced' if draw.instanced else 'vertex_main'
                 entries = (stem + '_mapped' if draw.extras and draw.instanced
@@ -1968,13 +2008,13 @@ class WebGPUPass:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
                 if draw.extras:
                     encoder.set_vertex_buffer(1, draw.mesh.extras())
-                if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama'):
+                if draw.kind in ('mesh', 'shadow', 'background', 'face', 'panorama') and draw.stream is None:
                     assert draw.mesh.index_buffer is not None
                     encoder.set_index_buffer(draw.mesh.index_buffer)
                 bound = draw.mesh
-            if draw.kind == 'line':
+            if draw.kind == 'line' or draw.stream == 'line':
                 encoder.draw(draw.mesh.vertex_count)
-            elif draw.kind == 'point':
+            elif draw.kind == 'point' or draw.stream == 'point':
                 encoder.draw(6, draw.mesh.vertex_count)
             else:
                 encoder.draw_indexed(draw.mesh.index_count, draw.instances, draw.first_instance)

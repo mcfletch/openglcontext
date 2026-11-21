@@ -706,3 +706,35 @@ def test_a_shapes_dependencies_leave_out_the_storage_a_node_keeps_for_itself():
     assert held
     assert not [name for name in held if name.startswith(' ')]
     assert ' root' in [each.name for each in protofunctions.getFields(shape)]
+
+
+class TestShadowCasters:
+    """Lines and points cast shadows as vertices; a Text does not."""
+
+    def casters(self, children):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(children, size=(32, 32), api='webgpu', ibl='off', shadowCascades=2) as context:
+            drawn_image(context)
+            planned = webgpu_pass(context).prepare(context)
+            return [(d.kind, d.caster) for d in planned.draws if d.kind in ('mesh', 'line', 'point')], planned
+
+    def test_a_line_and_a_point_set_are_casters_and_a_shape_that_opts_out_is_not(self):
+        found, _planned = self.casters(scenes.SHADOW_STREAM_SCENES['the shadow of a line']())
+        assert ('line', True) in found
+        found, _planned = self.casters(scenes.SHADOW_STREAM_SCENES['the shadow of points']())
+        assert ('point', True) in found
+        found, _planned = self.casters(scenes.SHADOW_STREAM_SCENES['a line that casts no shadow']())
+        assert ('line', False) in found
+
+    def test_each_shadow_map_draws_the_vertices_of_a_line_through_a_pass_of_its_own(self):
+        _found, planned = self.casters(scenes.SHADOW_STREAM_SCENES['the shadow of a line']())
+        streams = [d for layer in planned.layer_draws for d in layer if d.stream]
+        assert streams and all(d.stream == 'line' and d.kind == 'shadow' for d in streams)
+        assert len(streams) == len(planned.layer_draws)
+
+    def test_a_mesh_of_lines_has_the_corners_of_its_positions(self):
+        found, planned = self.casters(scenes.SHADOW_STREAM_SCENES['the shadow of a line']())
+        line = next(d for d in planned.draws if d.kind == 'line')
+        low, high = line.mesh.corners().min(axis=0), line.mesh.corners().max(axis=0)
+        assert low.tolist() == [-2.0, 0.0, -1.0] and high.tolist() == [2.0, 0.0, 1.0]

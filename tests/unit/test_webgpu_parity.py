@@ -33,7 +33,8 @@ MAX_SHARE_OVER_ONE = 0.001
 #: Scenes of lines, and how many pixels may differ by more than MAX_DIFFERENCE.  GL ends a
 #: line by the diamond-exit rule and Vulkan by its own, so a segment's end pixel is lit
 #: by one and not the other: measured 1 to 2 pixels per scene, at segment ends only.
-LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4}
+LINE_END_PIXELS = {'solid lines': 4, 'coloured lines': 4, 'lines in front of a box': 4, 'the shadow of a line': 6,
+                   'a line that casts no shadow': 4, 'shadows of a line and a sphere': 6}
 #: Scenes whose pixels differ by 1 over much of the picture, and the mean difference allowed: a colour blended
 #: at a fraction or taken through a half float is rounded to 8 bits one way by one rasteriser and the other by
 #: the other.  The largest difference stays 1 of 255.
