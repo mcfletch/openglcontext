@@ -493,7 +493,7 @@ def _pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
 def _compile(name: str) -> int:
     """Compile and link one compute shader from the shader directory."""
     from OpenGL.GL import GL_COMPUTE_SHADER
-    from OpenGL.GL import shaders as GL_shaders
+    from OpenGLContext.renderapi import shaders as GL_shaders
     from OpenGLContext.passes.shadersource import SHADER_DIR
     with open(os.path.join(SHADER_DIR, name)) as source:
         text = source.read()

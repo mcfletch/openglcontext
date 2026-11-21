@@ -33,7 +33,7 @@ from OpenGL.GL import (
     glGetIntegerv, glGetStringi, glGetUniformLocation, glMemoryBarrier, glUniform1i,
     glUniform1ui, glUniform3f, glUniform4fv, glUseProgram,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.renderapi import shaders as GL_shaders
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, InstanceBuffer

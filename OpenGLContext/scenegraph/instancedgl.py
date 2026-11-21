@@ -31,7 +31,7 @@ from OpenGL.GL import (
     glUniform1f, glUniform1i, glUniform1ui, glUniform3f, glUniform4iv, glUseProgram,
     glVertexAttribDivisor, glVertexAttribPointer,
 )
-from OpenGL.GL.shaders import compileProgram, compileShader
+from OpenGLContext.renderapi.shaders import compileProgram, compileShader
 
 from OpenGLContext import contextresources
 from OpenGLContext.scenegraph.fog import FOG_DENSITY

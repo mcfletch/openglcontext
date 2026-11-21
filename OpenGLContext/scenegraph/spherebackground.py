@@ -16,7 +16,7 @@ from OpenGL.GL import *
 # PyOpenGL generates the type-inferring entry points at import time, so
 # they need naming to be seen.
 from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.renderapi import shaders as GL_shaders
 from OpenGL.arrays import vbo
 
 from vrml import cache

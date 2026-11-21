@@ -1,0 +1,166 @@
+"""The calls that desktop GL and OpenGL ES spell differently, each on both.
+
+Every case runs on a desktop context and on an ES context and checks the GL
+state or the bytes that come back, so a form that works on one API only fails
+the other's run.
+"""
+
+import ctypes
+import logging
+
+import numpy as np
+import pytest
+from OpenGL import GL
+
+from OpenGLContext.renderapi import capabilities, glcompat
+
+
+@pytest.fixture(params=['gl', 'gles'])
+def api_context(request):
+    name = 'gl_context' if request.param == 'gl' else 'es_context'
+    context = request.getfixturevalue(name)
+    capabilities.reset_detected()
+    glcompat.reset_warnings()
+    return request.param, context
+
+
+class TestDepthRange:
+    def test_the_range_is_set(self, api_context):
+        glcompat.depth_range(0.25, 0.75)
+        assert [round(float(v), 4) for v in GL.glGetFloatv(GL.GL_DEPTH_RANGE)] == [0.25, 0.75]
+        glcompat.depth_range(0.0, 1.0)
+        assert [float(v) for v in GL.glGetFloatv(GL.GL_DEPTH_RANGE)] == [0.0, 1.0]
+
+    def test_no_gl_error_is_left_behind(self, api_context):
+        glcompat.depth_range(0.0, 0.5)
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+
+class TestNoColourOutput:
+    def depth_only_framebuffer(self):
+        texture = GL.glGenTextures(1)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+        GL.glTexStorage2D(GL.GL_TEXTURE_2D, 1, GL.GL_DEPTH_COMPONENT24, 8, 8)
+        framebuffer = GL.glGenFramebuffers(1)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, framebuffer)
+        GL.glFramebufferTexture2D(
+            GL.GL_FRAMEBUFFER, GL.GL_DEPTH_ATTACHMENT, GL.GL_TEXTURE_2D, texture, 0
+        )
+        return framebuffer
+
+    def test_a_depth_only_framebuffer_is_complete(self, api_context):
+        self.depth_only_framebuffer()
+        glcompat.select_no_colour()
+        assert GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_the_draw_and_read_buffers_are_none(self, api_context):
+        self.depth_only_framebuffer()
+        glcompat.select_no_colour()
+        assert int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER0)) == int(GL.GL_NONE)
+        assert int(GL.glGetIntegerv(GL.GL_READ_BUFFER)) == int(GL.GL_NONE)
+
+
+class TestReadingABufferBack:
+    def filled(self, data):
+        buffer = GL.glGenBuffers(1)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
+        GL.glBufferData(GL.GL_ARRAY_BUFFER, len(data), data, GL.GL_STATIC_DRAW)
+        return buffer
+
+    def test_a_range_of_the_buffer_comes_back(self, api_context):
+        data = bytes(range(32))
+        self.filled(data)
+        assert glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 8, 12) == data[8:20]
+
+    def test_the_whole_buffer_comes_back(self, api_context):
+        data = np.arange(16, dtype=np.uint32).tobytes()
+        self.filled(data)
+        assert glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 0, len(data)) == data
+
+    def test_the_buffer_is_left_unmapped(self, api_context):
+        self.filled(bytes(16))
+        glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 0, 16)
+        assert not GL.glGetBufferParameteriv(GL.GL_ARRAY_BUFFER, GL.GL_BUFFER_MAPPED)
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_the_bytes_are_a_copy_and_outlive_the_buffer(self, api_context):
+        buffer = self.filled(bytes([9] * 16))
+        data = glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 0, 16)
+        GL.glDeleteBuffers(1, [buffer])
+        assert data == bytes([9] * 16)
+
+    def test_a_range_past_the_end_is_an_error_naming_it(self, api_context):
+        self.filled(bytes(16))
+        with pytest.raises(ValueError, match='16'):
+            glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 8, 32)
+
+
+class TestPolygonMode:
+    def test_desktop_gl_draws_lines(self, api_context):
+        api, _context = api_context
+        if api != 'gl':
+            pytest.skip('desktop only')
+        assert glcompat.polygon_mode(GL.GL_LINE) is True
+        assert [int(v) for v in GL.glGetIntegerv(GL.GL_POLYGON_MODE)] == [
+            int(GL.GL_LINE), int(GL.GL_LINE)]
+        assert glcompat.polygon_mode(GL.GL_FILL) is True
+        assert [int(v) for v in GL.glGetIntegerv(GL.GL_POLYGON_MODE)] == [
+            int(GL.GL_FILL), int(GL.GL_FILL)]
+
+    def test_es_has_no_polygon_mode_and_says_so_without_an_error(self, api_context, caplog):
+        api, _context = api_context
+        if api != 'gles':
+            pytest.skip('ES only')
+        with caplog.at_level(logging.WARNING, logger='OpenGLContext.renderapi.glcompat'):
+            assert glcompat.polygon_mode(GL.GL_LINE) is False
+            assert glcompat.polygon_mode(GL.GL_LINE) is False
+        assert GL.glGetError() == GL.GL_NO_ERROR
+        warnings = [r for r in caplog.records if 'polygon mode' in r.getMessage()]
+        assert len(warnings) == 1, 'said once per device and mode, not once per call'
+
+    def test_filling_on_es_is_a_quiet_yes(self, api_context, caplog):
+        api, _context = api_context
+        if api != 'gles':
+            pytest.skip('ES only')
+        with caplog.at_level(logging.WARNING, logger='OpenGLContext.renderapi.glcompat'):
+            assert glcompat.polygon_mode(GL.GL_FILL) is True
+        assert not caplog.records
+
+
+class TestDepthClamp:
+    def test_the_clamp_is_enabled_where_the_device_has_it(self, api_context):
+        api, _context = api_context
+        capabilities_here = capabilities.RenderCapabilities.detect()
+        enabled = glcompat.set_depth_clamp(True)
+        assert enabled is capabilities_here.has('depth_clamp')
+        if enabled:
+            assert GL.glIsEnabled(GL.GL_DEPTH_CLAMP)
+            glcompat.set_depth_clamp(False)
+            assert not GL.glIsEnabled(GL.GL_DEPTH_CLAMP)
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+    def test_the_answer_is_false_and_nothing_is_called_where_there_is_none(
+        self, api_context, monkeypatch
+    ):
+        monkeypatch.setattr(
+            capabilities.RenderCapabilities, 'has', lambda self, name: False
+        )
+        assert glcompat.set_depth_clamp(True) is False
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+
+class TestPointSizeFromTheShader:
+    def test_es_has_no_program_point_size_to_enable(self, api_context):
+        assert glcompat.enable_program_point_size() is True
+        assert GL.glGetError() == GL.GL_NO_ERROR
+
+
+def test_the_buffer_copy_is_independent_of_the_mapping_it_came_from(api_context):
+    """The bytes returned stay valid after the buffer is rewritten."""
+    buffer = GL.glGenBuffers(1)
+    GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
+    GL.glBufferData(GL.GL_ARRAY_BUFFER, 8, (ctypes.c_ubyte * 8)(*range(8)), GL.GL_DYNAMIC_DRAW)
+    first = glcompat.read_buffer(GL.GL_ARRAY_BUFFER, 0, 8)
+    GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, 8, (ctypes.c_ubyte * 8)(*([200] * 8)))
+    assert first == bytes(range(8))

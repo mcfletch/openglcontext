@@ -45,7 +45,7 @@ from OpenGL.GL import (
     glGetUniformLocation, glScissor, glTexImage2D, glTexParameteri,
     glUniform1i, glUniform2f, glUseProgram, glVertexAttribPointer,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.renderapi import shaders as GL_shaders
 
 import numpy as np
 

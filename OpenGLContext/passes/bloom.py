@@ -42,7 +42,7 @@ from OpenGL.GL import (
     glDrawArrays, glActiveTexture, glEnable, glDisable, glGetIntegerv,
     glGetUniformLocation, glUniform1i, glUniform1f, glUniform2f, glUniform4f,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.renderapi import shaders as GL_shaders
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes

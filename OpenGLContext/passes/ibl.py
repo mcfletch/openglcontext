@@ -54,7 +54,7 @@ from OpenGL.GL import (
     glUniformMatrix3fv, GL_FALSE,
     glGetString, GL_VERSION,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.renderapi import shaders as GL_shaders
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader

@@ -5,7 +5,7 @@ from typing import Any, Optional
 from numpy import array, concatenate, cross, dot
 from OpenGL.arrays import vbo
 from OpenGL.GL import *
-from OpenGL.GL import shaders
+from OpenGLContext.renderapi import shaders
 from OpenGL.GL import glBindVertexArray, glGenVertexArrays
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
