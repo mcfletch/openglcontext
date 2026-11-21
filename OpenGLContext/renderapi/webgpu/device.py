@@ -577,6 +577,14 @@ class WebGPUDevice(rhi.Device):
             readback.start()
         frame.readbacks = []
 
+    def wrap_texture(self, texture: Any, width: int, height: int, format: str) -> rhi.Texture:
+        """A texture some other object owns (a surface's) as a render target of this device.
+
+        The wrapper does not own the texture: it is used for the one frame it was acquired for.
+        """
+        self._alive()
+        return _Texture(self, texture, width, height, format)
+
     def take_readback(self, size: int) -> Any:
         """A staging buffer of at least ``size`` bytes for a readback: one given back to the pool, or a new one."""
         for index, held in enumerate(self._readback_pool):

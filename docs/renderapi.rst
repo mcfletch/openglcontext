@@ -637,3 +637,42 @@ drawn singly, never instanced, and into a map only where their bounding box is i
 A line is rasterised by the diamond-exit rule on GL and as a rectangle by Vulkan, so a line that is not
 parallel to an axis of the map lights different texels; the parity scenes put the lines along the axes of
 a sun's map.  A shape with ``castShadow`` false casts nothing.  A ``Text`` casts no shadow on either API.
+
+.. _webgpu-window:
+
+Presenting into a window
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``Context(api='webgpu', windowsystem='glfw')`` opens the ``webgpu-glfw`` window system
+(``windowsystem/webgpuwindow.py``): a GLFW window made with no client API, so it has no GL context, and a
+wgpu surface for it.  A context class that pins a window system (``GLFWContext``) and a context that names
+none stay offscreen, as the suite needs them to.
+
+* The window's keyboard, pointer, wheel, focus, resize and close callbacks are those of the GL GLFW window
+  system, unchanged: it is the same class underneath, so key repeats, wheel notches, pointer capture and
+  full screen behave as they do there.
+* Each frame is drawn into a colour and a depth target of the size of the window's *framebuffer*, which a
+  scaled display makes larger than the window.  The swap copies the colour target into the surface's texture
+  with one full-screen draw (``shaders/present.wgsl``) and presents it.  The target stays what a capture and
+  the screenshot key read.
+* The surface's format is the target's ``rgba8unorm`` where the surface has it, else ``bgra8unorm``, else any
+  other that is not sRGB; a surface that offers only sRGB formats is given linear light, since it encodes
+  what is written (``Presenter.decodes``).  The target is not sRGB because the shaders write display values.
+* ``vsync`` (``OPENGLCONTEXT_NO_VSYNC``) chooses the present mode: ``fifo``, then ``mailbox`` waiting for the
+  refresh; ``immediate``, then ``mailbox``, then ``fifo`` otherwise.  ``fifo`` is the one every surface has.
+  A change in ``settingsChanged`` configures the surface again only where the mode changes.
+* A resize makes new targets and configures the surface at the new size; a window with a side of 0 (a
+  minimised one) draws and presents nothing and keeps its targets, and a surface the platform reports outdated or
+  lost is configured again and the frame skipped.
+* ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
+  ``rhi.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
+  is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
+  GLFW gives (X11, Wayland, Windows, macOS).  A device made without the surface in view is used, which Vulkan
+  allows; an adapter that cannot present to the surface is not chosen differently.
+
+Tested without a display: the presenter against a surface made of an offscreen texture (formats, present
+modes, the copy's pixels, resize, a lost surface, vsync), and the window system against a stand-in for the GLFW
+module (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release,
+a failed open).  **The path through a real GLFW window and wgpu's surface has not been run on a display**: nothing in
+this suite opens a window, so the native handles, wgpu's surface capabilities for them and the compositor's
+behaviour at present are untried.

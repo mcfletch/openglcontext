@@ -26,7 +26,7 @@ __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
     'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
-    'SamplerBinding', 'Texture', 'TextureBinding', 'TextureUsage',
+    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
 
@@ -67,6 +67,7 @@ _PIXEL_BYTES = {
     'rgba8unorm': 4,
     'rgba8unorm-srgb': 4,
     'bgra8unorm': 4,
+    'bgra8unorm-srgb': 4,
     'r16float': 2,
     'rgba16float': 8,
     'r32float': 4,
@@ -371,6 +372,48 @@ class Frame(abc.ABC):
         cleared and kept with it.  Use as
         a ``with`` block; the pass ends when it does.
         """
+
+
+class SurfaceLost(RuntimeError):
+    """A surface could not hand out a texture: it is outdated by a resize, or the platform has lost it."""
+
+
+@dataclass(frozen=True)
+class SurfaceCapabilities:
+    """What a surface can be configured with: its texture ``formats`` and the ``present_modes`` it offers."""
+
+    formats: tuple[str, ...]
+    present_modes: tuple[str, ...]
+
+
+class Surface(abc.ABC):
+    """Where a window's frames are presented: a texture to draw into for each frame, and a swap.
+
+    A surface is configured with a format, a size and a present mode (``fifo`` waits for the display's
+    refresh, ``mailbox`` presents the newest frame at the refresh, ``immediate`` presents at once), asked
+    for the texture of the next frame, and told to present it.  It is configured again when the window's
+    size changes or the present mode does.
+    """
+
+    @abc.abstractmethod
+    def capabilities(self) -> SurfaceCapabilities:
+        """The formats and present modes this surface supports."""
+
+    @abc.abstractmethod
+    def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
+        """Make the textures the surface hands out ``format``, ``size`` pixels, presented in ``present_mode``."""
+
+    @abc.abstractmethod
+    def acquire(self) -> Texture:
+        """The texture of the next frame, a render target; :class:`SurfaceLost` where there is none."""
+
+    @abc.abstractmethod
+    def present(self) -> None:
+        """Show the texture last acquired."""
+
+    @abc.abstractmethod
+    def close(self) -> None:
+        """Let the surface go."""
 
 
 class Device(abc.ABC):

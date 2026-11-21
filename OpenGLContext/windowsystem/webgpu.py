@@ -22,7 +22,7 @@ from OpenGLContext.windowsystem.base import WindowSystem
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WebGPUWindowSystem']
+__all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'WebGPUTargets', 'WebGPUWindowSystem']
 
 #: The formats of the targets every frame is drawn into.  The colour target is
 #: not sRGB: the shaders write display-referred values, as the GL passes do.
@@ -30,18 +30,50 @@ COLOR_FORMAT = 'rgba8unorm'
 DEPTH_FORMAT = 'depth24plus'
 
 
-class WebGPUWindowSystem(WindowSystem):
+class WebGPUTargets:
+    """A device and a colour and a depth target the frames are drawn into, with the colour target readable.
+
+    What the offscreen window system and the one that presents into a window share: both draw each frame
+    into :attr:`color` and :attr:`depth`, and a capture reads :attr:`color` back.
+    """
+
+    device: Optional[WebGPUDevice] = None
+    color: Optional[rhi.Texture] = None
+    depth: Optional[rhi.Texture] = None
+    size: tuple[int, int] = (0, 0)
+    window: Any = None
+
+    def makeTargets(self, width: int, height: int) -> None:
+        """The colour and depth targets for a frame this size."""
+        device = self.device
+        assert device is not None, 'the targets are made on an open device'
+        self.color = device.create_texture(
+            width, height, COLOR_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+        self.depth = device.create_texture(
+            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER)
+        self.size = (width, height)
+
+    def readFrame(self) -> np.ndarray:
+        """The colour target as ``(height, width, 3)`` uint8, top row first."""
+        device, color = self.device, self.color
+        assert device is not None and color is not None, 'a frame is read from an open window system'
+        return np.ascontiguousarray(device.read_texture(color)[..., :3])
+
+    def closeDevice(self) -> None:
+        """Give back the device and drop the targets, wherever construction or use had got to."""
+        device, self.device = self.device, None
+        self.color = self.depth = None
+        if device is not None:
+            device.close()
+
+
+class WebGPUWindowSystem(WebGPUTargets, WindowSystem):
     """A device and a pair of render targets, with the frame read back on request."""
 
     name = 'webgpu'
     offscreen = True
     pollsEvents = False
     drawsWithGL: ClassVar[bool] = False
-
-    device: Optional[WebGPUDevice] = None
-    color: Optional[rhi.Texture] = None
-    depth: Optional[rhi.Texture] = None
-    size: tuple[int, int] = (0, 0)
 
     def open(self, definition: Any, parent: Any = None) -> bool:
         width, height = [max(1, int(value)) for value in definition.size]
@@ -53,17 +85,6 @@ class WebGPUWindowSystem(WindowSystem):
             raise
         self.window = self.color
         return True
-
-    def makeTargets(self, width: int, height: int) -> None:
-        """The colour and depth targets for a frame this size."""
-        device = self.device
-        assert device is not None, 'the targets are made on an open device'
-        self.color = device.create_texture(
-            width, height, COLOR_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
-        self.depth = device.create_texture(
-            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER)
-        self.window = self.color
-        self.size = (width, height)
 
     def makeCurrent(self) -> Optional[Hashable]:
         """Nothing to bind: there is no GL context, and so no handle to give."""
@@ -81,13 +102,8 @@ class WebGPUWindowSystem(WindowSystem):
             raise ValueError('cannot render at %dx%d' % (width, height))
         if (width, height) != self.size:
             self.makeTargets(int(width), int(height))
+            self.window = self.color
         return self.size
-
-    def readFrame(self) -> np.ndarray:
-        """The colour target as ``(height, width, 3)`` uint8, top row first."""
-        device, color = self.device, self.color
-        assert device is not None and color is not None, 'a frame is read from an open window system'
-        return np.ascontiguousarray(device.read_texture(color)[..., :3])
 
     def isOpen(self) -> bool:
         return self.device is not None
@@ -110,7 +126,5 @@ class WebGPUWindowSystem(WindowSystem):
 
     def abandon(self) -> None:
         """Give back the device, wherever construction or use had got to."""
-        device, self.device = self.device, None
-        self.color = self.depth = self.window = None
-        if device is not None:
-            device.close()
+        self.window = None
+        self.closeDevice()

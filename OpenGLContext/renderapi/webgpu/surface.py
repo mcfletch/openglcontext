@@ -1,0 +1,64 @@
+"""A window's surface through wgpu: the :class:`~OpenGLContext.renderapi.rhi.Surface` of a native window.
+
+wgpu makes a surface from the platform's window and display handles (:func:`OpenGLContext.windowsystem.webgpupresent.present_info`
+reads them from GLFW).  The surface is configured with a format, a size and a present mode, hands out the
+texture of the next frame, and presents it.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+from OpenGLContext.renderapi import rhi
+from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu
+
+log = logging.getLogger(__name__)
+
+__all__ = ['WgpuSurface']
+
+#: A surface every platform offers: the formats wgpu guarantees, and the one present mode that waits for the refresh.
+_GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo',))
+
+
+class WgpuSurface(rhi.Surface):
+    """The surface of the window ``present_info`` names, drawn to by ``device``."""
+
+    def __init__(self, device: WebGPUDevice, present_info: Mapping[str, Any]) -> None:
+        self.device = device
+        self._info = dict(present_info)
+        self._context = _wgpu().gpu.get_canvas_context(self._info)
+        self._size = (0, 0)
+
+    def capabilities(self) -> rhi.SurfaceCapabilities:
+        """The formats and present modes the adapter supports for this surface; wgpu's guaranteed ones where it will not say."""
+        try:
+            found = self._context._get_capabilities(self.device.adapter)  # noqa: SLF001 wgpu-py offers no public way to list them
+            return rhi.SurfaceCapabilities(tuple(found['formats']), tuple(found['present_modes']))
+        except Exception:  # noqa: BLE001 whatever stops the query leaves the guaranteed set
+            log.debug('the surface capabilities could not be read', exc_info=True)
+            return _GUARANTEED
+
+    def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
+        # wgpu-py chooses a mode from this flag and the surface's capabilities at configure time.
+        self._info['vsync'] = present_mode != 'immediate'
+        self._context._present_info['vsync'] = self._info['vsync']  # noqa: SLF001 the flag is read from the context's own copy
+        self._size = (int(size[0]), int(size[1]))
+        self._context.set_physical_size(*self._size)
+        self._context.configure(device=self.device.wgpu, format=format)
+
+    def acquire(self) -> rhi.Texture:
+        try:
+            texture = self._context.get_current_texture()
+        except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an outdated or lost surface
+            raise rhi.SurfaceLost(str(err)) from err
+        return self.device.wrap_texture(texture, self._size[0], self._size[1], str(texture.format))
+
+    def present(self) -> None:
+        self._context.present()
+
+    def close(self) -> None:
+        try:
+            self._context.unconfigure()
+        except Exception:  # noqa: BLE001 a surface that is gone has nothing to unconfigure
+            log.debug('unconfiguring the surface failed', exc_info=True)

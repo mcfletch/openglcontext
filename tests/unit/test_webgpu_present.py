@@ -1,0 +1,270 @@
+"""A WebGPU context in a window: the frames copied into a surface, with no window made.
+
+The decisions (which format and present mode, when to configure again) and the copy are the
+:class:`~OpenGLContext.windowsystem.webgpupresent.Presenter`'s, tested here against a surface made of an
+offscreen texture.  The window system's own parts (its GLFW hints, its sizes, its callbacks and its swap) are tested against a
+stand-in for the GLFW module.  Nothing here opens a window: the path through GLFW and wgpu's surface of a real window has not been
+run on a display.
+"""
+
+import numpy as np
+import pytest
+
+from OpenGLContext.renderapi import rhi
+from OpenGLContext.testing.glcontext import webgpu_unavailable
+from OpenGLContext.windowsystem import webgpupresent as present
+
+
+class TestChoosingAFormat:
+    def test_the_format_the_frame_is_drawn_in_comes_first(self):
+        assert present.choose_format(['bgra8unorm', 'rgba8unorm', 'bgra8unorm-srgb'], 'rgba8unorm') == 'rgba8unorm'
+
+    def test_bgra_is_next(self):
+        assert present.choose_format(['bgra8unorm-srgb', 'bgra8unorm'], 'rgba8unorm') == 'bgra8unorm'
+
+    def test_a_format_that_is_not_srgb_comes_before_one_that_is(self):
+        assert present.choose_format(['rgba8unorm-srgb', 'rgb10a2unorm'], 'rgba8unorm') == 'rgb10a2unorm'
+
+    def test_a_surface_with_only_srgb_formats_gets_the_first(self):
+        assert present.choose_format(['bgra8unorm-srgb', 'rgba8unorm-srgb']) == 'bgra8unorm-srgb'
+
+    def test_a_surface_with_no_format_is_an_error(self):
+        with pytest.raises(ValueError, match='no format'):
+            present.choose_format([])
+
+
+class TestChoosingAPresentMode:
+    ALL = ('fifo', 'mailbox', 'immediate')
+
+    def test_waiting_for_the_refresh_is_fifo(self):
+        assert present.choose_present_mode(True, self.ALL) == 'fifo'
+
+    def test_not_waiting_is_immediate(self):
+        assert present.choose_present_mode(False, self.ALL) == 'immediate'
+
+    def test_not_waiting_takes_mailbox_where_there_is_no_immediate(self):
+        assert present.choose_present_mode(False, ('fifo', 'mailbox')) == 'mailbox'
+
+    def test_a_surface_with_only_fifo_waits_whatever_is_asked(self):
+        assert present.choose_present_mode(False, ('fifo',)) == 'fifo'
+
+    def test_a_surface_that_lists_none_is_given_fifo(self):
+        assert present.choose_present_mode(True, ()) == 'fifo'
+
+
+class FakeGLFW:
+    """The parts of the GLFW module that read a window's native handles."""
+
+    PLATFORM_WAYLAND = 1
+    PLATFORM_X11 = 2
+
+    def __init__(self, platform=2):
+        self.platform = platform
+
+    def get_platform(self):
+        return self.platform
+
+    def get_x11_window(self, window):
+        return 4242
+
+    def get_x11_display(self):
+        return 77
+
+    def get_wayland_window(self, window):
+        return 5151
+
+    def get_wayland_display(self):
+        return 88
+
+    def get_win32_window(self, window):
+        return 99
+
+    def get_cocoa_window(self, window):
+        return 11
+
+
+class TestPresentInfo:
+    def test_an_x11_window_is_its_window_and_display(self):
+        assert present.present_info(FakeGLFW(2), 'w', 'linux') == {'platform': 'x11', 'window': 4242, 'display': 77}
+
+    def test_a_wayland_window_is_its_surface_and_display(self):
+        assert present.present_info(FakeGLFW(1), 'w', 'linux') == {'platform': 'wayland', 'window': 5151, 'display': 88}
+
+    def test_a_glfw_that_does_not_say_which_platform_is_x11(self):
+        class Old(FakeGLFW):
+            get_platform = None
+            PLATFORM_WAYLAND = None
+
+        assert present.present_info(Old(), 'w', 'linux')['platform'] == 'x11'
+
+    def test_windows_and_macos_give_the_native_window_alone(self):
+        assert present.present_info(FakeGLFW(), 'w', 'win32') == {'platform': 'windows', 'window': 99}
+        assert present.present_info(FakeGLFW(), 'w', 'darwin') == {'platform': 'cocoa', 'window': 11}
+
+    def test_another_platform_is_an_error(self):
+        with pytest.raises(RuntimeError, match='freebsd'):
+            present.present_info(FakeGLFW(), 'w', 'freebsd')
+
+
+@pytest.fixture(scope='module')
+def device():
+    from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    made = webgpudevice.WebGPUDevice.create(prefer='software')
+    yield made
+    made.close()
+
+
+class FakeSurface(rhi.Surface):
+    """A surface that is a texture of the configured size, with a count of what was asked of it."""
+
+    def __init__(self, device, formats=('rgba8unorm',), modes=('fifo', 'immediate')):
+        self.device = device
+        self._capabilities = rhi.SurfaceCapabilities(tuple(formats), tuple(modes))
+        self.configurations = []
+        self.presented = 0
+        self.closed = False
+        self.texture = None
+        self.lose_next = False
+
+    def capabilities(self):
+        return self._capabilities
+
+    def configure(self, format, size, present_mode):
+        self.configurations.append((format, size, present_mode))
+        self.texture = self.device.create_texture(
+            size[0], size[1], format, rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+
+    def acquire(self):
+        if self.lose_next:
+            self.lose_next = False
+            raise rhi.SurfaceLost('outdated')
+        assert self.texture is not None, 'a surface is configured before a frame is acquired'
+        return self.texture
+
+    def present(self):
+        self.presented += 1
+
+    def close(self):
+        self.closed = True
+
+
+def frame_of(device, size, colour):
+    """A colour target of ``size`` cleared to ``colour``."""
+    target = device.create_texture(size[0], size[1], 'rgba8unorm',
+                                   rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+    frame = device.begin_frame()
+    with frame.render_pass(target, None, clear=colour):
+        pass
+    device.submit(frame)
+    return target
+
+
+class TestPresenting:
+    def presenter(self, device, size=(16, 12), **surface):
+        fake = FakeSurface(device, **surface)
+        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown.configure(size)
+        return shown, fake
+
+    def test_the_surface_is_configured_at_the_size_in_the_format_and_mode_chosen(self, device):
+        _shown, fake = self.presenter(device)
+        assert fake.configurations == [('rgba8unorm', (16, 12), 'fifo')]
+
+    def test_a_frame_lands_in_the_surfaces_texture_and_is_presented(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.present(frame_of(device, (16, 12), (0.2, 0.4, 0.6, 1.0)))
+        texels = device.read_texture(fake.texture)
+        assert texels.shape == (12, 16, 4)
+        assert texels[5, 7].tolist() == pytest.approx([51, 102, 153, 255], abs=1)
+        assert fake.presented == shown.presented == 1
+
+    def test_a_bgra_surface_is_given_the_colours_in_its_own_order(self, device):
+        shown, fake = self.presenter(device, formats=('bgra8unorm',))
+        shown.present(frame_of(device, (16, 12), (0.2, 0.4, 0.6, 1.0)))
+        blue, green, red, _alpha = device.read_texture(fake.texture)[5, 7].tolist()
+        assert (red, green, blue) == pytest.approx((51, 102, 153), abs=1)
+
+    def test_an_srgb_surface_is_given_linear_light_so_that_what_it_encodes_is_the_frame(self, device):
+        shown, fake = self.presenter(device, formats=('rgba8unorm-srgb',))
+        assert shown.decodes
+        shown.present(frame_of(device, (16, 12), (0.5, 0.5, 0.5, 1.0)))
+        assert device.read_texture(fake.texture)[5, 7, 0] == pytest.approx(128, abs=1)
+
+    def test_the_frame_is_copied_texel_for_texel(self, device):
+        shown, fake = self.presenter(device, size=(8, 8))
+        frame = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+                                      | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        texels = np.zeros((8, 8, 4), np.uint8)
+        texels[..., 0] = np.arange(8)[None, :] * 30
+        texels[..., 1] = np.arange(8)[:, None] * 30
+        texels[..., 3] = 255
+        frame.write(texels)
+        shown.present(frame)
+        assert (device.read_texture(fake.texture) == texels).all()
+
+    def test_a_frame_of_another_size_than_the_surface_is_refused(self, device):
+        shown, _fake = self.presenter(device)
+        with pytest.raises(ValueError, match='8x8.*16x12'):
+            shown.present(frame_of(device, (8, 8), (0, 0, 0, 1)))
+
+
+class TestKeepingTheSurfaceInStep:
+    def presenter(self, device, size=(16, 12)):
+        fake = FakeSurface(device)
+        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown.configure(size)
+        return shown, fake
+
+    def test_the_same_size_does_not_configure_again(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.resize((16, 12))
+        assert len(fake.configurations) == 1
+
+    def test_a_new_size_configures_again_at_it(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.resize((20, 10))
+        assert fake.configurations[-1] == ('rgba8unorm', (20, 10), 'fifo')
+        assert shown.size == (20, 10)
+
+    def test_a_minimised_window_configures_nothing_and_presents_nothing(self, device):
+        shown, fake = self.presenter(device)
+        assert not shown.resize((0, 0))
+        assert len(fake.configurations) == 1
+        assert not shown.present(frame_of(device, (16, 12), (1, 0, 0, 1)))
+        assert fake.presented == 0
+        assert shown.resize((16, 12)) and len(fake.configurations) == 2
+
+    def test_a_lost_surface_is_configured_again_and_the_next_frame_is_presented(self, device):
+        shown, fake = self.presenter(device)
+        fake.lose_next = True
+        assert not shown.present(frame_of(device, (16, 12), (1, 0, 0, 1)))
+        assert len(fake.configurations) == 2 and fake.presented == 0
+        assert shown.present(frame_of(device, (16, 12), (1, 0, 0, 1)))
+        assert fake.presented == 1
+
+    def test_turning_vsync_off_changes_the_mode_and_configures_again(self, device):
+        shown, fake = self.presenter(device)
+        assert shown.set_vsync(False)
+        assert shown.mode == 'immediate'
+        assert fake.configurations[-1] == ('rgba8unorm', (16, 12), 'immediate')
+
+    def test_a_vsync_that_changes_no_mode_configures_nothing(self, device):
+        shown, fake = self.presenter(device)
+        assert not shown.set_vsync(True)
+        assert len(fake.configurations) == 1
+
+    def test_a_surface_with_no_immediate_mode_stays_on_fifo(self, device):
+        fake = FakeSurface(device, modes=('fifo',))
+        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown.configure((8, 8))
+        assert not shown.set_vsync(False)
+        assert shown.mode == 'fifo'
+
+    def test_closing_lets_the_surface_go(self, device):
+        shown, fake = self.presenter(device)
+        shown.close()
+        assert fake.closed

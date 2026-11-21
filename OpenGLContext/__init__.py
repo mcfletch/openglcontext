@@ -54,6 +54,8 @@ WindowSystem( 'egl', 'OpenGLContext.windowsystem.egl.EGLWindowSystem' )
 WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
 # WebGPU through wgpu: a device and offscreen targets, no GL context at all.
 WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
+# WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
+WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
 
 # The movement modes a navigation declaration names, and the gestures a view
 # is moved by, each a factory making a new node.  See

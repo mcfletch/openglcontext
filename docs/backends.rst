@@ -273,7 +273,8 @@ context's ``frameCount`` frames and returns, as the ``egl`` window system does.
    context.OnDraw(force=1)
    picture = context.windowsystem.readFrame()
 
-``OPENGLCONTEXT_API=webgpu`` makes it the default.  The definition takes the
+``OPENGLCONTEXT_API=webgpu`` makes it the default.  ``Context(api='webgpu', windowsystem='glfw')`` opens a window
+instead (:ref:`webgpu-window`).  The definition takes the
 core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
 error.  Only the ``webgpu`` window system makes WebGPU contexts, and it makes
 nothing else.

@@ -435,7 +435,8 @@ OpenGLContext/
 │   │                 # depth texture into colour pixels
 │   ├── rhi.py        # The render device interface: buffers, textures, pipelines,
 │   │                 # bind groups, render passes -- no GL
-│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, and its adapter choice
+│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
+│                     # and WgpuSurface, a window's surface
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes
@@ -620,8 +621,12 @@ OpenGLContext/
 │   ├── base.py       # WindowSystem: the protocol, and the shared main loop
 │   ├── glfw.py, glut.py, pygame.py, tk.py, wx.py   # A window through each toolkit
 │   ├── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
-│   └── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
-│                     # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
+│   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
+│   │                 # surface -- docs/renderapi.rst#webgpu-window
+│   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
+│                     # keeping it configured: a plain object over rhi.Surface, no device
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
