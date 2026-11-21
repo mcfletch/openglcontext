@@ -290,3 +290,28 @@ Not done:
   stored.
 - The rare stalls of a first draw on the render thread (the stress loop's control).
 - The setting is verified offscreen through EGL. GLFW on the window's own display is not.
+
+## Clean baseline of every sample, and the river's reflection (2026-11-20)
+
+All eleven samples walked at 3840 x 2160 on an idle GPU, uploads off and on back to back (table in
+`/workspaces/OpenGL-dev/plans/2026-11-09-frame-rate-gate-handoff.md`). None passes. The tile worlds sit at a median of
+14.4 to 18 ms; the gallery is at 7.3 ms and misses only on single frames of 44.9 ms (off) and 33.7 ms (on).
+
+`tiles-fantasy-city-night`, the worst (807 frames over 33 ms, p99 40 ms), spends 134 of 467 seconds of render time in the
+`reflections` phase. Measured on that world:
+
+| Reflection setting | median | p99 | frames over 33 ms |
+|---|---|---|---|
+| default (`rest` 3, `range` 150 m, two bounces) | 17.4 ms | 40.0 ms | 807 |
+| `OPENGLCONTEXT_PLANAR_REFLECTIONS=0` | 16.2 ms | 26.3 ms | 51 |
+| `OPENGLCONTEXT_REFLECTION_BOUNCES=1` | 17.1 ms | 39.5 ms | 680 |
+| `OPENGLCONTEXT_REFLECTION_MS=3` | 17.4 ms | 40.8 ms | 702 |
+| mirror size cull at 6 texels instead of 2 | 17.2 ms | 40.2 ms | 735 |
+| mirror size cull at 12 texels | 17.6 ms | 40.8 ms | 884 |
+
+Where the river is in view, frames alternate between about 19 and about 36 ms: the mirror view is a second draw of the
+town and costs as much as the main view, and it is drawn every other frame. Its cost is the CPU of drawing the same large
+shapes again, so a GPU-time target (`reflectionMilliseconds`), fewer bounces and a coarser small-shape cull do nothing.
+What would is a mirror view that draws less: tiles one level coarser than the main view's (the reflection is a quarter
+of the pixels and rippled), or the draw split over frames. Neither exists; both need the pass to give a view its own
+set of drawables.
