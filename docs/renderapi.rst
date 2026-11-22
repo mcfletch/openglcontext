@@ -950,7 +950,8 @@ where the machine has none. ``hidden_window(api='gles')`` and
 ``OPENGLCONTEXT_API=gles`` makes ES contexts of every fixture, and a test that
 asks for the compatibility profile is skipped there; the ``desktop_gl`` fixture
 makes desktop GL the API of one test or module that is about a desktop context or a
-compatibility definition. Such a run reads RGB pixels
+compatibility definition, and ``api_unnamed`` leaves nothing naming the API for a test of
+what a window or command line carries by default. Such a run reads RGB pixels
 through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
 ``GL_RGB`` reads as the RGBA reads ES allows.
 

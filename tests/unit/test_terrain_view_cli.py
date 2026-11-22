@@ -41,7 +41,7 @@ class TestParser:
         assert a.size == '640x480'
 
 
-@pytest.mark.usefixtures('desktop_gl')
+@pytest.mark.usefixtures('api_unnamed')
 class TestMain:
     def test_tileset_and_dem_are_mutually_exclusive(self):
         with pytest.raises(SystemExit):
