@@ -29,7 +29,7 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
 _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'}
 #: The spellings of an environment variable that mean no.
 _OFF = ('', '0', 'false', 'no', 'off')
-_STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT'}
+_STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT', 'compute': 'COMPUTE'}
 #: The view of a texture each kind of texture binding reads.
 _VIEW_DIMENSION = {
     'texture': '2d', 'texture-array': '2d-array', 'texture-cube-array': 'cube-array', 'texture-3d': '3d',
@@ -219,6 +219,22 @@ class _Pipeline(rhi.Pipeline):
         self.kinds = kinds
 
 
+class _ComputePass(rhi.ComputePassEncoder):
+    def __init__(self, encoder: Any) -> None:
+        self._pass = encoder
+
+    def set_pipeline(self, pipeline: rhi.Pipeline) -> None:
+        assert isinstance(pipeline, _Pipeline)
+        self._pass.set_pipeline(pipeline.wgpu)
+
+    def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
+        assert isinstance(group, _BindGroupHandle)
+        self._pass.set_bind_group(index, group.group, [int(o) for o in offsets])
+
+    def dispatch(self, x: int, y: int = 1, z: int = 1) -> None:
+        self._pass.dispatch_workgroups(int(x), int(y), int(z))
+
+
 class _RenderPass(rhi.RenderPassEncoder):
     def __init__(self, encoder: Any) -> None:
         self._pass = encoder
@@ -393,6 +409,14 @@ class _Frame(rhi.Frame):
         self.readbacks: list[_Readback] = []
         #: The timers this frame resolves, whose mapping the device starts once it is submitted.
         self.timers: list[_Timer] = []
+
+    @contextmanager
+    def compute_pass(self) -> Iterator[rhi.ComputePassEncoder]:
+        encoder = self.encoder.begin_compute_pass()
+        try:
+            yield _ComputePass(encoder)
+        finally:
+            encoder.end()
 
     def stamp(self, timer: rhi.GpuTimer, index: int) -> None:
         """An empty pass on a texel of the device's own, which writes its end timestamp: the GPU reaches it after the passes recorded before it."""
@@ -600,11 +624,10 @@ class WebGPUDevice(rhi.Device):
             flags |= getattr(wgpu.ShaderStage, part)
         return flags
 
-    def create_pipeline(self, description: rhi.PipelineDescription) -> rhi.Pipeline:
-        self._alive()
-        module = self.wgpu.create_shader_module(code=description.shader)
+    def _group_layouts(self, bind_groups: Sequence[Sequence[rhi.BindingLayout]]) -> list[Any]:
+        """The device's bind group layouts for the slots of each group."""
         group_layouts = []
-        for group in description.bind_groups:
+        for group in bind_groups:
             entries = []
             for slot in group:
                 entry: dict[str, Any] = {'binding': slot.index, 'visibility': self._stage(slot.visibility)}
@@ -612,6 +635,8 @@ class WebGPUDevice(rhi.Device):
                     entry['buffer'] = {'type': 'uniform', 'has_dynamic_offset': slot.dynamic}
                 elif slot.kind == 'storage':
                     entry['buffer'] = {'type': 'read-only-storage'}
+                elif slot.kind == 'storage-write':
+                    entry['buffer'] = {'type': 'storage'}
                 elif slot.kind in ('texture', 'texture-array', 'texture-cube-array', 'texture-3d'):
                     entry['texture'] = {'sample_type': 'float', 'view_dimension': _VIEW_DIMENSION[slot.kind]}
                 elif slot.kind == 'texture-unfilterable':
@@ -629,6 +654,23 @@ class WebGPUDevice(rhi.Device):
                     entry['sampler'] = {'type': 'filtering'}
                 entries.append(entry)
             group_layouts.append(self.wgpu.create_bind_group_layout(entries=entries))
+        return group_layouts
+
+    def create_compute_pipeline(self, description: rhi.ComputePipelineDescription) -> rhi.Pipeline:
+        self._alive()
+        module = self.wgpu.create_shader_module(code=description.shader)
+        group_layouts = self._group_layouts(description.bind_groups)
+        compute: dict[str, Any] = {'module': module, 'entry_point': description.entry}
+        if description.constants:
+            compute['constants'] = dict(description.constants)
+        pipeline = self.wgpu.create_compute_pipeline(
+            layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
+        return _Pipeline(pipeline, group_layouts, [{slot.index: slot.kind for slot in group} for group in description.bind_groups])
+
+    def create_pipeline(self, description: rhi.PipelineDescription) -> rhi.Pipeline:
+        self._alive()
+        module = self.wgpu.create_shader_module(code=description.shader)
+        group_layouts = self._group_layouts(description.bind_groups)
         layout = self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts)
         buffers = [
             {

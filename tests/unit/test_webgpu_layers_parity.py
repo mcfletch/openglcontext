@@ -4,6 +4,8 @@ The scenes are in ``webgpu_layer_scenes.py``.  The comparison is the one of ``te
 difference allowed is 2 of 255, with a mean of 0.1 and 0.1% of the pixels over 1, unless a scene is listed here with the
 tolerance its two rasterisers need.
 """
+from typing import NamedTuple
+
 import numpy as np
 import pytest
 
@@ -12,12 +14,28 @@ from tests.unit import webgpu_layer_scenes as scenes
 from tests.unit.test_webgpu_parity import MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE, render
 
 #: Scenes whose pictures differ more than the default allows, as (largest difference, mean, share of pixels over 1).
+class Tolerance(NamedTuple):
+    """What a scene's two pictures may differ by: the largest channel difference, the mean, the share of pixels over 1,
+    and how many pixels may differ by more than the largest (the texels of an alpha cutout's edge)."""
+
+    largest: int = MAX_DIFFERENCE
+    mean: float = MAX_MEAN
+    share: float = MAX_SHARE_OVER_ONE
+    edges: int = 0
+
+
 #: A detail texture of a terrain is minified to a few texels a pixel, and the two rasterisers choose the mip level of a pixel from
 #: slightly different derivatives, so the noise in the picture differs by a few levels over most of the picture.  A close view of
 #: the same ground, where each texel is several pixels, matches to the default.
-MINIFIED = (10, 2.5, 0.75)
-TOLERANCE: dict[str, tuple[int, float, float]] = {name: MINIFIED for name in scenes.SCENES if name.startswith('terrain')}
-TOLERANCE['terrain close to the ground'] = (3, 0.3, 0.02)
+MINIFIED = Tolerance(10, 2.5, 0.75)
+#: Vegetation is alpha cutouts, so a pixel on the edge of a leaf is in on one picture and out on the other where the two filter the
+#: alpha a little differently.  Elsewhere the pictures are within 4 of 255.
+CUTOUTS = Tolerance(4, 1.2, 0.25, 100)
+TOLERANCE: dict[str, Tolerance] = {name: MINIFIED for name in scenes.SCENES if name.startswith('terrain')}
+TOLERANCE['terrain close to the ground'] = Tolerance(3, 0.3, 0.02)
+TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
+#: A tree's foliage is many small cutouts, so there are more edge pixels.
+TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +56,9 @@ def test_the_picture_matches_desktop_gl(name):
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert desktop.any(), 'the desktop picture is empty'
     assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
-    largest, mean, share = TOLERANCE.get(name, (MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE))
+    tolerance = TOLERANCE.get(name, Tolerance())
     difference = np.abs(desktop - webgpu).max(axis=2)
-    assert difference.max() <= largest, '%s: the largest channel difference is %d' % (name, difference.max())
-    assert float(difference.mean()) <= mean, '%s: the mean difference is %.3f' % (name, difference.mean())
-    assert float((difference > 1).mean()) <= share, '%s: %.3f%% of the pixels differ by more than 1' % (name, 100 * (difference > 1).mean())
+    over = int((difference > tolerance.largest).sum())
+    assert over <= tolerance.edges, '%s: %d pixels differ by more than %d, the largest by %d' % (name, over, tolerance.largest, difference.max())
+    assert float(difference.mean()) <= tolerance.mean, '%s: the mean difference is %.3f' % (name, difference.mean())
+    assert float((difference > 1).mean()) <= tolerance.share, '%s: %.3f%% of the pixels differ by more than 1' % (name, 100 * (difference > 1).mean())

@@ -698,7 +698,7 @@ class WebGPUPass:
         #: The renderers of the layer nodes (terrain, vegetation, ...) by node, what they share by object, and the layer shapes of the frame being planned.
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
         self._node_shared = webgpunodes.SharedResources()
-        self._node_shapes: list[tuple[Any, Any]] = []
+        self._node_shapes: list[tuple[Any, Any, Any]] = []
         #: The layer nodes whose renderer failed, which are drawn no more.
         self._broken: 'weakref.WeakSet[Any]' = weakref.WeakSet()
         self._projection = np.identity(4)
@@ -840,6 +840,7 @@ class WebGPUPass:
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         stack = planned.stack or [planned]
         every = planned.generated_plans + stack
+        self.compute_nodes(frame, [*planned.layer_draws, *(plan.draws for plan in every)])
         for index, layer_draws in enumerate(planned.layer_draws):
             drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
             with begin_pass(frame, None, drawn_into, depth_layer=layer) as rendering:
@@ -1610,7 +1611,7 @@ class WebGPUPass:
             shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom)
+            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, window_height=window[1])
         layered = self.node_draws(device, node_frame)
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
@@ -1624,8 +1625,8 @@ class WebGPUPass:
         planned.draws_of_shapes = draws
         planned.casters = casters
         planned.node_frame = node_frame
-        planned.node_casters = [(drawer, path) for shape, path in self._node_shapes
-                                if (drawer := self.drawer_of(device, shape.geometry)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
+        planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
+                                if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
@@ -1664,14 +1665,14 @@ class WebGPUPass:
     def node_draws(self, device: rhi.Device, frame: webgpunodes.NodeFrame) -> list[_Draw]:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
-        for shape, path in self._node_shapes:
-            drawer = self.drawer_of(device, shape.geometry)
+        for _shape, path, node in self._node_shapes:
+            drawer = self.drawer_of(device, node)
             if drawer is None:
                 continue
             try:
                 made.extend(self.node_draw(each, False) for each in drawer.draws(frame, path))
             except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
-                self.broken_node(shape.geometry)
+                self.broken_node(node)
         return made
 
     def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
@@ -2247,7 +2248,7 @@ class WebGPUPass:
                 continue
             if static.kind == 'node':
                 if not self.draws_nothing(shape):
-                    self._node_shapes.append((shape, path))
+                    self._node_shapes.append((shape, path, shape.geometry))
                     bounded = bounded and self.has_bounds(shape)
             elif static.kind != 'none' and not self.draws_nothing(shape):
                 entries.append((shape, static, matrix, path))
@@ -3909,6 +3910,15 @@ class WebGPUPass:
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     instances=draw.instances, first_instance=draw.first_instance)
+
+    @staticmethod
+    def compute_nodes(frame: rhi.Frame, lists: list[list[_Draw]]) -> None:
+        """Record the compute work of the frame's layer node draws (a cull that fills what a draw reads) in one pass before the render passes."""
+        work = [draw.node.compute for each in lists for draw in each if draw.kind == 'node' and draw.node.compute is not None]
+        if work:
+            with frame.compute_pass() as encoder:
+                for record in work:
+                    record(encoder)
 
     def node_target(self, draw: _Draw) -> webgpunodes.NodeTarget:
         """The formats of the pass a layer node's draw is recorded into."""

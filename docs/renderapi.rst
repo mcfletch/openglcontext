@@ -1187,6 +1187,12 @@ share, as terrain tiles share the textures of one ground shading, is held per ob
 ends its colours with ``ld_finish`` of ``shaders/layer_display.wgsl``: the aerial haze mixed in linear light, the exposure and tone
 curve, a gamma of 2.2, and X3D's Fog mixed into the colour as displayed, in the order the GL layer shaders have them.
 
+The device has compute passes for a renderer that needs one: ``Frame.compute_pass()`` yields a ``ComputePassEncoder`` (``set_pipeline``,
+``set_bind_group``, ``dispatch``), ``Device.create_compute_pipeline(ComputePipelineDescription(shader, entry, bind_groups, constants))`` makes the
+pipeline, and the binding kinds ``storage`` (read only) and ``storage-write`` with the ``compute`` stage declare its buffers.  A buffer a compute
+pass writes can be read by a render pass recorded after it, as vertex data or as an indirect draw command.  A renderer's compute work is a
+``NodeDraw.compute`` function, which the frame calls inside one compute pass that comes before every render pass.
+
 .. _webgpu-terrain:
 
 Terrain
@@ -1210,6 +1216,33 @@ of 1.0 to 1.9 over the ground.  On the Radeon 8060S (RADV and radeonsi, 1280 by 
 completion waited for, three alternating runs under the bench lock): 0.79 ms on GL and 0.55 ms on WebGPU, and 1.73 ms and 1.23 ms
 with a sun shadow.
 
+.. _webgpu-vegetation:
+
+Vegetation
+^^^^^^^^^^
+
+``InstancedMeshLOD`` (the trees near the camera, an opaque and a foliage part for each species), ``InstancedClumps`` (grass-clump meshes) and
+``InstancedBillboards`` (cards that face the camera) are drawn by ``passes/webgpuvegetation.py`` with ``shaders/vegetation.wgsl``, which follows
+``veg_mesh``, ``veg_clump`` and ``veg_billboard``: an alpha cutout, the hemispheric ambient and the sun on the instance's shade, the dithered
+cross-fades between a mesh, its clump's coarse level and its cards (counted from the lower left of the target, as ``gl_FragCoord`` is, so the
+pattern is GL's), and the display and fog of the frame.  The pictures are sRGB textures with their mip levels; a card's is clamped to its edges and
+a mesh's and a clump's repeat, as the GL nodes' are.
+
+The cull is the GPU's.  A set is uploaded once, as a storage buffer.  Each draw of a node (each part of the frame, each shadow map) has a slot of its
+own, a visible buffer and an indirect command, so one draw's rows are not another's, and the frame's single compute pass
+(``NodeDraw.compute``, recorded before the render passes) runs ``vegetation_cull.wgsl`` once for each slot: one thread an instance, which keeps it
+where its box reaches into every plane of the view and into the node's ``disc``, packs it into the slot's visible buffer and counts it in the
+command.  A shadow map's draw has no planes.  The render pass draws from the command.  The staged set is read again when the node's arrays change
+(a card or clump node: the arrays it holds are replaced) or its ``generation`` moves (the near meshes); the slots are used again by the next frame.
+Only the near meshes cast shadows, and only where their shape does.
+
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): twelve scenes (cards, tree impostors, grass
+dissolving by distance, a disc, no cull, a narrow view, shade, fog, clumps, clumps that dither out, tree meshes, tree meshes casting shadows) are
+within 4 of 255 except at the texels of a cutout's edge, where a pixel is in on one picture and out on the other: up to 120 pixels of 9216 differ by more
+(up to 189 at the edge of a card), with a mean of 0.2 to 1.1.  On the Radeon 8060S (1280 by 720, completion waited for, three alternating runs under the bench
+lock, median of the run medians, GL then WebGPU): 60,000 cards 0.97 and 1.04 ms, 20,000 clumps 0.90 and 0.85 ms, 3,000 trees 0.92 and 0.86 ms, and the trees with a sun
+shadow 2.55 and 1.73 ms.
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
@@ -1219,9 +1252,9 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 ``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
 :ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
-* Layers that make GL objects of their own (vegetation, particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
+* Layers that make GL objects of their own (particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain
-  has one (:ref:`webgpu-terrain`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+  and vegetation have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
 * The overlay UI and a view's chrome (``ViewStyle.grid``, the splitters, the names): ``ui/draw.py`` is a batcher over a GL program of its own, and the
   views' chrome is drawn by it.

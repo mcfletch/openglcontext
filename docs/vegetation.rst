@@ -383,6 +383,18 @@ for each view it is sent to.
 drivers use. The instances kept are drawn in no fixed order; a layer's draw is
 depth tested and alpha cut, so the order does not show.
 
+.. _vegetation-webgpu:
+
+Vegetation on WebGPU
+~~~~~~~~~~~~~~~~~~~~
+
+``api='webgpu'`` draws ``InstancedMeshLOD``, ``InstancedClumps`` and ``InstancedBillboards``
+(:ref:`webgpu-vegetation`), so a ``VegetationField`` and a ``GroundCover`` are drawn there as on GL.
+WebGPU has compute, so the cull is always the GPU's: a compute pass
+(``shaders/vegetation_cull.wgsl``) keeps the instances in view and the ``disc`` and counts them in an
+indirect draw command, as ``veg_cull.comp`` does on GL. ``OPENGLCONTEXT_GPU_CULL`` does not apply.
+A node whose ``cull`` is False draws its whole set from the staged buffer.
+
 .. _wheretheygrow:
 
 Where each species grows

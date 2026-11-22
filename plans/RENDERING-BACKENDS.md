@@ -1239,3 +1239,12 @@ which the pass drives for every part, shadow map and capture it draws. `SplatTer
 6 (9 with the hill curve) with a mean of 0.6 to 1.9, a mip level chosen differently by the two rasterisers for the minified detail layers. Radeon 8060S, 1280 by 720, 257 by 257
 field, four layers, three alternating runs: GL 0.79 ms, WebGPU 0.55 ms; with a sun shadow GL 1.73 ms, WebGPU 1.23 ms. `ground.layer_images`, `ground.shading_texels` and
 `instancedgl.rgba_image` are the decoding both APIs read.
+
+Increment 2026-11-22 (vegetation, compute, branch `wgpu-layers`): the RHI has compute (`Frame.compute_pass()`, `Device.create_compute_pipeline`,
+`ComputePipelineDescription`, the `storage-write` binding and the `compute` stage; `tests/unit/test_webgpu_compute.py`). `InstancedMeshLOD`, `InstancedClumps`
+and `InstancedBillboards` draw through `passes/webgpuvegetation.py`, `shaders/vegetation.wgsl` and `vegetation_cull.wgsl`: a set is a storage buffer, each draw of
+it (each part of the frame, each shadow map) has a slot of a visible buffer and an indirect command, one compute pass before the frame's render passes culls
+every slot (`NodeDraw.compute`), and the render pass draws indirect. The cull is `veg_cull.comp`'s test, so the GL and WebGPU culls keep the same instances. Twelve
+parity scenes: within 4 of 255 except up to 120 pixels (250 for trees) at the edge of a cutout. Radeon 8060S, 1280 by 720, three alternating runs: 60,000 cards GL 0.97
+ms, WebGPU 1.04; 20,000 clumps 0.90 and 0.85; 3,000 trees 0.92 and 0.86; the trees with a sun shadow 2.55 and 1.73.
+`InstancedMeshLOD.species_parts` reads a species' arrays for both APIs.

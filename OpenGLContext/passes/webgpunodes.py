@@ -29,7 +29,7 @@ from OpenGLContext.renderapi import rhi
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'clip_of',
-    'display_block', 'drawer_class', 'front_face_of', 'register',
+    'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register',
 ]
 
 #: Node classes (by ``module.Class`` name, matched against the names in a node's method resolution order) and the drawer
@@ -45,11 +45,15 @@ def register(node_class: str, drawer: str) -> None:
 
 
 def drawer_class(node: Any) -> Optional[type]:
-    """The :class:`NodeDrawer` class that draws ``node``, or None for a node that has none.
+    """The :class:`NodeDrawer` class that draws ``node``, or None for a node that has none."""
+    return drawer_class_of(type(node))
+
+
+def drawer_class_of(cls: type) -> Optional[type]:
+    """The :class:`NodeDrawer` class that draws nodes of ``cls``, or None.
 
     The answer for a class is kept, so a frame asks the registry once for each class it meets.
     """
-    cls = type(node)
     try:
         return _RESOLVED[cls]
     except KeyError:
@@ -100,19 +104,34 @@ class NodeFrame:
     serial: int = 0
     #: Whether the frame is drawn as linear HDR for the bloom composite to tone-map.
     hdr: bool = False
+    #: The height of the window the frame is drawn into, which a fragment's position is counted from the bottom of.
+    window_height: int = 0
+    _planes: Optional[np.ndarray] = None
+
+    def frustum_planes(self) -> np.ndarray:
+        """The six planes of the view, ``(6, 4)`` float32 in world space, each keeping the points where ``dot(n, p) + d >= 0``."""
+        if self._planes is None:
+            from OpenGLContext import frustum
+
+            held = frustum.Frustum.fromViewingMatrix(np.dot(self.model_view, self.projection).astype('f'), normalize=1)
+            self._planes = np.asarray(held.planes, np.float32).reshape(-1, 4)
+        return self._planes
 
 
 class NodeDraw:
     """One draw of a node: ``record(encoder, target)`` puts it in a render pass.
 
-    ``depth`` is the eye-space z of the node's origin, which orders ``blended`` draws farthest first.
+    ``depth`` is the eye-space z of the node's origin, which orders ``blended`` draws farthest first.  The frame calls
+    ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.
     """
 
     def __init__(self, record: Callable[[rhi.RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
-                 blended: bool = False) -> None:
+                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None) -> None:
         self.record = record
         self.depth = depth
         self.blended = blended
+        #: Work that has to be recorded before the frame's render passes, in a compute pass: a cull that writes what ``record`` draws from.
+        self.compute = compute
 
 
 class SharedResources:
@@ -229,3 +248,6 @@ def front_face_of(model_view: Any, frame: NodeFrame) -> str:
 
 register('OpenGLContext.scenegraph.terrain.splat.SplatTerrain', 'OpenGLContext.passes.webgputerrain:TerrainDrawer')
 register('OpenGLContext.scenegraph.terrain.ground.GroundPatch', 'OpenGLContext.passes.webgputerrain:TerrainDrawer')
+register('OpenGLContext.scenegraph.vegetation.billboards.InstancedBillboards', 'OpenGLContext.passes.webgpuvegetation:BillboardDrawer')
+register('OpenGLContext.scenegraph.vegetation.clumps.InstancedClumps', 'OpenGLContext.passes.webgpuvegetation:ClumpDrawer')
+register('OpenGLContext.scenegraph.vegetation.nearmesh.InstancedMeshLOD', 'OpenGLContext.passes.webgpuvegetation:MeshDrawer')
