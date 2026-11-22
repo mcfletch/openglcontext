@@ -6,6 +6,11 @@ display, so these tests give the surface the context of ``rendercanvas``'s offsc
 the device and a download of what was presented.  What a display adds is the native surface itself (``wgpu.gpu.get_canvas_context`` with a window's handles) and the
 platform's own presentation, which these tests do not reach.
 """
+import functools
+import importlib
+import os
+from unittest import mock
+
 import numpy as np
 import pytest
 
@@ -13,7 +18,17 @@ from OpenGLContext.renderapi import rhi
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
-rendercanvas = pytest.importorskip('rendercanvas.offscreen')
+
+@functools.cache
+def rendercanvas_offscreen():
+    """``rendercanvas.offscreen``, imported with the process's environment kept as it was.
+
+    Importing ``rendercanvas`` sets ``PYGLFW_LIBRARY_VARIANT`` and ``GDK_BACKEND`` for its own windows, which would make a GLFW imported
+    afterwards in the same process (the GL tests') use the X11 backend whatever the session is.
+    """
+    pytest.importorskip('rendercanvas')
+    with mock.patch.dict(os.environ):
+        return importlib.import_module('rendercanvas.offscreen')
 
 
 class OffscreenContext:
@@ -23,7 +38,7 @@ class OffscreenContext:
     """
 
     def __init__(self, size=(32, 24), formats=('rgba8unorm', 'rgba8unorm-srgb'), modes=('fifo',)):
-        self.canvas = rendercanvas.RenderCanvas(size=size, pixel_ratio=1.0)
+        self.canvas = rendercanvas_offscreen().RenderCanvas(size=size, pixel_ratio=1.0)
         self.canvas.request_draw(lambda: None)
         self.context = self.canvas.get_wgpu_context()
         self._present_info = {'vsync': True}
