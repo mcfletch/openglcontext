@@ -1474,3 +1474,9 @@ sphere map scenes, 8 volume pick cases (no `r32float` target), 6 scatter scenes 
 difference is 0.17 to 0.34 with no pixel over 2, 4 image-light probes within 3 of 255, and 4 more at 1 to 3 pixels over tolerance or with a mean over 0.1.
 Open: texture layers on that backend (fold the four layer textures into one array and the cube and 3D layers into the extension array), a depth read for
 the volume march and the depth picture (a depth32float frame depth bound as `unfilterable-float`), cube readback.
+
+Measured 2026-11-22 (WebGPU on Vulkan against WebGPU on wgpu's OpenGL backend against the engine's GL, Radeon 8060S, 1280 by 720, 150 lit spheres and a floor under a sun, image-based light off, 15 warm-up and 80 timed
+frames, `OnDraw` CPU time and the wait on `glFinish` or `on_submitted_work_done_sync`, surfaceless EGL, each run under the bench lock with `gpu_busy_percent` at 10 or less and GTT under 300 MB, three alternating rounds, load average 2 on 32 cores).
+Run medians (CPU ms, three rounds), engine GL, WebGPU Vulkan, WebGPU OpenGL backend: no shadows 1.59 1.69 1.58, 0.79 0.82 0.80, 0.93 0.91 0.91; sun shadow 3.87 4.53 4.33, 1.77 1.76 1.76, 2.08 2.15 2.40;
+3000 points, 200 lines, five texts 3.28 3.29 2.97, 1.08 1.10 1.08, 1.22 1.30 1.22; bloom 2.43 2.50 2.49, 1.14 1.18 1.13, 1.35 1.31 1.30. GPU wait medians in the order no shadows, shadows, extras, bloom: engine GL 0.41, 2.38, 1.03, 1.31; WebGPU Vulkan 0.16, 0.66, 0.19, 0.38; WebGPU OpenGL backend 0.17, 1.73, 0.41, 0.34. The OpenGL backend costs 13 to 22% more CPU than Vulkan; engine GL costs 2.0 to 3.0
+times Vulkan, so the difference between GL and WebGPU is in the passes and not the API under them.

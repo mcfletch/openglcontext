@@ -246,6 +246,39 @@ Those frame times were taken before desktop OpenGL's per-shape cache and
 uniform blocks, so the ``gl`` column is the older figure. OpenGL ES and desktop
 OpenGL match on the same scene: 150 spheres with shadows took 12.3 ms on both.
 
+WebGPU reaches the GPU through Vulkan or through wgpu's own OpenGL backend, and the two cost about the same on the CPU. The
+CPU time of ``OnDraw`` and the wait for the GPU after it, for 150 spheres and a floor under a sun at 1280 by 720, on the
+Radeon 8060S (the median of three alternating runs, each taken with the GPU idle):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22 22
+
+   * - Scene (CPU ms, then GPU wait ms)
+     - ``gl``
+     - ``webgpu`` on Vulkan (RADV)
+     - ``webgpu`` on the OpenGL backend (radeonsi)
+   * - no shadows
+     - 1.59, 0.41
+     - 0.80, 0.16
+     - 0.91, 0.17
+   * - sun shadow, two 2048 pixel cascades
+     - 4.33, 2.38
+     - 1.76, 0.66
+     - 2.15, 1.73
+   * - 3000 points, 200 lines and five texts
+     - 3.28, 1.03
+     - 1.08, 0.19
+     - 1.22, 0.41
+   * - bloom
+     - 2.49, 1.31
+     - 1.14, 0.38
+     - 1.31, 0.34
+
+On the CPU the OpenGL backend is 13 to 22% above Vulkan and desktop GL is 2.0 to 3.0 times Vulkan, so the difference between ``gl``
+and ``webgpu`` is in the passes and not in the API under them. The GPU wait is within 0.25 ms of Vulkan's in three scenes and
+2.6 times it with shadows.
+
 Speed depends on the driver, the scene and the machine, and these tables are
 numbers for one of each. The ``CAPTURE_STATS`` line of ``oglc-view --capture``
 reports the frame rate of your own scene on each API.
