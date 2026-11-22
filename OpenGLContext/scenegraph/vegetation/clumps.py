@@ -17,9 +17,6 @@ from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawElementsInstanced,
-)
 from OpenGLContext.render import resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BufferUsage, VertexFormat

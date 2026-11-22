@@ -22,7 +22,6 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import GL_TRIANGLES, GL_UNSIGNED_INT
 from PIL import Image
 from vrml.vrml97 import basenodes as vnodes
 
@@ -45,7 +44,7 @@ from OpenGLContext.scenegraph.instancedgl import (
 from OpenGLContext.scenegraph.vertexsemantics import LOC_NORMAL, LOC_POSITION
 from OpenGLContext.scenegraph.walk import reachable
 from OpenGLContext.render import draws
-from OpenGLContext.render.device import PrimitiveTopology
+from OpenGLContext.render.device import IndexFormat, PrimitiveTopology
 
 __all__ = ['GroundShading', 'GroundPatch', 'mount_ground', 'GROUND_MATERIAL']
 
@@ -321,7 +320,7 @@ class GroundPatch(vnodes.PointSet, GLLayer):
         if previous is None:
             return 1
         self._gl['vao'].bind()
-        draw_elements(mode, GL_TRIANGLES, self._gl['count'], GL_UNSIGNED_INT, None)
+        draw_elements(mode, PrimitiveTopology.TRIANGLE_LIST.mode, self._gl['count'], IndexFormat.UINT32.component_type, None)
         resources.unbind_vertex_array()
         self.shading.end(previous)
         return 1

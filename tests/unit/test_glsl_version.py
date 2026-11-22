@@ -34,5 +34,6 @@ def test_the_running_driver_reports_a_major_and_a_minor():
 )
 def test_a_vendor_suffix_is_not_part_of_the_version(monkeypatch, reported, expected):
 
-    monkeypatch.setattr(shaders, 'glGetString', lambda _which: reported)
+    device = RenderCapabilities.from_strings('4.6', glsl=reported, detected=True)
+    monkeypatch.setattr(RenderCapabilities, 'detect', classmethod(lambda cls, *a, **k: device))
     assert shaders.glsl_version() == expected

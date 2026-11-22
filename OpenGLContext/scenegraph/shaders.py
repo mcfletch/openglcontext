@@ -7,17 +7,17 @@ from functools import reduce
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import *
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs, uniforms
 from OpenGLContext.render.programs import ProgramError
-from OpenGL._bytes import as_str, as_8_bit
-from OpenGL import error
+from OpenGLContext.textconv import as_bytes as as_8_bit, as_str
 from OpenGLContext.arrays import array, reshape
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import BufferHint, BufferUsage, PrimitiveTopology, ShaderStage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext import context
 from OpenGLContext.loaders import background
 from OpenGLContext.render import draws
+from OpenGLContext.render.capabilities import RenderCapabilities
 from vrml.vrml97 import shaders
 import operator
 from vrml import field, node, fieldtypes, protofunctions
@@ -44,10 +44,13 @@ def glsl_version() -> list[int]:
     number is read where it is. The minor is the two digits of ``#version``:
     ``[3, 30]``, ``[3, 20]``.
     """
-    from OpenGLContext.render.capabilities import parse_glsl_version
-    number = parse_glsl_version(glGetString(GL_SHADING_LANGUAGE_VERSION))
+    number = RenderCapabilities.detect().glsl_version
     return [number // 100, number % 100]
 
+
+#: The error numbers a lookup in a program that cannot be queried raises: ``GL_INVALID_VALUE`` and
+#: ``GL_INVALID_OPERATION``, which desktop GL and OpenGL ES share.
+_INVALID_CALL = (0x0501, 0x0502)
 
 _INT = uniforms.foreign_setter('int')
 
@@ -628,7 +631,7 @@ class GLSLObject(shaders.GLSLObject):
         if renderer not in (None, False):
             try:
                 programs.use_program(renderer)
-            except error.GLError:
+            except render_backend.current_gl().api_error:
                 log.error(
                     """Failure compiling/linking: %s""",
                     "\n".join(
@@ -791,11 +794,11 @@ class GLSLObject(shaders.GLSLObject):
             if program:
                 try:
                     if uniform:
-                        location = programs.uniform_location(program, as_8_bit(name))
+                        location = programs.uniform_location(program, name)
                     else:
-                        location = programs.attribute_location(program, as_8_bit(name))
-                except error.GLError as err:
-                    if err.err in (GL_INVALID_VALUE, GL_INVALID_OPERATION):
+                        location = programs.attribute_location(program, name)
+                except render_backend.current_gl().api_error as err:
+                    if getattr(err, 'err', None) in _INVALID_CALL:
                         self.compileLog += """Attribute access failure (%s): %s""" % (
                             name,
                             programs.info_log(program) if program else 'No program',

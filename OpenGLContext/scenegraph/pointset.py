@@ -225,7 +225,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # transparent phase has done this for the targets it draws into.
         if not pass_blends:
             try:
-                glDisablei(GL_BLEND, _OBJECT_ID_ATTACHMENT)
+                immediate.disable_attachment_blend(_OBJECT_ID_ATTACHMENT)
             except Exception:
                 pass
 

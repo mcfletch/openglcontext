@@ -18,12 +18,7 @@ import weakref
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CULL_FACE, GL_DEPTH_TEST, GL_FALSE,
-    GL_LIGHTING, GL_TRIANGLES, GL_TRUE,
-    GL_UNSIGNED_SHORT, glDepthMask, glDisable,
-    glEnable, glIsEnabled,
-)
+from OpenGL.GL import GL_LIGHTING, glDisable, glEnable
 from OpenGLContext.render import targets as render_targets
 
 from vrml import field, fieldtypes, node

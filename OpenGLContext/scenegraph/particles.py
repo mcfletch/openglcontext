@@ -42,9 +42,6 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CCW, GL_LINES, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_TRIANGLE_STRIP, glDrawArraysInstanced,
-)
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA

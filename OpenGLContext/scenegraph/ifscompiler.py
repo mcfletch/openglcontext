@@ -22,10 +22,9 @@ from typing import Any, Optional
 
 import numpy as np
 from numpy import add, arccos, array, asarray, divide, dot, ones, repeat
-from OpenGL.GL import GL_TRIANGLES
-
 from OpenGLContext import triangleutilities
 from OpenGLContext.debug.logs import getTraceback
+from OpenGLContext.render.device import PrimitiveTopology
 from OpenGLContext.scenegraph import arraygeometry, composedgeometry, coordinates, x3dglsl
 from OpenGLContext.scenegraph import (
     polygon,
@@ -416,7 +415,7 @@ class ArrayGeometryCompiler(IFSCompiler):
             colorArray,
             normalArray,
             textureCoordinateArray,
-            objectType=GL_TRIANGLES,
+            objectType=PrimitiveTopology.TRIANGLE_LIST.mode,
             ccw=self.target.ccw,
             solid=self.target.solid,
             tangentArray=surface_tangents(vertexArray, normalArray, textureCoordinateArray),

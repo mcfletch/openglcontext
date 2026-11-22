@@ -4,7 +4,6 @@ from OpenGLContext.arrays import *
 from OpenGLContext.render import resources
 from typing import Any
 from OpenGL.GL import *
-from OpenGL.GLUT import glutSolidTeapot, glutWireTeapot
 from vrml.vrml97 import nodetypes
 from vrml import node, field, fieldtypes
 from OpenGLContext import displaylist

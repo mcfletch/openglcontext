@@ -13,19 +13,13 @@ only sets up the VAO and issues the draw.
 from __future__ import annotations
 
 from OpenGLContext.render import immediate, resources
-from OpenGLContext.render.device import BufferUsage, FrontFace
+from OpenGLContext.render.device import BufferUsage, FrontFace, IndexFormat, PrimitiveTopology
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN, GL_POINTS, GL_UNSIGNED_INT,
-    GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP,
-    GL_CCW, GL_CW,
-    glDrawElements, glDrawArrays,
-)
 from pydispatch import dispatcher
 from vrml import node, field
 from vrml.x3d import nodes as x3d
@@ -35,6 +29,17 @@ from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.geometryarrays import (
     FLOAT_ROWS, GeometryArrays, NamedArray, VertexArray, bind_named, report_missing_inputs,
 )
+
+
+#: The primitive modes a mesh names its geometry by, and the index width it is drawn with: glTF's numbers.
+TRIANGLES = PrimitiveTopology.TRIANGLE_LIST.mode
+TRIANGLE_STRIP = PrimitiveTopology.TRIANGLE_STRIP.mode
+TRIANGLE_FAN = PrimitiveTopology.TRIANGLE_FAN.mode
+POINTS = PrimitiveTopology.POINT_LIST.mode
+LINES = PrimitiveTopology.LINE_LIST.mode
+LINE_LOOP = PrimitiveTopology.LINE_LOOP.mode
+LINE_STRIP = PrimitiveTopology.LINE_STRIP.mode
+UINT32 = IndexFormat.UINT32.component_type
 
 
 @dataclass(eq=False)
@@ -134,7 +139,7 @@ class _MeshGPU(object):
         self._instance_vbo = None
         self.indexed = mesh.indices is not None
         self.count = len(mesh.indices) if self.indexed else len(mesh.positions)
-        self.draw_mode = int(getattr(mesh, 'draw_mode', GL_TRIANGLES))
+        self.draw_mode = int(getattr(mesh, 'draw_mode', TRIANGLES))
         self.idx_vbo = None
         #: Where the mesh is in a shared pool, when it is drawn from one; None for a mesh with buffers of its own.
         self.slot: Any = None
@@ -197,7 +202,7 @@ class _MeshGPU(object):
 
         Only a static, indexed triangle mesh with no skin, no morph and no attributes of its own to name is.
         """
-        if (not getattr(mesh, 'static', False) or not self.indexed or self.draw_mode != GL_TRIANGLES
+        if (not getattr(mesh, 'static', False) or not self.indexed or self.draw_mode != TRIANGLES
                 or getattr(mesh, 'deforms_vertices', False) or getattr(mesh, 'deforms_texcoords', False)
                 or getattr(mesh, 'skin_joints', None) is not None or getattr(mesh, 'vertex_attributes', ())
                 or getattr(mesh, 'is_deformable', False)):
@@ -242,7 +247,7 @@ class _MeshGPU(object):
         return GeometryArrays(
             self.arrays, self.count, self.draw_mode,
             indices=self.idx_vbo if self.indexed else None,
-            index_type=GL_UNSIGNED_INT,
+            index_type=UINT32,
         )
 
     def _bind_attributes(self, vertex_array: resources.VertexArrayObject) -> None:
@@ -253,7 +258,7 @@ class _MeshGPU(object):
     def _draw_elements(self, mode: Any = None) -> None:
         from OpenGLContext.multiview.strategy import draw_arrays, draw_elements
         if self.indexed:
-            draw_elements(mode, self.draw_mode, self.count, GL_UNSIGNED_INT, None)
+            draw_elements(mode, self.draw_mode, self.count, UINT32, None)
         else:
             draw_arrays(mode, self.draw_mode, 0, self.count)
 
@@ -295,7 +300,7 @@ class _MeshGPU(object):
         vertex_array = self.vertex_array
         assert vertex_array is not None, 'a mesh with buffers of its own has a vertex array'
         vertex_array.bind()
-        if self.draw_mode == GL_POINTS:
+        if self.draw_mode == POINTS:
             # let the vertex shader's gl_PointSize take effect (core profile)
             immediate.set_program_point_size(True)
             self._draw_elements(mode)
@@ -353,11 +358,11 @@ APPEARANCE_CHANGE_SIGNAL = 'PBRMesh.appearance'
 
 def _line_index(mode: int, corners: np.ndarray) -> list[int]:
     """An IndexedLineSet's `coordIndex` for GL line `corners` drawn in `mode`"""
-    if mode == GL_LINES:
+    if mode == LINES:
         pairs = corners[:len(corners) // 2 * 2].reshape(-1, 2)
         return np.concatenate([pairs, np.full((len(pairs), 1), -1)], axis=1).ravel().tolist()
     run = corners.tolist()
-    if mode == GL_LINE_LOOP and run:
+    if mode == LINE_LOOP and run:
         run.append(run[0])
     return run + [-1] if len(run) >= 2 else []
 
@@ -469,14 +474,14 @@ class PBRMesh(x3d.X3DGeometryNode):
         stage sends a triangle to several views. Points and lines are drawn
         once per view.
         """
-        return self.draw_mode in (GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN)
+        return self.draw_mode in (TRIANGLES, TRIANGLE_STRIP, TRIANGLE_FAN)
 
     def __init__(self, positions: Any = None, normals: Any = None, texcoords: Any = None,
                  tangents: Any = None, colors: Any = None, indices: Any = None,
                  solid: bool = True,
                  appearance: Any = None, morph_targets: Any = None,
                  skin_joints: Any = None, skin_weights: Any = None, texcoords1: Any = None,
-                 texcoords3d: Any = None, draw_mode: int = GL_TRIANGLES,
+                 texcoords3d: Any = None, draw_mode: int = TRIANGLES,
                  vertex_attributes: Any = (), unique: bool = False, **named: Any) -> None:
         super(PBRMesh, self).__init__(solid=solid, **named)
         #: Whether no other node repeats this mesh. The pass looks for meshes with the
@@ -490,15 +495,15 @@ class PBRMesh(x3d.X3DGeometryNode):
         self.vertex_attributes: tuple[tuple[str, np.ndarray, int], ...] = tuple(
             (str(name), np.ascontiguousarray(values, dtype=np.float32), int(locations))
             for name, values, locations in vertex_attributes)
-        # GL primitive mode (glTF primitive.mode == the GL enum): GL_TRIANGLES for the
-        # common case, or GL_POINTS/GL_LINES/GL_LINE_LOOP/GL_LINE_STRIP.
+        # GL primitive mode (glTF primitive.mode == the GL enum): TRIANGLES for the
+        # common case, or POINTS/LINES/LINE_LOOP/LINE_STRIP.
         self.draw_mode = int(draw_mode)
         # Set without the signal: nothing has remembered a mesh being made.
         self._appearance = appearance
         self.positions = self._farray(positions, 3)
         self.normals = self._farray(normals, 3)
         if (self.normals is None and self.positions is not None
-                and self.draw_mode in (GL_POINTS, GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP)):
+                and self.draw_mode in (POINTS, LINES, LINE_LOOP, LINE_STRIP)):
             # A line or a point has no surface to face, and the shader will not
             # draw without a normal; +Z is what glTF's loader gives them too.
             self.normals = np.tile(np.array([0.0, 0.0, 1.0], np.float32), (len(self.positions), 1))
@@ -859,15 +864,15 @@ class PBRMesh(x3d.X3DGeometryNode):
         count = 0 if positions is None else len(positions)
         corners = (np.arange(count, dtype=np.int64) if self.indices is None
                    else self.indices.astype(np.int64))
-        if self.draw_mode == GL_POINTS:
+        if self.draw_mode == POINTS:
             return x3d.PointSet(coord=coord, color=colors)
-        if self.draw_mode in (GL_LINES, GL_LINE_STRIP, GL_LINE_LOOP):
+        if self.draw_mode in (LINES, LINE_STRIP, LINE_LOOP):
             return x3d.IndexedLineSet(coord=coord, color=colors, colorPerVertex=True,
                                       coordIndex=_line_index(self.draw_mode, corners))
         from OpenGLContext.scenegraph import composedgeometry  # noqa: PLC0415 beside meshArrays
-        if self.draw_mode == GL_TRIANGLE_STRIP:
+        if self.draw_mode == TRIANGLE_STRIP:
             corners = corners[composedgeometry.strips([len(corners)])]
-        elif self.draw_mode == GL_TRIANGLE_FAN:
+        elif self.draw_mode == TRIANGLE_FAN:
             corners = corners[composedgeometry.fans([len(corners)])]
         normals = self._rest(self.normals, '_base_normals')
         tangents = self._rest(self.tangents, '_base_tangents')
@@ -903,14 +908,14 @@ class PBRMesh(x3d.X3DGeometryNode):
         """The mesh's triangles as they stand; None for a mesh of lines or points"""
         from OpenGLContext.scenegraph import meshdata  # noqa: PLC0415 meshdata reads the node path module
         from OpenGLContext.scenegraph import composedgeometry  # noqa: PLC0415 beside meshdata
-        if (self.draw_mode not in (GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN)
+        if (self.draw_mode not in (TRIANGLES, TRIANGLE_STRIP, TRIANGLE_FAN)
                 or self.positions is None):
             return None
         corners = (np.arange(len(self.positions), dtype=np.int64) if self.indices is None
                    else self.indices.astype(np.int64))
-        if self.draw_mode == GL_TRIANGLE_STRIP:
+        if self.draw_mode == TRIANGLE_STRIP:
             corners = corners[composedgeometry.strips([len(corners)])]
-        elif self.draw_mode == GL_TRIANGLE_FAN:
+        elif self.draw_mode == TRIANGLE_FAN:
             corners = corners[composedgeometry.fans([len(corners)])]
         return meshdata.arrays(self.positions, self.normals, self.texcoords, self.colors,
                                indices=corners, texcoords1=self.texcoords1, tangents=self.tangents,
@@ -1413,3 +1418,4 @@ class PBRMesh(x3d.X3DGeometryNode):
         # renders through a Shape, where Appearance.sortKey decides instead.
         from OpenGLContext.scenegraph.physicalmaterial import appearance_is_transparent
         return (appearance_is_transparent(self.appearance), [], None)
+

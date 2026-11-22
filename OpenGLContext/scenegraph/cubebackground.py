@@ -3,7 +3,6 @@
 from typing import Any, Optional
 
 from numpy import array, concatenate, cross, dot
-from OpenGL.GL import *
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding

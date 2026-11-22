@@ -1,7 +1,6 @@
 """Common implementation for grouping-type nodes"""
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import *
 from vrml.vrml97 import nodetypes
 from vrml import node, field
 from OpenGLContext.scenegraph import boundingvolume

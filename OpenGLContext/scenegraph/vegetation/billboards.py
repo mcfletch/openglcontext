@@ -18,7 +18,6 @@ camera-following field.
 from typing import Any
 
 import numpy as np
-from OpenGL.GL import GL_TRIANGLES, glDrawArraysInstanced
 from OpenGLContext.render import resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BufferUsage, VertexFormat

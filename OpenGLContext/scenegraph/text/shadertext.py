@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from OpenGL.GL import *
 from OpenGLContext import contextresources
 from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render import state as render_state
