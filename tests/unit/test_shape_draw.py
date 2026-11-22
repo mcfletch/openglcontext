@@ -264,3 +264,18 @@ def test_draws_that_set_the_same_uniforms_hold_the_one_state():
     states = [shapedraw.state_of(look, fit, False) for look in looks]
     assert states[0] is states[1] is states[2]
     assert shapedraw.state_of(looks[0], fit, True) is not states[0]
+
+
+def test_a_shape_that_draws_itself_is_set_up_from_its_record(monkeypatch):
+    from OpenGLContext.passes import pbrpass
+    labels = [_placed(index * 1.5 - 3, 0, -6, basenodes.Shape(
+        geometry=basenodes.Text(string=['label %d' % index]), appearance=_look((1, 1, 1)))) for index in range(5)]
+    with scene_context(labels, size=(96, 96), instancing=False) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        configured = counting(monkeypatch, pbrpass.PBRShaderProgram, 'configure_appearance')
+        context.OnDraw(force=1)
+        assert not configured
+        context.contextDefinition.shapeRecords = False
+        context.OnDraw(force=1)
+        assert len(configured) == 5

@@ -304,6 +304,8 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         found_draw = draw_of(owner, node, shader.make_shape_draw)
         if found_draw.look is None:
             continue
+        if found_draw.meshes is None:
+            continue
         draws[at] = found_draw
         if found_draw.radius is not None:
             stepping.append(at)
@@ -422,9 +424,14 @@ class ShapeDrawMixin:
             return none
         choice = getattr(geometry, 'meshDraw', None)
         drawn = choice(shape) if choice is not None else None
-        if drawn is None:
+        if drawn is not None:
+            meshes, radius = drawn
+        elif (getattr(geometry, 'colors', None) is not None or getattr(geometry, 'texGen', None) is not None
+              or getattr(geometry, 'waveStyle', None) or getattr(geometry, 'drawsOwnProgram', False)):
             return none
-        meshes, radius = drawn
+        else:
+            # A geometry that draws itself, as text does, is set up from the look and draws as it always has.
+            meshes, radius = None, None
         material = pbrpass.drawn_material(appearance, geometry, False)
         layers = texture_layers(appearance, geometry)
         if layers is not None:
@@ -543,10 +550,9 @@ class ShapeDrawMixin:
         self.set_texgen(None)
         self.set_wave(None)
 
-    def bind_look(self, planned: Planned) -> None:
-        """Bind the material block and the maps of ``planned``'s look, and note what the program holds"""
+    def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit) -> None:
+        """Bind the material block and the maps of ``look``, and note what the program holds"""
         from OpenGLContext.passes import pbrpass  # noqa: PLC0415 pbrpass imports this module
-        draw, look, fit = planned.draw, planned.look, planned.fit
         generation = shapestate.generation()
         if draw.packed != generation or draw.ubo is None:
             draw.ubo = self._material_ubo(look.material)
@@ -578,6 +584,37 @@ class ShapeDrawMixin:
         self._appearance_seen = look.appearance
         self._appearance_tmode = self.transmission_mode
 
+    def _set_up(self, draw: ShapeDraw, look: Look, fit: Fit, state: DrawState) -> None:
+        """Leave the program holding what a draw of ``look`` fitted as ``fit`` needs of it: the uniforms of ``state``, the material block and the maps"""
+        self.repeatState = None  # a draw through Shape.Render may not rely on what the one before it left
+        tmode = self.transmission_mode
+        if state is not self.drawState or tmode != self._drawn_tmode:
+            self.apply_draw_state(state, tmode)
+            self.drawState = state
+            self._drawn_tmode = tmode
+        if (look.material is not self._appearance_material
+                or look.appearance is not self._appearance_seen
+                or tmode != self._appearance_tmode):
+            self.bind_look(draw, look, fit)
+
+    def configure_look(self, shape: Any, mode: Any) -> bool:
+        """Set the program up for a draw of ``shape``'s geometry that draws itself, from the shape's record; False where ``Shape.Render`` sets it up
+
+        What :meth:`~OpenGLContext.passes.pbrpass.PBRShaderProgram.configure_appearance` and the
+        switches around it do for a shape that is not one mesh, such as a line of text.
+        """
+        if not records_enabled(mode):
+            return False
+        draw = draw_of(mode, shape, self.make_shape_draw)
+        look = draw.look
+        if look is None or draw.meshes is not None:
+            return False
+        fit = draw.fit(self.texture_units, functools.partial(self.make_fit, draw, mode, False, None))
+        if fit is None:
+            return False
+        self._set_up(draw, look, fit, state_of(look, fit, False))
+        return True
+
     def draw_planned(self, planned: Planned, row: int, mirrored: bool, mode: Any) -> None:
         """Draw the shape ``planned`` stands for, its matrices the ``row`` of the run's records
 
@@ -587,18 +624,7 @@ class ShapeDrawMixin:
         queue = self.drawQueue
         if queue is not None and queue.slots:
             queue.flush()
-        self.repeatState = None
-        state = planned.state
-        tmode = self.transmission_mode
-        if state is not self.drawState or tmode != self._drawn_tmode:
-            self.apply_draw_state(state, tmode)
-            self.drawState = state
-            self._drawn_tmode = tmode
-        look = planned.look
-        if (look.material is not self._appearance_material
-                or look.appearance is not self._appearance_seen
-                or tmode != self._appearance_tmode):
-            self.bind_look(planned)
+        self._set_up(planned.draw, planned.look, planned.fit, planned.state)
         piece = planned.piece
         program = self.program
         if program not in piece.checked:

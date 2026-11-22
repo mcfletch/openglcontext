@@ -385,6 +385,10 @@ class Shape(basenodes.Shape):
 
     def _render_pbr(self, mode: Any, shader_program: Any, back: bool) -> None:
         """Draw through the PBR program with the front or back faces' material"""
+        configure = getattr(shader_program, 'configure_look', None)
+        if not back and configure is not None and configure(self, mode):
+            self.geometry.render(textured=True, mode=mode)
+            return
         if back:
             shader_program.configure_appearance(self.drawnAppearance, mode, self.geometry, back=True)
         else:

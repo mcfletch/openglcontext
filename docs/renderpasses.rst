@@ -601,6 +601,8 @@ Other per-frame work that is kept:
   and a pass answers ``instance_counts`` for them without asking each record.
 - The overlay measures its font and lays out its layers only while a HUD layer is visible or a screen is
   open (``ScreenMixin.overlayShown``); the first frame builds the font atlas.
+- The walk holds whether each path's shape casts a shadow, so the camera-visible casters of a record set are read
+  from a column, and an ``InstanceGroup`` keeps its members' stacked world matrices, which each cascade places them from.
 - ``OPENGLCONTEXT_INSTANCING`` is read once, as the other start-up switches are.
 - The projection of a text node's origin and axis ends (``pillowtext.pixels_per_unit``) is one product.
 
@@ -633,6 +635,9 @@ and time left in the frame's upload budget. Every other shape, and every shape o
 those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
+
+A shape whose geometry draws itself, such as text, is set up from its record (``ShapeDrawMixin.configure_look``) and then
+draws through its geometry.
 
 ``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
 either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
