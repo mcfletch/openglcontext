@@ -119,6 +119,7 @@ class TestTheViewerTakesIt:
             [MODEL, '--api', 'webgpu', '--size', '64x48', '--capture', 'x.png'])
         assert options.window() == {'size': (64, 48), 'api': 'webgpu'}
 
+    @pytest.mark.usefixtures('desktop_gl')
     def test_without_the_option_the_window_is_what_it_was(self):
         options = view.parse_args([MODEL, '--size', '640x480'])
         assert options.window() == {'size': (640, 480), 'fullscreen': False}
