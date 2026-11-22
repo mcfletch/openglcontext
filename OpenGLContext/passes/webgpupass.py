@@ -73,7 +73,7 @@ from OpenGLContext.passes import (
     webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
-from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
+from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
@@ -98,15 +98,48 @@ log = logging.getLogger(__name__)
 
 __all__ = ['WebGPUPass']
 
-_SHADER: Optional[str] = None
+_SHADERS: dict[tuple[bool, bool], str] = {}
 
 
-def shader_source() -> str:
-    """The WGSL of the lit surface, read once."""
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = wgsl_source('pbr_lit.wgsl', 'brdf_terms.wgsl')
-    return _SHADER
+def shader_source(layers: bool = True, blockers: bool = True) -> str:
+    """The WGSL of the lit surface, read once for each choice of ``layers`` and ``blockers``.
+
+    With ``layers`` false the module has no texture layer bindings and a chain reads white, for a device whose stages
+    bind fewer than :data:`LIT_TEXTURES` textures (:func:`layers_fit`).  With ``blockers`` false a soft spot shadow
+    filters over a fixed radius where the module would search the shadow map for the blockers, for a device that cannot
+    read a depth texture texel by texel.
+    """
+    key = (layers, blockers)
+    if key not in _SHADERS:
+        _SHADERS[key] = conditioned(wgsl_source('pbr_lit.wgsl', 'brdf_terms.wgsl'), {'LAYERS': int(layers), 'BLOCKERS': int(blockers)})
+    return _SHADERS[key]
+
+
+#: The sampled textures the lit pipelines bind to the fragment stage: 13 in the object group, the shadow maps' 2 and the environment's 7.
+LIT_TEXTURES = 22
+#: Those the lit pipelines bind without the texture layers, which are 4 textures, a cube array and a 3D texture.
+LIT_TEXTURES_WITHOUT_LAYERS = 16
+#: The bindings of the object group that are the texture layers' textures and samplers.
+LAYER_BINDINGS = range(20, 30)
+
+
+def layers_fit(limit: int) -> bool:
+    """Whether a device whose stages bind ``limit`` sampled textures can bind the texture layers too.
+
+    ``DeviceUnavailable`` where it cannot bind the lit pipelines' other textures either.
+    """
+    if limit < LIT_TEXTURES_WITHOUT_LAYERS:
+        raise rhi.DeviceUnavailable(
+            'the lit pipelines bind %d sampled textures to a stage and this device allows %d '
+            '(max-sampled-textures-per-shader-stage)' % (LIT_TEXTURES_WITHOUT_LAYERS, limit))
+    return limit >= LIT_TEXTURES
+
+
+def lit_groups(group: tuple[rhi.BindingLayout, ...], layers: bool) -> tuple[rhi.BindingLayout, ...]:
+    """``group`` as a device binds it: with ``layers`` false, without the bindings of the texture layers."""
+    if layers:
+        return group
+    return tuple(each for each in group if each.index not in LAYER_BINDINGS)
 
 
 FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
@@ -688,6 +721,15 @@ class WebGPUPass:
     def __init__(self, context: Any) -> None:
         self.context = context
         self._device: Optional[rhi.Device] = None
+        #: Whether the device binds the texture layers beside the lit pipelines' other textures (:func:`layers_fit`).
+        self._fitted: Optional[rhi.Device] = None
+        self._layers_bound = True
+        #: Whether the device reads a depth texture texel by texel, which the soft shadows' blocker search does.
+        self._depth_loads = True
+        #: Whether the device can make the pick targets, whose depth is a 32-bit float colour target.
+        self._can_pick = True
+        #: Whether the device can make the scatter buffer, a 32-bit float colour target.
+        self._scatter_fits = True
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
         #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
@@ -881,12 +923,18 @@ class WebGPUPass:
         #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
         self._ibl_controller: Optional[Any] = None
 
+    def shader_source(self) -> str:
+        """The lit surface's WGSL, as this pass's device takes it."""
+        return shader_source(self._layers_bound, self._depth_loads)
+
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
         system = context.windowsystem
         device = system.device
         if device is not self._device:
             self._forget(device)
+        if device is not self._fitted:
+            self._fit(device)
         self._layered = False
         planned = self.prepare(context)
         self.upload(device, planned)
@@ -994,7 +1042,7 @@ class WebGPUPass:
         self._reading_backdrop = None
         self._reading_scatter = None
         self._shadow_slot = self._shadow_off_slot
-        picks = self.pick_targets(device, target.width, target.height) if planned.pick_events else None
+        picks = self.pick_targets(device, target.width, target.height) if planned.pick_events and self._can_pick else None
         reading = None
         if picks is not None:
             drawn_first = True
@@ -1020,6 +1068,9 @@ class WebGPUPass:
         device.submit(frame)
         if reading is not None and picks is not None:
             self.queue_picks(context, reading, planned, picks.size)
+        elif planned.pick_events:
+            # A device that cannot make the pick targets finds nothing under the pointer.
+            self.queue_picks(context, webgpupick.PickRead(None, [False] * len(planned.pick_events)), planned, (target.width, target.height))
         self.deliver_ready_picks(context)
         context.presentFrame()
         return True
@@ -1074,7 +1125,7 @@ class WebGPUPass:
         key = ('fill', color)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=shader_source(), vertex_entry='depth_reset_vertex', fragment_entry='fill_fragment',
+                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry='fill_fragment',
                 bind_groups=(FRAME_GROUP,), color_format=color, depth_format=DEPTH_FORMAT))
         pipeline = self._pipelines[key]
         frames = self._frame_buffer
@@ -1092,7 +1143,7 @@ class WebGPUPass:
         key = ('depth-reset', depth.format)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                pipelines.OVERWRITE_DEPTH, shader=shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
+                pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
                 depth_format=depth.format))
         with begin_pass(frame, None, depth, keep_depth=True, rect=rect) as rendering:
             rendering.encoder.set_pipeline(self._pipelines[key])
@@ -1210,6 +1261,19 @@ class WebGPUPass:
         part, model_view, projection = mine[0]
         return depth, (model_view, projection, part.rect), None
 
+    def _fit(self, device: rhi.Device) -> None:
+        """Choose what this pass draws with from what ``device`` can do, and say what it leaves out."""
+        self._fitted = device
+        self._layers_bound = layers_fit(device.texture_stage_limit)
+        self._depth_loads = device.depth_texel_reads
+        self._can_pick = device.can_render_to(webgpupick.DEPTH_FORMAT)
+        self._scatter_fits = device.can_render_to(webgpuscatter.COLOR_FORMAT)
+        if not self._can_pick:
+            log.warning('%s cannot render to %s: a pointer event finds no object', device.description, webgpupick.DEPTH_FORMAT)
+        if not self._layers_bound:
+            log.warning('%s binds %d sampled textures to a stage: a surface with texture layers is drawn as its material alone',
+                        device.description, device.texture_stage_limit)
+
     def _forget(self, device: rhi.Device) -> None:
         """Drop what was made on another device: a context that was given a new one starts again."""
         for batch in self._pick_batches:
@@ -1282,11 +1346,11 @@ class WebGPUPass:
         self._no_scatter = None
         self._scatter_samples = None
 
-    def note(self, key: str, message: str) -> None:
+    def note(self, key: str, message: str, level: int = logging.INFO) -> None:
         """Say once that something the scene asks for is not drawn."""
         if key not in self._noted:
             self._noted.add(key)
-            log.info(message)
+            log.log(level, message)
 
     # -- working out the frame ---------------------------------------------
     #: The far plane of a frame whose shapes all have bounds, as the GL pass trims it: past the 100 units of its
@@ -1736,6 +1800,10 @@ class WebGPUPass:
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
         planned.scatter_draws = [each for each in opaque + glass if each.scatters]
+        if planned.scatter_draws and not self._scatter_fits:
+            self.note('scatter', 'the device cannot render to %s: materials that scatter light beneath their surface are drawn without it'
+                      % (webgpuscatter.COLOR_FORMAT,), logging.WARNING)
+            planned.scatter_draws = []
         self.stats.shapes += len(draws) + len(crowd_shapes)
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
@@ -3413,6 +3481,8 @@ class WebGPUPass:
         made again when it changes.
         """
         generator = getattr(geometry, 'texGen', None)
+        if not self._layers_bound:
+            table = None
         if table is None or not table.layers:
             return webgpulayers.plan_layers(None, (), generator=generator), self.no_layers(device)
         blank = self.no_layers(device)
@@ -3906,8 +3976,8 @@ class WebGPUPass:
                 topology=topology, cull=CullMode.NONE if draw.wire else CullMode(draw.cull), front_face=FrontFace(draw.front_face),
                 depth=depth, blend=blend)
             self._pipelines[key] = device.create_pipeline(pipelines.description(
-                state, shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
-                vertex_layouts=layouts, bind_groups=groups, color_format=color, depth_format=depth_format,
+                state, shader=self.shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
+                vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
                 extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}))
         return self._pipelines[key]
 
@@ -4338,6 +4408,12 @@ class WebGPUPass:
                 *(rhi.TextureBinding(2 + index, texture) for index, texture in enumerate(resources.textures)),
                 *(rhi.SamplerBinding(2 + count + index, sampler) for index, sampler in enumerate(resources.samplers)),
                 rhi.TextureBinding(16, resources.extension[0]), rhi.SamplerBinding(17, resources.extension[1]),
-                *(rhi.TextureBinding(20 + index, texture) for index, texture in enumerate(resources.layers.textures)),
-                *(rhi.SamplerBinding(20 + MAX_LAYERS + index, sampler) for index, sampler in enumerate(resources.layers.samplers)),
-                rhi.TextureBinding(28, resources.layers.cube), rhi.TextureBinding(29, resources.layers.volume)]
+                *self.layer_bindings(resources.layers)]
+
+    def layer_bindings(self, layers: _Layers) -> list[Any]:
+        """The bindings of the texture layers; none where the device cannot bind them."""
+        if not self._layers_bound:
+            return []
+        return [*(rhi.TextureBinding(20 + index, texture) for index, texture in enumerate(layers.textures)),
+                *(rhi.SamplerBinding(20 + MAX_LAYERS + index, sampler) for index, sampler in enumerate(layers.samplers)),
+                rhi.TextureBinding(28, layers.cube), rhi.TextureBinding(29, layers.volume)]

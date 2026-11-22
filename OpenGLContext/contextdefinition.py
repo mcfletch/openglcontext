@@ -237,6 +237,12 @@ class ContextDefinition( node.Node ):
     # (OpenGL ES 3, shader path only). env: OPENGLCONTEXT_API. See
     # OpenGLContext.renderapi.contexts.
     api = field.newField( "api", "SFString", 1, _get_default_api )
+    # The WebGPU adapter an api='webgpu' context draws on: 'software' or 'hardware',
+    # a backend ('vulkan', 'opengl', 'metal', 'd3d12') or a part of a device name,
+    # joined by ':' as in 'hardware:vulkan'. Empty takes the first hardware adapter.
+    # env OPENGLCONTEXT_WEBGPU_ADAPTER outranks it. See
+    # OpenGLContext.renderapi.webgpu.device.choose_adapter.
+    webgpuAdapter = field.newField( "webgpuAdapter", "SFString", 1, '' )
     version = field.newField( "version", "SFVec2f", 1, _get_default_version )
 
     # -- rendering features -------------------------------------------------

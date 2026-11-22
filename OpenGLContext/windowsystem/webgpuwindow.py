@@ -83,7 +83,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             raise RuntimeError('Failed to create a GLFW window')
         self.window = window
         try:
-            self.device = WebGPUDevice.create()
+            self.device = WebGPUDevice.create(prefer=definition.webgpuAdapter)
             surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, window))
             self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(definition))
             self.makeTargets(*self.drawableSize())

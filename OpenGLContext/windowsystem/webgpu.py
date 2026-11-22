@@ -5,8 +5,8 @@
 and a depth target of the definition's size, and draws the frames the main loop
 asks for into them.  There is no window and no swap: :meth:`readFrame` reads
 the colour target back, top row first, which is what a capture or a test
-compares.  The adapter follows ``OPENGLCONTEXT_WEBGPU_ADAPTER`` and
-``LIBGL_ALWAYS_SOFTWARE``; see :func:`OpenGLContext.renderapi.webgpu.device.choose_adapter`.
+compares.  The adapter follows ``OPENGLCONTEXT_WEBGPU_ADAPTER``, the definition's
+``webgpuAdapter`` and ``LIBGL_ALWAYS_SOFTWARE``; see :func:`OpenGLContext.renderapi.webgpu.device.choose_adapter`.
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ class WebGPUWindowSystem(WebGPUTargets, WindowSystem):
 
     def open(self, definition: Any, parent: Any = None) -> bool:
         width, height = [max(1, int(value)) for value in definition.size]
-        self.device = WebGPUDevice.create()
+        self.device = WebGPUDevice.create(prefer=definition.webgpuAdapter)
         try:
             self.makeTargets(width, height)
         except BaseException:

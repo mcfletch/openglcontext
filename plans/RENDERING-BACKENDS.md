@@ -1463,3 +1463,20 @@ are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the d
 GL has no such lag (its moved frame equals the settled one). The frame's scene in a drawing is also drawn in the layer navigation drives alone, as `layerMask` does on GL; the drawing had included the shapes of every layer.
 Three parity scenes (`a billboard in a picture in a layer set` within 1 of 255, `billboards in a generated cube in a layer set` as the other cube scenes, 27 pixels over 2 along the face seams, mean 0.05) and a test of each in the frame that moves the camera.
 `WebGPUPass.prepare_stack` takes the walk and NavigationInfo `stage_stack` answers. The gap list of `docs/renderapi.rst#webgpu-gaps` is now the native surface of a GLFW window.
+
+Increment 2026-11-22 (WebGPU on each wgpu backend, branch `wgpu-backends`): `OPENGLCONTEXT_WEBGPU_ADAPTER` and the definition's `webgpuAdapter` take `hardware`, `software`,
+`vulkan`, `opengl` (`gl`, `gles`), `metal`, `d3d12` and device-name text joined by `:`. `tests/unit/test_webgpu_backends.py` draws 26 parity scenes on each pairing the machine has and
+compares them with desktop GL; the OpenGL backend of wgpu (llvmpipe and radeonsi, headless on surfaceless EGL) runs them with these changes: the lit pipelines are made without the
+texture layers where the stage binds 16 sampled textures (22 needed), arrays and cubes get the layer count that names their view dimension, the environment probe reads the level above by
+direction, and the soft shadow blocker search, the volume march's depth, the `depthMap` picture, the scatter buffer and the pick targets have stated fallbacks. The table of what each backend
+does is `docs/renderapi.rst#webgpu-backends`. Metal and Direct3D 12 are not run. The existing parity suites (658 cases, `OPENGLCONTEXT_WEBGPU_ADAPTER=software:opengl`) pass 587 on llvmpipe's OpenGL backend; the 71 that differ are about 37 texture layer, generated cube and
+sphere map scenes, 8 volume pick cases (no `r32float` target), 6 scatter scenes (no `rgba32float` target), 2 depth pictures, 1 soft spot shadow, 1 volume behind a box, 8 zone scenes whose mean
+difference is 0.17 to 0.34 with no pixel over 2, 4 image-light probes within 3 of 255, and 4 more at 1 to 3 pixels over tolerance or with a mean over 0.1.
+Open: texture layers on that backend (fold the four layer textures into one array and the cube and 3D layers into the extension array), a depth read for
+the volume march and the depth picture (a depth32float frame depth bound as `unfilterable-float`), cube readback.
+
+Measured 2026-11-22 (WebGPU on Vulkan against WebGPU on wgpu's OpenGL backend against the engine's GL, Radeon 8060S, 1280 by 720, 150 lit spheres and a floor under a sun, image-based light off, 15 warm-up and 80 timed
+frames, `OnDraw` CPU time and the wait on `glFinish` or `on_submitted_work_done_sync`, surfaceless EGL, each run under the bench lock with `gpu_busy_percent` at 10 or less and GTT under 300 MB, three alternating rounds, load average 2 on 32 cores).
+Run medians (CPU ms, three rounds), engine GL, WebGPU Vulkan, WebGPU OpenGL backend: no shadows 1.59 1.69 1.58, 0.79 0.82 0.80, 0.93 0.91 0.91; sun shadow 3.87 4.53 4.33, 1.77 1.76 1.76, 2.08 2.15 2.40;
+3000 points, 200 lines, five texts 3.28 3.29 2.97, 1.08 1.10 1.08, 1.22 1.30 1.22; bloom 2.43 2.50 2.49, 1.14 1.18 1.13, 1.35 1.31 1.30. GPU wait medians in the order no shadows, shadows, extras, bloom: engine GL 0.41, 2.38, 1.03, 1.31; WebGPU Vulkan 0.16, 0.66, 0.19, 0.38; WebGPU OpenGL backend 0.17, 1.73, 0.41, 0.34. The OpenGL backend costs 13 to 22% more CPU than Vulkan; engine GL costs 2.0 to 3.0
+times Vulkan, so the difference between GL and WebGPU is in the passes and not the API under them.

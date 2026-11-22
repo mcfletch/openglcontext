@@ -9,6 +9,7 @@ else, leaving out the shapes that wear it.  The pass plans each drawing as the p
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, NamedTuple, Optional
 
@@ -19,6 +20,8 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
+
+log = logging.getLogger(__name__)
 
 __all__ = ['CubeTarget', 'FixedCamera', 'PictureTarget', 'capture_cameras', 'depth_range', 'wears']
 
@@ -158,6 +161,12 @@ class PictureTarget:
         if not self.depth_map or not self.drawn or self._grey_made:
             return
         self._grey_made = True
+        if not self.device.depth_texel_reads:
+            # The depth cannot be read texel by texel here, so the picture is all far.
+            log.warning('%s cannot read a depth texture: a RenderedTexture with depthMap reads as all far', self.device.description)
+            with frame.render_pass(self.grey(), None, clear=(1.0, 1.0, 1.0, 1.0)):
+                pass
+            return
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
                 PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',

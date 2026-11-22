@@ -183,6 +183,10 @@ Limits that matter when choosing:
   and OpenGL ES 3.1. WebGPU poses figures from the matrices the mixer computes on
   the CPU, which are the same pose to single precision.
 - WebGPU lines are one pixel wide.
+- On wgpu's OpenGL backend a surface with texture layers draws as its material, soft spot
+  shadows filter over a fixed radius, a volume is not stopped by opaque surfaces and a
+  depth-map ``RenderedTexture`` reads as the far plane. The other WebGPU features draw as
+  they do on Vulkan (:ref:`webgpu-backends`).
 
 :doc:`renderapi` is the engineering reference. It lists each WebGPU feature
 with the rule it follows, and each place OpenGL ES differs.
@@ -242,6 +246,39 @@ Those frame times were taken before desktop OpenGL's per-shape cache and
 uniform blocks, so the ``gl`` column is the older figure. OpenGL ES and desktop
 OpenGL match on the same scene: 150 spheres with shadows took 12.3 ms on both.
 
+WebGPU reaches the GPU through Vulkan or through wgpu's own OpenGL backend, and the two cost about the same on the CPU. The
+CPU time of ``OnDraw`` and the wait for the GPU after it, for 150 spheres and a floor under a sun at 1280 by 720, on the
+Radeon 8060S (the median of three alternating runs, each taken with the GPU idle):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22 22
+
+   * - Scene (CPU ms, then GPU wait ms)
+     - ``gl``
+     - ``webgpu`` on Vulkan (RADV)
+     - ``webgpu`` on the OpenGL backend (radeonsi)
+   * - no shadows
+     - 1.59, 0.41
+     - 0.80, 0.16
+     - 0.91, 0.17
+   * - sun shadow, two 2048 pixel cascades
+     - 4.33, 2.38
+     - 1.76, 0.66
+     - 2.15, 1.73
+   * - 3000 points, 200 lines and five texts
+     - 3.28, 1.03
+     - 1.08, 0.19
+     - 1.22, 0.41
+   * - bloom
+     - 2.49, 1.31
+     - 1.14, 0.38
+     - 1.31, 0.34
+
+On the CPU the OpenGL backend is 13 to 22% above Vulkan and desktop GL is 2.0 to 3.0 times Vulkan, so the difference between ``gl``
+and ``webgpu`` is in the passes and not in the API under them. The GPU wait is within 0.25 ms of Vulkan's in three scenes and
+2.6 times it with shadows.
+
 Speed depends on the driver, the scene and the machine, and these tables are
 numbers for one of each. The ``CAPTURE_STATS`` line of ``oglc-view --capture``
 reports the frame rate of your own scene on each API.
@@ -257,10 +294,13 @@ Linux is the platform this has been run on.
   Radeon, offscreen and in a GLFW window on Wayland. A platform whose only GL library is OpenGL ES, such as ANGLE on
   Windows, has not been run.
 - ``webgpu`` has been run on Linux through wgpu with RADV (Vulkan on the Radeon)
-  and lavapipe (Mesa's software Vulkan). The adapter is chosen from
-  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``, ``software`` or part of an
-  adapter's name), and with that unset ``LIBGL_ALWAYS_SOFTWARE`` selects
-  software.
+  and lavapipe (Mesa's software Vulkan), and through wgpu's OpenGL backend on the
+  Radeon. The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or the
+  definition's ``webgpuAdapter``: ``hardware`` or ``software``, a backend
+  (``vulkan``, ``opengl``, ``metal``, ``d3d12``) or part of an adapter's name,
+  joined by ``:`` as in ``hardware:vulkan``. With neither set,
+  ``LIBGL_ALWAYS_SOFTWARE`` selects software. Metal and Direct3D 12 have not been
+  run.
 - The path through a real GLFW window and wgpu's native surface has run on
   Wayland with a Radeon, and against wgpu's offscreen canvas. X11, resizing by
   hand, a scaled display and input events through it have not been run.

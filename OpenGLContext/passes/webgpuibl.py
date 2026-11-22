@@ -236,6 +236,8 @@ class _Recorder:
         self.draws: list[tuple] = []
         self.pipelines: dict[str, rhi.Pipeline] = {}
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
+        #: Reads one texel of a level exactly, at the direction of its centre.
+        self.nearest = device.create_sampler(filter='nearest', wrap='clamp')
         self.equirect_sampler = device.create_sampler(filter='linear', wrap='repeat', wrap_t='clamp')
         stride = -(-PARAMS_BYTES // device.uniform_alignment) * device.uniform_alignment
         self.stride = stride
@@ -243,10 +245,10 @@ class _Recorder:
             'studio_fragment': (),
             'brdf_fragment': (),
             'equirect_fragment': (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),
-            'downsample_fragment': (rhi.BindingLayout(3, 'texture-array', 'fragment'),),
             'irradiance_fragment': (rhi.BindingLayout(1, 'sampler', 'fragment'),
                                     rhi.BindingLayout(2, 'texture-cube-array', 'fragment')),
         }
+        self.layouts['downsample_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['cube_copy_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['prefilter_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['resample_fragment'] = self.layouts['irradiance_fragment']
@@ -380,7 +382,7 @@ def _environment_cube(recorder: _Recorder, device: rhi.Device, source: Environme
         for face in range(6):
             recorder.draw('downsample_fragment', env, face, level,
                           _Block(face=face, size=float(max(ENV_SIZE >> level, 1))),
-                          (rhi.TextureBinding(3, env, levels=(level - 1, 1)),))
+                          (rhi.SamplerBinding(1, recorder.nearest), rhi.TextureBinding(2, env, levels=(level - 1, 1))))
     return env
 
 

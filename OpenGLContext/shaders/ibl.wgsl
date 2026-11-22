@@ -24,8 +24,6 @@ struct Params {
 @group(1) @binding(0) var equirect_map: texture_2d<f32>;
 @group(1) @binding(1) var env_sampler: sampler;
 @group(1) @binding(2) var env_cube: texture_cube_array<f32>;
-// One face of one mip level of the cube being reduced: a level of a 2D array of the six faces.
-@group(1) @binding(3) var upper_level: texture_2d_array<f32>;
 
 const PI: f32 = 3.14159265358979;
 // A ceiling on one sample of the environment: an outdoor panorama's sun can be infinite.
@@ -39,7 +37,12 @@ fn screen_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f
 }
 
 fn face_direction(face: i32, frag: vec4<f32>) -> vec3<f32> {
-    let st = frag.xy / params.args.w * 2.0 - 1.0;
+    return texel_direction(face, frag.xy, params.args.w);
+}
+
+// The direction of the point `at` (in texels from the face's top left) of a face that is `side` texels across.
+fn texel_direction(face: i32, at: vec2<f32>, side: f32) -> vec3<f32> {
+    let st = at / side * 2.0 - 1.0;
     var d: vec3<f32>;
     if (face == 0) { d = vec3<f32>(1.0, -st.y, -st.x); }
     else if (face == 1) { d = vec3<f32>(-1.0, -st.y, st.x); }
@@ -96,13 +99,17 @@ fn cube_copy_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f
     return vec4<f32>(textureSample(env_cube, env_sampler, d, 0).rgb, 1.0);
 }
 
-// A level of a face is the average of the four texels of the level above it that it covers.
+// A level of a face is the average of the four texels of the level above it that it covers.  The level above is the cube
+// bound as env_cube from that level, read by the direction of each texel's centre with a nearest sampler, which answers that texel.
 @fragment
 fn downsample_fragment(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let face = i32(params.args.x);
-    let at = vec2<i32>(frag.xy) * 2;
-    let sum = textureLoad(upper_level, at, face, 0) + textureLoad(upper_level, at + vec2<i32>(1, 0), face, 0)
-            + textureLoad(upper_level, at + vec2<i32>(0, 1), face, 0) + textureLoad(upper_level, at + vec2<i32>(1, 1), face, 0);
+    let at = floor(frag.xy) * 2.0;
+    let side = params.args.w * 2.0;
+    let sum = textureSampleLevel(env_cube, env_sampler, texel_direction(face, at + vec2<f32>(0.5, 0.5), side), 0, 0.0)
+            + textureSampleLevel(env_cube, env_sampler, texel_direction(face, at + vec2<f32>(1.5, 0.5), side), 0, 0.0)
+            + textureSampleLevel(env_cube, env_sampler, texel_direction(face, at + vec2<f32>(0.5, 1.5), side), 0, 0.0)
+            + textureSampleLevel(env_cube, env_sampler, texel_direction(face, at + vec2<f32>(1.5, 1.5), side), 0, 0.0);
     return sum * 0.25;
 }
 

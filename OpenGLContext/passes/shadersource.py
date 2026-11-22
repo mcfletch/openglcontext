@@ -88,6 +88,30 @@ def wgsl_source(*names: str) -> str:
     return '\n'.join(parts)
 
 
+_CONDITION = re.compile(r'\s*// #(if|else|endif)\b\s*(\w+)?\s*(?:==\s*(\d+))?\s*$')
+
+
+def conditioned(text: str, values: dict[str, int]) -> str:
+    """``text`` with the lines between ``// #if NAME`` (or ``NAME == n``) and ``// #endif`` kept where the condition holds in ``values``."""
+    kept: list[str] = []
+    live = [True]
+    for line in text.split('\n'):
+        found = _CONDITION.fullmatch(line)
+        if found is None:
+            if all(live):
+                kept.append(line)
+            continue
+        word, name, number = found.groups()
+        if word == 'if':
+            held = values[name] == int(number) if number is not None else bool(values[name])
+            live.append(held)
+        elif word == 'else':
+            live[-1] = not live[-1]
+        else:
+            live.pop()
+    return '\n'.join(kept)
+
+
 def resolve_includes(src: str) -> str:
     """``src``, a shader's text held in Python, with its ``#include`` lines spliced in"""
     return _resolve_includes(src, set())
