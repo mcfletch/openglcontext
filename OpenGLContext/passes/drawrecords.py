@@ -31,15 +31,18 @@ class DrawRecords:
     where the determinant is singular.
     """
 
-    __slots__ = ('held', 'modelview', 'normal', '_rows', '_projection', '_projection_bytes')
+    __slots__ = ('exact', 'held', 'modelview', 'normal', '_rows', '_projection', '_projection_bytes')
 
     def __init__(self, matrices: Sequence[Any]) -> None:
         #: The matrices the rows were made from, kept so that their identities stay theirs.
         self.held: Any = matrices
         count = len(matrices)
         if count:
-            self.modelview = np.ascontiguousarray(np.asarray(matrices), dtype=np.float32).reshape(count, 4, 4)
+            #: The matrices as given, in the precision they were made in, for what is decided from them (a level of detail, a winding).
+            self.exact = np.asarray(matrices).reshape(count, 4, 4)
+            self.modelview = np.ascontiguousarray(self.exact, dtype=np.float32)
         else:
+            self.exact = np.zeros((0, 4, 4))
             self.modelview = np.zeros((0, 4, 4), np.float32)
         self.normal = _normals(self.modelview)
         self._rows: dict[int, int] = {}
@@ -54,6 +57,7 @@ class DrawRecords:
         stack = np.ascontiguousarray(np.asarray(matrices), dtype=np.float32).reshape(-1, 4, 4)
         records = cls.__new__(cls)
         records.held = stack
+        records.exact = stack
         records.modelview = stack
         records.normal = _normals(stack)
         records._rows = {}

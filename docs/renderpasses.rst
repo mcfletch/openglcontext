@@ -604,6 +604,40 @@ Other per-frame work that is kept:
 - ``OPENGLCONTEXT_INSTANCING`` is read once, as the other start-up switches are.
 - The projection of a text node's origin and axis ends (``pillowtext.pixels_per_unit``) is one product.
 
+.. _shape-records:
+
+Shape records
+~~~~~~~~~~~~~
+
+An opaque shape that is one mesh is drawn from a record (:mod:`OpenGLContext.passes.shapedraw`) instead of
+through ``Shape.Render``. The record holds what the lit pass sets and draws for the shape: the material and
+its block, the texture mapping, the alpha mode and cutoff, the fill style, the maps on their texture units, and
+the mesh at each level of detail with its vertex array and draw call. It is kept in the context's cache
+(``shapedraw.DRAW_KEY``) beside the shape's state, and is made again when a field of a node the shape reaches is
+set, when the environment changes (``shapestate.environment_changed``) and, while a texture it needs has not
+loaded, at each read.
+
+A draw from a record compares with what the program holds from the draw before and makes a call for each
+difference: the program (the variant the shape needs), the uniforms that differ (one ``DrawState`` object
+stands for each distinct set of values, compared with ``is``), the material block, the maps whose texture
+differs on their unit, the vertex array, the cull state, the model-view and normal matrices (rows of the run's
+``DrawRecords``), and the draw. Shapes that differ only in their material block cost one block bind each, and
+the level of detail of the quadrics in a run is worked out in one NumPy call from the records' matrices.
+
+The shapes drawn this way are those whose geometry says it is one draw of a mesh (``meshDraw(mode)``:
+``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
+texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
+names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
+local fog, clip planes, planar reflections, baked light grid, views drawn together or tessellated patches,
+and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
+those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
+shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
+of it.
+
+``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
+either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
+that order is kept with the record set.
+
 .. _pass-resources:
 
 A pass's GL objects

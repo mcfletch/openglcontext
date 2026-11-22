@@ -416,6 +416,11 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_INSTANCING).
     instancing = field.newField( "instancing", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+    #: Draw each shape that is one mesh from the record of what it sets and draws, which holds while
+    #: nothing it was made from changes (env: OPENGLCONTEXT_SHAPE_RECORDS). See docs/renderpasses.rst.
+    shapeRecords = field.newField(
+        "shapeRecords", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_SHAPE_RECORDS', True))
     #: Keep a streamed world's static meshes in shared buffers and draw runs of them in one call (env:
     #: OPENGLCONTEXT_MESH_POOL). See docs/renderpasses.rst.
     meshPool = field.newField(
@@ -584,6 +589,7 @@ class ContextDefinition( node.Node ):
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
         'meshPool': {'label': 'Pooled static meshes'},
+        'shapeRecords': {'label': 'Draw shapes from records'},
         'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
         'backgroundUploads': {'label': 'Uploads on a thread of their own'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
@@ -612,7 +618,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'meshPool', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'meshPool', 'shapeRecords', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

@@ -136,6 +136,10 @@ class Quadric( LevelledMesh, nodetypes.Geometry, node.Node ):
         """The level for this quadric's distance from the viewer"""
         return int( tessellationlod.lod_level( mode, (0, 0, 0), self._lod_bounding_radius() ) )
 
+    def lodRadius( self ) -> Optional[float]:
+        """The radius :meth:`drawLevel` measures the distance in"""
+        return float( self._lod_bounding_radius() )
+
     # -- distance level-of-detail -----------------------------------------
     def _lod_bounding_radius( self ) -> float:
         """Characteristic local radius for the distance metric (subclass hook)."""

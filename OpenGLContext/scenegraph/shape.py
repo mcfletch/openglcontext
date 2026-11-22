@@ -260,6 +260,9 @@ class Shape(basenodes.Shape):
             return
         if hasattr(shader_program, 'repeatState'):
             shader_program.repeatState = None
+        forget = getattr(shader_program, 'forget_draw_state', None)
+        if forget is not None:
+            forget()
         flush = getattr(shader_program, 'flushDraws', None)
         if flush is not None:
             flush()

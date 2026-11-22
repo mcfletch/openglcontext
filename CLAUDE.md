@@ -322,6 +322,9 @@ OpenGLContext/
 │   ├── shapestate.py # What a shape is drawn with, kept on its holder until a
 │   │                 # field it was made from is set; every backend's passes
 │   │                 # read it, no GL -- docs/renderpasses.rst#shape-state
+│   ├── shapedraw.py  # A shape's draw in the lit pass, kept while nothing it
+│   │                 # was made from changes, and drawn by comparing it with
+│   │                 # the draw before -- docs/renderpasses.rst#shape-records
 │   ├── variantdraw.py # An opaque run drawn with a lit program for each
 │   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe

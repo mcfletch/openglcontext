@@ -79,6 +79,10 @@ class VariantSelection:
                 self.used.append(found)
         return found
 
+    def variant_for_needs(self, needs: frozenset[str]) -> Any:
+        """The variant a draw needing the parts ``needs`` is made with"""
+        return self._variant_for(needs)
+
     def variant_of(self, node: Any) -> Any:
         """The variant a draw of ``node`` is made with; None for a node that draws with a program of its own"""
         if getattr(getattr(node, 'geometry', None), 'drawsOwnProgram', False):

@@ -315,6 +315,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
+   * - ``shapeRecords``
+     - bool
+     - Draw each shape that is one mesh from the record of what it sets and draws, kept while nothing it was made from changes.
+       See :ref:`shape-records`.
+     - ``OPENGLCONTEXT_SHAPE_RECORDS``
    * - ``uploadMilliseconds``
      - float, 0-33
      - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the

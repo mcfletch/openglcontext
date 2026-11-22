@@ -99,7 +99,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_INSTANCING',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
-    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_UPLOAD_MS',
+    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_UPLOAD_MS',
     'OPENGLCONTEXT_BACKGROUND_UPLOADS',
     'OPENGLCONTEXT_INSTANCE_MIN', 'OPENGLCONTEXT_INSTANCE_COLLAPSE',
     'OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', 'OPENGLCONTEXT_LOD',

@@ -1159,19 +1159,36 @@ class PBRMesh(x3d.X3DGeometryNode):
             if sp is not None and hasattr(sp, 'set_fog_depths'):
                 sp.set_fog_depths(self, self.fog_depths)
 
+        self.checkInputs(gpu, sp, mode)
+        gpu.draw(mode)
+        gpu.drawn = True
+        return 1
+
+    def checkInputs(self, gpu: Any, sp: Any, mode: Any) -> None:
+        """Report, once for each program, the inputs of the program bound that this mesh does not feed
+
+        An input nothing feeds reads one default value for every vertex, which draws the mesh flat
+        or at the origin and raises nothing. The check is against the program now bound: the depth
+        pass draws these same arrays and asks for less than the lit program does.
+        """
         if sp is not None and getattr(sp, 'program', None):
-            # An input nothing feeds reads one default value for every vertex,
-            # which draws the mesh flat or at the origin and raises nothing.
-            # Against the program now bound -- the depth pass draws these same
-            # arrays and asks for less than the lit program does.
             bound = sp.bound_program() or sp.program
             if gpu.unchecked(bound, sp):
                 report_missing_inputs(
                     bound, gpu.vertexArrays(), sp.required_inputs(bound),
                     mode=mode, node=self, where='PBRMesh')
-        gpu.draw(mode)
-        gpu.drawn = True
-        return 1
+
+    def meshDraw(self, mode: Any) -> Optional[tuple[Any, Optional[float]]]:  # noqa: ARG002 geometries answer alike
+        """How a shader draw of this geometry is one draw of a mesh: ``(mesh_at_level, lod_radius)``
+
+        The mesh is this one at every level, and has no radius to choose a level by. A subclass that
+        draws in its own way, or a mesh that has a generator of texture coordinates or a wave, is not
+        one draw of a mesh.
+        """
+        if (type(self).render is not PBRMesh.render or getattr(self, 'texGen', None) is not None
+                or getattr(self, 'waveStyle', None)):
+            return None
+        return (lambda _level: self), None
 
     def queueDraw(self, mode: Any) -> bool:
         """Hold the draw of a mesh that is in a pool for the run it joins; False where :meth:`render` must draw it

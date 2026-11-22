@@ -171,7 +171,7 @@ def test_a_frame_of_single_shapes_reads_the_row_of_every_shape_and_clears_the_re
             appearance=basenodes.Appearance(material=basenodes.Material(diffuseColor=(1, index / 6, 0))),
             geometry=basenodes.Box(size=(0.3 + index * 0.05, 0.4, 0.4)))]))
     environment = {'OPENGLCONTEXT_INSTANCE_MIN': '9999', 'OPENGLCONTEXT_SHADOWS': '0'}
-    with scene_context(scene, size=(32, 32), environment=environment, bloom=False) as context:
+    with scene_context(scene, size=(32, 32), environment=environment, bloom=False, shapeRecords=False) as context:
         drawn_image(context)
         seen.clear()
         drawn_image(context)

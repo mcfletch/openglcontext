@@ -51,6 +51,7 @@ from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
+from OpenGLContext.passes.shapedraw import frame_allows, plan_run
 from OpenGLContext.passes.variantdraw import VariantSelection
 from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
@@ -1315,11 +1316,41 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         install = getattr(shader, 'set_draw_records', None)
         if install is not None:
             install([record[1] for _obj_index, record in singles])
+        records = getattr(shader, '_draw_records', None) if install is not None else None
+        planned = (plan_run(self, shader, singles, selection, records)
+                   if records is not None and frame_allows(self, shader, id_map) else None)
+        # The first shape drawn by each program is set up as any shape is, which leaves the program holding what a
+        # frame with nothing to say per shape needs of it; the shapes after it are drawn from their records.
+        settled: set[Any] = set()
+        replaying = False
+        planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
+        mirrored = bool(getattr(self, 'mirroredDraw', False))
         try:
-            for _obj_index, record in singles:
+            for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                if planned is not None and (found := planned[index]) is not None:
+                    try:
+                        if selection is not None:
+                            prog = selection.select(found.variant)
+                        if prog not in settled:
+                            settled.add(prog)
+                            shader.set_matrices(mvmatrix, self.projection, program=prog)
+                            self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
+                            self.applyZones(shader, path, tmatrix, bvolume, prog)
+                            self.applyPlanarReflection(shader, record, prog)
+                        planner.draw_planned(found, index, mirrored, self)
+                        replaying = True
+                    except Exception as err:
+                        planner.end_planned()
+                        replaying = False
+                        self.renderFailed('opaque', node, err)
+                        self.recoverFromFailedDraw(shader)
+                    continue
+                if replaying:
+                    planner.end_planned()
+                    replaying = False
                 if selection is not None:
                     prog = selection.select(selection.variant_of(node))
 
@@ -1352,6 +1383,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 finally:
                     self._restoreShapeId(masked)
         finally:
+            if replaying:
+                planner.end_planned()
             end_queue = getattr(shader, 'endDrawQueue', None)
             if end_queue is not None:
                 end_queue()

@@ -26,7 +26,7 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'walk_effects', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -48,6 +48,11 @@ def environment_changed() -> None:
     global _environment, _changes
     _environment += 1
     _changes += 1
+
+
+def environment_stamp() -> int:
+    """A count that moves when :func:`environment_changed` is called; what a held answer was made under is compared with it"""
+    return _environment
 
 
 def generation() -> int:

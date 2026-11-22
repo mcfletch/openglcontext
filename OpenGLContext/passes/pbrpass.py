@@ -15,7 +15,7 @@ import logging
 import weakref
 from types import MappingProxyType
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
@@ -34,6 +34,7 @@ from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: cal
     SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
+from OpenGLContext.passes.shapedraw import ShapeDrawMixin
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
@@ -624,6 +625,11 @@ class LitVariant:
     zone_probes_supported: bool
     layer_samplers_supported: bool
     volume_scatter_supported: bool
+    #: Every material map the program samples, with its unit (:attr:`PBRShaderProgram.texture_units`).
+    texture_units: tuple[tuple[str, int], ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.texture_units = tuple(PBR_UNITS.items()) + tuple(self.ext_channels.items())
 
 
 #: Parts every program keeps while the driver has them. A program that reads zone probes
@@ -635,7 +641,7 @@ ALWAYS_COMPILED = frozenset({'zone-probes'})
 _UNBUILT: Any = object()
 
 
-class PBRShaderProgram(VRML97ShaderProgram):
+class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     """Cook-Torrance metallic/roughness program (+ the inherited shadow machinery)."""
 
     #: Every material map this program samples, with its unit: the core maps,
@@ -679,6 +685,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_seen: Any = _APPEARANCE_UNSET
         self._appearance_tmode = None
         self.repeatState = None
+        self.drawState = None
         #: The programs made for the parts a draw needs, by those parts; None for one
         #: that would not compile.
         self._variants: dict[frozenset[str], Optional[LitVariant]] = {}
@@ -705,6 +712,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._base = self._selected = None
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
         self._impostor = PBRShaderProgram._impostor
         super().release()
 
@@ -916,6 +924,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_material = _APPEARANCE_UNSET
         self._appearance_seen = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
         return self.program
 
     def prepare_variants(self, variants: Iterable[LitVariant]) -> None:
@@ -1147,6 +1156,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         """Forget the last-configured material (call once per frame/pass)."""
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
 
     def _init_pbr_samplers(self) -> None:
         for channel, unit in PBR_UNITS.items():
@@ -1991,6 +2001,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             # the next single shape to rebind its own material block.
             shader._appearance_material = _APPEARANCE_UNSET
             shader.repeatState = None
+            shader.drawState = None
 
 
 _renderer_is_pbr_cache: Optional[bool] = None

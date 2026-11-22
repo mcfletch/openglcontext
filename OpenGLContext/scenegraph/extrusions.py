@@ -127,6 +127,12 @@ class SweptGeometry(nodetypes.Geometry, node.Node):
                 holder.depend(self, protofunctions.getField(self, name))
         return built
 
+    def meshDraw(self, mode: Any) -> Optional[tuple[Any, Optional[float]]]:
+        """How a shader draw of this geometry is one draw of a mesh: ``(mesh_at_level, lod_radius)``; None for a class that draws in its own way"""
+        if type(self).render is not SweptGeometry.render:
+            return None
+        return (lambda _level: self.geometry(mode)), None
+
     def meshArrays(self) -> Any:
         """The generated mesh's triangles; None where the fields generate none"""
         built = self.geometry()

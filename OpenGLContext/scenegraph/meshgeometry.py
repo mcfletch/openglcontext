@@ -251,6 +251,17 @@ class MeshDrawn:
         return int(found.render(visible=visible, lit=lit, textured=textured,
                                 transparent=transparent, mode=mode))
 
+    def meshDraw(self, mode: Any) -> Optional[tuple[Any, Optional[float]]]:  # noqa: ARG002 geometries answer alike
+        """How a shader draw of this geometry is one draw of a mesh: ``(mesh_at_level, lod_radius)``
+
+        None for a deformed set, one that has a generator of texture coordinates or a wave, and a
+        class that draws in its own way.
+        """
+        if (coordinatedeform.deformer_for(self) is not None or type(self).render is not MeshDrawn.render
+                or getattr(self, 'texGen', None) is not None or getattr(self, 'waveStyle', None)):
+            return None
+        return (lambda _level: self.mesh()), None
+
     def depthDraw(self, mode: Any) -> bool:
         """Draw the mesh's positions into a depth map, as `PBRMesh.depthDraw` does
 
@@ -339,6 +350,20 @@ class LevelledMesh(MeshDrawn):
             return 0
         return int(found.render(visible=visible, lit=lit, textured=textured,
                                 transparent=transparent, mode=mode))
+
+    def lodRadius(self) -> Optional[float]:
+        """The local radius :meth:`drawLevel` chooses a level by, or None for a geometry of one level"""
+        return None
+
+    def meshDraw(self, mode: Any) -> Optional[tuple[Any, Optional[float]]]:  # noqa: ARG002 geometries answer alike
+        """How a shader draw of this geometry is one draw of a mesh: ``(mesh_at_level, lod_radius)``
+
+        None for a class that draws in its own way, or has a generator of texture coordinates or a wave.
+        """
+        if (type(self).render is not LevelledMesh.render or getattr(self, 'texGen', None) is not None
+                or getattr(self, 'waveStyle', None)):
+            return None
+        return self.mesh, self.lodRadius()
 
     def instanceGPU(self, mode: Any) -> Any:
         """The full-detail mesh's GPU arrays, which the instanced draw path draws"""
