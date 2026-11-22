@@ -26,8 +26,8 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'holder', 'state_of', 'stateful',
-           'touched', 'watch')
+__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+           'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
@@ -251,8 +251,12 @@ def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]
             return None
     if getattr(geometry, 'softEdges', False):
         return None
-    return (False, [], 0.0, [], None)
+    return PLAIN_SORT_KEY
 
+
+#: The sort key of every opaque shape that draws no texture of its own: the one object, so a run of
+#: records is known to be in order by a comparison of identities.
+PLAIN_SORT_KEY: tuple[Any, ...] = (False, [], 0.0, [], None)
 
 _STATEFUL: dict[type, bool] = {}
 _HAS_STATE: dict[type, bool] = {}
@@ -280,6 +284,24 @@ def stateful(node: Any) -> bool:
         from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports this module
         found = _STATEFUL[kind] = (issubclass(kind, Shape) and kind.drawsNothing is Shape.drawsNothing
                                    and kind.meshOrigin is Shape.meshOrigin)
+    return found
+
+
+_SORTS_BY_STATE: dict[type, bool] = {}
+
+
+def sorts_by_state(node: Any) -> bool:
+    """Whether the sort key of ``node`` is its state's ``sort_fixed`` where that is not None
+
+    True of a shape that answers :meth:`~OpenGLContext.scenegraph.shape.Shape.sortKey` as
+    ``Shape`` does and has no declared set of placements to ask the frustum about.
+    """
+    kind = type(node)
+    found = _SORTS_BY_STATE.get(kind)
+    if found is None:
+        from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports this module
+        found = _SORTS_BY_STATE[kind] = (issubclass(kind, Shape) and kind.sortKey is Shape.sortKey
+                                         and not hasattr(kind, 'visiblePlacements'))
     return found
 
 

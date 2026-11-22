@@ -1,0 +1,153 @@
+"""What making a frame's records costs for shapes whose sort key never changes.
+
+The records of a frame are the walk culled to the frustum and sorted. An opaque
+shape that draws no texture of its own has the same key every frame, which the
+walk holds, so a run of them makes no query of the node and no sort.
+"""
+import numpy as np
+
+from OpenGLContext import frustum
+from OpenGLContext.passes import shapestate
+from OpenGLContext.passes._flat import FlatPass
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.scenegraph.shape import Shape
+from OpenGLContext.testing.memo import check_memo_inputs
+from OpenGLContext.testing.scaling import check_scaling
+from tests.unit.frame_costs import counting as _counting
+from tests.unit.frame_costs import sphere_field
+
+
+def _pass(children):
+    passing = FlatPass(basenodes.sceneGraph(children=children), [])
+    passing.frustum = frustum.Frustum(planes=np.zeros((0, 4), 'f'))
+    passing.projection = np.eye(4, dtype='f')
+    passing.viewport = (0, 0, 64, 64)
+    return passing
+
+
+def _box(x, **look):
+    appearance = basenodes.Appearance(material=PhysicalMaterial(**look))
+    return basenodes.Transform(translation=(x, 0, 0), children=[
+        basenodes.Shape(geometry=basenodes.Box(), appearance=appearance)])
+
+
+def test_plain_shapes_are_keyed_without_asking_the_node_at_any_size(monkeypatch):
+    asked = _counting(monkeypatch, Shape, 'sortKey')
+
+    def prepare(n):
+        passing = _pass([_box(index * 3.0) for index in range(n)])
+        walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+
+        def work():
+            asked.clear()
+            records = passing.renderSet(np.eye(4), walk)
+            assert len(records) == n
+            return len(asked)
+        return work
+    check_scaling(prepare, n=20, most=1.0, measure='count')
+
+
+def test_plain_shapes_share_the_one_key_and_are_left_in_the_walk_order():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 as above
+    assert [record[0] for record in records] == [shapestate.PLAIN_SORT_KEY] * 6
+    assert all(record[0] is shapestate.PLAIN_SORT_KEY for record in records)
+    assert [float(record[2][3][0]) for record in records] == [index * 3.0 for index in range(6)]
+
+
+def test_a_blended_shape_among_plain_ones_is_sorted_after_them_by_its_own_key():
+    passing = _pass([_box(0.0, transparency=0.5), _box(3.0), _box(6.0), _box(9.0, transparency=0.5)])
+    records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 as above
+    assert [bool(record[0][0]) for record in records] == [False, False, True, True]
+    assert [float(record[2][3][0]) for record in records] == [3.0, 6.0, 0.0, 9.0]
+    for record in records:
+        assert record[0] == record[5].sortKey(passing, record[2])
+
+
+def test_the_key_follows_the_appearance_between_frames():
+    passing = _pass([_box(0.0), _box(3.0)])
+    walk = passing._walkPaths  # noqa: SLF001 as above
+    before = passing.renderSet(np.eye(4), walk())
+    assert not any(record[0][0] for record in before)
+    appearance = passing.scene.children[1].children[0].appearance
+    appearance.material.transparency = 0.5
+    after = passing.renderSet(np.eye(4), walk())
+    assert [bool(record[0][0]) for record in after] == [False, True]
+
+
+# --- records kept while the walk, the view and the frustum are --------------------------
+
+def _described(records):
+    return tuple((id(record[5]), tuple(np.round(np.asarray(record[1]).ravel(), 5)), record[0][0]) for record in records)
+
+
+def _fresh(passing, matrix, walk=None, among=None):
+    passing._recordMemo = None  # noqa: SLF001 the answer with no memo to read
+    return _described(passing.renderSet(matrix, walk if walk is not None else passing._walkPaths(), among))  # noqa: SLF001 as above
+
+
+def test_the_same_records_are_answered_while_the_walk_view_and_frustum_are_the_same():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    first = passing.renderSet(np.eye(4), walk)
+    assert passing.renderSet(np.eye(4), walk) is first
+    assert passing.renderSet(np.eye(4, dtype='f'), walk) is first
+    assert passing.renderSet(np.eye(4) * 2, walk) is not first
+
+
+def test_the_records_follow_every_input_they_are_made_from():
+    boxes = [_box(index * 3.0) for index in range(6)]
+    passing = _pass(boxes)
+    passing.frustum = frustum.Frustum.fromViewingMatrix(np.eye(4, dtype='f'), normalize=1)
+    view = [np.eye(4)]
+    nowhere = np.array([False] * 6)
+
+    def mask():
+        return None if not view[1:] else view[1]
+
+    def asked():
+        return _described(passing.renderSet(view[0], passing._walkPaths(), mask()))  # noqa: SLF001 as above
+
+    def fresh():
+        return _fresh(passing, view[0], among=mask())
+    check_memo_inputs(asked, [
+        ('the view', lambda: view.__setitem__(0, np.diag([2.0, 2.0, 2.0, 1.0]))),
+        ('the frustum', lambda: setattr(passing, 'frustum', frustum.Frustum.fromViewingMatrix(
+            np.diag([0.05, 1.0, 1.0, 1.0]).astype('f'), normalize=1))),
+        ('a shape moved', lambda: setattr(boxes[1], 'translation', (40, 0, 0))),
+        ('a shape blended', lambda: setattr(boxes[2].children[0].appearance.material, 'transparency', 0.5)),
+        ('a mask', lambda: view.append(np.array([True, True, True, False, False, False]))),
+        ('a shape removed', lambda: setattr(boxes[0].children[0], 'geometry', None)),
+        ('nothing', lambda: view.__setitem__(slice(1, None), [nowhere])),
+    ], fresh=fresh)
+
+
+def test_a_records_derived_answers_are_made_once_and_last_with_the_records():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 as above
+    made = []
+    assert records.derive('answer', lambda: made.append(1) or 'once') == 'once'
+    assert records.derive('answer', lambda: made.append(1) or 'twice') == 'once'
+    assert made == [1]
+    assert passing.renderSet(np.eye(4), passing._walkPaths()).derive('answer', lambda: 'other') == 'once'  # noqa: SLF001 as above
+    assert passing.renderSet(np.eye(4) * 2, passing._walkPaths()).derive('answer', lambda: 'other') == 'other'  # noqa: SLF001 as above
+
+
+def test_a_still_frame_orders_groups_and_classifies_nothing(scene_context, monkeypatch):
+    from OpenGLContext.passes import _flat, flateffects
+    asked = [_counting(monkeypatch, _flat, 'opaqueDrawOrder'), _counting(monkeypatch, _flat, 'winding_signs'),
+             _counting(monkeypatch, flateffects._FlatEffectsMixin, '_transmissiveRecords'),  # noqa: SLF001 counts the work a frame makes
+             _counting(monkeypatch, flateffects._FlatEffectsMixin, '_scatterRecords')]  # noqa: SLF001 as above
+    scene = sphere_field()
+    with scene_context(scene, size=(64, 64), ibl='off', shadows=False) as context:
+        for _ in range(4):
+            context.OnDraw(force=1)
+        assert all(asked)
+        for calls in asked:
+            calls.clear()
+        context.OnDraw(force=1)
+        assert not any(asked)
+        scene[3].children[0].appearance.material.transmission = 0.5     # the one sphere every transform shares
+        context.OnDraw(force=1)
+        assert asked[2] and asked[0]

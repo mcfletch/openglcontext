@@ -1,4 +1,6 @@
 """Counting what a frame asks of the engine, for the tests of what a frame costs"""
+import inspect
+
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
@@ -11,7 +13,8 @@ def counting(monkeypatch, owner, name):
     def counted(*args, **named):
         calls.append(name)
         return real(*args, **named)
-    monkeypatch.setattr(owner, name, counted)
+    monkeypatch.setattr(owner, name, staticmethod(counted) if isinstance(
+        inspect.getattr_static(owner, name), staticmethod) else counted)
     return calls
 
 

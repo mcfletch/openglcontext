@@ -896,6 +896,7 @@ def build_instance_groups(
     apart: Optional[Callable[[tuple], Any]] = None,
     classify: Optional[Classifier] = None,
     memo: Optional[GroupMemo] = None,
+    prepared: Optional[tuple[list[Any], list[int]]] = None,
 ) -> tuple[list[InstanceGroup], list[tuple]]:
     """Partition render records into instanced groups and leftover singles.
 
@@ -918,12 +919,14 @@ def build_instance_groups(
             ``instanceable`` (a pass's :meth:`~OpenGLContext.passes._flat.FlatPass.classifier`).
         memo: where the grouping is kept; a later call over the same shapes
             and the same shape states answers it without grouping again.
+        prepared: the records' nodes and their windings, where the caller holds them
+            for these records.
 
     Returns:
         (groups, singles). Every input record appears exactly once across the two.
     """
-    shapes = [record[5] for record in records]
-    signs = winding_signs([record[1] for record in records])
+    shapes, signs = prepared if prepared is not None else (
+        [record[5] for record in records], winding_signs([record[1] for record in records]))
     keyed = None if apart is None else [apart(record) for record in records]
     if memo is not None and memo.matches(shapes, min_instances, signs, keyed):
         return memo.groups_of(records)

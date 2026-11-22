@@ -27,7 +27,7 @@ import operator
 import threading
 import weakref
 from types import MappingProxyType
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
 
 from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,billboard,layering
@@ -52,6 +52,7 @@ from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.variantdraw import VariantSelection
+from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
 from vrml import cache, olist
 from vrml.x3d import binding
@@ -208,6 +209,9 @@ class GatheredPaths( NamedTuple ):
     drawing: numpy.ndarray
     #: Which paths draw with a volume that has no extent: one that offers no corners at all.
     unbounded: numpy.ndarray
+    #: Each path's sort key where it is the same every frame and nothing else is asked of the node to
+    #: place it (:attr:`WalkedPath.fixed`), else None.
+    fixed: list[Any]
 
 
 class WalkedPath( NamedTuple ):
@@ -227,6 +231,8 @@ class WalkedPath( NamedTuple ):
     corners: Any
     #: The node's state (:mod:`OpenGLContext.passes.shapestate`) the entry was made from.
     state: Any
+    #: The sort key a state holds for the node, where its sort key is that and it has no set of placements; else None.
+    fixed: Any = None
 
     def unchanged( self ) -> bool:
         """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
@@ -258,12 +264,27 @@ def matrixHolder( path: Any ) -> Any:
 
 
 class RenderSet( list ):
-    """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes"""
+    """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
 
-    __slots__ = ('unbounded',)
+    The same set is answered again while the walk, the view and the frustum are the ones it was
+    made for, so what a stage works out from the records alone is kept on it (:meth:`derive`)
+    and lasts exactly as long as they do.
+    """
 
-    #: Whether a record's volume has no extent, so the projection cannot be trimmed to the records.
-    unbounded: bool
+    __slots__ = ('derived', 'unbounded')
+
+    def __init__( self ) -> None:
+        super().__init__()
+        #: Whether a record's volume has no extent, so the projection cannot be trimmed to the records.
+        self.unbounded = False
+        self.derived: dict[Hashable, Any] = {}
+
+    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
+        """What ``make()`` answers for ``key``, worked out once for these records"""
+        held = self.derived
+        if key not in held:
+            held[key] = make()
+        return held[key]
 
 
 class WalkMemo:
@@ -330,6 +351,9 @@ class SGObserver( object ):
     _pointsBuffer: Optional[Any] = None
     #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
     _walk: Optional['WalkMemo'] = None
+    #: The last records :meth:`renderSet` made: the walk, the view, frustum and mask they were
+    #: made for, the records and the placements the frustum kept.
+    _recordMemo: Optional[tuple[GatheredPaths, tuple[Any, ...], 'RenderSet', dict[int, Any]]] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
@@ -1166,14 +1190,26 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # reject occluded fragments before the (expensive) PBR fragment shader
         # runs -- this cuts overdraw cost, which dominates at high resolution.
         # The original toRender index is kept as the stable picking object id.
-        opaque: list[tuple[Optional[int], Any]] = [(i, rec) for i, rec in enumerate(toRender)
-                  if not rec[0][0] and not (skip and i in skip)]
         selection = VariantSelection.for_pass(self, shader, id_map is not None)
         instancing = bool(getattr(self, 'instancing_enabled', False))
         # An instanced group is drawn by the program its members need together, so
         # the shapes batching leaves alone are ordered by program once it is done.
-        opaque = opaqueDrawOrder(
-            opaque, selection.program_key if selection and not instancing else None)
+        program = selection.program_key if selection and not instancing else None
+
+        def ordering() -> tuple[list[tuple[Optional[int], Any]], list[tuple], Any]:
+            # The original toRender index is kept as the stable picking object id.
+            pairs = opaqueDrawOrder(
+                [(i, rec) for i, rec in enumerate(toRender) if not rec[0][0] and not (skip and i in skip)],
+                program)
+            records = [rec for _i, rec in pairs]
+            return pairs, records, (([rec[5] for rec in records], winding_signs([rec[1] for rec in records]))
+                                    if instancing else None)
+        if program is None and isinstance(toRender, RenderSet) and self._allShapes(toRender):
+            # The same records are ordered and grouped the same way: what orders them is their
+            # states, and what groups them is their shapes and the winding of their matrices.
+            opaque, opaque_records, prepared = toRender.derive(('opaque', frozenset(skip) if skip else None), ordering)
+        else:
+            opaque, opaque_records, prepared = ordering()
 
         prog = shader.program
 
@@ -1202,16 +1238,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 # by itself.
                 scopes = self.lightScopes
                 groups, single_recs = build_instance_groups(
-                    [rec for (_i, rec) in opaque],
+                    opaque_records,
                     min_instances=self.instanceMinimum(),
                     classify=self.classifier(),
                     apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
                     if scopes or self.clipPlanes else None,
                     memo=memo,
+                    prepared=prepared,
                 )
                 backoff.found(bool(groups))
             else:
-                groups, single_recs = [], [rec for (_i, rec) in opaque]
+                groups, single_recs = [], list(opaque_records)
             # Batching puts what it leaves alone first; a shape with its own
             # blend or depth state is still drawn after the others.
             singles = sorted(((None, rec) for rec in single_recs),
@@ -1931,6 +1968,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                                          gathered.matrices, gathered.own)
         if not paths:
             return []
+        hidden = self._zoneHidden
+        inputs = None
+        if not hidden:
+            inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
+                      None if among is None else asarray( among ).tobytes())
+            held = self._recordMemo
+            if held is not None and held[0] is gathered and held[1] == inputs:
+                self.visiblePlacements = held[3]
+                return cast( 'RenderSet', held[2] )
         drawing = gathered.drawing if among is None else gathered.drawing & among
         keep = self._frustumSurvivors( matrices, gathered.points,
                                        gathered.bounded, drawing )
@@ -1943,34 +1989,45 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # is single, so a scene far from the origin keeps its millimetres.
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
         toRender = RenderSet()
-        toRender.unbounded = False
         unbounded = gathered.unbounded[keep]
         anyUnbounded = bool( unbounded.any() )
         seen = self.visiblePlacements = {}
-        hidden = self._zoneHidden
-        for at, index in enumerate( keep ):
+        fixed = gathered.fixed
+        nodes = gathered.nodes
+        plain = shapestate.PLAIN_SORT_KEY
+        ordered = True
+        dynamic = False
+        for at, index in enumerate( keep.tolist() ):
             path = paths[index]
             if hidden and not self.zoneVisible( path ):
                 continue
             tmatrix = own[index]
-            node = gathered.nodes[index]
-            # A declared set is one object to the test above, so its whole box
-            # survived if any of it did. Ask it which of its copies this frustum
-            # actually keeps, and drop the record if the answer is none.
-            within = getattr( node, 'visiblePlacements', None )
-            if within is not None:
-                found = within( self.frustum, tmatrix, mode=self )
-                if found is not None:
-                    if not len(found):
-                        continue
-                    seen[id(path)] = (path, found)
-            toRender.append( (
-                node.sortKey( self, tmatrix ),
-                modelviews[at], tmatrix, volumes[index], path, node,
-            ) )
+            node = nodes[index]
+            key = fixed[index]
+            if key is None:
+                dynamic = True
+                # A declared set is one object to the test above, so its whole box
+                # survived if any of it did. Ask it which of its copies this frustum
+                # actually keeps, and drop the record if the answer is none.
+                within = getattr( node, 'visiblePlacements', None )
+                if within is not None:
+                    found = within( self.frustum, tmatrix, mode=self )
+                    if found is not None:
+                        if not len(found):
+                            continue
+                        seen[id(path)] = (path, found)  # noqa: OGC131 the entry holds the path
+                key = node.sortKey( self, tmatrix )
+            if key is not plain:
+                ordered = False
+            toRender.append( ( key, modelviews[at], tmatrix, volumes[index], path, node ) )
             if anyUnbounded and unbounded[at]:
                 toRender.unbounded = True
-        toRender.sort( key = lambda x: x[0])
+        if not ordered:
+            toRender.sort( key = lambda x: x[0])
+        if inputs is not None and not dynamic:
+            # Every key is one a state holds, and nothing is asked of a node or a zone, so these
+            # records are what the same walk, view and frustum make again.
+            self._recordMemo = (gathered, inputs, toRender, seen)
         return toRender
 
     @contextlib.contextmanager
@@ -2110,6 +2167,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             array( [entry.bounded for entry in entries], dtype=bool ),
             array( [entry.drawing for entry in entries], dtype=bool ),
             array( [entry.corners is None for entry in entries], dtype=bool ),
+            [entry.fixed for entry in entries],
         )
         walk.result = result
         return result
@@ -2132,8 +2190,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if origin is not None:
             matrix = self.placedMatrix( path, matrix, origin )
         matrices[index] = matrix
+        fixed = state.sort_fixed if state is not None and shapestate.sorts_by_state( node ) else None
         if nothing:
-            return WalkedPath( node, raw, matrix, None, False, False, False, None, state )
+            return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
         if origin is not None:
             volume = node.meshVolume( self )
         else:
@@ -2153,7 +2212,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # Only a shape drawn from its own coordinates with a volume it holds is read again from its
         # matrix: a volume that is asked for each frame answers for the frame.
         kept = stateful and origin is None and not nothing and boundingvolume.getCachedVolume( node ) is volume
-        return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state )
+        return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state, fixed )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:
         """`matrix` with the geometry's `origin` moved to first, in double precision

@@ -291,7 +291,24 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         return self._transmission_mode
 
     def transmissiveRecords(self, toRender: list) -> set:
-        """Indices of opaque records whose material has transmission > 0."""
+        """Indices of opaque records whose material has transmission > 0.
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        derive = getattr(toRender, 'derive', None)
+        if derive is not None and self._allShapes(toRender):
+            found: set = derive('transmissive', lambda: self._transmissiveRecords(toRender))
+            return found
+        return self._transmissiveRecords(toRender)
+
+    @staticmethod
+    def _allShapes(toRender: Any) -> bool:
+        """Whether every record's node is a shape, whose answers a state holds as long as the records are"""
+        found: bool = toRender.derive('shapes', lambda: all(shapestate.has_state(record[5]) for record in toRender))
+        return found
+
+    @staticmethod
+    def _transmissiveRecords(toRender: list) -> set:
         out = set()
         for i, rec in enumerate(toRender):
             if rec[0][0]:
@@ -393,7 +410,18 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     # -- volume scatter (KHR_materials_volume_scatter) ---------------------
     def scatterRecords(self, toRender: list) -> list:
-        """The opaque records whose material scatters light beneath its surface"""
+        """The opaque records whose material scatters light beneath its surface
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        derive = getattr(toRender, 'derive', None)
+        if derive is not None and self._allShapes(toRender):
+            held: list = derive('scattering', lambda: self._scatterRecords(toRender))
+            return held
+        return self._scatterRecords(toRender)
+
+    @staticmethod
+    def _scatterRecords(toRender: list) -> list:
         from OpenGLContext.passes.scatter import has_volume_scatter  # noqa: PLC0415 beside its use
         found = []
         for record in toRender:
