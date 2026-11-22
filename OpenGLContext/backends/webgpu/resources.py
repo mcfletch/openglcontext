@@ -31,6 +31,7 @@ _BUFFER_USAGES = (
     (BufferUsage.VERTEX, rhi.BufferUsage.VERTEX), (BufferUsage.INDEX, rhi.BufferUsage.INDEX),
     (BufferUsage.UNIFORM, rhi.BufferUsage.UNIFORM), (BufferUsage.STORAGE, rhi.BufferUsage.STORAGE),
     (BufferUsage.COPY_SRC, rhi.BufferUsage.COPY_SRC), (BufferUsage.COPY_DST, rhi.BufferUsage.COPY_DST),
+    (BufferUsage.INDIRECT, rhi.BufferUsage.INDIRECT),
 )
 
 _WRAPS = {WrapMode.REPEAT: 'repeat', WrapMode.CLAMP_TO_EDGE: 'clamp', WrapMode.MIRROR_REPEAT: 'mirror'}
@@ -131,7 +132,7 @@ class WebGPUResources:
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None,
                       hint: BufferHint = BufferHint.STATIC) -> WebGPUBuffer:
         """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``; ``hint`` is not used."""
-        unsupported = usage & (BufferUsage.PIXEL_PACK | BufferUsage.PIXEL_UNPACK | BufferUsage.TEXEL | BufferUsage.INDIRECT)
+        unsupported = usage & (BufferUsage.PIXEL_PACK | BufferUsage.PIXEL_UNPACK | BufferUsage.TEXEL)
         if unsupported:
             raise DeviceUnavailable('WebGPU has no buffer usage %s' % (unsupported,))
         flags = rhi.BufferUsage(0)

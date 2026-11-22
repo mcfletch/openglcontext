@@ -48,6 +48,7 @@ class BufferUsage(enum.Flag):
     STORAGE = enum.auto()
     COPY_SRC = enum.auto()
     COPY_DST = enum.auto()
+    INDIRECT = enum.auto()
 
 
 class TextureUsage(enum.Flag):
@@ -316,19 +317,28 @@ class RenderPassEncoder(abc.ABC):
         """Read vertex buffer ``slot`` from ``buffer``."""
 
     @abc.abstractmethod
-    def set_index_buffer(self, buffer: Buffer) -> None:
-        """Read 32-bit indices from ``buffer``."""
+    def set_index_buffer(self, buffer: Buffer, format: str = 'uint32') -> None:
+        """Read indices of ``format`` (``uint16`` or ``uint32``) from ``buffer``."""
 
     @abc.abstractmethod
-    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
-        """Draw ``vertex_count`` vertices in order, ``instance_count`` times.
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
+             first_vertex: int = 0) -> None:
+        """Draw ``vertex_count`` vertices from ``first_vertex``, ``instance_count`` times.
 
         A shader's instance index starts at ``first_instance`` and counts up from there.
         """
 
     @abc.abstractmethod
-    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
-        """Draw ``index_count`` indices of the bound index buffer, ``instance_count`` times from ``first_instance``."""
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0, *,
+                     first_index: int = 0, base_vertex: int = 0) -> None:
+        """Draw ``index_count`` indices of the bound index buffer from ``first_index``, ``instance_count`` times from ``first_instance``.
+
+        ``base_vertex`` is added to each index before it reads a vertex.
+        """
+
+    @abc.abstractmethod
+    def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
+        """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
 
 
 class Readback(abc.ABC):

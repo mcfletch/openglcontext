@@ -102,15 +102,16 @@ OpenGLContext/
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
 │   │                 # arithmetic, the buffer, texture, sampler, vertex array
-│   │                 # and program objects and the pipeline state cache, over a
-│   │                 # binding the backend hands in
+│   │                 # and program objects, the draw verbs and meshes and the
+│   │                 # pipeline state cache, over a binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe,
 │   │                 # uniform buffers and block binding
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
-│                     # and wraps it in the shared resource protocols
+│                     # and wraps it in the shared resource protocols; its
+│                     # draws record into a render pass
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -476,6 +477,9 @@ OpenGLContext/
 │   ├── depthprobe.py # Depth read where the API cannot read it: the byte
 │   │                 # encoding and the probe's interface
 │   ├── device.py     # The device interface: enums, descriptions, protocols
+│   ├── draws.py      # draw_arrays, draw_elements, multi_draw_*, draw_indirect and
+│   │                 # create_mesh (a vertex array or vertex buffers with a
+│   │                 # topology), on the current backend -- docs/renderapi.rst#draws
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
 │   ├── programs.py   # Programs from stage sources: create_program, ProgramObject

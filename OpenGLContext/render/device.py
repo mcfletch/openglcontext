@@ -241,6 +241,22 @@ class IndexFormat(enum.Enum):
     UINT16 = 'uint16'
     UINT32 = 'uint32'
 
+    @property
+    def size(self) -> int:
+        """The bytes one index takes."""
+        return 2 if self is IndexFormat.UINT16 else 4
+
+    @classmethod
+    def from_component_type(cls, code: int) -> IndexFormat:
+        """The index format of a component type as glTF numbers them (and the GL family does): 5123 unsigned short, 5125 unsigned int
+
+        ``ValueError`` for another type, which no draw reads indices as.
+        """
+        try:
+            return _INDEX_TYPES[int(code)]
+        except KeyError:
+            raise ValueError('%r is not an index type: 5123 (unsigned short) or 5125 (unsigned int)' % (code,)) from None
+
 
 class FilterMode(enum.Enum):
     """How a sampler reads between texels."""
@@ -310,13 +326,41 @@ class BlendOperation(enum.Enum):
 
 
 class PrimitiveTopology(enum.Enum):
-    """How a draw's vertices make primitives."""
+    """How a draw's vertices make primitives.
+
+    ``LINE_LOOP``, ``TRIANGLE_FAN`` and ``PATCH_LIST`` (tessellation patches) are the GL family's
+    alone: a WebGPU pipeline has no such topology, and a draw that names one raises
+    :class:`DeviceUnavailable` there.
+    """
 
     POINT_LIST = 'point-list'
     LINE_LIST = 'line-list'
     LINE_STRIP = 'line-strip'
+    LINE_LOOP = 'line-loop'
     TRIANGLE_LIST = 'triangle-list'
     TRIANGLE_STRIP = 'triangle-strip'
+    TRIANGLE_FAN = 'triangle-fan'
+    PATCH_LIST = 'patch-list'
+
+    @classmethod
+    def from_mode(cls, mode: int) -> PrimitiveTopology:
+        """The topology of a primitive ``mode`` as glTF numbers them (and the GL family does): 0 points to 6 triangle fan, 14 patches
+
+        ``ValueError`` for a number that names no primitive.
+        """
+        try:
+            return _PRIMITIVE_MODES[int(mode)]
+        except KeyError:
+            raise ValueError('%r is not a primitive mode' % (mode,)) from None
+
+
+_PRIMITIVE_MODES = {
+    0: PrimitiveTopology.POINT_LIST, 1: PrimitiveTopology.LINE_LIST, 2: PrimitiveTopology.LINE_LOOP,
+    3: PrimitiveTopology.LINE_STRIP, 4: PrimitiveTopology.TRIANGLE_LIST, 5: PrimitiveTopology.TRIANGLE_STRIP,
+    6: PrimitiveTopology.TRIANGLE_FAN, 14: PrimitiveTopology.PATCH_LIST,
+}
+
+_INDEX_TYPES = {5123: IndexFormat.UINT16, 5125: IndexFormat.UINT32}
 
 
 class CullMode(enum.Enum):

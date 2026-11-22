@@ -239,15 +239,25 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(buffer, _Buffer)
         self._pass.set_vertex_buffer(slot, buffer.wgpu)
 
-    def set_index_buffer(self, buffer: rhi.Buffer) -> None:
+    def set_index_buffer(self, buffer: rhi.Buffer, format: str = 'uint32') -> None:
         assert isinstance(buffer, _Buffer)
-        self._pass.set_index_buffer(buffer.wgpu, 'uint32')
+        self._pass.set_index_buffer(buffer.wgpu, format)
 
-    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
-        self._pass.draw(vertex_count, instance_count, first_instance=first_instance)
+    def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
+             first_vertex: int = 0) -> None:
+        self._pass.draw(vertex_count, instance_count, first_vertex=first_vertex, first_instance=first_instance)
 
-    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0) -> None:
-        self._pass.draw_indexed(index_count, instance_count, first_instance=first_instance)
+    def draw_indexed(self, index_count: int, instance_count: int = 1, first_instance: int = 0, *,
+                     first_index: int = 0, base_vertex: int = 0) -> None:
+        self._pass.draw_indexed(index_count, instance_count, first_index=first_index, base_vertex=base_vertex,
+                                first_instance=first_instance)
+
+    def draw_indirect(self, buffer: rhi.Buffer, offset: int = 0, indexed: bool = False) -> None:
+        assert isinstance(buffer, _Buffer)
+        if indexed:
+            self._pass.draw_indexed_indirect(buffer.wgpu, offset)
+        else:
+            self._pass.draw_indirect(buffer.wgpu, offset)
 
 
 def _dtype_of(format: str) -> Any:
@@ -498,7 +508,8 @@ class WebGPUDevice(rhi.Device):
         flags = 0
         for flag, name in ((rhi.BufferUsage.VERTEX, 'VERTEX'), (rhi.BufferUsage.INDEX, 'INDEX'),
                            (rhi.BufferUsage.UNIFORM, 'UNIFORM'), (rhi.BufferUsage.STORAGE, 'STORAGE'),
-                           (rhi.BufferUsage.COPY_SRC, 'COPY_SRC'), (rhi.BufferUsage.COPY_DST, 'COPY_DST')):
+                           (rhi.BufferUsage.COPY_SRC, 'COPY_SRC'), (rhi.BufferUsage.COPY_DST, 'COPY_DST'),
+                           (rhi.BufferUsage.INDIRECT, 'INDIRECT')):
             if flag in usage:
                 flags |= getattr(wgpu.BufferUsage, name)
         if data is not None:

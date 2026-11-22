@@ -33,6 +33,12 @@ class WebGPUBackend:
 
         return WebGPUResources(device)
 
+    def draws(self, encoder: Any) -> Any:
+        """The draw verbs and meshes, recording into ``encoder``, a render pass; see :mod:`OpenGLContext.backends.webgpu.draws`."""
+        from OpenGLContext.backends.webgpu.draws import PassDraws
+
+        return PassDraws(encoder)
+
     def create_device(self) -> Any:
         """A new :class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice` on the best adapter."""
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice

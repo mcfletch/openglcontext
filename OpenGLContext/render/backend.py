@@ -27,6 +27,7 @@ import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
+from OpenGLContext.render.draws import DrawBackend
 from OpenGLContext.render.device import DeviceUnavailable, UniformBlockLayout
 from OpenGLContext.render.programs import ProgramBackend
 from OpenGLContext.render.resources import ResourceBackend
@@ -48,7 +49,7 @@ class Backend(Protocol):
 
 
 
-class GLFamilyBackend(ResourceBackend, ProgramBackend, Backend, Protocol):
+class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, Backend, Protocol):
     """A backend whose API is driven by calls on the current context: desktop OpenGL and OpenGL ES.
 
     A WebGPU backend is not one; it makes a device (see :mod:`OpenGLContext.render.device`)
