@@ -262,10 +262,15 @@ class TestTextures:
         texture.generate_mipmaps()
         assert (texture.read(level=3, floats=False) == 200).all()
 
-    def test_try_generate_mipmaps_says_whether_the_chain_was_made(self, backend):
+    def test_try_generate_mipmaps_says_whether_the_chain_was_made(self, backend, monkeypatch):
         made = backend.create_texture(TextureDescription(8, 8, TextureFormat.RGBA8_UNORM, SAMPLED, mip_levels=4))
         assert made.try_generate_mipmaps() is True
-        assert backend.new_texture().try_generate_mipmaps() is False
+
+        def refused(self):
+            raise backend.resource_kit.api_error('the format has no chain to make')
+
+        monkeypatch.setattr(type(made), 'generate_mipmaps', refused)
+        assert made.try_generate_mipmaps() is False
 
     def test_sampling_is_set_on_the_texture(self, backend, api):
         texture = backend.new_texture()
