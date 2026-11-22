@@ -837,30 +837,130 @@ Not checked here, and how to check it:
 
 ## Why WebGPU frames are shorter than GL frames (measured 2026-11-22)
 
-Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench lock with the GPU
-quiet. CPU is the time `OnDraw` takes to return; wait is the time the GPU takes after that.
+Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench lock. CPU is the time `OnDraw`
+takes to return; wait is the time the GPU takes after that. Medians of three runs of each state, alternated
+with the others. Branch `gl-frame-cost`, cut from `rendering-backends` at bb26ff33.
 
-| Scene | GL CPU | GL wait | WebGPU CPU | WebGPU wait |
+The first measurement put engine GL at 2.0 to 3.0 times WebGPU on Vulkan in CPU and 2.6 to 5.4 times in wait, and wgpu's
+own OpenGL backend within 13 to 22 per cent of Vulkan, so the gap was in the engine's GL passes and not in the API. A GL frame
+made 25 to 111 GL calls costing 0.02 to 0.09 ms; everything else was Python between them: about 15,000 calls a frame for
+150 shapes, each of them asking a shape something it had been asked the frame before.
+
+### What was found, in the order it was removed
+
+Each is one commit with its own tests. The numbers are CPU and wait for a still camera, one cell for each scene, no shadows,
+sun shadow, points lines and text, bloom.
+
+| State | no shadows | sun shadow | points, lines, text | bloom |
 |---|---|---|---|---|
-| no shadows | 3.88 ms | 0.62 ms | 1.20 ms | 0.13 ms |
-| sun shadow | 6.69 ms | 2.12 ms | 3.47 ms | 1.00 ms |
+| before | 1.65, 0.48 | 4.25, 2.10 | 2.61, 1.03 | 2.05, 1.30 |
+| walk: a still scene validates no entry | 1.21, 0.28 | 3.43, 1.79 | 1.92, 1.19 | 1.49, 0.86 |
+| instanced groups: matrices and material array | 1.12, 0.50 | 3.44, 2.01 | 1.85, 0.67 | 1.44, 0.87 |
+| overlay: nothing shown measures no font | 1.09, 0.41 | 3.23, 1.80 | 1.92, 1.17 | 1.38, 0.85 |
+| records: a still view reads what it made | 0.67, 0.19 | 3.01, 2.02 | 1.84, 0.63 | 0.85, 0.33 |
+| shadows: a still view draws no cascade | 0.66, 0.20 | 0.85, 0.27 | 1.86, 0.81 | 0.87, 0.51 |
+| records: shapes sorted by the view | 0.66, 0.18 | 0.85, 0.29 | 1.29, 0.36 | 0.90, 0.34 |
+| shadows: a moving camera over still casters | 0.68, 0.19 | 1.07, 0.37 | 1.32, 0.78 | 0.88, 0.55 |
+| records: a moving view, from columns of the walk | 0.67, 0.19 | 0.83, 0.24 | 1.33, 0.67 | 0.89, 0.73 |
+| text: pixels_per_unit | 0.68, 0.20 | 0.84, 0.46 | 1.25, 0.29 | 0.87, 0.32 |
+| options: instancing read once | 0.65, 0.19 | 0.86, 0.41 | 1.28, 0.57 | 0.85, 0.58 |
+| WebGPU on Vulkan | 0.79, 0.16 | 1.63, 0.42 | 1.08, 0.17 | 1.09, 0.33 |
+| WebGPU on OpenGL | 0.94, 0.27 | 2.45, 1.52 | 1.26, 0.28 | 1.42, 0.50 |
 
-Most of the gap is CPU time in Python, not the graphics API. A cProfile of 40 GL frames of the
-first scene (inflated by the profiler, ranked by share) puts `build_instance_groups` at 40% of
-the frame, the scene walk `_walkPaths` at 16%, and attribute and cache lookups per shape
-(`getattr`, `cache.getData`, `physicalmaterial` field reads) the rest; GL calls are not in the
-top of the list. The WebGPU pass keeps what a shape draws with (mesh, material block, texture,
-order) on the shape's cache holder until a field changes, works out the model-view and normal
-matrices of every shape in one NumPy call, and makes about 60 wgpu calls a frame. The GL pass
-recomputes the instance grouping, signatures and material state for every shape every frame.
+The wait varies by 0.2 to 0.4 ms from one process to the next in the scenes with many calls (the three runs of
+points, lines and text waited 0.35, 0.57 and 0.72 ms at the end), so a row's wait is read with that spread.
 
-So a faster GL is available without leaving GL: apply the same per-shape cache and batched
-matrices to the GL passes. This is a performance item for after the extraction, since the
-seams move the code it touches (`passes/instancing.py`, `_flat.py`, `pbrpass.py`); the
-extraction's draw seam (6) is where the per-shape state is built once for every backend. Vulkan
-(through wgpu) against GL driver time is a smaller part: the GPU wait is 0.1 to 0.6 ms in the
-simple scene and 1.0 to 2.1 ms with shadows, and the shadow scene's GL wait is the only place a
-driver difference could be hiding.
+1. The walk validated every shape every frame. `_walkPaths` asked each of 151 paths for its state, its volume and the
+   volume's corners (`AABoundingBox.getPoints` worked out two tuples of numpy scalars to answer), 0.25 ms of a 1.6 ms frame,
+   and `greatestDepth` asked every record for its corners again, 0.19 ms. The walk now compares two lists by identity (each path's
+   matrix holder against the matrix its entry was made from) while `shapestate.generation()` is the value it was made at, and
+   bounding volumes move the generation when they are cleared or a field of a box is set. `GatheredPaths.unbounded` answers `greatestDepth`.
+   Share of the gap: 44 per cent of no shadows, 24 of sun shadow, 52 of points lines and text, 47 of bloom.
+2. Instanced groups stacked a matrix per record through `np.asarray` and `record_placements` (450 calls a frame) and packed
+   and compared their material array every frame. Records whose nodes stand for no placement set are stacked in one call, and the
+   packed array is kept on the group with the stamp of its table. 9 per cent of no shadows.
+3. The overlay measured its font and laid out its layers in a frame with nothing on it (0.11 ms). 3 per cent.
+4. The records. `renderSet` asked each shape for its sort key, built a tuple and sorted; `opaqueDrawOrder` read each record's
+   appearance twice and compared keys through a lambda; `transmissiveRecords`, `scatterRecords`, the winding of each matrix and the instance
+   grouping's node list were each made from the records again. A record set is answered again while the walk, the view matrix, the frustum
+   planes, the layer mask, the projection and the viewport are the same, and keeps what the stages make from it (`RenderSet.derive`). Shapes
+   whose key a state holds are keyed from the walk (`PLAIN_SORT_KEY`, and `BY_VIEW` for blended and soft-edged shapes, whose key is
+   made from their fields and the view). 42 per cent of no shadows, 6 of sun shadow, 44 of bloom, and with the by-view keys 43 of points lines and text.
+5. The shadow pass fitted two cascades, culled the casters and drew both cascades into the maps every frame, a still one included
+   (1.9 ms of 4.3), and made 3 `glGetIntegerv` and 3 `glBufferData` calls a frame. A directional light now answers the same binding while its
+   light, the camera, the occluder points, the caster signature and the settings are as the frame before left them, and the layers are intact. The
+   still frame makes 32 GL calls instead of 69. 64 per cent of the gap of sun shadow. The `shadowFarInterval` tests, which counted a still
+   view's cascades, move the camera a little each frame.
+6. A moving camera. The fit, the cull and the cascades' reach worked out per-caster lists each frame; `look_at_matrix`,
+   `frustum_corners_world` and `_extend_near_for_casters` made 20 to 40 numpy calls on three-vectors; the opaque order, the classifiers and the frustum
+   test read every record. They read arrays kept with the caster pool and columns kept with the walk (`_casterBoxes`, `_casterCorners`, `RenderSet.rows`, `blended`, `depths`).
+7. `pbrpass.instancing_is_enabled` read `os.environ` each call, `renderoptions.definition` imported a module each call and
+   `pillowtext.pixels_per_unit` made four numpy products: 0.07 ms.
+
+### Camera that moves every frame
+
+A moving camera leaves the maps, the records and the order to be made again. CPU and wait:
+
+| Scene | before | now | WebGPU on Vulkan | WebGPU on OpenGL |
+|---|---|---|---|---|
+| no shadows | 1.40, 0.30 | 0.90, 0.27 | 0.80, 0.18 | 1.24, 0.22 |
+| sun shadow | 3.93, 2.01 | 2.24, 1.87 | 1.63, 0.86 | 1.94, 1.57 |
+| points, lines, text | 2.32, 1.13 | 1.65, 0.83 | 1.07, 0.18 | 1.21, 0.31 |
+| bloom | 1.69, 0.55 | 1.10, 0.49 | 1.14, 0.37 | 1.27, 0.36 |
+
+### Against the target of 20 per cent
+
+A still camera: CPU is within 20 per cent of WebGPU on Vulkan in every scene (0.82, 0.53, 1.19 and 0.78 times). Wait is within
+20 per cent in no shadows (0.19 against 0.16) and sun shadow (0.41 against 0.42); it is 3.4 times in points lines and text and 1.8 times in bloom
+at the medians; the least waits seen in separate runs, 0.23 and 0.29 ms, are 1.4 and 0.9 times.
+
+A moving camera: no shadows 1.13 times and bloom 0.96 times in CPU; sun shadow 1.37 times and points lines and text 1.54 times.
+
+What is left, and why:
+
+- Mesa's threaded GL dispatch is not the cause of the wait: with `mesa_glthread=false` no shadows, sun shadow, points lines and
+  text and bloom waited 0.18, 0.27 to 0.29, 0.23 to 0.88 and 0.29 to 0.61 ms against 0.19 to 0.20, 0.25 to 0.45, 0.28 to 0.79 and 0.34 to 0.40 with it. The GPU time of the
+  frame is 0.10, 0.14 and 0.20 ms for the plain scene, points lines and text, and bloom by GL timer queries and 0.09, 0.10 and 0.26 ms
+  by WebGPU timestamps on Vulkan.
+- A moving camera over shadows waits 1.6 to 2.5 ms on GL, 1.1 to 1.6 ms through wgpu's OpenGL backend (the same driver, none of the engine's code) and 0.4 to 0.9 ms on
+  Vulkan. GL timer queries give 0.27 ms for the two depth passes and 0.5 to 0.6 ms for the lit pass reading the maps, against 0.23 ms for all of
+  WebGPU's frame by timestamps. A 32-bit float depth array changed neither figure. A still camera skips the passes and the wait is
+  0.41 ms. The engine's two cascades at 2048 by 2048 and the 3 by 3 taps are those of the WGSL.
+- A shape drawn alone costs 54 microseconds of Python (`Shape.Render`, `configure_appearance`, the uniform sets, the geometry's draw state; about 600 Python calls, of which 100 are
+  `getattr`) against 9 on WebGPU. With `instancing` off, or for geometry that has no twin, 150, 500 and 1500 spheres take 8.2, 30.6 and
+  91.9 ms against 1.5, 3.8 and 13.8 ms. Points lines and text draw eight shapes this way. This is the largest GL cost left and is a
+  rework of the per-shape draw path (one record of what a draw sets, made once from a shape's state); it was not started.
+
+### Decisions for the maintainer
+
+- A directional light's cascades are not drawn in a frame whose inputs are those of the frame before. The picture is the same (the
+  tests draw both and compare), and `shadowFarInterval` now matters only for a view that moves.
+- `OPENGLCONTEXT_INSTANCING` is read once for the PBR pass, as it already was for the VRML97 pass and as the other start-up switches are.
+- No shadow filter, resolution or cascade count was changed.
+
+### GL calls a frame, still camera
+
+| Scene | before | now |
+|---|---|---|
+| no shadows | 25 | 25 |
+| sun shadow | 69 | 32 |
+| points, lines, text | 75 | 75 |
+| bloom | 111 | 111 |
+
+The calls cost 0.02 to 0.05 ms a frame in this binding.
+
+### Other scenes, GL, no shadows, CPU and wait (before, now; WebGPU on Vulkan), still and moving camera
+
+| Shapes | Instanced, still | Instanced, moving | Alone, still | Alone, moving |
+|---|---|---|---|---|
+| 150 | 1.84, 0.39 to 0.93, 0.16 (0.79, 0.12) | 1.85, 0.40 to 1.17, 0.16 | 9.30, 0.65 to 8.17, 0.65 (1.51, 0.46) | 8.71, 0.78 to 8.72, 0.69 |
+| 500 | 4.72, 0.93 to 1.59, 0.52 (1.43, 0.15) | 5.30, 0.94 to 2.44, 0.94 | 32.40, 0.62 to 30.60, 0.58 (3.80, 0.68) | 33.28, 0.61 to 30.63, 0.65 |
+| 1500 | 14.32, 1.76 to 3.75, 1.80 (3.93, 1.01) | 14.83, 1.95 to 5.06, 1.72 | 104.11, 0.50 to 91.89, 0.45 (13.81, 0.89) | 105.79, 0.49 to 92.24, 0.58 |
+
+Crowd of skinned figures on GL (57 joints, 4096 vertices, 640 by 360, `tests/helpers/_crowd_api_perf_harness.py`, `Crowd.update` plus the draw to the end of the
+GPU's work, median of three alternating runs of 60 frames), update + draw in ms, before to now: 100 figures posed on the processor 10.3 to 6.0, on the GPU 6.6 to 2.3;
+1000 figures posed on the processor 51.9 to 30.9, on the GPU 26.6 to 12.1. The terrain, vegetation and particle scenes were not run again; the code they draw through that
+changed is the walk, the record set and `instance_matrices`.
 
 ## Spikes (phase 0)
 

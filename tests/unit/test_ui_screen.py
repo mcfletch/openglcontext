@@ -193,6 +193,26 @@ class TestDebugOverlay:
         assert not Loud().debugOverlay.visible
 
 
+class TestWhatIsShown:
+    def test_nothing_is_shown_with_no_layer_or_only_hidden_ones(self):
+        screen = Screen()
+        assert not screen.overlayShown()
+        screen.addHUDLayer(HUDLayer(visible=False))
+        assert not screen.overlayShown()
+
+    def test_a_visible_layer_is_shown(self):
+        screen = Screen()
+        screen.addHUDLayer(HUDLayer(visible=False))
+        screen.addHUDLayer(HUDLayer())
+        assert screen.overlayShown()
+
+    def test_a_context_with_an_open_screen_shows_it(self):
+        game = Game()
+        assert not game.overlayShown()
+        game.pushOverlay(Panel(title='Settings'))
+        assert game.overlayShown()
+
+
 class TestDrawingOrder:
     @pytest.mark.usefixtures('gl_context')
     def test_the_hud_is_drawn_under_the_screens(self, metrics):

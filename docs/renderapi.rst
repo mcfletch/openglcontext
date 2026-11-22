@@ -1117,6 +1117,124 @@ The ``webgpu`` job of ``.github/workflows/test.yml`` runs ``tests/unit/test_webg
 OpenGL backend on llvmpipe where its surfaceless EGL context works, so ``software:vulkan`` always runs, ``software:opengl`` where that adapter exists, and the others skip.  ``test_the_adapters_wgpu_offers_are_listed``
 prints the adapters wgpu found and, for each of the six pairings, ``runs`` or the adapters that were there instead, at the top of the log.
 
+.. _frame-cost:
+
+What a frame costs on each API
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+CPU is the time ``OnDraw`` takes to return and wait is the time the GPU takes after that, in milliseconds. The scene is 150 spheres of ten
+colours and a floor under a sun, 1280 by 720, drawn offscreen on a Radeon 8060S (Mesa 25.2.8, RADV and radeonsi), each figure the median of three
+runs alternated with the others under the bench lock. "Shadows" has two cascades, "extras" adds 3000 points, 200 line segments and
+five lines of text, and "bloom" turns the glow on. The engine's GL passes keep what a frame works out while its inputs are the same
+(:doc:`renderpasses`), so a still camera and a camera that moves every frame are measured apart.
+
+.. list-table:: A still camera
+   :header-rows: 1
+
+   * - Scene
+     - GL before
+     - GL now
+     - WebGPU on Vulkan
+     - WebGPU on OpenGL
+   * - no shadows
+     - 1.65, 0.48
+     - 0.65, 0.19
+     - 0.79, 0.16
+     - 0.94, 0.27
+   * - sun shadow
+     - 4.25, 2.10
+     - 0.86, 0.41
+     - 1.63, 0.42
+     - 2.45, 1.52
+   * - points, lines, text
+     - 2.61, 1.03
+     - 1.28, 0.57
+     - 1.08, 0.17
+     - 1.26, 0.28
+   * - bloom
+     - 2.05, 1.30
+     - 0.85, 0.58
+     - 1.09, 0.33
+     - 1.42, 0.50
+
+.. list-table:: A camera that moves every frame
+   :header-rows: 1
+
+   * - Scene
+     - GL before
+     - GL now
+     - WebGPU on Vulkan
+     - WebGPU on OpenGL
+   * - no shadows
+     - 1.40, 0.30
+     - 0.90, 0.27
+     - 0.80, 0.18
+     - 1.24, 0.22
+   * - sun shadow
+     - 3.93, 2.01
+     - 2.24, 1.87
+     - 1.63, 0.86
+     - 1.94, 1.57
+   * - points, lines, text
+     - 2.32, 1.13
+     - 1.65, 0.83
+     - 1.07, 0.18
+     - 1.21, 0.31
+   * - bloom
+     - 1.69, 0.55
+     - 1.10, 0.49
+     - 1.14, 0.37
+     - 1.27, 0.36
+
+What is left, by measurement:
+
+- The GL wait varies from process to process by 0.2 to 0.4 ms in the scenes that issue many calls (the three runs of "points, lines, text" waited 0.35, 0.57
+  and 0.72 ms; WebGPU's waited 0.16 to 0.17). With Mesa's threaded GL dispatch off (``mesa_glthread=false``) the same scenes wait the same, so the dispatch thread is not the cause.
+  GL timer queries put the GPU time of the frame at 0.10, 0.14 and 0.20 ms (no shadows, points lines and text, bloom) where WebGPU's timestamps
+  say 0.09, 0.10 and 0.26.
+- A moving camera over shadows waits 1.6 to 2.5 ms on GL and 1.1 to 1.6 ms through wgpu's OpenGL backend, which is the same driver and
+  none of the engine's code, against 0.4 to 0.9 ms on Vulkan. GL timer queries put 0.27 ms of the engine's GPU time in the two depth
+  passes and 0.5 to 0.6 ms in the lit pass that reads them, where WebGPU's timestamps put the whole frame at 0.23 ms. A still camera leaves the maps as
+  they were, and the lit pass then takes 0.06 ms more than without shadows.
+- A shape drawn on its own, as every shape is with ``instancing`` off or when its geometry has no twin, costs 54 microseconds of Python
+  on GL and 9 on WebGPU: 150 spheres take 8.2 ms against 1.5, 500 take 30.6 against 3.8 and 1500 take 91.9 against 13.8. The shapes of
+  "points, lines, text" are such draws, and are most of what that scene spends over WebGPU's.
+
+.. list-table:: Spheres and a floor, no shadows, GL before and now against WebGPU on Vulkan with a still camera (CPU, wait)
+   :header-rows: 1
+
+   * - Shapes
+     - Instanced, before
+     - Instanced, now
+     - Instanced, WebGPU
+     - Each drawn alone, before
+     - Each drawn alone, now
+     - Each drawn alone, WebGPU
+   * - 150
+     - 1.84, 0.39
+     - 0.93, 0.16
+     - 0.79, 0.12
+     - 9.30, 0.65
+     - 8.17, 0.65
+     - 1.51, 0.46
+   * - 500
+     - 4.72, 0.93
+     - 1.59, 0.52
+     - 1.43, 0.15
+     - 32.40, 0.62
+     - 30.60, 0.58
+     - 3.80, 0.68
+   * - 1500
+     - 14.32, 1.76
+     - 3.75, 1.80
+     - 3.93, 1.01
+     - 104.11, 0.50
+     - 91.89, 0.45
+     - 13.81, 0.89
+
+A still frame of the 150-sphere scene makes 25 GL calls without shadows, 32 with a sun's shadow (69 before) and 111 with bloom;
+``tests/unit/test_frame_cost_calls.py`` holds each to a bound.
+
 .. _webgpu-material-maps:
 
 Material maps

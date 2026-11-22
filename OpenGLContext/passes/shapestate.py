@@ -26,7 +26,8 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'state_of', 'stateful', 'watch')
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'walk_effects', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+           'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
@@ -50,7 +51,7 @@ def environment_changed() -> None:
 
 
 def generation() -> int:
-    """A count that moves whenever a held state may answer differently from before
+    """A count that moves whenever a held state or a bounding volume may answer differently from before
 
     A grouping or a walk made at one value is the same grouping or walk at that value again.
     """
@@ -58,12 +59,35 @@ def generation() -> int:
 
 
 class _Holder(cache.CacheHolder):
-    """A holder that moves :func:`generation` as it is cleared"""
+    """A holder that moves :func:`generation` as it is cleared or dropped"""
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         global _changes
         _changes += 1
         super().clear(signal, sender)
+
+    def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
+        global _changes
+        _changes += 1
+        return super().__call__(signal, sender)
+
+
+def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a pydispatch receiver
+    """Move :func:`generation`: something a held table was read from has changed with no field set
+
+    A bounding volume's field, or a component written into a material's colour in place.
+    """
+    global _changes
+    _changes += 1
+
+
+def holder(client: Any, data: Any, key: Hashable) -> cache.CacheHolder:
+    """A holder in vrml's cache for ``client`` that moves :func:`generation` as it is cleared
+
+    For a value a table is read against, such as a shape's bounding volume,
+    so that a table made at one generation is the same at that generation again.
+    """
+    return _Holder(client, data, key, cache.CACHE)
 
 
 def watch(holder: cache.CacheHolder, node: Any) -> None:
@@ -97,6 +121,9 @@ def watch(holder: cache.CacheHolder, node: Any) -> None:
 class ShapeState:
     """The answers about one shape that hold until a field it was made from is set
 
+    ``by_view`` says whether, where there is no ``sort_fixed``, the sort key is made from the
+    shape's fields and the view alone, with no texture a pass has uploaded in it.
+
     ``batch`` holds a pass's answer to which instanced group the shape joins
     (:meth:`batched`); ``sort_fixed`` is the shape's whole sort key when
     nothing about the frame enters it, else None; ``drawing`` says whether the
@@ -108,7 +135,7 @@ class ShapeState:
     shape is drawn into the shadow maps.
     """
 
-    __slots__ = ('batch', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
                  'transmissive')
 
     def __init__(self, shape: Any) -> None:
@@ -126,6 +153,7 @@ class ShapeState:
             self.origin = placing() if placing is not None else None
         self._probe(geometry, appearance)
         self.sort_fixed = _fixed_sort_key(geometry, appearance)
+        self.by_view = self.sort_fixed is None and _sorts_by_view(appearance)
         material = getattr(appearance, 'material', None)
         self.transmissive = material is not None and getattr(material, 'transmission', 0.0) > 0.0
         self.scatters = material is not None and _scatters(material)
@@ -227,8 +255,35 @@ def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]
             return None
     if getattr(geometry, 'softEdges', False):
         return None
-    return (False, [], 0.0, [], None)
+    return PLAIN_SORT_KEY
 
+
+def _sorts_by_view(appearance: Any) -> bool:
+    """Whether the sort key of a shape with ``appearance`` is its fields' and the view's alone
+
+    The conditions of :func:`_fixed_sort_key` that read a texture a pass has uploaded, or an appearance that
+    makes the key itself, are the ones that leave it to the frame.
+    """
+    from OpenGLContext.scenegraph.appearance import Appearance  # noqa: PLC0415 the scenegraph imports the passes' modules
+    from OpenGLContext.scenegraph.texturelayers import drawn_singly  # noqa: PLC0415 as above
+
+    appearance = _standing(appearance)
+    if appearance:
+        appearance = protofunctions.stands_for(appearance)
+        if type(appearance).sortKey is not Appearance.sortKey:
+            return False
+        if appearance.texture and not drawn_singly(appearance.texture):
+            return False
+    return True
+
+
+#: What a walk holds for a shape whose sort key is made from its fields and the view alone: a record set
+#: of such shapes is the same one while the view is.
+BY_VIEW: Any = object()
+
+#: The sort key of every opaque shape that draws no texture of its own: the one object, so a run of
+#: records is known to be in order by a comparison of identities.
+PLAIN_SORT_KEY: tuple[Any, ...] = (False, [], 0.0, [], None)
 
 _STATEFUL: dict[type, bool] = {}
 _HAS_STATE: dict[type, bool] = {}
@@ -244,6 +299,48 @@ def has_state(node: Any) -> bool:
     return found
 
 
+def all_shapes(records: Any) -> bool:
+    """Whether every record of ``records`` has a shape for its node, whose answers a state holds
+
+    Held with the records where they are a :class:`~OpenGLContext.passes._flat.RenderSet`: that
+    answer is the one a stage may read ``derive()`` against.
+    """
+    derive = getattr(records, 'derive', None)
+    if derive is None:
+        return False
+    found: bool = derive('shapes', lambda: all(has_state(record[5]) for record in records))
+    return found
+
+
+def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
+    """Whether any shape of a walk's table transmits light, and whether any scatters it, as ``(shapes, transmits, scatters)``
+
+    ``shapes`` is whether every node of the table is a shape; where it is not, the other two are True,
+    since a node that is not a shape has no state to say. Held with the table, which lasts while no state
+    of its shapes changes.
+    """
+    def work() -> tuple[bool, bool, bool]:
+        nodes = walked.nodes
+        if not all(has_state(node) for node in nodes):
+            return False, True, True
+        states = [state_of(node) for node in nodes]
+        return True, any(state.transmissive for state in states), any(state.scatters for state in states)
+    found: tuple[bool, bool, bool] = walked.derive('effects', work)
+    shapes, transmits, scatters = found
+    return shapes, transmits, scatters
+
+
+def derived(records: Any, key: Hashable, make: Callable[[], Any]) -> Any:
+    """What ``make()`` answers from ``records``, kept with them while they are held and all shapes
+
+    The answer to ``key`` for a :class:`~OpenGLContext.passes._flat.RenderSet` of shapes is worked
+    out once for as long as that set is the one answered; any other list of records is worked out each time.
+    """
+    if all_shapes(records):
+        return records.derive(key, make)
+    return make()
+
+
 def stateful(node: Any) -> bool:
     """Whether the state of ``node`` says whether it draws and where its geometry is placed from
 
@@ -256,6 +353,24 @@ def stateful(node: Any) -> bool:
         from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports this module
         found = _STATEFUL[kind] = (issubclass(kind, Shape) and kind.drawsNothing is Shape.drawsNothing
                                    and kind.meshOrigin is Shape.meshOrigin)
+    return found
+
+
+_SORTS_BY_STATE: dict[type, bool] = {}
+
+
+def sorts_by_state(node: Any) -> bool:
+    """Whether the sort key of ``node`` is its state's ``sort_fixed`` where that is not None
+
+    True of a shape that answers :meth:`~OpenGLContext.scenegraph.shape.Shape.sortKey` as
+    ``Shape`` does and has no declared set of placements to ask the frustum about.
+    """
+    kind = type(node)
+    found = _SORTS_BY_STATE.get(kind)
+    if found is None:
+        from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports this module
+        found = _SORTS_BY_STATE[kind] = (issubclass(kind, Shape) and kind.sortKey is Shape.sortKey
+                                         and not hasattr(kind, 'visiblePlacements'))
     return found
 
 

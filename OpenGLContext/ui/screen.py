@@ -181,6 +181,13 @@ class ScreenMixin(object):
                 self.triggerRedraw()
                 return
 
+    def overlayShown(self) -> bool:
+        """Whether any HUD layer is visible: what there is to lay out and draw"""
+        return any(layer.visible for layer in self.hudLayers)
+
+    #: Whether the overlay's font was measured once, which builds its atlas.
+    _overlayMeasured = False
+
     def renderShaderOverlay(self, pass_: Any) -> None:
         """Draw the HUD and any screens over the finished frame.
 
@@ -188,8 +195,14 @@ class ScreenMixin(object):
         program current.  Everything is drawn through one
         :class:`~OpenGLContext.ui.draw.OverlayRenderer`, so a whole HUD and the
         screen over it are two or three draw calls rather than one per element.
+
+        A frame with nothing shown measures nothing, after the first frame has built the font
+        atlas that the first screen to open measures against.
         """
+        if self._overlayMeasured and not self.overlayShown():
+            return
         metrics = self.overlayMetrics()
+        self._overlayMeasured = True
         if metrics is None:
             return
         now = systemtime.systemTime()

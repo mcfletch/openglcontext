@@ -26,7 +26,7 @@ from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star imp
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import light as light_module
-from OpenGLContext.passes import shadowmath
+from OpenGLContext.passes import shadowmath, shapestate
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN
 from OpenGLContext.passes.shadowmath import (
     SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
@@ -76,6 +76,19 @@ def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
     low, high = points[:, :3].min(axis=0), points[:, :3].max(axis=0)
     return (low + high) * 0.5, (high - low) * 0.5
 
+
+
+class _CasterBoxes:
+    """The boxes of a list of casters' volumes: which records they are, and each box's centre, half-extents and world matrix"""
+
+    __slots__ = ('boxed', 'centres', 'halves', 'matrices', 'others')
+
+    def __init__(self, boxed: list[int], others: list[int], centres: Any, halves: Any, matrices: Any) -> None:
+        #: The positions of the records whose volume is a box.
+        self.boxed = boxed
+        #: The positions of the records whose volume is another kind, asked for itself.
+        self.others = others
+        self.centres, self.halves, self.matrices = centres, halves, matrices
 
 
 class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
@@ -133,6 +146,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # and bounding volumes, so they are recomputed only when a caster moves
     # (detected via _casterSignature), not on every camera move.
     _caster_sig: Optional[tuple] = None
+    #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
+    _caster_pool: Optional[tuple[Any, Optional[bytes], list]] = None
     _caster_points_raw: Optional[np.ndarray] = None
     _caster_aabb: Optional[np.ndarray] = None
     #: Each directional light's last cascades, by slot, made on first use: what
@@ -143,6 +158,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     #: the same object while its shape is unchanged, so this is worked out
     #: once per shape rather than once per light per frame.
     _local_boxes: Optional[dict[int, tuple[Any, Any]]] = None
+    #: The caster list :meth:`_casterBoxes` last made arrays for, with them.
+    _caster_boxes: Optional[tuple[list, _CasterBoxes]] = None
+    #: The occluder list :meth:`_casterCorners` last made corners for, with them.
+    _caster_corners: Optional[tuple[list, tuple[list[int], list[int], Optional[np.ndarray]]]] = None
     #: What each individual caster's geometry came out as, so that one thing
     #: moving does not re-derive the rest. Two frames' worth, turned over by
     #: :meth:`_turnOverCasterGeometry`. See :meth:`_casterWorldGeometry`.
@@ -155,6 +174,17 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # valid and the depth pass can be skipped. Directional maps re-fit to the
     # camera every frame and are never entered here.
     _depth_map_cache: Optional[dict] = None  # type: ignore[assignment]  # base infers None (assigned in disposeShadowMaps); precise type here
+    #: What each directional light's last cascades drew, by depth layer: ``(key, binding)``, where the key is
+    #: everything the layers were drawn from. The same key finds the layers as they were and the binding is
+    #: answered again. Dropped with the maps; a layer another light draws into is dropped from it.
+    _directional_held: Optional[dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]] = None
+
+    @property
+    def _directional_memo(self) -> dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]:
+        """What each depth layer was last drawn from, made on first use"""
+        if self._directional_held is None:
+            self._directional_held = {}
+        return self._directional_held
 
     # Depth-pass instance grouping, cached across frames + lights. The
     # group/single partition depends only on the caster set (geometry keys), so a
@@ -186,7 +216,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # visual gain. This keeps the opted-out geometry out of the cascade fit /
         # camera-visible occluder set; the depth-pass caster pool excludes it in
         # _shadowCasterRecords, so it is skipped there too.
-        toRender = [r for r in toRender if casts_shadow(r[5])]
+        toRender, occluder_points = self._visibleCasters(toRender)
 
         caps = self._ensureShadowCaps()
         self._applyPerLightShadowSettings(caps)
@@ -199,9 +229,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
         camera_view = np.asarray(self.getModelView(), dtype='d')
         camera_proj = np.asarray(self.projection, dtype='d')
-        # Fit the cascades to the camera-visible geometry (resolution follows what
+        # The cascades are fitted to the camera-visible geometry (resolution follows what
         # you can see)...
-        occluder_points = self._occluderPoints(toRender) if toRender else None
         # ...but the caster POOL must not be limited to the camera frustum: an
         # object behind the camera can still cast a shadow onto visible geometry
         # (walk forward past a column and its shadow must not pop out). Refresh the
@@ -251,6 +280,18 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 binding['intensity'] = shadow_intensity(light_node)
                 self._shadow_bindings.append(binding)
                 slot += 1
+
+    def _visibleCasters(self, toRender: list) -> tuple[list, Optional[np.ndarray]]:
+        """The camera-visible records that cast a shadow, and their world points for fitting the cascades
+
+        Held with a set of records that is held (:class:`~OpenGLContext.passes._flat.RenderSet`)
+        while every record is a shape, whose answer is its state's.
+        """
+        def work() -> tuple[list, Optional[np.ndarray]]:
+            casting = [r for r in toRender if casts_shadow(r[5])]
+            return casting, (self._occluderPoints(casting) if casting else None)
+        found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work)
+        return found
 
     def bindShadowUniforms(self, fitted: bool = True) -> None:
         """Bind rendered shadow maps onto every shadow-receiving program.
@@ -379,6 +420,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # binding keeps the light's own matrices, and bindShadowUniforms folds in
         # the camera of each view it is drawn for.
         if not self._depthMapFresh(light_node, raw_transform, (smap.texture, layer)):
+            # What a directional light left in the layer is gone.
+            self._directional_memo.pop((smap.texture, layer), None)
             if not smap.bind_layer(layer, self.shadow_resolution, self._array_layers()):
                 return None
             occluders = self._cullOccluders(self._toRender_cache, view, proj)
@@ -410,6 +453,19 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         splits = shadowmath.cascade_splits(near, far, count)
         smap = self._shared_map()
         base_layer = slot * self.shader_program.MAX_CASCADES
+        interval = max(1, int(renderoptions.number(
+            self, 'shadowFarInterval',
+            renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True))))
+        # The cascades are fitted to the camera and the casters, so the layers a light drew last
+        # frame hold what this frame would draw while those, the light and the layers are as they were.
+        memo_key = None
+        if interval == 1:
+            memo_key = (light_node, direction.tobytes(), camera_view.tobytes(), camera_proj.tobytes(),
+                        occluder_points.tobytes(), self._caster_sig, count, near, far, distance,
+                        self.shadow_resolution, self._array_layers(), light_depth_bias(light_node))
+            remembered = self._directional_memo.get((smap.texture, base_layer))
+            if remembered is not None and remembered[0] == memo_key:
+                return remembered[1]
         # Per-caster AABBs of the whole caster pool (not just the camera-visible
         # occluders): each cascade's ortho is fitted to the receiver frustum, so an
         # up-sun caster would be clipped by the near plane and its shadow vanish.
@@ -418,9 +474,6 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         caster_bounds = self._caster_aabb
         # Build every cascade's (view, proj) up front, collecting the receiver
         # corners of all cascades.
-        interval = max(1, int(renderoptions.number(
-            self, 'shadowFarInterval',
-            renderoptions.env_number('OPENGLCONTEXT_SHADOW_FAR_INTERVAL', 1, integer=True))))
         kept = self._cascadesKept(slot, direction, count, smap) if interval > 1 else None
         cascades = []
         all_corners = []
@@ -473,6 +526,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         biases = []
         texel_bias = light_depth_bias(light_node)
         try:
+            # What a spot or another light left in the layers is gone.
+            if self._depth_map_cache:
+                self._depth_map_cache.pop((smap.texture, base_layer), None)
             for c, (view, proj, far_d, reused) in enumerate(cascades):
                 if not reused:
                     if not smap.bind_layer(base_layer + c, self.shadow_resolution, self._array_layers()):
@@ -493,8 +549,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             smap.unbind()
         if interval > 1:
             self._keepCascades(slot, direction, smap, cascades)
-        return {'kind': 'directional', 'slot': slot, 'light_index': light_index,
-                'lights': lights, 'splits': cascade_splits, 'biases': biases, 'fade': fade}
+        binding = {'kind': 'directional', 'slot': slot, 'light_index': light_index,
+                   'lights': lights, 'splits': cascade_splits, 'biases': biases, 'fade': fade}
+        if memo_key is not None:
+            self._directional_memo[(smap.texture, base_layer)] = (memo_key, binding)
+        return binding
 
     def _cascadeDue(self, cascade: int, interval: int) -> bool:
         """Whether ``cascade``, beyond the nearest, is drawn in this frame's turn.
@@ -660,13 +719,41 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             frust = frustum_module.Frustum.fromViewingMatrix(mp.astype('f'), normalize=1)
         except Exception:
             return toRender
-        from OpenGLContext.scenegraph.boundingvolume import BoundingBox
+        boxes = self._casterBoxes(toRender)
+        keep = [True] * len(toRender)
+        for index in boxes.others:
+            record = toRender[index]
+            try:
+                keep[index] = bool(record[3].visible(frust, record[2].astype('f')))
+            except Exception:
+                keep[index] = True
+        if boxes.boxed:
+            outside = frustum_module.boxes_outside(
+                boxes.centres, boxes.halves, boxes.matrices, np.asarray(frust.planes, dtype='d'))
+            for index, gone in zip(boxes.boxed, outside.tolist()):
+                keep[index] = not gone
+        if all(keep):
+            return toRender
+        out = [record for record, kept in zip(toRender, keep) if kept]
+        return out if out else toRender
+
+    def _casterBoxes(self, toRender: list) -> '_CasterBoxes':
+        """The boxes of ``toRender``'s volumes as the arrays a frustum test takes, kept for a list that is held
+
+        A list of casters is the same object while the casters are
+        (:meth:`_shadowCasterRecords`), so every cull of it in a frame, and in the frames after,
+        reads the arrays made once. A record with no volume is in neither group and is always kept.
+        """
+        held = self._caster_boxes
+        if held is not None and held[0] is toRender:
+            return held[1]
+        from OpenGLContext.scenegraph.boundingvolume import BoundingBox  # noqa: PLC0415 beside its use
         box_visible = BoundingBox.visible
         known = self._local_boxes
         if known is None or len(known) > 4 * len(toRender) + 64:
             known = self._local_boxes = {}
-        keep = [True] * len(toRender)
         boxed: list[int] = []
+        others: list[int] = []
         centres: list[Any] = []
         halves: list[Any] = []
         matrices: list[Any] = []
@@ -679,23 +766,19 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 if entry is None or entry[0] is not bvolume:
                     entry = known[id(bvolume)] = (bvolume, _local_box(bvolume, box_visible))
                 box = entry[1]
-                if box is not None:
-                    boxed.append(index)
-                    centres.append(box[0])
-                    halves.append(box[1])
-                    matrices.append(record[2])
+                if box is None:
+                    others.append(index)
                     continue
-                keep[index] = bool(bvolume.visible(frust, record[2].astype('f')))
+                boxed.append(index)
+                centres.append(box[0])
+                halves.append(box[1])
+                matrices.append(record[2])
             except Exception:
-                keep[index] = True
-        if boxed:
-            outside = frustum_module.boxes_outside(
-                np.asarray(centres), np.asarray(halves),
-                np.asarray(matrices, dtype='d'), np.asarray(frust.planes, dtype='d'))
-            for index, gone in zip(boxed, outside.tolist()):
-                keep[index] = not gone
-        out = [record for record, kept in zip(toRender, keep) if kept]
-        return out if out else toRender
+                continue
+        made = _CasterBoxes(boxed, others, np.asarray(centres), np.asarray(halves),
+                            np.asarray(matrices, dtype='d'))
+        self._caster_boxes = (toRender, made)
+        return made
 
     def _castsShadow(self, light_node: Any, caps: ShadowCapabilities) -> bool:
         if not getattr(light_node, 'shadows', True):
@@ -773,6 +856,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         among = self.layerMask(gathered)
         # A node a zone hides from the camera casts no shadow, as it is not drawn
         hidden = getattr(self, '_zoneHidden', None)
+        mask = None if among is None else np.asarray(among).tobytes()
+        held = self._caster_pool
+        if not hidden and held is not None and held[0] is gathered and held[1] == mask:
+            return held[2]
         records = []
         for index, (path, node, tmatrix, bvolume) in enumerate(zip(
                 gathered.paths, gathered.nodes, gathered.own, gathered.volumes)):
@@ -780,6 +867,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 if hidden and not self.zoneVisible(path):
                     continue
                 records.append((None, None, tmatrix, bvolume, path, node))
+        self._caster_pool = None if hidden else (gathered, mask, records)
         return records
 
     @staticmethod
@@ -818,7 +906,6 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         (per-caster world AABB corners) for the rest of the shadow pass.
         """
         records = self._shadowCasterRecords()
-        self._turnOverCasterGeometry()
         # Reuse hinges on _casterSignature's identity contract: an unmoved caster
         # yields the same signature (skip the rebuild), a moved one a fresh
         # signature (rebuild). See _casterSignature for what breaks it. The
@@ -831,6 +918,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         sig = self._casterSignature(records) + (
             (planes, planes.world.tobytes()) if planes else ())
         if sig != self._caster_sig:
+            self._turnOverCasterGeometry()
             self._caster_sig = sig
             self._caster_points_raw, self._caster_aabb = \
                 self._casterWorldGeometry(records)
@@ -995,13 +1083,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         A box outside any one face of the volume, with all eight corners, cannot shadow what the volume holds. A caster with no
         box is kept for every volume. The boxes are the memo's, so this costs one product and a comparison for the lot.
         """
-        entries = self._casterEntries(occluders)
-        boxed = [index for index, entry in enumerate(entries) if entry is not None]
+        boxed, unboxed, corners = self._casterCorners(occluders)
         if not boxed:
             return [list(occluders) for _view in views]
-        corners = np.ones((len(boxed), 8, 4))
-        corners[:, :, :3] = [boxes[3] for boxes in (entries[index] for index in boxed) if boxes is not None]
-        unboxed = [index for index, entry in enumerate(entries) if entry is None]
         result: list[list] = []
         for view, proj in views:
             clip = corners @ (np.asarray(view, dtype='d') @ np.asarray(proj, dtype='d'))
@@ -1010,6 +1094,24 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             keep = sorted([boxed[k] for k in np.nonzero(~outside)[0]] + unboxed)
             result.append([occluders[index] for index in keep])
         return result
+
+    def _casterCorners(self, occluders: list) -> tuple[list[int], list[int], Optional[np.ndarray]]:
+        """The positions of the occluders that have a box, of those that have none, and the boxes' corners as ``(B,8,4)``
+
+        Kept for an occluder list that is held, as :meth:`_casterBoxes` keeps its arrays.
+        """
+        held = self._caster_corners
+        if held is not None and held[0] is occluders:
+            return held[1]
+        entries = self._casterEntries(occluders)
+        boxed = [index for index, entry in enumerate(entries) if entry is not None]
+        corners = None
+        if boxed:
+            corners = np.ones((len(boxed), 8, 4))
+            corners[:, :, :3] = [boxes[3] for boxes in (entries[index] for index in boxed) if boxes is not None]
+        found = (boxed, [index for index, entry in enumerate(entries) if entry is None], corners)
+        self._caster_corners = (occluders, found)
+        return found
 
     def _turnOverCasterGeometry(self) -> None:
         """Start a fresh frame's memo, keeping the last one as the fallback.

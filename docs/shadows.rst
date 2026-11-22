@@ -69,7 +69,7 @@ control them:
        as far as the farthest caster); see :ref:`the shadow distance <shadows-distance>`
    * - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL=n``
      - frames between draws of each cascade beyond the nearest (default 1: every
-       frame); see :ref:`drawing the far cascades less often <shadows-far-interval>`
+       frame the shadows' inputs change); see :ref:`drawing the far cascades less often <shadows-far-interval>`
 
 Each variable sets the default of a ``ContextDefinition`` field
 (``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``), which a settings screen
@@ -176,10 +176,14 @@ in another view of a :doc:`multi-view <multiview>` window the shadows are not fa
 .. _shadows-far-interval:
 
 Each cascade is a depth draw of every caster that reaches it, so a scene with three cascades
-draws its casters three times a frame. ``ContextDefinition.shadowFarInterval``
+draws its casters three times a frame. A directional light draws no cascade in a frame where the
+camera, the casters, the light, the occluders in view and the shadow settings (cascade count and
+distance, map size, bias) are as the frame before left them, and answers the same bindings. A still view,
+a paused game or a menu over a level pays for its shadows once. One caster that moves, or one step of the
+camera, draws every cascade again. ``ContextDefinition.shadowFarInterval``
 (``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``) is the number of frames between draws of each cascade
 beyond the nearest, which holds what moves and is seen closely and is drawn every frame. At
-``1``, the default, every cascade is drawn every frame. Above ``1`` each of the others is fitted
+``1``, the default, every cascade is drawn in every frame whose inputs have changed. Above ``1`` each of the others is fitted
 to a slice 5 per cent larger for each frame of the interval, drawn in its turn, and
 used again while the slice of the view it serves stays inside it. A cascade is drawn at once
 when the slice leaves it, the light turns, or the number or size of the maps changes. The cost is
@@ -187,6 +191,10 @@ a shadow at distance that lags the camera by up to the interval, and the resolut
 takes: a slice fitted 10 per cent larger has 10 per cent fewer texels to the metre. A
 caster that moves in the farther slices is drawn where it was until its cascade's turn.
 Captures that must match another run's pixels leave it at ``1``.
+
+When the camera moves over casters that do not, the fit and the cull read the pool's boxes and corners made
+for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
+directional light that draw into the same layer each drop the other's claim on it.
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active

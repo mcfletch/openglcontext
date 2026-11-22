@@ -59,9 +59,9 @@ try:
         glfw.swap_interval(0)
     except Exception:
         pass
+    # A still frame draws no shadow map, so the draws of every frame are counted, the first one's among them.
     for i in range(5):
         glfw.poll_events()
-        C['single'] = C['instanced'] = 0
         v.OnDraw(force=1)
 
     # Colour pass + at least one shadow-map pass, all instanced; no per-shape draw.

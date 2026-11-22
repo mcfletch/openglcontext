@@ -24,6 +24,7 @@ Notes regarding general implementation:
 """
 
 import weakref
+from pydispatch import dispatcher
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -33,6 +34,7 @@ from OpenGLContext import frustum
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render.compat import Feature, Primitive
 from OpenGLContext.scenegraph import coordinates
+from OpenGLContext.passes import shapestate
 import logging
 
 log = logging.getLogger(__name__)
@@ -460,7 +462,11 @@ def holdVolume(node: Any, volume: BoundingVolume) -> Any:
     A volume depending on this one through :func:`cacheVolume` is cleared
     with it.
     """
-    holder = cache.CACHE.holder(node, key="boundingVolume", data=volume)
+    holder = shapestate.holder(node, volume, "boundingVolume")
+    if isinstance(volume, BoundingBox):
+        # A box's corners are worked out from its center and size, so setting either is a change to
+        # whatever a table was made from the corners.
+        dispatcher.connect(shapestate.touched, signal=dispatcher.Any, sender=volume)
     if isinstance(volume, BoundingVolume):
         _HOLDERS[volume] = weakref.ref(holder)
     return holder

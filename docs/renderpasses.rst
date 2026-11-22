@@ -448,20 +448,30 @@ image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the
 read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
 may answer differently: equal values at two moments mean the states held are the same.
 
-Three things in a frame use it:
+Four things in a frame use it:
 
 - The instance grouping. ``FlatPass.classifier()`` answers a shape's batch key and whether it can be drawn
   instanced from its state, under the class of pass that asks. ``build_instance_groups`` given a ``GroupMemo``
   keeps the layout of the grouping, the group objects and what is worked out about a group once (its material
-  table, the optional parts of the lit program its members need), and answers the same groups again while the
-  shapes, their states, the instance minimum, the winding of each record and the scope of each record are the
-  same. A state that moved for another shape's sake finds the states of this one unchanged and keeps the
-  grouping.
+  table and the packed array of its material blocks, the optional parts of the lit program its members need),
+  and answers the same groups again while the shapes, their states, the instance minimum, the winding of each
+  record and the scope of each record are the same. A state that moved for another shape's sake finds the
+  states of this one unchanged and keeps the grouping.
 - The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
   matrix is the object the transform cache handed over before, its state is the one it was made from and its
-  volume answers the same corners. A scene where one shape moved makes one entry again, and a scene where
-  nothing moved answers the table of the frame before.
-- The sort key. A shape that is opaque and draws no texture of its own has one key, held by its state.
+  volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
+  matrix holder no longer holds that matrix, and a path whose entry is made again every frame (an instanced
+  shape, a geometry drawn from an origin of its own), is asked again, and the paths are compared by identity of
+  two lists. Any state or bounding volume that is cleared, any field set on a box volume, a material changed
+  in place (``factorsChanged()``) and a material block invalidated move ``generation()``, and the next walk
+  asks every path once. A scene where one shape moved makes one entry again, and a scene where nothing moved
+  answers the table of the frame before.
+- The sort key. A shape that is opaque and draws no texture of its own has one key, ``PLAIN_SORT_KEY``,
+  held by its state. A blended or soft-edged shape with no texture of its own has a key made from its fields
+  and the view alone (``BY_VIEW``). The walk holds either, and ``renderSet`` asks a node for a key only where
+  it declares a set of placements or its key reads a texture a pass has uploaded.
+- The shadow pass. Whether a shape casts a shadow, and the casters and caster pool built from them, are read
+  from states and kept with the walk (:doc:`shadows`).
 
 The WebGPU pass reads the same state for the shapes it prepares: the fields its own per-shape record (mesh,
 material block bytes, textures and the key its draws batch under) is made from are watched through the same
@@ -566,6 +576,33 @@ A pass reads ``record[5]``, and these hooks take the node rather than a path:
 ``applyLightGrid(shader, node, ...)``. The path stays in the record for code
 that needs the route rather than its end node, such as a stable pick id or a
 world transform.
+
+What a frame keeps
+~~~~~~~~~~~~~~~~~~
+
+``renderSet`` answers a ``RenderSet``, the list of records with what the walk knew about them. The same
+set is answered again while the walk table, the view matrix, the frustum planes, the layer mask, the
+projection and the viewport are the ones it was made for, and while every record's key is held by its
+state. A frame with a moved camera makes a new set from the walk's columns: the frustum test reads each
+path's centre and half-extents, which the table holds, and the keys are read from the table. A set holds
+what the stages after it work out from the records alone (``RenderSet.derive``, ``shapestate.derived``):
+the shapes that transmit or scatter, the opaque draw order and the nodes and windings the instance grouping
+is made from, and the camera-visible casters of the shadow pass with their points. The opaque order is one
+``numpy.lexsort`` of the walk's appearance groups, each record's depth and whether its appearance sets its
+own blend or depth state, and is the order ``opaqueDrawOrder`` makes. Transmission and scattering are
+asked of the walk first: while no shape of it transmits or scatters, the answer is empty.
+
+The shape records stages read are plain tuples and are shared between frames while the set is held, so a
+stage does not change one.
+
+Other per-frame work that is kept:
+
+- ``instance_matrices`` stacks the matrices of records whose nodes stand for no placement set in one call,
+  and a pass answers ``instance_counts`` for them without asking each record.
+- The overlay measures its font and lays out its layers only while a HUD layer is visible or a screen is
+  open (``ScreenMixin.overlayShown``); the first frame builds the font atlas.
+- ``OPENGLCONTEXT_INSTANCING`` is read once, as the other start-up switches are.
+- The projection of a text node's origin and axis ends (``pillowtext.pixels_per_unit``) is one product.
 
 .. _pass-resources:
 

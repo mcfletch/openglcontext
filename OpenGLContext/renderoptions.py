@@ -231,6 +231,18 @@ LABELS: dict[str, tuple[str, ...]] = {
 }
 
 
+_DEFINITION_CLASS: Optional[type] = None
+
+
+def _definition_class() -> type:
+    """:class:`~OpenGLContext.contextdefinition.ContextDefinition`, imported on first use (it imports this module)"""
+    global _DEFINITION_CLASS
+    if _DEFINITION_CLASS is None:
+        from OpenGLContext import contextdefinition  # noqa: PLC0415 contextdefinition imports this module
+        _DEFINITION_CLASS = contextdefinition.ContextDefinition
+    return _DEFINITION_CLASS
+
+
 def definition(source: Any) -> Optional[Any]:
     """The ContextDefinition behind a pass, a render mode or a context.
 
@@ -243,8 +255,7 @@ def definition(source: Any) -> Optional[Any]:
     None when there is nothing to ask, which is the normal case in a unit test
     that instantiates a pass without a window.
     """
-    from OpenGLContext import contextdefinition
-    if isinstance(source, contextdefinition.ContextDefinition):
+    if isinstance(source, _definition_class()):
         return source
     found = getattr(source, 'contextDefinition', None)
     if found is not None:

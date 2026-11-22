@@ -1,0 +1,109 @@
+"""What the shadow pass costs a frame in which nothing it is fitted to has changed.
+
+The cascades are fitted to the camera and the casters. A frame that finds both,
+the light and the depth layers as the frame before left them draws nothing into
+the maps and answers the same bindings; any of them changed draws the maps again.
+"""
+import numpy as np
+import pytest
+
+from OpenGLContext.capture import read_back_buffer
+from OpenGLContext.passes import shadowmath
+from OpenGLContext.passes.shadowmixin import ShadowMapMixin
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.memo import check_memo_inputs
+from tests.unit.frame_costs import counting as _counting
+
+
+def _lit(geometry, colour):
+    return basenodes.Shape(geometry=geometry, appearance=basenodes.Appearance(
+        material=PhysicalMaterial(baseColor=colour)))
+
+
+class _Room:
+    """Spheres over a floor, a light and a viewpoint, each a node a test edits"""
+
+    def __init__(self, count=10):
+        self.light = basenodes.DirectionalLight(direction=(-1, -1, -1))
+        self.balls = [basenodes.Transform(translation=(0.6 * x - 0.3 * count, 0, -2), children=[
+            _lit(basenodes.Sphere(radius=0.4), (0.8, 0.3, 0.2))]) for x in range(count)]
+        floor = basenodes.Transform(translation=(0, -1, 0), children=[
+            _lit(basenodes.Box(size=(20, 0.2, 20)), (0.6, 0.6, 0.6))])
+        self.nodes = [self.light, *self.balls, floor]
+
+
+def _frame(context):
+    context.OnDraw(force=1)
+    return read_back_buffer(context=context)[0]
+
+
+@pytest.fixture
+def room_context(scene_context):
+    room = _Room()
+    with scene_context(room.nodes, size=(96, 96), ibl='off', shadows=True, shadowCascades=2) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        yield room, context
+
+
+def test_a_still_frame_draws_no_cascade_and_fits_none(room_context, monkeypatch):
+    _room, context = room_context
+    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    fitted = _counting(monkeypatch, shadowmath, 'directional_cascade')
+    _frame(context)
+    assert not drawn and not fitted
+
+
+def test_a_moved_camera_or_caster_or_light_draws_the_cascades(room_context, monkeypatch):
+    room, context = room_context
+    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    for edit in (lambda: setattr(context.getViewPlatform(), 'position', (1, 6, 12)),
+                 lambda: setattr(room.balls[2], 'translation', (0, 2, -2)),
+                 lambda: setattr(room.light, 'direction', (-1, -2, -1))):
+        drawn.clear()
+        edit()
+        _frame(context)
+        assert drawn
+        drawn.clear()
+        _frame(context)
+        assert not drawn
+
+
+def test_the_picture_follows_every_input_the_cascades_are_drawn_from(room_context, monkeypatch):
+    room, context = room_context
+
+    def fresh():
+        with monkeypatch.context() as patched:
+            patched.setattr(ShadowMapMixin, '_directional_memo', property(lambda self: {}))
+            return _frame(context)
+    check_memo_inputs(lambda: _frame(context), [
+        ('the camera', lambda: setattr(context.getViewPlatform(), 'position', (3, 6, 12))),
+        ('a caster', lambda: setattr(room.balls[4], 'translation', (4, 3, -2))),
+        ('the light', lambda: setattr(room.light, 'direction', (1, -1, -1))),
+        ('the shadow distance', lambda: setattr(context.contextDefinition, 'shadowDistance', 12.0)),
+        ('a caster scaled', lambda: setattr(room.balls[6], 'scale', (3, 3, 3))),
+    ], fresh=fresh, same=lambda a, b: bool(np.array_equal(a, b)))
+
+
+@pytest.mark.parametrize('count', [8, 32])
+def test_a_moving_camera_over_still_casters_reads_their_boxes_made_before(scene_context, monkeypatch, count):
+    from OpenGLContext.passes import shadowmixin
+    room = _Room(count)
+    boxes = _counting(monkeypatch, shadowmixin, '_local_box')
+    entries = _counting(monkeypatch, ShadowMapMixin, '_casterEntries')
+    with scene_context(room.nodes, size=(64, 64), ibl='off', shadows=True, shadowCascades=2) as context:
+        platform = context.getViewPlatform()
+        x = 0.0
+        for _ in range(3):
+            x += 0.1
+            platform.position = (x, 0, 10)
+            context.OnDraw(force=1)
+        boxes.clear()
+        entries.clear()
+        x += 0.1
+        platform.position = (x, 0, 10)
+        context.OnDraw(force=1)
+        # The camera-visible casters' points are made again for the fit; the pool's boxes and the
+        # cascades' reach are read from what the frame before made.
+        assert not boxes and len(entries) <= 1

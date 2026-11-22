@@ -208,3 +208,34 @@ def test_the_em_is_drawn_at_steps_of_half_an_octave(pixels, expected):
 
 def test_the_steps_repeat_for_small_changes():
     assert pillowtext.em_pixels(18.0) == pillowtext.em_pixels(21.0)
+
+
+def _stated_pixels_per_unit(modelview, projection, viewport_height):
+    """The size on screen of a unit along each axis, one axis at a time"""
+    placed = np.asarray(modelview, dtype='d') @ np.asarray(projection, dtype='d')
+    origin = np.array((0.0, 0.0, 0.0, 1.0)) @ placed
+    found = 0.0
+    for axis in ((1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0)):
+        end = np.asarray(axis) @ placed
+        step = end[:2] / end[3] - origin[:2] / origin[3]
+        found = max(found, float(np.hypot(*step)) * viewport_height / 2.0)
+    return found
+
+
+def test_the_pixels_a_unit_stands_on_are_those_of_each_axis_taken_alone():
+    from OpenGLContext.passes import shadowmath
+    projection = shadowmath.perspective_matrix(np.pi / 3, 16 / 9, 0.1, 100.0)
+    for z in (-1.0, -5.0, -40.0):
+        for turn in (0.0, 0.7, 1.4):
+            modelview = np.eye(4)
+            modelview[0, 0], modelview[0, 1], modelview[1, 0], modelview[1, 1] = (
+                np.cos(turn), np.sin(turn), -np.sin(turn), np.cos(turn))
+            modelview[3, 2] = z
+            assert pillowtext.pixels_per_unit(modelview, projection, 720.0) == pytest.approx(
+                _stated_pixels_per_unit(modelview, projection, 720.0))
+
+
+def test_a_node_on_the_eye_plane_stands_on_no_pixels():
+    projection = np.eye(4)
+    projection[2, 3], projection[3, 3] = 1.0, 0.0
+    assert pillowtext.pixels_per_unit(np.eye(4), projection, 720.0) == 0.0

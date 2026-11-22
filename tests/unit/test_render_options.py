@@ -252,6 +252,16 @@ class TestEnvironmentIsReadOnceAndOnlyOnce:
         monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '0')
         assert flat.instancing_enabled, "re-read the environment mid-session"
 
+    def test_the_pbr_pass_does_not_re_read_the_instancing_variable_each_frame(self, monkeypatch):
+        from OpenGLContext.passes import pbrpass
+        renderoptions.reset_env_cache()
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '1')
+        assert pbrpass.instancing_is_enabled()
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '0')
+        assert pbrpass.instancing_is_enabled(), "re-read the environment mid-session"
+        renderoptions.reset_env_cache()
+        assert not pbrpass.instancing_is_enabled()
+
     def test_the_instance_minimum_is_not_frozen_at_import(self, monkeypatch):
         """Read at import, ``monkeypatch.setenv`` could never reach it."""
         renderoptions.reset_env_cache()

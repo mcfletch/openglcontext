@@ -635,7 +635,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'table')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'table')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -645,6 +645,8 @@ class InstanceGroup:
         self.members = members
         #: What :func:`group_material_table` answered and what it was worked out against.
         self.table: Optional[tuple[Any, tuple[list, list]]] = None
+        #: The material blocks of ``table``'s materials packed into one array, with the stamp of the table.
+        self.packed: Optional[tuple[Any, Any]] = None
         #: The optional parts of the lit program its members need, and the
         #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
         self.needs: Optional[tuple[int, frozenset[str]]] = None
@@ -679,9 +681,30 @@ def record_placements(record: tuple, visible: Optional[dict] = None) -> Optional
     return placements() if placements is not None else None
 
 
+_STANDS_FOR_SETS: dict[type, bool] = {}
+
+
+def stand_for_sets(records: Sequence[tuple]) -> bool:
+    """Whether any of ``records`` is of a kind that stands for a set of placements
+
+    :func:`record_placements` answers none for a record whose node has no
+    ``instancePlacements``, whatever a caller's ``visible`` table says, so a
+    run of ordinary shapes is told by the node classes it holds.
+    """
+    for kind in {type(record[5]) for record in records}:
+        found = _STANDS_FOR_SETS.get(kind)
+        if found is None:
+            found = _STANDS_FOR_SETS[kind] = hasattr(kind, 'instancePlacements')
+        if found:
+            return True
+    return False
+
+
 def instance_counts(records: list[tuple],
                     visible: Optional[dict] = None) -> list[int]:
     """How many instances each record draws, in order."""
+    if not stand_for_sets(records):
+        return [1] * len(records)
     return [1 if (p := record_placements(r, visible)) is None else len(p)
             for r in records]
 
@@ -693,6 +716,8 @@ def per_instance(values: list[Any], counts: list[int]) -> list[Any]:
     to all of them: they are one node, so they are one object to pick and one
     material to shade with.
     """
+    if len(counts) == counts.count(1):
+        return list(values)
     out: list[Any] = []
     for value, count in zip(values, counts, strict=True):
         out.extend([value] * count)
@@ -711,14 +736,18 @@ def instance_matrices(records: list[tuple], index: int = 1,
     placements contributes one matrix per placement, each placed inside its
     record's own; every other record contributes its own.
     """
-    rows: list[np.ndarray] = []
-    for record in records:
-        matrix = np.asarray(record[index], dtype='f')
-        placements = record_placements(record, visible)
-        rows.append(matrix[None, :, :] if placements is None
-                    else np.matmul(placements, matrix))
-    out = (np.concatenate(rows, axis=0) if rows
-           else np.zeros((0, 4, 4), dtype='f'))
+    if not records:
+        out = np.zeros((0, 4, 4), dtype='f')
+    elif not stand_for_sets(records):
+        out = np.array([record[index] for record in records], dtype='f')
+    else:
+        rows: list[np.ndarray] = []
+        for record in records:
+            matrix = np.asarray(record[index], dtype='f')
+            placements = record_placements(record, visible)
+            rows.append(matrix[None, :, :] if placements is None
+                        else np.matmul(placements, matrix))
+        out = np.concatenate(rows, axis=0)
     if after is not None:
         out = np.matmul(out, np.asarray(after, dtype='f'))
     return out
@@ -867,6 +896,7 @@ def build_instance_groups(
     apart: Optional[Callable[[tuple], Any]] = None,
     classify: Optional[Classifier] = None,
     memo: Optional[GroupMemo] = None,
+    prepared: Optional[tuple[list[Any], list[int]]] = None,
 ) -> tuple[list[InstanceGroup], list[tuple]]:
     """Partition render records into instanced groups and leftover singles.
 
@@ -889,12 +919,14 @@ def build_instance_groups(
             ``instanceable`` (a pass's :meth:`~OpenGLContext.passes._flat.FlatPass.classifier`).
         memo: where the grouping is kept; a later call over the same shapes
             and the same shape states answers it without grouping again.
+        prepared: the records' nodes and their windings, where the caller holds them
+            for these records.
 
     Returns:
         (groups, singles). Every input record appears exactly once across the two.
     """
-    shapes = [record[5] for record in records]
-    signs = winding_signs([record[1] for record in records])
+    shapes, signs = prepared if prepared is not None else (
+        [record[5] for record in records], winding_signs([record[1] for record in records]))
     keyed = None if apart is None else [apart(record) for record in records]
     if memo is not None and memo.matches(shapes, min_instances, signs, keyed):
         return memo.groups_of(records)

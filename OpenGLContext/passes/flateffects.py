@@ -291,7 +291,18 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         return self._transmission_mode
 
     def transmissiveRecords(self, toRender: list) -> set:
-        """Indices of opaque records whose material has transmission > 0."""
+        """Indices of opaque records whose material has transmission > 0.
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[1]:
+            return set()
+        found: set = shapestate.derived(toRender, 'transmissive', lambda: self._transmissiveRecords(toRender))
+        return found
+
+    @staticmethod
+    def _transmissiveRecords(toRender: list) -> set:
         out = set()
         for i, rec in enumerate(toRender):
             if rec[0][0]:
@@ -393,7 +404,18 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     # -- volume scatter (KHR_materials_volume_scatter) ---------------------
     def scatterRecords(self, toRender: list) -> list:
-        """The opaque records whose material scatters light beneath its surface"""
+        """The opaque records whose material scatters light beneath its surface
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[2]:
+            return []
+        held: list = shapestate.derived(toRender, 'scattering', lambda: self._scatterRecords(toRender))
+        return held
+
+    @staticmethod
+    def _scatterRecords(toRender: list) -> list:
         from OpenGLContext.passes.scatter import has_volume_scatter  # noqa: PLC0415 beside its use
         found = []
         for record in toRender:
