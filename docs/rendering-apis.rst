@@ -257,10 +257,13 @@ Linux is the platform this has been run on.
   Radeon, offscreen and in a GLFW window on Wayland. A platform whose only GL library is OpenGL ES, such as ANGLE on
   Windows, has not been run.
 - ``webgpu`` has been run on Linux through wgpu with RADV (Vulkan on the Radeon)
-  and lavapipe (Mesa's software Vulkan). The adapter is chosen from
-  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``, ``software`` or part of an
-  adapter's name), and with that unset ``LIBGL_ALWAYS_SOFTWARE`` selects
-  software.
+  and lavapipe (Mesa's software Vulkan), and through wgpu's OpenGL backend on the
+  Radeon. The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or the
+  definition's ``webgpuAdapter``: ``hardware`` or ``software``, a backend
+  (``vulkan``, ``opengl``, ``metal``, ``d3d12``) or part of an adapter's name,
+  joined by ``:`` as in ``hardware:vulkan``. With neither set,
+  ``LIBGL_ALWAYS_SOFTWARE`` selects software. Metal and Direct3D 12 have not been
+  run.
 - The path through a real GLFW window and wgpu's native surface has run on
   Wayland with a Radeon, and against wgpu's offscreen canvas. X11, resizing by
   hand, a scaled display and input events through it have not been run.

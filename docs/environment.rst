@@ -91,9 +91,11 @@ Choosing the renderer
        ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
        ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
        window system. Neither has a compatibility profile. See
-       :doc:`rendering-apis` and :ref:`WebGPU <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``,
-       ``software`` or a part of an adapter's name) chooses the WebGPU adapter,
-       and with it unset ``LIBGL_ALWAYS_SOFTWARE`` selects software.
+       :doc:`rendering-apis` and :ref:`WebGPU <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` chooses the WebGPU adapter:
+       ``hardware`` or ``software``, a backend (``vulkan``, ``opengl``, ``metal``,
+       ``d3d12``), or a part of an adapter's name, joined by ``:`` as in
+       ``hardware:vulkan`` or ``software:opengl``. With it unset the definition's
+       ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system

@@ -369,6 +369,103 @@ class TestAdapterChoice:
             choose([ADAPTERS[0]], prefer='software', environ={})
 
 
+ALL_BACKENDS = [
+    FakeAdapter('Radeon 8060S (RADV)', 'IntegratedGPU'),
+    FakeAdapter('llvmpipe (LLVM 20)', 'CPU'),
+    FakeAdapter('Radeon 8060S (radeonsi)', 'Unknown', 'OpenGL'),
+    FakeAdapter('llvmpipe (LLVM 20, 256 bits)', 'Unknown', 'OpenGL'),
+    FakeAdapter('Apple M3', 'IntegratedGPU', 'Metal'),
+    FakeAdapter('NVIDIA RTX 4090', 'DiscreteGPU', 'D3D12'),
+    FakeAdapter('Microsoft Basic Render Driver', 'CPU', 'D3D12'),
+    FakeAdapter('Mali-G78', 'Unknown', 'OpenGLES'),
+]
+
+
+def named(found):
+    return found.info['device']
+
+
+class TestAdapterBackends:
+    """``vulkan``, ``opengl``, ``metal`` and ``d3d12`` name a backend, alone or with ``hardware`` or ``software``."""
+
+    @pytest.fixture
+    def choose(self):
+        from OpenGLContext.renderapi.webgpu.device import choose_adapter
+
+        return lambda asked, adapters=ALL_BACKENDS, **env: choose_adapter(adapters, asked, environ=env)
+
+    @pytest.mark.parametrize('asked, device', [
+        ('vulkan', 'Radeon 8060S (RADV)'),
+        ('metal', 'Apple M3'),
+        ('d3d12', 'NVIDIA RTX 4090'),
+        ('dx12', 'NVIDIA RTX 4090'),
+        ('opengl', 'Radeon 8060S (radeonsi)'),
+        ('gl', 'Radeon 8060S (radeonsi)'),
+        ('gles', 'Radeon 8060S (radeonsi)'),
+        ('OpenGL', 'Radeon 8060S (radeonsi)'),
+    ])
+    def test_a_backend_alone_is_that_backends_hardware_adapter(self, choose, asked, device):
+        assert named(choose(asked)) == device
+
+    @pytest.mark.parametrize('asked, device', [
+        ('hardware:vulkan', 'Radeon 8060S (RADV)'),
+        ('software:vulkan', 'llvmpipe (LLVM 20)'),
+        ('hardware:opengl', 'Radeon 8060S (radeonsi)'),
+        ('software:opengl', 'llvmpipe (LLVM 20, 256 bits)'),
+        ('software:d3d12', 'Microsoft Basic Render Driver'),
+        ('vulkan:software', 'llvmpipe (LLVM 20)'),
+        ('hardware:gles', 'Radeon 8060S (radeonsi)'),
+    ])
+    def test_a_kind_and_a_backend_both_hold(self, choose, asked, device):
+        assert named(choose(asked)) == device
+
+    def test_a_backend_and_a_part_of_the_name_both_hold(self, choose):
+        assert named(choose('opengl:llvmpipe')) == 'llvmpipe (LLVM 20, 256 bits)'
+
+    def test_a_backend_alone_never_picks_a_cpu_adapter_while_hardware_exists(self, choose):
+        assert named(choose('d3d12')) == 'NVIDIA RTX 4090'
+
+    def test_a_backend_with_only_a_cpu_adapter_is_refused_without_software(self, choose):
+        only_cpu = [a for a in ALL_BACKENDS if named(a).startswith('Microsoft')]
+        with pytest.raises(rhi.DeviceUnavailable, match='d3d12.*Microsoft Basic'):
+            choose('d3d12', only_cpu)
+
+    def test_the_environment_variable_takes_the_same_spellings(self, choose):
+        assert named(choose('software', OPENGLCONTEXT_WEBGPU_ADAPTER='hardware:opengl')) == 'Radeon 8060S (radeonsi)'
+
+    def test_hardware_alone_keeps_the_native_adapter_first(self, choose):
+        assert named(choose('hardware')) == 'Radeon 8060S (RADV)'
+
+    def test_hardware_with_no_native_adapter_falls_back_to_the_opengl_one(self, choose):
+        only_gl = [a for a in ALL_BACKENDS if a.info['backend_type'] == 'OpenGL']
+        assert named(choose('hardware', only_gl)) == 'Radeon 8060S (radeonsi)'
+
+    def test_software_falls_back_to_the_opengl_cpu_adapter(self, choose):
+        only_gl = [a for a in ALL_BACKENDS if a.info['backend_type'] == 'OpenGL']
+        assert named(choose('software', only_gl)) == 'llvmpipe (LLVM 20, 256 bits)'
+
+    def test_an_opengl_adapter_named_for_a_software_rasteriser_is_software(self, choose):
+        from OpenGLContext.renderapi.webgpu.device import is_software
+
+        assert is_software(ALL_BACKENDS[3])
+        assert not is_software(ALL_BACKENDS[2])
+        assert is_software(ALL_BACKENDS[1])
+
+    def test_an_unknown_backend_word_is_a_name_and_names_the_adapters_when_nothing_has_it(self, choose):
+        with pytest.raises(rhi.DeviceUnavailable) as raised:
+            choose('hardware:directfb')
+        message = str(raised.value)
+        assert "'hardware:directfb'" in message
+        for adapter in ALL_BACKENDS:
+            assert named(adapter) in message
+            assert adapter.info['backend_type'] in message
+
+    def test_a_backend_no_adapter_has_is_refused_by_name(self, choose):
+        vulkan_only = ALL_BACKENDS[:2]
+        with pytest.raises(rhi.DeviceUnavailable, match="'metal'"):
+            choose('metal', vulkan_only)
+
+
 DEPTH_SHADER = """
 struct Frame { tint: vec4<f32>, };
 @group(0) @binding(0) var<uniform> frame: Frame;

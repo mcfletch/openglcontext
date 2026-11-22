@@ -33,6 +33,21 @@ def test_a_webgpu_definition_opens_it(context):
     assert context.contextDefinition.api == 'webgpu'
 
 
+def test_the_definition_names_no_adapter_by_default(context):
+    assert context.contextDefinition.webgpuAdapter == ''
+
+
+def test_the_definition_chooses_the_adapter_by_kind_and_backend(monkeypatch):
+    monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
+    made = Context(api='webgpu', size=(16, 16), webgpuAdapter='software:vulkan')
+    try:
+        device = made.windowsystem.device
+        assert device.software
+        assert device.description.endswith('CPU, Vulkan)')
+    finally:
+        made.releaseWindow()
+
+
 def test_it_draws_with_no_gl(context):
     assert context.windowsystem.drawsWithGL is False
     assert context.windowsystem.makeCurrent() is None

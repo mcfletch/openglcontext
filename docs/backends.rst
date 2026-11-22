@@ -290,11 +290,40 @@ core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
 error.  Only the ``webgpu`` window system makes WebGPU contexts, and it makes
 nothing else.
 
-The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, which is
-``hardware``, ``software`` or a part of an adapter's device name, and with that
-unset by ``LIBGL_ALWAYS_SOFTWARE``, so one environment selects software
-rendering for both APIs.  A machine with no adapter that matches raises
-``DeviceUnavailable`` naming what was asked for and what exists.
+The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, then the definition's
+``webgpuAdapter`` field, and with both empty by ``LIBGL_ALWAYS_SOFTWARE``, so one
+environment selects software rendering for both APIs.  The value is one or more
+words joined by ``:``, each narrowing the choice:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Word
+     - Adapters it keeps
+   * - ``hardware``
+     - integrated and discrete GPUs, and the GPUs of wgpu's OpenGL backend
+   * - ``software``
+     - CPU rasterisers: lavapipe, WARP, and llvmpipe through the OpenGL backend
+   * - ``vulkan``, ``metal``, ``d3d12``
+     - the adapters wgpu reaches through that backend
+   * - ``opengl`` (also ``gl``, ``gles``)
+     - the adapters of wgpu's OpenGL and OpenGL ES backends
+   * - any other text
+     - adapters whose device name contains it, in any case
+
+``hardware:vulkan`` is the GPU through Vulkan, ``software:vulkan`` is lavapipe,
+``hardware:opengl`` is the GPU through wgpu's OpenGL backend and ``vulkan:radv``
+is the Vulkan adapter whose name contains ``radv``.  A backend named alone means
+its hardware adapter.  With no backend named, a native backend's adapter comes
+before the OpenGL backend's, so the default is the GPU through Vulkan, Metal or
+Direct3D 12 where there is one.  An empty value is ``hardware``.  A machine with
+no adapter that matches raises ``DeviceUnavailable`` naming what was asked for
+and each adapter that exists with its type and backend.
+
+.. code-block:: python
+
+   Context(api='webgpu', webgpuAdapter='software:vulkan')
 
 What the WebGPU pass draws: the triangles of every shape whose geometry offers
 ``meshArrays()``, lit by the engine's directional, point and spot lights and the

@@ -3,8 +3,9 @@
 :meth:`WebGPUDevice.create` chooses an adapter and makes the device.  The
 choice follows the EGL window system's policy so that one environment drives
 both: ``LIBGL_ALWAYS_SOFTWARE`` asks for a CPU adapter (lavapipe, llvmpipe),
-and ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names one by a part of its device name,
-``software`` or ``hardware``.
+and ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names one by ``software`` or ``hardware``, a
+backend (``vulkan``, ``opengl``, ``metal``, ``d3d12``) or a part of its device
+name, and combines them with ``:`` as in ``hardware:vulkan``.
 """
 from __future__ import annotations
 
@@ -20,9 +21,9 @@ from OpenGLContext.renderapi import rhi
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter']
+__all__ = ['ADAPTER_VARIABLE', 'WebGPUDevice', 'choose_adapter', 'is_hardware', 'is_software']
 
-#: Names the adapter: ``software``, ``hardware``, or text found in the device name.
+#: Names the adapter: ``software``, ``hardware``, a backend, or text found in the device name, joined by ``:``.
 ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
 
 #: wgpu's names for the filters, wraps and stages the interface spells its own way.
@@ -61,39 +62,79 @@ def _wgpu() -> Any:
     return wgpu
 
 
+#: The words that name a backend, and the ``backend_type`` values of wgpu's adapters each one covers.
+_BACKEND_NAMES = {
+    'vulkan': ('Vulkan',),
+    'metal': ('Metal',),
+    'd3d12': ('D3D12',), 'dx12': ('D3D12',), 'direct3d12': ('D3D12',),
+    'opengl': ('OpenGL', 'OpenGLES'), 'gl': ('OpenGL', 'OpenGLES'), 'gles': ('OpenGL', 'OpenGLES'),
+}
+_GL_BACKENDS = ('OpenGL', 'OpenGLES')
+#: Parts of the device name wgpu's OpenGL backend reports for a software rasteriser, which its adapter type does not say.
+_GL_SOFTWARE_NAMES = ('llvmpipe', 'softpipe', 'swrast', 'software')
+_HARDWARE_KINDS = ('DiscreteGPU', 'IntegratedGPU')
+
+
+def _info(adapter: Any, key: str) -> str:
+    return str(adapter.info.get(key, ''))
+
+
+def is_software(adapter: Any) -> bool:
+    """Whether ``adapter`` is a CPU rasteriser: lavapipe, WARP, or llvmpipe reached through wgpu's OpenGL backend.
+
+    wgpu reports an adapter type of ``Unknown`` for every adapter its OpenGL backend finds, so
+    that backend's software rasterisers are told by the name Mesa gives them.
+    """
+    if _info(adapter, 'adapter_type') == 'CPU':
+        return True
+    name = _info(adapter, 'device').lower()
+    return _info(adapter, 'backend_type') in _GL_BACKENDS and any(word in name for word in _GL_SOFTWARE_NAMES)
+
+
+def is_hardware(adapter: Any) -> bool:
+    """Whether ``adapter`` is a GPU: integrated or discrete, or any adapter of the OpenGL backend that is not software."""
+    if is_software(adapter):
+        return False
+    return _info(adapter, 'adapter_type') in _HARDWARE_KINDS or _info(adapter, 'backend_type') in _GL_BACKENDS
+
+
 def choose_adapter(
     adapters: Sequence[Any], prefer: str = '', environ: Optional[Mapping[str, str]] = None,
 ) -> Any:
-    """The adapter to use among ``adapters``, or ``DeviceUnavailable`` naming what was asked for.
+    """The adapter to use among ``adapters``, or ``DeviceUnavailable`` naming what was asked for and what exists.
 
-    ``prefer`` is ``'software'`` or ``'hardware'``, or text in a device name;
-    the environment's ``OPENGLCONTEXT_WEBGPU_ADAPTER`` outranks it, and with
-    neither ``LIBGL_ALWAYS_SOFTWARE`` selects software.  Hardware means an
-    integrated or discrete GPU on Vulkan, Metal or Direct3D 12 before any other.
+    ``prefer`` is one or more words joined by ``:``, each narrowing the choice.  ``software`` and
+    ``hardware`` say what kind of adapter, ``vulkan``, ``opengl`` (also ``gl`` and ``gles``), ``metal``
+    and ``d3d12`` say which wgpu backend, and any other word is text in the device name, so
+    ``hardware:vulkan`` is the GPU wgpu reaches through Vulkan and ``software:opengl`` is the
+    CPU rasteriser it reaches through OpenGL.  The environment's ``OPENGLCONTEXT_WEBGPU_ADAPTER``
+    outranks ``prefer``, and with neither ``LIBGL_ALWAYS_SOFTWARE`` selects ``software``.  With no
+    word, or ``hardware`` or ``software`` alone, a native backend's adapter comes before the
+    OpenGL backend's.  A backend named alone is that backend's hardware adapter, and ``hardware`` is the default.
     """
     environ = renderoptions.environment() if environ is None else environ
     asked = (environ.get(ADAPTER_VARIABLE, '') or prefer).strip()
     if not asked and environ.get('LIBGL_ALWAYS_SOFTWARE', '').strip().lower() not in _OFF:
         asked = 'software'
-
-    def kind(adapter: Any) -> str:
-        return str(adapter.info.get('adapter_type', ''))
-
-    def backend(adapter: Any) -> str:
-        return str(adapter.info.get('backend_type', ''))
-
-    native = [a for a in adapters if backend(a) != 'OpenGL'] or list(adapters)
-    if asked == 'software':
-        pool = [a for a in native if kind(a) == 'CPU']
-    elif asked in ('', 'hardware'):
-        pool = [a for a in native if kind(a) in ('DiscreteGPU', 'IntegratedGPU')]
-    else:
-        pool = [a for a in adapters if asked.lower() in str(a.info.get('device', '')).lower()]
+    pool = sorted(adapters, key=lambda adapter: _info(adapter, 'backend_type') in _GL_BACKENDS)
+    words = [part.strip().lower() for part in (asked or 'hardware').split(':')]
+    if all(word in _BACKEND_NAMES for word in words):
+        words.append('hardware')
+    for word in words:
+        if word == 'software':
+            pool = [a for a in pool if is_software(a)]
+        elif word == 'hardware':
+            pool = [a for a in pool if is_hardware(a)]
+        elif word in _BACKEND_NAMES:
+            pool = [a for a in pool if _info(a, 'backend_type') in _BACKEND_NAMES[word]]
+        elif word:
+            pool = [a for a in pool if word in _info(a, 'device').lower()]
     if not pool:
-        listed = '; '.join('%s (%s, %s)' % (a.info.get('device'), kind(a), backend(a))
+        listed = '; '.join('%s (%s, %s)' % (a.info.get('device'), _info(a, 'adapter_type'), _info(a, 'backend_type'))
                            for a in adapters) or 'none'
         raise rhi.DeviceUnavailable(
-            'no WebGPU adapter matches %r; adapters: %s' % (asked or 'hardware', listed))
+            'no WebGPU adapter matches %r; adapters: %s.  Name software or hardware, a backend '
+            '(vulkan, opengl, metal, d3d12) or text in a device name, joined by ":"' % (asked or 'hardware', listed))
     return pool[0]
 
 
@@ -541,7 +582,7 @@ class WebGPUDevice(rhi.Device):
         info = adapter.info
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
-        self.software = str(info.get('adapter_type')) == 'CPU'
+        self.software = is_software(adapter)
         #: Whether the device has timestamp queries, which a GpuTimer needs.
         self.timestamps = 'timestamp-query' in adapter.features
         self.wgpu: Any = adapter.request_device_sync(
