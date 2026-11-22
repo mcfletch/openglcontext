@@ -1129,6 +1129,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         begin = getattr(shader, 'beginDrawQueue', None)
         if begin is not None:
             begin()
+        # The shapes' matrices are worked out together, and each draw reads its row.
+        install = getattr(shader, 'set_draw_records', None)
+        if install is not None:
+            install([record[1] for _obj_index, record in singles])
         try:
             for _obj_index, record in singles:
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
@@ -1169,6 +1173,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             end_queue = getattr(shader, 'endDrawQueue', None)
             if end_queue is not None:
                 end_queue()
+            if install is not None:
+                shader.clear_draw_records()
             if selection is not None:
                 selection.finish()
 

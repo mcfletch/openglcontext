@@ -207,7 +207,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         name, value, program, upload = calls[-1]
         self.assertEqual(value, 3)
         self.assertIs(type(value), int)
-        self.assertIs(upload, shaderpass._INT)  # noqa: SLF001 a program made with __new__, or a private helper under test
+        self.assertIs(upload, sp.setters.int)
         self.assertIsNone(program)
 
     def test_vec_wrapper_normalizes_to_float_tuple(self) -> None:
@@ -216,7 +216,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         name, value, program, upload = calls[-1]
         self.assertEqual(value, (1.0, 2.0, 3.0))
         self.assertTrue(all(isinstance(v, float) for v in value))
-        self.assertIs(upload, shaderpass._UPLOAD_3FV)  # noqa: SLF001 a program made with __new__, or a private helper under test
+        self.assertIs(upload, sp.setters.vec3)
         self.assertEqual(program, 7)
 
     def test_shared_body_skips_unchanged_and_uploads_changed(self) -> None:

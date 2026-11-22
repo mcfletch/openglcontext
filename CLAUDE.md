@@ -295,6 +295,8 @@ OpenGLContext/
 │   ├── glstate.py    # The framebuffer binding, program and scissor box set
 │   │                 # for a block and put back however it ends; pipeline
 │   │                 # state is render/state.py -- docs/renderpasses.rst
+│   ├── drawrecords.py # The modelview and normal matrices of a run of draws, made
+│   │                 # for all of them in NumPy and read by row -- no GL -- docs/renderapi.rst
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst

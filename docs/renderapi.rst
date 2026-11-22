@@ -540,6 +540,27 @@ upload thread, which draws through a context that shares objects, makes no state
 
 The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
 
+Per-draw matrices
+~~~~~~~~~~~~~~~~~
+
+:class:`OpenGLContext.passes.drawrecords.DrawRecords` holds the matrices of a run of draws: ``modelview``,
+an ``(n, 4, 4)`` float32 array, and ``normal``, an ``(n, 3, 3)`` float32 array, each made for every draw in a
+few NumPy calls. A row of ``normal`` is the matrix ``shaderpass.normal_matrix`` answers for the same modelview
+(the cofactors over the determinant of the upper 3 by 3, and the 3 by 3 itself where the determinant is
+below 1e-12). ``row_of(matrix)`` finds the row made from a matrix object, and ``projection_bytes(projection)``
+converts the projection once for the draws that share it. The records hold arrays and no API object, so a GL,
+GLES or WebGPU backend reads them the same way.
+
+The flat pass installs the records of the shapes it is about to draw one at a time
+(``shader_program.set_draw_records(matrices)``) and clears them after the loop. ``set_matrices`` given one of
+those matrix objects reads its rows, and makes none of the NumPy conversion or the Python solve it makes for a
+matrix with no record; the upload is the program's own call with the row. A frame whose shapes are drawn by
+instanced groups makes no per-shape ``set_matrices`` call and builds no records.
+
+The programs' per-draw uniforms are set one at a time through the setters of the frame's backend,
+``program.setters.int``, ``.float``, ``.vec2`` to ``.vec4`` and ``.mat3``, ``.mat4``, which ``begin_frame``
+takes from the backend once; before a frame begins they find the backend at each call.
+
 Calls that differ
 -----------------
 

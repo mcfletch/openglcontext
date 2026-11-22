@@ -305,9 +305,6 @@ _VEC3 = uniforms.foreign_setter('vec3')
 _VEC4 = uniforms.foreign_setter('vec4')
 _MAT4 = uniforms.foreign_setter('mat4')
 
-_upload_codes = _INT
-_upload_rows = _VEC4
-
 
 #: The shader's code for each alpha mode.
 _ALPHA_MODES = {'OPAQUE': 0, 'MASK': 1, 'BLEND': 2}
@@ -1585,9 +1582,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def set_texture_mapping(self, mapping: TextureMapping) -> None:
         """Each material channel's texture coordinates and transform, for the next draw"""
-        self._set_uniform('channelCodes', mapping.codes, self.program, _upload_codes)
+        self._set_uniform('channelCodes', mapping.codes, self.program, self.setters.int)
         self._set_uniform('uvTransformRows', mapping.rows, self.program,
-                          _upload_rows)
+                          self.setters.vec4)
 
     def configure_appearance(self, appearance: Any, mode: Any, geometry: Any = None,
                              back: bool = False) -> None:

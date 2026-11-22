@@ -404,6 +404,23 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    1,021 in 132 (programs and state together). CPU frame time on llvmpipe, median of five alternating
    runs against the seam 3 tip, 150, 500 and 1500 spheres: 10.01 and 10.08 ms, 25.37 and 26.49 ms (26.30 and
    26.37 ms in eight runs), 60.20 and 60.30 ms.
+   Per-draw matrices: the scene programs' loose uniforms went through the form seam 2 measured (a buffer
+   range bound for each draw, +5 to 6 percent) and two others. Calls to the driver are not where a draw's
+   time goes in this binding: a modelview and a normal matrix upload together take 0.39 microseconds,
+   `glVertexAttribI1ui` 0.03 and `glBindBufferRange` 0.05, so a record buffer read through a per-draw index
+   attribute, or by dynamic offsets, saves at most the 0.4 microseconds and adds a buffer read to the shader
+   and a variant for ES 3.0 and 3.1 (no base instance). What a draw spends is the Python around the upload:
+   `np.ascontiguousarray` of the modelview, the cofactor solve of the normal matrix, the projection's
+   conversion. `passes/drawrecords.py` (`DrawRecords`, no GL) makes the modelview and normal matrices of every
+   shape of the run in a few NumPy calls (the flat pass installs them before its single-shape loop), and
+   `set_matrices` reads the row; the programs' per-draw setters are resolved from the frame's backend once
+   (`program.setters`), where they looked the backend up at each call. Median CPU frame time on llvmpipe,
+   single-shape draws (instancing off), against the tree before this change: 150, 500 and 1500 boxes 9.34 and
+   8.66 ms, 34.26 and 33.71 ms, 116.57 and 112.95 ms. The instanced scenes (150, 500 and 1500 spheres) make
+   no per-shape draw and read 10.37 and 10.49 ms, 26.13 and 25.91 ms, 59.72 and 60.46 ms against the seam 3 tip,
+   and with instancing off 13.76 and 13.69 ms, 40.46 and 39.97 ms, 79.81 and 79.29 ms. The WebGPU pass builds
+   its matrices with `webgpuscene.normal_matrix_bytes` (a LAPACK inverse, identity for a singular matrix) and
+   does not read `DrawRecords` yet.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.
