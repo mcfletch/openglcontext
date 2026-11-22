@@ -926,10 +926,7 @@ What is left, and why:
   Vulkan. GL timer queries give 0.27 ms for the two depth passes and 0.5 to 0.6 ms for the lit pass reading the maps, against 0.23 ms for all of
   WebGPU's frame by timestamps. A 32-bit float depth array changed neither figure. A still camera skips the passes and the wait is
   0.41 ms. The engine's two cascades at 2048 by 2048 and the 3 by 3 taps are those of the WGSL.
-- A shape drawn alone costs 54 microseconds of Python (`Shape.Render`, `configure_appearance`, the uniform sets, the geometry's draw state; about 600 Python calls, of which 100 are
-  `getattr`) against 9 on WebGPU. With `instancing` off, or for geometry that has no twin, 150, 500 and 1500 spheres take 8.2, 30.6 and
-  91.9 ms against 1.5, 3.8 and 13.8 ms. Points lines and text draw eight shapes this way. This is the largest GL cost left and is a
-  rework of the per-shape draw path (one record of what a draw sets, made once from a shape's state); it was not started.
+- A shape drawn alone costs 5 to 6 microseconds of Python and is drawn from a record (the next section).
 
 ### Decisions for the maintainer
 
@@ -937,6 +934,95 @@ What is left, and why:
   tests draw both and compare), and `shadowFarInterval` now matters only for a view that moves.
 - `OPENGLCONTEXT_INSTANCING` is read once for the PBR pass, as it already was for the VRML97 pass and as the other start-up switches are.
 - No shadow filter, resolution or cascade count was changed.
+
+### Per-shape draw cost (branch `gl-shape-draw`, cut from `rendering-backends` at 0c3999eb, 2026-11-22)
+
+The rule is that 30 per cent over WebGPU is extreme and 300 per cent is a blocker. A shape drawn alone cost 54 microseconds of Python, 5 to 8
+times WebGPU's, and 150, 500 and 1500 of them took 8.2, 30.6 and 91.9 ms. Measured by wall-clock wrappers (cProfile's own overhead moves the
+shares), `Shape.Render` was 45 microseconds of those 54, and everything else a frame does for 151 shapes was 7.5. The GL calls were cheap
+(a `glBindBufferBase` or a matrix upload takes 0.04 to 0.12 microseconds through this binding, and replaying the 1083 calls of the frame
+takes 0.10 ms): the cost was the questions the draw asked of the scene, 607 Python calls a shape, 100 of them `getattr`. Each was one of
+`configure_appearance` (17 microseconds: the material, its block, its maps, slots, alpha, mapping), the geometry's render (14: the level of detail
+by a NumPy norm, the mesh key, the cull state, the skin, vertex colour and fog switches), the fill style, the texture mapping, the solid colour
+and the per-shape calls of the pass (`set_matrices`, zones, light grid, planar reflection, shape id).
+
+Causes, in the order they were removed; each is a commit with tests. CPU and wait in ms, median of three alternated runs under the bench lock,
+1280 by 720, instancing off, spheres of 0.4 radius on a grid under a sun with a floor; WebGPU on Vulkan is the figure measured with the
+before column, and does not change.
+
+1. A shape that is one mesh is drawn from a record (`passes/shapedraw.py`). A `ShapeDraw` holds the shape's look (material, mapping, alpha,
+   fill, maps), its fit to each lit program variant (maps on units, `materialTextures`, slots), and a piece for each level of detail (mesh, vertex
+   array, draw call), in the context's cache, watched through `shapestate`. A draw compares a `DrawState` (interned, compared with `is`), the material
+   block, the maps' texture names per unit, the vertex array and the cull state with the draw before, writes the two matrices from the run's
+   `DrawRecords`, and draws. The level of detail of a run is one NumPy call and the winding another. Python calls a shape 607 to 92, GL calls
+   7.17 to 5.19. 85 to 90 per cent of the gap.
+2. The shapes drawn alone were ordered by program with `opaqueDrawOrder` every frame, 12 calls a shape. The walk holds the parts of the lit program each
+   path needs and one `lexsort` orders by group, program and depth; the order is kept with the record set. 92 to 57 calls a shape, 20 to 25 per cent of what
+   remained.
+3. The shared shadow depth array had 16 layers (4 lights of 4 cascades). It holds the layers the casting lights use, 2 for a sun with two cascades:
+   the depth passes take 0.18 ms of GPU time where they took 0.28.
+4. A moving camera asked each shape whether it casts and stacked each instance group's world matrices per cascade; both are kept (the walk's column, the group).
+   `_renderDepthGroup` 128 to 82 microseconds, `_visibleCasters` 63 to 43.
+5. A shape that draws itself (text) is set up from its record: 213 to 163 microseconds a line (cProfile).
+
+| Scene (GL CPU, wait) | before | 1 records | 2 ordering | now | WebGPU Vulkan | CPU now / WebGPU |
+|---|---|---|---|---|---|---|
+| 150 spheres, still | 7.88, 0.59 | 1.45, 0.48 | 1.19, 0.30 | 1.20, 0.28 | 1.48, 0.18 | 0.81 |
+| 150 spheres, moving | 8.02, 0.72 | 1.62, 0.18 | 1.40, 0.27 | 1.41, 0.57 | 1.50, 0.21 | 0.94 |
+| 500 spheres, still | 24.74, 0.51 | 3.79, 0.48 | 2.80, 0.51 | 2.80, 0.30 | 3.84, 0.65 | 0.73 |
+| 500 spheres, moving | 24.81, 0.55 | 4.22, 0.48 | 3.50, 0.46 | 3.35, 0.43 | 3.78, 0.65 | 0.89 |
+| 1500 spheres, still | 81.93, 0.53 | 10.56, 0.16 | 7.21, 0.16 | 7.47, 0.14 | 11.19, 0.86 | 0.67 |
+| 1500 spheres, moving | 83.12, 0.50 | 11.66, 0.26 | 8.54, 0.18 | 8.39, 0.17 | 11.24, 1.05 | 0.75 |
+| 500 boxes, still | 20.30, 0.52 | 3.61, 0.56 | 2.69, 0.33 | 2.68, 0.46 | 3.78, 0.54 | 0.71 |
+| 500 boxes, moving | 20.20, 0.53 | 3.95, 0.45 | 3.13, 0.57 | 3.15, 0.42 | 3.79, 0.59 | 0.83 |
+| 1500 boxes, still | 65.85, 0.53 | 9.91, 0.22 | 6.76, 0.15 | 6.96, 0.14 | 11.11, 0.61 | 0.63 |
+| 1500 boxes, moving | 68.36, 0.53 | 11.00, 0.23 | 8.23, 0.25 | 8.10, 0.18 | 11.25, 0.76 | 0.72 |
+| 500 meshes of their own, still | 20.25, 0.66 | 3.73, 0.44 | 2.73, 0.57 | 2.76, 0.54 | 4.72, 0.48 | 0.58 |
+| 500 meshes of their own, moving | 20.37, 0.55 | 4.01, 0.47 | 3.20, 0.49 | 3.23, 0.52 | 4.71, 0.47 | 0.69 |
+| 1500 meshes of their own, still | 65.70, 0.64 | 9.99, 0.21 | 6.83, 0.17 | 7.03, 0.19 | 14.97, 0.99 | 0.47 |
+| 1500 meshes of their own, moving | 68.46, 0.53 | 10.93, 0.23 | 8.09, 0.21 | 8.20, 0.20 | 14.80, 0.93 | 0.55 |
+| 500 extrusions, still | 19.69, 0.55 | 3.66, 0.41 | 2.87, 0.49 | 2.72, 0.34 | 4.70, 0.57 | 0.58 |
+| 500 extrusions, moving | 19.94, 0.67 | 4.00, 0.55 | 3.31, 0.51 | 3.31, 0.43 | 4.64, 0.78 | 0.71 |
+
+The meshes of their own are indexed face sets of 30 vertices with their own arrays, and the extrusions are generated with their own cross sections.
+Boxes and spheres were measured at 150 as well (box 6.41 to 1.15 still, 6.50 to 1.37 moving; own meshes 6.46 to 1.18 and 6.65 to 1.36).
+
+The four scenes of the earlier tables, GL before and now with WebGPU on Vulkan (CPU, wait), instancing on:
+
+| Scene | before still | now still | WebGPU still | before moving | now moving | WebGPU moving |
+|---|---|---|---|---|---|---|
+| no shadows | 0.65, 0.18 | 0.64, 0.19 | 0.79, 0.17 | 0.86, 0.26 | 0.84, 0.23 | 0.78, 0.18 |
+| sun shadow | 0.82, 0.31 | 0.80, 0.49 | 1.57, 0.88 | 2.67, 1.39 | 1.85, 1.58 | 1.56, 0.44 |
+| points, lines, text | 1.23, 0.32 | 1.19, 0.42 | 1.05, 0.19 | 1.54, 0.80 | 1.49, 0.56 | 1.05, 0.19 |
+| bloom | 0.84, 0.51 | 0.83, 0.37 | 1.11, 0.36 | 1.05, 0.50 | 1.03, 0.59 | 1.07, 0.38 |
+
+CPU now against WebGPU is 0.81, 0.51, 1.13 and 0.75 with a still camera and 1.08, 1.19, 1.42 and 0.96 with a moving one. The waits vary by
+0.3 to 0.5 ms from process to process (six alternated runs of the sun shadow with a moving camera before and now waited 1.78 and 1.77).
+
+Python calls a frame for 150 spheres alone, cProfile, 40 frames: 91,731 before and 10,269 now. Before, the largest `tottime` entries were `getattr`
+(1777 microseconds a frame, 15,464 calls), `dict.get` (945, 9056 calls), `configure_appearance` (729 and 9443 cumulative), `bind_pbr_textures`
+(679) and `_uniform_unchanged` (643, 2649 calls). Now they are `plan_run` (297, 776 cumulative), `draw_planned` (285, 1123 cumulative),
+`dict.get` (197), `bind_look` (125) and `draw_elements` (117).
+
+What is left:
+
+- Text in a frame with a moving camera. Five lines of text cost 0.30 ms of the 1.49 ms of "points, lines, text" (CPU 1.42 times WebGPU's 1.05): each lays
+  itself out and draws through the coverage texture (`pillowfont.render`, 60 microseconds a line after its set-up). The camera moves the
+  walk's culling, 0.22 ms where a still camera's is 0.05.
+- The sun shadow with a moving camera is 1.19 times WebGPU in CPU (1.85 against 1.56) and waits 1.6 to 1.8 ms against 0.4 to 0.9. Of the 1.85, 0.82
+  is `renderShadowMaps` (cascade fits 0.26, depth passes 0.18, casters and culls 0.2), 0.35 the instanced lit draw and 0.2 `setupViewLighting`.
+  The GPU timer puts a lit pass that reads maps drawn that frame at 0.65 to 0.88 ms against 0.16 for one that reads unchanged maps,
+  and the frame's GPU time at 1.2 to 1.5 ms against 0.23 by WebGPU's timestamps. A micro-benchmark of one 2048 by 2048 depth array in a context of its own
+  (`D24`, `D32F` and `D16` alike) takes 0.088 ms to draw one sphere into 2 layers and 0.04 to sample them; two separate 2D depth textures take
+  0.013 and 0.024. The array pays a full memory clear for each layer (0.033 ms, with no fast clear) and cost grows with the layers it holds (16 layers
+  0.20 and 0.11). The shader reads cascades through one `sampler2DArrayShadow` to keep texture units; reading them as one `sampler2DShadow` each
+  would need a unit for each cascade and a change to `_shadow_inc.glsl`, which is the maintainer's decision.
+- A moving camera still makes a record set, a plan list (`plan_run`, 2 microseconds a shape) and a `DrawRecords` for each frame. A still camera
+  keeps the record set but not the plan list, which is made again each frame.
+
+Not changed: no shadow filter, resolution, cascade count or depth format. The per-draw uniform block (one buffer of draw records bound once, a record chosen
+by a uniform index) was not built: the matrices and the material block make 4 of a draw's 5 GL calls and the calls cost 0.04 to 0.12 microseconds
+each, so the block would remove calls that take a tenth of a microsecond and add a buffer fill. The GL calls of 150 spheres are 784 a frame.
 
 ### GL calls a frame, still camera
 
