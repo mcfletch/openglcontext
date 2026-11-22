@@ -338,17 +338,41 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    0.6 to 1.8 percent, because each draw rebinds a uniform buffer range where it used to make
    one or two uniform calls. It is not landed. A block per draw needs a form that does not
    rebind per draw (records indexed by an instance attribute) before it is a win.
-3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
-   `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
-   Backend lifetime landed first (branch `backends-resources`): a context owns its backend and
-   an `Activation` that it enters on each thread that makes it current and closes when it is
-   destroyed, on any thread. `render.backend.current()` answers the calling thread's open
-   activation and otherwise `OPENGLCONTEXT_API`; the process-wide "last activated" fallback is
-   gone, and the upload thread enters its owner's activation. The 12 failures of
-   `test_webgpu_pick.py` in the full ES run came from `Context.flushPendingPicks`, which asked
-   `renderpass.current_pass()` for a WebGPU context's pass. A WebGPU context has no GL key, so
-   that answered a pass an earlier test had cached under the key None; `Context.drawingPass()`
-   now answers the context's own.
+3. Resources: buffers, textures, samplers, vertex layouts.
+   Landed on branch `backends-resources`. `render/resources.py` holds the protocols a GL-family
+   backend's objects answer (`BufferObject`, `TextureObject`, `SamplerObject`,
+   `VertexArrayObject`) and the module-level calls that make them on the current backend;
+   `backends/common/resources.py` implements them once over a binding the backend passes in
+   (`OpenGL.GL` for `gl`, `OpenGL.GLES3` for `gles`); `backends/webgpu/resources.py` answers
+   `create_buffer`, `create_texture` and `create_sampler` over `WebGPUDevice`.
+   `render.device` gained `TextureKind`, `Swizzle`, `BufferHint`, `TextureDescription.array`,
+   and the formats and usages the engine's sites needed. Every buffer, texture, sampler and
+   vertex-array call outside `backends/` goes through it: `texture.py` (a `Texture` holds a
+   backend texture in `gpu`; source layouts are `ImageLayout`), `gpuupload.py`,
+   `scenegraph/instancedgl.py`, `meshpool.py`, terrain, vegetation, splats, particles, text,
+   NURBS, geometry nodes, backgrounds, the passes' textures and buffers (IBL, shadows, bloom, OIT,
+   transmission, reflection atlas, generated textures, projectors, volumes, picks, material and
+   view blocks, instance buffers), `ui/draw.py`, `video/`, `character/gpuskeleton.py` and
+   `multiview/grid.py`. `tools/gl_surface.py` went from 2,360 calls in 150 modules to 1,402 in 139.
+   What remains is draws, state, framebuffers, programs and the compatibility profile: the
+   fixed-function texturing and client-array calls (`glTexEnv`, `glTexGen`, `glVertexPointer`,
+   `glTexCoordPointer`), the legacy `ImageTexture` node's GL-valued `minFilter` and `magFilter`
+   fields, and the pixel-store calls of the read-backs and `DrawPixels` paths.
+   Backend lifetime: a context owns its backend and an `Activation` that it enters on each
+   thread that makes it current and closes when it is destroyed, on any thread.
+   `render.backend.current()` answers the calling thread's open activation and otherwise
+   `OPENGLCONTEXT_API`; the process-wide "last activated" fallback is gone, and the upload
+   thread enters its owner's activation. The 12 failures of `test_webgpu_pick.py` in the full
+   ES run came from `Context.flushPendingPicks`, which asked `renderpass.current_pass()` for a
+   WebGPU context's pass. A WebGPU context has no GL key, so that answered a pass an earlier test
+   had cached under the key None; `Context.drawingPass()` now answers the context's own.
+   Cost, measured against the tree before this seam (150, 500 and 1500 spheres, 1280 by 720):
+   a frame of the 150-sphere scene makes 54,722 Python calls before and 54,735 after; CPU frame
+   time on llvmpipe is within 1 percent at all three sizes, and on the Radeon 8060S the CPU time of
+   `OnDraw` and the frame time with `glFinish` differ by 3 percent or less in either direction,
+   the spread between two runs of the unchanged tree. Uploading 64 textures of 512 by 512, 16 of
+   4096 by 4096 and a mipmapped cube of 1024 faces takes the same time to within noise.
+   Open: the WebGPU pass does not yet draw from the shared resource objects (item 9).
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
