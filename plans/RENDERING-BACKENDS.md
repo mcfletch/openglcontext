@@ -500,6 +500,33 @@ Shape of the work:
   linker path with no libGL), so a stray `OpenGL.GL` call fails there.
 - Not in scope: any change for desktop GL contexts, which stay on `OpenGL.GL`.
 
+## Why WebGPU frames are shorter than GL frames (measured 2026-11-22)
+
+Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench lock with the GPU
+quiet. CPU is the time `OnDraw` takes to return; wait is the time the GPU takes after that.
+
+| Scene | GL CPU | GL wait | WebGPU CPU | WebGPU wait |
+|---|---|---|---|---|
+| no shadows | 3.88 ms | 0.62 ms | 1.20 ms | 0.13 ms |
+| sun shadow | 6.69 ms | 2.12 ms | 3.47 ms | 1.00 ms |
+
+Most of the gap is CPU time in Python, not the graphics API. A cProfile of 40 GL frames of the
+first scene (inflated by the profiler, ranked by share) puts `build_instance_groups` at 40% of
+the frame, the scene walk `_walkPaths` at 16%, and attribute and cache lookups per shape
+(`getattr`, `cache.getData`, `physicalmaterial` field reads) the rest; GL calls are not in the
+top of the list. The WebGPU pass keeps what a shape draws with (mesh, material block, texture,
+order) on the shape's cache holder until a field changes, works out the model-view and normal
+matrices of every shape in one NumPy call, and makes about 60 wgpu calls a frame. The GL pass
+recomputes the instance grouping, signatures and material state for every shape every frame.
+
+So a faster GL is available without leaving GL: apply the same per-shape cache and batched
+matrices to the GL passes. This is a performance item for after the extraction, since the
+seams move the code it touches (`passes/instancing.py`, `_flat.py`, `pbrpass.py`); the
+extraction's draw seam (6) is where the per-shape state is built once for every backend. Vulkan
+(through wgpu) against GL driver time is a smaller part: the GPU wait is 0.1 to 0.6 ms in the
+simple scene and 1.0 to 2.1 ms with shadows, and the shadow scene's GL wait is the only place a
+driver difference could be hiding.
+
 ## Spikes (phase 0)
 
 | | Question | Done when |
