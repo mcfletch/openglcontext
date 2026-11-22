@@ -1735,11 +1735,11 @@ def instancing_is_enabled(source: Any = None) -> bool:
     """Whether instanced-geometry batching is on.
 
     ``ContextDefinition.instancing`` when a pass asks (``source``), otherwise
-    ``OPENGLCONTEXT_INSTANCING``. Default on; off forces the per-shape path,
-    which is how the performance win is A/B'd. Read per call, so a benchmark or
-    a settings screen can toggle it between frames.
+    ``OPENGLCONTEXT_INSTANCING``, which is read once. Default on; off forces
+    the per-shape path, which is how the performance win is A/B'd. The field
+    is read per call, so a settings screen can toggle it between frames.
     """
-    default = renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True)
+    default = renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True)
     if source is None:
         return default
     return renderoptions.flag(source, 'instancing', default)
