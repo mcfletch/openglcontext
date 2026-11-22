@@ -17,9 +17,9 @@ from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes.fixedprojectors import FixedProjectorsMixin
 from OpenGLContext.scenegraph.textureprojector import is_projector
 from vrml.x3d import nodes as x3dnodes
-from OpenGLContext.passes import glstate, lightscope
+from OpenGLContext.passes import lightscope
 from OpenGLContext.scenegraph import nodepath,switch,boundingvolume
-from OpenGL.GL import *
+from OpenGLContext.render.compat import Face, Feature, MatrixStack
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.arrays import array, dot, allclose
 from OpenGLContext.debug.logs import getTraceback
@@ -124,10 +124,11 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         """
         super( FlatPass, self ).applyViewFrame( frame, gl )
         if gl:
-            glMatrixMode( GL_PROJECTION )
-            glstate.load_matrix( self.getProjection() )
-            glMatrixMode( GL_MODELVIEW )
-            glLoadIdentity()
+            compat = self.compat
+            compat.matrix_mode( MatrixStack.PROJECTION )
+            compat.load_matrix( self.getProjection() )
+            compat.matrix_mode( MatrixStack.MODELVIEW )
+            compat.load_identity()
 
     def renderViewLegacy( self, frame: Any, records: Optional[Sequence[Any]] = None ) -> None:
         """Draw one view of the frame through the fixed-function pipeline: the
@@ -136,12 +137,13 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         self._beginView( frame )
         try:
             # Set up generic "geometric" rendering parameters
-            glFrontFace( GL_CCW )
-            glEnable(GL_DEPTH_TEST)
-            glDepthFunc( GL_LESS )
-            glEnable(GL_LIGHTING)
-            glEnable(GL_CULL_FACE)
-            glCullFace(GL_BACK)
+            compat = self.compat
+            compat.set_front_face( False )
+            compat.enable( Feature.DEPTH_TEST )
+            compat.set_depth_function( 'less' )
+            compat.enable( Feature.LIGHTING )
+            compat.enable( Feature.CULL_FACE )
+            compat.set_cull_face( Face.BACK )
             self.legacyNormalRescale()
 
             self.legacyLightRender( frame.modelView )
@@ -186,7 +188,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         GL_NORMALIZE rather than GL_RESCALE_NORMAL: VRML97 allows a
         non-uniform scale, which rescaling alone does not answer.
         """
-        glEnable(GL_NORMALIZE)
+        self.compat.enable( Feature.NORMALIZE )
 
     def renderGeometry( self, mvmatrix: Any ) -> None:
         """Draw the geometry, with the state a fixed-function draw depends on
@@ -214,8 +216,9 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         (:mod:`~OpenGLContext.passes.fixedprojectors`), and an
         ``EnvironmentLight`` lights nothing here.
         """
+        compat = self.compat
         for remaining in range(0,self.MAX_LIGHTS-1):
-            glDisable( GL_LIGHT0 + remaining )
+            compat.set_light_enabled( remaining, False )
         bound = 0
         lit = 0
         placed = []
@@ -232,9 +235,9 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
             localMatrix = dot(tmatrix,matrix)
             self.matrix = localMatrix
             self.renderPath = path
-            glstate.load_matrix( localMatrix )
+            compat.load_matrix( localMatrix )
 
-            if path[-1].Light( GL_LIGHT0+bound, mode=self ):
+            if path[-1].Light( bound, mode=self ):
                 lit |= 1 << bound
                 placed.append( (bound, path[-1], tmatrix) )
             paths.append( path )
@@ -248,8 +251,8 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         if self.hasHeadlight( bound ):
             from OpenGLContext.scenegraph import light
             l = light.DirectionalLight( direction = (0,0,-1.0))
-            glstate.load_matrix( matrix )
-            l.Light( GL_LIGHT0 + bound, mode = self )
+            compat.load_matrix( matrix )
+            l.Light( bound, mode = self )
         self.setupFixedProjectors( projectors, matrix )
         self.matrix = matrix
     
@@ -273,13 +276,11 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
 
     def _switchLegacyLights( self, mask: int ) -> None:
         changed = mask ^ self._legacyOff
+        compat = self.compat
         slot = 0
         while changed:
             if changed & 1:
-                if mask & (1 << slot):
-                    glDisable( GL_LIGHT0 + slot )
-                else:
-                    glEnable( GL_LIGHT0 + slot )
+                compat.set_light_enabled( slot, not mask & (1 << slot) )
             changed >>= 1
             slot += 1
         self._legacyOff = mask
@@ -288,12 +289,13 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         """Render the opaque geometry from toRender (in reverse order)"""
         self.transparent = False
         debugFrustum = self.context.contextDefinition.debugBBox
+        compat = self.compat
         for key,mvmatrix,_tmatrix,bvolume,path,node in toRender:
             if not key[0]:
                 self.matrix = mvmatrix
                 self.renderPath = path
-                glMatrixMode(GL_MODELVIEW)
-                glstate.load_matrix( mvmatrix )
+                compat.matrix_mode( MatrixStack.MODELVIEW )
+                compat.load_matrix( mvmatrix )
                 self.applyFixedClipPlanes( path, _tmatrix )
                 self.applyLegacyLights( path, _tmatrix, bvolume )
                 try:

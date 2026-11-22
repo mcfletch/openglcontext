@@ -30,6 +30,8 @@ from vrml.x3d import nodes as x3d
 from vrml.x3d import xite
 
 from OpenGLContext import lighting
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Face
 from OpenGLContext.scenegraph import materialextensions
 from OpenGLContext.scenegraph.materialextensions import ExtensionValue
 
@@ -322,7 +324,6 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
         is drawn by this pipeline, bound by `Appearance` through
         :meth:`legacyTexture`.
         """
-        from OpenGL import GL  # noqa: PLC0415 GL only when the fixed-function pass draws
         alpha = 1.0 - float(self.transparency)
         if alpha <= 0.0:
             return 0.0
@@ -336,13 +337,14 @@ class PhysicalMaterial(ChannelMaterial, xite.PhysicalMaterial):
         dielectric = np.full(3, DIELECTRIC_SPECULAR, 'f')
         specular = (dielectric + (base - dielectric) * metallic) * (1.0 - 0.5 * roughness)
         shininess = 128.0 * (1.0 - roughness) ** 2
-        face = GL.GL_FRONT_AND_BACK
-        GL.glMaterialfv(face, GL.GL_DIFFUSE, np.append(diffuse, alpha).astype('f'))
-        GL.glMaterialfv(face, GL.GL_AMBIENT,
-                        np.append(diffuse * AMBIENT_SHARE, alpha).astype('f'))
-        GL.glMaterialfv(face, GL.GL_SPECULAR, np.append(specular, alpha).astype('f'))
-        GL.glMaterialfv(face, GL.GL_EMISSION, np.append(emission, alpha).astype('f'))
-        GL.glMaterialf(face, GL.GL_SHININESS, float(shininess))
+        render_compat.of_mode(mode).set_material(
+            Face.FRONT_AND_BACK,
+            diffuse=np.append(diffuse, alpha),
+            ambient=np.append(diffuse * AMBIENT_SHARE, alpha),
+            specular=np.append(specular, alpha),
+            emission=np.append(emission, alpha),
+            shininess=shininess,
+        )
         return alpha
 
 

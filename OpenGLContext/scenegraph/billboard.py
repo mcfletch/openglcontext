@@ -18,10 +18,10 @@ import math
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import glRotated
 from vrml import cache, field
 from vrml.vrml97 import basenodes, transformmatrix
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph import grouping
 
 __all__ = ['Billboard', 'Facing', 'billboard_rotation', 'viewer_in']
@@ -173,7 +173,7 @@ class Billboard(grouping.Grouping, basenodes.Billboard):
         """Turn the fixed-function matrix as the pass last turned the node"""
         x, y, z, angle = (float(value) for value in self.facing)
         if rotate and angle:
-            glRotated(math.degrees(angle), x, y, z)
+            render_compat.of_mode(mode).rotate(math.degrees(angle), x, y, z)
 
     def localMatrices(self, translate: bool = True, scale: bool = True,
                       rotate: bool = True) -> Any:

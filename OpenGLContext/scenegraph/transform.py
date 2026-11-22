@@ -2,7 +2,7 @@
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph import grouping, boundingvolume
 from vrml import cache
 from vrml.vrml97 import basenodes, transformmatrix
@@ -30,16 +30,17 @@ class Transforming(grouping.Grouping):
     def transform( self, mode: Any = None, translate: int = 1, scale: int = 1,
                    rotate: int = 1 ) -> None:
         ''' Perform the actual alteration of the current matrix '''
+        verbs = render_compat.of_mode(mode)
         if translate and any(self.translation):
-            glTranslated(*self.translation)
+            verbs.translate(*self.translation)
         if (scale or rotate) and any(self.center):
-            glTranslated(*self.center)
+            verbs.translate(*self.center)
             centered = 1
         else:
             centered = 0
         rx,ry,rz,ra = self.rotation
         if rotate and ra:
-            glRotated( ra * RADTODEG, rx,ry,rz)
+            verbs.rotate( ra * RADTODEG, rx,ry,rz)
         if 'scale' in self.__dict__:
             tupScale = tuple(self.scale)
             if tupScale == NULLSCALE:
@@ -50,17 +51,17 @@ class Transforming(grouping.Grouping):
         if scale:
             sx,sy,sz,sa = self.scaleOrientation
             if sa:
-                glRotated( sa * RADTODEG, sx,sy,sz)
-            glScaled( *tupScale )
+                verbs.rotate( sa * RADTODEG, sx,sy,sz)
+            verbs.scale( *tupScale )
             if sa:
                 # XXX this is wrong, x,y,z should be dotted by
                 # the inverse of the scale to get the proper
                 # axis of orientation.  It's a minor error,
                 # and very rare (scaleOrientation is not used
                 # very commonly), but it is definitely an error.
-                glRotated( -sa * RADTODEG, sx,sy,sz)
+                verbs.rotate( -sa * RADTODEG, sx,sy,sz)
         if centered:
-            glTranslated( *(-self.center))
+            verbs.translate( *(-self.center))
     def boundingVolume( self, mode: Any ) -> Any:
         """Calculate the bounding volume for this node
 
@@ -213,7 +214,7 @@ class MatrixTransform( Transform ):
         if self._forward is None:
             return super(MatrixTransform, self).transform(
                 mode=mode, translate=translate, scale=scale, rotate=rotate)
-        glMultMatrixd( np.ascontiguousarray(self._forward) )
+        render_compat.of_mode(mode).mult_matrix(np.ascontiguousarray(self._forward, dtype=np.float64))
 
     
     

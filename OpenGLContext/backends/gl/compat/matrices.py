@@ -75,8 +75,8 @@ def pop_matrix(token: Any = None) -> None:
         GL.glLoadMatrixd(token)
 
 
-def get_matrix(stack: MatrixStack) -> Any:
-    return GL.glGetDoublev(_MATRICES[stack])
+def get_matrix(stack: MatrixStack, double: bool = True) -> Any:
+    return (GL.glGetDoublev if double else GL.glGetFloatv)(_MATRICES[stack])
 
 
 def translate(x: float, y: float, z: float) -> None:

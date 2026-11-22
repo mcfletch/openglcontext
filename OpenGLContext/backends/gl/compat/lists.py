@@ -38,8 +38,8 @@ def delete_list(name: int) -> None:
     GL.glDeleteLists(name, 1)
 
 
-def begin_list(name: int) -> None:
-    GL.glNewList(name, GL.GL_COMPILE)
+def begin_list(name: int, execute: bool = False) -> None:
+    GL.glNewList(name, GL.GL_COMPILE_AND_EXECUTE if execute else GL.GL_COMPILE)
 
 
 def end_list() -> None:

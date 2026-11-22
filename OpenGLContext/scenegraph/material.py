@@ -1,11 +1,12 @@
 """Node specifying rendering properties affecting the lighting model"""
 from typing import Any
 
-from OpenGL.GL import *
 from vrml.vrml97 import basenodes
 from vrml import protofunctions
 from OpenGLContext.arrays import zeros
 from OpenGLContext import displaylist
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Face
 
 class Material(basenodes.Material):
     """Node specifying rendering properties affecting the lighting model
@@ -45,8 +46,6 @@ class Material(basenodes.Material):
     Reference:
         http://www.web3d.org/x3d/specifications/vrml/ISO-IEC-14772-IS-VRML97WithAmendment1/part1/nodesRef.html#Material
     """
-    faces = (GL_FRONT_AND_BACK,)*4
-    datamap = (GL_DIFFUSE, GL_EMISSION, GL_SPECULAR, GL_AMBIENT)
     def render (
         self,
         mode: Any = None, # the renderpass object
@@ -91,9 +90,14 @@ class Material(basenodes.Material):
             renderingData[1,:3] = _array( f.emissiveColor, 'f' )
             renderingData[2,:3] = _array( f.specularColor, 'f' )
             renderingData[3,:3] = (diffuseColor*f.ambientIntensity).astype('f')
-            for (face,data,rendering) in zip(self.faces,self.datamap,renderingData):
-                glMaterialfv(face,data,rendering)
-            glMaterialf( self.faces[0], GL_SHININESS, f.shininess*128 )
+            render_compat.of_mode(mode).set_material(
+                Face.FRONT_AND_BACK,
+                diffuse=renderingData[0],
+                emission=renderingData[1],
+                specular=renderingData[2],
+                ambient=renderingData[3],
+                shininess=f.shininess*128,
+            )
         finally:
             dl.end()
         holder.data = dl

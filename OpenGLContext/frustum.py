@@ -16,7 +16,8 @@ import numpy as np
 
 from vrml import fieldtypes, node, protofunctions
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 import logging
 
 log = logging.getLogger(__name__)
@@ -26,24 +27,22 @@ def viewingMatrix(projection: Any = None, model: Any = None) -> Any:
     """Calculate the total viewing matrix from given data
 
     projection -- the projection matrix, if not provided
-        than the result of glGetDoublev( GL_PROJECTION_MATRIX)
-        will be used.
+        the current fixed-function projection matrix is used.
     model -- the model-view matrix, if not provided
-        than the result of glGetDoublev( GL_MODELVIEW_MATRIX )
-        will be used.
+        the current fixed-function model-view matrix is used.
 
     Note:
         Unless there is a valid projection and model-view
         matrix, the function will raise a RuntimeError
     """
     if projection is None:
-        projection = glGetFloatv(GL_PROJECTION_MATRIX)
+        projection = render_compat.current().get_matrix(MatrixStack.PROJECTION, double=False)
     if model is None:
-        model = glGetFloatv(GL_MODELVIEW_MATRIX)
+        model = render_compat.current().get_matrix(MatrixStack.MODELVIEW, double=False)
     # hmm, this will likely fail on 64-bit platforms :(
     if projection is None or model is None:
         log.warning(
-            """A NULL matrix was returned from glGetFloatv: proj=%s modelView=%s""",
+            """A NULL matrix was returned for the current matrices: proj=%s modelView=%s""",
             projection,
             model,
         )

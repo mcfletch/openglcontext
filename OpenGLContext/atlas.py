@@ -5,10 +5,8 @@ import logging
 from collections.abc import Sequence
 from typing import Any, ClassVar, Optional
 
-from OpenGL.GL import (
-    glMatrixMode, GL_TEXTURE,GL_MODELVIEW,
-    glLoadMatrixd,
-)
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 from OpenGLContext.arrays import zeros, array, dot, ArrayType
 from OpenGLContext import texture
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -257,9 +255,10 @@ class Map( object ):
         """Enable/call our texture"""
         self.atlas.render()
         # should also load our texture-transform matrix.
-        glMatrixMode( GL_TEXTURE )
-        glLoadMatrixd( self.matrix() )
-        glMatrixMode( GL_MODELVIEW )
+        compat = render_compat.current()
+        compat.matrix_mode( MatrixStack.TEXTURE )
+        compat.load_matrix( self.matrix() )
+        compat.matrix_mode( MatrixStack.MODELVIEW )
 
 class AtlasManager( object ):
     """Collection of atlases within the renderer"""

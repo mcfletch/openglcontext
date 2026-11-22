@@ -42,6 +42,7 @@ __all__ = [
     'TextureSource',
     'current',
     'of',
+    'of_mode',
 ]
 
 
@@ -213,8 +214,8 @@ class Compat(Protocol):
     def pop_matrix(self, token: Any = None) -> None:
         """Pop what :meth:`push_matrix` pushed, or reload the matrix its token carries."""
 
-    def get_matrix(self, stack: MatrixStack) -> Any:
-        """The current matrix of ``stack`` as a double-precision array."""
+    def get_matrix(self, stack: MatrixStack, double: bool = True) -> Any:
+        """The current matrix of ``stack`` in double precision, or single where ``double`` is false."""
 
     def translate(self, x: float, y: float, z: float) -> None: ...
     def rotate(self, degrees: float, x: float, y: float, z: float) -> None: ...
@@ -372,7 +373,9 @@ class Compat(Protocol):
         """A new display list's name; ``RuntimeError`` where the context has none to give."""
 
     def delete_list(self, name: int) -> None: ...
-    def begin_list(self, name: int) -> None: ...
+    def begin_list(self, name: int, execute: bool = False) -> None:
+        """Record what is drawn until :meth:`end_list` into list ``name``; it is drawn as well where ``execute`` is true."""
+
     def end_list(self) -> None: ...
     def call_list(self, name: int) -> None: ...
 
@@ -418,6 +421,12 @@ def of(backend: Any) -> Compat:
             'the %s backend has no fixed-function pipeline; the compatibility profile is the gl backend only'
             % (getattr(backend, 'api', backend),))
     return verbs  # type: ignore[no-any-return]  # a backend's attribute is Any
+
+
+def of_mode(mode: Any) -> Compat:
+    """The verbs the render pass ``mode`` holds (``mode.compat``), or the current backend's where ``mode`` has none."""
+    verbs = getattr(mode, 'compat', None)
+    return verbs if verbs is not None else current()
 
 
 def current() -> Compat:
