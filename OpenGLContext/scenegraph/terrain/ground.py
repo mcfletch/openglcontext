@@ -18,31 +18,22 @@ grounds one ground.
 The blend is read from world XZ, so a patch is told where the world put it: a
 tile is placed by the tileset's own transform, where a field sits at the origin.
 """
-import ctypes
 from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BACK, GL_CLAMP_TO_EDGE, GL_DEPTH_TEST,
-    GL_ELEMENT_ARRAY_BUFFER, GL_FALSE, GL_FLOAT, GL_LINEAR,
-    GL_LINEAR_MIPMAP_LINEAR, GL_R8, GL_RED, GL_REPEAT, GL_RGBA, GL_RGBA8,
-    GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY,
-    GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_S,
-    GL_TEXTURE_WRAP_T, GL_TRIANGLES, GL_UNPACK_ALIGNMENT, GL_UNSIGNED_BYTE,
-    GL_UNSIGNED_INT, glGetIntegerv, glPixelStorei,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray,
-    glBufferData, glCullFace, glDrawElements, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGenerateMipmap, glTexImage2D, glTexImage3D, glTexParameteri,
-    glTexSubImage3D, glUseProgram,
-    glVertexAttribPointer,
+    GL_BACK, GL_DEPTH_TEST, GL_TRIANGLES, GL_UNSIGNED_INT, glCullFace, glDrawElements, glEnable,
+    glUseProgram,
 )
 from PIL import Image
 from vrml.vrml97 import basenodes as vnodes
 
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.device import (
+    BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind, VertexFormat, WrapMode,
+)
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     ViewPrograms,
@@ -208,13 +199,9 @@ class GroundShading(GLLayer):
         block.set('sunDirEye', light)
         block.commit()
         tex = g['tex']
-        for unit, (target, name) in enumerate((
-                (GL_TEXTURE_2D_ARRAY, 'col'), (GL_TEXTURE_2D_ARRAY, 'nrm'),
-                (GL_TEXTURE_2D_ARRAY, 'rgh'), (GL_TEXTURE_2D, 'ctl'),
-                (GL_TEXTURE_2D, 'sun'))):
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(target, tex[name])
-        glActiveTexture(GL_TEXTURE0)
+        # Unit 0 last, which leaves it the active unit.
+        for unit, name in reversed(tuple(enumerate(('col', 'nrm', 'rgh', 'ctl', 'sun')))):
+            tex[name].bind(unit)
         glEnable(GL_DEPTH_TEST)
         # Back-face cull the ground; through the pass's cull memo so the next
         # mesh re-issues its own winding, with no glGet of live state. Seen in a
@@ -242,50 +229,34 @@ class GroundShading(GLLayer):
 
 def _array_texture(kind: str, layers: "list[str]",
                    material_fn: "Callable[..., dict[str, Any]]",
-                   size: int = 1024) -> int:
-    """A GL_TEXTURE_2D_ARRAY of ``kind`` (color/normal/roughness) for each layer.
+                   size: int = 1024) -> Any:
+    """A 2D array texture of ``kind`` (color/normal/roughness) for each layer.
 
     ``material_fn(name, res)`` returns a dict with at least a ``color`` path and
     optionally ``normal``/``roughness`` paths (the ambientCG/cc0 material API)."""
-    tid = glGenTextures(1)
-    glBindTexture(GL_TEXTURE_2D_ARRAY, tid)
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, size, size, len(layers),
-                 0, GL_RGBA, GL_UNSIGNED_BYTE, None)
+    texture = resources.new_texture(TextureKind.TEXTURE_2D_ARRAY)
+    texture.specify(size, size, TextureFormat.RGBA8_UNORM, None, depth=len(layers))
     for i, name in enumerate(layers):
         m = material_fn(name, "1K")
         p = m.get(kind) or m["color"]
         im = Image.open(p).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1,
-                        GL_RGBA, GL_UNSIGNED_BYTE, np.asarray(im))
-    glGenerateMipmap(GL_TEXTURE_2D_ARRAY)
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT)
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT)
-    return int(tid)
+        texture.write(np.asarray(im), layer=i)
+    texture.generate_mipmaps()
+    texture.set_sampling(SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR))
+    return texture
 
 
-def _shadow_texture(shading: Any) -> int:
+def _shadow_texture(shading: Any) -> Any:
     """The baked light as a single-channel texture over the world's square."""
     # Eight bits a texel, written as bytes: ES takes an R8 texture from bytes
     # only, and the driver's float to byte conversion is this rounding.
     lit = np.ascontiguousarray(
         np.rint(np.clip(np.asarray(shading, np.float32), 0.0, 1.0) * 255.0), np.uint8)
-    found = glGenTextures(1)
-    glBindTexture(GL_TEXTURE_2D, found)
-    packing = int(glGetIntegerv(GL_UNPACK_ALIGNMENT))
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-    try:
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, lit.shape[1], lit.shape[0], 0,
-                     GL_RED, GL_UNSIGNED_BYTE, lit)
-    finally:
-        glPixelStorei(GL_UNPACK_ALIGNMENT, packing)
-    for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR),
-                        (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                        (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                        (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-        glTexParameteri(GL_TEXTURE_2D, name, value)
-    return int(found)
+    found = resources.new_texture()
+    found.specify(lit.shape[1], lit.shape[0], TextureFormat.R8_UNORM, lit[..., None])
+    found.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    return found
 
 
 class GroundPatch(vnodes.PointSet, GLLayer):
@@ -324,26 +295,16 @@ class GroundPatch(vnodes.PointSet, GLLayer):
 
     def _init_gl(self) -> None:
         """Upload this patch's own vertex array. GL thread."""
-        vao = glGenVertexArrays(1)
-        glBindVertexArray(vao)
-        vb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, vb)
-        glBufferData(GL_ARRAY_BUFFER, self.vertices.nbytes, self.vertices,
-                     GL_STATIC_DRAW)
-        ib = glGenBuffers(1)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, self.indices.nbytes,
-                     self.indices, GL_STATIC_DRAW)
+        vao = resources.create_vertex_array()
+        vb = resources.create_buffer(BufferUsage.VERTEX, data=self.vertices)
+        ib = resources.create_buffer(BufferUsage.INDEX, data=self.indices)
+        vao.set_index_buffer(ib)
         # The ground's program and the shadow pass's depth-only program read
         # the position and the normal from the same locations, so one vertex
         # array serves both -- and the ground is the largest mesh in a world.
-        glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, 24,
-                              ctypes.c_void_p(0))
-        glEnableVertexAttribArray(LOC_POSITION)
-        glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, 24,
-                              ctypes.c_void_p(12))
-        glEnableVertexAttribArray(LOC_NORMAL)
-        glBindVertexArray(0)
+        vao.attribute(LOC_POSITION, vb, VertexFormat.FLOAT32X3, 24, 0)
+        vao.attribute(LOC_NORMAL, vb, VertexFormat.FLOAT32X3, 24, 12)
+        vao.unbind()
         self._gl = dict(vao=vao, vb=vb, ib=ib, count=len(self.indices))
 
     def render(self, mode: Any = None, **named: Any) -> int:
@@ -360,9 +321,9 @@ class GroundPatch(vnodes.PointSet, GLLayer):
         previous = self.shading.begin(mode, self.model)
         if previous is None:
             return 1
-        glBindVertexArray(self._gl['vao'])
+        self._gl['vao'].bind()
         draw_elements(mode, GL_TRIANGLES, self._gl['count'], GL_UNSIGNED_INT, None)
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
         self.shading.end(previous)
         return 1
 
@@ -384,9 +345,9 @@ class GroundPatch(vnodes.PointSet, GLLayer):
         """
         if not self.ensure_gl() or not self.shading.ready():
             return 1
-        glBindVertexArray(self._gl['vao'])
+        self._gl['vao'].bind()
         glDrawElements(GL_TRIANGLES, self._gl['count'], GL_UNSIGNED_INT, None)
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
         return 1
 
     def dispose(self) -> None:

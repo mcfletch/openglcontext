@@ -16,7 +16,6 @@ keeps the processor's.
 """
 from __future__ import annotations
 
-from OpenGLContext.render import immediate
 import ctypes
 import logging
 import os
@@ -25,15 +24,13 @@ from typing import Any, Optional, Protocol
 
 import numpy as np
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BUFFER_UPDATE_BARRIER_BIT, GL_COMMAND_BARRIER_BIT, GL_COMPUTE_SHADER,
-    GL_CURRENT_PROGRAM, GL_DRAW_INDIRECT_BUFFER, GL_DYNAMIC_COPY,
-    GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW, GL_TRIANGLES,
-    GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glBindBuffer, glBindBufferBase,
-    glBufferData, glBufferSubData, glDeleteBuffers, glDeleteProgram, glDispatchCompute,
-    glDrawArraysIndirect, glDrawElementsIndirect, glGenBuffers, glGetBufferSubData,
-    glGetIntegerv, glMemoryBarrier, glUseProgram,
+    GL_BUFFER_UPDATE_BARRIER_BIT, GL_COMMAND_BARRIER_BIT, GL_COMPUTE_SHADER, GL_CURRENT_PROGRAM,
+    GL_TRIANGLES, GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glDeleteProgram,
+    glDispatchCompute, glDrawArraysIndirect, glDrawElementsIndirect, glGetIntegerv, glMemoryBarrier,
+    glUseProgram,
 )
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.device import BufferHint, BufferUsage
 from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import contextresources, renderoptions
@@ -176,8 +173,8 @@ class GPUCulledRows:
         self._dirty = False
         self._count = 0
         self._copies = 1
-        self._source = 0
-        self._command = 0
+        self._source: Optional[resources.BufferObject] = None
+        self._command: Optional[resources.BufferObject] = None
         counts = tuple(int(n) for n in vertices) if vertices else (3 * self.triangles,)
         if not 0 < len(counts) <= MAX_PARTS:
             raise ValueError('a set is drawn in 1 to %d parts, not %d' % (MAX_PARTS, len(counts)))
@@ -201,19 +198,16 @@ class GPUCulledRows:
         rows = np.ascontiguousarray(self._rows, np.float32).reshape(-1, INSTANCE_FLOATS)
         self._dirty = False
         self._count = len(rows)
-        if not self._source:
-            self._source, self._command = (int(name) for name in glGenBuffers(2))
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-            glBufferData(GL_SHADER_STORAGE_BUFFER, self._fresh.nbytes, self._fresh,
-                         GL_DYNAMIC_COPY)
+        if self._source is None or self._command is None:
+            self._source = resources.create_buffer(BufferUsage.STORAGE)
+            self._command = resources.create_buffer(
+                BufferUsage.STORAGE | BufferUsage.INDIRECT, data=self._fresh, hint=BufferHint.DYNAMIC)
         if not self._count:
             return
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._source)
-        glBufferData(GL_SHADER_STORAGE_BUFFER, rows.nbytes, rows, GL_STATIC_DRAW)
+        self._source.replace(rows)
         if rows.nbytes > self.buffer.capacity:
             self.buffer.capacity = int(rows.nbytes * HEADROOM)
-            glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-            glBufferData(GL_ARRAY_BUFFER, self.buffer.capacity, None, GL_DYNAMIC_COPY)
+            self.buffer.buffer.replace(size=self.buffer.capacity)
 
     # -- the pass --------------------------------------------------------------
     def show(self, mode: Any, disc: Optional[Disc] = None) -> int:
@@ -242,11 +236,11 @@ class GPUCulledRows:
         program = _program()
         current = int(glGetIntegerv(GL_CURRENT_PROGRAM))
         glUseProgram(program)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes, self._fresh)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, self._source)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, self.buffer.id)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, self._command)
+        assert self._source is not None and self._command is not None
+        self._command.write(self._fresh)
+        self._source.bind_base(0)
+        self.buffer.buffer.bind_base(1)
+        self._command.bind_base(2)
         given = uniforms.shared_blocks().state(blocks.CULL, _RING_RECORDS)
         if planes is None:
             given.set('uPlaneCount', 0)
@@ -266,15 +260,15 @@ class GPUCulledRows:
     # -- drawing ---------------------------------------------------------------
     def draw_arrays(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
         """Draw the instances kept as triangles read in order, from the vertex array bound."""
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, self._command)
+        assert self._command is not None
+        self._command.bind()
         glDrawArraysIndirect(GL_TRIANGLES, ctypes.c_void_p(part * COMMAND_BYTES))
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0)
 
     def draw_elements(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
         """Draw the instances kept as indexed triangles, from the vertex array bound."""
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, self._command)
+        assert self._command is not None
+        self._command.bind()
         glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, ctypes.c_void_p(part * COMMAND_BYTES))
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0)
 
     def vertex_count(self, part: int = 0) -> int:
         """The vertices each instance of ``part`` is drawn with."""
@@ -288,11 +282,10 @@ class GPUCulledRows:
         """
         if self._dirty:
             self._upload()
-        if not self._command:
+        if self._command is None:
             return 0
         glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        data = immediate.read_buffer(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
+        data = self._command.read(0, self._fresh.nbytes)
         return int(np.frombuffer(data, np.uint32).reshape(-1, 5)[part, 1])
 
     def visible_rows(self) -> np.ndarray:
@@ -300,16 +293,15 @@ class GPUCulledRows:
         kept = self.visible_count() // self._copies
         if not kept:
             return np.zeros((0, INSTANCE_FLOATS), np.float32)
-        glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-        data = immediate.read_buffer(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
+        data = self.buffer.buffer.read(0, kept * INSTANCE_FLOATS * 4)
         return np.frombuffer(data, np.float32).reshape(kept, INSTANCE_FLOATS).copy()
 
     def release(self) -> None:
         """Delete the buffers this holds. GL thread; the draw's own buffer is its owner's."""
-        names = [name for name in (self._source, self._command) if name]
-        if names:
-            glDeleteBuffers(len(names), np.array(names, dtype=np.uint32))
-        self._source = self._command = 0
+        for held in (self._source, self._command):
+            if held is not None:
+                held.delete()
+        self._source = self._command = None
 
 
 def rows_culler(buffer: Any, reach: float, rise: float, drop: float = 0.0,

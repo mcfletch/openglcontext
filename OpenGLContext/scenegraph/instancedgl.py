@@ -9,7 +9,6 @@ compile a standalone program from files under :data:`SHADER_DIR`, upload a
 ``vegetation`` share one copy.
 """
 import os
-import ctypes
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -18,17 +17,10 @@ from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_CLAMP_TO_EDGE, GL_DYNAMIC_DRAW, GL_FALSE, GL_FLOAT,
-    GL_FRAGMENT_SHADER, GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_REPEAT,
-    GL_RGBA, GL_RGBA8, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_SRGB8_ALPHA8, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE,
-    GL_VERTEX_SHADER,
-    glBindBuffer, glBindTexture, glBufferData, glBufferSubData,
-    glDeleteBuffers, glDeleteProgram, glDeleteTextures, glDeleteVertexArrays,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures,
-    glGenerateMipmap, glTexImage2D, glTexParameteri,
-    glVertexAttribDivisor, glVertexAttribPointer,
+from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER, glDeleteProgram
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
 from OpenGLContext.render.shading import compileProgram, compileShader
 
@@ -176,40 +168,38 @@ def view_copies(mode: Any, locations: Sequence[int]) -> Iterator[int]:
         yield 1
         return
     for location in locations:
-        glVertexAttribDivisor(location, copies)
+        resources.set_bound_attribute_divisor(location, copies)
     try:
         yield copies
     finally:
         for location in locations:
-            glVertexAttribDivisor(location, 1)
+            resources.set_bound_attribute_divisor(location, 1)
 
 
 def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
-                 srgb: bool = False) -> int:
+                 srgb: bool = False) -> Any:
     """Upload an RGBA texture; mipmapped + trilinear by default.
 
     ``source`` is a filesystem path or an already-decoded ``PIL.Image``. Accepting
     an in-memory image lets a texture embedded in an asset (e.g. a GLB's baked-in
     PNG) upload without first writing a file beside the asset -- a write that fails
     on a read-only install. ``srgb`` stores an albedo/colour texture as
-    ``GL_SRGB8_ALPHA8`` so the hardware decodes it to linear on sample (and filters
+    an sRGB format so the hardware decodes it to linear on sample (and filters
     and mip-averages in linear), letting the shader drop its ``pow(rgb, 2.2)``; leave
-    it False for data textures (control/normal/roughness maps) that are already linear."""
+    it False for data textures (control/normal/roughness maps) that are already linear.
+
+    Answers the texture object (:class:`~OpenGLContext.render.resources.TextureObject`),
+    left bound to the active unit; its ``id`` is the GL name."""
     im = (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
-    tid = glGenTextures(1)
-    glBindTexture(GL_TEXTURE_2D, tid)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8 if srgb else GL_RGBA8, im.width, im.height, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, np.asarray(im))
-    wrap = GL_CLAMP_TO_EDGE if clamp else GL_REPEAT
+    texture = resources.new_texture()
+    texture.specify(im.width, im.height, TextureFormat.RGBA8_SRGB if srgb else TextureFormat.RGBA8_UNORM,
+                    np.asarray(im))
+    wrap = WrapMode.CLAMP_TO_EDGE if clamp else WrapMode.REPEAT
     if mipmap:
-        glGenerateMipmap(GL_TEXTURE_2D)
-        minf = GL_LINEAR_MIPMAP_LINEAR
-    else:
-        minf = GL_LINEAR
-    for p, v in [(GL_TEXTURE_MIN_FILTER, minf), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                 (GL_TEXTURE_WRAP_S, wrap), (GL_TEXTURE_WRAP_T, wrap)]:
-        glTexParameteri(GL_TEXTURE_2D, p, v)
-    return int(tid)
+        texture.generate_mipmaps()
+    texture.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR if mipmap else MipmapMode.NONE, wrap, wrap))
+    return texture
 
 
 #: How many floats one instance carries, and where each part of it starts. The
@@ -221,19 +211,15 @@ INSTANCE_FLOATS = 6
 INSTANCE_STRIDE = INSTANCE_FLOATS * 4
 
 
-def setup_instance_attribs(loc_xform: int, loc_scale: int,
+def setup_instance_attribs(vao: Any, buffer: Any, loc_xform: int, loc_scale: int,
                            loc_shade: int) -> None:
-    """Configure the per-instance attributes on the currently bound VAO.
+    """Feed the per-instance attributes of ``vao`` from ``buffer``.
 
-    Reads from the buffer currently bound to ``GL_ARRAY_BUFFER``; the caller
-    binds its instance buffer first. Each attribute advances once per instance
-    (divisor 1). See :data:`INSTANCE_FLOATS` for the row."""
-    for location, size, offset in ((loc_xform, 4, 0), (loc_scale, 1, 16),
-                                   (loc_shade, 1, 20)):
-        glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE,
-                              INSTANCE_STRIDE, ctypes.c_void_p(offset))
-        glEnableVertexAttribArray(location)
-        glVertexAttribDivisor(location, 1)
+    Each attribute advances once per instance (divisor 1). See
+    :data:`INSTANCE_FLOATS` for the row."""
+    vao.attribute(loc_xform, buffer, VertexFormat.FLOAT32X4, INSTANCE_STRIDE, 0, 1)
+    vao.attribute(loc_scale, buffer, VertexFormat.FLOAT32, INSTANCE_STRIDE, 16, 1)
+    vao.attribute(loc_shade, buffer, VertexFormat.FLOAT32, INSTANCE_STRIDE, 20, 1)
 
 
 def instance_rows(positions: Any, yaws: Any, scales: Any,
@@ -277,7 +263,8 @@ class InstanceBuffer:
     the write never waits. :attr:`id` is stable so it can be wired into a VAO once at
     setup, and :attr:`count` is the live instance count for the instanced draw."""
     def __init__(self) -> None:
-        self.id = int(glGenBuffers(1))
+        self.buffer = resources.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, hint=BufferHint.DYNAMIC)
+        self.id = self.buffer.id
         self.capacity = 0   # allocated bytes
         self.count = 0      # live instances
 
@@ -285,13 +272,12 @@ class InstanceBuffer:
         """Stream ``rows`` (an (N, k) float32 instance array, possibly empty)."""
         rows = np.ascontiguousarray(rows, np.float32)
         self.count = len(rows)
-        glBindBuffer(GL_ARRAY_BUFFER, self.id)
         if rows.nbytes > self.capacity:
-            glBufferData(GL_ARRAY_BUFFER, rows.nbytes, rows, GL_DYNAMIC_DRAW)
+            self.buffer.replace(rows)
             self.capacity = rows.nbytes
         elif rows.nbytes:
-            glBufferData(GL_ARRAY_BUFFER, self.capacity, None, GL_DYNAMIC_DRAW)  # orphan
-            glBufferSubData(GL_ARRAY_BUFFER, 0, rows.nbytes, rows)
+            self.buffer.replace(size=self.capacity)  # orphan
+            self.buffer.write(rows)
 
     def delete(self) -> None:
         delete_gl(buffers=[self.id])
@@ -374,24 +360,28 @@ def dispose_subtree(root: Any) -> None:
             dispose()
 
 
-def delete_gl(vaos: Iterable[int] = (), buffers: Iterable[int] = (),
-              textures: Iterable[int] = (), programs: Iterable[int] = ()) -> None:
-    """Delete GL objects, tolerating already-freed handles / no current context."""
+def _delete(item: Any, by_name: Any) -> None:
+    """Delete a resource object, or a GL name through ``by_name``; failures are ignored."""
+    try:
+        if hasattr(item, 'delete'):
+            item.delete()
+        else:
+            by_name([item])
+    except Exception:
+        pass
+
+
+def delete_gl(vaos: Iterable[Any] = (), buffers: Iterable[Any] = (),
+              textures: Iterable[Any] = (), programs: Iterable[int] = ()) -> None:
+    """Delete GL objects, tolerating already-freed handles / no current context.
+
+    A vertex array, buffer or texture is a resource object or a GL name."""
     for vao in vaos:
-        try:
-            glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(vao, resources.delete_vertex_arrays)
     for buf in buffers:
-        try:
-            glDeleteBuffers(1, np.array([buf], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(buf, resources.delete_buffers)
     for tex in textures:
-        try:
-            glDeleteTextures(1, np.array([tex], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(tex, resources.delete_textures)
     for prog in programs:
         try:
             glDeleteProgram(prog)

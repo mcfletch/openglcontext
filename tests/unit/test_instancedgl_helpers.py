@@ -4,12 +4,13 @@ Covers the graceful-degradation guard (a GL/shader init failure marks the node
 failed instead of crashing the frame loop), the application's switch that
 leaves a layer undrawn, and the in-memory texture-upload path (an embedded
 image uploads without writing a file beside a read-only asset). None needs a
-real GL context: the GL entry points are stubbed.
+real GL context where they touch GL objects.
 """
 import numpy as np
 from PIL import Image
 
 import OpenGLContext.scenegraph.instancedgl as ig
+from OpenGLContext.render import resources
 
 
 class _Node(ig.GLLayer):
@@ -57,73 +58,83 @@ def test_a_layer_switched_back_on_draws_again():
     assert n.inits == 1
 
 
-def test_texture_rgba_accepts_in_memory_image(monkeypatch):
+def test_texture_rgba_accepts_in_memory_image(gl_context, monkeypatch):
     """A PIL image uploads directly -- no filesystem path, no file written."""
-    calls = {}
-    monkeypatch.setattr(ig, 'glGenTextures', lambda _n: 77)
-    monkeypatch.setattr(ig, 'glBindTexture', lambda *_a: None)
-    monkeypatch.setattr(ig, 'glTexImage2D',
-                        lambda *a: calls.__setitem__('uploaded', a))
-    monkeypatch.setattr(ig, 'glGenerateMipmap', lambda *_a: None)
-    monkeypatch.setattr(ig, 'glTexParameteri', lambda *_a: None)
     # Image.open must not be touched when an image is passed in.
     monkeypatch.setattr(ig.Image, 'open',
                         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("opened a file")))
 
     img = Image.new("RGB", (4, 2), (10, 20, 30))
-    tid = ig.texture_rgba(img, clamp=False)
-    assert tid == 77
-    assert 'uploaded' in calls               # the RGBA bytes reached glTexImage2D
+    texture = ig.texture_rgba(img, clamp=False, mipmap=False)
+    assert (texture.width, texture.height) == (4, 2)
+    assert (texture.read(floats=False)[0, 0] == (10, 20, 30, 255)).all()   # the RGBA bytes reached the texture
 
 
-def test_setup_instance_attribs_advances_per_instance(monkeypatch):
+def test_texture_rgba_is_mipmapped_unless_asked_not_to(gl_context):
+    img = Image.new("RGB", (8, 8), (200, 100, 50))
+    assert ig.texture_rgba(img).read(level=3, floats=False)[0, 0].tolist() == [200, 100, 50, 255]
+
+
+def test_setup_instance_attribs_advances_per_instance(gl_context):
     """The shared divisor block: vec4 xform @0, float scale @16, float shade @20."""
-    ptrs = []
-    divs = []
-    monkeypatch.setattr(ig, 'glVertexAttribPointer',
-                        lambda loc, sz, _typ, _norm, stride, _off: ptrs.append((loc, sz, stride)))
-    monkeypatch.setattr(ig, 'glEnableVertexAttribArray', lambda _loc: None)
-    monkeypatch.setattr(ig, 'glVertexAttribDivisor', lambda loc, d: divs.append((loc, d)))
+    from OpenGL import GL
+    from OpenGLContext.render.device import BufferUsage
 
-    ig.setup_instance_attribs(3, 4, 5)
-    assert (3, 4, 24) in ptrs                # xform: vec4, stride 24
-    assert (4, 1, 24) in ptrs                # scale: float
-    assert (5, 1, 24) in ptrs                # shade: float
-    assert divs == [(3, 1), (4, 1), (5, 1)]  # all advance once per instance
+    vao = resources.create_vertex_array()
+    buffer = resources.create_buffer(BufferUsage.VERTEX, size=240)
+    ig.setup_instance_attribs(vao, buffer, 3, 4, 5)
+    def state(location, name):
+        return int(np.ravel(GL.glGetVertexAttribiv(location, name))[0])
+
+    for location, size in ((3, 4), (4, 1), (5, 1)):
+        assert state(location, GL.GL_VERTEX_ATTRIB_ARRAY_SIZE) == size
+        assert state(location, GL.GL_VERTEX_ATTRIB_ARRAY_STRIDE) == 24         # the row is 6 floats
+        assert state(location, GL.GL_VERTEX_ATTRIB_ARRAY_DIVISOR) == 1         # once per instance
+        assert state(location, GL.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING) == buffer.id
+    vao.unbind()
+
+
+class _RecordingBuffer:
+    """A buffer that records the calls the instance buffer makes of it."""
+
+    id = 5
+
+    def __init__(self, events):
+        self.events = events
+
+    def replace(self, data=None, size=None, hint=None):
+        self.events.append(('replace', size if data is None else data.nbytes, data is None))
+
+    def write(self, data, offset=0):
+        self.events.append(('write', data.nbytes))
 
 
 def test_instance_buffer_grows_only_when_capacity_exceeded(monkeypatch):
     """Grow enlarges the store; a same-or-smaller restream keeps capacity but orphans
-    it (``glBufferData`` with no data) before the ``glBufferSubData`` rewrite, so a
-    frame's write never waits on the previous frame's still-drawing store."""
+    it (new storage with no data) before the write, so a frame's write never waits on
+    the previous frame's still-drawing store."""
     events = []
-    monkeypatch.setattr(ig, 'glGenBuffers', lambda _n: 5)
-    monkeypatch.setattr(ig, 'glBindBuffer', lambda *_a: None)
-    monkeypatch.setattr(ig, 'glBufferData',
-                        lambda _tgt, size, data, _usage: events.append(('data', size, data is None)))
-    monkeypatch.setattr(ig, 'glBufferSubData',
-                        lambda _tgt, _off, size, _data: events.append(('sub', size)))
+    monkeypatch.setattr(ig.resources, 'create_buffer', lambda *_a, **_k: _RecordingBuffer(events))
 
     buf = ig.InstanceBuffer()
     assert buf.id == 5 and buf.capacity == 0
     buf.upload(np.zeros((3, 5), 'f4'))       # first fill -> allocate with data
     grew = buf.capacity
-    buf.upload(np.zeros((2, 5), 'f4'))       # shrink -> orphan (data=None) + sub, same capacity
+    buf.upload(np.zeros((2, 5), 'f4'))       # shrink -> orphan (no data) + write, same capacity
     assert buf.count == 2 and buf.capacity == grew
     buf.upload(np.zeros((10, 5), 'f4'))      # exceed capacity -> reallocate with data
     assert buf.count == 10 and buf.capacity > grew
     buf.upload(np.zeros((0, 5), 'f4'))       # empty -> no GL call, nothing to draw
     assert buf.count == 0
 
-    assert [e[0] for e in events] == ['data', 'data', 'sub', 'data']
+    assert [e[0] for e in events] == ['replace', 'replace', 'write', 'replace']
     assert events[0][2] is False              # first fill uploads data
-    assert events[1] == ('data', grew, True)  # rewrite orphans full capacity, no data
+    assert events[1] == ('replace', grew, True)  # rewrite orphans full capacity, no data
     assert events[3][2] is False              # grow uploads data
 
 
 def test_instance_buffer_delete_frees_its_store(monkeypatch):
-    monkeypatch.setattr(ig, 'glGenBuffers', lambda _n: 42)
-    monkeypatch.setattr(ig, 'glBindBuffer', lambda *_a: None)
+    monkeypatch.setattr(ig.resources, 'create_buffer', lambda *_a, **_k: type('B', (), {'id': 42})())
     freed = {}
     monkeypatch.setattr(ig, 'delete_gl', lambda **k: freed.update(k))
     buf = ig.InstanceBuffer()
@@ -142,19 +153,27 @@ def test_delete_gl_swallows_bad_handles(monkeypatch):
             attempted.append((name, args))
             raise RuntimeError("no current GL context")
         return delete
-    for name in ('glDeleteVertexArrays', 'glDeleteBuffers',
-                 'glDeleteTextures', 'glDeleteProgram'):
-        monkeypatch.setattr(ig, name, boom(name))
+    for name in ('delete_vertex_arrays', 'delete_buffers', 'delete_textures'):
+        monkeypatch.setattr(ig.resources, name, boom(name))
+    monkeypatch.setattr(ig, 'glDeleteProgram', boom('glDeleteProgram'))
     assert ig.delete_gl(vaos=[1, 5], buffers=[2], textures=[3],
                         programs=[4]) is None
-    assert [(name, args[0], list(args[1])) for name, args in attempted[:-1]] == [
-        ('glDeleteVertexArrays', 1, [1]),
-        ('glDeleteVertexArrays', 1, [5]),
-        ('glDeleteBuffers', 1, [2]),
-        ('glDeleteTextures', 1, [3]),
+    assert attempted == [
+        ('delete_vertex_arrays', ([1],)),
+        ('delete_vertex_arrays', ([5],)),
+        ('delete_buffers', ([2],)),
+        ('delete_textures', ([3],)),
+        ('glDeleteProgram', (4,)),
     ]
-    assert all(args[1].dtype == np.uint32 for _, args in attempted[:-1])
-    assert attempted[-1] == ('glDeleteProgram', (4,))
+
+
+def test_delete_gl_deletes_resource_objects(gl_context):
+    from OpenGLContext.render.device import BufferUsage
+
+    buffer = resources.create_buffer(BufferUsage.VERTEX, size=8)
+    texture = resources.new_texture()
+    ig.delete_gl(buffers=[buffer], textures=[texture])
+    assert buffer.id == 0 and texture.id == 0
 
 
 class _Elsewhere:

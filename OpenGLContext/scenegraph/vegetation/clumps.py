@@ -13,19 +13,16 @@ camera-following field, exactly like :class:`InstancedBillboards`.
 """
 import io
 import struct
-import ctypes
 from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_DEPTH_TEST, GL_ELEMENT_ARRAY_BUFFER,
-    GL_FALSE, GL_FLOAT, GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES,
-    GL_TRUE, GL_UNSIGNED_INT, glActiveTexture, glBindBuffer, glBindTexture,
-    glBindVertexArray, glBufferData, glDepthMask, glDisable, glDrawElementsInstanced,
-    glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glVertexAttribPointer,
+    GL_BLEND, GL_DEPTH_TEST, GL_TRIANGLES, GL_TRUE, GL_UNSIGNED_INT, glDepthMask, glDisable,
+    glDrawElementsInstanced, glEnable,
 )
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.loaders.resolver import contained_source
 from OpenGLContext.loaders.documentvalues import (
     DocumentError, JSONObject, parse_object, require_array, require_index,
@@ -276,21 +273,16 @@ class InstancedClumps(InstancedVegBase):
         self._prog = load_program("veg_mesh.vert", "veg_clump.frag")
         self._tex = texture_rgba(self.texture_src, clamp=False, srgb=True)
         mesh = np.concatenate([self.P, self.N, self.UV], 1).astype(np.float32)
-        self._vao = glGenVertexArrays(1)
-        glBindVertexArray(self._vao)
-        self._mvb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, self._mvb)
-        glBufferData(GL_ARRAY_BUFFER, mesh.nbytes, mesh, GL_STATIC_DRAW)
-        for loc, sz, o in ((0, 3, 0), (1, 3, 12), (2, 2, 24)):
-            glVertexAttribPointer(loc, sz, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(o))
-            glEnableVertexAttribArray(loc)
-        self._ib = glGenBuffers(1)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self._ib)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, self.idx.nbytes, self.idx, GL_STATIC_DRAW)
+        self._vao = resources.create_vertex_array()
+        self._mvb = resources.create_buffer(BufferUsage.VERTEX, data=mesh)
+        for loc, fmt, o in ((0, VertexFormat.FLOAT32X3, 0), (1, VertexFormat.FLOAT32X3, 12),
+                            (2, VertexFormat.FLOAT32X2, 24)):
+            self._vao.attribute(loc, self._mvb, fmt, 32, o)
+        self._ib = resources.create_buffer(BufferUsage.INDEX, data=self.idx)
+        self._vao.set_index_buffer(self._ib)
         self._ibuf = InstanceBuffer()
-        glBindBuffer(GL_ARRAY_BUFFER, self._ibuf.id)
-        setup_instance_attribs(3, 4, 5)
-        glBindVertexArray(0)
+        setup_instance_attribs(self._vao, self._ibuf.buffer, 3, 4, 5)
+        self._vao.unbind()
         # Rows are in the mesh's units, which are heights of one: a blade reaches
         # sideways as far as the mesh does, and up as far as it is tall.
         reach = float(np.hypot(self.P[:, 0], self.P[:, 2]).max()) if len(self.P) else 0.0
@@ -322,7 +314,7 @@ class InstancedClumps(InstancedVegBase):
             return
         self._visible.release()
         self._block.release()
-        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ib, self._ibuf.id],
+        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ib, self._ibuf.buffer],
                   textures=[self._tex], programs=list(self.programs.programs()))
         self._gl = None
 
@@ -339,12 +331,11 @@ class InstancedClumps(InstancedVegBase):
         return self._visible.show(mode, self.disc) > 0
 
     def _draw(self, mode: Any) -> None:
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, self._tex)
+        self._tex.bind(0)
         glEnable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)
         glDepthMask(GL_TRUE)
-        glBindVertexArray(self._vao)
+        self._vao.bind()
         with self._instanced(mode) as copies:
             self._visible.draw_elements(copies)
-        glBindVertexArray(0)
+        self._vao.unbind()

@@ -21,6 +21,9 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
+
 __all__ = ['DrawQueue', 'MeshPool', 'PoolSet', 'PoolSlot', 'RangeAllocator', 'multi_draw_arguments']
 
 #: Vertices and indices a pool's buffers hold before another is made. A mesh larger than
@@ -30,6 +33,11 @@ INDEX_CAPACITY = 12 * 1024 * 1024
 
 #: Bytes in an index.
 INDEX_BYTES = 4
+
+#: The vertex format of an attribute of 1 to 4 floats.
+_FLOAT_FORMATS = {
+    1: VertexFormat.FLOAT32, 2: VertexFormat.FLOAT32X2, 3: VertexFormat.FLOAT32X3, 4: VertexFormat.FLOAT32X4,
+}
 
 
 class RangeAllocator:
@@ -147,9 +155,9 @@ class MeshPool:
         self.index_capacity = indices
         self.vertex_ranges = RangeAllocator(vertices)
         self.index_ranges = RangeAllocator(indices)
-        self.vao = 0
-        self.buffers: dict[str, int] = {}
-        self.index_buffer = 0
+        self.vao: Optional[resources.VertexArrayObject] = None
+        self.buffers: dict[str, resources.BufferObject] = {}
+        self.index_buffer: Optional[resources.BufferObject] = None
 
     def __repr__(self) -> str:
         return 'MeshPool(%d of %d vertices, %d of %d indices)' % (
@@ -169,49 +177,34 @@ class MeshPool:
         if first is None:
             self.vertex_ranges.release(base, count)
             return None
-        if not self.vao:
+        if self.vao is None:
             self._make()
-        from OpenGL.GL import (
-            GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER, glBindBuffer, glBindVertexArray, glBufferSubData,
-        )
-        glBindVertexArray(self.vao)
+        assert self.index_buffer is not None
         for name, _location, size in self.layout:
             data = np.ascontiguousarray(arrays[name], dtype=np.float32)
-            glBindBuffer(GL_ARRAY_BUFFER, self.buffers[name])
-            glBufferSubData(GL_ARRAY_BUFFER, base * size * 4, data.nbytes, data)
-        data = np.ascontiguousarray(indices, dtype=np.uint32)
-        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, first * INDEX_BYTES, data.nbytes, data)
-        glBindVertexArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
+            self.buffers[name].write(data, base * size * 4)
+        self.index_buffer.write(np.ascontiguousarray(indices, dtype=np.uint32), first * INDEX_BYTES)
         return PoolSlot(self, base, count, first, len(indices))
 
     def _make(self) -> None:
-        from OpenGL.GL import (
-            GL_ARRAY_BUFFER, GL_DYNAMIC_DRAW, GL_ELEMENT_ARRAY_BUFFER, GL_FALSE, GL_FLOAT, glBindBuffer,
-            glBindVertexArray, glBufferData, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-            glVertexAttribPointer,
-        )
-        self.vao = int(glGenVertexArrays(1))
-        glBindVertexArray(self.vao)
+        self.vao = resources.create_vertex_array()
         for name, location, size in self.layout:
-            buffer = int(glGenBuffers(1))
+            buffer = resources.create_buffer(
+                BufferUsage.VERTEX, self.vertex_capacity * size * 4, hint=BufferHint.DYNAMIC)
             self.buffers[name] = buffer
-            glBindBuffer(GL_ARRAY_BUFFER, buffer)
-            glBufferData(GL_ARRAY_BUFFER, self.vertex_capacity * size * 4, None, GL_DYNAMIC_DRAW)
-            glEnableVertexAttribArray(location)
-            glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE, 0, None)
-        self.index_buffer = int(glGenBuffers(1))
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self.index_buffer)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, self.index_capacity * INDEX_BYTES, None, GL_DYNAMIC_DRAW)
-        glBindVertexArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
+            self.vao.attribute(location, buffer, _FLOAT_FORMATS[size])
+        self.index_buffer = resources.create_buffer(
+            BufferUsage.INDEX, self.index_capacity * INDEX_BYTES, hint=BufferHint.DYNAMIC)
+        self.vao.set_index_buffer(self.index_buffer)
+        self.vao.unbind()
 
     def draw(self, slots: Sequence[PoolSlot], primitive: int, copies: int = 0) -> None:
         """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0"""
         from OpenGL.GL import (
-            GL_UNSIGNED_INT, glBindVertexArray, glDrawElementsInstancedBaseVertex, glMultiDrawElementsBaseVertex,
+            GL_UNSIGNED_INT, glDrawElementsInstancedBaseVertex, glMultiDrawElementsBaseVertex,
         )
-        glBindVertexArray(self.vao)
+        assert self.vao is not None
+        self.vao.bind()
         if copies:
             for slot in slots:
                 glDrawElementsInstancedBaseVertex(primitive, slot.index_count, GL_UNSIGNED_INT,
@@ -219,7 +212,7 @@ class MeshPool:
         else:
             counts, offsets, bases = multi_draw_arguments(slots)
             glMultiDrawElementsBaseVertex(primitive, counts, GL_UNSIGNED_INT, offsets, len(slots), bases)
-        glBindVertexArray(0)
+        self.vao.unbind()
 
     def release(self, slot: PoolSlot) -> None:
         """Give back a slot's ranges; no GL"""
@@ -228,13 +221,14 @@ class MeshPool:
 
     def delete(self) -> None:
         """Delete the buffers and the vertex array, with the context current"""
-        from OpenGL.GL import glDeleteBuffers, glDeleteVertexArrays
-        if self.vao:
-            glDeleteVertexArrays(1, np.array([self.vao], np.uint32))
-            names = np.array([*self.buffers.values(), self.index_buffer], np.uint32)
-            glDeleteBuffers(len(names), names)
-            self.vao = 0
+        if self.vao is not None:
+            assert self.index_buffer is not None
+            self.vao.delete()
+            for buffer in (*self.buffers.values(), self.index_buffer):
+                buffer.delete()
+            self.vao = None
             self.buffers = {}
+            self.index_buffer = None
 
 
 class PoolSet:

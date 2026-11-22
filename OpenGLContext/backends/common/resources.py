@@ -31,9 +31,12 @@ __all__ = ['Buffer', 'ResourceKit', 'Sampler', 'Texture', 'VertexArray']
 #: The order a buffer's usage picks the target ``bind`` binds it to: a buffer used as an index
 #: buffer binds as one wherever it is also something else.
 _TARGET_ORDER = (
-    BufferUsage.INDEX, BufferUsage.UNIFORM, BufferUsage.STORAGE, BufferUsage.INDIRECT,
+    BufferUsage.INDEX, BufferUsage.INDIRECT, BufferUsage.UNIFORM, BufferUsage.STORAGE,
     BufferUsage.PIXEL_PACK, BufferUsage.PIXEL_UNPACK, BufferUsage.TEXEL, BufferUsage.VERTEX,
 )
+
+#: The usages whose buffers bind to numbered binding points, in the order ``bind_base`` picks one.
+_BASE_ORDER = (BufferUsage.UNIFORM, BufferUsage.STORAGE)
 
 #: Channels of a base pixel format, by the format's name in the binding.
 _CHANNELS = {'RED': 1, 'RED_INTEGER': 1, 'RG': 2, 'RGB': 3, 'RGBA': 4, 'DEPTH_COMPONENT': 1, 'DEPTH_STENCIL': 1}
@@ -76,6 +79,17 @@ _UNDEFINED_TYPE = {
     TextureFormat.RGBA32_FLOAT: 'FLOAT', TextureFormat.R32_UINT: 'UNSIGNED_INT',
     TextureFormat.DEPTH16: 'UNSIGNED_SHORT', TextureFormat.DEPTH24: 'UNSIGNED_INT',
     TextureFormat.DEPTH32_FLOAT: 'FLOAT', TextureFormat.DEPTH24_STENCIL8: 'UNSIGNED_INT_24_8',
+}
+
+#: The query that names the texture bound for each kind of texture.
+_BINDING_QUERIES = {
+    TextureKind.TEXTURE_2D: 'GL_TEXTURE_BINDING_2D',
+    TextureKind.TEXTURE_2D_ARRAY: 'GL_TEXTURE_BINDING_2D_ARRAY',
+    TextureKind.CUBE: 'GL_TEXTURE_BINDING_CUBE_MAP',
+    TextureKind.CUBE_ARRAY: 'GL_TEXTURE_BINDING_CUBE_MAP_ARRAY',
+    TextureKind.TEXTURE_3D: 'GL_TEXTURE_BINDING_3D',
+    TextureKind.MULTISAMPLE_2D: 'GL_TEXTURE_BINDING_2D_MULTISAMPLE',
+    TextureKind.TEXEL_BUFFER: 'GL_TEXTURE_BINDING_BUFFER',
 }
 
 _WRAP_NAMES = {
@@ -149,14 +163,18 @@ class ResourceKit:
     ``read_texture_rgba`` and ``read_buffer``, which :meth:`Texture.read` and :meth:`Buffer.read`
     call.  ``fixed_function`` says whether the API has the fixed-function pipeline and
     ``explicit_image_size`` whether its compressed-upload calls take the byte count of the data
-    as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  The name tables are
+    as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  ``vbo_module`` is
+    PyOpenGL's ``OpenGL.arrays.vbo``, whose buffer class :meth:`array_buffer` builds on.  The name tables are
     resolved against ``api`` once, here.
     """
 
     def __init__(self, api: Any, read_rgba: Callable[..., np.ndarray],
                  read_buffer: Callable[[int, int, int], bytes], fixed_function: bool = True,
-                 explicit_image_size: bool = False) -> None:
+                 explicit_image_size: bool = False, vbo_module: Any = None) -> None:
         self.api = api
+        self.vbo = vbo_module
+        self.array_buffer_class: Any = None if vbo_module is None else type(
+            'ArrayBuffer', (_ArrayBufferMethods, vbo_module.VBO), {'_api': api})
         self.explicit_image_size = explicit_image_size
         self.fixed_function = fixed_function
         self.read_rgba = read_rgba
@@ -207,6 +225,27 @@ class ResourceKit:
 
     # -- making
 
+    def array_buffer(self, data: Any, usage: BufferUsage = BufferUsage.VERTEX,
+                     hint: BufferHint = BufferHint.STATIC) -> Any:
+        """A buffer that holds ``data`` and makes its GL buffer in each context group the first time it is bound there.
+
+        No GL call is made until ``bind``, so the object can be made on a thread with no context and
+        bound once on an upload thread and again on the render thread of a context sharing its
+        objects, with nothing to copy the second time.  The GL buffer is deleted when the object is
+        collected.  ``bind()``, ``unbind()``, ``set_array(array)`` (new data for the next bind),
+        ``update(array)`` (new data, written now into the bound buffer), ``size``, ``copied`` and
+        ``data`` are what callers use.
+        """
+        if self.array_buffer_class is None:
+            raise DeviceUnavailable('this backend has no lazily made buffers')
+        target = next(self.buffer_targets[candidate] for candidate in _TARGET_ORDER
+                      if candidate in usage and candidate in self.buffer_targets)
+        return self.array_buffer_class(data, usage=self.hints[hint], target=target)
+
+    def array_buffers_available(self) -> bool:
+        """Whether the driver has buffer objects, which :meth:`array_buffer` needs."""
+        return self.vbo is not None and bool(self.vbo.get_implementation())
+
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None,
                       hint: BufferHint = BufferHint.STATIC) -> Buffer:
         """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``."""
@@ -217,6 +256,14 @@ class ResourceKit:
     def new_texture(self, kind: TextureKind = TextureKind.TEXTURE_2D) -> Texture:
         """A texture of ``kind`` with no storage; its levels are given by :meth:`Texture.specify`."""
         return Texture(self, kind)
+
+    def adopt_texture(self, name: int, kind: TextureKind = TextureKind.TEXTURE_2D) -> Texture:
+        """An object for the existing texture of GL name ``name``, made elsewhere (a decoder, another library).
+
+        The object knows no size or format until they are told it; its :meth:`Texture.delete`
+        deletes the GL texture.
+        """
+        return Texture(self, kind, name)
 
     def create_texture(self, description: TextureDescription) -> Texture:
         """A texture with immutable storage for every level of ``description``."""
@@ -268,6 +315,37 @@ class ResourceKit:
 
         return cleanup
 
+    def bind_texture(self, kind: TextureKind, name: int, unit: Optional[int] = None) -> None:
+        """Bind the texture of GL name ``name`` (0 for none) as ``kind`` to ``unit``, or the active unit where that is None.
+
+        For code that holds a GL name and no object; a texture object's own ``bind`` does the same.
+        """
+        api = self.api
+        if unit is not None:
+            api.glActiveTexture(api.GL_TEXTURE0 + unit)
+        api.glBindTexture(self.texture_targets[kind], name)
+
+    def bind_buffer_base(self, usage: BufferUsage, index: int, name: int) -> None:
+        """Bind the buffer of GL name ``name`` to binding point ``index`` of the target ``usage`` names (uniform or storage).
+
+        For code that holds a GL name and no object; a buffer object's own ``bind_base`` does the same.
+        """
+        self.api.glBindBufferBase(self.buffer_targets[usage], index, name)
+
+    def select_texture_unit(self, unit: int) -> None:
+        """Make texture unit ``unit`` the one binds and texture changes apply to."""
+        self.api.glActiveTexture(self.api.GL_TEXTURE0 + unit)
+
+    def active_texture_unit(self) -> int:
+        """The number of the texture unit that binds and texture changes apply to."""
+        api = self.api
+        return int(api.glGetIntegerv(api.GL_ACTIVE_TEXTURE)) - int(api.GL_TEXTURE0)
+
+    def bound_texture(self, kind: TextureKind) -> int:
+        """The GL name of the texture of ``kind`` bound to the active unit, 0 for none."""
+        name = _BINDING_QUERIES[kind]
+        return int(self.api.glGetIntegerv(getattr(self.api, name)))
+
     def set_fixed_function_texturing(self, kind: TextureKind, enabled: bool) -> None:
         """Switch the fixed-function texture unit's sampling of a texture of ``kind`` on or off.
 
@@ -278,16 +356,53 @@ class ResourceKit:
             raise DeviceUnavailable('this API has no fixed-function texturing')
         (self.api.glEnable if enabled else self.api.glDisable)(self.texture_targets[kind])
 
+    def set_constant_attribute(self, location: int, values: Sequence[float]) -> None:
+        """Give shader input ``location`` the same ``values`` (1 to 4 of them) for every vertex of a draw that feeds it from no buffer."""
+        call = {1: self.api.glVertexAttrib1f, 2: self.api.glVertexAttrib2f,
+                3: self.api.glVertexAttrib3f, 4: self.api.glVertexAttrib4f}[len(values)]
+        call(location, *values)
+
+    def set_bound_attribute_divisor(self, location: int, divisor: int) -> None:
+        """Advance input ``location`` of the bound vertex array once every ``divisor`` instances."""
+        self.api.glVertexAttribDivisor(location, divisor)
+
+    def supports_image_copy(self) -> bool:
+        """Whether the current context copies texels between textures on the GPU (:meth:`Texture.copy_to`)."""
+        return bool(getattr(self.api, 'glCopyImageSubData', None))
+
     def finish(self) -> None:
         """Wait until the driver has finished every command issued on the current context."""
         self.api.glFinish()
 
 
+class _ArrayBufferMethods:
+    """What :meth:`ResourceKit.array_buffer`'s objects add to the binding's lazily made buffer."""
+
+    _api: Any
+
+    def update(self, array: Any) -> None:
+        """Replace the contents with ``array`` and leave the buffer bound.
+
+        An array of the size the buffer already stores is written into that store; any other size
+        makes new storage at the next bind.
+        """
+        data = np.ascontiguousarray(array)
+        if self.copied and self.size == data.nbytes:  # type: ignore[attr-defined]  # the binding's buffer class
+            self.set_array(data)  # type: ignore[attr-defined]  # the binding's buffer class
+            self.copied = True
+            self.bind()  # type: ignore[attr-defined]  # the binding's buffer class
+            self._api.glBufferSubData(self.target, 0, data.nbytes, data)  # type: ignore[attr-defined]  # the binding's buffer class
+        else:
+            self.set_array(data)  # type: ignore[attr-defined]  # the binding's buffer class
+            self.bind()  # type: ignore[attr-defined]  # the binding's buffer class
+
+
 class Buffer:
     """A GL buffer object.
 
-    ``bind()`` binds it to the target its usage names (index buffer, uniform block, and so on)
-    and is the binding's own call.  The other verbs bind it to ``GL_COPY_WRITE_BUFFER`` or
+    ``bind()`` binds it to the target its usage names (index, indirect, uniform, storage, pixel
+    pack and unpack, texel or vertex, in that order of precedence where it has several) and is the
+    binding's own call.  ``bind_base`` binds it to a uniform or storage binding point.  The other verbs bind it to ``GL_COPY_WRITE_BUFFER`` or
     ``GL_COPY_READ_BUFFER``, which no vertex array records, so a write never changes the
     vertex array that is bound.
     """
@@ -318,10 +433,16 @@ class Buffer:
     def bind_base(self, index: int, offset: int = 0, size: Optional[int] = None) -> None:
         """Bind the buffer, or ``size`` bytes of it from ``offset``, to binding point ``index`` of its target."""
         api = self._kit.api
-        if offset == 0 and size is None:
-            api.glBindBufferBase(self.target, index, self.id)
+        for usage in _BASE_ORDER:
+            if usage in self.usage:
+                target = self._kit.buffer_targets[usage]
+                break
         else:
-            api.glBindBufferRange(self.target, index, self.id, offset, self.size - offset if size is None else size)
+            raise ValueError('a buffer of %s has no binding points' % (self.usage,))
+        if offset == 0 and size is None:
+            api.glBindBufferBase(target, index, self.id)
+        else:
+            api.glBindBufferRange(target, index, self.id, offset, self.size - offset if size is None else size)
 
     def write(self, data: Any, offset: int = 0) -> None:
         """Copy ``data``, an array or bytes, into the buffer at byte ``offset``."""
@@ -377,6 +498,8 @@ class Sampler:
         self.id = int(api.glGenSamplers(1))
         for parameter, value in _sampling_values(kit, description):
             api.glSamplerParameteri(self.id, parameter, value)
+        if description.border_color is not None:
+            api.glSamplerParameterfv(self.id, api.GL_TEXTURE_BORDER_COLOR, list(description.border_color))
 
     def bind(self, unit: int) -> None:
         """Use this sampler for texture unit ``unit``."""
@@ -419,11 +542,11 @@ class Texture:
     __slots__ = ('_kit', 'cube', 'depth', 'format', 'id', 'kind', 'layers', 'mip_levels', 'samples',
                  'size', 'target', 'width', 'height')
 
-    def __init__(self, kit: ResourceKit, kind: TextureKind) -> None:
+    def __init__(self, kit: ResourceKit, kind: TextureKind, name: Optional[int] = None) -> None:
         self._kit = kit
         self.kind = kind
         self.target = kit.texture_targets[kind]
-        self.id = int(kit.api.glGenTextures(1))
+        self.id = int(kit.api.glGenTextures(1)) if name is None else int(name)
         self.width = self.height = 0
         self.depth = 1
         self.layers = 0
@@ -577,6 +700,18 @@ class Texture:
         extra = (np.asarray(data).nbytes,) if self._kit.explicit_image_size else ()
         api.glCompressedTexSubImage2D(self.target, level, x, y, width, height, native_format, *extra, data)
 
+    def copy_to(self, destination: Texture, width: int, height: int, depth: int = 1, *, level: int = 0) -> None:
+        """Copy ``width`` by ``height`` by ``depth`` texels of mip ``level`` from the origin of this texture into ``destination``'s.
+
+        The two have the same format; for a cube map array ``depth`` counts faces.  Entirely on the
+        GPU.  ``DeviceUnavailable`` where the context has no image copy.
+        """
+        api = self._kit.api
+        if not self._kit.supports_image_copy():
+            raise DeviceUnavailable('this context has no copy between images')
+        api.glCopyImageSubData(self.id, self.target, level, 0, 0, 0,
+                               destination.id, destination.target, level, 0, 0, 0, width, height, depth)
+
     def generate_mipmaps(self) -> None:
         """Fill every level below the base from the base level."""
         self.bind()
@@ -615,6 +750,8 @@ class Texture:
         self.bind()
         for parameter, value in _sampling_values(self._kit, description):
             api.glTexParameteri(self.target, parameter, value)
+        if description.border_color is not None:
+            api.glTexParameterfv(self.target, api.GL_TEXTURE_BORDER_COLOR, list(description.border_color))
         if description.mip_levels is not None:
             api.glTexParameteri(self.target, api.GL_TEXTURE_MAX_LEVEL, description.mip_levels - 1)
 
@@ -662,12 +799,17 @@ class VertexArray:
 
         ``stride`` is the bytes between entries, 0 for entries packed one after the other, and
         ``offset`` the bytes from the start of the buffer to the first.  A ``divisor`` of 1 advances the
-        input once an instance and 0 once a vertex.
+        input once an instance and 0 once a vertex.  ``buffer`` is a buffer, or an array buffer
+        (:meth:`ResourceKit.array_buffer`), which is made in this context if it has not been.
         """
         api = self._kit.api
         component, normalised, integer = self._kit.vertex_types[format]
         api.glBindVertexArray(self.id)
-        api.glBindBuffer(api.GL_ARRAY_BUFFER, buffer.id)
+        name = getattr(buffer, 'id', None)
+        if name is None:
+            buffer.bind()       # an array buffer makes and binds its own GL buffer
+        else:
+            api.glBindBuffer(api.GL_ARRAY_BUFFER, name)
         pointer = ctypes.c_void_p(offset)
         if integer:
             api.glVertexAttribIPointer(location, format.components, component, stride, pointer)

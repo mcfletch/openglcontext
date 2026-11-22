@@ -11,20 +11,16 @@ All parts render in a single alpha-CUTOUT pass with depth writes on (no blending
 so every family — including alpha-MASK conifer branches — writes depth and occludes
 correctly, with no foliage texture bleeding across trunks.
 """
-import ctypes
 from typing import Any, Optional
 
 import numpy as np
 from vrml import field
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_DEPTH_TEST, GL_ELEMENT_ARRAY_BUFFER,
-    GL_FALSE, GL_FLOAT, GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES,
-    GL_TRUE, GL_UNSIGNED_INT, glActiveTexture, glBindBuffer, glBindTexture,
-    glBindVertexArray, glBufferData, glDepthMask, glDisable, glDrawElementsInstanced,
-    glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glUseProgram, glVertexAttribPointer,
+    GL_BLEND, GL_DEPTH_TEST, GL_TRIANGLES, GL_TRUE, GL_UNSIGNED_INT, glDepthMask, glDisable,
+    glDrawElementsInstanced, glEnable, glUseProgram,
 )
-from OpenGLContext.render import uniforms
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     load_program, texture_rgba, delete_gl, setup_instance_attribs,
@@ -145,24 +141,16 @@ class InstancedMeshLOD(InstancedVegBase):
     def _mkvao(self, P: np.ndarray, N: np.ndarray, U: np.ndarray, I: np.ndarray,
                ibuf: InstanceBuffer) -> "tuple[Any, int]":
         mesh = np.concatenate([P, N, U], 1).astype(np.float32)
-        vao = glGenVertexArrays(1)
-        glBindVertexArray(vao)
-        mvb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, mvb)
-        glBufferData(GL_ARRAY_BUFFER, mesh.nbytes, mesh, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(12))
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(24))
-        glEnableVertexAttribArray(2)
+        vao = resources.create_vertex_array()
+        mvb = resources.create_buffer(BufferUsage.VERTEX, data=mesh)
+        vao.attribute(0, mvb, VertexFormat.FLOAT32X3, 32, 0)
+        vao.attribute(1, mvb, VertexFormat.FLOAT32X3, 32, 12)
+        vao.attribute(2, mvb, VertexFormat.FLOAT32X2, 32, 24)
         idx = I.astype(np.uint32)
-        ib = glGenBuffers(1)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.nbytes, idx, GL_STATIC_DRAW)
-        glBindBuffer(GL_ARRAY_BUFFER, ibuf.id)
-        setup_instance_attribs(3, 4, 5)
-        glBindVertexArray(0)
+        ib = resources.create_buffer(BufferUsage.INDEX, data=idx)
+        vao.set_index_buffer(ib)
+        setup_instance_attribs(vao, ibuf.buffer, 3, 4, 5)
+        vao.unbind()
         self._vaos.append(vao)
         self._buffers += [mvb, ib]
         return vao, len(idx)
@@ -192,7 +180,7 @@ class InstancedMeshLOD(InstancedVegBase):
                 op = [d[k] for k in ok]
                 bp = [d[k] for k in bk]
             ibuf = InstanceBuffer()
-            self._buffers.append(ibuf.id)
+            self._buffers.append(ibuf.buffer)
             ov, onc = self._mkvao(op[0], op[1], op[2], op[3], ibuf)
             bv, bnc = self._mkvao(bp[0], bp[1], bp[2], bp[3], ibuf)
             # Where the GPU culls, a species is staged once and each draw keeps the trees in view.
@@ -279,7 +267,6 @@ class InstancedMeshLOD(InstancedVegBase):
 
     def _draw(self, mode: Any) -> None:
         # single alpha-cutout pass, depth-write on, no blend -> depth-correct, no bleed
-        glActiveTexture(GL_TEXTURE0)
         glEnable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)
         glDepthMask(GL_TRUE)
@@ -289,15 +276,15 @@ class InstancedMeshLOD(InstancedVegBase):
                 continue
             for number, part in enumerate(("o", "b")):
                 v, cnt, t = s[part]
-                glBindTexture(GL_TEXTURE_2D, t)
-                glBindVertexArray(v)
+                t.bind(0)
+                v.bind()
                 with self._instanced(mode) as copies:
                     if s["cull"] is not None:
                         s["cull"].draw_elements(copies, number)
                     else:
                         glDrawElementsInstanced(GL_TRIANGLES, cnt, GL_UNSIGNED_INT, None,
                                                 n * copies)
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
 
 
 #: How much of a tree's height its crown reaches out to either side of the trunk, and how far

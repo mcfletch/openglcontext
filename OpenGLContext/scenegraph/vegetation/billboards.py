@@ -15,17 +15,12 @@ Per-instance data (position, yaw, scale, and how much of the sun reaches it)
 can be replaced each frame with :meth:`update_instances` for a
 camera-following field.
 """
-import ctypes
 from typing import Any
 
 import numpy as np
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_DEPTH_TEST, GL_FALSE, GL_FLOAT, GL_STATIC_DRAW,
-    GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES, glActiveTexture, glBindBuffer,
-    glBindTexture, glBindVertexArray, glBufferData, glDrawArraysInstanced,
-    glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glVertexAttribPointer,
-)
+from OpenGL.GL import GL_DEPTH_TEST, GL_TRIANGLES, glDrawArraysInstanced, glEnable
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph.instancedgl import (
     load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
@@ -88,19 +83,13 @@ class InstancedBillboards(InstancedVegBase):
         # v is flipped (1 at the base) because textures store row 0 at the top.
         mesh = np.array([(-0.5, 0, 0, 0, 1), (0.5, 0, 0, 1, 1), (0.5, 1, 0, 1, 0),
                          (-0.5, 0, 0, 0, 1), (0.5, 1, 0, 1, 0), (-0.5, 1, 0, 0, 0)], np.float32)
-        self._vao = glGenVertexArrays(1)
-        glBindVertexArray(self._vao)
-        self._mvb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, self._mvb)
-        glBufferData(GL_ARRAY_BUFFER, mesh.nbytes, mesh, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(12))
-        glEnableVertexAttribArray(1)
+        self._vao = resources.create_vertex_array()
+        self._mvb = resources.create_buffer(BufferUsage.VERTEX, data=mesh)
+        self._vao.attribute(0, self._mvb, VertexFormat.FLOAT32X3, 20, 0)
+        self._vao.attribute(1, self._mvb, VertexFormat.FLOAT32X2, 20, 12)
         self._ibuf = InstanceBuffer()
-        glBindBuffer(GL_ARRAY_BUFFER, self._ibuf.id)
-        setup_instance_attribs(2, 3, 4)
-        glBindVertexArray(0)
+        setup_instance_attribs(self._vao, self._ibuf.buffer, 2, 3, 4)
+        self._vao.unbind()
         # A card faces the camera and reaches half its width either side of its base,
         # and its height up.
         self._visible = rows_culler(self._ibuf, reach=0.5 * self.width, rise=1.0,
@@ -132,7 +121,7 @@ class InstancedBillboards(InstancedVegBase):
             return
         self._visible.release()
         self._block.release()
-        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ibuf.id],
+        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ibuf.buffer],
                   textures=[self._tex], programs=list(self.programs.programs()))
         self._gl = None
 
@@ -165,10 +154,9 @@ class InstancedBillboards(InstancedVegBase):
         return self._visible.show(mode, self.disc) > 0
 
     def _draw(self, mode: Any) -> None:
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, self._tex)
+        self._tex.bind(0)
         glEnable(GL_DEPTH_TEST)
-        glBindVertexArray(self._vao)
+        self._vao.bind()
         with self._instanced(mode) as copies:
             self._visible.draw_arrays(copies)
-        glBindVertexArray(0)
+        self._vao.unbind()

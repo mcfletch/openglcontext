@@ -16,7 +16,7 @@ This module imports no graphics API.
 """
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Sequence, Hashable, Iterable
 from typing import Any, Callable, Optional, Protocol
 
 import numpy as np
@@ -27,10 +27,11 @@ from OpenGLContext.render.device import (
 )
 
 __all__ = [
-    'BufferObject', 'ResourceBackend', 'SamplerObject', 'TextureObject', 'VertexArrayObject',
+    'set_constant_attribute',
+    'adopt_texture', 'array_buffer', 'array_buffers_available', 'ArrayBufferObject', 'BufferObject', 'ResourceBackend', 'SamplerObject', 'TextureObject', 'VertexArrayObject',
     'create_buffer', 'create_sampler', 'create_texture', 'create_vertex_array', 'delete_buffers',
     'delete_textures', 'delete_vertex_arrays', 'finish', 'forget_context', 'new_texture', 'share_context',
-    'set_fixed_function_texturing', 'texture_deleter', 'unbind_vertex_array',
+    'bind_buffer_base', 'active_texture_unit', 'bind_texture', 'bound_texture', 'select_texture_unit', 'set_bound_attribute_divisor', 'supports_image_copy', 'set_fixed_function_texturing', 'texture_deleter', 'unbind_vertex_array',
 ]
 
 
@@ -42,12 +43,12 @@ class BufferObject(Protocol):
     usage: BufferUsage
 
     def bind(self) -> None:
-        """Bind to the target the usage names (index, uniform, storage, pixel pack and unpack, texel, vertex)."""
+        """Bind to the target the usage names (index, indirect, uniform, storage, pixel pack and unpack, texel, vertex; the first of those the usage has)."""
 
     def unbind(self) -> None: ...
 
     def bind_base(self, index: int, offset: int = 0, size: Optional[int] = None) -> None:
-        """Bind the buffer, or ``size`` bytes of it from ``offset``, to binding point ``index``."""
+        """Bind the buffer, or ``size`` bytes of it from ``offset``, to binding point ``index`` of its uniform or storage target."""
 
     def write(self, data: Any, offset: int = 0) -> None:
         """Copy an array or bytes into the buffer at byte ``offset``; ``ValueError`` where it runs past the end."""
@@ -57,6 +58,35 @@ class BufferObject(Protocol):
 
     def read(self, offset: int = 0, size: Optional[int] = None) -> bytes: ...
     def delete(self) -> None: ...
+
+
+class ArrayBufferObject(Protocol):
+    """A buffer holding an array, made in each context group the first time it is bound there.
+
+    Made with no GL call, so it can be made on any thread; the GL buffer is made and filled at the
+    first ``bind`` in a context, and bound again, with nothing to copy, in any context sharing that
+    one's objects.  The GL buffer is deleted when the object is collected.
+    """
+
+    #: The bytes the array holds.
+    size: int
+    #: Whether the GL buffer has the array's bytes.
+    copied: bool
+    #: The array that was last given.
+    data: Any
+    #: The GL target ``bind`` binds to, which :meth:`~OpenGLContext.render.resources.ResourceBackend.array_buffer` chose from the usage.
+    target: int
+
+    def bind(self) -> None:
+        """Bind the buffer, making it and copying the array in the first time in this context group."""
+
+    def unbind(self) -> None: ...
+
+    def set_array(self, array: Any) -> None:
+        """Give new data, copied at the next bind."""
+
+    def update(self, array: Any) -> None:
+        """Give new data and write it now; the buffer is left bound."""
 
 
 class SamplerObject(Protocol):
@@ -99,6 +129,7 @@ class TextureObject(Protocol):
     def write_compressed(self, width: int, height: int, native_format: int, data: Any, *,
                          x: int = 0, y: int = 0, level: int = 0) -> None: ...
 
+    def copy_to(self, destination: TextureObject, width: int, height: int, depth: int = 1, *, level: int = 0) -> None: ...
     def generate_mipmaps(self) -> None: ...
 
     def copy_from_framebuffer(self, x: int, y: int, width: int, height: int, *, level: int = 0,
@@ -136,7 +167,12 @@ class ResourceBackend(Protocol):
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None,
                       hint: BufferHint = BufferHint.STATIC) -> BufferObject: ...
 
+    def array_buffer(self, data: Any, usage: BufferUsage = BufferUsage.VERTEX,
+                     hint: BufferHint = BufferHint.STATIC) -> ArrayBufferObject: ...
+
+    def array_buffers_available(self) -> bool: ...
     def new_texture(self, kind: TextureKind = TextureKind.TEXTURE_2D) -> TextureObject: ...
+    def adopt_texture(self, name: int, kind: TextureKind = TextureKind.TEXTURE_2D) -> TextureObject: ...
     def create_texture(self, description: TextureDescription) -> TextureObject: ...
     def create_sampler(self, description: SamplerDescription) -> SamplerObject: ...
     def create_vertex_array(self) -> VertexArrayObject: ...
@@ -146,6 +182,14 @@ class ResourceBackend(Protocol):
     def texture_deleter(self, name: int) -> Callable[[Any], None]: ...
     def unbind_vertex_array(self) -> None: ...
     def finish(self) -> None: ...
+    def supports_image_copy(self) -> bool: ...
+    def bind_texture(self, kind: TextureKind, name: int, unit: Optional[int] = None) -> None: ...
+    def select_texture_unit(self, unit: int) -> None: ...
+    def active_texture_unit(self) -> int: ...
+    def bound_texture(self, kind: TextureKind) -> int: ...
+    def bind_buffer_base(self, usage: BufferUsage, index: int, name: int) -> None: ...
+    def set_bound_attribute_divisor(self, location: int, divisor: int) -> None: ...
+    def set_constant_attribute(self, location: int, values: Sequence[float]) -> None: ...
     def set_fixed_function_texturing(self, kind: TextureKind, enabled: bool) -> None: ...
     def share_context(self, handle: Hashable, with_handle: Hashable) -> None: ...
     def forget_context(self, handle: Hashable) -> None: ...
@@ -156,6 +200,17 @@ def _current() -> ResourceBackend:
     from OpenGLContext.render.backend import current_gl
 
     return current_gl()
+
+
+def array_buffer(data: Any, usage: BufferUsage = BufferUsage.VERTEX,
+                 hint: BufferHint = BufferHint.STATIC) -> ArrayBufferObject:
+    """An array held for the GPU on the current backend: no GL call until its first ``bind``."""
+    return _current().array_buffer(data, usage, hint)
+
+
+def array_buffers_available() -> bool:
+    """Whether the current driver has buffer objects."""
+    return _current().array_buffers_available()
 
 
 def create_buffer(usage: BufferUsage, size: int = 0, data: Any = None,
@@ -227,3 +282,48 @@ def forget_context(handle: Hashable) -> None:
 def set_fixed_function_texturing(kind: TextureKind, enabled: bool) -> None:
     """Switch fixed-function texturing of a texture of ``kind`` on or off; ``DeviceUnavailable`` on an API without that pipeline."""
     _current().set_fixed_function_texturing(kind, enabled)
+
+
+def set_bound_attribute_divisor(location: int, divisor: int) -> None:
+    """Advance input ``location`` of the bound vertex array once every ``divisor`` instances (0 for once a vertex)."""
+    _current().set_bound_attribute_divisor(location, divisor)
+
+
+def bind_texture(kind: TextureKind, name: int, unit: Optional[int] = None) -> None:
+    """Bind the texture of GL name ``name`` (0 for none) as ``kind`` to ``unit``, or to the active unit where that is None."""
+    _current().bind_texture(kind, name, unit)
+
+
+def select_texture_unit(unit: int) -> None:
+    """Make texture unit ``unit`` the one binds and texture changes apply to."""
+    _current().select_texture_unit(unit)
+
+
+def adopt_texture(name: int, kind: TextureKind = TextureKind.TEXTURE_2D) -> TextureObject:
+    """An object for the existing texture of GL name ``name``, made by another library; its ``delete`` deletes it."""
+    return _current().adopt_texture(name, kind)
+
+
+def supports_image_copy() -> bool:
+    """Whether the current context copies texels between textures on the GPU."""
+    return _current().supports_image_copy()
+
+
+def bind_buffer_base(usage: BufferUsage, index: int, name: int) -> None:
+    """Bind the buffer of GL name ``name`` to binding point ``index`` of the target ``usage`` names."""
+    _current().bind_buffer_base(usage, index, name)
+
+
+def set_constant_attribute(location: int, values: Sequence[float]) -> None:
+    """Give shader input ``location`` the same ``values`` (1 to 4) for every vertex of a draw that feeds it from no buffer."""
+    _current().set_constant_attribute(location, values)
+
+
+def active_texture_unit() -> int:
+    """The number of the texture unit that binds and texture changes apply to."""
+    return _current().active_texture_unit()
+
+
+def bound_texture(kind: TextureKind) -> int:
+    """The GL name of the texture of ``kind`` bound to the active unit, 0 for none."""
+    return _current().bound_texture(kind)

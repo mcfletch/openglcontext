@@ -92,12 +92,31 @@ class TestBuffers:
         buffer.unbind()
         assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == 0
 
+    def test_a_buffer_name_is_bound_to_a_binding_point_without_an_object(self, backend, api):
+        buffer = backend.create_buffer(BufferUsage.UNIFORM, size=64)
+        backend.bind_buffer_base(BufferUsage.UNIFORM, 2, buffer.id)
+        assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == buffer.id
+
     def test_bind_base_and_a_range_bind_a_uniform_point(self, backend, api):
         buffer = backend.create_buffer(BufferUsage.UNIFORM, size=512)
         buffer.bind_base(3)
         assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == buffer.id
         buffer.bind_base(3, offset=256, size=64)
         assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == buffer.id
+
+    def test_a_buffer_of_several_usages_binds_by_the_first_and_to_points_by_its_storage(self, backend, api):
+        if not RenderCapabilities.detect().has('indirect_draw') or not RenderCapabilities.detect().has('storage_buffers'):
+            pytest.skip('no indirect draws or storage buffers on this context')
+        buffer = backend.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT, size=64)
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_DRAW_INDIRECT_BUFFER_BINDING)) == buffer.id
+        buffer.bind_base(2)
+        assert int(api.glGetIntegerv(api.GL_SHADER_STORAGE_BUFFER_BINDING)) == buffer.id
+
+    def test_a_buffer_with_no_binding_points_refuses_bind_base(self, backend):
+        buffer = backend.create_buffer(BufferUsage.VERTEX, size=64)
+        with pytest.raises(ValueError, match='no binding points'):
+            buffer.bind_base(0)
 
     def test_a_write_leaves_the_vertex_array_that_is_bound_alone(self, backend, api):
         vao = backend.create_vertex_array()
@@ -264,6 +283,17 @@ class TestTextures:
         mode = int(api.glGetTexParameteriv(api.GL_TEXTURE_2D, api.GL_TEXTURE_COMPARE_MODE))
         assert mode == api.GL_COMPARE_REF_TO_TEXTURE
 
+    def test_a_border_colour_is_set_on_a_texture_and_on_a_sampler(self, backend, api):
+        description = SamplerDescription(wrap_s=WrapMode.CLAMP_TO_BORDER, wrap_t=WrapMode.CLAMP_TO_BORDER,
+                                         border_color=(1.0, 0.5, 0.25, 1.0))
+        texture = backend.create_texture(TextureDescription(2, 2, TextureFormat.RGBA8_UNORM, SAMPLED))
+        texture.set_sampling(description)
+        assert np.allclose(np.ravel(api.glGetTexParameterfv(api.GL_TEXTURE_2D, api.GL_TEXTURE_BORDER_COLOR)),
+                           [1.0, 0.5, 0.25, 1.0])
+        sampler = backend.create_sampler(description)
+        assert np.allclose(np.ravel(api.glGetSamplerParameterfv(sampler.id, api.GL_TEXTURE_BORDER_COLOR)),
+                           [1.0, 0.5, 0.25, 1.0])
+
     def test_a_sampler_limits_the_levels_read(self, backend, api):
         texture = backend.create_texture(
             TextureDescription(8, 8, TextureFormat.RGBA8_UNORM, SAMPLED, mip_levels=4))
@@ -292,6 +322,32 @@ class TestTextures:
         assert int(api.glGetIntegerv(api.GL_TEXTURE_BINDING_2D)) == 0
         api.glActiveTexture(api.GL_TEXTURE0)
 
+    def test_a_texture_is_bound_by_name_to_a_unit(self, backend, api):
+        texture = backend.create_texture(TextureDescription(2, 2, TextureFormat.RGBA8_UNORM, SAMPLED))
+        backend.bind_texture(TextureKind.TEXTURE_2D, texture.id, 5)
+        assert int(api.glGetIntegerv(api.GL_ACTIVE_TEXTURE)) == api.GL_TEXTURE0 + 5
+        assert int(api.glGetIntegerv(api.GL_TEXTURE_BINDING_2D)) == texture.id
+        backend.bind_texture(TextureKind.TEXTURE_2D, 0)
+        assert int(api.glGetIntegerv(api.GL_TEXTURE_BINDING_2D)) == 0
+        backend.select_texture_unit(0)
+        assert int(api.glGetIntegerv(api.GL_ACTIVE_TEXTURE)) == api.GL_TEXTURE0
+
+    def test_the_active_unit_and_the_bound_texture_are_asked(self, backend):
+        texture = backend.create_texture(TextureDescription(2, 2, TextureFormat.RGBA8_UNORM, SAMPLED))
+        texture.bind(4)
+        assert backend.active_texture_unit() == 4
+        assert backend.bound_texture(TextureKind.TEXTURE_2D) == texture.id
+        assert backend.bound_texture(TextureKind.CUBE) == 0
+        backend.select_texture_unit(0)
+        assert backend.active_texture_unit() == 0
+
+    def test_texels_are_copied_between_textures_on_the_gpu(self, backend):
+        description = TextureDescription(4, 4, TextureFormat.RGBA8_UNORM, SAMPLED | TextureUsage.RENDER)
+        source, destination = backend.create_texture(description), backend.create_texture(description)
+        source.write(np.full((4, 4, 4), 77, dtype=np.uint8))
+        source.copy_to(destination, 4, 4)
+        assert (destination.read(floats=False) == 77).all()
+
     def test_pixels_are_copied_from_the_framebuffer(self, backend, api):
         api.glClearColor(1.0, 0.0, 0.0, 1.0)
         api.glClear(api.GL_COLOR_BUFFER_BIT)
@@ -317,12 +373,25 @@ class TestTextures:
         texture.attach_buffer(buffer, TextureFormat.R32_FLOAT)
         assert texture.format is TextureFormat.R32_FLOAT
 
+    def test_an_adopted_name_is_a_texture_object_over_the_same_texture(self, backend, api):
+        made = backend.create_texture(TextureDescription(2, 2, TextureFormat.RGBA8_UNORM, SAMPLED | TextureUsage.RENDER))
+        adopted = resources.adopt_texture(made.id)
+        adopted.format = made.format
+        adopted.width = adopted.height = 2
+        adopted.write(np.full((2, 2, 4), 42, dtype=np.uint8))
+        assert (made.read(floats=False) == 42).all()
+        adopted.delete()
+        assert not api.glIsTexture(made.id)
+
     def test_delete_frees_the_name_and_is_safe_twice(self, backend, api):
         texture = backend.new_texture()
         name = texture.id
         texture.delete()
         texture.delete()
         assert texture.id == 0 and not api.glIsTexture(name)
+
+    def test_the_context_reports_that_it_copies_images(self, backend):
+        assert backend.supports_image_copy() is True
 
     def test_the_deleter_callback_deletes_the_name(self, backend, api):
         texture = backend.new_texture()
@@ -378,6 +447,14 @@ class TestVertexArrays:
         assert first(api.glGetVertexAttribiv(2, api.GL_VERTEX_ATTRIB_ARRAY_SIZE)) == 3
         vao.unbind()
 
+    def test_an_attribute_is_fed_from_an_array_buffer_made_on_first_use(self, backend, api):
+        vao = backend.create_vertex_array()
+        held = backend.array_buffer(np.arange(12, dtype=np.float32))
+        vao.attribute(2, held, VertexFormat.FLOAT32X3, stride=12)
+        state = self.attribute_state(api, 2)
+        assert state[0] == 1 and state[1] != 0 and held.copied
+        vao.unbind()
+
     def test_an_instanced_attribute_has_a_divisor(self, backend, api):
         vao = backend.create_vertex_array()
         buffer = backend.create_buffer(BufferUsage.VERTEX, size=64)
@@ -410,6 +487,24 @@ class TestVertexArrays:
         assert self.attribute_state(api, 2) == (1, buffer.id, 1)
         assert self.attribute_state(api, 0) == (1, buffer.id, 1)
         assert first(api.glGetVertexAttribiv(0, api.GL_VERTEX_ATTRIB_ARRAY_STRIDE)) == 20
+        vao.unbind()
+
+    def test_the_divisor_of_the_bound_array_is_set_without_its_object(self, backend, api):
+        vao = backend.create_vertex_array()
+        buffer = backend.create_buffer(BufferUsage.VERTEX, size=64)
+        vao.attribute(5, buffer, VertexFormat.FLOAT32X4, stride=16, divisor=1)
+        vao.bind()
+        resources.set_bound_attribute_divisor(5, 4)
+        assert self.attribute_state(api, 5)[2] == 4
+        vao.unbind()
+
+    def test_a_constant_attribute_is_the_value_of_an_input_with_no_buffer(self, backend, api):
+        vao = backend.create_vertex_array()
+        vao.bind()
+        resources.set_constant_attribute(3, (0.25, 0.5, 0.75))
+        assert np.allclose(np.ravel(api.glGetVertexAttribfv(3, api.GL_CURRENT_VERTEX_ATTRIB)), (0.25, 0.5, 0.75, 1.0))
+        resources.set_constant_attribute(3, (1.0,))
+        assert np.ravel(api.glGetVertexAttribfv(3, api.GL_CURRENT_VERTEX_ATTRIB))[0] == 1.0
         vao.unbind()
 
     def test_an_attribute_can_be_disabled(self, backend, api):
@@ -486,3 +581,43 @@ class TestAcrossThreadsAndContexts:
         finally:
             uploads.close()
             context.close()
+
+
+class TestArrayBuffers:
+    def test_no_buffer_is_made_until_it_is_bound(self, backend, api):
+        buffer = backend.array_buffer(np.arange(4, dtype=np.float32))
+        assert buffer.size == 16 and not buffer.copied
+        buffer.bind()
+        assert buffer.copied
+        buffer.unbind()
+
+    def test_the_array_is_in_the_buffer_once_bound(self, backend, api):
+        data = np.arange(8, dtype=np.float32)
+        buffer = backend.array_buffer(data)
+        buffer.bind()
+        raw = backend.read_buffer(api.GL_ARRAY_BUFFER, 0, 32)
+        buffer.unbind()
+        assert np.array_equal(np.frombuffer(raw, dtype=np.float32), data)
+
+    def test_an_index_usage_binds_the_element_target(self, backend, api):
+        buffer = backend.array_buffer(np.arange(3, dtype=np.uint32), BufferUsage.INDEX)
+        vao = backend.create_vertex_array()
+        vao.bind()
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_ELEMENT_ARRAY_BUFFER_BINDING)) != 0
+        vao.unbind()
+
+    def test_update_writes_the_same_size_in_place_and_resizes_otherwise(self, backend, api):
+        buffer = backend.array_buffer(np.zeros(4, dtype=np.float32), hint=BufferHint.DYNAMIC)
+        buffer.bind()
+        buffer.update(np.full(4, 2.0, dtype=np.float32))
+        assert np.frombuffer(backend.read_buffer(api.GL_ARRAY_BUFFER, 0, 16), dtype=np.float32).tolist() == [2.0] * 4
+        buffer.update(np.full(8, 3.0, dtype=np.float32))
+        assert buffer.size == 32
+        assert np.frombuffer(backend.read_buffer(api.GL_ARRAY_BUFFER, 0, 32), dtype=np.float32).tolist() == [3.0] * 8
+        buffer.unbind()
+
+    def test_buffers_are_available_where_there_is_a_context(self, backend):
+        assert backend.array_buffers_available() is True
+        assert resources.array_buffers_available() is True
+        assert resources.array_buffer(b'\0\0\0\0').size == 4
