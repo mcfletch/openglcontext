@@ -26,7 +26,7 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -270,6 +270,30 @@ def has_state(node: Any) -> bool:
         from OpenGLContext.scenegraph.shape import Shape  # noqa: PLC0415 the scenegraph imports this module
         found = _HAS_STATE[kind] = issubclass(kind, Shape)
     return found
+
+
+def all_shapes(records: Any) -> bool:
+    """Whether every record of ``records`` has a shape for its node, whose answers a state holds
+
+    Held with the records where they are a :class:`~OpenGLContext.passes._flat.RenderSet`: that
+    answer is the one a stage may read ``derive()`` against.
+    """
+    derive = getattr(records, 'derive', None)
+    if derive is None:
+        return False
+    found: bool = derive('shapes', lambda: all(has_state(record[5]) for record in records))
+    return found
+
+
+def derived(records: Any, key: Hashable, make: Callable[[], Any]) -> Any:
+    """What ``make()`` answers from ``records``, kept with them while they are held and all shapes
+
+    The answer to ``key`` for a :class:`~OpenGLContext.passes._flat.RenderSet` of shapes is worked
+    out once for as long as that set is the one answered; any other list of records is worked out each time.
+    """
+    if all_shapes(records):
+        return records.derive(key, make)
+    return make()
 
 
 def stateful(node: Any) -> bool:

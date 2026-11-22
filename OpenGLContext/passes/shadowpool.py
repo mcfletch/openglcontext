@@ -121,6 +121,7 @@ class _ShadowMapPoolMixin(PassResources):
     #: The frame's per-light shadow bindings, built by the shadow pass and
     #: dropped with the maps they refer to.
     _shadow_bindings: Optional[list[dict]] = None
+    _directional_held: Optional[dict[Any, Any]] = None
 
     def disposeResources(self) -> None:
         """Release the shadow maps; see :meth:`disposeShadowMaps`."""
@@ -157,6 +158,7 @@ class _ShadowMapPoolMixin(PassResources):
         # now-freed textures + light identities, so a fresh allocation must
         # re-render rather than trust a stale hit.
         self._depth_map_cache = None
+        self._directional_held = None
         # Drop the depth grouping cache: it holds render records for the
         # outgoing scene.
         self._depth_grouping_cache = None

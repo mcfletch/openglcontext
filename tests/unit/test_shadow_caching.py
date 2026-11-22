@@ -229,7 +229,7 @@ class TestDirectionalCullsOncePerLight:
         m._cullOccluders = cull
         m._renderDepth = depth
         m._shared_map = lambda: types.SimpleNamespace(
-            bind_layer=lambda *_a: True, unbind=lambda: None)
+            bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         return m
 
     def _render(self, m):
@@ -283,7 +283,7 @@ class TestDirectionalGroupsOncePerLight:
         m._depthGrouping = grouping
         m._renderDepth = depth
         m._shared_map = lambda: types.SimpleNamespace(
-            bind_layer=lambda *_a: True, unbind=lambda: None)
+            bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         self.sentinel = sentinel
         return m
 
@@ -915,7 +915,7 @@ class TestDirectionalCascadesDrawOnlyWhatReachesThem:
         m._cullOccluders = lambda tr, _v, _p: list(tr)
         self.drawn: list[list] = []
         m._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
-        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None)
+        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
         m._renderDirectional(_FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)), 0, 0, camera_view, camera_proj,

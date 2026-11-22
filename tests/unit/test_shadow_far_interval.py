@@ -57,6 +57,10 @@ class _Frames:
     def move_to(self, z):
         self.context.platform.setPosition((-4.0, 6.0, float(z)))
 
+    def creep(self, step):
+        """Move the camera by a hundredth of a unit a step: a view that is never still, and never far from where it was"""
+        self.move_to(-0.01 * step)
+
     def frame(self):
         return drawn_image(self.context).astype(float).mean(axis=2)
 
@@ -67,14 +71,16 @@ def _difference(first, second):
 
 @pytest.mark.usefixtures('gl_context')
 class TestWhatIsDrawn:
-    def test_a_still_view_draws_fewer_cascades_with_the_interval_than_without(self, monkeypatch):
+    def test_a_slow_view_draws_fewer_cascades_with_the_interval_than_without(self, monkeypatch):
         draws = {}
         for interval in (1, 3):
             with _Frames(interval, monkeypatch) as frames:
-                for _ in range(2):
+                for step in range(2):
+                    frames.creep(step)
                     frames.frame()
                 frames.depth_draws = 0
-                for _ in range(12):
+                for step in range(2, 14):
+                    frames.creep(step)
                     frames.frame()
                 draws[interval] = frames.depth_draws
         assert draws[1] == CASCADES * 12
@@ -84,19 +90,23 @@ class TestWhatIsDrawn:
     def test_the_environment_variable_sets_it_for_a_definition_that_leaves_it_alone(
             self, monkeypatch):
         with _Frames(None, monkeypatch, {'OPENGLCONTEXT_SHADOW_FAR_INTERVAL': '3'}) as frames:
-            for _ in range(2):
+            for step in range(2):
+                frames.creep(step)
                 frames.frame()
             frames.depth_draws = 0
-            for _ in range(12):
+            for step in range(2, 14):
+                frames.creep(step)
                 frames.frame()
             assert frames.depth_draws < 0.8 * CASCADES * 12
 
     def test_a_definition_that_sets_it_outranks_the_environment_variable(self, monkeypatch):
         with _Frames(1, monkeypatch, {'OPENGLCONTEXT_SHADOW_FAR_INTERVAL': '3'}) as frames:
-            for _ in range(2):
+            for step in range(2):
+                frames.creep(step)
                 frames.frame()
             frames.depth_draws = 0
-            for _ in range(12):
+            for step in range(2, 14):
+                frames.creep(step)
                 frames.frame()
             assert frames.depth_draws == CASCADES * 12
 

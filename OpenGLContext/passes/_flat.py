@@ -1204,10 +1204,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             records = [rec for _i, rec in pairs]
             return pairs, records, (([rec[5] for rec in records], winding_signs([rec[1] for rec in records]))
                                     if instancing else None)
-        if program is None and isinstance(toRender, RenderSet) and self._allShapes(toRender):
+        if program is None:
             # The same records are ordered and grouped the same way: what orders them is their
             # states, and what groups them is their shapes and the winding of their matrices.
-            opaque, opaque_records, prepared = toRender.derive(('opaque', frozenset(skip) if skip else None), ordering)
+            opaque, opaque_records, prepared = shapestate.derived(
+                toRender, ('opaque', frozenset(skip) if skip else None), ordering)
         else:
             opaque, opaque_records, prepared = ordering()
 
