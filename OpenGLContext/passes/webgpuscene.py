@@ -12,7 +12,7 @@ the shader is ``v @ M`` here.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
@@ -40,7 +40,7 @@ __all__ = [
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
     'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
-    'half_panorama', 'panorama_tail', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
+    'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
     'NO_GLASS', 'pack_glass',
 ]
 
@@ -930,7 +930,7 @@ class Walked:
     layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
-def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
+def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict, dynamic: list) -> Iterator[tuple[Any, Any]]:
     for node in nodes:
         key = (id(parent), id(node))
         found = kept.get(key)
@@ -943,14 +943,34 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Ite
         yield node, path
         rendered = getattr(node, 'renderedChildren', None)
         if rendered is not None:
-            yield from _children(rendered(), path, kept, fresh)
+            children = rendered()
+            if _chooses_children(type(node)):
+                dynamic.append((node, tuple(children)))
+            yield from _children(children, path, kept, fresh, dynamic)
 
 
 #: What a class of node is to a walk: the name of the list of :class:`Walked` it goes in, or None; made once for each class that is walked.
 _KINDS: dict[type, Optional[str]] = {}
 
+#: Whether a class of node chooses its rendered children by more than its children field (a Switch, a LOD, an Inline).
+_CHOOSERS: dict[type, bool] = {}
+
 #: The lists of :class:`Walked` whose entries are ``(node, path)`` and not the path alone.
 _WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights', 'layers'})
+
+
+def _chooses_children(cls: type) -> bool:
+    """Whether a node of ``cls`` has rendered children that its children field does not decide.
+
+    A group's rendered children change with its children field, which sends a message.  A node that overrides
+    ``renderedChildren`` may choose them by something else, so a kept walk asks it again each frame.
+    """
+    found = _CHOOSERS.get(cls)
+    if found is None:
+        from OpenGLContext.scenegraph import grouping  # noqa: PLC0415 kept with its use
+
+        found = _CHOOSERS[cls] = getattr(cls, 'renderedChildren', None) is not grouping.Grouping.renderedChildren
+    return found
 
 
 def _kind_of(cls: type) -> Optional[str]:
@@ -972,36 +992,64 @@ def _kind_of(cls: type) -> Optional[str]:
     return 'layers' if webgpunodes.drawer_class_of(cls) is not None else None
 
 
-def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
-    """The shapes with geometry and the lights under ``nodes``, walked as the render pass walks.
+@dataclass
+class _Structure:
+    """What a walk of the scene found that only a change to the scene's structure changes."""
 
-    ``paths`` is the table of the last walk's paths, which this one reuses where a node is
-    under the same parent and leaves holding this walk's: a path that is kept answers its
-    transform from the scenegraph's cache, where a new one works it out.
+    #: The lists of :class:`Walked` that are not chosen by what the nodes say each frame.
+    fixed: Walked
+    #: Every node that may be a shape, a light, an environment light or a projector, in walk order, with its path and the list its kind puts it in (None for no list).
+    candidates: list[tuple[Any, Any, Optional[str]]]
+    #: Each node that chooses its rendered children, with the children it had.
+    dynamic: list[tuple[Any, tuple]]
 
-    A light that is not on and a texture projector are left out of ``lights``, as the GL pass leaves them out of
-    its lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
-    ``image_lights`` for the environment probe.
-    """
+    def current(self) -> bool:
+        """Whether every node that chooses its children still chooses the ones it had."""
+        for node, held in self.dynamic:
+            now = node.renderedChildren()
+            if len(now) != len(held) or any(a is not b for a, b in zip(now, held, strict=True)):
+                return False
+        return True
+
+
+def _structure(nodes: Iterable[Any], paths: dict) -> _Structure:
+    """The walk of ``nodes``: what each node is, and its path.  ``paths`` is the table of the last walk's paths, replaced by this one's."""
     from OpenGLContext.scenegraph import nodepath
 
-    found = Walked()
-    kept = paths if paths is not None else {}
-    root = kept.get('root')
+    fixed = Walked()
+    candidates: list[tuple[Any, Any, Optional[str]]] = []
+    dynamic: list[tuple[Any, tuple]] = []
+    root = paths.get('root')
     if root is None:    # an empty path is false, so not `or`
         root = nodepath.NodePath([])
     fresh: dict = {'root': root}
     kinds = _KINDS
-    for node, path in _children(nodes, root, kept, fresh):
+    for node, path in _children(nodes, root, paths, fresh, dynamic):
         if isinstance(node, Placed):
-            found.placed.append(path)
-        if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
-            found.shapes.append((node, path))
-            continue
+            fixed.placed.append(path)
         cls = type(node)
         if cls not in kinds:
             kinds[cls] = _kind_of(cls)
         name = kinds[cls]
+        if hasattr(node, 'geometry'):
+            candidates.append((node, path, name))
+        elif name == 'lights':
+            candidates.append((node, path, name))
+        elif name is not None:
+            getattr(fixed, name).append((node, path) if name in _WITH_NODE else path)
+    paths.clear()
+    paths.update(fresh)
+    return _Structure(fixed, candidates, dynamic)
+
+
+def _resolve(structure: _Structure) -> Walked:
+    """The :class:`Walked` of a frame: the structure's lists, and the shapes and lights as the nodes say they are now."""
+    fixed = structure.fixed
+    found = Walked(**{each.name: list(getattr(fixed, each.name)) for each in fields(Walked)})
+    for node, path, name in structure.candidates:
+        if getattr(node, 'geometry', None):    # an empty field is NULL, which is false
+            found.shapes.append((node, path))
+            continue
         if name is None:
             continue
         if name != 'lights':
@@ -1014,9 +1062,73 @@ def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
                 found.projectors.append((node, path))
         elif getattr(node, 'on', False):
             found.lights.append((node, path))
-    kept.clear()
-    kept.update(fresh)
     return found
+
+
+def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:
+    """The shapes with geometry and the lights under ``nodes``, walked as the render pass walks.
+
+    ``paths`` is the table of the last walk's paths, which this one reuses where a node is
+    under the same parent and leaves holding this walk's: a path that is kept answers its
+    transform from the scenegraph's cache, where a new one works it out.
+
+    A light that is not on and a texture projector are left out of ``lights``, as the GL pass leaves them out of
+    its lamps; the projectors that are on are in ``projectors``.  An ImageBasedLight and an EnvironmentLight are not lamps: they are listed in
+    ``image_lights`` for the environment probe.
+    """
+    return _resolve(_structure(nodes, paths if paths is not None else {}))
+
+
+class StructureWatch:
+    """A count of the changes to the scene's structure: children added or removed, a Switch or LOD choosing, children replaced.
+
+    These are the messages the GL pass's observer of the scenegraph acts on.  Receivers are held weakly, so the
+    watch disconnects as it is collected.
+    """
+
+    def __init__(self) -> None:
+        from pydispatch import dispatcher  # noqa: PLC0415 kept with its use
+        from vrml import olist  # noqa: PLC0415 kept with its use
+
+        from OpenGLContext.scenegraph import switch  # noqa: PLC0415 kept with its use
+
+        self.generation = 0
+        for signal in (olist.OList.NEW_CHILD_EVT, olist.OList.DEL_CHILD_EVT, switch.SWITCH_CHANGE_SIGNAL, switch.CHILDREN_CHANGE_SIGNAL):
+            dispatcher.connect(self.changed, signal=signal)
+
+    def changed(self, **_named: Any) -> None:
+        """Count a change to the structure."""
+        self.generation += 1
+
+
+class SceneWalk:
+    """The walk of a scene, made again only when something that shapes it has changed.
+
+    A walk visits every node of the scene, a joint hierarchy's included.  A scene whose nodes are not being
+    added, removed or re-chosen has the same paths from frame to frame, so the walk is kept while the
+    structure's changes (:class:`StructureWatch`) have not moved, the scene's own nodes are the ones it was made
+    from, and every node that chooses its children by more than its children field still chooses the same.
+    The shapes and lights are read from the kept paths each frame: a shape with a geometry and a light that is on.
+    """
+
+    def __init__(self) -> None:
+        self._watch = StructureWatch()
+        self._paths: dict = {}
+        self._structure: Optional[_Structure] = None
+        self._nodes: tuple = ()
+        self._generation = -1
+
+    def walked(self, nodes: Iterable[Any]) -> Walked:
+        """The :class:`Walked` of ``nodes``, a set of lists of its own for the caller to change."""
+        held = tuple(nodes)
+        structure = self._structure
+        if (structure is None or self._generation != self._watch.generation or len(held) != len(self._nodes)
+                or any(a is not b for a, b in zip(held, self._nodes, strict=True)) or not structure.current()):
+            # The generation is read first: a message the walk itself provokes is a change to walk again for.
+            self._generation = self._watch.generation
+            structure = self._structure = _structure(held, self._paths)
+            self._nodes = held
+        return _resolve(structure)
 
 
 def texture_texels(node: Any) -> Optional[np.ndarray]:

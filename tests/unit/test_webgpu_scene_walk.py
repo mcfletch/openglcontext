@@ -1,0 +1,156 @@
+"""The walk of the scene a WebGPU frame draws from, kept while nothing that shapes it changes.
+
+:class:`~OpenGLContext.passes.webgpuscene.SceneWalk` answers what :func:`~OpenGLContext.passes.webgpuscene.walk`
+answers, from the last frame's walk while no node was added, removed or re-chosen.  Each test edits one input in
+turn and holds the answer to the walk made afresh
+(:func:`OpenGLContext.testing.memo.check_memo_inputs`), or counts the nodes a frame visited.  None of it needs a device.
+"""
+import pytest
+
+from OpenGLContext.passes import webgpuscene
+from OpenGLContext.scenegraph import basenodes, grouping
+from OpenGLContext.scenegraph.lod import LOD
+from OpenGLContext.testing.memo import check_memo_inputs
+from OpenGLContext.testing.scaling import check_scaling
+
+
+def _box():
+    return basenodes.Shape(geometry=basenodes.Box())
+
+
+def _joints(depth, leaf=None):
+    """A chain of ``depth`` Transforms with ``leaf`` (a shape or nothing) at the end: a joint hierarchy."""
+    node = leaf
+    for _ in range(depth):
+        node = basenodes.Transform(children=[node] if node is not None else [])
+    return node
+
+
+def _figures(count, joints=20):
+    """``count`` figures, each a chain of joints with a shape at its end, and every light of the scene."""
+    return [_joints(joints, _box()) for _ in range(count)] + [basenodes.PointLight(location=(0, 3, 0))]
+
+
+@pytest.fixture
+def visits(monkeypatch):
+    """A counter of the nodes whose children the walk asked for."""
+    counted = [0]
+    original = grouping.ChildrenTypedField.byType
+
+    def counting(self, client, types):
+        counted[0] += 1
+        return original(self, client, types)
+
+    monkeypatch.setattr(grouping.ChildrenTypedField, 'byType', counting)
+    return counted
+
+
+def _shapes(walked):
+    return [node for node, _path in walked.shapes]
+
+
+def _lights(walked):
+    return [node for node, _path in walked.lights]
+
+
+class TestTheWalkIsKept:
+    def test_a_second_walk_of_an_unchanged_scene_visits_no_node(self, visits):
+        nodes = _figures(5)
+        walk = webgpuscene.SceneWalk()
+        first = walk.walked(nodes)
+        assert visits[0] >= 5 * 20
+        visits[0] = 0
+        again = walk.walked(nodes)
+        assert visits[0] == 0
+        assert _shapes(again) == _shapes(first) and len(_shapes(again)) == 5
+        assert _lights(again) == _lights(first)
+
+    def test_a_shape_at_the_end_of_a_joint_hierarchy_is_found_with_its_path(self):
+        deep = _box()
+        walked = webgpuscene.SceneWalk().walked([_joints(30, deep)])
+        assert _shapes(walked) == [deep]
+        assert len(walked.shapes[0][1]) == 31
+
+    def test_a_walk_is_a_list_of_its_own_to_change(self):
+        walk = webgpuscene.SceneWalk()
+        nodes = _figures(2)
+        walk.walked(nodes).shapes.clear()
+        assert len(walk.walked(nodes).shapes) == 2
+
+    def test_paths_are_the_same_objects_from_walk_to_walk(self):
+        walk = webgpuscene.SceneWalk()
+        nodes = _figures(3)
+        first = walk.walked(nodes)
+        assert all(a[1] is b[1] for a, b in zip(first.shapes, walk.walked(nodes).shapes, strict=True))
+
+    def test_a_still_scene_costs_the_same_visits_at_any_size(self, visits):
+        def prepare(n):
+            nodes = _figures(n)
+            walk = webgpuscene.SceneWalk()
+            walk.walked(nodes)
+
+            def work():
+                visits[0] = 0
+                walk.walked(nodes)
+                return visits[0]
+            return work
+
+        check_scaling(prepare, n=10, most=1.0, measure='count')
+
+
+class TestTheWalkFollowsTheScene:
+    def test_every_edit_that_changes_the_walk_changes_the_answer(self):
+        box = _box()
+        group = basenodes.Group(children=[box])
+        later = _box()
+        switch = basenodes.Switch(choice=[_box(), _box()], whichChoice=0)
+        light = basenodes.PointLight(location=(0, 1, 0))
+        shape = basenodes.Shape()
+        levels = LOD(level=[_box(), _box()], range=[10.0])
+        nodes = [group, switch, light, shape, levels]
+        walk = webgpuscene.SceneWalk()
+        replaced = _box()
+
+        def answer(walked):
+            return ([n for n, _p in walked.shapes], [n for n, _p in walked.lights])
+
+        check_memo_inputs(
+            lambda: answer(walk.walked(nodes)),
+            [
+                ('a child appended to a group', lambda: group.children.append(later)),
+                ('a child removed from a group', lambda: group.children.remove(box)),
+                ('the children of a group replaced', lambda: setattr(group, 'children', [replaced])),
+                ('a switch choosing another child', lambda: setattr(switch, 'whichChoice', 1)),
+                ('a light turned off', lambda: setattr(light, 'on', False)),
+                ('a light turned on', lambda: setattr(light, 'on', True)),
+                ('a shape given a geometry', lambda: setattr(shape, 'geometry', basenodes.Sphere())),
+                ('a shape whose geometry is taken away', lambda: setattr(shape, 'geometry', None)),
+                ('a level of detail showing its other level', lambda: levels.show(1)),
+                ('a node added to the scene', lambda: nodes.append(_box())),
+                ('a node removed from the scene', lambda: nodes.pop()),
+            ],
+            fresh=lambda: answer(webgpuscene.walk(nodes)),
+        )
+
+    def test_a_node_that_chooses_its_own_children_is_asked_every_frame(self):
+        class Quiet(basenodes.Group):
+            """Chooses what it draws by a plain attribute, which sends no message."""
+
+            chosen = ()
+
+            def renderedChildren(self, types=None):
+                return list(self.chosen)
+
+        first, second = _box(), _box()
+        quiet = Quiet()
+        quiet.chosen = [first]
+        walk = webgpuscene.SceneWalk()
+        assert _shapes(walk.walked([quiet])) == [first]
+        quiet.chosen = [second]
+        assert _shapes(walk.walked([quiet])) == [second]
+
+    def test_a_scene_with_other_nodes_is_walked_again(self):
+        walk = webgpuscene.SceneWalk()
+        first, second = _box(), _box()
+        assert _shapes(walk.walked([first])) == [first]
+        assert _shapes(walk.walked([second])) == [second]

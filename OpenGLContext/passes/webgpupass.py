@@ -720,8 +720,8 @@ class WebGPUPass:
         #: The layer nodes whose renderer failed, which are drawn no more.
         self._broken: 'weakref.WeakSet[Any]' = weakref.WeakSet()
         self._projection = np.identity(4)
-        #: The last walk's paths, kept so each answers its transform from the scenegraph's cache.
-        self._paths: dict = {}
+        #: The walk of the scene, kept while nothing that shapes it changes; its paths answer their transforms from the scenegraph's cache.
+        self._scene_walk = webgpuscene.SceneWalk()
         #: The scene's top-level nodes of the frame being prepared, which a walk starts from again when a level changes.
         self._nodes: Iterable[Any] = ()
         #: What chooses each LOD node's level, the paths it was last given, and a count that moves when they change.
@@ -1289,7 +1289,7 @@ class WebGPUPass:
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
-        walked = webgpuscene.walk(nodes, self._paths)
+        walked = self._scene_walk.walked(nodes)
         self.stats.reset()
         self._states.reset()
         self._zone_states.reset()
@@ -1496,7 +1496,7 @@ class WebGPUPass:
             self._levelled, self._level_generation = list(walked.levelled), self._level_generation + 1
         if not self._levels.choose(walked.levelled, viewers, self._level_generation):
             return walked
-        return webgpuscene.walk(self._nodes, self._paths)
+        return self._scene_walk.walked(self._nodes)
 
     def face_billboards(self, walked: Any, parts: Optional[list[webgpuparts.Part]], window: tuple[int, int]) -> None:
         """Turn the scene's Billboards toward the camera, as the GL pass turns them once a frame.

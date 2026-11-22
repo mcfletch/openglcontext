@@ -1103,6 +1103,18 @@ layer words.
 
 The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
 
+.. _webgpu-walk:
+
+The walk of the scene
+~~~~~~~~~~~~~~~~~~~~~
+
+The frame draws from a walk of the scene's nodes: every shape, light, background, fog, viewpoint, LOD, layer node and the rest, each with its path.  ``webgpuscene.SceneWalk``
+keeps the walk across frames.  It is made again when a child is added or removed, a ``Switch`` or ``LOD`` chooses, the children of a node are replaced (the messages the GL
+pass's observer of the scenegraph acts on, counted by ``StructureWatch``), the scene's own nodes are not those it was made from, or a node that chooses its rendered
+children by more than its children field (a ``Switch``, an ``Inline``, a node that overrides ``renderedChildren``) answers differently.  Every frame reads the shapes and
+lights from the kept paths, since a shape is drawn while it has a geometry and a light while it is on.  A joint hierarchy of Transforms with no shape is visited by the
+walk that is made, and by no frame that follows it.
+
 .. _webgpu-skinning:
 
 Skinned meshes
@@ -1326,7 +1338,7 @@ Levels of detail and impostors
 the frame's camera is bound (each part's, for a window of several views or a layer stack) it asks ``levelchoice.LevelChoice``, the choice the GL passes make
 with no GL in it, which level each node draws: the finest any camera asks for, by distance for an ``LOD`` and by the share of the window's height
 the node's bounding sphere spans for a ``ScreenCoverageLOD``, with the node's hysteresis.  A frame in which a level changes walks the scene again; a
-frame that changes none walks it once.  The shadow maps and the pick pass see the level the camera chose.
+frame that changes none does not walk it.  The shadow maps and the pick pass see the level the camera chose.
 
 A material with ``octahedralViews`` is an impostor: its draw carries the atlas's views along a side, its layout and half a texel of the atlas in the
 card row of its state, and the vertex stage (``place`` in ``pbr_lit.wgsl``, from ``pbr.vert``) hangs the quad off the object's origin turned flat to the
