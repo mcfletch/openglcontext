@@ -541,17 +541,14 @@ loader = [
     "OpenGLContext/telemetry/replay.py",
 ]
 
-# The engine's GL state managers (passes/glstate.py), which OGC151 accepts a
-# state change inside.
+# The engine's GL state managers (passes/glstate.py) and pipeline state scopes
+# (render/state.py), which OGC151 accepts a state change inside.
 [tool.openglcontext-checks.sanctioned]
 OGC151 = [
-    "OpenGLContext.passes.glstate.enabled",
-    "OpenGLContext.passes.glstate.disabled",
-    "OpenGLContext.passes.glstate.switched",
     "OpenGLContext.passes.glstate.bound_framebuffer",
     "OpenGLContext.passes.glstate.program",
     "OpenGLContext.passes.glstate.scissor",
-    "OpenGLContext.passes.glstate.cull_face",
+    "OpenGLContext.render.state.scissor",
 ]
 
 [tool.openglcontext-checks.per-file-ignores]
@@ -584,7 +581,6 @@ OGC151 = [
 "OpenGLContext/bin/choosefonts.py" = ["OGC171"]
 "OpenGLContext/bin/profile_view.py" = ["OGC171"]
 "OpenGLContext/capture.py" = ["OGC171"]
-"OpenGLContext/character/gpuskeleton.py" = ["OGC171"]
 "OpenGLContext/context.py" = ["OGC171"]
 "OpenGLContext/contextconfig.py" = ["OGC171"]
 "OpenGLContext/contextresources.py" = ["OGC171"]
@@ -609,7 +605,6 @@ OGC151 = [
 "OpenGLContext/passes/asyncpick.py" = ["OGC171"]
 "OpenGLContext/passes/bloom.py" = ["OGC171"]
 "OpenGLContext/passes/clippass.py" = ["OGC171"]
-"OpenGLContext/passes/depthprepass.py" = ["OGC171"]
 "OpenGLContext/passes/fixedprojectors.py" = ["OGC171"]
 "OpenGLContext/passes/flatcompat.py" = ["OGC171"]
 "OpenGLContext/passes/flatcore.py" = ["OGC171"]
@@ -619,13 +614,10 @@ OGC151 = [
 "OpenGLContext/passes/gputimer.py" = ["OGC171"]
 "OpenGLContext/passes/ibl.py" = ["OGC171"]
 "OpenGLContext/passes/instancing.py" = ["OGC171"]
-"OpenGLContext/passes/layerpass.py" = ["OGC171"]
 "OpenGLContext/passes/multiviewpass.py" = ["OGC171"]
 "OpenGLContext/passes/oit.py" = ["OGC171"]
-"OpenGLContext/passes/pbrpass.py" = ["OGC171"]
 "OpenGLContext/passes/projectorpass.py" = ["OGC171"]
 "OpenGLContext/passes/reflectionatlas.py" = ["OGC171"]
-"OpenGLContext/passes/reflectionpass.py" = ["OGC171"]
 "OpenGLContext/passes/scatter.py" = ["OGC171"]
 "OpenGLContext/passes/selection.py" = ["OGC171"]
 "OpenGLContext/passes/selectionbuffers.py" = ["OGC171"]
@@ -656,7 +648,6 @@ OGC151 = [
 "OpenGLContext/scenegraph/imagetexture.py" = ["OGC171"]
 "OpenGLContext/scenegraph/indexedlineset.py" = ["OGC171"]
 "OpenGLContext/scenegraph/indexedpolygons.py" = ["OGC171"]
-"OpenGLContext/scenegraph/instancedgl.py" = ["OGC171"]
 "OpenGLContext/scenegraph/light.py" = ["OGC171"]
 "OpenGLContext/scenegraph/material.py" = ["OGC171"]
 "OpenGLContext/scenegraph/meshpool.py" = ["OGC171"]
@@ -670,7 +661,6 @@ OGC151 = [
 "OpenGLContext/scenegraph/polygonsort.py" = ["OGC171"]
 "OpenGLContext/scenegraph/polygontessellator.py" = ["OGC171"]
 "OpenGLContext/scenegraph/renderedtexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/rendermodes.py" = ["OGC171"]
 "OpenGLContext/scenegraph/scenegraph.py" = ["OGC171"]
 "OpenGLContext/scenegraph/shaders.py" = ["OGC171"]
 "OpenGLContext/scenegraph/shape.py" = ["OGC171"]
@@ -700,7 +690,6 @@ OGC151 = [
 "OpenGLContext/scenegraph/vegetation/viewcull.py" = ["OGC171"]
 "OpenGLContext/scenegraph/volumedata.py" = ["OGC171"]
 "OpenGLContext/scenegraph/winding.py" = ["OGC171"]
-"OpenGLContext/scenegraph/x3dshaders.py" = ["OGC171"]
 "OpenGLContext/swapcontrol.py" = ["OGC171"]
 "OpenGLContext/testing/drivercull.py" = ["OGC171"]
 "OpenGLContext/testing/esreadback.py" = ["OGC171"]

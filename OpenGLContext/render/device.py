@@ -359,6 +359,8 @@ class ShaderStage(enum.Enum):
     VERTEX = 'vertex'
     FRAGMENT = 'fragment'
     GEOMETRY = 'geometry'
+    TESS_CONTROL = 'tess_control'
+    TESS_EVALUATION = 'tess_evaluation'
     COMPUTE = 'compute'
 
 
@@ -761,6 +763,12 @@ class BlendState:
         """Straight alpha over what is there: ``src * a + dst * (1 - a)``."""
         return cls(BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
+    @classmethod
+    def same(cls, source: BlendFactor, destination: BlendFactor,
+             operation: BlendOperation = BlendOperation.ADD) -> BlendState:
+        """``source`` and ``destination`` for the alpha channel as well as the colour, as ``glBlendFunc`` sets them."""
+        return cls(source, destination, operation, source, destination, operation)
+
 
 @dataclass(frozen=True)
 class DepthState:
@@ -772,7 +780,7 @@ class DepthState:
 
     write: bool = True
     compare: CompareFunction = CompareFunction.LESS
-    bias: int = 0
+    bias: float = 0
     slope_bias: float = 0.0
 
 
@@ -791,7 +799,7 @@ class ShaderStageSource:
 
 @dataclass(frozen=True)
 class ProgramDescription:
-    """The stages of one program: vertex with optional geometry and fragment, or compute alone."""
+    """The stages of one program: vertex with optional tessellation, geometry and fragment, or compute alone."""
 
     stages: tuple[ShaderStageSource, ...]
     label: str = ''

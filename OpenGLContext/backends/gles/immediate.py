@@ -28,6 +28,7 @@ __all__ = [
     'read_texture_rgba',
     'select_no_colour',
     'set_depth_clamp',
+    'set_patch_vertices',
     'set_program_point_size',
     'set_seamless_cube_maps',
 ]
@@ -142,6 +143,14 @@ def set_depth_clamp(enabled: bool) -> bool:
     if not RenderCapabilities.detect().has('depth_clamp'):
         return False
     (GLES3.glEnable if enabled else GLES3.glDisable)(_DEPTH_CLAMP)
+    return True
+
+
+def set_patch_vertices(count: int) -> bool:
+    """Make patches of ``count`` vertices the input of the tessellation stages; ``False`` below ES 3.2, which has none."""
+    if not RenderCapabilities.detect().has('tessellation'):
+        return False
+    GLES3.glPatchParameteri(GLES3.GL_PATCH_VERTICES, count)
     return True
 
 

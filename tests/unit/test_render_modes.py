@@ -10,6 +10,7 @@ import pytest
 from OpenGL import GL
 
 from OpenGLContext.passes.instancing import drawn_alone
+from OpenGLContext.render.device import BlendFactor, BlendOperation, CompareFunction
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph.appearance import Appearance
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -17,8 +18,8 @@ from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 
 def test_the_default_blend_is_x_ite_s():
     state = rendermodes.blend_state(rendermodes.BlendMode())
-    assert state[:6] == (GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE,
-                         GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_FUNC_ADD, GL.GL_FUNC_ADD)
+    assert state[:6] == (BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE,
+                         BlendFactor.ONE_MINUS_SRC_ALPHA, BlendOperation.ADD, BlendOperation.ADD)
     assert state.color == (0.0, 0.0, 0.0, 0.0)
 
 
@@ -27,9 +28,9 @@ def test_names_read_as_opengl_s_and_an_unknown_one_as_the_default():
                                  colorEquation='MAX', alphaEquation='SIDEWAYS',
                                  blendColor=(0.5, 0.25, 0.0, 1.0))
     state = rendermodes.blend_state(mode)
-    assert state.source_color == GL.GL_ONE and state.destination_color == GL.GL_ONE
-    assert state.color_equation == GL.GL_MAX
-    assert state.alpha_equation == GL.GL_FUNC_ADD
+    assert state.source_color is BlendFactor.ONE and state.destination_color is BlendFactor.ONE
+    assert state.color_equation is BlendOperation.MAX
+    assert state.alpha_equation is BlendOperation.ADD
     assert state.color == (0.5, 0.25, 0.0, 1.0)
 
 
@@ -37,9 +38,9 @@ def test_a_depth_mode_reads_its_fields():
     state = rendermodes.depth_state(rendermodes.DepthMode(
         depthFunction='GREATER', depthMask=False, depthTest=False,
         depthRange=(0.0, 0.5), polygonOffset=(1.0, 2.0)))
-    assert state == (False, GL.GL_GREATER, False, (0.0, 0.5), (1.0, 2.0))
+    assert state == (False, CompareFunction.GREATER, False, (0.0, 0.5), (1.0, 2.0))
     assert rendermodes.depth_state(rendermodes.DepthMode(depthFunction='NOPE')).comparison \
-        == GL.GL_LEQUAL
+        is CompareFunction.LESS_EQUAL
 
 
 def test_a_blend_mode_makes_the_appearance_blended_and_drawn_alone():

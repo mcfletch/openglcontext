@@ -28,8 +28,10 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.render import blocks, resources, uniforms
-from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
+from OpenGLContext.render.state import ColorMask
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
@@ -94,6 +96,12 @@ def _texture(width: int, height: int, format: TextureFormat) -> TextureObject:
     return texture
 
 
+#: Weighted blended accumulation: colour and weight added, alpha product kept in the second target.
+ACCUMULATE = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
+#: The composite over the view: premultiplied colour over what is there.
+COMPOSE = BlendState.same(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
+
+
 class OITTargets:
     """The two targets one view's transparent surfaces are drawn into, and the composite
 
@@ -126,9 +134,7 @@ class OITTargets:
                                          np.uint32))
             self.size = (width, height)
         if not self.program:
-            self.program = int(GL_shaders.compileProgram(
-                GL_shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
-                GL_shaders.compileShader(_COMPOSE, GL.GL_FRAGMENT_SHADER), validate=False))
+            self.program = programs.build_program(vertex=_VERTEX, fragment=_COMPOSE, label='oit composite').id
             uniforms.set_sampler_units(self.program, {'accumulated': 0, 'weights': 1})
             self.vertex_array = resources.create_vertex_array()
 
@@ -149,15 +155,15 @@ class OITTargets:
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
             return False
         self._viewport = (x, y, width, height)
-        GL.glViewport(0, 0, width, height)
-        scissored = GL.glIsEnabled(GL.GL_SCISSOR_TEST)
-        GL.glDisable(GL.GL_SCISSOR_TEST)
+        render_state.set_viewport(0, 0, width, height)
+        pipeline = render_state.cache()
+        scissored = pipeline.scissor_test()
+        pipeline.set_scissor_test(False)
         GL.glClearColor(0.0, 0.0, 0.0, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT)
         if scissored:
-            GL.glEnable(GL.GL_SCISSOR_TEST)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFuncSeparate(GL.GL_ONE, GL.GL_ONE, GL.GL_ZERO, GL.GL_ONE_MINUS_SRC_ALPHA)
+            pipeline.set_scissor_test(True)
+        pipeline.set_blend(ACCUMULATE)
         return True
 
     def compose(self) -> None:
@@ -165,34 +171,31 @@ class OITTargets:
         from OpenGLContext.passes._flat import OBJECT_ID_ATTACHMENT  # noqa: PLC0415 the pass imports this module
         x, y, width, height = self._viewport
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
-        GL.glViewport(x, y, width, height)
-        GL.glUseProgram(self.program)
+        render_state.set_viewport(x, y, width, height)
+        programs.use_program(self.program)
         for unit, texture in enumerate(self.textures):
             texture.bind(unit)
         self._block.set('origin', (x, y))
         self._block.commit()
-        depth_test = GL.glIsEnabled(GL.GL_DEPTH_TEST)
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
         vertex_array = self.vertex_array
         if vertex_array is not None:
             vertex_array.bind()
         # The composite writes the colour only. A frame that picks draws into
         # a second buffer of object ids, which a program with no output for it
         # leaves undefined, so it is masked off for this draw.
-        ids_written = GL.glGetBooleani_v(GL.GL_COLOR_WRITEMASK, OBJECT_ID_ATTACHMENT).tolist()
-        GL.glColorMaski(OBJECT_ID_ATTACHMENT, False, False, False, False)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        masks = dict(before.attachment_masks)
+        masks[OBJECT_ID_ATTACHMENT] = ColorMask.NONE
+        composing = before.but(depth=None, blend=COMPOSE, attachment_masks=tuple(sorted(masks.items())))
         try:
-            GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+            with pipeline.scoped(composing):
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
         finally:
-            GL.glColorMaski(OBJECT_ID_ATTACHMENT, *(bool(value) for value in ids_written))
             resources.unbind_vertex_array()
             for unit in (1, 0):
                 self.textures[unit].unbind(unit)
-            GL.glUseProgram(0)
-            if depth_test:
-                GL.glEnable(GL.GL_DEPTH_TEST)
+            programs.use_program(0)
 
     def _release_targets(self) -> None:
         if self.framebuffer:
@@ -206,7 +209,7 @@ class OITTargets:
         self._release_targets()
         self._block.release()
         if self.program:
-            GL.glDeleteProgram(self.program)
+            programs.delete_program(self.program)
             if self.vertex_array is not None:
                 self.vertex_array.delete()
         self.program, self.vertex_array = 0, None

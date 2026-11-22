@@ -45,9 +45,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_TRIANGLE_STRIP,
-    GL_TRUE, GL_VIEWPORT, glBlendFunc, glColorMaski, glDeleteProgram, glDepthMask, glDrawArraysInstanced,
-    glEnable, glGetIntegerv, glUseProgram,
+    GL_CCW, GL_TRIANGLE_STRIP, GL_VIEWPORT, glDrawArraysInstanced, glGetIntegerv,
 )
 from pydispatch import dispatcher
 from vrml.vrml97 import nodetypes
@@ -55,7 +53,10 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendFactor, BlendState
+from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume, splatmath
@@ -115,12 +116,15 @@ _TEXTURES = contextresources.ContextNames('_splat_textures', _delete_object)
 #: Each node's vertex arrays per context, by order slot or 'unordered', as (vertex array,).
 _ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_object, _first)
 #: The program per context, as (name, uniform locations, texel limit).
-_PROGRAMS = contextresources.ContextNames('_splat_programs', glDeleteProgram, _first)
+_PROGRAMS = contextresources.ContextNames('_splat_programs', programs.delete_program, _first)
 
 
 #: Ticks once per ordered draw: which order slot was drawn longest ago.
 _CLOCK = itertools.count(1)
 
+
+#: Premultiplied alpha: the splat's colour already carries its opacity.
+PREMULTIPLIED = BlendState.same(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
 class _Programs:
     """What :data:`_PROGRAMS` hangs each context's program on"""
@@ -367,7 +371,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         projection = np.asarray(mode.projection, np.float64)
         shader = getattr(mode, 'shader_program', None)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(program)
+        programs.use_program(program)
         if shadow:
             # A depth map's draw keeps the cores and depth-tests them, which
             # writes the same map in any order. The map's size is whichever
@@ -407,7 +411,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             vao.unbind()
             textures['harmonics'].unbind(1)
             textures['geometry'].unbind(0)
-            glUseProgram(previous)
+            programs.use_program(previous)
 
     def _drawBlended(self, mode: Any, block: uniforms.BlockState, count: int) -> None:
         """The colour draw, and in a picking frame the cores' id draw after it
@@ -417,31 +421,31 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         """
         shader = getattr(mode, 'shader_program', None)
         picking = bool(getattr(shader, '_pick_active', False)) and self.pickable
-        glEnable(GL_BLEND)
-        glEnable(GL_DEPTH_TEST)
-        glDepthMask(GL_FALSE)
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
+        pipeline.set_depth_write(False)
+        pipeline.set_blend(PREMULTIPLIED)
         if picking:
             from OpenGLContext.passes._flat import disable_object_id_blend  # noqa: PLC0415 passes import scenegraph
             disable_object_id_blend()
-            glColorMaski(_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
+            pipeline.set_color_mask(ColorMask.NONE, _ID_ATTACHMENT)
         try:
             block.set('uShadeColour', 1)
             block.commit()
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
             if picking:
-                glColorMaski(_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-                glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
-                glDepthMask(GL_TRUE)
+                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+                pipeline.set_color_mask(ColorMask.NONE, 0)
+                pipeline.set_depth_write(True)
                 block.set('uShadeColour', 0)
                 block.commit()
                 glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
         finally:
             if picking:
-                glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-                glColorMaski(_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-            glDepthMask(GL_FALSE)
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                pipeline.set_color_mask(ColorMask.ALL, 0)
+                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+            pipeline.set_depth_write(False)
+            pipeline.set_blend(BLEND_ALPHA)
 
 
 def from_arrays(positions: Any, rotations: Any, scales: Any, opacities: Any,

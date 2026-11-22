@@ -39,11 +39,11 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
-from OpenGL.GL import GL_FALSE, GL_TRUE, glColorMaski
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.multiview import layers
+from OpenGLContext.render.state import ColorMask
 from OpenGLContext.scenegraph import billboard, layout
 from OpenGLContext.scenegraph.layering import Placed
 
@@ -67,6 +67,7 @@ class LayeringPassMixin:
     """The layer stack of a frame: its parts, cameras, culls, draws and picks"""
 
     if TYPE_CHECKING:
+        pipeline: Any
         paths: dict[type, list[Any]]
         context: Any
         _pathGeneration: int
@@ -259,8 +260,7 @@ class LayeringPassMixin:
 
     def maskObjectIds(self, masked: bool) -> None:
         """Stop, or start again, writing object ids, for a layer that is not picked"""
-        value = GL_FALSE if masked else GL_TRUE
-        glColorMaski(OBJECT_ID_ATTACHMENT, value, value, value, value)
+        self.pipeline.set_color_mask(ColorMask.NONE if masked else ColorMask.ALL, OBJECT_ID_ATTACHMENT)
 
     # -- before the walk --------------------------------------------------
     def placeLayouts(self, frames: Sequence['ViewFrame']) -> int:

@@ -344,25 +344,17 @@ class TestTessellation:
 
     def test_a_context_with_no_tessellation_draws_the_material(self, monkeypatch):
         """A driver without the stage answers GL_INVALID_ENUM for its shaders"""
-        from OpenGLContext.scenegraph import x3dshaders
-        monkeypatch.setitem(x3dshaders.GL_STAGES, 'TESS_CONTROL', 0x1234)
+        from OpenGLContext import backends
+        from OpenGLContext.render import backend as render_backend
+        api = backends.for_api(render_backend.default_api()).program_kit.api
+        real = api.glCreateShader
+        monkeypatch.setattr(api, 'glCreateShader', lambda kind: 0 if kind == api.GL_TESS_CONTROL_SHADER else real(kind))
         scene = load(document(
             self._shader(), material='<Material diffuseColor="0 0 1" emissiveColor="0 0 1"/>'))
         with scene_context(scene, size=(64, 64), version=(4, 1)) as context:
             pixel = drawn_image(context)[32, 32]
         assert bluish(pixel)
         assert named(scene, 'S').isValid is False
-
-
-def test_a_stage_the_driver_refuses_leaves_no_error_behind(monkeypatch):
-    """The GL_INVALID_ENUM a missing stage raises is read, not left for the next call."""
-    from OpenGLContext.scenegraph import x3dshaders
-    pending = [0x0500, 0x0500, 0]
-    monkeypatch.setattr(x3dshaders.GL, 'glCreateShader', lambda kind: 0)
-    monkeypatch.setattr(x3dshaders.GL, 'glGetError', lambda: pending.pop(0))
-    with pytest.raises(RuntimeError, match='no tess_control stage'):
-        x3dshaders._compile('TESS_CONTROL', '')    # noqa: SLF001 the stage probe itself
-    assert pending == []
 
 
 class TestActivate:

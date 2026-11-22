@@ -9,6 +9,8 @@ import types
 import numpy as np
 import pytest
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode
 from OpenGLContext.scenegraph import winding
 from OpenGLContext.passes.instancing import set_cull_state
 from OpenGL.GL import GL_CCW, GL_CW
@@ -78,12 +80,12 @@ class TestApplyWindingCull:
 
     @pytest.mark.usefixtures('gl')
     def test_the_pass_record_is_kept_with_what_gl_has(self):
-        """The pass records culling so a mesh sets it only on a change; VRML97
-        geometry setting it past the record leaves the next mesh culled."""
+        """The cache remembers culling so a mesh sets it only on a change; VRML97
+        geometry setting it through the cache leaves the next mesh culled."""
         mode = types.SimpleNamespace(matrix=IDENT)
         set_cull_state(mode, False, GL_CCW)          # a double-sided mesh
         winding.apply_winding_cull(mode, ccw=True, solid=True)
-        assert mode._cull_enabled is True  # noqa: SLF001 the pass's record of the cull state, which is what is under test
+        assert render_state.cache().snapshot().cull is not CullMode.NONE
         set_cull_state(mode, False, GL_CCW)          # the next double-sided mesh
         assert not glIsEnabled(GL_CULL_FACE)
 

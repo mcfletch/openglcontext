@@ -6,7 +6,8 @@ from typing import Any, Optional
 
 from OpenGL import GL
 from OpenGL.GL import *
-from OpenGL.GL import GL_BACK, GL_FRONT, glUseProgram
+from OpenGL.GL import GL_BACK, GL_FRONT
+from OpenGLContext.render import programs
 from vrml.vrml97 import basenodes
 from vrml import field, node, protofunctions
 from OpenGLContext import lighting
@@ -111,7 +112,7 @@ class Shape(basenodes.Shape):
         finally:
             if drawn is not None:
                 self.drawnAppearance.releaseProgram(drawn, mode)
-                glUseProgram(0)
+                programs.use_program(0)
 
     def _renderHatchFixed(self, fill: drawproperties.FillStyle, mode: Any) -> None:
         """Draw the geometry again through `fill`'s hatch, as a polygon stipple"""
@@ -430,7 +431,7 @@ class Shape(basenodes.Shape):
             mode.shader_program = pass_program
             self.drawnAppearance.releaseProgram(drawn, mode)
             if previous:
-                glUseProgram(previous)
+                programs.use_program(previous)
             # The program may have replaced the textures on the pass's units;
             # the next shape binds its material's again.
             forget = getattr(pass_program, 'release_coverage', None)

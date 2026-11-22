@@ -1,6 +1,8 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
-from OpenGLContext.render import immediate, resources, uniforms
+from OpenGLContext.render import immediate, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import BufferHint, TextureKind, VertexFormat
 from OpenGL.GL import *
 from typing import Any
@@ -175,13 +177,13 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # Check if a texture is bound (from Shape/Appearance) for point sprites
         # The texture ID is stored in the mode by Shape._render_shader
         bound_texture = getattr(mode, '_bound_texture_id', None)
-        has_texture_loc = glGetUniformLocation(program, 'hasTexture')
+        has_texture_loc = programs.uniform_location(program, 'hasTexture')
         if has_texture_loc != -1:
             if bound_texture and textured:
                 _INT(has_texture_loc, 1)
                 # Bind the texture and set sampler uniform
                 resources.bind_texture(TextureKind.TEXTURE_2D, bound_texture, 0)
-                tex_loc = glGetUniformLocation(program, 'pointTexture')
+                tex_loc = programs.uniform_location(program, 'pointTexture')
                 if tex_loc != -1:
                     _INT(tex_loc, 0)
             else:
@@ -211,9 +213,9 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # Blend for particle effects; the transparent phase has set the blending
         # it draws with, which this leaves as it is
         pass_blends = bool(getattr(mode, 'transparent', False))
+        pipeline = render_state.cache()
         if not pass_blends:
-            glEnable(GL_BLEND)
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            pipeline.set_blend(BLEND_ALPHA)
         # Keep the packed object-id MRT attachment out of the blend (finding
         # 4.6): blending it uses the id's own alpha byte as the factor, which
         # is 0 for most ids, so the id would be multiplied to zero and the
@@ -233,7 +235,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             vao.unbind()
 
         if not pass_blends:
-            glDisable(GL_BLEND)
+            pipeline.set_blend(None)
         immediate.set_program_point_size(False)
 
         # Restore the lit shader

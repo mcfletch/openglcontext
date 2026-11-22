@@ -237,7 +237,6 @@ class Teapot(nodetypes.Geometry, node.Node):
         state is asked for explicitly rather than assumed.
         """
         from OpenGLContext.passes.instancing import set_cull_state
-        glCullFace(GL_BACK)
         set_cull_state(mode, True, GL_CCW)
 
     # -- render dispatch ---------------------------------------------------

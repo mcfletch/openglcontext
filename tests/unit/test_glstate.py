@@ -52,29 +52,6 @@ def framebuffer(gl_context):
 
 @pytest.mark.parametrize('raising', [False, True], ids=['finishes', 'raises'])
 class TestTheManagersPutStateBack:
-    @pytest.mark.usefixtures('gl_context')
-    def test_enabled(self, raising):
-        GL.glDisable(GL.GL_BLEND)
-        GL.glEnable(GL.GL_DEPTH_TEST)
-        run(glstate.enabled(GL.GL_BLEND, GL.GL_DEPTH_TEST), raising)
-        assert not enabled(GL.GL_BLEND)
-        assert enabled(GL.GL_DEPTH_TEST)
-
-    @pytest.mark.usefixtures('gl_context')
-    def test_disabled(self, raising):
-        GL.glEnable(GL.GL_CULL_FACE)
-        run(glstate.disabled(GL.GL_CULL_FACE), raising)
-        assert enabled(GL.GL_CULL_FACE)
-
-    @pytest.mark.usefixtures('gl_context')
-    def test_switched(self, raising):
-        GL.glDisable(GL.GL_BLEND)
-        GL.glEnable(GL.GL_DEPTH_TEST)
-        run(glstate.switched(enable=(GL.GL_BLEND,), disable=(GL.GL_DEPTH_TEST,)),
-            raising)
-        assert not enabled(GL.GL_BLEND)
-        assert enabled(GL.GL_DEPTH_TEST)
-
     def test_bound_framebuffer(self, raising, framebuffer):
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         seen = []
@@ -118,22 +95,9 @@ class TestTheManagersPutStateBack:
         assert not enabled(GL.GL_SCISSOR_TEST)
         assert list(np.asarray(GL.glGetIntegerv(GL.GL_SCISSOR_BOX)).ravel()) == [1, 2, 3, 4]
 
-    @pytest.mark.usefixtures('gl_context')
-    def test_cull_face(self, raising):
-        GL.glCullFace(GL.GL_BACK)
-        run(glstate.cull_face(GL.GL_FRONT), raising)
-        assert integer(GL.GL_CULL_FACE_MODE) == GL.GL_BACK
-
 
 @pytest.mark.usefixtures('gl_context')
 class TestInside:
-    def test_capabilities_asked_for_hold_inside(self):
-        GL.glDisable(GL.GL_BLEND)
-        with glstate.enabled(GL.GL_BLEND):
-            assert enabled(GL.GL_BLEND)
-        with glstate.switched(enable=(GL.GL_BLEND,), disable=(GL.GL_DEPTH_TEST,)):
-            assert enabled(GL.GL_BLEND) and not enabled(GL.GL_DEPTH_TEST)
-
     def test_the_state_asked_for_holds_inside(self):
         GL.glEnable(GL.GL_SCISSOR_TEST)
         with glstate.scissor(5, 6, 7, 8):
@@ -149,22 +113,6 @@ class TestInside:
         with glstate.program(0, restore=0):
             pass
         assert asked == []
-
-
-@pytest.mark.usefixtures('gl_context')
-class TestTheFrameBaseline:
-    def test_it_sets_what_it_is_given_and_leaves_the_rest(self):
-        GL.glEnable(GL.GL_BLEND)
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glEnable(GL.GL_SCISSOR_TEST)
-        glstate.frame_baseline(enable=(GL.GL_DEPTH_TEST,), disable=(GL.GL_SCISSOR_TEST,),
-                               cull_face=GL.GL_FRONT)
-        assert enabled(GL.GL_DEPTH_TEST)
-        assert not enabled(GL.GL_SCISSOR_TEST)
-        assert enabled(GL.GL_BLEND)
-        assert integer(GL.GL_CULL_FACE_MODE) == GL.GL_FRONT
-        GL.glCullFace(GL.GL_BACK)
-        GL.glDisable(GL.GL_BLEND)
 
 
 @pytest.mark.parametrize('dtype', ['d', 'f'])

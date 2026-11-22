@@ -14,10 +14,10 @@ handoff never shows a seam or a double-draw.
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
-from OpenGL.GL import GL_CCW, glUseProgram
+from OpenGL.GL import GL_CCW
 from vrml.vrml97 import basenodes as vnodes
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, programs, uniforms
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     GLLayer, ViewPrograms, frame_fog, upload_fog, view_copies)
@@ -142,7 +142,7 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
             return 1
         program = form
         prev = mode.current_program() if hasattr(mode, "current_program") else 0
-        glUseProgram(program)
+        programs.use_program(program)
         tonemapping.commit_display(tonemapping.frame_display(mode))
         ViewPrograms.apply_views(mode)
         upload_fog(frame_fog(mode))
@@ -166,5 +166,5 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
         # program the node borrowed via current_program().
         set_cull_state(mode, False, GL_CCW)
         self._draw(mode)
-        glUseProgram(prev)
+        programs.use_program(prev)
         return 1

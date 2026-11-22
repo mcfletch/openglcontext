@@ -21,9 +21,10 @@ import numpy
 from OpenGL.GL import (
     GL_CCW, GL_COLOR_BUFFER_BIT, GL_CW, GL_DEPTH_BUFFER_BIT, GL_SCISSOR_TEST,
     glClear, glClearColor, glDisable, glEnable, glFrontFace,
-    glScissor, glViewport,
-)
+    glScissor, )
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import FrontFace
 from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
 
@@ -49,6 +50,7 @@ class MultiviewPassMixin( PassResources ):
     """The views of a frame: their cameras, culls, shared draw and events."""
 
     if TYPE_CHECKING:
+        pipeline: Any
         context: Any
         shader_program: Any
         use_shaders: bool
@@ -249,7 +251,7 @@ class MultiviewPassMixin( PassResources ):
             rects = array( [ frame.rect for frame in frames ], 'f' )
             GL.glViewportArrayv( 0, len( frames ), rects )
             GL.glScissorArrayv( 0, len( frames ), rects.astype( 'i' ) )
-            glEnable( GL_SCISSOR_TEST )
+            render_state.cache().set_scissor_test( True )
             records = self.uploadViewTable( frames, reference, shader.program_set )
             matrix = reference.modelView
             self.matrix = matrix
@@ -266,7 +268,7 @@ class MultiviewPassMixin( PassResources ):
                 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
                 self.mirroredDraw = True
                 PBRMesh.reset_draw_state( self )
-                glFrontFace( GL_CW )
+                self.pipeline.set_front_face( FrontFace.CW )
             for mask, group in groups.items():
                 shader.set_view_mask( mask )
                 self.viewerEyes = [ record.eye for index, record in enumerate( records )
@@ -282,7 +284,7 @@ class MultiviewPassMixin( PassResources ):
             self.viewCopies = 0
             if mirrored:
                 self.mirroredDraw = False
-                glFrontFace( GL_CCW )
+                self.pipeline.set_front_face( FrontFace.CCW )
             shader.select_program_set( 0 )
         return drawn
 
@@ -489,8 +491,8 @@ class MultiviewPassMixin( PassResources ):
         if covers( [ frame.rect for frame in frames
                      if frame.part is None or frame.part.bottom ], width, height ):
             return
-        glDisable( GL_SCISSOR_TEST )
-        glViewport( 0, 0, int( width ), int( height ) )
+        render_state.cache().set_scissor_test( False )
+        render_state.set_viewport( 0, 0, int( width ), int( height ) )
         glClearColor( 0.0, 0.0, 0.0, 1.0 )
         glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
 
@@ -515,10 +517,9 @@ class MultiviewPassMixin( PassResources ):
         self.visiblePlacements = frame.visiblePlacements
         self.matrix = frame.modelView
         if gl:
-            glViewport( *frame.rect )
+            render_state.set_viewport( *frame.rect )
             if self._scissorViews:
-                glScissor( *frame.rect )
-                glEnable( GL_SCISSOR_TEST )
+                render_state.set_scissor( tuple( frame.rect ) )
 
     def prepareViews( self ) -> list['ViewFrame']:
         """Cull and sort the scene once per view, from one walk of it.
@@ -687,6 +688,6 @@ class MultiviewPassMixin( PassResources ):
         that stopped part-way through its views leaves nothing confined to a
         tile for the frame after it.
         """
-        glDisable( GL_SCISSOR_TEST )
+        render_state.cache().set_scissor_test( False )
         width, height = self.context.getViewPort()
-        glViewport( 0, 0, int(width), int(height) )
+        render_state.set_viewport( 0, 0, int(width), int(height) )

@@ -34,9 +34,9 @@ from OpenGL.GL import (
     GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP, GL_VIEWPORT,
     glBindFramebuffer, glCheckFramebufferStatus, glClear, glClearColor,
     glDeleteFramebuffers, glFramebufferTexture2D, glGenFramebuffers,
-    glGetFloatv, glGetIntegerv, glViewport,
-)
+    glGetFloatv, glGetIntegerv, )
 
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, WrapMode,
@@ -188,14 +188,14 @@ class PictureTarget:
         status = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
         if status != GL_FRAMEBUFFER_COMPLETE:
             raise RuntimeError('rendered texture target incomplete: 0x%x' % (status,))
-        glViewport(0, 0, self.width, self.height)
+        render_state.set_viewport(0, 0, self.width, self.height)
         glClearColor(0.0, 0.0, 0.0, 1.0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
 
     def end(self) -> None:
         """Give the caller's target back, and make the picture's mips"""
         glBindFramebuffer(GL_FRAMEBUFFER, self._previous)
-        glViewport(*self._viewport)
+        render_state.set_viewport(*self._viewport)
         glClearColor(*self._clear)
         if self.colour is not None:
             self.colour.generate_mipmaps()

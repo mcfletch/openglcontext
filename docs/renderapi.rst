@@ -142,7 +142,9 @@ The render package and the backends
 ``OpenGLContext.render`` imports no graphics API. It holds what the engine
 calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.backend` (the object that stands for one API),
-:mod:`~OpenGLContext.render.shading` (compiling shaders),
+:mod:`~OpenGLContext.render.shading` (the shader text step),
+:mod:`~OpenGLContext.render.programs` (programs: compile, link, introspection, use),
+:mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
@@ -445,17 +447,119 @@ all raises :class:`~OpenGLContext.render.shading.ShaderDialectError` naming it: 
 form, and ``gl_ClipDistance`` on a device without ``clip_distance`` is refused
 before the driver sees it.
 
-Every shader the engine compiles goes through
-:func:`OpenGLContext.render.shading.compileShader` and ``compileProgram``,
-which take what ``OpenGL.GL.shaders`` takes and ask the current backend.
+Every program the engine makes goes through
+:func:`OpenGLContext.render.programs.create_program` (see `Programs`_ below).
 ``OpenGLContext.render.shading.translate(source, stage)`` is the text step alone,
-for a shader that something other than the engine compiles. A program built on
-the engine compiles its own shaders the same way to have them translated.
-``compileProgram`` takes ``validate=False`` to skip validation against the
-current state; the desktop backend links through ``OpenGL.GL.shaders``, and the ES
-backend links through ``OpenGL.GLES3`` and raises ``RuntimeError`` subclasses
-named ``ShaderLinkError``, ``ShaderCompilationError`` and
-``ShaderValidationError``.
+for a shader that something other than the engine compiles.
+:func:`~OpenGLContext.render.shading.compileShader` and ``compileProgram`` take what
+``OpenGL.GL.shaders`` takes and ask the current backend, for a program built on the engine
+that compiles shader objects itself; ``compileProgram`` takes ``validate=False`` to skip
+validation against the current state. The ES backend raises ``RuntimeError`` subclasses
+named ``ShaderLinkError``, ``ShaderCompilationError`` and ``ShaderValidationError`` from
+those two.
+
+Programs
+~~~~~~~~
+
+:mod:`OpenGLContext.render.programs` makes a program from a
+:class:`~OpenGLContext.render.device.ProgramDescription`, the source text of each stage
+(vertex, tessellation control and evaluation, geometry, fragment, or compute alone).
+``create_program(description, attributes, blocks, validate, outputs)`` runs the backend's
+text step over each stage, compiles, binds the vertex input locations ``attributes`` names
+(``scenegraph.vertexsemantics`` fixes the engine's), binds fragment outputs by name on an API
+that does so, links, and points the program's uniform blocks at the engine's binding points
+(``blocks`` adds a registry of the caller's own). ``build_program(vertex=..., fragment=...,
+geometry=..., compute=..., label=...)`` is the same call with the stages as keywords.
+
+A stage the compiler or the linker refuses raises :class:`~OpenGLContext.render.programs.ProgramError`,
+a ``RuntimeError`` that holds the stage (``'vertex'``, ``'fragment'``, ``'link'`` and so on), the
+driver's log, the source as written and ``lines``, the ``(number, text)`` of each source line the
+log names. Its message shows those lines under the log. A stage the device cannot have, such as a
+tessellation stage on ES below 3.2 or a source that names ``gl_ViewportIndex`` on ES, raises the same
+error. No program is left behind by a failure.
+
+The result is a ``ProgramObject``: ``id`` (the program's name; 0 once deleted), ``use()``,
+``delete()``, ``validate()`` (:class:`ProgramError` of stage ``'validate'`` where the program cannot
+run against the state in force), ``uniform_location(name)`` (asked of the driver once),
+``attribute_location(name)`` and the introspection ``uniforms()`` and ``attributes()``: each active
+uniform as a ``ProgramUniform`` of ``name``, GLSL ``kind`` (``'vec3'``, ``'sampler2D'``), ``size``,
+``location`` and ``array``, and each vertex input as a ``ProgramAttribute``. A uniform that is a member
+of a block is not listed.
+
+Code that holds the name only calls the module-level ``use_program(name)``, ``current_program()``,
+``delete_program(name)``, ``uniform_location(name, uniform)``, ``attribute_location(name, input)``
+and ``info_log(name)``, which are the binding's own calls on the current backend. A hot path resolves the
+backend once, ``context.backend.use_program``, and keeps the method. Compute programs are run with
+``dispatch_compute(x, y, z)`` and ``memory_barrier(MemoryBarrier)``, which names what the dispatch wrote
+(``STORAGE_BUFFER``, ``VERTEX_ATTRIBUTES``, ``COMMAND``, ``BUFFER_UPDATE``, ``UNIFORM_BUFFER``). The
+tessellation patch size is ``render.immediate.set_patch_vertices``, which answers False where the
+device has no tessellation.
+
+The GL and GLES backends share one implementation, ``backends/common/programs.py``, over their own
+binding. A program is deleted with the context that made it current; ``VRML97``, X3D and the engine's
+own programs go through the same calls.
+
+
+.. _pipeline-state:
+
+Pipeline state
+~~~~~~~~~~~~~~
+
+:class:`OpenGLContext.render.state.PipelineState` describes what a draw fixes besides its
+program: ``cull`` and ``front_face``, ``depth`` (a ``DepthState`` of write, comparison and bias,
+or None for no depth test), ``blend`` (a ``BlendState``, or None), ``color_mask`` and
+``attachment_masks`` (``ColorMask`` flags, for every attachment and for the ones that differ),
+``stencil`` (a ``StencilState`` or None) and ``topology``. It is a frozen dataclass: equal
+descriptions are equal and hash alike, ``state.but(depth=None)`` is a changed copy (the same call
+answers the same object), and ``state.pipeline(program, ...)`` is the ``PipelineDescription`` of
+the state for an API that has pipeline objects. ``BlendState.same(source, destination)`` sets the
+alpha factors as ``glBlendFunc`` does, and ``BLEND_ALPHA``, ``BLEND_ADDITIVE`` and ``BLEND_ONE`` name
+the common ones. A ``DepthState``'s ``slope_bias`` and ``bias`` are ``glPolygonOffset``'s factor and units.
+
+A GL-family context keeps this state in the context. ``render.state.cache()`` answers the calling
+thread's context's ``StateCache``, made by its backend and owned by the context's activation. The cache
+remembers what the context has and issues a call for a field that differs, so ``apply(state)`` of a state
+already in force is a comparison and no call. The cache also takes one field at a time:
+``set_cull``, ``set_front_face``, ``set_depth``, ``set_depth_test``, ``set_depth_write``, ``set_blend``,
+``set_color_mask(mask, attachment)``, ``set_stencil``. ``scoped(state)`` applies a state for a block and
+applies the previous state after it, however the block ends; the previous state comes from what the cache
+remembers and costs no query, and a field it does not know is read from the context once.
+The depth mask, depth function, blend function and stencil function that a switched-off feature keeps
+are put back by a scope as well.
+
+``set_viewport``, ``set_scissor`` (a box, or None to switch the test off), ``scissor(x, y, w, h)`` (a scoped
+box) and ``set_blend_color`` are dynamic state: they are set, not remembered, because a window system
+changes the viewport on its own. ``before_change`` is a hook the cache calls before the first call of a change,
+which the shader pass points at its draw queue so that queued draws are made in the state they were queued in.
+
+A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
+application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
+compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
+activation is given a cache that remembers nothing and issues every call. The cache is that of one context: the
+upload thread, which draws through a context that shares objects, makes no state calls.
+
+The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
+
+Per-draw matrices
+~~~~~~~~~~~~~~~~~
+
+:class:`OpenGLContext.passes.drawrecords.DrawRecords` holds the matrices of a run of draws: ``modelview``,
+an ``(n, 4, 4)`` float32 array, and ``normal``, an ``(n, 3, 3)`` float32 array, each made for every draw in a
+few NumPy calls. A row of ``normal`` is the matrix ``shaderpass.normal_matrix`` answers for the same modelview
+(the cofactors over the determinant of the upper 3 by 3, and the 3 by 3 itself where the determinant is
+below 1e-12). ``row_of(matrix)`` finds the row made from a matrix object, and ``projection_bytes(projection)``
+converts the projection once for the draws that share it. The records hold arrays and no API object, so a GL,
+GLES or WebGPU backend reads them the same way.
+
+The flat pass installs the records of the shapes it is about to draw one at a time
+(``shader_program.set_draw_records(matrices)``) and clears them after the loop. ``set_matrices`` given one of
+those matrix objects reads its rows, and makes none of the NumPy conversion or the Python solve it makes for a
+matrix with no record; the upload is the program's own call with the row. A frame whose shapes are drawn by
+instanced groups makes no per-shape ``set_matrices`` call and builds no records.
+
+The programs' per-draw uniforms are set one at a time through the setters of the frame's backend,
+``program.setters.int``, ``.float``, ``.vec2`` to ``.vec4`` and ``.mat3``, ``.mat4``, which ``begin_frame``
+takes from the backend once; before a frame begins they find the backend at each call.
 
 Calls that differ
 -----------------

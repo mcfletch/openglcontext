@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import VertexFormat
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, FrontFace, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 from OpenGLContext.scenegraph.shadergeometry import (
@@ -326,11 +327,8 @@ class _SurfaceRenderer(object):
         surface = self._face_source()
         if surface is None:
             return
-        glFrontFace(GL_CCW if surface.ccw else GL_CW)
-        if surface.solid:
-            glEnable(GL_CULL_FACE)
-        else:
-            glDisable(GL_CULL_FACE)
+        render_state.cache().set_cull(
+            CullMode.BACK if surface.solid else CullMode.NONE, FrontFace.CCW if surface.ccw else FrontFace.CW)
 
     def _face_source(self) -> Any:
         """The node whose ``ccw``/``solid`` fields describe these faces."""

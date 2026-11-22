@@ -209,14 +209,14 @@ simulation packages update.
        :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
    * - ``render``, ``backends``
-     - The render device interface, what a device can do, the shader compile
-       entry point and the calls the APIs spell differently, with no graphics
+     - The render device interface, what a device can do, the shader text
+       step and the calls the APIs spell differently, with no graphics
        API imported (``render``); and the code that names an API's own calls
        and constants, one package each for desktop OpenGL, OpenGL ES and the
        pure Python they share (``backends``). The engine's programs read their uniforms from
-       std140 blocks that ``render.uniforms`` packs and the backends upload, and
-       make their buffers, textures, samplers and vertex arrays through
-       ``render.resources``.
+       std140 blocks that ``render.uniforms`` packs and the backends upload, make their
+       buffers, textures, samplers and vertex arrays through ``render.resources`` and
+       are compiled, linked and introspected through ``render.programs``.
      - :doc:`Rendering APIs <renderapi>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's

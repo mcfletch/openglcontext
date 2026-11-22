@@ -37,7 +37,8 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.render import resources
+from OpenGLContext.render import programs, resources
+from OpenGLContext.render.programs import MemoryBarrier
 from OpenGLContext.render.device import BufferHint, BufferUsage
 
 log = logging.getLogger(__name__)
@@ -276,10 +277,6 @@ class GPUSkeleton:
         """
         if not self.clip_index or 'blend' not in self._programs:
             return False
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BARRIER_BIT, glDispatchCompute, glMemoryBarrier,
-            glUseProgram,
-        )
         count = len(spans)
         joints = self.joints_per_figure
         played = np.zeros((max(len(tracks), 1), 4), dtype=np.float32)
@@ -303,11 +300,11 @@ class GPUSkeleton:
                      'values', 'tracks', 'figure_layers', 'layers', 'masks'):
             self._buffers[name].bind()
         program = self._programs['blend']
-        glUseProgram(program)
+        programs.use_program(program)
         _dispatch_values(jointsPerFigure=joints, figures=count, maskStride=words)
-        glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
-        glUseProgram(0)
+        programs.dispatch_compute((count * joints + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
+        programs.use_program(0)
         return True
 
     def mask_words(self) -> int:
@@ -326,9 +323,6 @@ class GPUSkeleton:
         """
         if not self.ok or not len(targets):
             return False
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BARRIER_BIT, glDispatchCompute, glMemoryBarrier, glUseProgram,
-        )
         joints = self.joints_per_figure
         if pose is not None:
             count = len(pose[0])
@@ -338,10 +332,10 @@ class GPUSkeleton:
         self._buffers['world'].reserve(count * joints * 64)
         for name in ('pose', 'hierarchy', 'world'):
             self._buffers[name].bind()
-        glUseProgram(self._programs['world'])
+        programs.use_program(self._programs['world'])
         _dispatch_values(jointsPerFigure=joints, figures=count)
-        glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
+        programs.dispatch_compute((count * joints + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
 
         table, mesh_slots, widest = self._pack_targets(targets)
         self._buffers['targets'].write(table)
@@ -349,12 +343,12 @@ class GPUSkeleton:
         for name in ('world', 'joints', 'inverse_bind', 'targets', 'mesh_slots'):
             self._buffers[name].bind()
         resources.bind_buffer_base(BufferUsage.STORAGE, PALETTE_BINDING, palette_buffer)
-        glUseProgram(self._programs['palette'])
+        programs.use_program(self._programs['palette'])
         _dispatch_values(jointsPerFigure=joints, targetCount=len(targets), jointsPerTarget=widest)
         total = len(targets) * widest
-        glDispatchCompute((total + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
-        glUseProgram(0)
+        programs.dispatch_compute((total + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
+        programs.use_program(0)
         return True
 
     def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
@@ -371,10 +365,9 @@ class GPUSkeleton:
 
     def release(self) -> None:
         """Delete the programs and buffers. Needs the owning context current."""
-        from OpenGL.GL import glDeleteProgram
         for program in self._programs.values():
             try:
-                glDeleteProgram(program)
+                programs.delete_program(program)
             except Exception:
                 pass
         self._programs = {}
@@ -478,11 +471,8 @@ def _pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
 
 def _compile(name: str) -> int:
     """Compile and link one compute shader from the shader directory."""
-    from OpenGL.GL import GL_COMPUTE_SHADER
-    from OpenGLContext.render import shading as GL_shaders
     from OpenGLContext.passes.shadersource import preprocess_shader
-    shader = GL_shaders.compileShader(preprocess_shader(name), GL_COMPUTE_SHADER)
-    return int(GL_shaders.compileProgram(shader, validate=False))
+    return programs.build_program(compute=preprocess_shader(name), label=name).id
 
 
 #: Dispatches a frame may make before the block's ring starts over.

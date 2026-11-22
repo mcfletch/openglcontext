@@ -207,7 +207,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         name, value, program, upload = calls[-1]
         self.assertEqual(value, 3)
         self.assertIs(type(value), int)
-        self.assertIs(upload, shaderpass._INT)  # noqa: SLF001 a program made with __new__, or a private helper under test
+        self.assertIs(upload, sp.setters.int)
         self.assertIsNone(program)
 
     def test_vec_wrapper_normalizes_to_float_tuple(self) -> None:
@@ -216,7 +216,7 @@ class TestSetUniformCollapse(unittest.TestCase):
         name, value, program, upload = calls[-1]
         self.assertEqual(value, (1.0, 2.0, 3.0))
         self.assertTrue(all(isinstance(v, float) for v in value))
-        self.assertIs(upload, shaderpass._UPLOAD_3FV)  # noqa: SLF001 a program made with __new__, or a private helper under test
+        self.assertIs(upload, sp.setters.vec3)
         self.assertEqual(program, 7)
 
     def test_shared_body_skips_unchanged_and_uploads_changed(self) -> None:
@@ -349,7 +349,7 @@ class TestDepthProgram(unittest.TestCase):
 
     def test_use_depth_prefers_depth_program(self):
         p = self._program(depth=42)
-        with mock.patch.object(shaderpass, 'glUseProgram') as gu:
+        with mock.patch.object(shaderpass.programs, 'use_program') as gu:
             result = p.use_depth()
         self.assertEqual(result, 42)
         gu.assert_called_once_with(42)
@@ -357,7 +357,7 @@ class TestDepthProgram(unittest.TestCase):
     def test_use_depth_falls_back_when_absent(self):
         # backward-compat: a program with no depth program still binds the lit one
         p = self._program(depth=None)
-        with mock.patch.object(shaderpass, 'glUseProgram'):
+        with mock.patch.object(shaderpass.programs, 'use_program'):
             result = p.use_depth()
         self.assertEqual(result, 10)
 

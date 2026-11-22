@@ -16,7 +16,6 @@ from OpenGL.GL import *
 # PyOpenGL generates the type-inferring entry points at import time, so
 # they need naming to be seen.
 from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
-from OpenGLContext.render import shading as GL_shaders
 
 from vrml import cache
 from vrml import field, protofunctions, node
@@ -25,7 +24,9 @@ from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendFactor, BlendState, CullMode
 from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
 import bisect
@@ -83,6 +84,9 @@ def clear_for(alpha: float) -> None:
         glClearColor(*previous)
 
 
+#: Composite a background over what is drawn at the alpha set as the blend colour.
+CONSTANT_ALPHA = BlendState.same(BlendFactor.CONSTANT_ALPHA, BlendFactor.ONE_MINUS_CONSTANT_ALPHA)
+
 @contextlib.contextmanager
 def blended(alpha: float) -> Iterator[None]:
     """Draw the block at `alpha` over the colour buffer, as X_ITE composites a
@@ -90,21 +94,15 @@ def blended(alpha: float) -> Iterator[None]:
     if alpha >= 1.0:
         yield
         return
-    blending = bool(glIsEnabled(GL_BLEND))
-    functions = [int(glGetIntegerv(name)) for name in (
-        GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA)]
-    colour = [float(value) for value in glGetFloatv(GL_BLEND_COLOR)]
-    glEnable(GL_BLEND)
-    glBlendColor(0.0, 0.0, 0.0, alpha)
-    glBlendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA,
-                        GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA)
+    pipeline = render_state.cache()
+    before = pipeline.snapshot()
+    colour = pipeline.blend_color()
+    pipeline.set_blend_color(0.0, 0.0, 0.0, alpha)
     try:
-        yield
+        with pipeline.scoped(before.but(blend=CONSTANT_ALPHA)):
+            yield
     finally:
-        glBlendFuncSeparate(*functions)
-        glBlendColor(*colour)
-        if not blending:
-            glDisable(GL_BLEND)
+        pipeline.set_blend_color(*colour)
 
 
 MINANGLE = pi*1.0/4
@@ -408,13 +406,11 @@ class _SphereBackground( object ):
         vert_source = preprocess_shader('vrml97_background.vert')
         frag_source = preprocess_shader('vrml97_background.frag')
 
-        vertex_shader = GL_shaders.compileShader(vert_source, GL_VERTEX_SHADER)
-        fragment_shader = GL_shaders.compileShader(frag_source, GL_FRAGMENT_SHADER)
-        program = GL_shaders.compileProgram(vertex_shader, fragment_shader)
+        program = programs.build_program(vertex=vert_source, fragment=frag_source, label='gradient background')
 
-        compiled = (program, {
-            'aPosition': glGetAttribLocation(program, 'aPosition'),
-            'aColor': glGetAttribLocation(program, 'aColor'),
+        compiled = (program.id, {
+            'aPosition': program.attribute_location('aPosition'),
+            'aColor': program.attribute_location('aColor'),
         })
         _shaders[key] = compiled
         return compiled
@@ -491,17 +487,16 @@ class _SphereBackground( object ):
         program, locations = self._compile_background_shader()
 
         # Save state we'll modify (core profile compatible)
-        depth_test_enabled = glIsEnabled(GL_DEPTH_TEST)
-        cull_face_enabled = glIsEnabled(GL_CULL_FACE)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
 
         vertex_array = _vertex_array()
         vertex_array.bind()
 
         try:
-            glDisable(GL_DEPTH_TEST)
-            glDisable(GL_CULL_FACE)
+            pipeline.apply(before.but(depth=None, cull=CullMode.NONE))
 
-            glUseProgram(program)
+            programs.use_program(program)
             tonemapping.commit_display(tonemapping.frame_display(mode))
 
             # Set matrices. The background is infinitely far away, so it must
@@ -533,18 +528,16 @@ class _SphereBackground( object ):
                 for i in range(int(SEGMENTS)):
                     glDrawArrays(GL_TRIANGLE_STRIP, i * segment_size, segment_size)
 
-            glUseProgram(0)
+            programs.use_program(0)
 
             # Clear depth buffer so background appears behind everything
+            pipeline.set_depth_write(True)
             glClear(GL_DEPTH_BUFFER_BIT)
 
         finally:
             # Restore state
             vertex_array.unbind()
-            if depth_test_enabled:
-                glEnable(GL_DEPTH_TEST)
-            if cull_face_enabled:
-                glEnable(GL_CULL_FACE)
+            pipeline.apply(before)
 
         return 1
 

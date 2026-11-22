@@ -50,9 +50,9 @@ from OpenGL.GL import (
     glDeleteRenderbuffers, glFramebufferRenderbuffer,
     glFramebufferTexture2D, glGenFramebuffers, glGenRenderbuffers,
     glGetFloatv, glGetIntegerv, glRenderbufferStorage,
-    glViewport,
-)
+    )
 
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
@@ -311,14 +311,14 @@ class CaptureTarget:
         status = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
         if status != GL_FRAMEBUFFER_COMPLETE:
             raise RuntimeError('zone capture target incomplete: 0x%x' % (status,))
-        glViewport(0, 0, self.size, self.size)
+        render_state.set_viewport(0, 0, self.size, self.size)
         glClearColor(0.0, 0.0, 0.0, 1.0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
 
     def end(self, whole: bool) -> None:
         """Give the caller's target back; with ``whole``, build the cube's mips."""
         glBindFramebuffer(GL_FRAMEBUFFER, self._previous)
-        glViewport(*self._viewport)
+        render_state.set_viewport(*self._viewport)
         glClearColor(*self._clear)
         if whole and self.cube is not None:
             self.cube.generate_mipmaps()

@@ -29,8 +29,8 @@ from OpenGL.GL import (
     glClear, glClearColor, glDeleteFramebuffers, glDeleteRenderbuffers,
     glDrawBuffers, glFramebufferRenderbuffer, glFramebufferTexture2D, glGenFramebuffers,
     glGenRenderbuffers, glGetIntegerv, glReadBuffer, glReadPixels,
-    glRenderbufferStorage, glViewport,
-)
+    glRenderbufferStorage, )
+from OpenGLContext.render import state as render_state
 from OpenGLContext.arrays import array
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -223,7 +223,7 @@ class SelectionFBO:
             return False
 
         glBindFramebuffer(GL_FRAMEBUFFER, ready)
-        glViewport(0, 0, region_width, region_height)
+        render_state.set_viewport(0, 0, region_width, region_height)
         return True
 
     def unbind(self) -> None:

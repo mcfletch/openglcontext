@@ -35,6 +35,7 @@ the Context exposes.
 from __future__ import annotations
 
 from OpenGL.GL import *
+from OpenGLContext.render import state as render_state
 from OpenGLContext import contextresources, texturecache, plugins, renderoptions
 from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
@@ -2208,7 +2209,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         try:
             self.viewportDimensions = width, height
             if self.windowsystem.drawsWithGL:
-                glViewport(0, 0, int(width), int(height))
+                render_state.set_viewport(0, 0, int(width), int(height))
         finally:
             self.unsetCurrent()
         if self.contextDefinition:

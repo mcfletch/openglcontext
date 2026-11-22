@@ -4,14 +4,16 @@ from typing import Any, Optional
 
 from numpy import array, concatenate, cross, dot
 from OpenGL.GL import *
-from OpenGLContext.render import shading as shaders
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.passes import glstate, tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureKind, VertexFormat, WrapMode,
 )
@@ -126,9 +128,7 @@ def _program() -> Any:
     if found is None:
         sources = [preprocess_shader(name)
                    for name in ('background_faces.vert', 'background_faces.frag')]
-        program = shaders.compileProgram(
-            shaders.compileShader(sources[0], GL_VERTEX_SHADER),
-            shaders.compileShader(sources[1], GL_FRAGMENT_SHADER))
+        program = programs.build_program(vertex=sources[0], fragment=sources[1], label='background faces').id
         uniforms.set_sampler_units(program, {'faceImage': 0})
         found = program
         _programs[key] = found
@@ -179,13 +179,10 @@ class _CubeBackground( object ):
         vao = _faces(layout)
         program = _program()
         matrix = dot(mode.matrix, mode.projection).astype('f')
-        blending = (int(glGetIntegerv(GL_BLEND_SRC_RGB)), int(glGetIntegerv(GL_BLEND_DST_RGB)),
-                    int(glGetIntegerv(GL_BLEND_SRC_ALPHA)), int(glGetIntegerv(GL_BLEND_DST_ALPHA)))
         resources.select_texture_unit(0)
-        with glstate.program(program), glstate.disabled(GL_DEPTH_TEST, GL_CULL_FACE), \
-                glstate.enabled(GL_BLEND):
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-            glDepthMask(GL_FALSE)
+        pipeline = render_state.cache()
+        drawing = pipeline.snapshot().but(depth=None, cull=CullMode.NONE, blend=BLEND_ALPHA)
+        with glstate.program(program), pipeline.scoped(drawing):
             faces = uniforms.shared_blocks().state(blocks.FACES)
             faces.set('mvpMatrix', matrix)
             faces.commit()
@@ -198,8 +195,6 @@ class _CubeBackground( object ):
             finally:
                 resources.bind_texture(TextureKind.TEXTURE_2D, 0)
                 vao.unbind()
-                glDepthMask(GL_TRUE)
-                glBlendFuncSeparate(*blending)
         return 1
 
     def compile( self, mode: Any ) -> Any:

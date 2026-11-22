@@ -17,11 +17,9 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 from vrml.x3d import nodes as x3dnodes
-from OpenGL.GL import (
-    glEnable, glDisable, glBlendFunc, glDepthMask, glViewport,
-    GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
-)
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
@@ -51,6 +49,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     """
 
     if TYPE_CHECKING:
+        pipeline: Any
         shader_program: Any
         paths: dict[type, list[Any]]
         _gl_renderer: str
@@ -347,12 +346,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             buffer.capture(x, y)             # copies the just-drawn opaque scene
             shader.bind_transmission_backdrop(buffer)
         else:  # blend fallback
-            glEnable(GL_BLEND)
+            self.pipeline.set_blend(BLEND_ALPHA)
             if id_map is not None:
                 from OpenGLContext.passes._flat import disable_object_id_blend
                 disable_object_id_blend()   # don't blend the picking id
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-            glDepthMask(0)
+            self.pipeline.set_depth_write(False)
 
         self.transparent = (mode == 'blend')
         debugFrustum = self.context.contextDefinition.debugBBox
@@ -385,8 +383,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if mode == 'full':
                 shader.clear_transmission_backdrop()
             else:
-                glDisable(GL_BLEND)
-                glDepthMask(1)
+                self.pipeline.set_blend(None)
+                self.pipeline.set_depth_write(True)
             shader.unuse()
 
     # -- volume scatter (KHR_materials_volume_scatter) ---------------------
@@ -429,7 +427,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         shader.set_scatter_pass(True)
         try:
             with glstate.bound_framebuffer(buffer.framebuffer or 0):
-                glViewport(0, 0, width, height)
+                render_state.set_viewport(0, 0, width, height)
                 buffer.begin()
                 for record in records:
                     _key, mvmatrix, tmatrix, bvolume, path, node = record
@@ -444,7 +442,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         log.error('Failure drawing a shape into the scatter buffer: %s',
                                   getTraceback(err))
         finally:
-            glViewport(x, y, width, height)
+            render_state.set_viewport(x, y, width, height)
             shader.set_scatter_pass(False)
         shader.bind_scatter_buffer(buffer)
         reset = getattr(shader, 'reset_appearance_cache', None)

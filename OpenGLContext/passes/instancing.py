@@ -19,14 +19,13 @@ from typing import Any, Optional
 import numpy as np
 import ctypes
 
-from OpenGL.GL import (
-    GL_BACK, GL_CCW, GL_CULL_FACE, GL_FRONT, glCullFace, glDisable, glEnable, glFrontFace,
-)
+from OpenGL.GL import GL_BACK, GL_CW
 from OpenGLContext import renderoptions
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.capabilities import RenderCapabilities
-from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
+from OpenGLContext.render.device import BufferHint, BufferUsage, CullMode, FrontFace, VertexFormat
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
@@ -379,71 +378,52 @@ def build_mesh_gpu(mode: Any, node: Any, positions: Any, normals: Any = None,
     return gpu
 
 
+def pipeline_cache(mode: Any) -> Any:
+    """The pipeline state cache that ``mode``, a pass or a stand-in for one, draws through.
+
+    The context's own, :func:`OpenGLContext.render.state.cache`, found once per frame by the shader
+    program and kept on it.
+    """
+    held = getattr(getattr(mode, 'shader_program', None), 'pipeline', None)
+    return held if held is not None else render_state.cache()
+
+
 def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
     """Set face culling and winding for the next draw, if they are not already.
 
-    The memo of what GL currently has belongs to the pass, and a geometry node
-    that wants a particular winding or culling reaches it through this.
-
-    Re-issued only when it actually changes -- an assembly draws hundreds of
-    same-state shapes in a row -- and reset once per pass by
-    :func:`reset_cull_state` rather than per draw.
+    The cache of what the context has belongs to the context (:mod:`OpenGLContext.render.state`),
+    and a geometry node that wants a particular winding or culling reaches it through this.  An
+    assembly draws hundreds of same-state shapes in a row, and a state already in force makes no call.
     """
     # A shape drawing one side of a two-sided surface at a time
     # (``mode.drawnFaces``, GL_FRONT or GL_BACK) culls the other side.
     drawn = getattr(mode, 'drawnFaces', None)
-    culled = GL_BACK
+    culled = CullMode.BACK
     if drawn is not None:
         enabled = True
-        culled = GL_FRONT if drawn == GL_BACK else GL_BACK
-    held_front = getattr(mode, '_cull_front_face', None)
-    held_face = getattr(mode, '_cull_face', None)
-    held_enabled = getattr(mode, '_cull_enabled', None)
-    if held_front == front_face and held_face == culled and held_enabled == enabled:
-        return
-    flush = getattr(getattr(mode, 'shader_program', None), 'flushDraws', None)
-    if flush is not None:
-        flush()
-    if held_front != front_face:
-        glFrontFace(front_face)
-        mode._cull_front_face = front_face
-    if held_face != culled:
-        glCullFace(culled)
-        mode._cull_face = culled
-    if held_enabled != enabled:
-        (glEnable if enabled else glDisable)(GL_CULL_FACE)
-        mode._cull_enabled = enabled
+        culled = CullMode.FRONT if drawn == GL_BACK else CullMode.BACK
+    pipeline_cache(mode).set_cull(
+        culled if enabled else CullMode.NONE, FrontFace.CW if front_face == GL_CW else FrontFace.CCW)
 
 
 def forget_cull_state(mode: Any) -> None:
-    """Drop the memo of what GL has, after something else has set it.
+    """Drop the cache's record of the state, after something else has set it.
 
-    A pass that changes the cull state outside :func:`set_cull_state` -- the
-    shadow depth pass disables culling and puts the caller's state back -- leaves
-    the memo describing GL as it was mid-pass. The next draw then finds the memo
-    agreeing with what it wants and skips a call GL needed.
+    A pass that changes the state outside the cache -- the shadow depth pass disables culling and
+    puts the caller's state back through its own calls -- leaves the record describing the context
+    as it was mid-pass, and the next draw would find the record agreeing with what it wants and
+    skip a call the context needed.
     """
-    mode._cull_front_face = None
-    mode._cull_enabled = None
-    mode._cull_face = None
+    pipeline_cache(mode).forget()
 
 
 def reset_cull_state(mode: Any) -> None:
-    """Put culling and winding back to the GL defaults after a geometry loop.
+    """Put culling and winding back to the defaults after a geometry loop.
 
-    Called once per pass, so a mesh's clockwise winding or disabled culling
-    never leaks into the next pass or frame.  Idempotent, and safe when nothing
-    set the state at all.
+    Called once per pass, so a mesh's clockwise winding or disabled culling never leaks into the
+    next pass or frame.
     """
-    if getattr(mode, '_cull_front_face', None) not in (None, GL_CCW):
-        glFrontFace(GL_CCW)
-    if getattr(mode, '_cull_enabled', None) is False:
-        glEnable(GL_CULL_FACE)
-    if getattr(mode, '_cull_face', None) not in (None, GL_BACK):
-        glCullFace(GL_BACK)
-    mode._cull_front_face = None
-    mode._cull_enabled = None
-    mode._cull_face = None
+    pipeline_cache(mode).set_cull(CullMode.BACK, FrontFace.CCW)
 
 
 def group_material_table(group: Any) -> tuple[list, list]:

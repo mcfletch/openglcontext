@@ -43,15 +43,16 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_LINES, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_POINTS,
-    GL_PROGRAM_POINT_SIZE, GL_SRC_ALPHA, GL_TRIANGLE_STRIP, GL_TRUE, glBlendFunc, glDepthMask,
-    glDisable, glDrawArraysInstanced, glEnable, glUseProgram,
+    GL_CCW, GL_LINES, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_TRIANGLE_STRIP, glDrawArraysInstanced,
 )
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendState
+from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.passes import frameblocks
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
@@ -82,9 +83,9 @@ Vector = Sequence[float] | np.ndarray
 #: light -- fire, sparks, explosions, muzzle flashes -- and light adds.  Alpha is
 #: for the things that block light instead: smoke, dust, steam.  An opaque
 #: system blends nothing and writes depth.
-BLEND_MODES: dict[str, Optional[tuple[int, int]]] = {
-    'additive': (GL_SRC_ALPHA, GL_ONE),
-    'alpha': (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA),
+BLEND_MODES: dict[str, Optional[BlendState]] = {
+    'additive': BLEND_ADDITIVE,
+    'alpha': BLEND_ALPHA,
     'opaque': None,
 }
 
@@ -163,8 +164,8 @@ class ParticleLook:
         return self.blending == 'opaque'
 
 
-def blend_factors(name: str) -> Optional[tuple[int, int]]:
-    """The GL blend factors for a blending name; None for an opaque system.
+def blend_factors(name: str) -> Optional[BlendState]:
+    """The blend state for a blending name; None for an opaque system.
 
     An unrecognised name falls back to additive rather than raising: a
     misspelled string in a scene file should cost the effect its look, not
@@ -226,7 +227,7 @@ class ParticleRenderer:
         block = self.block
         shape = SHAPES.get(look.shape, 0)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(self.program)
+        programs.use_program(self.program)
         self.vao.bind()
         self.instances.upload(rows)
         block.set('uModelView', modelview)
@@ -257,17 +258,17 @@ class ParticleRenderer:
         factors = blend_factors(look.blending)
         block.set('uCutoff', OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
         block.commit()
-        glEnable(GL_DEPTH_TEST)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
         if factors is not None:
             # Depth *tested* so particles disappear behind walls, depth *writes*
             # off so they never occlude each other -- which is what makes a
             # cloud read as a cloud instead of as a pile of squares.
-            glEnable(GL_BLEND)
-            glBlendFunc(*factors)
-            glDepthMask(GL_FALSE)
+            pipeline.set_blend(factors)
+            pipeline.set_depth_write(False)
         else:
-            glDisable(GL_BLEND)
-            glDepthMask(GL_TRUE)
+            pipeline.set_blend(None)
+            pipeline.set_depth_write(True)
         # Only the cull disable is ours, so it goes through the pass's cull memo
         # (a particle quad is seen from both sides) rather than a glGet snapshot.
         set_cull_state(mode, False, GL_CCW)
@@ -281,7 +282,7 @@ class ParticleRenderer:
                 immediate.set_program_point_size(False)
             _restore_phase(mode)
             self.vao.unbind()
-            glUseProgram(previous)
+            programs.use_program(previous)
 
 
     def _light(self, look: ParticleLook, mode: Any, modelview: Any) -> None:
@@ -333,13 +334,13 @@ def _restore_phase(mode: Any) -> None:
     the opaque phase does neither. A particle system draws in its own blend
     and leaves the shapes after it the phase's.
     """
+    pipeline = render_state.cache()
     if getattr(mode, 'transparent', False):
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDepthMask(GL_FALSE)
+        pipeline.set_blend(BLEND_ALPHA)
+        pipeline.set_depth_write(False)
     else:
-        glDisable(GL_BLEND)
-        glDepthMask(GL_TRUE)
+        pipeline.set_blend(None)
+        pipeline.set_depth_write(True)
 
 
 def models_of(nodes: Any, **named: Any) -> list[ParticleModel]:
@@ -673,8 +674,8 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             'endColor': tuple(self.endColor) + (float(self.endAlpha),),
         }
 
-    def blendMode(self) -> tuple[int, int]:
-        """The GL blend factors for this emitter's ``blending``.
+    def blendMode(self) -> BlendState:
+        """The blend state for this emitter's ``blending``.
 
         An unrecognised name, or ``opaque``, which an effect does not take,
         falls back to additive rather than raising: a misspelled string in a
@@ -682,7 +683,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         factors = blend_factors(self.blending)
         if factors is None:
-            return BLEND_MODES['additive'] or (GL_SRC_ALPHA, GL_ONE)
+            return BLEND_MODES['additive'] or BLEND_ADDITIVE
         return factors
 
     def look(self) -> ParticleLook:

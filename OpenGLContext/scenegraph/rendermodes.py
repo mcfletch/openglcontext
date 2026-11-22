@@ -15,44 +15,37 @@ back what the pass had.
 from __future__ import annotations
 
 from OpenGLContext.render import immediate
+from OpenGLContext.render import state as render_state
 import contextlib
 from collections.abc import Iterator
 from typing import Any, NamedTuple
 
-from OpenGL.GL import (
-    GL_ALWAYS, GL_BLEND, GL_CONSTANT_ALPHA, GL_CONSTANT_COLOR, GL_DEPTH_FUNC, GL_DEPTH_TEST,
-    GL_DEPTH_WRITEMASK, GL_DST_ALPHA, GL_DST_COLOR, GL_EQUAL, GL_FUNC_ADD,
-    GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT, GL_GEQUAL, GL_GREATER, GL_LEQUAL, GL_LESS,
-    GL_MAX, GL_MIN, GL_NEVER, GL_NOTEQUAL, GL_ONE, GL_ONE_MINUS_CONSTANT_ALPHA,
-    GL_ONE_MINUS_CONSTANT_COLOR, GL_ONE_MINUS_DST_ALPHA, GL_ONE_MINUS_DST_COLOR,
-    GL_ONE_MINUS_SRC_ALPHA, GL_ONE_MINUS_SRC_COLOR, GL_POLYGON_OFFSET_FILL,
-    GL_SRC_ALPHA, GL_SRC_ALPHA_SATURATE, GL_SRC_COLOR, GL_ZERO,
-    glBlendColor, glBlendEquationSeparate, glBlendFuncSeparate, glDepthFunc, glDepthMask,
-    glDepthRange, glDisable, glEnable, glGetBooleanv, glGetIntegerv, glIsEnabled,
-    glPolygonOffset,
-)
+from OpenGLContext.render.device import BlendFactor, BlendOperation, CompareFunction
+from OpenGLContext.render.device import BlendState as PipelineBlend
+from OpenGLContext.render.device import DepthState as PipelineDepth
 from vrml.x3d import xite
 
-#: OpenGL's blend factors by their X_ITE names (OpenGL's, without `GL_`).
+#: The blend factors by their X_ITE names (OpenGL's, without `GL_`).
 FACTORS = {
-    'ZERO': GL_ZERO, 'ONE': GL_ONE, 'SRC_COLOR': GL_SRC_COLOR,
-    'ONE_MINUS_SRC_COLOR': GL_ONE_MINUS_SRC_COLOR, 'DST_COLOR': GL_DST_COLOR,
-    'ONE_MINUS_DST_COLOR': GL_ONE_MINUS_DST_COLOR, 'SRC_ALPHA': GL_SRC_ALPHA,
-    'ONE_MINUS_SRC_ALPHA': GL_ONE_MINUS_SRC_ALPHA, 'DST_ALPHA': GL_DST_ALPHA,
-    'ONE_MINUS_DST_ALPHA': GL_ONE_MINUS_DST_ALPHA, 'SRC_ALPHA_SATURATE': GL_SRC_ALPHA_SATURATE,
-    'CONSTANT_COLOR': GL_CONSTANT_COLOR, 'ONE_MINUS_CONSTANT_COLOR': GL_ONE_MINUS_CONSTANT_COLOR,
-    'CONSTANT_ALPHA': GL_CONSTANT_ALPHA, 'ONE_MINUS_CONSTANT_ALPHA': GL_ONE_MINUS_CONSTANT_ALPHA,
+    'ZERO': BlendFactor.ZERO, 'ONE': BlendFactor.ONE, 'SRC_COLOR': BlendFactor.SRC_COLOR,
+    'ONE_MINUS_SRC_COLOR': BlendFactor.ONE_MINUS_SRC_COLOR, 'DST_COLOR': BlendFactor.DST_COLOR,
+    'ONE_MINUS_DST_COLOR': BlendFactor.ONE_MINUS_DST_COLOR, 'SRC_ALPHA': BlendFactor.SRC_ALPHA,
+    'ONE_MINUS_SRC_ALPHA': BlendFactor.ONE_MINUS_SRC_ALPHA, 'DST_ALPHA': BlendFactor.DST_ALPHA,
+    'ONE_MINUS_DST_ALPHA': BlendFactor.ONE_MINUS_DST_ALPHA, 'SRC_ALPHA_SATURATE': BlendFactor.SRC_ALPHA_SATURATE,
+    'CONSTANT_COLOR': BlendFactor.CONSTANT_COLOR, 'ONE_MINUS_CONSTANT_COLOR': BlendFactor.ONE_MINUS_CONSTANT_COLOR,
+    'CONSTANT_ALPHA': BlendFactor.CONSTANT_ALPHA, 'ONE_MINUS_CONSTANT_ALPHA': BlendFactor.ONE_MINUS_CONSTANT_ALPHA,
 }
-#: OpenGL's blend equations by their X_ITE names.
+#: The blend equations by their X_ITE names.
 EQUATIONS = {
-    'FUNC_ADD': GL_FUNC_ADD, 'FUNC_SUBTRACT': GL_FUNC_SUBTRACT,
-    'FUNC_REVERSE_SUBTRACT': GL_FUNC_REVERSE_SUBTRACT, 'MIN': GL_MIN, 'MAX': GL_MAX,
+    'FUNC_ADD': BlendOperation.ADD, 'FUNC_SUBTRACT': BlendOperation.SUBTRACT,
+    'FUNC_REVERSE_SUBTRACT': BlendOperation.REVERSE_SUBTRACT, 'MIN': BlendOperation.MIN, 'MAX': BlendOperation.MAX,
 }
-#: OpenGL's depth comparisons by DepthMode's names.
+#: The depth comparisons by DepthMode's names.
 COMPARISONS = {
-    'NEVER': GL_NEVER, 'LESS': GL_LESS, 'EQUAL': GL_EQUAL, 'LESS_EQUAL': GL_LEQUAL,
-    'GREATER': GL_GREATER, 'NOT_EQUAL': GL_NOTEQUAL, 'GREATER_EQUAL': GL_GEQUAL,
-    'ALWAYS': GL_ALWAYS,
+    'NEVER': CompareFunction.NEVER, 'LESS': CompareFunction.LESS, 'EQUAL': CompareFunction.EQUAL,
+    'LESS_EQUAL': CompareFunction.LESS_EQUAL, 'GREATER': CompareFunction.GREATER,
+    'NOT_EQUAL': CompareFunction.NOT_EQUAL, 'GREATER_EQUAL': CompareFunction.GREATER_EQUAL,
+    'ALWAYS': CompareFunction.ALWAYS,
 }
 
 
@@ -65,14 +58,14 @@ class DepthMode(xite.DepthMode):
 
 
 class BlendState(NamedTuple):
-    """glBlendFuncSeparate's four factors, glBlendEquationSeparate's two, and the blend colour"""
+    """The four blend factors, the two blend equations, and the blend colour"""
 
-    source_color: int
-    destination_color: int
-    source_alpha: int
-    destination_alpha: int
-    color_equation: int
-    alpha_equation: int
+    source_color: BlendFactor
+    destination_color: BlendFactor
+    source_alpha: BlendFactor
+    destination_alpha: BlendFactor
+    color_equation: BlendOperation
+    alpha_equation: BlendOperation
     color: "tuple[float, float, float, float]"
 
 
@@ -81,18 +74,18 @@ class DepthState(NamedTuple):
     the depth range and the polygon offset's (factor, units)"""
 
     test: bool
-    comparison: int
+    comparison: CompareFunction
     write: bool
     near_far: "tuple[float, float]"
     offset: "tuple[float, float]"
 
 
-def _named(table: "dict[str, int]", value: Any, default: str) -> int:
+def _named(table: "dict[str, Any]", value: Any, default: str) -> Any:
     return table.get(str(value), table[default])
 
 
 def blend_state(mode: Any) -> BlendState:
-    """The GL blend state a BlendMode node names"""
+    """The blend state a BlendMode node names"""
     color = tuple(float(value) for value in tuple(mode.blendColor)[:4])
     return BlendState(
         _named(FACTORS, mode.sourceColorFactor, 'SRC_ALPHA'),
@@ -106,7 +99,7 @@ def blend_state(mode: Any) -> BlendState:
 
 
 def depth_state(mode: Any) -> DepthState:
-    """The GL depth state a DepthMode node names"""
+    """The depth state a DepthMode node names"""
     near, far = (float(value) for value in tuple(mode.depthRange)[:2])
     factor, units = (float(value) for value in tuple(mode.polygonOffset)[:2])
     return DepthState(bool(mode.depthTest), _named(COMPARISONS, mode.depthFunction, 'LESS_EQUAL'),
@@ -130,53 +123,37 @@ def has_modes(appearance: Any) -> bool:
 def applied(appearance: Any) -> Iterator[None]:
     """`appearance`'s blend and depth state for the block, the pass's after it
 
-    The pass blends its transparent shapes with (SRC_ALPHA,
-    ONE_MINUS_SRC_ALPHA) and FUNC_ADD, which is what is put back after a
-    BlendMode, with blending switched off again where it was off; the depth
-    test, its comparison and the depth writes are read before a DepthMode and
-    put back as they were, and the range and polygon offset return to (0, 1)
-    and none.
+    The pipeline state in force is put back after a BlendMode or a DepthMode, as the cache
+    remembers it; the depth range returns to (0, 1) and the blend colour to what it was.
     """
     blend, depth = modes_of(appearance)
     if blend is None and depth is None:
         yield
         return
-    restore_depth = None
+    pipeline = render_state.cache()
+    wanted = pipeline.snapshot()
+    near_far = None
     if depth is not None:
         state = depth_state(depth)
-        restore_depth = (bool(glIsEnabled(GL_DEPTH_TEST)), int(glGetIntegerv(GL_DEPTH_FUNC)),
-                         bool(glGetBooleanv(GL_DEPTH_WRITEMASK)))
-        glEnable(GL_POLYGON_OFFSET_FILL)
-        glPolygonOffset(*state.offset)
-        if state.test:
-            glEnable(GL_DEPTH_TEST)
-            glDepthFunc(state.comparison)
-        else:
-            glDisable(GL_DEPTH_TEST)
-        immediate.depth_range(*state.near_far)
-        glDepthMask(state.write)
-    blending = None
+        near_far = state.near_far
+        # The polygon offset is the state's (factor, units); a switched-off depth test takes the offset with it.
+        wanted = wanted.but(depth=PipelineDepth(
+            state.write, state.comparison, state.offset[1], state.offset[0]) if state.test else None)
+    colour = None
     if blend is not None:
         found = blend_state(blend)
-        blending = bool(glIsEnabled(GL_BLEND))
-        glEnable(GL_BLEND)
-        glBlendColor(*found.color)
-        glBlendFuncSeparate(found.source_color, found.destination_color,
-                            found.source_alpha, found.destination_alpha)
-        glBlendEquationSeparate(found.color_equation, found.alpha_equation)
+        colour = pipeline.blend_color()
+        pipeline.set_blend_color(*found.color)
+        wanted = wanted.but(blend=PipelineBlend(
+            found.source_color, found.destination_color, found.color_equation,
+            found.source_alpha, found.destination_alpha, found.alpha_equation))
     try:
-        yield
+        if near_far is not None:
+            immediate.depth_range(*near_far)
+        with pipeline.scoped(wanted):
+            yield
     finally:
-        if blending is not None:
-            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
-                                GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-            glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD)
-            if not blending:
-                glDisable(GL_BLEND)
-        if restore_depth is not None:
-            test, comparison, write = restore_depth
-            glDisable(GL_POLYGON_OFFSET_FILL)
-            (glEnable if test else glDisable)(GL_DEPTH_TEST)
-            glDepthFunc(comparison)
+        if near_far is not None:
             immediate.depth_range(0.0, 1.0)
-            glDepthMask(write)
+        if colour is not None:
+            pipeline.set_blend_color(*colour)

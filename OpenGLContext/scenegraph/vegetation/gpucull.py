@@ -24,14 +24,11 @@ from typing import Any, Optional, Protocol
 
 import numpy as np
 from OpenGL.GL import (
-    GL_BUFFER_UPDATE_BARRIER_BIT, GL_COMMAND_BARRIER_BIT, GL_COMPUTE_SHADER, GL_CURRENT_PROGRAM,
-    GL_TRIANGLES, GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glDeleteProgram,
-    glDispatchCompute, glDrawArraysIndirect, glDrawElementsIndirect, glGetIntegerv, glMemoryBarrier,
-    glUseProgram,
+    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawArraysIndirect, glDrawElementsIndirect,
 )
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import BufferHint, BufferUsage
-from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render.programs import MemoryBarrier
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, InstanceBuffer
@@ -117,8 +114,7 @@ def _compile() -> int:
     from OpenGLContext.passes.shadersource import SHADER_DIR
     with open(os.path.join(SHADER_DIR, 'veg_cull.comp')) as source:
         text = source.read()
-    return int(GL_shaders.compileProgram(GL_shaders.compileShader(text, GL_COMPUTE_SHADER),
-                                         validate=False))
+    return programs.build_program(compute=text, label='veg_cull.comp').id
 
 
 def _program() -> int:
@@ -135,7 +131,7 @@ def _forget_programs() -> None:
     """Drop the program of the context going away, deleting it where that context is current."""
     held = _PROGRAMS.pop(contextresources.context_key(), None)
     if held is not None and contextresources.deletable():
-        glDeleteProgram(held)
+        programs.delete_program(held)
 
 
 contextresources.on_context_lost(_forget_programs)
@@ -234,8 +230,8 @@ class GPUCulledRows:
 
     def _cull(self, planes: Optional[np.ndarray], disc: Optional[Disc]) -> None:
         program = _program()
-        current = int(glGetIntegerv(GL_CURRENT_PROGRAM))
-        glUseProgram(program)
+        current = programs.current_program()
+        programs.use_program(program)
         assert self._source is not None and self._command is not None
         self._command.write(self._fresh)
         self._source.bind_base(0)
@@ -253,9 +249,9 @@ class GPUCulledRows:
         given.set('uCopies', self._copies)
         given.set('uCommands', len(self._fresh))
         given.commit()
-        glDispatchCompute((self._count + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT)
-        glUseProgram(current)
+        programs.dispatch_compute((self._count + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.VERTEX_ATTRIBUTES | MemoryBarrier.COMMAND)
+        programs.use_program(current)
 
     # -- drawing ---------------------------------------------------------------
     def draw_arrays(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
@@ -284,7 +280,7 @@ class GPUCulledRows:
             self._upload()
         if self._command is None:
             return 0
-        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)
+        programs.memory_barrier(MemoryBarrier.BUFFER_UPDATE)
         data = self._command.read(0, self._fresh.nbytes)
         return int(np.frombuffer(data, np.uint32).reshape(-1, 5)[part, 1])
 
