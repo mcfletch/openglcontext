@@ -173,17 +173,20 @@ def pixels_per_unit(modelview: Any, projection: Any, viewport_height: float) -> 
     The matrices are row vectors, as the engine's are.
     """
     placed = np.asarray(modelview, dtype='d') @ np.asarray(projection, dtype='d')
-    origin = np.array((0.0, 0.0, 0.0, 1.0)) @ placed
+    origin, along_x, along_y = _UNIT_POINTS @ placed
     if abs(origin[3]) < 1e-12:
         return 0.0
     found = 0.0
-    for axis in ((1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0)):
-        end = np.asarray(axis) @ placed
+    for end in (along_x, along_y):
         if abs(end[3]) < 1e-12:
             continue
         step = end[:2] / end[3] - origin[:2] / origin[3]
         found = max(found, float(np.hypot(*step)) * viewport_height / 2.0)
     return found
+
+
+#: A node's origin and the ends of its x and y axes, as homogeneous row vectors, placed in one product.
+_UNIT_POINTS = np.array(((0.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0)))
 
 
 def em_pixels(on_screen: float) -> float:
