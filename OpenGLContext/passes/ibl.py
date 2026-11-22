@@ -35,10 +35,9 @@ from OpenGL.GL import (
     GL_TRIANGLES, GL_TEXTURE_2D,
     GL_TEXTURE_CUBE_MAP_POSITIVE_X,
     GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_COMPLETE,
-    GL_FRAMEBUFFER_BINDING, GL_TEXTURE_BINDING_2D,
+    GL_FRAMEBUFFER_BINDING,
     GL_VIEWPORT, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND, GL_CURRENT_PROGRAM,
     GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
-    glBindTexture,
     glGenFramebuffers, glDeleteFramebuffers, glBindFramebuffer,
     glFramebufferTexture2D, glFramebufferTextureLayer, glCheckFramebufferStatus,
     glDrawArrays, glViewport, glUseProgram, glEnable, glDisable, glIsEnabled,
@@ -300,7 +299,7 @@ def _run_float_render_capability_probe() -> bool:
     # middle of another routine's texture setup (the HDR skybox upload), so leaving
     # a different texture/FBO bound would corrupt that in-progress work.
     prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-    prev_tex = int(glGetIntegerv(GL_TEXTURE_BINDING_2D))
+    prev_tex = resources.bound_texture(TextureKind.TEXTURE_2D)
     tex: Any = None
     fbo = None
     try:
@@ -316,7 +315,7 @@ def _run_float_render_capability_probe() -> bool:
         return False
     finally:
         glBindFramebuffer(GL_FRAMEBUFFER, prev_fbo)
-        glBindTexture(GL_TEXTURE_2D, prev_tex)
+        resources.bind_texture(TextureKind.TEXTURE_2D, prev_tex)
         if fbo is not None:
             glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
         if tex is not None:
