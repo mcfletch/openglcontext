@@ -132,6 +132,110 @@ class TestMeshState:
         assert np.allclose(mesh.posed_positions()[:, 0], 6.0)
 
 
+class TestTheBoundsOfAPosedMesh:
+    """A mesh the shader poses is bounded by what its joints reach, with no second skinning of its vertices."""
+
+    @staticmethod
+    def figure(morphed=False, idle=False):
+        rng = np.random.default_rng(3)
+        count = 400
+        positions = rng.uniform(-1, 1, (count, 3)).astype('f')
+        joints = np.zeros((count, 4), 'u4')
+        joints[:, 0] = rng.integers(0, 3, count)
+        joints[:, 1] = (joints[:, 0] + 1) % 3
+        weights = np.zeros((count, 4), 'f')
+        weights[:, 0], weights[:, 1] = 0.7, 0.3
+        if idle:
+            joints[:, 2] = 4    # joints 3 and 4 are in the rig and weight no vertex
+        extra = {'morph_targets': [{'positions': np.ones((count, 3), 'f')}]} if morphed else {}
+        return PBRMesh(positions=positions, normals=np.tile([0, 0, 1.0], (count, 1)).astype('f'),
+                       skin_joints=joints, skin_weights=weights, **extra)
+
+    @staticmethod
+    def pose(angle):
+        matrices = np.tile(np.eye(4), (3, 1, 1))
+        for index in range(3):
+            turn = np.eye(4)
+            turn[:2, :2] = ((np.cos(angle * (index + 1)), np.sin(angle * (index + 1))),
+                            (-np.sin(angle * (index + 1)), np.cos(angle * (index + 1))))
+            turn[3, :3] = (index, 2.0 * angle, 0.0)
+            matrices[index] = turn
+        return matrices
+
+    def test_the_bounds_hold_every_vertex_of_the_pose(self):
+        mesh = self.figure()
+        mesh.set_skin_matrices(self.pose(0.7))
+        corners = np.asarray(mesh.boundingVolume(None).getPoints())[:, :3]
+        posed = mesh.posed_positions()
+        assert (posed.min(axis=0) >= corners.min(axis=0) - 1e-6).all()
+        assert (posed.max(axis=0) <= corners.max(axis=0) + 1e-6).all()
+
+    def test_a_pose_moves_the_bounds_without_skinning_the_vertices(self, monkeypatch):
+        mesh = self.figure()
+        mesh.set_skin_matrices(self.pose(0.1))
+        before = np.asarray(mesh.boundingVolume(None).getPoints())
+        skinned = []
+        real = PBRMesh._deformed
+        monkeypatch.setattr(PBRMesh, '_deformed', lambda self, skin=True: skinned.append(skin) or real(self, skin))
+        mesh.set_skin_matrices(self.pose(0.9))
+        after = np.asarray(mesh.boundingVolume(None).getPoints())
+        assert not np.allclose(before, after)
+        assert skinned == []
+
+    def test_a_joint_that_reaches_no_vertex_does_not_bound_the_figure(self):
+        """A rig has joints (a hand's tip, a root) that weight no vertex; the bounds are made of the others."""
+        mesh = self.figure(idle=True)
+        mesh.set_skin_matrices(np.concatenate([self.pose(0.7), np.tile(np.eye(4), (2, 1, 1)) * 100.0]))
+        corners = np.asarray(mesh.boundingVolume(None).getPoints())[:, :3]
+        posed = mesh.posed_positions()
+        assert (posed.min(axis=0) >= corners.min(axis=0) - 1e-6).all()
+        assert corners.max() < 50.0
+
+    def test_the_extent_is_the_two_corners_of_the_box_the_bounds_are(self):
+        mesh = self.figure()
+        assert mesh.posed_extent() is None, 'a mesh with no pose has no posed extent'
+        mesh.set_skin_matrices(self.pose(0.7))
+        low, high = mesh.posed_extent()
+        corners = np.asarray(mesh.boundingVolume(None).getPoints())[:, :3]
+        assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
+
+self):
+        from OpenGLContext.passes import webgpuskin
+
+        figures = [self.figure() for _ in range(5)]
+        for index, mesh in enumerate(figures):
+            mesh.set_skin_matrices(self.pose(0.1 + 0.3 * index))
+        found = webgpuskin.posed_corners_of(figures)
+        for mesh, corners in zip(figures, found, strict=True):
+            low, high = mesh.posed_extent()
+            assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
+            assert corners.shape == (8, 3)
+
+self):
+        from OpenGLContext.passes import webgpuskin
+
+        figures = [self.figure(), self.figure(morphed=True)]
+        for mesh in figures:
+            mesh.set_skin_matrices(self.pose(0.5))
+        found = webgpuskin.posed_corners_of(figures)
+        for mesh, corners in zip(figures, found, strict=True):
+            assert np.allclose(corners, webgpuskin.posed_corners(mesh))
+
+    def test_a_morphed_figure_has_no_extent_from_its_joints(self):
+        mesh = self.figure(morphed=True)
+        mesh.set_skin_matrices(self.pose(0.7))
+        assert mesh.posed_extent() is None
+
+    def test_a_morphed_figure_is_bounded_by_its_vertices(self):
+        mesh = self.figure(morphed=True)
+        mesh.set_morph_weights([1.0])
+        mesh.set_skin_matrices(self.pose(0.7))
+        corners = np.asarray(mesh.boundingVolume(None).getPoints())[:, :3]
+        posed = mesh.posed_positions()
+        assert np.allclose(posed.min(axis=0), corners.min(axis=0), atol=1e-5)
+        assert np.allclose(posed.max(axis=0), corners.max(axis=0), atol=1e-5)
+
+
 # -- against a real driver --------------------------------------------------
 
 class TestAgainstTheDriver:

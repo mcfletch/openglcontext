@@ -928,44 +928,53 @@ class PBRMesh(x3d.X3DGeometryNode):
             if self.positions is None or not len(self.positions):
                 self._volume = boundingvolume.BoundingVolume()
             elif self.skin_on_gpu and self._skin_matrices is not None:
-                self._volume = boundingvolume.AABoundingBox.fromPoints(self.posed_positions())
+                self._volume = (self._posed_volume() if self.bounded_by_joints()
+                                else boundingvolume.AABoundingBox.fromPoints(self.posed_positions()))
             else:
                 self._volume = boundingvolume.AABoundingBox.fromPoints(self.positions)
         return self._volume
 
-    def _posed_volume(self) -> Any:
-        """Bounds for a mesh whose vertices the shader poses, not the CPU.
+    def bounded_by_joints(self) -> bool:
+        """Whether the joints alone place the vertices (no morph, surface deformer or simulation moves them as well), so that the pose bounds the mesh (:meth:`posed_extent`)."""
+        return not (self.morph_targets or self._surface_deformer is not None or self._simulated)
 
-        The vertex arrays hold the rest pose, so bounding *them* would put a
-        figure's bounds where it was modelled rather than where it is -- which
-        culls a body its animation has carried out of the box, and misleads
-        everything else that reads a scene's extent, the image-based lighting
-        included.
+    def posed_extent(self) -> Optional[tuple[Any, Any]]:
+        """The low and high corners of a box that holds the mesh in the pose it was last given, from its joints alone.
 
-        Every vertex the pose moves is moved by a joint that reaches it, so the
-        sphere around **that joint's own** rest-pose vertices, carried by the
-        joint's matrix, contains it. The union over the joints is therefore a
-        bound on the posed mesh, and a close one: a joint reaches a hand or a
-        shin, not the whole body. It costs one small matrix product a frame
-        rather than skinning the mesh a second time.
+        Every vertex the pose moves is moved by a joint that reaches it, so the sphere around **that joint's own**
+        rest-pose vertices, carried by the joint's matrix, contains it. The union over the joints is therefore a bound
+        on the posed mesh, and a close one: a joint reaches a hand or a shin, not the whole body. It costs one small
+        matrix product a frame rather than skinning the mesh a second time. None where the mesh has no pose or is
+        placed by more than its joints (:meth:`bounded_by_joints`).
+
+        The vertex arrays of a mesh the shader poses hold the rest pose, so bounding *them* would put a figure's
+        bounds where it was modelled rather than where it is, which culls a body its animation has carried out of the
+        box and misleads everything else that reads a scene's extent, the image-based lighting included.
         """
-        centres, radii, used = self._joint_bounds()
         matrices = self._skin_matrices
+        if matrices is None or self.skin_joints is None or not self.bounded_by_joints():
+            return None
+        centres, radii, used = self.joint_reach()
         count = min(len(matrices), len(centres))
         if not count or not used[:count].any():
-            return boundingvolume.AABoundingBox.fromPoints(self.positions)
+            rest = np.asarray(self.positions, dtype=np.float64)
+            return rest.min(axis=0), rest.max(axis=0)
         live = np.flatnonzero(used[:count])
-        homogeneous = np.concatenate(
-            [centres[live], np.ones((len(live), 1))], axis=1)
+        homogeneous = np.concatenate([centres[live], np.ones((len(live), 1))], axis=1)
         moved = np.einsum('ji,jik->jk', homogeneous, matrices[live])[:, :3]
         reach = radii[live][:, None]
-        return boundingvolume.AABoundingBox.fromPoints(
-            np.concatenate([moved - reach, moved + reach]))
+        return (moved - reach).min(axis=0), (moved + reach).max(axis=0)
 
-    def _joint_bounds(self) -> tuple[Any, Any, Any]:
-        """Per joint: the centre and radius of the rest vertices it reaches.
+    def _posed_volume(self) -> Any:
+        """Bounds for a mesh whose vertices the shader poses, not the CPU (:meth:`posed_extent`)."""
+        low, high = self.posed_extent() or (None, None)
+        return boundingvolume.AABoundingBox.fromPoints(np.array([low, high]))
 
-        Worked out once from the bind pose, which is all it depends on.
+    def joint_reach(self) -> tuple[Any, Any, Any]:
+        """Per joint: the centre and radius of the rest vertices it reaches, and whether it reaches any.
+
+        Worked out once from the bind pose, which is all it depends on.  The box a joint's matrix carries about its centre,
+        by its radius, holds those vertices in any pose (:meth:`posed_extent`).
         """
         if self._joint_bound_cache is None:
             base = (self._base_positions if self._base_positions is not None
@@ -982,9 +991,10 @@ class PBRMesh(x3d.X3DGeometryNode):
                 np.minimum.at(low, index, rest[reached])
                 np.maximum.at(high, index, rest[reached])
             used = np.isfinite(low).all(axis=1)
-            centres = np.where(used[:, None], (low + high) / 2.0, 0.0)
-            radii = np.where(used, np.linalg.norm(
-                np.where(used[:, None], high - low, 0.0), axis=1) / 2.0, 0.0)
+            centres = np.zeros((count, 3))
+            radii = np.zeros(count)
+            centres[used] = (low[used] + high[used]) / 2.0
+            radii[used] = np.linalg.norm(high[used] - low[used], axis=1) / 2.0
             self._joint_bound_cache = (centres, radii, used)
         centres, radii, used = self._joint_bound_cache
         return centres, radii, used

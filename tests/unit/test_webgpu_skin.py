@@ -55,10 +55,13 @@ class TestThePalette:
         palette = webgpuskin.SkinPalette(device, capacity=16)
         owner = Owner()
         assert palette.place(owner, pose(3, 1.0), 1) == 0
+        palette.flush()
         assert palette.buffer.writes == [(0, 3 * 64)]
         assert palette.place(owner, pose(3, 1.0), 1) == 0
+        palette.flush()
         assert len(palette.buffer.writes) == 1, 'the same pose is not written twice'
         assert palette.place(owner, pose(3, 2.0), 2) == 0
+        palette.flush()
         assert len(palette.buffer.writes) == 2
         assert (palette.buffer.matrices()[:3] == 2.0).all()
 
@@ -67,6 +70,7 @@ class TestThePalette:
         first, second = Owner(), Owner()
         assert palette.place(first, pose(3, 1.0), 1) == 0
         assert palette.place(second, pose(5, 2.0), 1) == 3
+        palette.flush()
         stored = palette.buffer.matrices()
         assert (stored[:3] == 1.0).all() and (stored[3:8] == 2.0).all()
 
@@ -98,10 +102,76 @@ class TestThePalette:
         palette.place(first, pose(3, 7.0), 1)
         before = palette.buffer
         palette.place(second, pose(3, 8.0), 1)
+        palette.flush()
         assert palette.buffer is not before and palette.generation == 1
         assert palette.capacity == 8
         stored = palette.buffer.matrices()
         assert (stored[:3] == 7.0).all() and (stored[3:6] == 8.0).all()
+
+
+class TestThePosesOfAFrame:
+    """The poses a frame places are written together, as the GL palette's runs are."""
+
+    @staticmethod
+    def crowd(palette, count, joints=4, version=1):
+        owners = [Owner() for _ in range(count)]
+        for index, owner in enumerate(owners):
+            palette.place(owner, pose(joints, index + 1), version)
+        return owners
+
+    def test_nothing_is_written_until_the_poses_are_flushed(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=64)
+        self.crowd(palette, 3)
+        assert palette.buffer.writes == []
+
+    def test_the_poses_of_neighbouring_ranges_are_one_write(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=64)
+        owners = self.crowd(palette, 10)
+        assert palette.flush() == 1
+        assert palette.buffer.writes == [(0, 10 * 4 * 64)]
+        stored = palette.buffer.matrices()
+        assert all((stored[index * 4:(index + 1) * 4] == index + 1).all() for index in range(10))
+        for index, owner in enumerate(owners):
+            palette.place(owner, pose(4, 100 + index), 2)
+        assert palette.flush() == 1
+        assert len(palette.buffer.writes) == 2
+        assert (palette.buffer.matrices()[36:40] == 109).all()
+
+    def test_a_flush_with_nothing_placed_writes_nothing(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=64)
+        owners = self.crowd(palette, 3)
+        palette.flush()
+        for owner in owners:
+            palette.place(owner, pose(4, 1.0), 1)
+        assert palette.flush() == 0
+        assert len(palette.buffer.writes) == 1
+
+    def test_poses_with_a_range_between_them_that_did_not_change_are_two_writes(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=64)
+        owners = self.crowd(palette, 3)
+        palette.flush()
+        palette.place(owners[0], pose(4, 50.0), 2)
+        palette.place(owners[2], pose(4, 60.0), 2)
+        assert palette.flush() == 2
+        stored = palette.buffer.matrices()
+        assert (stored[:4] == 50.0).all() and (stored[4:8] == 2.0).all() and (stored[8:12] == 60.0).all()
+
+    def test_a_pose_placed_before_the_palette_grows_is_in_the_new_buffer(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=4)
+        first, second = Owner(), Owner()
+        palette.place(first, pose(3, 7.0), 1)
+        palette.place(second, pose(3, 8.0), 1)
+        palette.flush()
+        stored = palette.buffer.matrices()
+        assert (stored[:3] == 7.0).all() and (stored[3:6] == 8.0).all()
+
+    def test_a_range_given_back_before_the_flush_is_not_written(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=64)
+        gone = Owner()
+        palette.place(gone, pose(4, 5.0), 1)
+        del gone
+        gc.collect()
+        assert palette.flush() == 0
 
 
 class TestTheVertices:
@@ -208,6 +278,91 @@ class TestOnTheDevice:
             draws = webgpu_pass(context).prepare(context).draws
         (found,) = [d for d in draws if d.skin is not None]
         assert found.instanced and found.instances == 3
+
+    def test_the_poses_of_every_figure_are_written_once_a_frame(self):
+        children = scenes.skinned_bars_of_their_own(6)
+        bars = [node.children[0].geometry for node in children if isinstance(node, scenes.basenodes.Transform)]
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(2):
+                drawn_image(context)
+            palette = context._webgpuPass.skin_palette()
+            written = []
+            real = palette.buffer.write
+            palette.buffer.write = lambda data, offset=0: written.append((offset, len(data))) or real(data, offset)
+            for index, bar in enumerate(bars):
+                bar.set_skin_matrices(np.array([np.eye(4), scenes.bend(0.1 * index + 0.3)]))
+            drawn_image(context)
+        assert written == [(0, 6 * 2 * 64)], 'one write for six figures'
+
+self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.skinned_bars_of_their_own(6), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            draws = webgpu_pass(context).prepare(context).draws
+        (found,) = [d for d in draws if d.skin is not None]
+        assert found.instanced and found.instances == 6
+        records = np.frombuffer(found.instance_blocks, dtype=np.float32).reshape(6, -1)
+        assert list(records[:, -1]) == [1.0 + 2 * index for index in range(6)], 'each instance poses from the range of its own figure'
+
+self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.skinned_bars_of_their_own(20), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            planned = webgpu_pass(context).prepare(context)
+        assert planned.draws_of_shapes == []
+        (found,) = [d for d in planned.draws if d.skin is not None]
+        assert found.instanced and found.instances == 20
+
+self):
+        def crowd():
+            children = scenes.skinned_bars_of_their_own(6)
+            figures = [node for node in children if isinstance(node, scenes.basenodes.Transform)]
+            figures[2].children.append(scenes.basenodes.PointLight(location=(0, 1, 2), color=(1, 0, 0), intensity=3.0, **{'global': False}))
+            return [child for child in children if child not in figures[2:3]] + [figures[2]]
+
+        _, together = frames(crowd())
+        _, apart = frames(crowd(), instancing=False)
+        assert np.abs(together - apart).max() <= 1
+        _, plain = frames(scenes.skinned_bars_of_their_own(6))
+        assert np.abs(together - plain).max() > 20, 'the light reaches the figure it is in'
+
+self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        children = scenes.the_shadows_of_skinned_bars_of_their_own(6)
+        bars = [bar for node in children if isinstance(node, scenes.basenodes.Transform) for bar in node.children
+                if getattr(getattr(bar, 'geometry', None), 'skin_joints', None) is not None]
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            drawn_image(context)
+            bars[0].castShadow = False
+            planned = webgpu_pass(context).prepare(context)
+        assert {d.instances for layer in planned.layer_draws for d in layer if d.skin is not None} == {5}
+
+self):
+        _, together = frames(scenes.skinned_bars_of_their_own(6))
+        _, apart = frames(scenes.skinned_bars_of_their_own(6), instancing=False)
+        assert np.abs(together - apart).max() <= 1
+        assert np.abs(together - frames(scenes.a_skinned_bar_before_it_is_posed())[1]).max() > 60
+
+self):
+        from OpenGLContext.passes.renderpass import webgpu_pass
+
+        with scene_context(scenes.the_shadows_of_skinned_bars_of_their_own(5), size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            drawn_image(context)
+            planned = webgpu_pass(context).prepare(context)
+        assert planned.layer_draws
+        for layer in planned.layer_draws:
+            (posed,) = [d for d in layer if d.skin is not None]
+            assert posed.instanced and posed.kind == 'shadow' and posed.instances == 5
+
+self):
+        _, together = frames(scenes.the_shadows_of_skinned_bars_of_their_own(5), shadowCascades=2)
+        _, apart = frames(scenes.the_shadows_of_skinned_bars_of_their_own(5), shadowCascades=2, instancing=False)
+        assert np.abs(together - apart).max() <= 1
+        floor = together[40:, :]
+        assert (floor.sum(axis=2) < floor.sum(axis=2).max() * 0.6).any(), 'a dark patch on the floor'
 
     def test_a_mesh_that_is_not_posed_yet_has_no_joint(self):
         from OpenGLContext.passes.renderpass import webgpu_pass

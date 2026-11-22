@@ -1125,8 +1125,9 @@ vertex stage as ``_skinning_inc.glsl`` poses it, from the matrices of ``set_skin
 the rest pose and nothing is uploaded when the pose changes except the matrices:
 
 * The matrices of every skinned mesh of the device are one storage buffer, the joint palette (binding 30 of group 1, 64 bytes a
-  joint, 1024 joints to start and doubling).  A mesh is given a range of it the first time it is drawn posed and writes its matrices there when
-  its ``skin_version`` has moved.  A range whose mesh has been collected goes to the next mesh with as many joints.  A draw carries the
+  joint, 1024 joints to start and doubling).  A mesh is given a range of it the first time it is drawn posed and queues its matrices
+  for the range when its ``skin_version`` has moved; ``SkinPalette.flush`` writes the frame's queue before the frame is encoded, the ranges that
+  follow one another as one write.  A range whose mesh has been collected goes to the next mesh with as many joints.  A draw carries the
   first joint of its range, plus one, in the last float of its object block (``Object.scope.w``); 0 is a mesh that has no pose yet,
   which is drawn at rest, as on GL.
 * A vertex's four joints and four weights are a third vertex buffer (locations 7 and 8, as floats, ``SKIN_LAYOUT``), made when the

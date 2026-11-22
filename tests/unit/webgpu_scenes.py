@@ -2945,6 +2945,13 @@ def the_shadow_of_a_skinned_bar():
     return shadow_ground(basenodes.Transform(translation=(0, -0.5, 0), children=[bar]))
 
 
+def skinned_bars_of_their_own(count=6):
+    """``count`` bars, each its own geometry with the same vertices, joints and weights, each in a pose of its own."""
+    shapes = [basenodes.Transform(translation=(-3.0 + 1.2 * index, 0.0, 0.0), scale=(0.5, 0.5, 0.5), children=[
+        skinned_bar([np.eye(4), bend(0.2 * index)])]) for index in range(count)]
+    return [basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.8), sun(), *shapes]
+
+
 SKIN_SCENES = {
     'a skinned bar bent at the middle': a_skinned_bar_bent_at_the_middle,
     'a skinned bar before it is posed': a_skinned_bar_before_it_is_posed,

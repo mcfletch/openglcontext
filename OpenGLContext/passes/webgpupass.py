@@ -3773,6 +3773,8 @@ class WebGPUPass:
         buffer, a block to each ``uniform_alignment`` step, in a single write;
         each draw is given the offset of its own block.
         """
+        if self._skin is not None:
+            self._skin.flush()
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])

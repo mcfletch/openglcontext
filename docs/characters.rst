@@ -1060,7 +1060,10 @@ and under ``'exposed'`` only those something outside the rig reaches, plus any
 
 Bounds are computed from the joints, not from the rest vertices, so a figure
 whose animation carries it away from where it was modelled is still bounded
-where it is.
+where it is. ``mesh.posed_extent()`` answers the low and high corners of that
+box, from one small matrix product over the joints (None for a mesh with no
+pose, or one that morph targets, a surface deformer or a simulation move as
+well as its joints, which is bounded by its vertices instead).
 
 Where the driver has compute shaders (``ARB_compute_shader``, which many GL
 3.3 drivers expose), a crowd also builds the **skeletons and the palettes** on

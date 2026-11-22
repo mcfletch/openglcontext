@@ -11,6 +11,8 @@ Nothing here touches a device except :class:`SkinPalette`, which holds the buffe
 """
 from __future__ import annotations
 
+import operator
+import struct
 import weakref
 from typing import Any, Optional
 
@@ -26,11 +28,17 @@ SKIN_LAYOUT = rhi.VertexLayout(
     attributes=(rhi.VertexAttribute('float32x4', 0, 7), rhi.VertexAttribute('float32x4', 16, 8)),
 )
 
+_FLOAT = struct.Struct('<f')
+
 #: Bytes of one joint matrix in the palette: 4 by 4 floats.
 MATRIX_BYTES = 64
 
 #: Joints the palette holds before it grows.
 INITIAL_JOINTS = 1024
+
+
+#: Which of a box's two ends each coordinate of its eight corners is at, in the order x, y, z with the low end first.
+_CORNER_ENDS = np.array([(x, y, z) for x in (False, True) for y in (False, True) for z in (False, True)])
 
 
 def is_skinned(geometry: Any) -> bool:
@@ -56,25 +64,30 @@ def joint_scope(tail: bytes, base: Optional[int]) -> bytes:
     """
     if base is None:
         return tail
-    return tail[:-4] + np.array([float(base) + 1.0], dtype=np.float32).tobytes()
+    return tail[:-4] + _FLOAT.pack(float(base) + 1.0)
 
 
 def posed_corners(geometry: Any) -> np.ndarray:
     """The eight corners of the box that holds ``geometry`` in its pose, ``(8, 3)``, in the mesh's own space."""
+    extent = geometry.posed_extent() if hasattr(geometry, 'posed_extent') else None
+    if extent is not None:
+        return np.where(_CORNER_ENDS, extent[1], extent[0])
     points = np.asarray(geometry.boundingVolume().getPoints(), dtype=np.float64).reshape(-1, 4)[:, :3]
-    low, high = points.min(axis=0), points.max(axis=0)
-    return np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+    return np.where(_CORNER_ENDS, points.max(axis=0), points.min(axis=0))
 
 
 class _Range:
     """Where a mesh's joints are in the palette and which pose they were written from."""
 
-    __slots__ = ('base', 'computed', 'count', 'live', 'version')
+    __slots__ = ('base', 'computed', 'count', 'live', 'queued', 'version', 'written')
 
     def __init__(self, base: int, count: int) -> None:
         self.base = base
         self.count = count
         self.version = -1
+        #: The joints of the last pose placed, and whether they wait in the palette's queue to be written.
+        self.written = 0
+        self.queued = False
         #: True while a compute pass fills the range: its matrices are in the buffer alone.
         self.computed = False
         #: False once the range has been given back.
@@ -94,8 +107,9 @@ class SkinPalette:
     A mesh is given a range of ``joints`` matrices the first time it is posed, and keeps it while it
     lives.  A range whose mesh has been collected is given to the next mesh that needs that many
     joints.  :meth:`place` is the interface a frame uses for a pose the CPU holds, and :meth:`reserve` the one
-    for a range a compute pass fills (``character/webgpuskeleton.py``).  A copy of the matrices written from
-    the CPU is kept, and fills the new buffer where the palette outgrows its first; the ranges a compute
+    for a range a compute pass fills (``character/webgpuskeleton.py``).  Poses placed in a frame are held in a copy
+    of the matrices and written by :meth:`flush`, each run of neighbouring ranges in one write.  The copy
+    fills the new buffer where the palette outgrows its first; the ranges a compute
     pass fills are copied from the old buffer on the device.
     """
 
@@ -109,6 +123,8 @@ class SkinPalette:
         self._copy = np.zeros((self.capacity, 16), dtype=np.float32)
         self._ranges: 'weakref.WeakKeyDictionary[Any, _Range]' = weakref.WeakKeyDictionary()
         self._free: list[tuple[int, int]] = []
+        #: The ranges whose placed pose is not yet in the buffer.
+        self._queue: list[_Range] = []
 
     _USAGE = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
 
@@ -138,22 +154,45 @@ class SkinPalette:
         return None if held is None else held.base
 
     def place(self, owner: Any, matrices: Any, version: int) -> int:
-        """The first joint of ``owner``'s range, with ``matrices`` (joints, 4, 4) written there when ``version`` is new.
+        """The first joint of ``owner``'s range, with ``matrices`` (joints, 4, 4) queued for it when ``version`` is new.
 
-        A pose with more joints than the range was made for is given a range of its own.
+        The pose reaches the buffer at the next :meth:`flush`.  A pose with more joints than the range was made for is given a range of its own.
         """
-        data = np.asarray(matrices, dtype=np.float32).reshape(-1, 16)
+        count = len(matrices)
         held = self._ranges.get(owner)
-        if held is None or held.count < len(data):
+        if held is None or held.count < count:
             if held is not None:
                 self.release(held)
-            held = self._reserve(owner, len(data))
+            held = self._reserve(owner, count)
         if held.version != version:
-            self._copy[held.base:held.base + len(data)] = data
-            self.buffer.write(np.ascontiguousarray(data).tobytes(), held.base * MATRIX_BYTES)
+            self._copy[held.base:held.base + count] = np.reshape(matrices, (count, 16))
             held.version = version
             held.computed = False
+            held.written = count
+            if not held.queued:
+                held.queued = True
+                self._queue.append(held)
         return held.base
+
+    def flush(self) -> int:
+        """Write the poses placed since the last flush; the number of writes made.
+
+        Ranges that follow one another are one write.  A range a compute pass has filled since its pose was
+        placed, or that has been given back, is left out.
+        """
+        queue, self._queue = self._queue, []
+        runs: list[list[int]] = []
+        for held in sorted(queue, key=operator.attrgetter('base')):
+            held.queued = False
+            if not held.live or held.computed:
+                continue
+            if runs and runs[-1][1] == held.base:
+                runs[-1][1] = held.base + held.written
+            else:
+                runs.append([held.base, held.base + held.written])
+        for start, end in runs:
+            self.buffer.write(self._copy[start:end].tobytes(), start * MATRIX_BYTES)
+        return len(runs)
 
     def release(self, held: _Range) -> None:
         """Give ``held``'s joints back, to be handed to a mesh that needs as many."""
@@ -190,6 +229,9 @@ class SkinPalette:
         self.buffer = self._device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         self.buffer.write(grown.tobytes())
         self.generation += 1
+        for held in self._queue:
+            held.queued = False
+        self._queue.clear()
         computed = [held for held in self._ranges.values() if held.live and held.computed]
         if computed:
             frame = self._device.begin_frame()
