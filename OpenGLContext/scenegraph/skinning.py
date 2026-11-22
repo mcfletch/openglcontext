@@ -267,8 +267,11 @@ def ranges_for(mode: Any) -> Optional[RangedPalette]:
     :func:`palette_for`.
     """
     target = getattr(mode, 'context', None) or mode
-    if api_of(target) == 'webgpu':
-        from OpenGLContext.passes.renderpass import webgpu_pass
-        palette: RangedPalette = webgpu_pass(target).skin_palette()
+    if getattr(getattr(target, 'contextDefinition', None), 'api', 'gl') == 'webgpu':
+        existing = getattr(target, '_webgpuPass', None)
+        if existing is None:
+            from OpenGLContext.passes.renderpass import webgpu_pass
+            existing = webgpu_pass(target)
+        palette: RangedPalette = existing.skin_palette()
         return palette
     return palette_for(mode)

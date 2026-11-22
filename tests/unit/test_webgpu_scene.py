@@ -595,9 +595,15 @@ class TestInstanceRecords:
         world[3, :3] = (2.0, 0.0, 0.0)
         view = np.eye(4)
         view[3, :3] = (0.0, 0.0, -3.0)
-        moved = np.frombuffer(scene.caster_views([world, np.eye(4)], view), np.float32).reshape(2, 4, 4)
-        assert moved[0][3, :3].tolist() == [2.0, 0.0, -3.0]
-        assert moved[1][3, :3].tolist() == [0.0, 0.0, -3.0]
+        records = np.frombuffer(scene.caster_views([world, np.eye(4)], view), np.float32).reshape(2, 20)
+        assert scene.CASTER_BYTES == 80
+        assert records[0][12:15].tolist() == [2.0, 0.0, -3.0]
+        assert records[1][12:15].tolist() == [0.0, 0.0, -3.0]
+        assert records[:, 16].tolist() == [0.0, 0.0], 'no joint for a caster that is not posed'
+
+    def test_a_posed_casters_record_names_the_first_joint_of_its_range_plus_one(self):
+        records = np.frombuffer(scene.caster_views([np.eye(4)] * 3, np.eye(4), joints=[0.0, 5.0, 12.0]), np.float32).reshape(3, 20)
+        assert records[:, 16].tolist() == [0.0, 5.0, 12.0]
 
     class Caster:
         def __init__(self, mesh, placements=None):

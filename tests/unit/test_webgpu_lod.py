@@ -91,21 +91,34 @@ class TestWhatEditingDoes:
         (found,) = frames([scenes.seen_from(5.0), scenes.sun(), node], [None])
         assert is_red(found)
 
-    def test_a_frame_that_changes_no_level_walks_the_scene_once(self):
+    def test_a_frame_that_changes_a_level_walks_the_scene_again_once(self):
         node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
         with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
             drawn_image(context)
             walks = []
-            real = webgpuscene.walk
+            real = webgpuscene._structure
+            webgpuscene._structure = lambda *arguments, **named: walks.append(1) or real(*arguments, **named)
+            try:
+                context.getViewPlatform().position = (0, 0.5, 14.0)
+                drawn_image(context)
+            finally:
+                webgpuscene._structure = real
+        assert walks == [1]
+
+    def test_a_frame_that_changes_no_level_does_not_walk_the_scene(self):
+        node = basenodes.LOD(level=scenes.levels(), range=[10.0, 20.0])
+        with scene_context([scenes.seen_from(5.0), scenes.sun(), node], size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            walks = []
+            real = webgpuscene._structure
 
             def counting(*arguments, **named):
                 walks.append(1)
                 return real(*arguments, **named)
 
-            webgpuscene.walk = counting
+            webgpuscene._structure = counting
             try:
                 drawn_image(context)
             finally:
-                webgpuscene.walk = real
-        assert len(walks) == 1
-        assert np.asarray(walks).sum() == 1
+                webgpuscene._structure = real
+        assert walks == []

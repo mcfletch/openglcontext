@@ -189,10 +189,11 @@ def light_reaches_view(light: Any, position: Any, planes: Any) -> bool:
 def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple],
                  camera_view: np.ndarray, camera_projection: np.ndarray,
                  resolution: int = DEFAULT_RESOLUTION, cascades: int = 1, soft: bool = False,
-                 distance: float = 0.0, view_planes: Any = None) -> ShadowPlan:
+                 distance: float = 0.0, view_planes: Any = None, bounded: Sequence[np.ndarray] = ()) -> ShadowPlan:
     """The maps of a frame: ``lamps`` are ``(node, path, matrix)`` as :func:`~webgpuscene.light_records` takes them.
 
-    ``casters`` are :func:`caster_records`.  ``cascades`` is how many a
+    ``casters`` are :func:`caster_records`, and ``bounded`` the world-space boxes (``(n, 8, 3)`` corners, one array for each
+    crowd) of casters that have no record.  ``cascades`` is how many a
     directional light has and ``distance`` how far from the camera its shadows
     are made (0 for as far as the farthest caster).  Spot and directional lights
     whose ``shadows`` field is set are given maps, up to
@@ -206,9 +207,14 @@ def plan_shadows(lamps: Sequence[tuple[Any, Any, Any]], casters: Sequence[tuple]
                       cube_resolution=max(shadowmath.SHADOW_MIN_RESOLUTION, resolution // 2))
     found = shadowmath.caster_geometry_batch(list(casters))
     points = [each[0] for each in found if each is not None]
+    corners = [each[1] for each in found if each is not None]
+    for crowd in bounded:
+        if len(crowd):
+            points.extend(np.asarray(crowd, dtype='d'))
+            corners.extend(np.asarray(crowd, dtype='d'))
     if not points:
         return plan
-    boxes = np.asarray([each[1] for each in found if each is not None], dtype='d')
+    boxes = np.asarray(corners, dtype='d')
     occluders = np.concatenate(points, axis=0)
     camera_view = np.asarray(camera_view, dtype='d')
     for index, (node, path, _matrix) in enumerate(lamps):

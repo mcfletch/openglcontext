@@ -258,6 +258,7 @@ class TestThePaletteTheSkeletonWrites:
         before = palette.buffer
         palette.place(newcomer, np.full((3, 4, 4), 5.0), 1)
         assert palette.buffer is not before and palette.generation == 1
+        palette.flush()
         stored = np.frombuffer(read(device, palette.buffer, 7 * MATRIX_BYTES), dtype='<f4').reshape(-1, 16)
         assert (stored[:2] == 7.0).all(), 'the range the pass filled'
         assert (stored[2:4] == 3.0).all() and (stored[4:7] == 5.0).all()
@@ -271,6 +272,7 @@ class TestThePaletteTheSkeletonWrites:
         assert palette.reserve(owner, 2) == 0 and palette.reserved_base(owner) == 0
         palette.buffer.write(np.full((2, 16), 9.0, dtype=np.float32).tobytes())
         assert palette.place(owner, np.full((2, 4, 4), 1.0), 4) == 0
+        palette.flush()
         assert (np.frombuffer(read(device, palette.buffer, 2 * MATRIX_BYTES), dtype='<f4') == 1.0).all()
 
     def test_a_mesh_that_holds_no_range_has_none(self, device):

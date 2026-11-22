@@ -1433,6 +1433,28 @@ WebGPU 100 figures: 4.1 + 109.2 = 113.2 and 1.3 + 25.6 = 26.9; WebGPU 1000 figur
 The WebGPU draw is Python time in the pass. Profiled at 100 figures under cProfile, the pass's own Python time is 60 ms a frame, 32 ms of it the scene walk (`webgpuscene.walk`, over the 57 joint Transforms of every figure).
 The processor path adds 87 ms of draw at 100 figures over the GPU skeleton, where each mesh's matrices change every frame; the GPU skeleton leaves them to the compute pass and refreshes the processor-side joints every sixth frame. Open: a walk that skips subtrees no draw reads.
 
+Increment 2026-11-22 (crowd frame cost, branch `wgpu-crowd`): the WebGPU pass now spends on a crowd what its figures change and no more.
+The walk of the scene is kept across frames (`webgpuscene.SceneWalk`, made again on a child added or removed, a Switch or LOD choosing, a node's children replaced, other top-level nodes, or a node that chooses its own rendered children answering differently; `StructureWatch` counts the messages the GL pass's observer acts on), so the 57 joint Transforms of every figure are visited by the walk that is made and by no frame after it.
+A pose placed in a frame is written once (`SkinPalette.place` queues, `flush` writes before encoding, neighbouring ranges in one write), and a mesh the shader poses is bounded from its joints (`PBRMesh.posed_extent`) and no longer skinned a second time to be bounded; `joint_reach` no longer raises under `numpy_errors` for a joint that reaches no vertex.
+Figures of one build share one device mesh (the content key gains the digest of the joints and weights), so a crowd is one instanced draw; its records are made from a table of the figures (`WebGPUPass.crowd_batches`) with no draw object for each, and its shadows are one instanced draw in each map (`CasterView` records of 80 bytes carry each figure's first joint; `shadow_skinned_instanced_vertex`), the boxes of the figures whose pose moved made as one product (`webgpuskin.posed_corners_of`) and fitting the maps from arrays (`plan_shadows(bounded=...)`).
+Crowd of skinned figures (57 joints, 4096 vertices, 640 by 360, Radeon 8060S, `tests/helpers/_crowd_api_perf_harness.py`, `Crowd.update` plus the draw to the end of the GPU's work), update + draw in ms, median of three alternating runs of GL and WebGPU on the last commit; WebGPU before is one run of the commit the work started from:
+
+| Figures, skeleton | GL | WebGPU before | WebGPU after |
+|---|---|---|---|
+| 100, GPU | 1.1 + 6.6 = 7.6 | 1.1 + 23.2 = 24.3 | 0.6 + 4.5 = 5.1 |
+| 100, processor | 2.9 + 6.3 = 9.2 | 3.7 + 99.6 = 103.3 | 2.4 + 5.4 = 7.7 |
+| 1000, GPU | 6.4 + 24.8 = 31.3 | 9.5 + 219.4 = 228.8 | 7.8 + 23.3 = 31.1 |
+| 1000, processor | 21.2 + 30.7 = 51.9 | 25.1 + 963.1 = 988.1 | 22.1 + 29.7 = 51.8 |
+
+WebGPU one run per commit, update + draw in ms (100 GPU, 100 processor, 1000 GPU, 1000 processor): the work's start 24.3, 103.3, 228.8, 988.1; the kept walk 10.9, 91.0, 86.6, 848.5; the palette written once and the bounds from the joints 11.3, 14.9, 95.0, 117.4; the crowd drawn from a table 5.2, 8.9, 26.9, 58.7.
+At 1000 figures with the GPU skeleton the frame is about 8 ms of update, 12 ms of Python in the pass and 12 ms of GPU work after the submit.
+The runs of the two APIs overlap at 1000 figures: GPU skeleton 28.4 to 33.5 ms on GL and 26.8 to 31.7 ms on WebGPU, processor skeleton 51.2 to 54.6 ms and 50.4 to 52.2 ms.
+The Python that is left is about 12 microseconds a figure: the shape's matrix, static and state (`shape_draws`), its tail and first joint (`crowd_batch`), its palette write (`SkinPalette.place`, a conversion to float32 of the 57 matrices of a processor-posed figure), and the product that bounds those that moved.
+A frame with picking, a LocalFog, ClipPlanes, zones, the wireframe or a capture draws each shape as a draw of its own, as before.
+Non-crowd scenes (150 spheres and a floor, 1280 by 720, CPU time of `OnDraw`, median of three alternating runs, commit before against commit after): no shadows 1.24 to 0.82 ms, a sun shadow 2.94 to 1.80 ms, with 3000 points, 200 lines and five texts 1.50 to 1.11 ms.
+Parity against desktop GL (llvmpipe and lavapipe): the two added `SKIN_SCENES` (six bars of one build in poses of their own, their shadows) within 1 of 255, and the instanced draws equal the draws one at a time within 1 of 255.
+`tests/unit/test_hanim_nodes.py::test_the_skin_is_drawn_where_the_pose_puts_it` fails for `pbr-core-0` and `vrml97-core-1` on llvmpipe at the commit the work started from and after it.
+
 Increment 2026-11-22 (generated textures in a stack of layers, branch `wgpu-skeleton`): a frame of parts (a `LayerSet`, several views) binds its cameras and turns its Billboards (`WebGPUPass.stage_stack`) before the generated textures
 are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the drawings had been planned first and showed the Billboards turned for the previous frame's camera, 229 of 255 off GL in the frame that moves the camera.
 GL has no such lag (its moved frame equals the settled one). The frame's scene in a drawing is also drawn in the layer navigation drives alone, as `layerMask` does on GL; the drawing had included the shapes of every layer.

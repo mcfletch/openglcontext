@@ -1103,6 +1103,18 @@ layer words.
 
 The six scenes of ``VOLUME_SCATTER_SCENES`` match desktop GL to 1 of 255.
 
+.. _webgpu-walk:
+
+The walk of the scene
+~~~~~~~~~~~~~~~~~~~~~
+
+The frame draws from a walk of the scene's nodes: every shape, light, background, fog, viewpoint, LOD, layer node and the rest, each with its path.  ``webgpuscene.SceneWalk``
+keeps the walk across frames.  It is made again when a child is added or removed, a ``Switch`` or ``LOD`` chooses, the children of a node are replaced (the messages the GL
+pass's observer of the scenegraph acts on, counted by ``StructureWatch``), the scene's own nodes are not those it was made from, or a node that chooses its rendered
+children by more than its children field (a ``Switch``, an ``Inline``, a node that overrides ``renderedChildren``) answers differently.  Every frame reads the shapes and
+lights from the kept paths, since a shape is drawn while it has a geometry and a light while it is on.  A joint hierarchy of Transforms with no shape is visited by the
+walk that is made, and by no frame that follows it.
+
 .. _webgpu-skinning:
 
 Skinned meshes
@@ -1113,8 +1125,9 @@ vertex stage as ``_skinning_inc.glsl`` poses it, from the matrices of ``set_skin
 the rest pose and nothing is uploaded when the pose changes except the matrices:
 
 * The matrices of every skinned mesh of the device are one storage buffer, the joint palette (binding 30 of group 1, 64 bytes a
-  joint, 1024 joints to start and doubling).  A mesh is given a range of it the first time it is drawn posed and writes its matrices there when
-  its ``skin_version`` has moved.  A range whose mesh has been collected goes to the next mesh with as many joints.  A draw carries the
+  joint, 1024 joints to start and doubling).  A mesh is given a range of it the first time it is drawn posed and queues its matrices
+  for the range when its ``skin_version`` has moved; ``SkinPalette.flush`` writes the frame's queue before the frame is encoded, the ranges that
+  follow one another as one write.  A range whose mesh has been collected goes to the next mesh with as many joints.  A draw carries the
   first joint of its range, plus one, in the last float of its object block (``Object.scope.w``); 0 is a mesh that has no pose yet,
   which is drawn at rest, as on GL.
 * A vertex's four joints and four weights are a third vertex buffer (locations 7 and 8, as floats, ``SKIN_LAYOUT``), made when the
@@ -1122,9 +1135,10 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
   rest of the vertex stage is the unskinned one.  A skinned draw always binds the tangent buffer, since a posed vertex turns its tangent.
 * The normal is normalised in the vertex stage for every draw, as ``pbr.vert`` does, so vertices that a non-uniform scale leaves
   with normals of different lengths interpolate as GL's do.
-* A skinned caster is drawn into each shadow map by its own entry point (``shadow_skinned_vertex``) with its own range of the palette,
-  alone and not as one of an instanced group.  Its box for the map's culling is that of the posed mesh (``posed_corners``, the mesh's
-  ``boundingVolume``).
+* A skinned caster is drawn into each shadow map by its own entry point (``shadow_skinned_vertex``) with its own range of the palette.
+  Casters of one mesh are one instanced draw in each map (``shadow_skinned_instanced_vertex``): an instance's record is its model-view in the
+  light's view and the first joint of its figure's range (``CasterView`` in ``pbr_lit.wgsl``, 80 bytes, which every instanced caster uses).
+  A caster's box for the map's culling is that of the posed mesh (``posed_corners``: ``PBRMesh.posed_extent``, the joints' reach carried by the pose).
 * The pick pass draws a skinned shape through ``vertex_skinned_pick``, so a pick finds the shape where it is posed.
 
 * A skinned shape drawn in the ``wireframe`` or ``point`` shading is posed too: those draws read the mesh as storage, and a second storage buffer holds each
@@ -1133,7 +1147,9 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A skinned ``InstancedShape`` is one instanced draw (``vertex_skinned_instanced``): each instance's record is the shape's block placed, with the shape's range of the
   palette.  Its shadow is drawn at each placement, by the shadow entry of a skinned caster, as is the shadow of a clipped or waved shape of placements.
 
-* Shapes of one skinned mesh are in one pose, so they group into one instanced draw (``vertex_skinned_instanced``) as shapes of any mesh do.
+* Shapes of one skinned mesh group into one instanced draw (``vertex_skinned_instanced``) as shapes of any mesh do, each instance carrying the first joint of
+  its own range.  Meshes whose vertices, joints and weights are the same (the figures of one build, each its own geometry node) share one device mesh
+  (``skin_digest`` joins the content key), so a crowd of them is one draw.
 * A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
   other node types are given estimated tangents, as GL's are.
 
@@ -1146,8 +1162,14 @@ Each call that dispatches submits a frame of its own, so the queue runs it befor
 ``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
 masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
 
-The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
-a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
+A crowd is drawn from a table (``WebGPUPass.crowd_batches``).  Shapes that draw alike (``_Static.crowd_key``, and the winding of their placement), in a number that
+instancing collapses, are made into one instanced draw from their matrices and material tails with no draw object for each shape, and into one ``_CasterBatch`` (mesh,
+worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``webgpushadow.plan_shadows(bounded=...)``).  A frame whose draws
+carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
+pose has moved are one product over their poses (``webgpuskin.posed_corners_of``).
+
+The twelve scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
+a normal map, a texture, glass, the shadow on a floor, six bars of one build in poses of their own, and their shadows) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
 and as points, two poses in wireframe, three placements posed and at rest, their shadow, five bars of one mesh), the wireframes by the coverage rule of :ref:`webgpu-document-lighting`; a pick over
 the bent bar finds the same shape and depth as GL.
 
@@ -1326,7 +1348,7 @@ Levels of detail and impostors
 the frame's camera is bound (each part's, for a window of several views or a layer stack) it asks ``levelchoice.LevelChoice``, the choice the GL passes make
 with no GL in it, which level each node draws: the finest any camera asks for, by distance for an ``LOD`` and by the share of the window's height
 the node's bounding sphere spans for a ``ScreenCoverageLOD``, with the node's hysteresis.  A frame in which a level changes walks the scene again; a
-frame that changes none walks it once.  The shadow maps and the pick pass see the level the camera chose.
+frame that changes none does not walk it.  The shadow maps and the pick pass see the level the camera chose.
 
 A material with ``octahedralViews`` is an impostor: its draw carries the atlas's views along a side, its layout and half a texel of the atlas in the
 card row of its state, and the vertex stage (``place`` in ``pbr_lit.wgsl``, from ``pbr.vert``) hangs the quad off the object's origin turned flat to the
