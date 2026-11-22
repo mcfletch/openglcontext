@@ -635,7 +635,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'table')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'table', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -650,6 +650,8 @@ class InstanceGroup:
         #: The optional parts of the lit program its members need, and the
         #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
         self.needs: Optional[tuple[int, frozenset[str]]] = None
+        #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
+        self.world: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return sum(instance_counts(self.members))

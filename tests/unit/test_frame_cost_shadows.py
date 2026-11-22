@@ -107,3 +107,35 @@ def test_a_moving_camera_over_still_casters_reads_their_boxes_made_before(scene_
         # The camera-visible casters' points are made again for the fit; the pool's boxes and the
         # cascades' reach are read from what the frame before made.
         assert not boxes and len(entries) <= 1
+
+
+def test_a_group_of_casters_is_stacked_once_while_it_stands_still(room_context, monkeypatch):
+    from OpenGLContext.passes import instancing
+    _room, context = room_context
+    platform = context.getViewPlatform()
+    placed = []
+    real = instancing.instance_matrices
+
+    def counted(records, index=1, **named):
+        placed.append(index)
+        return real(records, index, **named)
+    monkeypatch.setattr(instancing, 'instance_matrices', counted)
+    for step in range(4):
+        platform.position = (0.2 * step, 0, 10)
+        context.OnDraw(force=1)
+    assert placed.count(2) <= 1     # the world matrices, stacked for the first cascade drawn and kept
+
+
+def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkeypatch):
+    from OpenGLContext.passes import shadowmixin
+    room, context = room_context
+    asked = _counting(monkeypatch, shadowmixin, 'casts_shadow')
+    platform = context.getViewPlatform()
+    for step in range(3):
+        platform.position = (0.2 * step, 0, 10)
+        context.OnDraw(force=1)
+    assert len(asked) <= 3           # the frame asks the first record whether the view casts, and no more
+    asked.clear()
+    room.balls[2].children[0].castShadow = False       # the walk is made again, and each shape is asked once
+    context.OnDraw(force=1)
+    assert len(asked) >= 10

@@ -16,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import numpy as np
 
@@ -282,6 +282,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 self._shadow_bindings.append(binding)
                 slot += 1
 
+    @staticmethod
+    def _castingRecords(toRender: list) -> list:
+        """The records of ``toRender`` whose shape is drawn into the shadow maps, in their order
+
+        The walk holds whether each path's shape casts, so a record set made from it asks no shape.
+        """
+        walked = getattr(toRender, 'walked', None)
+        if walked is None or not shapestate.all_shapes(toRender):
+            return [r for r in toRender if casts_shadow(r[5])]
+        casts = walked.derive('casts', lambda: np.array([casts_shadow(node) for node in walked.nodes], dtype=bool))
+        if casts.all():
+            return list(toRender)
+        rows = cast(Any, toRender).rows      # a record set that has a walk has its rows in it
+        return [toRender[at] for at in np.flatnonzero(casts[rows]).tolist()]
+
     def _layersNeeded(self, caps: ShadowCapabilities, max_slots: int) -> int:
         """The layers of the shared depth array the lights that cast a shadow use
 
@@ -321,7 +336,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         while every record is a shape, whose answer is its state's.
         """
         def work() -> tuple[list, Optional[np.ndarray]]:
-            casting = [r for r in toRender if casts_shadow(r[5])]
+            casting = self._castingRecords(toRender)
             return casting, (self._occluderPoints(casting) if casting else None)
         found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work)
         return found
@@ -1184,7 +1199,12 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             draw_instanced_mesh, instance_counts, instance_joint_bases,
             member_joint_bases,
         )
-        modelviews = self._lightSpaceModelviews(group.members, light_view)
+        # The members' world matrices are stacked once for the group, which lasts while the casters stand still.
+        world = group.world
+        if world is None:
+            from OpenGLContext.passes.instancing import instance_matrices
+            world = group.world = instance_matrices(group.members, index=2)
+        modelviews = np.matmul(world, np.asarray(light_view, dtype='f'))
         if not len(modelviews):
             return
         bases = instance_joint_bases(self, group)
