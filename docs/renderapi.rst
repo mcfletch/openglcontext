@@ -1885,16 +1885,21 @@ none stay offscreen, as the suite needs them to.
   A change in ``settingsChanged`` configures the surface again only where the mode changes.
 * A resize makes new targets and configures the surface at the new size; a window with a side of 0 (a
   minimised one) draws and presents nothing and keeps its targets, and a surface the platform reports outdated or
-  lost is configured again and the frame skipped.
+  lost is configured again and the frame skipped; a window with nothing to show (wgpu's ``DrawCancelled``, which a hidden or covered
+  window raises from ``get_current_texture``) skips the frame with the surface left as it is (``rhi.SurfaceOccluded``).
 * ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
   ``rhi.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
   is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
   GLFW gives (X11, Wayland, Windows, macOS).  A device made without the surface in view is used, which Vulkan
   allows; an adapter that cannot present to the surface is not chosen differently.
 
-Tested without a display: the presenter against a surface made of an offscreen texture (formats, present
-modes, the copy's pixels, resize, a lost surface, vsync), and the window system against a stand-in for the GLFW
-module (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release,
-a failed open).  **The path through a real GLFW window and wgpu's surface has not been run on a display**: nothing in
-this suite opens a window, so the native handles, wgpu's surface capabilities for them and the compositor's
-behaviour at present are untried.
+Tested without a display, against real wgpu objects: ``tests/unit/test_webgpu_surface.py`` runs ``WgpuSurface`` and ``Presenter`` over the context of ``rendercanvas``'s offscreen
+canvas (``rendercanvas.offscreen``, which wgpu-py 0.33 documents as the way to get a context; the surface takes it as its ``context``).  It makes real device textures, configures them
+at a size and format, acquires and presents them, and reads back the bitmap the canvas downloads: the formats and present modes the context offers (and the guaranteed set where it will not say), the
+vsync flag the context reads when it configures, a frame arriving texel for texel, a resize to a larger and a smaller size, a minimised window, a lost surface, an occluded one, the free present mode, an
+sRGB-only surface, and closing.  The presenter is also tested against a surface made of an offscreen texture (``tests/unit/test_webgpu_present.py``), and the window system against a stand-in for the GLFW module
+(the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release, a failed open).
+
+**Not run on a display**: wgpu's native surface for a real window (``wgpu.gpu.get_canvas_context`` given GLFW's X11, Wayland, Windows or macOS handles, and ``wgpuSurfaceGetCapabilities`` for it),
+the platform's texture statuses (``Suboptimal``, ``Outdated`` and ``Lost``, which wgpu-py handles by configuring again inside ``get_current_texture``), the compositor's behaviour at present, the
+refresh a ``fifo`` present waits for, and a scaled display's framebuffer size.  Nothing in this suite opens a window.

@@ -3,12 +3,16 @@
 wgpu makes a surface from the platform's window and display handles (:func:`OpenGLContext.windowsystem.webgpupresent.present_info`
 reads them from GLFW).  The surface is configured with a format, a size and a present mode, hands out the
 texture of the next frame, and presents it.
+
+The calls are those of wgpu-py's ``GPUCanvasContext`` (``set_physical_size``, ``configure``, ``get_current_texture``, ``present``,
+``unconfigure``, and ``_get_capabilities`` for the formats and present modes, which wgpu-py gives no public call for).  A ``context`` that
+answers them stands in for the native window's, which ``tests/unit/test_webgpu_surface.py`` does with ``rendercanvas``'s offscreen canvas.
 """
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Optional
 
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu
@@ -22,12 +26,12 @@ _GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo'
 
 
 class WgpuSurface(rhi.Surface):
-    """The surface of the window ``present_info`` names, drawn to by ``device``."""
+    """The surface of the window ``present_info`` names, drawn to by ``device``, or of the canvas ``context`` answers for."""
 
-    def __init__(self, device: WebGPUDevice, present_info: Mapping[str, Any]) -> None:
+    def __init__(self, device: WebGPUDevice, present_info: Mapping[str, Any], context: Optional[Any] = None) -> None:
         self.device = device
         self._info = dict(present_info)
-        self._context = _wgpu().gpu.get_canvas_context(self._info)
+        self._context = context if context is not None else _wgpu().gpu.get_canvas_context(self._info)
         self._size = (0, 0)
 
     def capabilities(self) -> rhi.SurfaceCapabilities:
@@ -50,6 +54,8 @@ class WgpuSurface(rhi.Surface):
     def acquire(self) -> rhi.Texture:
         try:
             texture = self._context.get_current_texture()
+        except _wgpu().DrawCancelled as err:
+            raise rhi.SurfaceOccluded(str(err)) from err
         except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an outdated or lost surface
             raise rhi.SurfaceLost(str(err)) from err
         return self.device.wrap_texture(texture, self._size[0], self._size[1], str(texture.format))

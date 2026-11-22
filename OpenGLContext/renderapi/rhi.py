@@ -26,7 +26,7 @@ __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
     'ComputePassEncoder', 'ComputePipelineDescription', 'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
-    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding', 'TextureUsage',
+    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
 
@@ -497,6 +497,10 @@ class Frame(abc.ABC):
 
 class SurfaceLost(RuntimeError):
     """A surface could not hand out a texture: it is outdated by a resize, or the platform has lost it."""
+
+
+class SurfaceOccluded(RuntimeError):
+    """A surface has nothing to show this frame (its window is hidden or covered): the frame is skipped and the surface stays configured."""
 
 
 @dataclass(frozen=True)

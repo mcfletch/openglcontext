@@ -1253,7 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): GL's batched zone classification, a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): GL's batched zone classification, a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and the native surface of a GLFW window, which needs a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1321,3 +1321,7 @@ missing and draws through `passes/webgpugrid.py` and `shaders/grid.wgsl` (`NodeF
 Increment 2026-11-22 (generated textures, branch `wgpu-final`): the drawing of a generated texture of the frame's own scene reads the frame's shadow maps through its own camera (`shade_mirror_views`, `_Planned.of_frame`), as GL's drawings do; a picture
 whose `depthMap` is set after its last drawing makes its grey picture from the depth buffer it kept (`PictureTarget.refresh`). A mirror seen in a drawing reflects the probe on GL too (`_reflection_lookups` is empty while a drawing is made), so that
 item is not a difference. Two parity scenes (a picture and a cube of a shadowed scene) and a test of the late `depthMap`.
+
+Increment 2026-11-22 (the window's surface, branch `wgpu-final`): `WgpuSurface` takes a `context` and `tests/unit/test_webgpu_surface.py` runs it and the `Presenter` over `rendercanvas.offscreen`'s wgpu context (19 tests: capabilities, configure,
+acquire, present, resize both ways, minimised, lost, occluded, vsync, sRGB, close). Review against wgpu-py 0.33 found one defect: a hidden or covered window raises `DrawCancelled` from `get_current_texture`, which the surface took for a lost surface and the presenter
+answered by configuring again; it is `rhi.SurfaceOccluded` now and the frame is skipped. Unshown: the native surface of a real window and the platform's present.
