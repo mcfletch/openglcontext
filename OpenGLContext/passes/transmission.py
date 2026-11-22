@@ -19,18 +19,17 @@ from collections.abc import Iterable
 from typing import Optional
 
 from OpenGL.GL import (
-    GL_TEXTURE_2D, GL_TEXTURE0, GL_RGB8,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
-    GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
-    GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_CLAMP_TO_EDGE,
     GL_READ_BUFFER, GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING,
     GL_COLOR_ATTACHMENT0,
-    glGenTextures, glDeleteTextures, glBindTexture, glActiveTexture,
-    glTexParameteri, glTexStorage2D, glCopyTexSubImage2D, glGenerateMipmap,
     glReadBuffer, glGetIntegerv,
 )
 
 from OpenGLContext import renderoptions
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 
 # Transmission backdrop sampler unit, within the 16-unit budget;
 # see the unit map in pbrpass.PBR_UNITS. Sits just above the material maps.
@@ -67,7 +66,7 @@ class TransmissionBuffer(object):
     UNIT = TRANSMISSION_UNIT
 
     def __init__(self) -> None:
-        self.tex: Optional[int] = None
+        self.tex: Optional[TextureObject] = None
         self.w = 0
         self.h = 0
         self.levels = 1
@@ -77,19 +76,17 @@ class TransmissionBuffer(object):
         if self.tex is not None and (w, h) == (self.w, self.h):
             return True
         if self.tex is not None:
-            glDeleteTextures(1, np.array([self.tex], dtype=np.uint32))
+            self.tex.delete()
             self.tex = None
         self.w, self.h = w, h
         self.levels = max(1, int(math.floor(math.log2(max(w, h)))) + 1)
-        # int(), because glGenTextures answers a numpy scalar for a count of one.
-        self.tex = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, self.tex)
-        glTexStorage2D(GL_TEXTURE_2D, self.levels, GL_RGB8, w, h)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        self.tex = resources.create_texture(TextureDescription(
+            w, h, TextureFormat.RGB8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            mip_levels=self.levels))
+        self.tex.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        self.tex.unbind()
         return True
 
     def capture(self, x: int = 0, y: int = 0) -> None:
@@ -120,18 +117,16 @@ class TransmissionBuffer(object):
             else presented_buffer(GL_READ_FRAMEBUFFER))
         if self.tex is None:
             return                      # nothing sized yet, so nothing to copy into
-        glBindTexture(GL_TEXTURE_2D, self.tex)
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, int(x), int(y), self.w, self.h)
-        glGenerateMipmap(GL_TEXTURE_2D)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        self.tex.copy_from_framebuffer(int(x), int(y), self.w, self.h)
+        self.tex.generate_mipmaps()
+        self.tex.unbind()
         glReadBuffer(prev_buffer)
 
     def bind(self) -> None:
         if self.tex is None:
             return                      # nothing sized yet, so nothing to bind
-        glActiveTexture(GL_TEXTURE0 + self.UNIT)
-        glBindTexture(GL_TEXTURE_2D, self.tex)
-        glActiveTexture(GL_TEXTURE0)
+        self.tex.bind(self.UNIT)
+        resources.select_texture_unit(0)
 
     @property
     def max_lod(self) -> float:
@@ -140,7 +135,7 @@ class TransmissionBuffer(object):
     def release(self) -> None:
         if self.tex is not None:
             try:
-                glDeleteTextures(1, np.array([self.tex], dtype=np.uint32))
+                self.tex.delete()
             except Exception:
                 pass
             self.tex = None

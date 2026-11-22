@@ -28,8 +28,12 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
 from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 
 log = logging.getLogger(__name__)
 
@@ -79,16 +83,14 @@ void main() {
 }"""
 
 
-def _texture(width: int, height: int, internal: int, layout: int) -> int:
-    texture = int(GL.glGenTextures(1))
-    GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-    GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, internal, width, height, 0, layout, GL.GL_FLOAT, None)
-    for parameter, value in ((GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST),
-                             (GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST),
-                             (GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE),
-                             (GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)):
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, parameter, value)
-    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+def _texture(width: int, height: int, format: TextureFormat) -> TextureObject:
+    """A float colour target of ``format``, read without filtering and clamped at its edges."""
+    texture = resources.create_texture(TextureDescription(
+        width, height, format, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+        WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
     return texture
 
 
@@ -102,9 +104,9 @@ class OITTargets:
     def __init__(self) -> None:
         self.size: Optional[tuple[int, int]] = None
         self.framebuffer = 0
-        self.textures: tuple[int, int] = (0, 0)
+        self.textures: tuple[TextureObject, ...] = ()
         self.program = 0
-        self.vertex_array = 0
+        self.vertex_array: Optional[VertexArrayObject] = None
         self._block = uniforms.BlockState(blocks.OIT_COMPOSE)
         self._previous = 0
         self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
@@ -112,14 +114,14 @@ class OITTargets:
     def _ensure(self, width: int, height: int) -> None:
         if self.size != (width, height):
             self._release_targets()
-            self.textures = (_texture(width, height, GL.GL_RGBA16F, GL.GL_RGBA),
-                             _texture(width, height, GL.GL_R16F, GL.GL_RED))
+            self.textures = (_texture(width, height, TextureFormat.RGBA16_FLOAT),
+                             _texture(width, height, TextureFormat.R16_FLOAT))
             self.framebuffer = int(GL.glGenFramebuffers(1))
             GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.framebuffer)
             for attachment, texture in zip((GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1),
                                            self.textures):
                 GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, attachment, GL.GL_TEXTURE_2D,
-                                          texture, 0)
+                                          texture.id, 0)
             GL.glDrawBuffers(2, np.array([GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1],
                                          np.uint32))
             self.size = (width, height)
@@ -128,7 +130,7 @@ class OITTargets:
                 GL_shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
                 GL_shaders.compileShader(_COMPOSE, GL.GL_FRAGMENT_SHADER), validate=False))
             uniforms.set_sampler_units(self.program, {'accumulated': 0, 'weights': 1})
-            self.vertex_array = int(GL.glGenVertexArrays(1))
+            self.vertex_array = resources.create_vertex_array()
 
     def begin(self, viewport: tuple[int, int, int, int], depth: int) -> bool:
         """Draw what follows into the targets, depth-tested against the texture ``depth``
@@ -166,15 +168,16 @@ class OITTargets:
         GL.glViewport(x, y, width, height)
         GL.glUseProgram(self.program)
         for unit, texture in enumerate(self.textures):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
+            texture.bind(unit)
         self._block.set('origin', (x, y))
         self._block.commit()
         depth_test = GL.glIsEnabled(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_BLEND)
         GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
-        GL.glBindVertexArray(self.vertex_array)
+        vertex_array = self.vertex_array
+        if vertex_array is not None:
+            vertex_array.bind()
         # The composite writes the colour only. A frame that picks draws into
         # a second buffer of object ids, which a program with no output for it
         # leaves undefined, so it is masked off for this draw.
@@ -184,10 +187,9 @@ class OITTargets:
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
         finally:
             GL.glColorMaski(OBJECT_ID_ATTACHMENT, *(bool(value) for value in ids_written))
-            GL.glBindVertexArray(0)
+            resources.unbind_vertex_array()
             for unit in (1, 0):
-                GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-                GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+                self.textures[unit].unbind(unit)
             GL.glUseProgram(0)
             if depth_test:
                 GL.glEnable(GL.GL_DEPTH_TEST)
@@ -195,9 +197,9 @@ class OITTargets:
     def _release_targets(self) -> None:
         if self.framebuffer:
             GL.glDeleteFramebuffers(1, np.array([self.framebuffer], np.uint32))
-        if any(self.textures):
-            GL.glDeleteTextures(2, np.array(self.textures, np.uint32))
-        self.framebuffer, self.textures, self.size = 0, (0, 0), None
+        for texture in self.textures:
+            texture.delete()
+        self.framebuffer, self.textures, self.size = 0, (), None
 
     def release(self) -> None:
         """Delete the targets, the composite program and its vertex array"""
@@ -205,5 +207,6 @@ class OITTargets:
         self._block.release()
         if self.program:
             GL.glDeleteProgram(self.program)
-            GL.glDeleteVertexArrays(1, np.array([self.vertex_array], np.uint32))
-        self.program = self.vertex_array = 0
+            if self.vertex_array is not None:
+                self.vertex_array.delete()
+        self.program, self.vertex_array = 0, None

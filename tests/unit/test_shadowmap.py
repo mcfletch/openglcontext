@@ -1,72 +1,52 @@
-"""GL-call-shape tests for shadow FBO allocation (no real GL context).
+"""Shadow FBO allocation: the depth textures have immutable storage and the sampling shadows need.
 
-The GL entry points are monkeypatched to record calls, so we can assert the
-allocation *strategy* (immutable ``glTexStorage*`` vs mutable ``glTexImage*``)
-without a driver.
+The textures are made through the resource interface on a real context, and what the driver
+holds is read back: immutable storage keeps the GPU depth fast-clear path, which mutable
+per-layer specification misses.
 """
 import pytest
+from OpenGL import GL
 
 from OpenGLContext.passes import shadowmap
+from OpenGLContext.render.device import TextureKind
 
 
-class _Recorder:
-    def __init__(self):
-        self.calls = []
-
-    def make(self, name, ret=1):
-        def fn(*_args, **_kwargs):
-            self.calls.append(name)
-            return ret
-        return fn
-
-    def names(self):
-        return [c for c in self.calls]
+TARGETS = {
+    TextureKind.TEXTURE_2D_ARRAY: GL.GL_TEXTURE_2D_ARRAY,
+    TextureKind.CUBE: GL.GL_TEXTURE_CUBE_MAP,
+    TextureKind.CUBE_ARRAY: GL.GL_TEXTURE_CUBE_MAP_ARRAY,
+}
 
 
-_PATCHED = [
-    'glGenFramebuffers', 'glBindFramebuffer', 'glGenTextures', 'glBindTexture',
-    'glTexImage2D', 'glTexImage3D', 'glTexStorage2D', 'glTexStorage3D',
-    'glTexParameteri', 'glTexParameterfv', 'glFramebufferTexture2D',
-    'glFramebufferTextureLayer', 'glDrawBuffer', 'glReadBuffer', 'glViewport',
-    'glClear', 'glEnable',
-]
+def parameter(texture, name):
+    texture.bind()
+    return int(GL.glGetTexParameteriv(TARGETS[texture.kind], name))
 
 
-def _patch_gl(monkeypatch):
-    rec = _Recorder()
-    for name in _PATCHED:
-        monkeypatch.setattr(shadowmap, name, rec.make(name), raising=False)
-    monkeypatch.setattr(shadowmap, 'glCheckFramebufferStatus',
-                        lambda *_a: shadowmap.GL_FRAMEBUFFER_COMPLETE, raising=False)
-    return rec
-
-
-class TestCubeImmutableStorage:
-    def test_cube_uses_texstorage_not_teximage(self, monkeypatch):
-        rec = _patch_gl(monkeypatch)
+@pytest.mark.usefixtures('gl_context')
+class TestImmutableStorage:
+    def test_the_cube_has_immutable_storage_of_the_depth_comparing_kind(self):
         cube = shadowmap.ShadowMapCube(512)
         assert cube._ensure(512) is not None
-        # 4.16: immutable single-allocation, no per-face mutable glTexImage2D
-        assert 'glTexStorage2D' in rec.names()
-        assert 'glTexImage2D' not in rec.names()
+        assert cube.depth_texture.kind is TextureKind.CUBE
+        assert parameter(cube.depth_texture, GL.GL_TEXTURE_IMMUTABLE_FORMAT) == 1
+        assert parameter(cube.depth_texture, GL.GL_TEXTURE_COMPARE_MODE) == GL.GL_COMPARE_REF_TO_TEXTURE
 
-    def test_cube_storage_allocated_once(self, monkeypatch):
-        rec = _patch_gl(monkeypatch)
-        cube = shadowmap.ShadowMapCube(256)
-        cube._ensure(256)
-        # one storage allocation for the whole cube (all six faces), not six
-        assert rec.names().count('glTexStorage2D') == 1
+    def test_the_csm_array_has_immutable_storage_and_a_white_border(self):
+        array = shadowmap.ShadowMapArray(256, 4)
+        assert array._ensure(256, 4) is not None
+        assert array.depth_texture.kind is TextureKind.TEXTURE_2D_ARRAY
+        assert parameter(array.depth_texture, GL.GL_TEXTURE_IMMUTABLE_FORMAT) == 1
+        assert parameter(array.depth_texture, GL.GL_TEXTURE_WRAP_S) == GL.GL_CLAMP_TO_BORDER
 
-
-class TestArrayImmutableStorage:
-    def test_csm_array_uses_texstorage3d(self, monkeypatch):
-        rec = _patch_gl(monkeypatch)
-        arr = shadowmap.ShadowMapArray(256, 4)
-        assert arr._ensure(256, 4) is not None
-        assert 'glTexStorage3D' in rec.names()
-        assert 'glTexImage3D' not in rec.names()
+    def test_the_cube_array_has_immutable_storage(self):
+        cubes = shadowmap.ShadowMapCubeArray(256, 2)
+        assert cubes._ensure(256, 2) is not None
+        assert cubes.depth_texture.kind is TextureKind.CUBE_ARRAY
+        assert parameter(cubes.depth_texture, GL.GL_TEXTURE_IMMUTABLE_FORMAT) == 1
 
 
+@pytest.mark.usefixtures('gl_context')
 class TestWhatEnsureAnswers:
     """The names it made, so a caller past it holds them.
 
@@ -77,20 +57,25 @@ class TestWhatEnsureAnswers:
     shape risks.
     """
 
-    def test_the_array_hands_back_its_framebuffer_and_texture(self, monkeypatch):
-        _patch_gl(monkeypatch)
+    def test_the_array_hands_back_its_framebuffer_and_texture(self):
         array = shadowmap.ShadowMapArray(256, 4)
-        assert array._ensure(256, 4) == (array.fbo, array.depth_texture)
+        assert array._ensure(256, 4) == (array.fbo, array.depth_texture.id) == (array.fbo, array.texture)
 
-    def test_the_cube_hands_back_its_framebuffer_and_texture(self, monkeypatch):
-        _patch_gl(monkeypatch)
+    def test_the_cube_hands_back_its_framebuffer_and_texture(self):
         cube = shadowmap.ShadowMapCube(256)
-        assert cube._ensure(256) == (cube.fbo, cube.depth_texture)
+        assert cube._ensure(256) == (cube.fbo, cube.depth_texture.id)
 
-    def test_the_cube_array_hands_back_its_framebuffer_and_texture(self, monkeypatch):
-        _patch_gl(monkeypatch)
+    def test_the_cube_array_hands_back_its_framebuffer_and_texture(self):
         cubes = shadowmap.ShadowMapCubeArray(256, 2)
-        assert cubes._ensure(256, 2) == (cubes.fbo, cubes.depth_texture)
+        assert cubes._ensure(256, 2) == (cubes.fbo, cubes.depth_texture.id)
+
+    def test_a_resize_makes_new_storage_and_deletes_the_old(self):
+        cube = shadowmap.ShadowMapCube(256)
+        cube._ensure(256)
+        first = cube.depth_texture
+        cube._ensure(128)
+        assert cube.depth_texture is not first and first.id == 0
+        assert (cube.depth_texture.width, cube.size) == (128, 128)
 
     @pytest.mark.parametrize('build,names', [
         (lambda: shadowmap.ShadowMapArray(256, 4), (256, 4)),
@@ -98,12 +83,10 @@ class TestWhatEnsureAnswers:
         (lambda: shadowmap.ShadowMapCubeArray(256, 2), (256, 2)),
     ], ids=['array', 'cube', 'cube-array'])
     def test_a_driver_that_refuses_answers_nothing(self, monkeypatch, build, names):
-        _patch_gl(monkeypatch)
-
         def refuse(*_args, **_named):
             raise RuntimeError('out of memory')
 
-        monkeypatch.setattr(shadowmap, 'glGenFramebuffers', refuse, raising=False)
+        monkeypatch.setattr(shadowmap, 'glGenFramebuffers', refuse)
         assert build()._ensure(*names) is None
 
 

@@ -691,6 +691,8 @@ class SamplerDescription:
     ``compare`` makes a comparison sampler for a depth texture: the lookup is 1 where the
     comparison passes and 0 where it does not, filtered between texels.  ``mip_levels``
     limits the levels read, so 1 reads the base level alone, and None reads all of them.
+    ``border_color`` is the RGBA a ``CLAMP_TO_BORDER`` wrap reads outside the texture; None leaves
+    the API's transparent black.
     """
 
     mag_filter: FilterMode = FilterMode.LINEAR
@@ -702,6 +704,7 @@ class SamplerDescription:
     compare: Optional[CompareFunction] = None
     max_anisotropy: int = 1
     mip_levels: Optional[int] = None
+    border_color: Optional[tuple[float, float, float, float]] = None
 
     def __post_init__(self) -> None:
         if self.max_anisotropy < 1:

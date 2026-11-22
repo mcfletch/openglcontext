@@ -20,26 +20,23 @@ from __future__ import annotations
 from OpenGLContext.render import immediate
 import numpy as np
 import logging
-from typing import Optional
+from typing import Any, Optional
 
 from OpenGL.GL import (
     GL_FRAMEBUFFER, GL_FRAMEBUFFER_COMPLETE, GL_DEPTH_ATTACHMENT,
-    GL_DEPTH_COMPONENT24,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_LINEAR,
-    GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER,
-    GL_CLAMP_TO_EDGE, GL_TEXTURE_BORDER_COLOR,
-    GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_COMPARE_FUNC,
-    GL_COMPARE_REF_TO_TEXTURE, GL_LEQUAL, GL_NONE, GL_DEPTH_BUFFER_BIT,
-    GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
-    GL_TEXTURE_CUBE_MAP_SEAMLESS, GL_TEXTURE_CUBE_MAP_ARRAY,
-    glGenFramebuffers, glBindFramebuffer, glGenTextures, glBindTexture,
-    glTexStorage2D, glTexStorage3D,
-    glTexParameteri, glTexParameterfv,
+    GL_DEPTH_BUFFER_BIT, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
+    glGenFramebuffers, glBindFramebuffer,
     glFramebufferTexture2D, glFramebufferTextureLayer,
-    glCheckFramebufferStatus, glDeleteFramebuffers, glDeleteTextures,
-    glViewport, glClear, glGetIntegerv, glEnable,
+    glCheckFramebufferStatus, glDeleteFramebuffers,
+    glViewport, glClear, glGetIntegerv,
     GL_FRAMEBUFFER_BINDING, GL_VIEWPORT,
 )
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    CompareFunction, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat,
+    TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 
 log = logging.getLogger(__name__)
 
@@ -56,12 +53,18 @@ def _restore_target(fbo: int, viewport: Optional[tuple[int, ...]]) -> None:
         glViewport(*viewport)
 
 
-def _set_compare_params(target: int) -> None:
-    """Linear filter + hardware depth comparison for shadow sampling."""
-    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-    glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE)
-    glTexParameteri(target, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL)
+def _shadow_sampling(wrap: WrapMode = WrapMode.CLAMP_TO_EDGE,
+                     border: Optional[tuple[float, float, float, float]] = None) -> SamplerDescription:
+    """Linear filter and hardware depth comparison for shadow sampling, wrapping as ``wrap`` says."""
+    return SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, wrap, wrap, wrap,
+        compare=CompareFunction.LESS_EQUAL, border_color=border)
+
+
+def _depth_texture(size: int, **shape: Any) -> TextureObject:
+    """A depth texture of ``size`` texels a side with storage for every layer ``shape`` names."""
+    return resources.create_texture(TextureDescription(
+        size, size, TextureFormat.DEPTH24, TextureUsage.SAMPLED | TextureUsage.RENDER, **shape))
 
 
 class ShadowMapArray:
@@ -74,20 +77,21 @@ class ShadowMapArray:
         self.size = int(size)
         self.layers = int(layers)
         self.fbo: Optional[int] = None
-        self.depth_texture: Optional[int] = None
+        self.depth_texture: Optional[TextureObject] = None
         self._initialized = False
         self._saved = None
         self._validated = False  # FBO completeness checked once, then trusted
 
     @property
     def texture(self) -> Optional[int]:
-        return self.depth_texture
+        """The GL name of the depth texture."""
+        return None if self.depth_texture is None else self.depth_texture.id
 
     def _names(self) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, or None while either is missing."""
         if self.fbo is None or self.depth_texture is None:
             return None
-        return (self.fbo, self.depth_texture)
+        return (self.fbo, self.depth_texture.id)
 
     def _ensure(self, size: int, layers: int) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, made if they are not there yet.
@@ -103,19 +107,12 @@ class ShadowMapArray:
         self.size, self.layers = int(size), int(layers)
         try:
             self.fbo = glGenFramebuffers(1)
-            self.depth_texture = glGenTextures(1)
-            glBindTexture(GL_TEXTURE_2D_ARRAY, self.depth_texture)
-            # Immutable storage: mutable depth arrays (glTexImage3D) miss the GPU
-            # fast depth-clear path per array layer, which made each extra cascade
-            # ~6-13ms instead of ~0.2ms. glTexStorage3D restores fast clear.
-            glTexStorage3D(
-                GL_TEXTURE_2D_ARRAY, 1, GL_DEPTH_COMPONENT24,
-                self.size, self.size, self.layers,
-            )
-            _set_compare_params(GL_TEXTURE_2D_ARRAY)
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER)
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER)
-            glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, [1.0, 1.0, 1.0, 1.0])
+            # Immutable storage: mutable depth arrays miss the GPU fast depth-clear
+            # path per array layer, which made each extra cascade ~6-13ms instead
+            # of ~0.2ms. Immutable storage restores fast clear.
+            self.depth_texture = _depth_texture(self.size, layers=self.layers)
+            self.depth_texture.set_sampling(
+                _shadow_sampling(WrapMode.CLAMP_TO_BORDER, (1.0, 1.0, 1.0, 1.0)))
             self._initialized = True
             return self._names()
         except Exception as err:
@@ -156,7 +153,7 @@ class ShadowMapArray:
             self.fbo = None
         if self.depth_texture is not None:
             try:
-                glDeleteTextures(1, np.array([self.depth_texture], dtype=np.uint32))
+                self.depth_texture.delete()
             except Exception:
                 pass
             self.depth_texture = None
@@ -178,19 +175,20 @@ class ShadowMapCubeArray:
         self.size = int(size)
         self.num_cubes = int(num_cubes)
         self.fbo: Optional[int] = None
-        self.depth_texture: Optional[int] = None
+        self.depth_texture: Optional[TextureObject] = None
         self._initialized = False
         self._validated = False
 
     @property
     def texture(self) -> Optional[int]:
-        return self.depth_texture
+        """The GL name of the depth texture."""
+        return None if self.depth_texture is None else self.depth_texture.id
 
     def _names(self) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, or None while either is missing."""
         if self.fbo is None or self.depth_texture is None:
             return None
-        return (self.fbo, self.depth_texture)
+        return (self.fbo, self.depth_texture.id)
 
     def _ensure(self, size: int, num_cubes: int) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, made if they are not there yet.
@@ -207,16 +205,9 @@ class ShadowMapCubeArray:
         try:
             immediate.set_seamless_cube_maps(True)
             self.fbo = glGenFramebuffers(1)
-            self.depth_texture = glGenTextures(1)
-            glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, self.depth_texture)
-            glTexStorage3D(
-                GL_TEXTURE_CUBE_MAP_ARRAY, 1, GL_DEPTH_COMPONENT24,
-                self.size, self.size, 6 * self.num_cubes,
-            )
-            _set_compare_params(GL_TEXTURE_CUBE_MAP_ARRAY)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
+            self.depth_texture = _depth_texture(
+                self.size, layers=6 * self.num_cubes, cube=True, array=True)
+            self.depth_texture.set_sampling(_shadow_sampling())
             self._initialized = True
             return self._names()
         except Exception as err:
@@ -259,7 +250,7 @@ class ShadowMapCubeArray:
             self.fbo = None
         if self.depth_texture is not None:
             try:
-                glDeleteTextures(1, np.array([self.depth_texture], dtype=np.uint32))
+                self.depth_texture.delete()
             except Exception:
                 pass
             self.depth_texture = None
@@ -276,20 +267,21 @@ class ShadowMapCube:
     def __init__(self, size: int = 1024) -> None:
         self.size = int(size)
         self.fbo: Optional[int] = None
-        self.depth_texture: Optional[int] = None
+        self.depth_texture: Optional[TextureObject] = None
         self._initialized = False
         self._saved = None
         self._validated = False  # FBO completeness checked once, then trusted
 
     @property
     def texture(self) -> Optional[int]:
-        return self.depth_texture
+        """The GL name of the depth texture."""
+        return None if self.depth_texture is None else self.depth_texture.id
 
     def _names(self) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, or None while either is missing."""
         if self.fbo is None or self.depth_texture is None:
             return None
-        return (self.fbo, self.depth_texture)
+        return (self.fbo, self.depth_texture.id)
 
     def _ensure(self, size: int) -> Optional[tuple[int, int]]:
         """The framebuffer and depth texture, made if they are not there yet.
@@ -306,19 +298,10 @@ class ShadowMapCube:
         try:
             immediate.set_seamless_cube_maps(True)
             self.fbo = glGenFramebuffers(1)
-            self.depth_texture = glGenTextures(1)
-            glBindTexture(GL_TEXTURE_CUBE_MAP, self.depth_texture)
-            # Immutable storage: one glTexStorage2D allocates all six faces and
-            # keeps the GPU depth fast-clear path (mutable per-face glTexImage2D
-            # misses it), matching the 2D-array/cube-array rationale above
-            #.
-            glTexStorage2D(
-                GL_TEXTURE_CUBE_MAP, 1, GL_DEPTH_COMPONENT24, self.size, self.size,
-            )
-            _set_compare_params(GL_TEXTURE_CUBE_MAP)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
+            # Immutable storage allocates all six faces at once and keeps the GPU
+            # depth fast-clear path, as the array rationale above.
+            self.depth_texture = _depth_texture(self.size, layers=6, cube=True)
+            self.depth_texture.set_sampling(_shadow_sampling())
             self._initialized = True
             return self._names()
         except Exception as err:
@@ -366,7 +349,7 @@ class ShadowMapCube:
             self.fbo = None
         if self.depth_texture is not None:
             try:
-                glDeleteTextures(1, np.array([self.depth_texture], dtype=np.uint32))
+                self.depth_texture.delete()
             except Exception:
                 pass
             self.depth_texture = None

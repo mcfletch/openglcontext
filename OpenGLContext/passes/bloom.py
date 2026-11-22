@@ -26,22 +26,23 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGL.GL import (
-    GL_TRIANGLES, GL_TEXTURE_2D, GL_TEXTURE0, GL_RGBA16F, GL_RGBA, GL_FLOAT,
+    GL_TRIANGLES, GL_TEXTURE_2D,
     GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_BINDING,
-    GL_CLAMP_TO_EDGE, GL_LINEAR,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S,
-    GL_TEXTURE_WRAP_T, GL_DEPTH_TEST, GL_BLEND, GL_SCISSOR_TEST,
+    GL_DEPTH_TEST, GL_BLEND, GL_SCISSOR_TEST,
     GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT,
     GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
     glGenFramebuffers, glBindFramebuffer, glFramebufferTexture2D, glDeleteFramebuffers,
-    glGenTextures, glBindTexture, glTexImage2D, glTexParameteri, glDeleteTextures,
     glGenRenderbuffers, glBindRenderbuffer, glRenderbufferStorage,
     glFramebufferRenderbuffer, glDeleteRenderbuffers,
-    glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays, glDeleteProgram,
+    glDeleteProgram,
     glViewport, glClear, glClearColor, glUseProgram,
-    glDrawArrays, glActiveTexture, glEnable, glDisable, glGetIntegerv,
+    glDrawArrays, glEnable, glDisable, glGetIntegerv,
 )
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext.passes import tonemapping
@@ -171,17 +172,15 @@ def _compile(vert: str, frag: str) -> Any:
         GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER), validate=False)
 
 
-def _color_tex(w: int, h: int, filt: int = GL_LINEAR) -> int:
-    # int(), because glGenTextures answers a numpy scalar for a count of one.
-    t = int(glGenTextures(1))
-    glBindTexture(GL_TEXTURE_2D, t)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, None)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-    glBindTexture(GL_TEXTURE_2D, 0)
-    return t
+def _color_tex(w: int, h: int) -> TextureObject:
+    """A linear-filtered RGBA16F texture of ``w`` by ``h``, clamped at its edges."""
+    texture = resources.create_texture(TextureDescription(
+        w, h, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+        WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
+    return texture
 
 
 @dataclass(frozen=True)
@@ -191,7 +190,7 @@ class _Chain:
     Made once and kept: nothing about them depends on the window size.
     """
 
-    vao: int
+    vao: VertexArrayObject
     bright: int
     blur: int
     composite: int
@@ -210,10 +209,10 @@ class _Targets:
     size: tuple[int, int]
     bloom_size: tuple[int, int]
     scene_fbo: int
-    scene_tex: int
+    scene_tex: TextureObject
     depth_rb: int
     ping_fbo: tuple[int, int]
-    ping_tex: tuple[int, int]
+    ping_tex: tuple[TextureObject, TextureObject]
 
 
 class BloomPass(object):
@@ -250,7 +249,7 @@ class BloomPass(object):
         """The chain and the targets for a frame this size, made if need be."""
         if self._chain is None:
             self._chain = _Chain(
-                vao=glGenVertexArrays(1),
+                vao=resources.create_vertex_array(),
                 bright=_compile(_FS_VERT, _BRIGHT_FRAG),
                 blur=_compile(_FS_VERT, _BLUR_FRAG),
                 composite=_compile(_FS_VERT, resolve_includes(_COMPOSITE_FRAG)),
@@ -265,7 +264,7 @@ class BloomPass(object):
         scene_fbo = glGenFramebuffers(1)
         glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo)
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                               scene_tex, 0)
+                               scene_tex.id, 0)
         depth_rb = glGenRenderbuffers(1)
         glBindRenderbuffer(GL_RENDERBUFFER, depth_rb)
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h)
@@ -278,7 +277,7 @@ class BloomPass(object):
             ping_fbo.append(glGenFramebuffers(1))
             glBindFramebuffer(GL_FRAMEBUFFER, ping_fbo[-1])
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   ping_tex[-1], 0)
+                                   ping_tex[-1].id, 0)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         self._targets = _Targets(
             size=(w, h), bloom_size=(bw, bh),
@@ -322,7 +321,7 @@ class BloomPass(object):
         tiles = list(rects) if rects else [(0, 0, w, h)]
         glDisable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)
-        glBindVertexArray(chain.vao)
+        chain.vao.bind()
 
         blurred = 0
         for tile in tiles:
@@ -376,9 +375,9 @@ class BloomPass(object):
             glDrawArrays(GL_TRIANGLES, 0, 3)
         glViewport(0, 0, w, h)
 
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
         glUseProgram(0)
-        glActiveTexture(GL_TEXTURE0)
+        resources.select_texture_unit(0)
         glEnable(GL_DEPTH_TEST)
 
     def _draw_values(self, region: Sequence[float], bounds: Sequence[float],
@@ -394,10 +393,9 @@ class BloomPass(object):
         block.commit()
 
     @staticmethod
-    def _bind_tex(prog: int, name: str, tex: int, unit: int) -> None:
+    def _bind_tex(prog: int, name: str, tex: TextureObject, unit: int) -> None:
         """Bind ``tex`` on ``unit``; the program's sampler ``name`` reads that unit from its link."""
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_2D, tex)
+        tex.bind(unit)
 
     # -- cleanup ----------------------------------------------------------
     def release(self) -> None:
@@ -416,7 +414,7 @@ class BloomPass(object):
             except Exception:
                 log.debug('deleting a bloom program failed', exc_info=True)
         try:
-            glDeleteVertexArrays(1, np.array([chain.vao], dtype=np.uint32))
+            chain.vao.delete()
         except Exception:
             log.debug('deleting the bloom vertex array failed', exc_info=True)
 
@@ -436,7 +434,7 @@ class BloomPass(object):
                 pass
         for tex in (targets.scene_tex,) + targets.ping_tex:
             try:
-                glDeleteTextures(1, np.array([tex], dtype=np.uint32))
+                tex.delete()
             except Exception:
                 pass
         try:

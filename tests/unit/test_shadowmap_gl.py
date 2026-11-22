@@ -16,6 +16,7 @@ from OpenGL.GL import (
     glCheckFramebufferStatus, glGetIntegerv, glGetString, glViewport,
 )
 
+from OpenGLContext.backends.common import resources as common_resources
 from OpenGLContext.passes import shadowmap
 from OpenGLContext.passes.shadowmap import (
     ShadowMapArray, ShadowMapCubeArray, ShadowMapCube,
@@ -55,7 +56,7 @@ class TestShadowMapArray:
         arr = ShadowMapArray(size=256, layers=4)
         assert arr.bind_layer(0) is True
         assert arr.fbo is not None and arr.depth_texture is not None
-        assert arr.texture == arr.depth_texture
+        assert arr.texture == arr.depth_texture.id
         assert _complete()
         # second layer reuses the same allocation (validated-once path)
         assert arr.bind_layer(2) is True
@@ -81,7 +82,7 @@ class TestShadowMapArray:
     def test_storage_error_is_caught(self, monkeypatch):
         def boom(*_a, **_k):
             raise RuntimeError("no immutable array storage")
-        monkeypatch.setattr(shadowmap, 'glTexStorage3D', boom)
+        monkeypatch.setattr(shadowmap.resources, 'create_texture', boom)
         arr = ShadowMapArray(size=128, layers=2)
         assert arr.bind_layer(0) is False
         assert arr._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
@@ -94,7 +95,7 @@ class TestShadowMapArray:
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
         monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
-        monkeypatch.setattr(shadowmap, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         arr.cleanup()
         assert arr.fbo is None and arr.depth_texture is None
         assert arr._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
@@ -119,7 +120,7 @@ class TestShadowMapCubeArray:
             pytest.skip("no GL 4.0 cube-map-array")
         ca = ShadowMapCubeArray(size=128, num_cubes=2)
         assert ca.bind_face(0, 0) is True
-        assert ca.texture == ca.depth_texture
+        assert ca.texture == ca.depth_texture.id
         assert _complete()
         assert ca.bind_face(1, 3) is True       # different cube+face, reuse storage
         ca.unbind()
@@ -148,7 +149,7 @@ class TestShadowMapCubeArray:
     def test_storage_error_is_caught(self, monkeypatch):
         def boom(*_a, **_k):
             raise RuntimeError("no cube array storage")
-        monkeypatch.setattr(shadowmap, 'glTexStorage3D', boom)
+        monkeypatch.setattr(shadowmap.resources, 'create_texture', boom)
         ca = ShadowMapCubeArray(size=64, num_cubes=1)
         assert ca.bind_face(0, 0) is False
         assert ca._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
@@ -163,7 +164,7 @@ class TestShadowMapCubeArray:
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
         monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
-        monkeypatch.setattr(shadowmap, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         ca.cleanup()
         assert ca.fbo is None and ca.depth_texture is None
 
@@ -176,7 +177,7 @@ class TestShadowMapCube:
     def test_bind_face_creates_complete_fbo(self):
         cube = ShadowMapCube(size=128)
         assert cube.bind_face(0) is True
-        assert cube.texture == cube.depth_texture
+        assert cube.texture == cube.depth_texture.id
         assert _complete()
         for face in range(1, 6):
             assert cube.bind_face(face) is True    # remaining faces reuse storage
@@ -202,7 +203,7 @@ class TestShadowMapCube:
     def test_storage_error_is_caught(self, monkeypatch):
         def boom(*_a, **_k):
             raise RuntimeError("no cube storage")
-        monkeypatch.setattr(shadowmap, 'glTexStorage2D', boom)
+        monkeypatch.setattr(shadowmap.resources, 'create_texture', boom)
         cube = ShadowMapCube(size=64)
         assert cube.bind_face(0) is False
         assert cube._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
@@ -215,7 +216,7 @@ class TestShadowMapCube:
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
         monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
-        monkeypatch.setattr(shadowmap, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         cube.cleanup()
         assert cube.fbo is None and cube.depth_texture is None
 

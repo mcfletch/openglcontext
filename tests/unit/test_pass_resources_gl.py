@@ -32,6 +32,7 @@ def _names(pass_):
     held = []
 
     def add(kind, name):
+        name = getattr(name, 'id', name)    # a resource object holds its GL name as .id
         if name:
             held.append((kind, int(name)))
 

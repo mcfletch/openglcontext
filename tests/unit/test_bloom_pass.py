@@ -13,6 +13,7 @@ from OpenGL.GL import (
     GL_RGB, GL_UNSIGNED_BYTE, glBindFramebuffer, GL_FRAMEBUFFER,
 )
 
+from OpenGLContext.backends.common import resources as common_resources
 from OpenGLContext.passes import bloom
 from OpenGLContext.passes.bloom import BloomPass, bloom_enabled, scaled_rect, tile_uniforms
 
@@ -108,7 +109,7 @@ def test_release_targets_swallows_delete_errors(monkeypatch):
         raise RuntimeError("simulated driver delete failure")
 
     monkeypatch.setattr(bloom, 'glDeleteFramebuffers', boom)
-    monkeypatch.setattr(bloom, 'glDeleteTextures', boom)
+    monkeypatch.setattr(common_resources.Texture, 'delete', boom)
     monkeypatch.setattr(bloom, 'glDeleteRenderbuffers', boom)
     bp._release_targets()                # every delete throws; must still reset
     assert bp._targets is None

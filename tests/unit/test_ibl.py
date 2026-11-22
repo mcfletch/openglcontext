@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.passes import ibl
 from OpenGLContext.loaders import hdr, resolver
 
@@ -175,9 +176,11 @@ class TestGLContextPresent:
 
 class TestFloatRenderProbe:
     def test_missing_immutable_storage_fails_probe(self, monkeypatch):
-        """No glTexStorage2D entry point -> the 'full' path cannot run."""
-        monkeypatch.setattr(ibl, 'glTexStorage2D', None)
-        assert ibl._run_float_render_capability_probe() is False  # noqa: SLF001 the capability probe with its entry point missing
+        """A context without immutable texture storage -> the 'full' path cannot run."""
+        without = RenderCapabilities.from_strings('3.3')
+        assert not without.has('immutable_storage')
+        monkeypatch.setattr(RenderCapabilities, 'detect', classmethod(lambda cls, *a, **k: without))
+        assert ibl._run_float_render_capability_probe() is False  # noqa: SLF001 the capability probe on a context without storage
 
     def test_no_context_defers_and_reports_capable(self, monkeypatch):
         """With no current context the probe is deferred (returns True, uncached)

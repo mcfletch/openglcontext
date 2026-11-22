@@ -40,7 +40,7 @@ def _clear_rect(rect, colour):
 
 
 def _texture_pixels(buffer):
-    return immediate.read_texture_rgba(buffer.tex, buffer.w, buffer.h, floats=False)[..., :3]
+    return buffer.tex.read(floats=False)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')

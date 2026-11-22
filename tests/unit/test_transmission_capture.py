@@ -32,13 +32,24 @@ class _GL:
         monkeypatch.setattr(
             capture, 'glGetFramebufferAttachmentParameteriv',
             lambda *_args: GL_FRAMEBUFFER_DEFAULT if has_back_buffer else capture.GL_NONE)
-        for name in ('glBindTexture', 'glCopyTexSubImage2D', 'glGenerateMipmap'):
-            monkeypatch.setattr(transmission, name, lambda *_args, **_named: None)
+
+
+class _Texture:
+    """What the buffer copies into: it takes the copy and the mips and does nothing with them."""
+
+    def copy_from_framebuffer(self, *_args, **_named):
+        return None
+
+    def generate_mipmaps(self):
+        return None
+
+    def unbind(self):
+        return None
 
 
 def _buffer():
     b = TransmissionBuffer.__new__(TransmissionBuffer)
-    b.tex, b.w, b.h = 7, 4, 4
+    b.tex, b.w, b.h = _Texture(), 4, 4
     return b
 
 

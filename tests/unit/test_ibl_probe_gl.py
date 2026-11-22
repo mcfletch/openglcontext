@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 
+from OpenGLContext.backends.common import resources as common_resources
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import IBLProbe
 
@@ -140,10 +141,10 @@ class TestDefensiveTeardown:
         probe = IBLProbe()
         probe.ensure_built()
 
-        def boom(_ids):
+        def boom(_texture):
             raise RuntimeError("delete failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         probe.release()               # must not raise
         assert probe.env is None
         assert probe.brdf is None
@@ -156,9 +157,7 @@ class TestCapabilityProbeDefensive:
         def boom(*_a, **_k):
             raise RuntimeError("simulated immutable-storage failure")
 
-        # a function object is truthy, so the `not glTexStorage2D` early-out is
-        # skipped and the probe reaches the trial-allocation try/except.
-        monkeypatch.setattr(ibl, 'glTexStorage2D', boom)
+        monkeypatch.setattr(ibl.resources, 'create_texture', boom)
         assert ibl._run_float_render_capability_probe() is False
 
 
@@ -211,7 +210,7 @@ class TestBuildDefensive:
         def boom(*_a, **_k):
             raise RuntimeError("teardown delete failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         monkeypatch.setattr(ibl, 'glDeleteProgram', boom)
         probe = IBLProbe()
         try:

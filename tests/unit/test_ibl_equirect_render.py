@@ -41,8 +41,7 @@ def _striped_equirect(h=64, w=128):
 
 
 def _read_cube_face(tex, face_offset, size):
-    return immediate.read_texture_rgba(
-        tex, size, size, target=GL_TEXTURE_CUBE_MAP_POSITIVE_X + face_offset)[..., :3]
+    return tex.read(layer=face_offset)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')
