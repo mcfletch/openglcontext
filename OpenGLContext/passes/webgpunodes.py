@@ -271,13 +271,14 @@ class VertexRing:
 DISPLAY_BYTES = 48
 
 
-def display_block(frame: NodeFrame) -> bytes:
+def display_block(frame: NodeFrame, scene_fog_only: bool = False) -> bytes:
     """The display and fog of ``frame`` as the three ``vec4`` of ``layer_display.wgsl``'s ``LayerDisplay``.
 
     The rows are ``(exposure, tone curve code, 1 where colours are written encoded to sRGB, 1 for a document)``,
-    the fog colour with its density, and the fog mode in x.
+    the fog colour with its density, and the fog mode in x.  With ``scene_fog_only`` the fog is the scene's own Fog and none where the scene binds
+    none, which is how a volume and a grid are fogged; a layer is fogged by the engine's haze where there is no Fog.
     """
-    mode, density, colour = frame.fog
+    mode, density, colour = frame.fog if frame.fog_bound or not scene_fog_only else (0, 0.0, (0.0, 0.0, 0.0))
     return np.array([
         frame.exposure, frame.tone, 1.0 if frame.linear else 0.0, 1.0 if frame.document else 0.0,
         colour[0], colour[1], colour[2], density,

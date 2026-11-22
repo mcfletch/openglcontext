@@ -1299,7 +1299,7 @@ the styles generated from `volumestyles.Plan` by `passes/volumewgsl.py` (the blo
 `passes/volumemath.py` holds the box and the block's members both passes read. The scene depth is the frame's own `depth24plus` buffer held read-only in the volume's pass (`Frame.render_pass(depth_read_only=True)`,
 `DepthOps.read_only`, `NodeDraw.reads_depth`, the `sampled` step of `plan_steps`) and bound as a `texture_depth_2d`: no copy, no extra target, one more pass begin for each run of volumes; a depth-as-colour
 pre-pass or a second colour target would write the whole view's depth again, and `copy_texture_to_texture` of a depth texture needs `depth32float` for every frame. A pick draws the march into the pick targets
-(`NodeDraw.pick`). `PartState.restrict` had dropped the walk's layer nodes and levelled nodes from each layer and each generated texture's drawing; it keeps them. Fifty parity scenes within 2 of 255 (mean under 0.45; the bloom
+(`NodeDraw.pick`). `PartState.restrict` had dropped the walk's layer nodes and levelled nodes from each layer and each generated texture's drawing; it keeps them. Fifty-one parity scenes within 2 of 255 (mean under 0.45; the bloom
 of a tone-mapped volume within 4), eight pick scenes agree with GL within 1e-4 in depth. Radeon 8060S, 1280 by 720, 128 voxels a side, three alternating runs: default style GL 1.47 ms, WebGPU 1.04; tone mapped 1.86 and 1.17; shaded 1.62 and 1.17;
 isosurface 1.27 and 1.07; maximum projection 2.42 and 1.36.
 

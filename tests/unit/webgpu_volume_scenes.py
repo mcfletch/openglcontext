@@ -328,6 +328,12 @@ def a_volume_in_a_rendered_texture():
     return lit(sheet)
 
 
+def far_away():
+    """2 km from the camera, where the engine's aerial haze would be a third of the colour if a volume took it: GL fogs a volume by the scene's Fog alone."""
+    return [basenodes.Viewpoint(position=(0, 0, 2000.0), fieldOfView=0.2), basenodes.Background(skyColor=[(0, 0, 0)]),
+            volume(dimensions=(300, 300, 300), style=x3d.ToneMappedVolumeStyle()), basenodes.DirectionalLight(direction=(-0.4, -0.5, -1.0))]
+
+
 def in_fog():
     return lit(basenodes.Fog(color=(0.6, 0.65, 0.8), fogType='EXPONENTIAL', visibilityRange=12), volume(style=x3d.ToneMappedVolumeStyle()))
 
@@ -399,6 +405,7 @@ SCENES = {
     'volume among blended shapes': a_volume_among_blended_shapes,
     'volume lit by a scoped light': a_light_that_lights_one_volume,
     'volume in a rendered texture': a_volume_in_a_rendered_texture,
+    'volume far from the camera': far_away,
     'volume in fog': in_fog,
     'volume in linear fog': in_linear_fog,
     'volume in an orthographic view': an_orthographic_view,

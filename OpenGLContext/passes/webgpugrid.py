@@ -26,8 +26,6 @@ GRID_BYTES = 2 * 64 + webgpunodes.DISPLAY_BYTES
 _GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
 #: A vertex: a position and a colour.
 _LAYOUT = rhi.VertexLayout(24, (rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)))
-#: The fog of a frame whose scene binds none: the lines are not hazed.
-_NO_FOG = (0, 0.0, (0.0, 0.0, 0.0))
 
 _SHADER: Optional[str] = None
 
@@ -73,9 +71,8 @@ class GridDrawer(NodeDrawer):
             return []
         rows = self.node.vertices(found)
         buffer, first = self.vertices.add(frame.serial, rows)
-        shown = webgpunodes.NodeFrame(**{**frame.__dict__, 'fog': frame.fog if frame.fog_bound else _NO_FOG})
         self.ring.begin(frame.serial)
-        block, offset = self.ring.add(webgpuscene.matrix_bytes(frame.model_view) + webgpuscene.matrix_bytes(frame.clip) + webgpunodes.display_block(shown))
+        block, offset = self.ring.add(webgpuscene.matrix_bytes(frame.model_view) + webgpuscene.matrix_bytes(frame.clip) + webgpunodes.display_block(frame, scene_fog_only=True))
         count = len(rows)
 
         def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:

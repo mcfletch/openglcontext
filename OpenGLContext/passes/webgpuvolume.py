@@ -188,7 +188,7 @@ class VolumeDrawer(NodeDrawer):
         records = list(frame.lights)[:volumemath.MAX_LIGHTS] if plan.lights else []
         mask = int(frame.scopes.mask(path)) if frame.scopes is not None and records else 0
         lights = b''.join(record.pack() for record in records).ljust(volumemath.MAX_LIGHTS * volumewgsl.LIGHT_BYTES, b'\0')
-        return (bytes(values.data) + webgpunodes.display_block(frame)
+        return (bytes(values.data) + webgpunodes.display_block(frame, scene_fog_only=True)
                 + np.array([len(records), mask & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + lights)
 
     def group(self, program: _Program, pipeline: rhi.Pipeline, buffer: rhi.Buffer, voxels: _Held, depth: rhi.Texture,
