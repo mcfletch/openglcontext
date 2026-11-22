@@ -15,12 +15,9 @@ from typing import Any, Optional
 
 import numpy as np
 from vrml import field
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawElementsInstanced,
-)
 from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BufferUsage, VertexFormat
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     load_program, texture_rgba, delete_gl, setup_instance_attribs,
@@ -29,6 +26,7 @@ from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
 from OpenGLContext.scenegraph.vegetation.gpucull import GPUCulledRows, gpu_cull_is_available
 from OpenGLContext.scenegraph.terrain.splat import DEFAULT_SUN
+from OpenGLContext.render import draws
 
 
 class InstancedMeshLOD(InstancedVegBase):
@@ -283,8 +281,7 @@ class InstancedMeshLOD(InstancedVegBase):
                     if s["cull"] is not None:
                         s["cull"].draw_elements(copies, number)
                     else:
-                        glDrawElementsInstanced(GL_TRIANGLES, cnt, GL_UNSIGNED_INT, None,
-                                                n * copies)
+                        draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, cnt, instances=n * copies)
         resources.unbind_vertex_array()
 
 

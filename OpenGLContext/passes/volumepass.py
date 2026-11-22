@@ -28,7 +28,7 @@ from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CompareFunction, DepthState
+from OpenGLContext.render.device import CompareFunction, DepthState, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
@@ -36,6 +36,7 @@ from OpenGLContext.render.device import (
 )
 from OpenGLContext.render.resources import BufferObject, TextureObject, VertexArrayObject
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
+from OpenGLContext.render import draws
 
 __all__ = ['MAX_STEPS', 'box_corners', 'box_size', 'OpaqueDepth', 'OpaqueDepths', 'VolumePassMixin', 'VolumePrograms',
            'draw', 'frame_lights',
@@ -372,13 +373,13 @@ def _draw_picked(block: uniforms.BlockState) -> None:
     disable_object_id_blend()
     pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
     try:
-        GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(_CUBE))
         pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
         pipeline.set_color_mask(ColorMask.NONE, 0)
         pipeline.set_depth(DepthState(True, CompareFunction.LESS_EQUAL))
         block.set('uPickPass', 1)
         block.commit()
-        GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(_CUBE))
     finally:
         pipeline.set_color_mask(ColorMask.ALL, 0)
         pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
@@ -454,7 +455,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         if picking:
             _draw_picked(block)
         else:
-            GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(_CUBE))
     finally:
         resources.unbind_vertex_array()
         pipeline.apply(pipeline.snapshot().but(depth=before.depth or DepthState(), blend=before.blend))

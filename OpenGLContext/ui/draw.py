@@ -29,9 +29,8 @@ import math
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import GL_TRIANGLES, glDrawArrays
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CullMode, DepthState
+from OpenGLContext.render.device import CullMode, DepthState, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, programs, resources, uniforms
@@ -44,6 +43,7 @@ import numpy as np
 
 from OpenGLContext.ui.geometry import Rect
 from OpenGLContext.ui.pictures import PictureCache
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -353,7 +353,7 @@ class OverlayRenderer:
         self._vbo.replace(data)
         self._bind_texture(TextureKind.TEXTURE_2D, self._white if self._texture is None else self._texture, 0)
         self._pipeline.set_blend(BLEND_ADDITIVE if self._mode == self.ADD else BLEND_ALPHA)
-        glDrawArrays(GL_TRIANGLES, 0, len(self._vertices) // _STRIDE)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self._vertices) // _STRIDE)
         self._vertices = []
 
     # -- primitives the widgets use ---------------------------------------

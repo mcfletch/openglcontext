@@ -181,7 +181,7 @@ class TestConvolvingALayer:
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_CULL_FACE)
         GL.glEnable(GL.GL_BLEND)
-        render_state.cache().forget()        # state set by calls of the API's own is not what the cache remembers
+        render_state.cache().forget()      # the calls above changed state behind the cache's memo
         try:
             assert probe.convolve(probe.env.id, 1)
             assert int(GL.glGetIntegerv(GL.GL_CURRENT_PROGRAM)) == program

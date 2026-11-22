@@ -19,11 +19,10 @@ import math
 from typing import Any, Optional, Protocol
 
 import numpy as np
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawArraysInstanced, glDrawElementsInstanced,
-)
 
 from OpenGLContext import frustum as frustums
+from OpenGLContext.render import draws
+from OpenGLContext.render.device import PrimitiveTopology
 
 __all__ = ['CLUSTER_ROWS', 'DISC_MARGIN_METRES', 'MARGIN_METRES', 'MIN_TRIANGLES',
            'CulledRows']
@@ -171,12 +170,12 @@ class CulledRows:
 
         ``copies`` is how many times over each instance is drawn in a shared draw of views.
         """
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 3 * self.triangles, int(self.buffer.count) * copies)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3 * self.triangles, 0, int(self.buffer.count) * copies)
 
     def draw_elements(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 one part is drawn
         """Draw the rows streamed as indexed triangles, from the vertex array bound."""
-        glDrawElementsInstanced(GL_TRIANGLES, 3 * self.triangles, GL_UNSIGNED_INT, None,
-                                int(self.buffer.count) * copies)
+        draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3 * self.triangles,
+                            instances=int(self.buffer.count) * copies)
 
     def release(self) -> None:
         """Let go of what this holds on the GPU, which is nothing: the buffer is its owner's."""

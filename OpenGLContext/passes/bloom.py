@@ -24,9 +24,8 @@ from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import GL_TRIANGLES, glDrawArrays
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import DepthState
+from OpenGLContext.render.device import DepthState, PrimitiveTopology
 from OpenGLContext.render import blocks, programs, resources, targets, uniforms
 from OpenGLContext.render.device import (
     ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TextureDescription,
@@ -37,6 +36,7 @@ from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -312,7 +312,7 @@ class BloomPass(object):
                 programs.use_program(chain.bright)
                 self._bind_tex(chain.bright, 'scene', held.scene_tex, 0)
                 self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
-                glDrawArrays(GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
                 # 2. separable Gaussian blur, ping-ponging between the two half-res
                 # targets in the same pass, which puts the framebuffer back once. Every
@@ -327,7 +327,7 @@ class BloomPass(object):
                     dx = (1.0 / bw) if horizontal else 0.0
                     dy = 0.0 if horizontal else (1.0 / bh)
                     self._draw_values(region, half_bounds, direction=(dx, dy))
-                    glDrawArrays(GL_TRIANGLES, 0, 3)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
                     src, dst = dst, src
                 blurred = src
 
@@ -347,7 +347,7 @@ class BloomPass(object):
                     scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
                 drawing.set_viewport(*tile)
                 self._draw_values(region, half_bounds, strength=self.STRENGTH)
-                glDrawArrays(GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
         resources.unbind_vertex_array()
         programs.use_program(0)

@@ -13,7 +13,7 @@ from OpenGLContext.passes import glstate, tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render import targets as render_targets
-from OpenGLContext.render.device import CullMode
+from OpenGLContext.render.device import CullMode, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureKind, VertexFormat, WrapMode,
@@ -21,6 +21,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.passes.shadersource import preprocess_shader
 from OpenGLContext.scenegraph import bindable, imagetexture
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION, LOC_TEXCOORD
+from OpenGLContext.render import draws
 
 
 #: How a side is sampled: smooth, mipmapped because it is seen at every scale as the
@@ -192,7 +193,7 @@ class _CubeBackground( object ):
             try:
                 for index, tex in textures:
                     tex.gpu.bind()
-                    glDrawArrays(GL_TRIANGLE_FAN, index * 4, 4)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_FAN, 4, index * 4)
             finally:
                 resources.bind_texture(TextureKind.TEXTURE_2D, 0)
                 vao.unbind()

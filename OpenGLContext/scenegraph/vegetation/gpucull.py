@@ -23,16 +23,14 @@ from collections.abc import Sequence
 from typing import Any, Optional, Protocol
 
 import numpy as np
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawArraysIndirect, glDrawElementsIndirect,
-)
 from OpenGLContext.render import blocks, programs, resources, uniforms
-from OpenGLContext.render.device import BufferHint, BufferUsage
+from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology
 from OpenGLContext.render.programs import MemoryBarrier
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, InstanceBuffer
 from OpenGLContext.scenegraph.vegetation.viewcull import CulledRows, Disc
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -258,13 +256,13 @@ class GPUCulledRows:
         """Draw the instances kept as triangles read in order, from the vertex array bound."""
         assert self._command is not None
         self._command.bind()
-        glDrawArraysIndirect(GL_TRIANGLES, ctypes.c_void_p(part * COMMAND_BYTES))
+        draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, part * COMMAND_BYTES)
 
     def draw_elements(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
         """Draw the instances kept as indexed triangles, from the vertex array bound."""
         assert self._command is not None
         self._command.bind()
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, ctypes.c_void_p(part * COMMAND_BYTES))
+        draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, part * COMMAND_BYTES, IndexFormat.UINT32)
 
     def vertex_count(self, part: int = 0) -> int:
         """The vertices each instance of ``part`` is drawn with."""

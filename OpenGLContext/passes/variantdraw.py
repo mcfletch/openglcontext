@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, Optional
 
-from OpenGLContext.passes import shaderfeatures
+from OpenGLContext.passes import shaderfeatures, shapestate
 from OpenGLContext.scenegraph import rendermodes
 
 __all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'VariantSelection']
@@ -90,6 +90,10 @@ class VariantSelection:
 
     def variant_of_group(self, group: Any) -> Any:
         """The variant an instanced group is made with: the parts any of its members needs"""
+        stamp = shapestate.generation()
+        held = group.needs
+        if held is not None and held[0] == stamp:
+            return self._variant_for(held[1])
         needs: frozenset[str] = frozenset()
         seen: set[Any] = set()
         for member in group.members:
@@ -98,6 +102,7 @@ class VariantSelection:
                 continue
             seen.add(appearance)
             needs |= shaderfeatures.shape_needs(member[5])
+        group.needs = (stamp, needs)
         return self._variant_for(needs)
 
     def program_key(self, record: Sequence[Any]) -> Any:

@@ -19,17 +19,18 @@ from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
+import operator
 import threading
 import weakref
 from types import MappingProxyType
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, NamedTuple, Optional, TYPE_CHECKING
+from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
 
 from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,billboard,layering
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import glstate
+from OpenGLContext.passes import glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGL.GL import *
@@ -87,7 +88,7 @@ log = logging.getLogger( __name__ )
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
     from OpenGLContext.passes.flateffects import Lighting
-    from OpenGLContext.passes.instancing import Batchers
+    from OpenGLContext.passes.instancing import Batchers, Classifier
     from OpenGLContext.passes.uploadbudget import UploadBudget
     from OpenGLContext.passes.renderfailures import RenderFailureLog
     from OpenGLContext.passes.renderstats import RenderStats
@@ -211,6 +212,66 @@ class GatheredPaths( NamedTuple ):
     drawing: numpy.ndarray
 
 
+class WalkedPath( NamedTuple ):
+    """What the walk of the scene keeps of one path between frames."""
+
+    node: Any
+    #: The path's matrix as the transform cache handed it over: the path has not moved while it is the same object.
+    matrix: Any
+    #: The matrix the node is placed with: ``matrix``, or that placed from the node's own origin.
+    own: Any
+    volume: Any
+    bounded: bool
+    drawing: bool
+    #: Whether the entry is read again from the matrix and the volume alone.
+    kept: bool
+    #: The corners ``volume`` answered, which it answers as the same object until its extent changes.
+    corners: Any
+    #: The node's state (:mod:`OpenGLContext.passes.shapestate`) the entry was made from.
+    state: Any
+
+    def unchanged( self ) -> bool:
+        """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
+        if not self.kept or shapestate.state_of( self.node ) is not self.state:
+            return False
+        volume = boundingvolume.getCachedVolume( self.node )
+        if volume is not self.volume:
+            return False
+        if volume is None:
+            return True
+        try:
+            return bool( volume.getPoints() is self.corners )
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return False
+
+
+class WalkMemo:
+    """The walk of the scene one frame made, kept for the frames that follow
+
+    A scene that is not being edited has the same paths in the same places
+    from frame to frame. The walk is made again for a path whose matrix, volume
+    or shape state is not what it was, and every other path keeps its entry
+    (:class:`WalkedPath`) and its rows of the frame's arrays. The table the
+    walk answers is the one before while no path changed.
+    """
+
+    __slots__ = ('entries', 'matrices', 'nodes', 'paths', 'points', 'result')
+
+    def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
+        self.paths = list( paths )
+        self.nodes = [path[-1] for path in paths]
+        self.entries: list[Optional[WalkedPath]] = [None] * len( self.paths )
+        self.points = points
+        self.matrices = matrices
+        self.result: Optional[GatheredPaths] = None
+
+    def fits( self, paths: Sequence[Any], points: Any, matrices: Any ) -> bool:
+        """Whether the walk was made over these paths, into these arrays"""
+        held = self.paths
+        return (self.points is points and self.matrices is matrices and len( held ) == len( paths )
+                and all( map( operator.is_, held, paths ) ))
+
+
 class SGObserver( object ):
     """Observer of a scenegraph that creates a flat set of paths
 
@@ -232,6 +293,8 @@ class SGObserver( object ):
     #: The ``(N,8,4)`` array :meth:`_boundingArrays` stacks corners into, kept
     #: so a frame allocates nothing for a scene whose size has not changed.
     _pointsBuffer: Optional[Any] = None
+    #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
+    _walk: Optional['WalkMemo'] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
@@ -992,18 +1055,34 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # Default VRML background is black
             render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
-    def batchingFunctions(self) -> Batchers:
-        """The ``(key, instanceable)`` functions an instance grouping is made with.
+    def classifier(self) -> Classifier:
+        """The function that answers a shape's ``(key, instanceable)`` for an instance grouping.
 
-        A pass that remembers them per shape (the PBR pass's ``batchers``)
-        offers those; otherwise the pass's own ``_instanceKey`` and
-        ``_instanceable``.
+        The answer is the pass's own :meth:`_instanceKey` and :meth:`_instanceable`, kept on the
+        shape's state (:mod:`OpenGLContext.passes.shapestate`) under this class of pass and the
+        content-collapse setting it was asked with, so a shape no field has touched is asked once.
         """
-        batchers = getattr(self, 'batchers', None)
-        if batchers is not None:
-            functions: Batchers = batchers()
-            return functions
-        return self._instanceKey, self._instanceable
+        from OpenGLContext.passes.instancing import instance_collapse_is_enabled  # noqa: PLC0415 kept with its use
+        kind = (type(self), instance_collapse_is_enabled())
+
+        def compute(shape: Any) -> tuple[Any, bool]:
+            key = self._instanceKey(shape)
+            return key, key is not None and bool(self._instanceable(shape))
+
+        def classify(shape: Any) -> tuple[Any, bool]:
+            if shapestate.has_state(shape):
+                return shapestate.state_of(shape).batched(kind, shape, compute)
+            return compute(shape)
+        return classify
+
+    def batchers(self) -> Batchers:
+        """The ``(key, instanceable)`` functions of :meth:`classifier`, for a grouping made from two"""
+        classify = self.classifier()
+        return (lambda shape: classify(shape)[0]), (lambda shape: classify(shape)[1])
+
+    def batchingFunctions(self) -> Batchers:
+        """The ``(key, instanceable)`` functions an instance grouping is made with"""
+        return self.batchers()
 
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of the opaque records ahead of the lit draws; the count drawn
@@ -1065,12 +1144,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # so it draws reading no reflection.
         self.clearPlanarReflection()
         if getattr(self, 'instancing_enabled', False):
-            from OpenGLContext.passes.instancing import GroupingBackoff, build_instance_groups
+            from OpenGLContext.passes.instancing import GroupingBackoff, GroupMemo, build_instance_groups
             backoff = self.__dict__.get('_groupingBackoff')
             if backoff is None:
                 backoff = self.__dict__['_groupingBackoff'] = GroupingBackoff()
+            memo = self.__dict__.get('_groupMemo')
+            if memo is None:
+                memo = self.__dict__['_groupMemo'] = GroupMemo()
             if backoff.due():
-                key, instanceable = self.batchingFunctions()
                 # One draw has one light mask, so records the scoped lights reach
                 # differently are batched apart, and a clipped record is drawn
                 # by itself.
@@ -1078,10 +1159,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 groups, single_recs = build_instance_groups(
                     [rec for (_i, rec) in opaque],
                     min_instances=self.instanceMinimum(),
-                    key=key,
-                    instanceable=instanceable,
+                    classify=self.classifier(),
                     apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
                     if scopes or self.clipPlanes else None,
+                    memo=memo,
                 )
                 backoff.found(bool(groups))
             else:
@@ -1940,49 +2021,75 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             matrices = zeros( (count, 4, 4), 'd' )
             if not fresh:
                 self._matrixBuffer = matrices
-        nodes: list[Any] = []
-        own: list[Any] = []
-        volumes: list[Any] = []
-        bounded: list[bool] = []
-        drawing: list[bool] = []
+        walk = None if fresh else self._walk
+        if walk is not None and not walk.fits( paths, points, matrices ):
+            walk = None
+        if walk is None:
+            walk = WalkMemo( paths, points, matrices )
+            if not fresh:
+                self._walk = walk
+        walked = walk.entries
+        changed = False
         for index, path in enumerate( paths ):
-            node = path[-1]
-            nodes.append( node )
-            matrix = path.transformMatrix()
+            held = walked[index]
+            # A shape no field has touched is where it was while its matrix is the one it had, and
+            # its volume is the one it had with the corners it had.
+            if held is not None and path.transformMatrix() is held.matrix and held.unchanged():
+                continue
+            walked[index] = self._walkPath( index, path, points, matrices )
+            changed = True
+        if not changed and walk.result is not None:
+            return walk.result
+        entries = cast( 'list[WalkedPath]', walked )
+        result = GatheredPaths(
+            list(paths), walk.nodes, matrices, [entry.own for entry in entries],
+            [entry.volume for entry in entries], points,
+            array( [entry.bounded for entry in entries], dtype=bool ),
+            array( [entry.drawing for entry in entries], dtype=bool ),
+        )
+        walk.result = result
+        return result
+
+    def _walkPath( self, index: int, path: Any, points: Any, matrices: Any ) -> 'WalkedPath':
+        """What the walk keeps of one path: its matrices, volume and corners, written into row ``index``"""
+        node = path[-1]
+        raw = matrix = path.transformMatrix()
+        stateful = shapestate.stateful( node )
+        state = None
+        if stateful:
+            state = shapestate.state_of( node )
+            origin = state.origin
+            nothing = not state.drawing
+        else:
             placing = getattr( node, 'meshOrigin', None )
             origin = placing() if placing is not None else None
-            if origin is not None:
-                matrix = self.placedMatrix( path, matrix, origin )
-            own.append( matrix )
-            matrices[index] = matrix
-            nothing = getattr( node, 'drawsNothing', None )
-            if nothing is not None and nothing():
-                volumes.append( None )
-                bounded.append( False )
-                drawing.append( False )
-                continue
-            drawing.append( True )
-            if origin is not None:
-                volume = node.meshVolume( self )
-            else:
-                volume = node.boundingVolume( self ) if hasattr(
-                    node, 'boundingVolume' ) else None
-            volumes.append( volume )
-            corners = None
-            if volume is not None:
-                try:
-                    corners = asarray( volume.getPoints(), 'f' )
-                except (AttributeError, boundingvolume.UnboundedObject):
-                    corners = None
-            if corners is not None and corners.shape == (8, 4):
-                points[index] = corners
-                bounded.append( True )
-            else:
-                bounded.append( False )
-        return GatheredPaths(
-            list(paths), nodes, matrices, own, volumes, points,
-            array( bounded, dtype=bool ), array( drawing, dtype=bool ),
-        )
+            drawsNothing = getattr( node, 'drawsNothing', None )
+            nothing = drawsNothing is not None and drawsNothing()
+        if origin is not None:
+            matrix = self.placedMatrix( path, matrix, origin )
+        matrices[index] = matrix
+        if nothing:
+            return WalkedPath( node, raw, matrix, None, False, False, False, None, state )
+        if origin is not None:
+            volume = node.meshVolume( self )
+        else:
+            volume = node.boundingVolume( self ) if hasattr(
+                node, 'boundingVolume' ) else None
+        corners = None
+        found = None
+        if volume is not None:
+            try:
+                found = volume.getPoints()
+                corners = asarray( found, 'f' )
+            except (AttributeError, boundingvolume.UnboundedObject):
+                corners = None
+        has_corners = corners is not None and corners.shape == (8, 4)
+        if has_corners:
+            points[index] = corners
+        # Only a shape drawn from its own coordinates with a volume it holds is read again from its
+        # matrix: a volume that is asked for each frame answers for the frame.
+        kept = stateful and origin is None and not nothing and boundingvolume.getCachedVolume( node ) is volume
+        return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:
         """`matrix` with the geometry's `origin` moved to first, in double precision

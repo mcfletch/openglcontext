@@ -216,8 +216,9 @@ simulation packages update.
        pure Python they share (``backends``). The engine's programs read their uniforms from
        std140 blocks that ``render.uniforms`` packs and the backends upload, make their
        buffers, textures, samplers and vertex arrays through ``render.resources``,
-       are compiled, linked and introspected through ``render.programs``, and draw into
-       render targets that a pass begins and ends through ``render.targets``.
+       are compiled, linked and introspected through ``render.programs``, are drawn with
+       ``render.draws``, and draw into render targets that a pass begins and ends through
+       ``render.targets``.
      - :doc:`Rendering APIs <renderapi>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's

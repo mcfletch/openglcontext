@@ -144,6 +144,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.backend` (the object that stands for one API),
 :mod:`~OpenGLContext.render.shading` (the shader text step),
 :mod:`~OpenGLContext.render.programs` (programs: compile, link, introspection, use),
+:mod:`~OpenGLContext.render.draws` (draws and meshes),
 :mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
 :mod:`~OpenGLContext.render.targets` (render targets, passes, read-backs, fences and timer queries),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
@@ -500,6 +501,64 @@ The GL and GLES backends share one implementation, ``backends/common/programs.py
 binding. A program is deleted with the context that made it current; ``VRML97``, X3D and the engine's
 own programs go through the same calls.
 
+
+.. _draws:
+
+Draws and meshes
+~~~~~~~~~~~~~~~~
+
+:mod:`OpenGLContext.render.draws` is how the engine puts primitives on the target. The verbs are those of
+:class:`~OpenGLContext.render.device.RenderPassEncoder`, in the GL family's order of arguments, and take the
+topology (:class:`~OpenGLContext.render.device.PrimitiveTopology`) at each draw:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Function
+     - What it draws
+   * - ``draw_arrays(topology, count, first=0, instances=1, first_instance=0)``
+     - ``count`` vertices of the bound vertex inputs from ``first``.
+   * - ``draw_elements(topology, count, format=UINT32, first_index=0, instances=1, base_vertex=0, first_instance=0)``
+     - ``count`` indices of the bound index buffer from index ``first_index``; ``base_vertex`` is added to each index.
+   * - ``draw_elements_from(topology, indices, instances=1)``
+     - Indices held in client memory; the compatibility profile's form, which only desktop GL has.
+   * - ``multi_draw_arrays(topology, firsts, counts)``, ``multi_draw_elements(topology, counts, first_indices, format, base_vertices)``
+     - Several ranges of one topology in one call where the API has such a call, and in a loop where it has not.
+   * - ``draw_indirect(topology, offset=0, indexed=None, buffer=None)``
+     - The arguments held in the indirect buffer at ``offset``; ``indexed`` is the index format of an indexed draw.
+
+``PrimitiveTopology.from_mode(n)`` and ``IndexFormat.from_component_type(n)`` read the numbers glTF gives
+primitive modes (0 points to 6 triangle fan, 14 patches) and index types (5123, 5125), which the geometry
+nodes carry. ``LINE_LOOP``, ``TRIANGLE_FAN`` and ``PATCH_LIST`` are the GL family's; WebGPU raises
+:class:`~OpenGLContext.render.device.DeviceUnavailable` for them.
+
+An argument the API cannot honour raises ``DeviceUnavailable``: a base vertex without the ``base_vertex``
+capability (ES before 3.2), an indirect draw without ``indirect_draw`` (ES before 3.1, GL before 4.0) and a
+``first_instance`` on ES, which has no such draw. The multi-draw calls of desktop GL
+(``glMultiDrawArrays``, ``glMultiDrawElements`` and ``glMultiDrawElementsBaseVertex``) are one call there; ES
+3 has none, and its multi-draw is a loop that draws the same picture.
+
+``create_mesh(topology, vertex_buffers, count, index_buffer=None, index_format=UINT32)`` makes a mesh: a
+vertex array on a GL-family backend that feeds the shader inputs of each ``(buffer, layout)`` pair and takes
+indices from the index buffer, bound once when the mesh is made. ``mesh.draw(instances=1, first=0, count=None,
+base_vertex=0, first_instance=0, keep_bound=False)`` binds it, draws and binds none, and is one call for the
+caller. A mesh whose API has no base-vertex draw points its per-vertex inputs ``base_vertex`` entries further
+into their buffers for the draw and back after it. ``mesh.set_instance_divisor(n)`` has each per-instance input
+serve ``n`` instances, which a shared draw of several views uses.
+
+On WebGPU ``backends.for_api('webgpu').draws(encoder)`` makes the same verbs over a render pass
+(``OpenGLContext.backends.webgpu.draws.PassDraws``), and its meshes hold their vertex buffers and index
+buffer and bind them to the pass at each draw; ``mesh.layouts()`` is what the pipeline that draws it is
+made with. Base vertex and first instance are core WebGPU, and an indirect draw reads a buffer made with the
+``INDIRECT`` usage.
+
+The GL and GLES backends share one implementation, ``backends/common/draws.py``, over their own binding.
+
+A geometry's draw during a frame (``OpenGLContext.multiview.strategy.draw_arrays`` and ``draw_elements``,
+which draw once for every view a shared draw serves) calls the verbs of the frame's backend, which the
+shader program holds as ``draw_backend`` from ``begin_frame``. Outside a frame the module functions find the
+current backend at each call.
 
 .. _pipeline-state:
 

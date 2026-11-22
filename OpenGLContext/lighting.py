@@ -20,6 +20,8 @@ frame's lights, and the material views ask :func:`x3d_lit`.
 from typing import Any
 
 from vrml import protofunctions
+
+from OpenGLContext.passes import shapestate
 from vrml.x3d.scene import X3DScene
 
 __all__ = ['MODELS', 'in_document', 'model', 'scene_x3d_lit', 'use', 'x3d_lit']
@@ -35,7 +37,9 @@ def use(chosen: str) -> None:
     global _current
     if chosen not in MODELS:
         raise ValueError('lighting is one of %s, not %r' % (MODELS, chosen))
-    _current = chosen
+    if chosen != _current:
+        _current = chosen
+        shapestate.environment_changed()
 
 
 def model() -> str:

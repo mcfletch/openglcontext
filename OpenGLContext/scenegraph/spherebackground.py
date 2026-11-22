@@ -27,9 +27,10 @@ from OpenGLContext.passes import glstate, tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render import targets as render_targets
-from OpenGLContext.render.device import BlendFactor, BlendState, CullMode
+from OpenGLContext.render.device import BlendFactor, BlendState, CullMode, PrimitiveTopology
 from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
+from OpenGLContext.render import draws
 import bisect
 
 
@@ -518,7 +519,7 @@ class _SphereBackground( object ):
             segment_size = vertex_count // int(SEGMENTS)
             with blended(alpha):
                 for i in range(int(SEGMENTS)):
-                    glDrawArrays(GL_TRIANGLE_STRIP, i * segment_size, segment_size)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, segment_size, i * segment_size)
 
             programs.use_program(0)
 

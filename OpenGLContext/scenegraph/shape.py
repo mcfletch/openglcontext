@@ -11,6 +11,7 @@ from OpenGLContext.render import programs
 from vrml.vrml97 import basenodes
 from vrml import field, node, protofunctions
 from OpenGLContext import lighting
+from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph import boundingvolume, drawproperties, polygonsort, rendermodes, texgen
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.texturelayers import is_layered, texture_layers
@@ -512,7 +513,14 @@ class Shape(basenodes.Shape):
                     or getattr(self.geometry, 'blendsInOrder', False))
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
-        """Produce the sorting key for this shape's appearance/shaders/etc"""
+        """Produce the sorting key for this shape's appearance/shaders/etc
+
+        An opaque shape that draws no texture of its own has the same key every
+        frame, which its state (:mod:`OpenGLContext.passes.shapestate`) holds.
+        """
+        fixed = shapestate.state_of(self).sort_fixed
+        if fixed is not None:
+            return fixed
         if self.drawnAppearance:
             key = self.drawnAppearance.sortKey(mode, matrix)
         else:

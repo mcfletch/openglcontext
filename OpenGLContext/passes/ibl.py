@@ -24,7 +24,7 @@ rasteriser fallback and the degraded tier, and is a correct fix in its own right
 from __future__ import annotations
 
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CullMode, DepthState
+from OpenGLContext.render.device import CullMode, DepthState, PrimitiveTopology
 from OpenGLContext.render import immediate
 import os
 import logging
@@ -36,7 +36,7 @@ import numpy as np
 from OpenGL.GL import (
     GL_TRIANGLES, GL_TEXTURE_2D,
     GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND,
-    glDrawArrays, glEnable, glDisable, glIsEnabled,
+    glEnable, glDisable, glIsEnabled,
     glGetString, GL_VERSION,
 )
 from OpenGLContext.render import blocks, programs, resources, targets, uniforms
@@ -50,6 +50,7 @@ from OpenGLContext.render.targets import RenderTarget
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -633,7 +634,7 @@ class IBLProbe(object):
                 block = _block()
                 block.set('faceIndex', face)
                 block.commit()
-                glDrawArrays(GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
     def _build_env_cube(self, target: RenderTarget, env_prog: int) -> None:
         """Build the environment cube (mip-chained) from the best available source.
@@ -728,7 +729,7 @@ class IBLProbe(object):
         target.set_color(0, TextureTarget(brdf))
         with target.begin([ColorOps(load=LoadOp.DONT_CARE)], viewport=(0, 0, self.LUT_SIZE, self.LUT_SIZE)):
             programs.use_program(brdf_prog)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
     def _build(self) -> None:
         # The build draws through a private target and disables depth+cull. If

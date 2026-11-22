@@ -19,6 +19,8 @@ from OpenGLContext.render.device import (
     BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
 from OpenGLContext.arrays import array
+from OpenGLContext.render import draws
+from OpenGLContext.render.device import PrimitiveTopology
 import numpy as np
 import io
 import logging
@@ -381,7 +383,7 @@ class ShaderTextRenderer:
 
         # Draw all character quads
         num_vertices = len(vertices) // 5
-        glDrawArrays(GL_TRIANGLES, 0, num_vertices)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, num_vertices)
 
         # Disable text mode
         shader_program.set_text_mode(enabled=False)

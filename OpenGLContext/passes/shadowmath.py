@@ -18,6 +18,8 @@ from typing import Any, Optional, Union
 import numpy as np
 from vrml.vrml97 import transformmatrix
 
+from OpenGLContext.passes import shapestate
+
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray
 
@@ -468,7 +470,15 @@ def casts_shadow(node: Any) -> bool:
     Not where it says it does not (``castShadow = False``), and not where its
     material is an octahedral impostor: the card turns to face the camera in
     the lit pass only, and drawn from a light it would be a fixed rectangle.
+    A shape's answer is read from its state (:mod:`OpenGLContext.passes.shapestate`).
     """
+    if shapestate.has_state(node):
+        return shapestate.state_of(node).casts
+    return casts_shadow_afresh(node)
+
+
+def casts_shadow_afresh(node: Any) -> bool:
+    """:func:`casts_shadow`, worked out from the node's fields now"""
     if not getattr(node, 'castShadow', True):
         return False
     material = getattr(getattr(node, 'appearance', None), 'material', None)

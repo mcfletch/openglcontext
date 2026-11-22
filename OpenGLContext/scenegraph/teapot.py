@@ -18,7 +18,7 @@ a coarse mesh whose facets are meant to be seen, or one sized to match a
 technique's tolerances -- sets the ``steps`` field and takes distance out of it.
 """
 from OpenGLContext.render import immediate, resources
-from OpenGLContext.render.device import BufferUsage, VertexFormat
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -32,6 +32,7 @@ import logging
 from OpenGLContext import contextresources
 from OpenGLContext.scenegraph import tessellationlod
 from OpenGLContext.scenegraph.winding import apply_winding_cull
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_TEXCOORD, LOC_NORMAL, LOC_POSITION, LOC_TANGENT,
 )
@@ -457,7 +458,7 @@ class Teapot(nodetypes.Geometry, node.Node):
         if vao is None or count == 0:
             return
         vao.bind()
-        glDrawArrays(GL_TRIANGLES, 0, count)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, count)
         vao.unbind()
 
     # -- bounding volume ---------------------------------------------------

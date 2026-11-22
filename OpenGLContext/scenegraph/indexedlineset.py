@@ -13,8 +13,9 @@ from typing import Any, Optional
 from OpenGL.GL import *
 from OpenGLContext import displaylist
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferHint, VertexFormat
+from OpenGLContext.render.device import BufferHint, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_COLOR, LOC_POSITION, LOC_TEXCOORD,
 )
@@ -265,8 +266,8 @@ class IndexedLineSet(
 
         vao.bind()
         try:
-            for first, count in segments:
-                glDrawArrays(GL_LINE_STRIP, first, count)
+            draws.multi_draw_arrays(PrimitiveTopology.LINE_STRIP, [first for first, _count in segments],
+                                    [count for _first, count in segments])
         finally:
             vao.unbind()
 

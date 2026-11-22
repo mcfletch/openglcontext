@@ -28,7 +28,7 @@ from typing import Any, Optional
 
 from OpenGL import GL
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, PrimitiveTopology
 from OpenGLContext.render.state import ColorMask
 from OpenGLContext.render import blocks, programs, resources, targets, uniforms
 from OpenGLContext.render.device import (
@@ -36,6 +36,7 @@ from OpenGLContext.render.device import (
     TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render import draws
 from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
@@ -178,7 +179,7 @@ class OITTargets:
         composing = before.but(depth=None, blend=COMPOSE, attachment_masks=tuple(sorted(masks.items())))
         try:
             with pipeline.scoped(composing):
-                GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
         finally:
             resources.unbind_vertex_array()
             for unit in (1, 0):

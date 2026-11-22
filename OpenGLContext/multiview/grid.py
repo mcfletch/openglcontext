@@ -32,6 +32,8 @@ from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.multiview.views import View
+from OpenGLContext.render import draws
+from OpenGLContext.render.device import PrimitiveTopology
 
 __all__ = ['Grid', 'GridLines', 'lines_for', 'spacing_for',
            'DECADE', 'WANTED_PIXELS', 'HEAVY_EVERY', 'MAXIMUM_LINES']
@@ -276,7 +278,7 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
             vbo.replace(rows)
             vao.bind()
             try:
-                gl.glDrawArrays(gl.GL_LINES, 0, len(rows))
+                draws.draw_arrays(PrimitiveTopology.LINE_LIST, len(rows))
             finally:
                 vao.unbind()
                 vbo.unbind()

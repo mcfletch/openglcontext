@@ -7,22 +7,22 @@ the draws of a frame are the tiles in view times that. A mesh that never changes
 kept instead in a :class:`MeshPool`: a few large buffers, one vertex array each,
 with every such mesh a range of them. Meshes of one pool draw through one
 vertex array, so the draws a pass makes one after another with the same state
-(:class:`DrawQueue`) go to GL as one ``glMultiDrawElementsBaseVertex`` call.
+(:class:`DrawQueue`) go to the backend as one multi-draw call
+(:func:`OpenGLContext.render.draws.multi_draw_elements`).
 
 :class:`RangeAllocator` and :class:`DrawQueue` hold no GL.
 """
 from __future__ import annotations
 
 import bisect
-import ctypes
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
+from OpenGLContext.render import draws, resources
+from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology, VertexFormat
 
 __all__ = ['DrawQueue', 'MeshPool', 'PoolSet', 'PoolSlot', 'RangeAllocator', 'multi_draw_arguments']
 
@@ -95,11 +95,6 @@ class PoolSlot:
     first_index: int
     index_count: int
     released: bool = False
-
-    @property
-    def byte_offset(self) -> int:
-        """Where the indices start in the index buffer, bytes"""
-        return self.first_index * INDEX_BYTES
 
     def release(self) -> None:
         """Give the ranges back; the mesh is no longer drawn through the pool"""
@@ -199,20 +194,23 @@ class MeshPool:
         self.vao.unbind()
 
     def draw(self, slots: Sequence[PoolSlot], primitive: int, copies: int = 0) -> None:
-        """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0"""
-        from OpenGL.GL import (
-            GL_UNSIGNED_INT, glDrawElementsInstancedBaseVertex, glMultiDrawElementsBaseVertex,
-        )
+        """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0
+
+        ``primitive`` is a primitive mode as glTF numbers them.
+        """
         assert self.vao is not None
+        topology = PrimitiveTopology.from_mode(primitive)
         self.vao.bind()
-        if copies:
-            for slot in slots:
-                glDrawElementsInstancedBaseVertex(primitive, slot.index_count, GL_UNSIGNED_INT,
-                                                  ctypes.c_void_p(slot.byte_offset), copies, slot.base_vertex)
-        else:
-            counts, offsets, bases = multi_draw_arguments(slots)
-            glMultiDrawElementsBaseVertex(primitive, counts, GL_UNSIGNED_INT, offsets, len(slots), bases)
-        self.vao.unbind()
+        try:
+            if copies:
+                for slot in slots:
+                    draws.draw_elements(topology, slot.index_count, IndexFormat.UINT32, slot.first_index,
+                                        copies, slot.base_vertex)
+            else:
+                counts, firsts, bases = multi_draw_arguments(slots)
+                draws.multi_draw_elements(topology, counts, firsts, IndexFormat.UINT32, bases)
+        finally:
+            self.vao.unbind()
 
     def release(self, slot: PoolSlot) -> None:
         """Give back a slot's ranges; no GL"""
@@ -262,9 +260,6 @@ class PoolSet:
         self.pools = {}
 
 
-def multi_draw_arguments(slots: Sequence[PoolSlot]) -> tuple[np.ndarray, Any, np.ndarray]:
-    """The ``count``, ``indices`` and ``basevertex`` arrays of ``glMultiDrawElementsBaseVertex`` for ``slots``"""
-    counts = np.fromiter((s.index_count for s in slots), dtype=np.int32, count=len(slots))
-    offsets = (ctypes.c_void_p * len(slots))(*(s.byte_offset for s in slots))
-    bases = np.fromiter((s.base_vertex for s in slots), dtype=np.int32, count=len(slots))
-    return counts, offsets, bases
+def multi_draw_arguments(slots: Sequence[PoolSlot]) -> tuple[list[int], list[int], list[int]]:
+    """The index counts, first indices and base vertices of the multi-draw that draws ``slots``"""
+    return ([s.index_count for s in slots], [s.first_index for s in slots], [s.base_vertex for s in slots])

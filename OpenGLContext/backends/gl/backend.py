@@ -7,7 +7,9 @@ from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
 from OpenGLContext.backends.common.state import GLStateCache
-from OpenGLContext.backends.gl import depthprobe, dialect, immediate, programs, resources, shaders, targets, uniforms
+from OpenGLContext.backends.gl import (
+    depthprobe, dialect, draws, immediate, programs, resources, shaders, targets, uniforms,
+)
 from OpenGLContext.render.capabilities import DriverReport
 
 __all__ = ['GLBackend']
@@ -70,6 +72,16 @@ class GLBackend:
     share_context = staticmethod(resources.share_context)
     context_identity = staticmethod(resources.context_identity)
     forget_context = staticmethod(resources.forget_context)
+
+    #: The draw verbs and meshes, over this API's binding.
+    draw_kit = draws.KIT
+    draw_arrays = staticmethod(draws.KIT.draw_arrays)
+    draw_elements = staticmethod(draws.KIT.draw_elements)
+    draw_elements_from = staticmethod(draws.KIT.draw_elements_from)
+    multi_draw_arrays = staticmethod(draws.KIT.multi_draw_arrays)
+    multi_draw_elements = staticmethod(draws.KIT.multi_draw_elements)
+    draw_indirect = staticmethod(draws.KIT.draw_indirect)
+    create_mesh = staticmethod(draws.KIT.create_mesh)
 
     #: The program calls, over this API's binding.
     program_kit = programs.KIT

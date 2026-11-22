@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from OpenGLContext.passes import shapestate
+
 __all__ = ['QUALITIES', 'CHOICES', 'LABELS', 'PRIMITIVES', 'TEXTURE_FILTERS',
            'use', 'chosen', 'resolve', 'primitive_quality', 'texture_quality',
            'cone_sides', 'sphere_dimensions', 'texture_filters',
@@ -93,8 +95,10 @@ def resolve(choice: str) -> str:
 
 def use(primitive: str, texture: str) -> None:
     """Draw from now on with these choices (:data:`CHOICES`)"""
-    _current['primitive'] = resolve(primitive)
-    _current['texture'] = resolve(texture)
+    chosen_now = (resolve(primitive), resolve(texture))
+    if chosen_now != (_current['primitive'], _current['texture']):
+        _current['primitive'], _current['texture'] = chosen_now
+        shapestate.environment_changed()
 
 
 def primitive_quality(document: bool) -> Optional[str]:
