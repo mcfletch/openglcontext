@@ -295,6 +295,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
         The answer for a set of records that is held is held with it: callers read it.
         """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[1]:
+            return set()
         found: set = shapestate.derived(toRender, 'transmissive', lambda: self._transmissiveRecords(toRender))
         return found
 
@@ -405,6 +408,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
         The answer for a set of records that is held is held with it: callers read it.
         """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[2]:
+            return []
         held: list = shapestate.derived(toRender, 'scattering', lambda: self._scatterRecords(toRender))
         return held
 

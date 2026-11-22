@@ -26,7 +26,7 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'walk_effects', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -310,6 +310,24 @@ def all_shapes(records: Any) -> bool:
         return False
     found: bool = derive('shapes', lambda: all(has_state(record[5]) for record in records))
     return found
+
+
+def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
+    """Whether any shape of a walk's table transmits light, and whether any scatters it, as ``(shapes, transmits, scatters)``
+
+    ``shapes`` is whether every node of the table is a shape; where it is not, the other two are True,
+    since a node that is not a shape has no state to say. Held with the table, which lasts while no state
+    of its shapes changes.
+    """
+    def work() -> tuple[bool, bool, bool]:
+        nodes = walked.nodes
+        if not all(has_state(node) for node in nodes):
+            return False, True, True
+        states = [state_of(node) for node in nodes]
+        return True, any(state.transmissive for state in states), any(state.scatters for state in states)
+    found: tuple[bool, bool, bool] = walked.derive('effects', work)
+    shapes, transmits, scatters = found
+    return shapes, transmits, scatters
 
 
 def derived(records: Any, key: Hashable, make: Callable[[], Any]) -> Any:

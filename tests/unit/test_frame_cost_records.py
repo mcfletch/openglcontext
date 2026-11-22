@@ -9,7 +9,7 @@ import numpy as np
 from OpenGLContext import frustum
 from OpenGLContext.passes import shapestate
 from OpenGLContext.passes._flat import FlatPass
-from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.scenegraph import basenodes, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.shape import Shape
 from OpenGLContext.testing.memo import check_memo_inputs
@@ -171,11 +171,62 @@ def test_a_still_frame_orders_groups_and_classifies_nothing(scene_context, monke
     with scene_context(scene, size=(64, 64), ibl='off', shadows=False) as context:
         for _ in range(4):
             context.OnDraw(force=1)
-        assert all(asked)
+        assert asked[1]       # the windings of the first frame's records
         for calls in asked:
             calls.clear()
         context.OnDraw(force=1)
         assert not any(asked)
         scene[3].children[0].appearance.material.transmission = 0.5     # the one sphere every transform shares
         context.OnDraw(force=1)
-        assert asked[2] and asked[0]
+        assert asked[2]
+
+
+# --- the order the opaque records are drawn in, from the walk's columns ----------------------
+
+def _scattered(seed, count=40):
+    """Shapes of a few appearances, some of them naming a depth mode, scattered in depth"""
+    rng = np.random.default_rng(seed)
+    looks = [basenodes.Appearance(material=PhysicalMaterial(baseColor=(index / 4, 0, 0))) for index in range(4)]
+    looks.append(basenodes.Appearance(material=PhysicalMaterial(), depthMode=rendermodes.DepthMode(depthTest=False)))
+    children = []
+    for _ in range(count):
+        look = looks[int(rng.integers(len(looks)))]
+        shape = basenodes.Shape(geometry=basenodes.Box(), appearance=look)
+        children.append(basenodes.Transform(translation=tuple(rng.uniform(-6, 6, 3).round(1)), children=[shape]))
+    return children
+
+
+def test_the_order_from_the_walks_columns_is_the_order_opaqueDrawOrder_makes():
+    from OpenGLContext.passes._flat import opaqueDrawOrder  # noqa: PLC0415 kept with its use
+    for seed in range(6):
+        passing = _pass(_scattered(seed))
+        passing.frustum = frustum.Frustum.fromViewingMatrix(np.diag([0.2, 0.2, 0.2, 1.0]).astype('f'), normalize=1)
+        view = np.eye(4)
+        view[3, 2] = -float(seed)
+        records = passing.renderSet(view, passing._walkPaths())  # noqa: SLF001 the walk is what is culled
+        assert 6 < len(records) <= 40
+        for skip in (None, {0}, {1, 2, len(records) - 1}):
+            found = passing._orderedByColumns(records, skip)  # noqa: SLF001 the order is what is compared
+            wanted = opaqueDrawOrder([(i, rec) for i, rec in enumerate(records)
+                                      if not rec[0][0] and not (skip and i in skip)])
+            assert [(i, id(rec)) for i, rec in found] == [(i, id(rec)) for i, rec in wanted]
+
+
+def test_a_node_that_is_not_a_shape_leaves_the_order_to_the_records():
+    passing = _pass([_box(0.0), basenodes.Transform(children=[basenodes.Group()])])
+    records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 the walk is what is culled
+    assert passing._orderedByColumns([], None) is None  # noqa: SLF001 a list that is not a record set has no columns
+    assert records.walked is not None
+
+
+def test_a_moving_view_orders_and_classifies_from_the_walk(scene_context, monkeypatch):
+    from OpenGLContext.passes import _flat, flateffects  # noqa: PLC0415 kept with its use
+    asked = [_counting(monkeypatch, _flat, 'opaqueDrawOrder'),
+             _counting(monkeypatch, flateffects._FlatEffectsMixin, '_transmissiveRecords'),  # noqa: SLF001 counts the work a frame makes
+             _counting(monkeypatch, flateffects._FlatEffectsMixin, '_scatterRecords')]  # noqa: SLF001 as above
+    with scene_context(sphere_field(), size=(64, 64), ibl='off', shadows=False) as context:
+        platform = context.getViewPlatform()
+        for step in range(5):
+            platform.position = (0.1 * step, 0, 10)
+            context.OnDraw(force=1)
+        assert not any(asked)
