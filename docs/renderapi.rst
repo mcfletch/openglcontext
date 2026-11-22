@@ -1322,11 +1322,13 @@ a splat, in a back-to-front order the node keeps for the view (``splatmath.Depth
 attribute: it projects the covariance with the Jacobian of the perspective or orthographic map to an ellipse at three deviations, evaluates the harmonics along the view direction, and the fragment
 stage blends premultiplied colour (one, one-minus-source-alpha) with the Gaussian falloff, depth tested and not written.  A draw of a frame has an order buffer of its own, up to four for the views
 that last used them and more for a frame that draws more views.  A node that casts shadows draws the cores of its splats (opacity of one half) in their own order into each shadow map, from the map's
-view, at the map's size.  The splats are blended with the transparent shapes, farthest origin first.  Bloom does not reach their colour (the GL shader applies the inverse tone curve for it), and the id draw of a
-picking frame is not made.
+view, at the map's size.  The splats are blended with the transparent shapes, farthest origin first.  Where bloom is on, a splat's colour is written as the linear light the composite displays as it (``ld_untoned``, the inverse of
+the tone curve and of the sRGB encoding, as the GL vertex stage applies it).  A node whose ``pointerEvents`` is true is picked on its cores: a pick frame draws them (opacity of one half) into the id and depth
+targets with the node's place in the table of paths as the id (``splat_pick_fragment``, ``NodeDraw.pick``), and the pick's depth buffer keeps the nearest.
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96): seven scenes (a cloud, view-dependent colour, linear light, a transform, a box in front, an orthographic view, shadows on a floor)
-are within 5 of 255, with a mean of 0.5 to 1.0 from the 8-bit rounding of each of the blends.  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
+are within 5 of 255, with a mean of 0.5 to 1.0 from the 8-bit rounding of each of the blends; three scenes in bloom (the default curve, the hill curve, linear light) are within 1, with a mean of 0.2, and the picks of a
+cloud, of a cloud behind a box and of a cloud without pointer events match GL (``tests/unit/test_webgpu_splats.py``).  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
 run medians): 30,000 splats 7.77 ms on GL and 6.19 ms on WebGPU, 200,000 splats 40.8 ms and 36.7 ms.
 
 .. _webgpu-volumes:

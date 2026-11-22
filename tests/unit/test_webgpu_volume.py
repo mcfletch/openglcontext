@@ -13,6 +13,7 @@ from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_volume_scenes as scenes
 from tests.unit.test_webgpu_parity import render
+from tests.unit.webgpu_picks import POINTS, picked
 
 
 class Tolerance(NamedTuple):
@@ -234,49 +235,14 @@ class TestTheDrawer:
 
 # -- picking ---------------------------------------------------------------------------------------------------------------
 
-POINTS = [(x, y) for y in (30, 40, 48, 56, 66) for x in (30, 40, 48, 56, 66)]
 PICK_SCENES = ('volume with the default style', 'volume behind an opaque box', 'volume around an opaque box', 'volume in front of an opaque box',
                'volume of a ring', 'isosurface', 'volume with a maximum projection', 'two volumes')
 
 
-def picked(api, children, points=POINTS):
-    """For each point, the index among the scene's nodes of the one picked (None for none) and the pick's window depth."""
-    from OpenGLContext.events.mouseevents import MouseButtonEvent
-
-    found = {}
-
-    def hit(event):
-        paths = event.getObjectPaths()
-        node = paths[0][-1] if paths and paths[0] else None
-        found[tuple(int(v) for v in event.getPickPoint())] = (None if node is None else next(i for i, each in enumerate(everything) if each is node),
-                                                              float(event.viewCoordinate[2]))
-
-    everything = []
-
-    def collect(nodes):
-        for node in nodes:
-            everything.append(node)
-            geometry = getattr(node, 'geometry', None)
-            if geometry:
-                everything.append(geometry)
-            collect(getattr(node, 'children', None) or [])
-    collect(children)
-    with scene_context(children, size=scenes.SIZE, api=api, ibl='off') as context:
-        context.addEventHandler('mousebutton', button=0, state=1, function=hit)
-        context.OnDraw(force=1)
-        for x, y in points:
-            event = MouseButtonEvent()
-            event.button, event.state, event.modifiers, event.pickPoint = 0, 1, (0, 0, 0), (x, y)
-            context.addPickEvent(event)
-            context.OnDraw(force=1)
-            context.flushPendingPicks()
-    return found
-
-
 @pytest.mark.parametrize('name', PICK_SCENES)
 def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_available, name):
-    desktop = picked('gl', scenes.SCENES[name]())
-    webgpu = picked('webgpu', scenes.SCENES[name]())
+    desktop = picked('gl', scenes.SCENES[name](), size=scenes.SIZE)
+    webgpu = picked('webgpu', scenes.SCENES[name](), size=scenes.SIZE)
     assert desktop.keys() == set(POINTS) and webgpu.keys() == set(POINTS), 'every event was delivered'
     assert any(index is not None for index, _depth in desktop.values()), 'the scene has something to pick'
     for point in POINTS:
@@ -288,5 +254,5 @@ def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_av
 def test_a_volume_that_cannot_be_picked_is_passed_through():
     children = scenes.default_style()
     children[1].pickable = False
-    found = picked('webgpu', children)
+    found = picked('webgpu', children, size=scenes.SIZE)
     assert all(index is None for index, _depth in found.values())

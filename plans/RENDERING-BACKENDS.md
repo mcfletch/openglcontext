@@ -1254,7 +1254,7 @@ Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, 
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
 Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
-and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, bloom on a splat's colour, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1289,7 +1289,7 @@ solid, outline and bitmap fonts of a `Text` node.
 
 Increment 2026-11-22 (Gaussian splats, branch `wgpu-layers`): `GaussianSplats` draw through `passes/webgpusplats.py` and `shaders/splats.wgsl` (storage buffers of geometry and harmonics, a sorted
 instance order for each draw of a frame, premultiplied blending, cores into the shadow maps). `NodeDrawer.shadow_draws` is given the map's size, and a layer node that casts is among the casters the maps are fitted to.
-Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7. Not done: bloom on the splats' colour, the id draw of a pick.
+Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7.
 
 Increment 2026-11-22 (local state on lines, points and text, branch `wgpu-parity`/`wgpu-layers`): `line_fragment` of `pbr_lit.wgsl` reads the state of its draw (`object.scope.y`) as `shade` does: a LocalFog
 fogs lines and points, and the planes of a ClipPlane discard their fragments (`LineOutput.local` is the vertex in the shape's own space). The pipelines of lines and points declare the table of states
@@ -1304,3 +1304,6 @@ pre-pass or a second colour target would write the whole view's depth again, and
 (`NodeDraw.pick`). `PartState.restrict` had dropped the walk's layer nodes and levelled nodes from each layer and each generated texture's drawing; it keeps them. Fifty parity scenes within 2 of 255 (mean under 0.45; the bloom
 of a tone-mapped volume within 4), eight pick scenes agree with GL within 1e-4 in depth. Radeon 8060S, 1280 by 720, 128 voxels a side, three alternating runs: default style GL 1.47 ms, WebGPU 1.04; tone mapped 1.86 and 1.17; shaded 1.62 and 1.17;
 isosurface 1.27 and 1.07; maximum projection 2.42 and 1.36.
+
+Increment 2026-11-22 (splats, branch `wgpu-final`): bloom reaches a splat's colour (`ld_untoned`; the splat block carries the display) and a node with `pointerEvents` is picked on its cores through `NodeDraw.pick`.
+Three parity scenes in bloom within 1 of 255 (mean 0.2); three pick scenes agree with GL in node and depth (1e-4).

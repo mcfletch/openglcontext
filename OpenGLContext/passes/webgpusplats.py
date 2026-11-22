@@ -8,7 +8,7 @@ covariance to a screen-space ellipse, reads the colour along the view direction 
 written.  A shadow map's draw keeps the cores of the splats (opacity of one half) in the splats' own order.
 
 Each draw of a frame has an order buffer of its own, so the draws of one frame that are sorted for different views do not overwrite each other.
-Bloom does not reach the splats' colour (``docs/renderapi.rst#webgpu-splats``), and the id draw of a picking frame is not made.
+A node whose ``pointerEvents`` is true is picked on its cores (``splat_pick_fragment``) as GL picks it.  Where bloom is on the colour is written as the linear light the composite displays as it (``ld_untoned``, as the GL vertex stage does).
 """
 from __future__ import annotations
 
@@ -29,15 +29,17 @@ from OpenGLContext.scenegraph.gaussiansplats import PREMULTIPLIED, SORT_TOLERANC
 
 __all__ = ['SplatDrawer']
 
-#: The bytes of ``Splats`` in ``splats.wgsl``: three matrices and two vectors.
-SPLAT_BYTES = 3 * 64 + 2 * 16
+#: The bytes of ``Splats`` in ``splats.wgsl``: three matrices, two vectors and the display.
+SPLAT_BYTES = 3 * 64 + 2 * 16 + webgpunodes.DISPLAY_BYTES
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'vertex', dynamic=True),
+    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
     rhi.BindingLayout(1, 'storage', 'vertex'),
     rhi.BindingLayout(2, 'storage', 'vertex'),
 )
 _ORDER_LAYOUT = rhi.VertexLayout(4, (rhi.VertexAttribute('uint32', 0, 0),), step='instance')
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
+#: Where the pick's id goes in the block: the third float of ``viewport``.
+_ID_OFFSET = 3 * 64 + 8
 #: The order buffers a node keeps, each for the view that last used it; a frame that draws more views makes another.
 _ORDER_SLOTS = 4
 _CLOCK = itertools.count()
@@ -49,7 +51,7 @@ def shader_source() -> str:
     """The WGSL of the splats, read once."""
     global _SHADER
     if _SHADER is None:
-        _SHADER = wgsl_source('splats.wgsl')
+        _SHADER = wgsl_source('layer_display.wgsl', 'splats.wgsl')
     return _SHADER
 
 
@@ -125,10 +127,17 @@ class SplatDrawer(NodeDrawer):
 
     # -- pipelines ---------------------------------------------------------------------------
     def pipeline(self, target: NodeTarget) -> rhi.Pipeline:
-        key = (target.color_format, target.depth_format, target.shadow)
+        key = (target.color_format, target.depth_format, target.shadow, target.pick)
         found = self._pipelines.get(key)
         if found is None:
-            if target.shadow:
+            if target.pick:
+                # The cores into the id and depth targets, nearest kept by the pick's depth buffer.
+                state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, depth=DepthState(True, CompareFunction.LESS_EQUAL))
+                found = self.device.create_pipeline(pipelines.description(
+                    state, shader=shader_source(), vertex_entry='splat_depth_vertex', fragment_entry='splat_pick_fragment',
+                    vertex_layouts=(_ORDER_LAYOUT,), bind_groups=(_GROUP,), color_format=target.color_format,
+                    depth_format=target.depth_format, extra_color_formats=target.extra_formats))
+            elif target.shadow:
                 state = PipelineState(topology=PrimitiveTopology.TRIANGLE_STRIP, cull=CullMode.NONE, depth=_SHADOW_DEPTH)
                 found = self.device.create_pipeline(pipelines.description(
                     state, shader=shader_source(), vertex_entry='splat_depth_vertex', fragment_entry='splat_depth_fragment',
@@ -153,12 +162,12 @@ class SplatDrawer(NodeDrawer):
         return found
 
     # -- the draws -----------------------------------------------------------------------------
-    def block(self, modelview: np.ndarray, clip: np.ndarray, viewport: tuple[float, float], flags: tuple[float, float]) -> bytes:
+    def block(self, frame: NodeFrame, modelview: np.ndarray, clip: np.ndarray, viewport: tuple[float, float], flags: tuple[float, float]) -> bytes:
         turn = np.eye(4)
         turn[:3, :3] = splatmath.turn_of(np.asarray(modelview)[:3, :3].T)
         shading = np.array([self._degree, self._harmonic_texels, flags[0], flags[1]], np.float32)
         return (webgpuscene.matrix_bytes(modelview) + webgpuscene.matrix_bytes(clip) + webgpuscene.matrix_bytes(turn)
-                + np.array([viewport[0], viewport[1], 0.0, 0.0], np.float32).tobytes() + shading.tobytes())
+                + np.array([viewport[0], viewport[1], 0.0, 0.0], np.float32).tobytes() + shading.tobytes() + webgpunodes.display_block(frame))
 
     def planned(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, projection: np.ndarray, size: Optional[int]) -> list[NodeDraw]:
         node = self.node
@@ -176,17 +185,22 @@ class SplatDrawer(NodeDrawer):
             instances = self.order(packed, modelview, bool(projection[3, 3] == 0.0), frame).buffer
             viewport = (float(frame.size[0]), float(frame.size[1]))
         self.ring.begin(frame.serial)
-        buffer, offset = self.ring.add(self.block(modelview, clip, viewport, (1.0 if node.colorSpace == 'LIN_REC709_DISPLAY' else 0.0, 0.0)))
+        buffer, offset = self.ring.add(self.block(
+            frame, modelview, clip, viewport, (1.0 if node.colorSpace == 'LIN_REC709_DISPLAY' else 0.0, 1.0 if frame.hdr and not shadow else 0.0)))
         count = self._count
 
         def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = self.pipeline(target)
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self.group(pipeline, buffer), offsets=(offset,))
-            encoder.set_vertex_buffer(0, instances)
+            encoder.set_vertex_buffer(0, cast(rhi.Buffer, self._unordered) if target.pick else instances)
             encoder.draw(4, count)
 
-        return [NodeDraw(record, float(modelview[3, 2]), blended=not shadow)]
+        def pick(encoder: rhi.RenderPassEncoder, target: NodeTarget, ident: int) -> None:
+            buffer.write(np.array([ident], np.float32).tobytes(), offset + _ID_OFFSET)
+            record(encoder, target)
+
+        return [NodeDraw(record, float(modelview[3, 2]), blended=not shadow, pick=None if shadow or not node.pickable else pick)]
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         return self.planned(frame, path, frame.model_view, frame.clip, frame.projection, None)

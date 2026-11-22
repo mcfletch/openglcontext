@@ -578,6 +578,12 @@ def a_cloud_casting_shadows():
     return [seen_from(position=(0, 4.0, 8.0), pitch=-0.4), light, floor, cloud]
 
 
+def a_bright_cloud():
+    """Splats whose colours are lit up to above 1, so that the bloom has a glow to spread."""
+    cloud = splat_cloud(count=250, seed=5)
+    return [splat_view(), cloud]
+
+
 SPLATS = {
     'splats': a_cloud,
     'splats with view-dependent colour': a_cloud_with_harmonics,
@@ -586,6 +592,9 @@ SPLATS = {
     'splats behind a box': a_cloud_behind_a_box,
     'splats of an orthographic view': a_cloud_seen_by_an_orthographic_view,
     'splats casting shadows': a_cloud_casting_shadows,
+    'splats in bloom': a_bright_cloud,
+    'splats in bloom with the hill curve': a_bright_cloud,
+    'splats in linear light in bloom': a_cloud_in_linear_light,
 }
 
 
@@ -666,6 +675,9 @@ SCENES.update(SPLATS)
 SCENES.update(LOCAL_STATE)
 SCENES.update(PARTICLES)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
+DEFINITIONS['splats in bloom'] = {'ibl': 'off', 'bloom': True}
+DEFINITIONS['splats in bloom with the hill curve'] = {'ibl': 'off', 'bloom': True, 'toneMapping': 'aces_hill'}
+DEFINITIONS['splats in linear light in bloom'] = {'ibl': 'off', 'bloom': True}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}
 SCENES['terrain with the hill curve'] = two_layers
 DEFINITIONS['terrain at a stronger exposure'] = {'ibl': 'off', 'exposure': 2.0}
