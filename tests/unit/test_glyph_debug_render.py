@@ -13,6 +13,7 @@ passes through.
 """
 import pytest
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import toolsfont
 
 #: A square, as ttfquery reports a contour: ((x, y), on_curve) per point.
@@ -34,16 +35,17 @@ def glyph():
 
 
 @pytest.fixture
-def colours(monkeypatch):
+def colours(monkeypatch, gl_context_compat):
     """Record what colour each point was given, leaving the rest of GL real."""
     recorded = []
-    real = toolsfont.glColor3f
+    compat = render_compat.current()
+    real = compat.draw_immediate
 
-    def glColor3f(r, g, b):
-        recorded.append((float(r), float(g), float(b)))
-        return real(r, g, b)
+    def draw_immediate(primitive, positions, normals=None, colors=None, texcoords=None):
+        recorded.extend((float(r), float(g), float(b)) for r, g, b in colors)
+        return real(primitive, positions, normals, colors, texcoords)
 
-    monkeypatch.setattr(toolsfont, 'glColor3f', glColor3f)
+    monkeypatch.setattr(compat, 'draw_immediate', draw_immediate)
     return recorded
 
 
