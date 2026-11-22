@@ -294,7 +294,7 @@ class TestOnTheDevice:
             drawn_image(context)
         assert written == [(0, 6 * 2 * 64)], 'one write for six figures'
 
-self):
+    def test_figures_of_one_build_share_a_mesh_and_are_one_instanced_draw_each_posed_from_its_own_joints(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         with scene_context(scenes.skinned_bars_of_their_own(6), size=SIZE, api='webgpu', ibl='off') as context:
@@ -305,7 +305,7 @@ self):
         records = np.frombuffer(found.instance_blocks, dtype=np.float32).reshape(6, -1)
         assert list(records[:, -1]) == [1.0 + 2 * index for index in range(6)], 'each instance poses from the range of its own figure'
 
-self):
+    def test_a_crowd_is_one_draw_made_from_the_table_of_its_figures_and_not_a_draw_for_each(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         with scene_context(scenes.skinned_bars_of_their_own(20), size=SIZE, api='webgpu', ibl='off') as context:
@@ -315,7 +315,7 @@ self):
         (found,) = [d for d in planned.draws if d.skin is not None]
         assert found.instanced and found.instances == 20
 
-self):
+    def test_a_light_that_lights_one_figure_lights_that_figure_of_the_crowd(self):
         def crowd():
             children = scenes.skinned_bars_of_their_own(6)
             figures = [node for node in children if isinstance(node, scenes.basenodes.Transform)]
@@ -328,7 +328,7 @@ self):
         _, plain = frames(scenes.skinned_bars_of_their_own(6))
         assert np.abs(together - plain).max() > 20, 'the light reaches the figure it is in'
 
-self):
+    def test_a_figure_that_casts_no_shadow_is_not_in_the_shadows_of_the_crowd(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         children = scenes.the_shadows_of_skinned_bars_of_their_own(6)
@@ -340,13 +340,13 @@ self):
             planned = webgpu_pass(context).prepare(context)
         assert {d.instances for layer in planned.layer_draws for d in layer if d.skin is not None} == {5}
 
-self):
+    def test_the_instanced_figures_are_drawn_as_the_figures_one_at_a_time_are(self):
         _, together = frames(scenes.skinned_bars_of_their_own(6))
         _, apart = frames(scenes.skinned_bars_of_their_own(6), instancing=False)
         assert np.abs(together - apart).max() <= 1
         assert np.abs(together - frames(scenes.a_skinned_bar_before_it_is_posed())[1]).max() > 60
 
-self):
+    def test_the_shadows_of_figures_of_one_build_are_one_instanced_draw_in_each_map(self):
         from OpenGLContext.passes.renderpass import webgpu_pass
 
         with scene_context(scenes.the_shadows_of_skinned_bars_of_their_own(5), size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
@@ -357,7 +357,7 @@ self):
             (posed,) = [d for d in layer if d.skin is not None]
             assert posed.instanced and posed.kind == 'shadow' and posed.instances == 5
 
-self):
+    def test_the_instanced_shadows_are_cast_as_the_shadows_one_at_a_time_are(self):
         _, together = frames(scenes.the_shadows_of_skinned_bars_of_their_own(5), shadowCascades=2)
         _, apart = frames(scenes.the_shadows_of_skinned_bars_of_their_own(5), shadowCascades=2, instancing=False)
         assert np.abs(together - apart).max() <= 1

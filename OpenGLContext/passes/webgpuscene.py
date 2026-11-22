@@ -38,7 +38,7 @@ __all__ = [
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
-    'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
+    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
     'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
     'NO_GLASS', 'pack_glass',
@@ -282,11 +282,24 @@ def placed_blocks(model_view: Any, placements: Any, tail: bytes) -> bytes:
     return b''.join(head + tail for head in object_heads(stack))
 
 
-def caster_views(worlds: Iterable[Any], view: Any) -> bytes:
-    """The model-view of each of ``worlds`` in a light's ``view`` as upload bytes, one matrix for each."""
+#: A shadow caster's record in an instanced draw: its model-view in the light's view, then a vector whose first float is the first
+#: joint of its range of the palette plus one (0 for a caster that is not posed).
+CASTER_BYTES = 80
+
+
+def caster_views(worlds: Iterable[Any], view: Any, joints: Optional[Iterable[float]] = None) -> bytes:
+    """The record of each of ``worlds`` in a light's ``view`` as upload bytes: its model-view and, for a posed caster, its joint.
+
+    ``joints`` is each caster's scope value (``webgpuskin.joint_scope``: the first joint plus one, 0 for none); None for no
+    caster posed.
+    """
     stack = np.matmul(np.asarray(list(worlds), dtype=np.float64).reshape(-1, 4, 4),
                       np.asarray(view, dtype=np.float64))
-    return np.ascontiguousarray(stack, dtype=np.float32).tobytes()
+    records = np.zeros((len(stack), 20), dtype=np.float32)
+    records[:, :16] = stack.reshape(-1, 16)
+    if joints is not None:
+        records[:, 16] = np.asarray(list(joints), dtype=np.float32)
+    return records.tobytes()
 
 
 def caster_groups(casters: Sequence[Any], minimum: int) -> tuple[list[tuple[Any, list[Any]]], list[Any]]:

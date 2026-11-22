@@ -1052,6 +1052,8 @@ example to measure a reach or to test a pose, call:
 
    mesh.posed_positions()      # where the pose put them, whichever side skins
    mesh.skin_matrices          # the joint matrices of that pose, read-only
+   mesh.skin_pose()            # (the matrices, skin_version) with no view made: what a
+                               # renderer asks of every figure of a crowd each frame
 
 ``mixer.writable_slots()`` lists the rig slots whose joints the pose is written
 back to: every driven joint under ``mixer.pose_write = 'all'`` (the default),
@@ -1099,7 +1101,12 @@ to 1e-5, as on GL.
 
 Figures of one build that share their rest-pose geometry are drawn as a single
 instanced call, each instance using its own range of the palette, so a crowd
-takes a handful of draws, not one per figure. The environment variables above
+takes a handful of draws, not one per figure. On WebGPU the figures share one
+mesh on the device and the draw is made from a table of their matrices, with no
+draw object for each figure; their shadows are one instanced draw in each shadow
+map, each instance carrying its figure's first joint and its figure's box for the
+map's culling. A crowd whose skeleton is on the processor writes its figures'
+palettes in one write each frame. The environment variables above
 are listed with the others in :doc:`environment`.
 
 Performance

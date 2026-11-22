@@ -227,8 +227,13 @@ struct Mapping {
 // An instanced draw has no object block of its own: its surfaces are the records of this table, one for
 // each instance, read at the instance's index (the draw's first instance plus the instance's place in it).
 @group(1) @binding(14) var<storage, read> instances: array<Object>;
-// A shadow caster drawn instanced: its model-view in the light's view, one matrix for each instance.
-@group(1) @binding(15) var<storage, read> caster_views: array<mat4x4<f32>>;
+// A shadow caster drawn instanced: its model-view in the light's view and, in the first float of `joint`, the first joint of its range of the
+// palette plus one (0 where it is not posed), one record for each instance (webgpuscene.caster_views).
+struct CasterView {
+    view: mat4x4<f32>,
+    joint: vec4<f32>,
+}
+@group(1) @binding(15) var<storage, read> caster_views: array<CasterView>;
 // The extension maps, a layer each (Mapping.layers), and the sampler that reads them.
 @group(1) @binding(16) var extension_maps: texture_2d_array<f32>;
 @group(1) @binding(17) var extension_sampler: sampler;
@@ -1281,7 +1286,19 @@ fn shadow_vertex(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f3
 @vertex
 fn shadow_instanced_vertex(@location(0) position: vec3<f32>, @builtin(instance_index) instance: u32
                            ) -> @builtin(position) vec4<f32> {
-    return frame.projection * caster_views[instance] * vec4<f32>(position, 1.0);
+    return frame.projection * caster_views[instance].view * vec4<f32>(position, 1.0);
+}
+
+// Instances of a skinned caster, each posed by its own range of the palette.
+@vertex
+fn shadow_skinned_instanced_vertex(@location(0) position: vec3<f32>, @location(7) joints: vec4<f32>, @location(8) weights: vec4<f32>,
+                                   @builtin(instance_index) instance: u32) -> @builtin(position) vec4<f32> {
+    let record = caster_views[instance];
+    var posed = position;
+    if (record.joint.x > 0.0) {
+        posed = (skin_of(joints, weights, u32(record.joint.x) - 1u) * vec4<f32>(position, 1.0)).xyz;
+    }
+    return frame.projection * record.view * vec4<f32>(posed, 1.0);
 }
 
 // The position of a skinned caster in its pose.

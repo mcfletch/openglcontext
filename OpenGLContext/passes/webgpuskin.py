@@ -11,16 +11,18 @@ Nothing here touches a device except :class:`SkinPalette`, which holds the buffe
 """
 from __future__ import annotations
 
+import hashlib
 import operator
 import struct
 import weakref
+from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
 
-__all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'skin_vertex_data']
+__all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'scope_joint', 'skin_digest', 'skin_vertex_data']
 
 #: A skinned vertex's joints (as floats, which name an index exactly) and weights: locations 7 and 8.
 SKIN_LAYOUT = rhi.VertexLayout(
@@ -56,6 +58,11 @@ def skin_vertex_data(geometry: Any) -> bytes:
     return np.concatenate([joints, weights], axis=1).tobytes()
 
 
+def skin_digest(data: bytes) -> str:
+    """A value two meshes share when their vertices have the same joints and weights (``skin_vertex_data``)."""
+    return hashlib.blake2b(data, digest_size=16).hexdigest()
+
+
 def joint_scope(tail: bytes, base: Optional[int]) -> bytes:
     """``tail``, the material half of an object block, with the draw's first joint in the scope row's last float.
 
@@ -67,13 +74,52 @@ def joint_scope(tail: bytes, base: Optional[int]) -> bytes:
     return tail[:-4] + _FLOAT.pack(float(base) + 1.0)
 
 
+def scope_joint(tail: bytes) -> float:
+    """The joint a draw's ``tail`` names: the first joint of its range plus one, 0 for a draw that is not posed (:func:`joint_scope`)."""
+    return float(np.frombuffer(tail[-4:], dtype=np.float32)[0])
+
+
 def posed_corners(geometry: Any) -> np.ndarray:
     """The eight corners of the box that holds ``geometry`` in its pose, ``(8, 3)``, in the mesh's own space."""
     extent = geometry.posed_extent() if hasattr(geometry, 'posed_extent') else None
     if extent is not None:
-        return np.where(_CORNER_ENDS, extent[1], extent[0])
+        return np.asarray(np.where(_CORNER_ENDS, extent[1], extent[0]))
     points = np.asarray(geometry.boundingVolume().getPoints(), dtype=np.float64).reshape(-1, 4)[:, :3]
     return np.where(_CORNER_ENDS, points.max(axis=0), points.min(axis=0))
+
+
+def posed_corners_of(geometries: Sequence[Any]) -> list[np.ndarray]:
+    """:func:`posed_corners` of each of ``geometries``, worked out together where they allow it.
+
+    Geometries that share their vertices, joints and weights (the figures of one build) are bounded by the same joint reach,
+    so the boxes of those whose joints alone place their vertices are one product over every pose.  The geometries whose vertices
+    are placed by more than their joints, and the first of the others' reach for the rest, are taken one at a time.
+    """
+    found: list[Optional[np.ndarray]] = [None] * len(geometries)
+    together: list[int] = []
+    poses: list[Any] = []
+    for at, each in enumerate(geometries):
+        posed = each.skin_pose() if getattr(each, 'bounded_by_joints', lambda: False)() else None
+        if posed is not None:
+            together.append(at)
+            poses.append(posed[0])
+    if len(together) > 1:
+        centres, radii, used = geometries[together[0]].joint_reach()
+        count = min(len(centres), min(len(pose) for pose in poses))
+        live = np.flatnonzero(used[:count])
+        if len(live):
+            matrices = np.stack([pose[:count] for pose in poses])
+            if len(live) < count:
+                matrices = matrices[:, live]
+            # Each joint's centre carried by its matrix: a row of four products, as one product over every joint of every pose.
+            homogeneous = np.concatenate([centres[live], np.ones((len(live), 1))], axis=1)
+            moved = np.einsum('jk,fjkc->fjc', homogeneous, matrices[..., :3], optimize=True)
+            reach = radii[live][None, :, None]
+            lows, highs = (moved - reach).min(axis=1), (moved + reach).max(axis=1)
+            boxes = np.where(_CORNER_ENDS, highs[:, None, :], lows[:, None, :])
+            for row, at in enumerate(together):
+                found[at] = boxes[row]
+    return [each if each is not None else posed_corners(geometries[at]) for at, each in enumerate(found)]
 
 
 class _Range:

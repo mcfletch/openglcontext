@@ -672,6 +672,16 @@ class PBRMesh(x3d.X3DGeometryNode):
         view.flags.writeable = False
         return view
 
+    def skin_pose(self) -> Optional[tuple[Any, int]]:
+        """The joint matrices last given to :meth:`set_skin_matrices` and their :attr:`skin_version`; None before the first pose.
+
+        The array is the mesh's own, which a caller reads and does not write: :attr:`skin_matrices` is a read-only view of it, made
+        on each read, and a renderer that asks for every figure of a crowd every frame takes this instead.
+        """
+        if self._skin_matrices is None:
+            return None
+        return self._skin_matrices, self._skin_version
+
     @property
     def skin_version(self) -> int:
         """A count that moves each time :meth:`set_skin_matrices` is given a pose.

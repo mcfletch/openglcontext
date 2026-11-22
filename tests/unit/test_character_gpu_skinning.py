@@ -132,6 +132,18 @@ class TestMeshState:
         assert np.allclose(mesh.posed_positions()[:, 0], 6.0)
 
 
+class TestThePoseOfAMesh:
+    def test_the_pose_is_the_matrices_and_the_version_they_were_given_at(self):
+        mesh = TestTheBoundsOfAPosedMesh.figure()
+        assert mesh.skin_pose() is None
+        matrices = TestTheBoundsOfAPosedMesh.pose(0.4)
+        mesh.set_skin_matrices(matrices)
+        found, version = mesh.skin_pose()
+        assert np.array_equal(found, matrices) and version == mesh.skin_version
+        mesh.set_skin_matrices(matrices)
+        assert mesh.skin_pose()[1] == mesh.skin_version != version
+
+
 class TestTheBoundsOfAPosedMesh:
     """A mesh the shader poses is bounded by what its joints reach, with no second skinning of its vertices."""
 
@@ -199,7 +211,7 @@ class TestTheBoundsOfAPosedMesh:
         corners = np.asarray(mesh.boundingVolume(None).getPoints())[:, :3]
         assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
 
-self):
+    def test_the_extents_of_a_crowd_are_each_figures_own(self):
         from OpenGLContext.passes import webgpuskin
 
         figures = [self.figure() for _ in range(5)]
@@ -211,7 +223,7 @@ self):
             assert np.allclose(corners.min(axis=0), low) and np.allclose(corners.max(axis=0), high)
             assert corners.shape == (8, 3)
 
-self):
+    def test_a_crowd_with_a_figure_the_joints_do_not_bound_is_bounded_figure_by_figure(self):
         from OpenGLContext.passes import webgpuskin
 
         figures = [self.figure(), self.figure(morphed=True)]

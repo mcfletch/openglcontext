@@ -163,6 +163,7 @@ INSTANCED_OBJECT_GROUP = (
 SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
 SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
+SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
 
 
 #: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
@@ -233,15 +234,15 @@ def texel_bounds(size: tuple[int, int]) -> tuple[float, float, float, float]:
 class _Mesh:
     """A geometry's vertices on the device, with the arrays they were made from."""
 
-    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Any = None,
+    def __init__(self, device: rhi.Device, arrays: Any, packed: Optional[tuple] = None, skin: Optional[bytes] = None,
                  fog: Optional[np.ndarray] = None, estimate: bool = True) -> None:
         self.arrays = arrays
         #: Whether a mesh with no tangents is given estimated ones, as GL's procedural meshes are; a ``PBRMesh`` is not.
         self.estimate = estimate
         #: A FogCoordinate's depth for each vertex, which is part of the second vertex buffer; None for a mesh with none.
         self.fog = fog
-        #: The skinned geometry whose joints and weights are the mesh's third vertex buffer; None for a mesh that is not posed.
-        self.skin_source = skin
+        #: The joints and weights of every vertex (``webgpuskin.skin_vertex_data``), the mesh's third vertex buffer; None for a mesh that is not posed.
+        self.skin_data = skin
         self._skin_buffer: Optional[rhi.Buffer] = None
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = 0 if self.indices is None else len(self.indices)
@@ -277,12 +278,12 @@ class _Mesh:
         """The joints and weights of every vertex, made when a draw first reads them."""
         if self._skin_buffer is None:
             self._skin_buffer = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=webgpuskin.skin_vertex_data(self.skin_source))
+                rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=self.skin_data)
         return self._skin_buffer
 
-    def matches(self, arrays: Any, fog: Optional[np.ndarray] = None, estimate: bool = True) -> bool:
-        """Whether ``arrays``, the fog depths ``fog`` and the tangent rule are the ones this was made from: every attribute and every index."""
-        if estimate != self.estimate:
+    def matches(self, arrays: Any, fog: Optional[np.ndarray] = None, estimate: bool = True, skin: Optional[bytes] = None) -> bool:
+        """Whether ``arrays``, the fog depths ``fog``, the joints and weights ``skin`` and the tangent rule are the ones this was made from: every attribute and every index."""
+        if estimate != self.estimate or skin != self.skin_data:
             return False
         if self.fog is None or fog is None:
             if self.fog is not fog:
@@ -500,6 +501,11 @@ class _Static:
         self.captured: Optional[_Static] = None
         #: Whether the shape's material carries a reflector (or the shape is water), so that the surface mirrors the scene.
         self.mirror = False
+        #: The box of the posed geometry and the ``skin_version`` of the pose it holds, made by :meth:`WebGPUPass.crowd_batch`.
+        self.posed: Optional[tuple[int, np.ndarray]] = None
+        #: What shapes share when a crowd of them is drawn from a table with no draw of its own for each (:meth:`WebGPUPass.crowd_batch`);
+        #: None for a shape that needs a draw of its own.
+        self.crowd_key: Any = None
 
     def current(self) -> bool:
         """Whether every texture is the picture it was made with."""
@@ -552,6 +558,20 @@ class _Step(NamedTuple):
     draws: list[Any]
 
 
+class _CasterBatch(NamedTuple):
+    """The figures of one crowd that cast shadows: their mesh, worlds, first joints and boxes, as arrays.
+
+    ``joints`` is each figure's scope value (``webgpuskin.joint_scope``) and ``local`` makes the box of each, ``(n, 8, 3)``, in its own
+    space, when a frame plans shadows; ``joints`` is None and ``skin`` None for figures that are not posed.
+    """
+
+    mesh: _Mesh
+    worlds: np.ndarray
+    joints: Optional[np.ndarray]
+    local: Callable[[], np.ndarray]
+    skin: Any
+
+
 class _Planned:
     """A frame ready to encode: its draws and uniform blocks, and the draws of each shadow map."""
 
@@ -569,6 +589,9 @@ class _Planned:
         self.layer_draws: list[list[_Draw]] = []
         #: The draws that cast shadows, whether or not the colour pass draws them instanced.
         self.casters: list[_Draw] = []
+        #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
+        self.crowd_casters: list[_CasterBatch] = []
+        self.crowd_shapes: set[Any] = set()
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
         self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
@@ -648,10 +671,14 @@ def _stream_shadow_draw(caster: '_Draw', model_view: np.ndarray) -> '_Draw':
     return draw
 
 
-def _shadow_instances(mesh: _Mesh, records: bytes, count: int) -> _Draw:
-    """A shadow map's one draw of ``count`` casters of ``mesh``, whose matrices in the light's view are ``records``."""
+def _shadow_instances(mesh: _Mesh, records: bytes, count: int, skin: Any = None) -> _Draw:
+    """A shadow map's one draw of ``count`` casters of ``mesh``, whose records (matrix in the light's view, first joint) are ``records``.
+
+    ``skin`` is a geometry of the mesh where its casters are posed by the joint palette.
+    """
     draw = _Draw(mesh, b'', None, 'none', 'ccw', False, 0.0, kind='shadow')
     draw.instanced, draw.instances, draw.instance_blocks = True, count, records
+    draw.skin = skin
     return draw
 
 
@@ -663,6 +690,13 @@ class WebGPUPass:
         self._device: Optional[rhi.Device] = None
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
+        #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
+        self._crowd_draws: list[_Draw] = []
+        self._crowd_casters: list[_CasterBatch] = []
+        self._crowd_shapes: set[Any] = set()
+        self._crowd_used = 0
+        #: Each posed geometry's box and the ``skin_version`` of the pose it holds.
+        self._posed_boxes: 'weakref.WeakKeyDictionary[Any, tuple[int, np.ndarray]]' = weakref.WeakKeyDictionary()
         self._textures: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, bool, rhi.Texture]]' = (
             weakref.WeakKeyDictionary())
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
@@ -1632,6 +1666,7 @@ class WebGPUPass:
         if not self._capturing:
             self._hidden = self._zones.hidden_at(self._zones.camera_point()) if self._zones else frozenset()
         draws = self.shape_draws(device, walked.shapes, model_view)
+        crowd_draws, crowd_casters, crowd_shapes, crowd_used = self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used
         for layer, path in walked.layers:
             if not getattr(layer, 'drawsNothing', lambda: False)():
                 self._node_shapes.append((layer, path, layer))
@@ -1667,7 +1702,7 @@ class WebGPUPass:
         # Glass is drawn farthest first by where its origin is, ahead of the blended draws.
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
-        opaque = self.collapse(device, opaque)
+        opaque = crowd_draws + self.collapse(device, opaque, crowd_used)
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(projection),
@@ -1689,6 +1724,8 @@ class WebGPUPass:
         planned.projection = projection
         planned.draws_of_shapes = draws
         planned.casters = casters
+        planned.crowd_casters = crowd_casters
+        planned.crowd_shapes = crowd_shapes
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
                                 if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
@@ -1699,7 +1736,7 @@ class WebGPUPass:
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
         planned.scatter_draws = [each for each in opaque + glass if each.scatters]
-        self.stats.shapes += len(draws)
+        self.stats.shapes += len(draws) + len(crowd_shapes)
         self.stats.opaque += len(opaque)
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
@@ -1935,13 +1972,17 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
-        if not casting or not (planned.casters or planned.node_casters):
+        if not casting or not (planned.casters or planned.node_casters or planned.crowd_casters):
             return
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
         cascades = int(renderoptions.number(
             context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        crowd = planned.crowd_casters
+        crowd_boxes = [webgpuscene.world_corners(each.local(), each.worlds) for each in crowd]
+        loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes] if planned.crowd_shapes else walked.shapes
         plan = webgpushadow.plan_shadows(
-            lamps, webgpushadow.caster_records([*walked.shapes, *planned.layer_casters], _TextMode(context)), model_view, projection,
+            lamps, webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), model_view, projection,
+            bounded=crowd_boxes,
             resolution=resolution, cascades=cascades or webgpushadow.DEFAULT_CASCADES,
             soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
                 'OPENGLCONTEXT_SHADOWS_SOFT', False)),
@@ -1956,23 +1997,32 @@ class WebGPUPass:
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
         streams = [d for d in planned.casters if d.kind != 'mesh']
         casters = [d for d in planned.casters if d.kind == 'mesh']
-        # A skinned caster is posed by its own range of the palette, so it is drawn alone.
-        # A clipped one reads its planes, and a posed one its joints.
-        alone = [d for d in casters if d.skin is not None or d.clipped or d.waved]
-        casters = [d for d in casters if d.skin is None and not d.clipped and not d.waved]
+        # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
+        alone = [d for d in casters if d.clipped or d.waved]
+        casters = [d for d in casters if not d.clipped and not d.waved]
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
         # A caster that draws alone is drawn at each of its placements, a skinned or clipped or waved shape of an InstancedShape included.
         casters = [*casters, *alone]
         placed = [(each, world) for each in casters for world in _placed_worlds(each)]
-        group_worlds = [np.concatenate([np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members])
-                        for _mesh, members in groups]
-        group_boxes = [webgpuscene.world_corners(mesh.corners(), worlds)
-                       for (mesh, _members), worlds in zip(groups, group_worlds)]
+        # Each batch of instanced casters: its mesh, the worlds, first joints and world boxes of its instances, and a geometry that poses it.
+        batches: list[tuple[_Mesh, np.ndarray, Optional[np.ndarray], np.ndarray, Any]] = []
+        for mesh, members in groups:
+            each_worlds = [np.asarray(_placed_worlds(d)).reshape(-1, 4, 4) for d in members]
+            worlds = np.concatenate(each_worlds)
+            if members[0].skin is None:
+                batches.append((mesh, worlds, None, webgpuscene.world_corners(mesh.corners(), worlds), None))
+                continue
+            # Figures of one build are posed from ranges of their own: each instance carries its figure's first joint and box.
+            counts = [len(each) for each in each_worlds]
+            batches.append((mesh, worlds, np.repeat([webgpuskin.scope_joint(d.tail) for d in members], counts),
+                            webgpuscene.world_corners(np.repeat(self.posed_boxes([d.skin for d in members]), counts, axis=0), worlds),
+                            members[0].skin))
+        batches.extend((each.mesh, each.worlds, each.joints, box, each.skin) for each, box in zip(planned.crowd_casters, crowd_boxes, strict=True))
         single_worlds = np.asarray([world for _each, world in placed]).reshape(-1, 4, 4)
         single_boxes = webgpuscene.world_corners(
             np.asarray([webgpustate.raised(d.mesh.corners(), d.reach) if d.reach else d.mesh.corners() if d.skin is None
-                        else webgpuskin.posed_corners(d.skin) for d, _world in placed]).reshape(-1, 8, 3), single_worlds)
+                        else self.posed_box(d.skin) for d, _world in placed]).reshape(-1, 8, 3), single_worlds)
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
@@ -1984,11 +2034,11 @@ class WebGPUPass:
                 planned.layer_blocks.append(webgpuscene.pack_layer_frame(
                     clip, plan.cube_resolution if faces else plan.resolution))
                 drawn = []
-                for (mesh, _members), worlds, boxes in zip(groups, group_worlds, group_boxes):
+                for mesh, worlds, joints, boxes, skin in batches:
                     seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
                     if seen.any():
                         drawn.append(_shadow_instances(
-                            mesh, webgpuscene.caster_views(worlds[seen], view), int(seen.sum())))
+                            mesh, webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen]), int(seen.sum()), skin))
                 kept: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection)
                                         if len(placed) else [])
                 drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
@@ -2327,6 +2377,7 @@ class WebGPUPass:
         bounded = True
         hidden = self._hidden
         self._node_shapes = []
+        self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
         for shape, path in shapes:
             matrix = path.transformMatrix()
             worlds.append(matrix)
@@ -2360,8 +2411,11 @@ class WebGPUPass:
         heads = webgpuscene.object_heads(stack)
         depths = stack[:, 3, 2]     # the eye-space z of each shape's origin, which the GL pass orders blended shapes by
         mirrors = webgpuscene.mirrored(stack)
-        draws = []
+        draws: list[_Draw] = []
+        taken = self.crowd_batches(entries, heads, mirrors)
         for index, (shape, static, matrix, path) in enumerate(entries):
+            if index in taken:
+                continue
             world = np.asarray(matrix, dtype=np.float64)
             if static.kind == 'text':
                 try:
@@ -2384,6 +2438,75 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    def crowd_batches(self, entries: list, heads: list[bytes], mirrors: np.ndarray) -> set[int]:
+        """Draw the crowds among ``entries`` from their tables, with no draw of a figure's own; the indices of the entries drawn so.
+
+        Shapes that draw alike (the key of :attr:`_Static.crowd_key`, and the winding their placement gives) in a number that
+        instancing collapses are one instanced draw, whose records are made here from the shapes' matrices and tails, and
+        one :class:`_CasterBatch` for the shadow maps.  A frame whose draws carry state per shape (a LocalFog, ClipPlanes, zones,
+        picking, the wireframe, a capture) has none.  The draws, the casters and the shapes of the last call are
+        ``self._crowd_draws``, ``self._crowd_casters`` and ``self._crowd_shapes``.
+        """
+        if (self._sources or self._picking or self._wire is not None or self._capturing or self._hidden
+                or not self.instancing_enabled()):
+            return set()
+        wanted: dict[Any, list[int]] = {}
+        for index, (_shape, static, _matrix, _path) in enumerate(entries):
+            if static.crowd_key is not None and static.kind == 'mesh':
+                wanted.setdefault((static.crowd_key, bool(mirrors[index])), []).append(index)
+        minimum = self.instance_minimum()
+        taken: set[int] = set()
+        if not any(len(each) >= minimum for each in wanted.values()):
+            return taken
+        capacity = max(1, self._device.storage_limit // webgpuscene.OBJECT_BYTES) if self._device is not None else 0
+        used = 0
+        for (_key, flipped), indices in wanted.items():
+            if len(indices) < minimum or used + len(indices) > capacity:
+                continue
+            used += len(indices)
+            self.crowd_batch(entries, indices, heads, flipped)
+            taken.update(indices)
+        self._crowd_used = used
+        return taken
+
+    def crowd_batch(self, entries: list, indices: list[int], heads: list[bytes], flipped: bool) -> None:
+        """The instanced draw of the figures ``indices`` of ``entries``, and the batch of those that cast shadows."""
+        first = entries[indices[0]][1]
+        blocks: list[bytes] = []
+        casting: list[int] = []
+        joints: list[float] = []
+        scoped = bool(self._scopes) or bool(self._environment_scope)
+        for at, index in enumerate(indices):
+            shape, static, _matrix, path = entries[index]
+            tail = (webgpuscene.scoped_tail(static.tail, self._scopes.mask(path), bool(self._environment_scope.mask(path)))
+                    if scoped else static.tail)
+            base = None
+            if static.skin is not None:
+                base = self.joint_base(static.skin)
+                tail = webgpuskin.joint_scope(tail, base)
+            blocks.append(heads[index] + tail)
+            self._crowd_shapes.add(shape)
+            if static.casts:
+                casting.append(at)
+                joints.append(0.0 if base is None else base + 1.0)
+        draw = _Draw(first.mesh, b'', first.resources, first.cull,
+                     webgpuscene.turned_front_face(first.front_face, flipped != self._flip_winding), False, 0.0,
+                     kind='mesh', mapping=first.mapping, extras=first.extras)
+        draw.instanced, draw.instances = True, len(indices)
+        draw.skin = first.skin
+        draw.instance_blocks = b''.join(blocks)
+        self._crowd_draws.append(draw)
+        self.stats.instanceGroups += 1
+        self.stats.instances += len(indices)
+        if casting:
+            members = [entries[indices[at]] for at in casting]
+            statics = [static for _shape, static, _m, _p in members]
+            local = ((lambda: np.asarray(self.posed_boxes_of(statics))) if first.skin is not None
+                     else (lambda: np.broadcast_to(first.mesh.corners(), (len(statics), 8, 3))))
+            self._crowd_casters.append(_CasterBatch(
+                first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
+                np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:
@@ -2926,6 +3049,39 @@ class WebGPUPass:
         except (AttributeError, boundingvolume.UnboundedObject):
             return None
 
+    @staticmethod
+    def posed_boxes_of(statics: list[_Static]) -> list[np.ndarray]:
+        """The box of each of ``statics``' posed geometries, which share their vertices, joints and weights; kept on the static until the pose moves.
+
+        The boxes whose pose has moved are made together (:func:`~OpenGLContext.passes.webgpuskin.posed_corners_of`).
+        """
+        stale = [each for each in statics if each.posed is None or each.posed[0] != each.skin.skin_version]
+        if stale:
+            for each, box in zip(stale, webgpuskin.posed_corners_of([each.skin for each in stale]), strict=True):
+                each.posed = (each.skin.skin_version, box)
+        boxes: list[np.ndarray] = []
+        for each in statics:
+            assert each.posed is not None
+            boxes.append(each.posed[1])
+        return boxes
+
+    def posed_boxes(self, geometries: list[Any]) -> list[np.ndarray]:
+        """:meth:`posed_box` of each of ``geometries``, which share their vertices, joints and weights; the boxes whose pose has moved are made together."""
+        held = self._posed_boxes
+        stale = [each for each in geometries if (found := held.get(each)) is None or found[0] != each.skin_version]
+        if stale:
+            for each, box in zip(stale, webgpuskin.posed_corners_of(stale), strict=True):
+                held[each] = (each.skin_version, box)
+        return [held[each][1] for each in geometries]
+
+    def posed_box(self, geometry: Any) -> np.ndarray:
+        """The eight corners of the box that holds ``geometry`` in its pose, made again when the pose is."""
+        version = geometry.skin_version
+        held = self._posed_boxes.get(geometry)
+        if held is None or held[0] != version:
+            held = self._posed_boxes[geometry] = (version, webgpuskin.posed_corners(geometry))
+        return held[1]
+
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
         if self._skin is None:
@@ -2943,10 +3099,10 @@ class WebGPUPass:
         """
         if geometry.skin_is_computed:
             return self.skin_palette().reserved_base(geometry)
-        matrices = geometry.skin_matrices
-        if matrices is None:
+        pose = geometry.skin_pose()
+        if pose is None:
             return None
-        return self.skin_palette().place(geometry, matrices, geometry.skin_version)
+        return self.skin_palette().place(geometry, pose[0], pose[1])
 
     def instancing_enabled(self) -> bool:
         """Whether shapes that draw alike are collapsed: the definition's ``instancing``, else ``OPENGLCONTEXT_INSTANCING``."""
@@ -2957,7 +3113,7 @@ class WebGPUPass:
         """The fewest instances worth one instanced draw: ``OPENGLCONTEXT_INSTANCE_MIN``, 4 where it is unset."""
         return int(renderoptions.env_number_once('OPENGLCONTEXT_INSTANCE_MIN', 4, integer=True))
 
-    def collapse(self, device: rhi.Device, draws: list[_Draw]) -> list[_Draw]:
+    def collapse(self, device: rhi.Device, draws: list[_Draw], used: int = 0) -> list[_Draw]:
         """``draws`` with the opaque shapes that draw alike collapsed into instanced draws, as the GL pass collapses them.
 
         Shapes share one draw where they have the same mesh, textures and mapping, the same culling and
@@ -2965,7 +3121,7 @@ class WebGPUPass:
         groups come first, then what is left, in scene order.  A group has at least
         ``OPENGLCONTEXT_INSTANCE_MIN`` instances (4 by default), and a shape of placements is
         a group of its own whatever its count.  The records of a frame are kept to the device's
-        storage binding size, and the groups past that are left as single draws.
+        storage binding size, and the groups past that are left as single draws; ``used`` records are already taken.
         """
         if not draws or not self.instancing_enabled():
             return draws
@@ -2982,7 +3138,6 @@ class WebGPUPass:
             groups.append(instancing.InstanceGroup(record[5].group_key, record[5].mesh, None, [record]))
         capacity = max(1, device.storage_limit // webgpuscene.OBJECT_BYTES)
         made: list[_Draw] = []
-        used = 0
         for group in groups:
             members = [record[5] for record in group.members]
             count = len(group)
@@ -3053,20 +3208,24 @@ class WebGPUPass:
         mesh = self._meshes.get(geometry)
         fog = webgpustate.fog_depths_of(geometry)
         estimate = not isinstance(geometry, PBRMesh)
-        if mesh is None or not mesh.matches(arrays, fog, estimate):
-            if webgpuskin.is_skinned(geometry) or fog is not None:
-                # Joints, weights and fog depths belong to the geometry, so its mesh is not shared with one that has the same triangles.
-                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=geometry if webgpuskin.is_skinned(geometry) else None, fog=fog,
-                                                      estimate=estimate)
+        skin = webgpuskin.skin_vertex_data(geometry) if webgpuskin.is_skinned(geometry) else None
+        if mesh is None or not mesh.matches(arrays, fog, estimate, skin):
+            if fog is not None:
+                # Fog depths belong to the geometry, so its mesh is not shared with one that has the same triangles.
+                mesh = self._meshes[geometry] = _Mesh(device, arrays, skin=skin, fog=fog, estimate=estimate)
             else:
-                key = (webgpuscene.content_key(geometry, arrays), estimate)
+                # Figures of one build have the same triangles, joints and weights, and share one mesh.
+                key = (webgpuscene.content_key(geometry, arrays), estimate, None if skin is None else webgpuskin.skin_digest(skin))
                 shared = self._contents.get(key)
                 if shared is None:
-                    shared = self._contents[key] = _Mesh(device, arrays, estimate=estimate)
+                    shared = self._contents[key] = _Mesh(device, arrays, skin=skin, estimate=estimate)
                 mesh = self._meshes[geometry] = shared
         appearance = shape.appearance or None
         static = self.mesh_static(device, shape, mesh, arrays, back=False)
         static.mirror = self.is_mirror(shape)
+        if (static.group_key is not None and not (static.blended or static.glass or static.scatters or static.mirror or static.fog_depths)
+                and static.card is None and not hasattr(shape, 'instancePlacements')):
+            static.crowd_key = static.group_key
         if static.transmissive:
             static.captured = self.mesh_static(device, shape, mesh, arrays, back=False, transmission='off')
         if two_sided(appearance) and not getattr(geometry, 'solid', True):
@@ -3119,7 +3278,7 @@ class WebGPUPass:
             kind and (layer.coordinate == COORD_VOLUME or (layer.coordinate == COORD_SET and layer.set == 1))
             for layer, kind in zip(chain.layers, plan.kinds))
         static.extras = webgpuscene.wants_extras(mask, mapping, webgpumaterial.wants_tangents(factors, layers), reads_more)
-        if mesh.skin_source is not None:
+        if mesh.skin_data is not None:
             # A posed vertex turns its tangent too, so the second buffer is always bound; the draw reads the palette.
             static.skin, static.extras = geometry, True
         if mesh.fog is not None:
@@ -3680,9 +3839,9 @@ class WebGPUPass:
                 if draw.instanced:
                     groups = (FRAME_GROUP, SHADOW_INSTANCED_GROUP)
                 if draw.skin is not None:
-                    entries = ('shadow_skinned_vertex', None)
+                    entries = ('shadow_skinned_instanced_vertex' if draw.instanced else 'shadow_skinned_vertex', None)
                     layouts = (webgpuscene.VERTEX_LAYOUT, webgpuskin.SKIN_LAYOUT)
-                    groups = (FRAME_GROUP, SKINNED_PLAIN_GROUP)
+                    groups = (FRAME_GROUP, SKINNED_SHADOW_INSTANCED_GROUP if draw.instanced else SKINNED_PLAIN_GROUP)
                 if draw.waved and draw.stream is None:
                     entries = ('shadow_waved_vertex', None)
                     groups = (FRAME_GROUP, WAVED_PLAIN_GROUP)
@@ -3801,7 +3960,7 @@ class WebGPUPass:
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
             rhi.BufferUsage.STORAGE)
         self._caster_views = self.upload_instances(
-            device, self._caster_views, [d for each in planned.layer_draws for d in each], 64,
+            device, self._caster_views, [d for each in planned.layer_draws for d in each], webgpuscene.CASTER_BYTES,
             rhi.BufferUsage.STORAGE)
         frames = [plan.frame_block for plan in stack] + planned.layer_blocks
         for slot, plan in enumerate(stack):
@@ -4118,8 +4277,10 @@ class WebGPUPass:
             assert held is not None
             table: rhi.Buffer = held
             if resources is None:
+                palette = None if draw.skin is None else self.skin_palette().buffer
                 encoder.set_bind_group(1, self.group_for(
-                    device, pipeline, 1, ('instances', kind), lambda: [rhi.BufferBinding(15, table)], used))
+                    device, pipeline, 1, ('instances', kind, palette),
+                    lambda: self.skin_bindings([rhi.BufferBinding(15, table)], palette), used))
                 return
             joints = None if draw.skin is None else self.skin_palette().buffer
             encoder.set_bind_group(1, self.group_for(
