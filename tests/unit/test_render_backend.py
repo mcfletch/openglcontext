@@ -34,8 +34,7 @@ class FakeBackend:
 def clean_activation():
     capabilities.reset_detected()
     yield
-    render_backend._local.backend = None
-    render_backend._process = None
+    render_backend._local.activation = None
     capabilities.reset_detected()
 
 
@@ -114,14 +113,14 @@ class TestTheCurrentBackend:
         render_backend.activate(fake)
         assert render_backend.current() is fake
 
-    def test_a_thread_that_activated_none_takes_the_last_activation(self):
-        fake = FakeBackend()
-        render_backend.activate(fake)
+    def test_a_thread_that_activated_none_takes_the_api_the_environment_names(self, monkeypatch):
+        monkeypatch.setenv('OPENGLCONTEXT_API', 'gles')
+        render_backend.activate(FakeBackend(api='gl'))
         seen = []
-        thread = threading.Thread(target=lambda: seen.append(render_backend.current()))
+        thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
         thread.start()
         thread.join()
-        assert seen == [fake]
+        assert seen == ['gles']
 
     def test_a_thread_keeps_its_own_activation(self):
         main = FakeBackend(api='gl')

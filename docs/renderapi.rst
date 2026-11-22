@@ -167,13 +167,20 @@ imports a desktop binding. Tests and tutorials that are about desktop OpenGL kee
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
-thread draws with. A context activates its backend when it is made and each time
-it becomes current, and ``context.backend`` is that object. ``context.capabilities``
-is the :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the
-context's driver, read at the first ask while the context is current; a WebGPU
-context raises ``DeviceUnavailable``, since it has no GL-family driver to read. A thread that
-activated none (a loader thread) takes the backend of the last activation, and a
-process that has activated none takes the backend ``OPENGLCONTEXT_API`` names.
+thread draws with. A context owns its backend, ``context.backend``, and code that
+holds a context asks it. ``current()`` is GL's own "current context" model: the
+context makes an :class:`~OpenGLContext.render.backend.Activation` when it is made,
+enters it on each thread that makes the context current (``setCurrent``) and closes
+it when it is destroyed, on whichever thread destroys it. A closed activation answers
+nothing, and a thread never answers another thread's. A thread with no open activation
+(a loader thread) takes the backend ``OPENGLCONTEXT_API`` names. A thread that draws
+through a context made elsewhere, such as the upload thread, enters that context's
+activation first. ``context.capabilities`` is the
+:class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the context's
+driver, read at the first ask while the context is current; a WebGPU context raises
+``DeviceUnavailable``, since it has no GL-family driver to read.
+``context.renderPass()`` is the pass that draws the context. A WebGPU context keeps its
+pass on itself, since it has no GL context to key one on.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
 ``render.backend.current_gl()`` answers the current backend as one driven by
 calls on the current context (``gl`` and ``gles``), and raises for ``webgpu``,
@@ -182,7 +189,8 @@ whose backend makes a device (``backends.for_api('webgpu').create_device()``).
 through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
 API the same way, and a program that makes its own context calls
-``render.backend.activate(backends.for_api('gles'))`` for an ES one.
+``render.backend.activate(backends.for_api('gles'))`` for an ES one, and closes the
+activation it returns when it destroys the context.
 
 :mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
 buffers, textures, samplers, programs and pipelines, records a ``Frame`` of

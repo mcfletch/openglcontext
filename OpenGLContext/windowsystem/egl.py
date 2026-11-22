@@ -511,6 +511,8 @@ class PbufferContext:
     surface: Any = None
     #: ``'gl'`` or ``'gles'``: the API the context was made for, and the backend made current with it.
     api: str = 'gl'
+    #: The claim that this context's API is the one its thread draws with; closed by :meth:`release`.
+    _activation: Optional[render_backend.Activation] = None
 
     def __init__(self, width: int = 256, height: int = 256,
                  profile: str = 'core',
@@ -562,7 +564,9 @@ class PbufferContext:
             self.display, self.surface, self.surface, self.context
         ):
             raise EGLContextError('eglMakeCurrent failed')
-        render_backend.activate(backends.for_api(self.api))
+        if self._activation is None:
+            self._activation = render_backend.Activation(backends.for_api(self.api))
+        self._activation.enter()
 
     def flush(self) -> None:
         """Finish the frame so its pixels can be read back."""
@@ -577,7 +581,8 @@ class PbufferContext:
         if self.display is None:
             return
         _letGo(self.display, self.context)
-        render_backend.deactivate(backends.for_api(self.api))
+        if self._activation is not None:
+            self._activation.close()
         if self.surface is not None:
             EGL.eglDestroySurface(self.display, self.surface)
             self.surface = None

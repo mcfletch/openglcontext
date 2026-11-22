@@ -8,9 +8,11 @@ none of them and imports no API.  Callers use the module-level functions of
 :mod:`~OpenGLContext.render.shading` and :mod:`~OpenGLContext.render.immediate`,
 which answer through :func:`current`.
 
-A context activates its backend when it is made and each time it becomes current
-(:func:`activate`).  :func:`current` answers the calling thread's backend, then the
-last one any thread activated, then the one ``OPENGLCONTEXT_API`` names.
+A context owns its backend (``context.backend``) and code that holds a context asks it.  The
+thread-local :func:`current` answers is GL's own "current context" model: it names the API of the
+context the calling thread made current, through an :class:`Activation` the context closes when it
+is destroyed, on whichever thread destroys it.  A thread with no open activation takes the API
+``OPENGLCONTEXT_API`` names.
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
 from OpenGLContext.render.device import DeviceUnavailable, UniformBlockLayout
 
-__all__ = ['Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'default_api', 'deactivate', 'use']
+__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'default_api', 'deactivate', 'use']
 
 
 class Backend(Protocol):
@@ -101,7 +103,6 @@ class GLFamilyBackend(Backend, Protocol):
 
 
 _local = threading.local()
-_process: Optional[Backend] = None
 
 
 def default_api() -> str:
@@ -109,47 +110,70 @@ def default_api() -> str:
     return renderoptions.env_choice('OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
 
 
-def activate(backend: Backend) -> None:
-    """Make ``backend`` the one the calling thread draws with, and the fallback for other threads."""
-    global _process
-    _local.backend = backend
-    _process = backend
+class Activation:
+    """One owner's claim that its backend is the one a thread draws with.
+
+    A :class:`~OpenGLContext.context.Context` makes one and enters it each time it becomes current
+    on a thread.  :meth:`close` ends the claim from any thread, so a context destroyed by a thread
+    other than the one that drew with it leaves no thread answering its API afterwards.
+    """
+
+    __slots__ = ('backend', 'live')
+
+    def __init__(self, backend: Backend) -> None:
+        self.backend = backend
+        self.live = True
+
+    def enter(self) -> None:
+        """Make the backend the one the calling thread draws with, until another activation is entered."""
+        _local.activation = self
+
+    def close(self) -> None:
+        """End the claim: no thread answers this backend through it, and the calling thread forgets it."""
+        self.live = False
+        if getattr(_local, 'activation', None) is self:
+            _local.activation = None
+
+
+def activate(backend: Backend) -> Activation:
+    """Make ``backend`` the one the calling thread draws with; the activation that is closed to end it."""
+    activation = Activation(backend)
+    activation.enter()
+    return activation
 
 
 def deactivate(backend: Backend) -> None:
-    """Forget ``backend`` as this thread's and the process's backend, where it is still the one."""
-    global _process
-    if getattr(_local, 'backend', None) is backend:
-        _local.backend = None
-    if _process is backend:
-        _process = None
+    """End the calling thread's activation where it is of ``backend``; another thread's is left as it is."""
+    activation = getattr(_local, 'activation', None)
+    if activation is not None and activation.backend is backend:
+        activation.close()
 
 
 @contextmanager
 def use(backend: Backend) -> Iterator[Backend]:
-    """Draw with ``backend`` for the body, and put the previous activation back after it."""
-    global _process
-    before_local, before_process = getattr(_local, 'backend', None), _process
-    activate(backend)
+    """Draw with ``backend`` on this thread for the body, and put the previous activation back after it."""
+    before = getattr(_local, 'activation', None)
+    activation = activate(backend)
     try:
         yield backend
     finally:
-        _local.backend = before_local
-        _process = before_process
+        activation.close()
+        if before is not None and before.live:
+            before.enter()
 
 
 def current() -> Backend:
     """The backend the calling thread draws with.
 
-    The thread's own activation comes first.  A thread that never activated one
-    (a loader or an upload thread) takes the last activation of any thread, and
-    a process that has activated none takes the backend of :func:`default_api`.
+    That is the backend of the activation this thread entered last and that is still open.  A thread
+    with none, such as a loader thread that makes no GL calls, takes the backend ``OPENGLCONTEXT_API``
+    names.  Another thread's activation never answers: a thread that draws through a context another
+    thread made enters that context's activation first (a context does it in ``setCurrent``).
+    Code that holds a context asks ``context.backend`` instead.
     """
-    backend = getattr(_local, 'backend', None)
-    if backend is not None:
-        return backend  # type: ignore[no-any-return]  # a threading.local attribute is Any
-    if _process is not None:
-        return _process
+    activation = getattr(_local, 'activation', None)
+    if activation is not None and activation.live:
+        return activation.backend  # type: ignore[no-any-return]  # a threading.local attribute is Any
     return _named(default_api())
 
 

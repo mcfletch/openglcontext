@@ -258,11 +258,14 @@ class RenderCapabilities:
         )
 
     @classmethod
-    def detect(cls, force: bool = False) -> 'RenderCapabilities':
+    def detect(cls, force: bool = False, backend: Any = None) -> 'RenderCapabilities':
         """What the current context can do, asked once per context.
 
         ``force`` asks the driver again whatever was remembered, for a caller
-        that knows the context's answers have changed.
+        that knows the context's answers have changed.  ``backend`` is the API
+        of the context being asked about, for a caller that holds the context
+        (``context.backend``); without it the calling thread's current backend
+        answers.
 
         The answer is remembered under the context that gave it, so a second
         window on a different driver gets its own.  With no context current the
@@ -271,7 +274,7 @@ class RenderCapabilities:
         context exists.  The reading is the current backend's
         (:func:`OpenGLContext.render.backend.current`).
         """
-        active = (_current_backend or _active_backend)()
+        active = backend if backend is not None else _active_backend()
         try:
             handle = active.context_key()
         except Exception:  # noqa: BLE001 asked before the API has a platform; there is no context to key on

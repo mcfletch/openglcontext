@@ -25,6 +25,7 @@ from typing import Any, Optional, TypeVar
 from OpenGL import dispatch
 
 from OpenGLContext import contextresources
+from OpenGLContext.render.backend import Activation
 from OpenGLContext.windowsystem.base import SharedContext
 
 __all__ = ['UploadThread', 'UploadThreadClosed']
@@ -46,15 +47,20 @@ class UploadThread:
     (:func:`OpenGL.dispatch.share_context`), so a buffer made here is deleted
     from the render thread, and the other way round.
 
+    ``activation`` is the :class:`~OpenGLContext.render.backend.Activation` of the context that owns the
+    window: the upload thread draws with that context's API, and stops answering it when the context
+    closes.
+
     :meth:`run` is called from any thread but the upload thread's own. Jobs run
     one at a time in the order they arrive. :meth:`close` is called by the
     thread that owns the window system, and destroys the context.
     """
 
     def __init__(self, shared: SharedContext, *, parent: Optional[Hashable] = None,
-                 name: str = 'gl-upload') -> None:
+                 activation: Optional[Activation] = None, name: str = 'gl-upload') -> None:
         self._shared = shared
         self._parent = parent
+        self._activation = activation
         self._jobs: queue.SimpleQueue[Optional[tuple[Callable[[], Any], Future[Any]]]] = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._closed = False
@@ -98,6 +104,8 @@ class UploadThread:
         handle: Optional[Hashable] = None
         try:
             self._shared.make_current()
+            if self._activation is not None:
+                self._activation.enter()
             handle = contextresources.current_handle()
             if self._parent is not None and handle is not None:
                 dispatch.share_context(handle, with_handle=self._parent)

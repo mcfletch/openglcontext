@@ -340,6 +340,15 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    rebind per draw (records indexed by an instance attribute) before it is a win.
 3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
    `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
+   Backend lifetime landed first (branch `backends-resources`): a context owns its backend and
+   an `Activation` that it enters on each thread that makes it current and closes when it is
+   destroyed, on any thread. `render.backend.current()` answers the calling thread's open
+   activation and otherwise `OPENGLCONTEXT_API`; the process-wide "last activated" fallback is
+   gone, and the upload thread enters its owner's activation. The 12 failures of
+   `test_webgpu_pick.py` in the full ES run came from `Context.flushPendingPicks`, which asked
+   `renderpass.current_pass()` for a WebGPU context's pass. A WebGPU context has no GL key, so
+   that answered a pass an earlier test had cached under the key None; `Context.renderPass()`
+   now answers the context's own.
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320

@@ -491,7 +491,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.setupLogging()
         definition = self.setDefinition(definition, **named)
         self.backend = self.chooseBackend(definition)
-        render_backend.activate(self.backend)
+        self.activation = render_backend.Activation(self.backend)
+        self.activation.enter()
         self.windowsystem = self.createWindowSystem(definition)
         if parent is not None and not self.windowsystem.acceptsParent:
             raise TypeError(
@@ -526,7 +527,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 self.completeInit()
         except BaseException:
             self.windowsystem.abandon()
-            render_backend.deactivate(self.backend)
+            self.activation.close()
             raise
 
     @staticmethod
@@ -544,8 +545,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """
         if self.backend.api == 'webgpu':
             raise DeviceUnavailable('a WebGPU context has no GL-family driver to read; ask its device')
-        with render_backend.use(self.backend):
-            return RenderCapabilities.detect()
+        return RenderCapabilities.detect(backend=self.backend)
 
     @classmethod
     def chooseWindowSystem(cls, definition: ContextDefinition) -> str:
@@ -1408,7 +1408,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 shared = self.windowsystem.sharedContext()
                 if shared is not None:
                     # Bound if it is not, for the handle the shared context is told it shares with.
-                    uploads = UploadThread(shared, parent=self.windowsystem.makeCurrent())
+                    uploads = UploadThread(
+                        shared, parent=self.windowsystem.makeCurrent(), activation=self.activation)
             except Exception as error:
                 log.warning('Uploads from a thread of its own are not available: %s', error)
         self.__dict__['_uploads'] = uploads
@@ -1619,9 +1620,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             raise LockingError("""Cannot acquire without blocking""")
         Context.currentContext = _composed(self)
         self.lockScenegraph()
-        backend = getattr(self, 'backend', None)
-        if backend is not None:
-            render_backend.activate(backend)
+        activation = getattr(self, 'activation', None)
+        if activation is not None:
+            activation.enter()
         self.bindContextResources(self.windowsystem.makeCurrent())
 
     def unsetCurrent(self) -> None:
@@ -2022,9 +2023,9 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             loader.close()
         self.closeServices()
         self.windowsystem.release()
-        backend = getattr(self, 'backend', None)
-        if backend is not None:
-            render_backend.deactivate(backend)
+        activation = getattr(self, 'activation', None)
+        if activation is not None:
+            activation.close()
 
     def pumpWindowEvents(self) -> bool:
         """Let the window system deliver whatever it has queued; False if it
@@ -2073,6 +2074,16 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             self.windowsystem.settingsChanged(self.contextDefinition)
         self.triggerRedraw(1)
 
+    def renderPass(self) -> Optional[Any]:
+        """The pass that draws this context, or None before its first frame.
+
+        A WebGPU context keeps its pass on itself.  A GL-family context's is the one cached under the
+        context that is current, so this answers it where this context is current.
+        """
+        if self.backend.api == 'webgpu':
+            return getattr(self, '_webgpuPass', None)
+        return renderpass.current_pass()
+
     def flushPendingPicks(self) -> int:
         """Deliver every pick still in flight, waiting for the GPU, and say how many.
 
@@ -2093,9 +2104,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         context is drawing goes on the event cascade queue rather than to its
         handler, and this empties that queue as a frame would.
         """
-        pass_ = renderpass.current_pass()
-        if pass_ is None:
-            pass_ = getattr(self, '_webgpuPass', None)
+        pass_ = self.renderPass()
         flush = getattr(pass_, 'flushAsyncPicks', None)
         delivered: int = flush() if flush is not None else 0
         self.DoEventCascade()
