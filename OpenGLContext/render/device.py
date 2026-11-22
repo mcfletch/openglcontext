@@ -33,7 +33,7 @@ import numpy as np
 from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = [
-    'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
+    'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
@@ -882,11 +882,18 @@ class PipelineDescription:
             raise ValueError('a pipeline writes a target: a colour format, a depth format, or both')
 
 
+class Attachment(Protocol):
+    """What a pass draws into, a :class:`Texture` or a :class:`Renderbuffer`: the size is what every one has."""
+
+    width: int
+    height: int
+
+
 @dataclass(frozen=True)
 class TextureTarget:
     """One level of one layer of a texture or renderbuffer, which a pass draws into or a read takes texels from."""
 
-    texture: Texture | Renderbuffer
+    texture: Attachment
     level: int = 0
     layer: int = 0
 

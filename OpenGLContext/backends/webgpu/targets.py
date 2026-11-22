@@ -14,12 +14,13 @@ carry and which keeps the contents.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, DeviceUnavailable, FilterMode, LoadOp, TargetIncomplete, TextureTarget, TextureUsage,
+    ColorOps, DepthOps, DeviceUnavailable, FilterMode, LoadOp, TargetIncomplete, TextureFormat, TextureTarget,
+    TextureUsage,
 )
 
 __all__ = ['WebGPUReadback', 'WebGPURenderPass', 'WebGPUTarget']
@@ -28,7 +29,13 @@ Rect = tuple[int, int, int, int]
 
 
 def _native(target: TextureTarget) -> Any:
-    return target.texture.native  # type: ignore[union-attr]  # a WebGPU target is made from WebGPU textures
+    """The device's own texture of an attachment; a WebGPU target is made from WebGPU textures."""
+    return cast(Any, target.texture).native
+
+
+def _format(target: TextureTarget) -> TextureFormat:
+    """The storage format of an attachment."""
+    return cast(TextureFormat, cast(Any, target.texture).format)
 
 
 def _rows(texels: np.ndarray, floats: bool) -> np.ndarray:
@@ -46,8 +53,9 @@ def _rows(texels: np.ndarray, floats: bool) -> np.ndarray:
 class WebGPURenderPass:
     """One render pass of a frame; its drawing calls are those of :attr:`encoder`."""
 
-    def __init__(self, target: WebGPUTarget, manager: Any, encoder: Any) -> None:
+    def __init__(self, target: WebGPUTarget, manager: Any, encoder: Any, frame: Any = None) -> None:
         self.target = target
+        self._frame = frame
         self._manager = manager
         #: The device's render pass encoder: ``set_pipeline``, ``set_bind_group``, ``draw`` and the rest.
         self.encoder = encoder
@@ -75,9 +83,19 @@ class WebGPURenderPass:
         self.encoder.set_scissor(0, 0, self.target.width, self.target.height)
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
-              stencil: Optional[int] = None) -> None:
+              stencil: Optional[int] = None, attachment: Optional[int] = None) -> None:
         """Raises ``DeviceUnavailable``: a WebGPU pass clears with its load ops, so begin another pass with a ``CLEAR`` load."""
         raise DeviceUnavailable('a WebGPU pass clears at its start; begin another pass with a CLEAR load')
+
+    def switch(self, target: WebGPUTarget, colors: Sequence[ColorOps] = (), depth: Optional[DepthOps] = None, *,
+               viewport: Optional[Rect] = None) -> None:
+        """End the render pass on this target and begin one on ``target`` in the same frame."""
+        if not self._live:
+            raise RuntimeError('the pass has ended')
+        self._manager.__exit__(None, None, None)
+        following = target.begin(colors, depth, viewport=viewport, frame=self._frame)
+        self.target, self._manager, self.encoder = target, following._manager, following.encoder
+        following._live = False
 
     def end(self) -> None:
         """Finish the pass in its frame."""
@@ -126,6 +144,8 @@ class WebGPUTarget:
         self.depth = depth
         self.width = self.height = 0
         self.samples = 1
+        #: WebGPU names no framebuffer.
+        self.framebuffer = 0
         self._measure()
 
     def __repr__(self) -> str:
@@ -156,11 +176,10 @@ class WebGPUTarget:
         if not self.colors and self.depth is None:
             raise TargetIncomplete('the target %r has no attachment' % (self.label,), 'MISSING_ATTACHMENT')
         for target in self.colors:
-            texture = target.texture
-            if texture.format.is_depth:
+            if _format(target).is_depth:
                 raise TargetIncomplete(
                     'the target %r has a depth texture as a colour attachment' % (self.label,), 'INCOMPLETE_ATTACHMENT')
-        if self.depth is not None and not self.depth.texture.format.is_depth:
+        if self.depth is not None and not _format(self.depth).is_depth:
             raise TargetIncomplete(
                 'the target %r has a colour texture as its depth attachment' % (self.label,), 'INCOMPLETE_ATTACHMENT')
         for target in (*self.colors, *((self.depth,) if self.depth else ())):
@@ -197,7 +216,7 @@ class WebGPUTarget:
             extra_clears=clears[1:],
             depth_clear=1.0 if depth is None else depth.clear)
         encoder = manager.__enter__()
-        rendering = WebGPURenderPass(self, manager, encoder)
+        rendering = WebGPURenderPass(self, manager, encoder, frame)
         if viewport is not None:
             rendering.set_viewport(*viewport)
             rendering.set_scissor(*viewport)
@@ -218,11 +237,15 @@ class WebGPUTarget:
         if self.depth is None:
             return np.ones((height, width), dtype=np.float32)
         target = self.depth
-        if not target.texture.format.value.endswith('32float'):
-            raise DeviceUnavailable('%s has no byte layout WebGPU can read back' % (target.texture.format.value,))
+        if not _format(target).value.endswith('32float'):
+            raise DeviceUnavailable('%s has no byte layout WebGPU can read back' % (_format(target).value,))
         top = target.size[1] - y - height
         texels = self._resources.device.read_texture(_native(target), target.layer, target.level, (x, top, width, height))
         return np.ascontiguousarray(texels[::-1, :, 0].astype(np.float32))
+
+    def read_stencil(self, x: int, y: int, width: int = 1, height: int = 1) -> np.ndarray:
+        """Raises ``DeviceUnavailable``: the device reads no stencil."""
+        raise DeviceUnavailable('the WebGPU device reads no stencil texture')
 
     def read_points(self, points: Sequence[tuple[int, int]], *, color: Optional[int] = 0,
                     depth: bool = False, frame: Any = None) -> WebGPUReadback:
@@ -233,7 +256,7 @@ class WebGPUTarget:
         spots = [(int(x), int(y)) for x, y in points]
         if self.width and any(not (0 <= x < self.width and 0 <= y < self.height) for x, y in spots):
             raise ValueError('a point is outside the %dx%d target: %s' % (self.width, self.height, spots))
-        if depth and not (self.depth is not None and self.depth.texture.format.value.endswith('32float')):
+        if depth and not (self.depth is not None and _format(self.depth).value.endswith('32float')):
             raise DeviceUnavailable('this target has no depth WebGPU can read back')
         reads: list[tuple[Any, list[tuple[int, int]]]] = []
         if color is not None:

@@ -127,6 +127,28 @@ class TestBeginning:
         assert target.read_color(0, 0, 1, 1).shape == (1, 1, 4)
 
 
+class TestSwitching:
+    def test_a_pass_continues_on_another_target_in_the_same_frame(self, device, resources):
+        first = resources.create_target([TextureTarget(texture(resources, 4))])
+        second = resources.create_target([TextureTarget(texture(resources, 4))])
+        frame = device.begin_frame()
+        with first.begin([ColorOps(clear=RED)], frame=frame) as render:
+            render.switch(second, [ColorOps(clear=GREEN)])
+            assert render.target is second
+        device.submit(frame)
+        assert tuple(first.read_color(0, 0, 1, 1)[0, 0]) == (255, 0, 0, 255)
+        assert tuple(second.read_color(0, 0, 1, 1)[0, 0]) == (0, 255, 0, 255)
+
+    def test_a_switch_of_an_ended_pass_is_refused(self, device, resources):
+        target = resources.create_target([TextureTarget(texture(resources, 4))])
+        frame = device.begin_frame()
+        render = target.begin([ColorOps()], frame=frame)
+        render.end()
+        with pytest.raises(RuntimeError, match='ended'):
+            render.switch(target, [ColorOps()])
+        device.submit(frame)
+
+
 class TestIncompleteTargets:
     def test_a_target_with_nothing_is_incomplete(self, resources):
         with pytest.raises(TargetIncomplete) as raised:

@@ -211,6 +211,8 @@ class StateCache(Protocol):
     default_framebuffer: int
     #: The window's :class:`~OpenGLContext.render.targets.RenderTarget`, made the first time it is asked for.
     window: Any
+    #: The colour buffer of the default framebuffer that holds the finished frame, None until it has been asked for.
+    presented: Optional[int]
 
     def bind_framebuffer(self, draw: int, read: Optional[int] = None) -> None:
         """Bind framebuffer ``draw`` to draw into and ``read`` (``draw`` where None) to read from; a call only for a binding that differs."""
@@ -232,7 +234,15 @@ class StateCache(Protocol):
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
               stencil: Optional[int] = None) -> None:
-        """Clear the bound framebuffer's colour, depth or stencil; the scissor test and the masks apply."""
+        """Clear the bound framebuffer's colour, depth or stencil as ``glClear`` does; the scissor test and the masks apply."""
+
+    def clear_attachments(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
+                          stencil: Optional[int] = None, everything: bool = False) -> None:
+        """Clear draw buffer ``index`` to RGBA for each ``(index, rgba)``, and depth and stencil, within the scissor box and past the masks.
+
+        ``everything`` clears every draw buffer to the first colour and leaves the clear values it sets in the
+        context; otherwise the context's clear values are left alone.
+        """
 
     def clear_buffers(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
                       stencil: Optional[int] = None, everything: bool = False) -> None:

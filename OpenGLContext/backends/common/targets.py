@@ -14,9 +14,10 @@ so beginning and ending a pass ask the driver nothing once a frame has asked for
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -177,6 +178,27 @@ class TargetKit:
         self._own.forget_framebuffers()
         return self._own
 
+    def presented_buffer(self, cache: GLStateCache) -> int:
+        """The colour buffer of the default framebuffer that holds the finished frame: ``GL_BACK``, or ``GL_FRONT`` where there is no back buffer.
+
+        The default framebuffer is asked which buffers it has and not whether it is double buffered: an EGL window
+        surface reports ``GL_DOUBLEBUFFER`` false and still keeps its colour buffer in ``GL_BACK``, and naming a
+        buffer that is not there is ``GL_INVALID_OPERATION``.  OpenGL ES names its one colour buffer ``GL_BACK`` and
+        has no ``GL_FRONT``.  Asked once for a context.
+        """
+        api = self.api
+        found = cache.presented
+        if found is None:
+            if self.es:
+                found = int(api.GL_BACK)
+            else:
+                cache.bind_read_framebuffer(0)
+                attachment = api.glGetFramebufferAttachmentParameteriv(
+                    api.GL_READ_FRAMEBUFFER, api.GL_BACK_LEFT, api.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
+                found = int(api.GL_FRONT if int(attachment) == int(api.GL_NONE) else api.GL_BACK)
+            cache.presented = found
+        return found
+
     # -- making -----------------------------------------------------------------------------------
 
     def create_target(self, colors: Sequence[TextureTarget] = (), depth: Optional[TextureTarget] = None,
@@ -278,9 +300,39 @@ class RenderPass:
         self._cache.set_scissor(None)
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
-              stencil: Optional[int] = None) -> None:
+              stencil: Optional[int] = None, attachment: Optional[int] = None) -> None:
         """Clear the attachments named, within the scissor rectangle and as the masks allow."""
-        self._cache.clear(color, depth, stencil)
+        target = self.target
+        if color is None:
+            colors: list[tuple[int, Sequence[float]]] = []
+        elif attachment is None:
+            colors = [(index, color) for index in range(target._colour_count())]
+        else:
+            colors = [(attachment, color)]
+        self._cache.clear_attachments(colors, depth, stencil, target._external)
+
+    def _invalidate(self) -> None:
+        """Invalidate the attachments the ops discard, where that helps, while their framebuffer is bound."""
+        if self._discard:
+            cache = self._cache
+            api = cache.api
+            cache._flush()
+            api.glInvalidateFramebuffer(api.GL_FRAMEBUFFER, len(self._discard), list(self._discard))
+            self._discard = ()
+
+    def switch(self, target: Target, colors: Sequence[ColorOps] = (), depth: Optional[DepthOps] = None, *,
+               viewport: Optional[tuple[int, int, int, int]] = None) -> None:
+        """Continue the pass on ``target`` with ``colors`` and ``depth`` as the ops of ``begin`` say, with no restore between.
+
+        What the pass drew into is finished as :meth:`end` would, and the binding and viewport the pass
+        puts back at its end are still those it found when it began.
+        """
+        if not self._live:
+            raise RuntimeError('the pass has ended')
+        self._invalidate()
+        discard = target._start(self._cache, colors, depth, viewport)
+        self.target = target
+        self._discard = discard
 
     def end(self) -> None:
         """Invalidate the attachments the ops discard, where that helps, and put the previous binding and viewport back."""
@@ -288,10 +340,7 @@ class RenderPass:
             return
         self._live = False
         cache = self._cache
-        if self._discard:
-            api = cache.api
-            cache._flush()
-            api.glInvalidateFramebuffer(api.GL_FRAMEBUFFER, len(self._discard), list(self._discard))
+        self._invalidate()
         draw, read, viewport = self._before
         cache.bind_framebuffer(draw, read)
         cache.set_viewport(*viewport)
@@ -326,6 +375,11 @@ class Target:
 
     def __repr__(self) -> str:
         return '<Target %r %d colours %dx%d>' % (self.label, len(self.colors), self.width, self.height)
+
+    @property
+    def framebuffer(self) -> int:
+        """The framebuffer's GL name, 0 until a pass has begun on the target."""
+        return self._fbo
 
     # -- attachments ------------------------------------------------------------------------------
 
@@ -456,18 +510,23 @@ class Target:
         cache = self._kit.cache()
         before = (cache.framebuffer(), cache.read_framebuffer(), cache.viewport())
         try:
-            ops = _operations(colors, self._colour_count())
-            self._name(cache)
-            if viewport is None and self.width:
-                viewport = (0, 0, self.width, self.height)
-            if viewport is not None:
-                cache.set_viewport(*viewport)
-            self._clear(cache, ops, depth)
+            discard = self._start(cache, colors, depth, viewport)
         except BaseException:
             cache.bind_framebuffer(before[0], before[1])
             raise
-        discard = self._discards(ops, depth) if self._kit.es else ()
         return RenderPass(self, cache, before, discard)
+
+    def _start(self, cache: GLStateCache, colors: Sequence[ColorOps], depth: Optional[DepthOps],
+               viewport: Optional[tuple[int, int, int, int]]) -> tuple[int, ...]:
+        """Bind the framebuffer, attach what changed, set the viewport and clear; the attachments the ops discard, on ES."""
+        ops = _operations(colors, self._colour_count())
+        self._name(cache)
+        if viewport is None and self.width:
+            viewport = (0, 0, self.width, self.height)
+        if viewport is not None:
+            cache.set_viewport(*viewport)
+        self._clear(cache, ops, depth)
+        return self._discards(ops, depth) if self._kit.es else ()
 
     def _clear(self, cache: GLStateCache, ops: Sequence[ColorOps], depth: Optional[DepthOps]) -> None:
         clears = [(index, op.clear) for index, op in enumerate(ops) if op.load is LoadOp.CLEAR]
@@ -502,19 +561,29 @@ class Target:
             self._select_read(attachment)
         return name
 
+    @contextlib.contextmanager
+    def _read_scope(self, cache: GLStateCache, attachment: Optional[int]) -> Iterator[int]:
+        """The framebuffer bound to read from, with ``attachment`` read, and the bindings before it put back after."""
+        before = (cache.framebuffer(), cache.read_framebuffer())
+        try:
+            yield self._reading(cache, attachment)
+        finally:
+            cache.bind_framebuffer(*before)
+
+    def copy_color(self, texture: Texture, x: int, y: int, width: int, height: int, *, attachment: int = 0,
+                   level: int = 0, layer: int = 0) -> None:
+        """Copy ``width`` by ``height`` texels at ``(x, y)`` of colour attachment ``attachment`` into mip ``level`` of ``texture``."""
+        with self._read_scope(self._kit.cache(), attachment if self.colors or self._colour_count() else None):
+            texture.copy_from_framebuffer(x, y, width, height, level=level, layer=layer)
+
     def read_color(self, x: int, y: int, width: int, height: int, attachment: int = 0,
                    floats: bool = False) -> np.ndarray:
         """RGBA of a rectangle, bottom row first; see :meth:`OpenGLContext.render.targets.RenderTarget.read_color`."""
         api = self._kit.api
-        cache = self._kit.cache()
-        before = (cache.framebuffer(), cache.read_framebuffer())
-        format = self.colors[attachment].texture.format if self.colors else None
+        format = getattr(self.colors[attachment].texture, 'format', None) if self.colors else None
         as_float = format in _FLOAT_FORMATS
-        try:
-            self._reading(cache, attachment if self.colors else None)
+        with self._read_scope(self._kit.cache(), attachment if self.colors else None):
             raw = api.glReadPixels(x, y, width, height, api.GL_RGBA, api.GL_FLOAT if as_float else api.GL_UNSIGNED_BYTE)
-        finally:
-            cache.bind_framebuffer(*before)
         pixels = np.frombuffer(raw, dtype=np.float32 if as_float else np.uint8).reshape(height, width, 4)
         if floats and not as_float:
             return pixels.astype(np.float32) / 255.0
@@ -554,6 +623,15 @@ class Target:
         finally:
             cache.bind_framebuffer(*before)
 
+    def read_stencil(self, x: int, y: int, width: int = 1, height: int = 1) -> np.ndarray:
+        """Stencil indices of a rectangle, bottom row first; ``DeviceUnavailable`` on an API that cannot read stencil."""
+        api = self._kit.api
+        if self._kit.es:
+            raise DeviceUnavailable('OpenGL ES cannot read the stencil buffer back')
+        with self._read_scope(self._kit.cache(), None):
+            raw = api.glReadPixels(x, y, width, height, api.GL_STENCIL_INDEX, api.GL_UNSIGNED_BYTE)
+        return np.frombuffer(raw, dtype=np.uint8).reshape(height, width).copy()
+
     def _take_buffer(self, nbytes: int) -> Any:
         for index, held in enumerate(self._pool):
             if held.size >= nbytes:
@@ -580,7 +658,7 @@ class Target:
         try:
             self._reading(cache, color)
             if color is not None:
-                format = self.colors[color].texture.format if self.colors else None
+                format = getattr(self.colors[color].texture, 'format', None) if self.colors else None
                 as_float = format in _FLOAT_FORMATS
                 each = 16 if as_float else 4
                 buffer = self._take_buffer(count * each)
@@ -693,6 +771,11 @@ class ExternalTarget(Target):
     def _colour_count(self) -> int:
         return 1
 
+    @property
+    def framebuffer(self) -> int:
+        """The GL name of the framebuffer, 0 for the window."""
+        return 0 if self._named is None else self._named
+
     def set_color(self, index: int, target: TextureTarget) -> None:
         raise TypeError('the attachments of %s are not changed through the engine' % (self.label,))
 
@@ -704,8 +787,33 @@ class ExternalTarget(Target):
         cache.bind_framebuffer(fbo)
         return fbo
 
+    def _select(self, name: int, cache: GLStateCache, attachment: Optional[int]) -> None:
+        """Read the buffer holding the finished frame of the default framebuffer, or a colour attachment of another.
+
+        The framebuffer's attachments are not the engine's, so what it reads is set each time.
+        """
+        api = self._kit.api
+        api.glReadBuffer(self._kit.presented_buffer(cache) if name == 0 else api.GL_COLOR_ATTACHMENT0 + (attachment or 0))
+
     def _reading(self, cache: GLStateCache, attachment: Optional[int]) -> int:
-        return self._name(cache)
+        name = self._name(cache)
+        self._select(name, cache, attachment)
+        return name
+
+    @contextlib.contextmanager
+    def _read_scope(self, cache: GLStateCache, attachment: Optional[int]) -> Iterator[int]:
+        api = self._kit.api
+        before = (cache.framebuffer(), cache.read_framebuffer())
+        try:
+            name = self._name(cache)
+            kept = int(np.ravel(api.glGetIntegerv(api.GL_READ_BUFFER))[0])
+            self._select(name, cache, attachment)
+            try:
+                yield name
+            finally:
+                api.glReadBuffer(kept)
+        finally:
+            cache.bind_framebuffer(*before)
 
     def delete(self) -> None:
         """Release the probe and staging buffers; the framebuffer is not the target's."""

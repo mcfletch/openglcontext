@@ -49,6 +49,7 @@ __all__ = [
     'create_renderbuffer',
     'create_target',
     'create_timer_queries',
+    'delete_timer_queries',
     'current_target',
     'timer_queries_available',
     'window_target',
@@ -80,12 +81,22 @@ class RenderPass(Protocol):
         """Draw to the whole target again."""
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
-              stencil: Optional[int] = None) -> None:
+              stencil: Optional[int] = None, attachment: Optional[int] = None) -> None:
         """Clear the attachments named, within the scissor rectangle and as a draw's masks allow.
 
         This is a clear in the middle of a pass, for a view's rectangle; the start of a pass is
-        cleared by its ops, whole and whatever the masks are.  ``color`` is RGBA for every colour
-        attachment.
+        cleared by its ops, whole and whatever the masks are.  ``color`` is RGBA for colour
+        attachment ``attachment``, or for every one where that is None.
+        """
+
+    def switch(self, target: RenderTarget, colors: Sequence[ColorOps] = (), depth: Optional[DepthOps] = None, *,
+               viewport: Optional[Rect] = None) -> None:
+        """Continue the pass on ``target``, with the ops of :meth:`RenderTarget.begin`.
+
+        What the pass drew into is finished as :meth:`end` would, and the binding and viewport that
+        :meth:`end` puts back are still those the pass found when it began.  A run of passes that
+        each draw what the one before made (a blur's steps) switches instead of ending and
+        beginning, which restores and then binds again.
         """
 
     def end(self) -> None:
@@ -103,6 +114,9 @@ class RenderTarget(Protocol):
     width: int
     height: int
     samples: int
+    #: The API's own name for the framebuffer where it names one, 0 until a pass has begun on the target; for code
+    #: that calls the API itself.
+    framebuffer: int
 
     def set_color(self, index: int, target: TextureTarget) -> None:
         """Make ``target`` colour attachment ``index``; ``IndexError`` where there is not an attachment ``index`` or one to add."""
@@ -139,6 +153,9 @@ class RenderTarget(Protocol):
         answers 1.0, the far plane, when it is not.
         """
 
+    def read_stencil(self, x: int, y: int, width: int = 1, height: int = 1) -> np.ndarray:
+        """A ``(height, width)`` uint8 array of stencil indices, bottom row first, waiting for the GPU; ``DeviceUnavailable`` where the API cannot read stencil."""
+
     def read_points(self, points: Sequence[tuple[int, int]], *, color: Optional[int] = 0,
                     depth: bool = False, frame: Any = None) -> Readback:
         """Copy the texels at ``points``, ``(x, y)`` inside the target, without waiting for the GPU.
@@ -158,6 +175,14 @@ class RenderTarget(Protocol):
         Both default to the whole target.  ``color`` copies colour attachment ``attachment`` to the
         destination's first, ``depth`` copies the depth.  The scissor test does not clip it.  WebGPU records
         the copy in ``frame`` and copies rectangles of one size and format only.
+        """
+
+    def copy_color(self, texture: Any, x: int, y: int, width: int, height: int, *, attachment: int = 0,
+                   level: int = 0, layer: int = 0) -> None:
+        """Copy ``width`` by ``height`` texels at ``(x, y)`` of colour attachment ``attachment`` into mip ``level`` and ``layer`` of ``texture``.
+
+        The window copies the buffer holding the finished frame.  The read buffer and the bindings that
+        were current are put back.
         """
 
     def delete(self) -> None:
@@ -209,6 +234,7 @@ class TargetBackend(Protocol):
     def create_fence(self) -> Fence: ...
     def timer_queries_available(self) -> bool: ...
     def create_timer_queries(self, count: int) -> list[TimerQuery]: ...
+    def delete_timer_queries(self, queries: Sequence[TimerQuery]) -> None: ...
 
 
 def _current() -> TargetBackend:
@@ -263,3 +289,8 @@ def timer_queries_available() -> bool:
 def create_timer_queries(count: int) -> list[TimerQuery]:
     """``count`` timer queries on the current context; ``DeviceUnavailable`` where it measures no time."""
     return _current().create_timer_queries(count)
+
+
+def delete_timer_queries(queries: Sequence[TimerQuery]) -> None:
+    """Delete the queries made by :func:`create_timer_queries`."""
+    _current().delete_timer_queries(queries)

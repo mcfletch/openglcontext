@@ -183,6 +183,105 @@ class TestBeginning:
         assert pixel(target, 1, 1) == (0, 255, 0, 255) and pixel(target, 5, 5) == (255, 0, 0, 255)
 
 
+class TestClearingInAPass:
+    def test_a_clear_in_a_pass_leaves_the_clear_values_of_the_context(self, backend, api):
+        target, _texture, _depth = one_colour(backend)
+        api.glClearColor(0.25, 0.5, 0.75, 1.0)
+        with target.begin([ColorOps(clear=RED)], DepthOps()) as render:
+            render.clear(color=GREEN, depth=1.0)
+        assert tuple(float(v) for v in api.glGetFloatv(api.GL_COLOR_CLEAR_VALUE)) == (0.25, 0.5, 0.75, 1.0)
+        assert pixel(target, 3, 3) == (0, 255, 0, 255)
+
+    def test_a_clear_in_a_pass_clears_every_colour_attachment(self, backend):
+        first, second = colour_texture(), colour_texture()
+        target = backend.create_target([TextureTarget(first), TextureTarget(second)])
+        with target.begin([ColorOps(clear=RED)]) as render:
+            render.clear(color=BLUE)
+        assert tuple(target.read_color(1, 1, 1, 1, attachment=1)[0, 0]) == (0, 0, 255, 255)
+
+    def test_a_clear_in_a_pass_obeys_the_colour_mask(self, backend, cache):
+        target, _texture, _depth = one_colour(backend)
+        with target.begin([ColorOps(clear=RED)]) as render:
+            cache.apply(PipelineState(color_mask=ColorMask.BLUE | ColorMask.ALPHA))
+            render.clear(color=(0.0, 1.0, 1.0, 1.0))
+        assert pixel(target) == (255, 0, 255, 255)
+
+
+class TestStencilAndAttachments:
+    def test_a_stencil_clear_is_read_back_on_desktop_and_refused_on_es(self, backend):
+        depth = backend.create_renderbuffer(4, 4, TextureFormat.DEPTH24_STENCIL8)
+        target = backend.create_target([TextureTarget(colour_texture(4))], TextureTarget(depth))
+        with target.begin([ColorOps()], DepthOps(clear=1.0, stencil_clear=7)):
+            pass
+        if backend.api == 'gles':
+            with pytest.raises(DeviceUnavailable):
+                target.read_stencil(0, 0)
+            return
+        assert np.all(target.read_stencil(0, 0, 4, 4) == 7)
+
+    def test_one_colour_attachment_is_cleared_alone(self, backend):
+        first, second = colour_texture(), colour_texture()
+        target = backend.create_target([TextureTarget(first), TextureTarget(second)])
+        with target.begin([ColorOps(clear=RED)]) as render:
+            render.clear(color=BLUE, attachment=1)
+        assert tuple(target.read_color(0, 0, 1, 1, attachment=0)[0, 0]) == (255, 0, 0, 255)
+        assert tuple(target.read_color(0, 0, 1, 1, attachment=1)[0, 0]) == (0, 0, 255, 255)
+
+    def test_the_framebuffer_name_is_there_once_a_pass_has_begun(self, backend, api):
+        target, _texture, _depth = one_colour(backend)
+        assert target.framebuffer == 0
+        target.check()
+        assert api.glIsFramebuffer(target.framebuffer)
+        assert backend.window_target().framebuffer == 0
+        assert backend.adopt_target(5).framebuffer == 5
+
+    def test_the_window_reads_its_depth(self, backend):
+        window = backend.window_target()
+        with window.begin([ColorOps()], DepthOps(clear=0.5)):
+            pass
+        found = window.read_depth(0, 0, 2, 2)
+        assert found.shape == (2, 2)
+        assert float(found[0, 0]) == pytest.approx(0.5 if backend.api == 'gl' else 1.0, abs=1e-3)
+
+
+class TestCopying:
+    def test_a_target_copies_a_colour_attachment_into_a_texture(self, backend):
+        target, _texture, _depth = one_colour(backend, 4)
+        with target.begin([ColorOps(clear=RED)]):
+            pass
+        copy = colour_texture(4)
+        target.copy_color(copy, 0, 0, 4, 4)
+        assert np.all(copy.read(floats=False) == [255, 0, 0, 255])
+
+    def test_the_window_copies_the_buffer_that_holds_the_frame(self, backend, api, cache):
+        window = backend.window_target()
+        with window.begin([ColorOps(clear=GREEN)]):
+            pass
+        copy = colour_texture(4)
+        window.copy_color(copy, 0, 0, 4, 4)
+        assert np.all(copy.read(floats=False) == [0, 255, 0, 255])
+        assert cache.read_framebuffer() == 0
+
+    def test_the_current_target_copies_what_is_bound(self, backend):
+        target, _texture, _depth = one_colour(backend, 4)
+        copy = colour_texture(4)
+        with target.begin([ColorOps(clear=BLUE)]):
+            backend.current_target().copy_color(copy, 0, 0, 4, 4)
+        assert tuple(copy.read(floats=False)[2, 2]) == (0, 0, 255, 255)
+
+    def test_a_copy_puts_the_read_buffer_of_a_framebuffer_back(self, backend, api, cache):
+        target, _texture, _depth = one_colour(backend, 4)
+        target.check()
+        adopted = backend.adopt_target(target._fbo, 4, 4)
+        api.glBindFramebuffer(api.GL_READ_FRAMEBUFFER, target._fbo)
+        cache.forget_framebuffers()
+        api.glReadBuffer(api.GL_COLOR_ATTACHMENT0)
+        before = int(api.glGetIntegerv(api.GL_READ_BUFFER))
+        adopted.copy_color(colour_texture(4), 0, 0, 4, 4)
+        assert int(api.glGetIntegerv(api.GL_READ_BUFFER)) == before
+        api.glBindFramebuffer(api.GL_READ_FRAMEBUFFER, 0)
+
+
 class TestEnding:
     def test_the_binding_and_viewport_before_are_put_back(self, backend, cache, api):
         outer, _texture, _depth = one_colour(backend, 16)
@@ -243,6 +342,74 @@ class TestEnding:
         with target.begin([ColorOps()], DepthOps()):
             pass
         assert spy.count('glInvalidateFramebuffer') == 0
+
+
+class TestSwitching:
+    def test_a_pass_continues_on_another_target(self, backend, cache):
+        first, _t1, _d1 = one_colour(backend, 8)
+        second, _t2, _d2 = one_colour(backend, 4)
+        with first.begin([ColorOps(clear=RED)]) as render:
+            render.switch(second, [ColorOps(clear=GREEN)], DepthOps())
+            assert cache.framebuffer() == second.framebuffer and cache.viewport() == (0, 0, 4, 4)
+            assert render.target is second
+        assert cache.framebuffer() == 0
+        assert pixel(first) == (255, 0, 0, 255) and pixel(second) == (0, 255, 0, 255)
+
+    def test_a_switch_puts_back_what_the_pass_found_when_it_began(self, backend, cache):
+        outer, _t0, _d0 = one_colour(backend, 16)
+        first, _t1, _d1 = one_colour(backend, 8)
+        second, _t2, _d2 = one_colour(backend, 4)
+        with outer.begin([ColorOps()]):
+            before = (cache.framebuffer(), cache.viewport())
+            with first.begin([ColorOps()]) as render:
+                render.switch(second, [ColorOps()])
+            assert (cache.framebuffer(), cache.viewport()) == before
+
+    def test_a_switch_binds_once_and_does_not_restore_between_targets(self, backend, api, monkeypatch):
+        first, _t1, _d1 = one_colour(backend)
+        second, _t2, _d2 = one_colour(backend)
+        first.check()
+        second.check()
+        spy = Spy(api, monkeypatch, 'glBindFramebuffer')
+        with first.begin([ColorOps()]) as render:
+            render.switch(second, [ColorOps()])
+        assert spy.count('glBindFramebuffer') == 3      # first, second, and the binding before back
+        spy.calls.clear()
+        with first.begin([ColorOps()]):
+            pass
+        with second.begin([ColorOps()]):
+            pass
+        assert spy.count('glBindFramebuffer') == 4
+
+    def test_a_switch_to_the_same_target_clears_it_again(self, backend):
+        target, _texture, _depth = one_colour(backend)
+        with target.begin([ColorOps(clear=RED)]) as render:
+            render.switch(target, [ColorOps(clear=BLUE)])
+        assert pixel(target) == (0, 0, 255, 255)
+
+    def test_a_switch_of_an_ended_pass_is_refused(self, backend):
+        target, _texture, _depth = one_colour(backend)
+        render = target.begin([ColorOps()])
+        render.end()
+        with pytest.raises(RuntimeError, match='ended'):
+            render.switch(target, [ColorOps()])
+
+    def test_a_switch_to_an_incomplete_target_leaves_the_pass_where_it_was(self, backend, cache):
+        target, _texture, _depth = one_colour(backend)
+        empty = backend.create_target([], None, 'empty')
+        with target.begin([ColorOps()]) as render:
+            with pytest.raises(TargetIncomplete):
+                render.switch(empty, [])
+            assert render.target is target
+        assert cache.framebuffer() == 0
+
+    def test_the_discarded_attachments_are_invalidated_when_the_pass_moves_on(self, backend, api, monkeypatch):
+        spy = Spy(api, monkeypatch, 'glInvalidateFramebuffer')
+        first, _t1, _d1 = one_colour(backend)
+        second, _t2, _d2 = one_colour(backend)
+        with first.begin([ColorOps(store=StoreOp.DISCARD)]) as render:
+            render.switch(second, [ColorOps()])
+            assert spy.count('glInvalidateFramebuffer') == (1 if backend.api == 'gles' else 0)
 
 
 class TestTheCost:

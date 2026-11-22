@@ -139,6 +139,8 @@ class GLStateCache:
         self.before_change: Optional[Callable[[], None]] = None
         self.default_framebuffer = 0
         self.window: Any = None
+        #: The colour buffer of the default framebuffer that holds the finished frame, once it has been asked for.
+        self.presented: Optional[int] = None
         self.forget()
         self.forget_framebuffers()
 
@@ -477,57 +479,58 @@ class GLStateCache:
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
               stencil: Optional[int] = None) -> None:
+        self.clear_attachments([] if color is None else [(0, color)], depth, stencil, True)
+
+    def clear_attachments(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
+                          stencil: Optional[int] = None, everything: bool = False) -> None:
+        """Clear what is named, as a draw to the bound framebuffer would be written: within the scissor box and past the masks.
+
+        ``colors`` is ``(draw buffer, rgba)`` for each colour buffer.  ``everything`` clears every draw buffer to the
+        first colour with ``glClear``, which also leaves the clear values it sets in the context; otherwise each
+        buffer is cleared by number and the context's clear values are left alone.
+        """
         api = self.api
-        bits = 0
-        if color is not None:
-            api.glClearColor(*(float(v) for v in color))
-            bits |= int(api.GL_COLOR_BUFFER_BIT)
-        if depth is not None:
-            (getattr(api, 'glClearDepthf', None) or api.glClearDepth)(float(depth))
-            bits |= int(api.GL_DEPTH_BUFFER_BIT)
-        if stencil is not None:
-            api.glClearStencil(int(stencil))
-            bits |= int(api.GL_STENCIL_BUFFER_BIT)
-        if bits:
-            self._flush()
-            api.glClear(bits)
+        self._flush()
+        if everything:
+            bits = 0
+            if colors:
+                api.glClearColor(*(float(v) for v in colors[0][1]))
+                bits |= int(api.GL_COLOR_BUFFER_BIT)
+            if depth is not None:
+                (getattr(api, 'glClearDepthf', None) or api.glClearDepth)(float(depth))
+                bits |= int(api.GL_DEPTH_BUFFER_BIT)
+            if stencil is not None:
+                api.glClearStencil(int(stencil))
+                bits |= int(api.GL_STENCIL_BUFFER_BIT)
+            if bits:
+                api.glClear(bits)
+            return
+        for index, rgba in colors:
+            api.glClearBufferfv(api.GL_COLOR, index, [float(v) for v in rgba])
+        if depth is not None and stencil is not None:
+            api.glClearBufferfi(api.GL_DEPTH_STENCIL, 0, float(depth), int(stencil))
+        elif depth is not None:
+            api.glClearBufferfv(api.GL_DEPTH, 0, [float(depth)])
+        elif stencil is not None:
+            api.glClearBufferiv(api.GL_STENCIL, 0, [int(stencil)])
 
     def clear_buffers(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
                       stencil: Optional[int] = None, everything: bool = False) -> None:
-        api = self.api
         self._flush()
         scissored = self.scissor_test()
         if scissored:
             self.set_scissor_test(False)
         mask, overrides, write = self._mask, self._overrides, self._depth_write
-        if colors and (mask is not ColorMask.ALL or overrides != {}):
+        masked = mask is not ColorMask.ALL or overrides != {}
+        if colors and masked:
             self._set_masks(ColorMask.ALL, ())
         if (depth is not None or stencil is not None) and write is not True:
             self.set_depth_write(True)
         if stencil is not None:
-            api.glStencilMask(0xFF)
+            self.api.glStencilMask(0xFF)
             self._stencil_state = None
-        if everything:
-            # The window's default framebuffer is cleared as its draw buffers say: a clear of one numbered
-            # draw buffer reaches nothing the driver reads back from a single-buffered surface.
-            api.glClearColor(*(float(v) for v in colors[0][1])) if colors else None
-            if depth is not None:
-                (getattr(api, 'glClearDepthf', None) or api.glClearDepth)(float(depth))
-            if stencil is not None:
-                api.glClearStencil(int(stencil))
-            api.glClear((int(api.GL_COLOR_BUFFER_BIT) if colors else 0)
-                        | (int(api.GL_DEPTH_BUFFER_BIT) if depth is not None else 0)
-                        | (int(api.GL_STENCIL_BUFFER_BIT) if stencil is not None else 0))
-        else:
-            for index, rgba in colors:
-                api.glClearBufferfv(api.GL_COLOR, index, [float(v) for v in rgba])
-            if depth is not None and stencil is not None:
-                api.glClearBufferfi(api.GL_DEPTH_STENCIL, 0, float(depth), int(stencil))
-            elif depth is not None:
-                api.glClearBufferfv(api.GL_DEPTH, 0, [float(depth)])
-            elif stencil is not None:
-                api.glClearBufferiv(api.GL_STENCIL, 0, [int(stencil)])
-        if colors and mask is not None and overrides is not None and (mask is not ColorMask.ALL or overrides != {}):
+        self.clear_attachments(colors, depth, stencil, everything)
+        if colors and masked and mask is not None and overrides is not None:
             self._set_masks(mask, tuple(sorted(overrides.items())))
         if write is False and (depth is not None or stencil is not None):
             self.set_depth_write(False)
