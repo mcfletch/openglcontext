@@ -57,7 +57,7 @@ def _wgpu() -> Any:
         import wgpu
     except ImportError as err:
         raise rhi.DeviceUnavailable(
-            'WebGPU needs the wgpu package (pip install wgpu): %s' % (err,)) from err
+            'WebGPU needs the wgpu package (pip install OpenGLContext[webgpu]): %s' % (err,)) from err
     return wgpu
 
 

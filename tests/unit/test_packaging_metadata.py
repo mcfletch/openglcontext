@@ -97,6 +97,31 @@ class TestRuntimeDataIsDeclaredAsPackageData:
                 assert (d / (prefix + face + '.jpg')).exists(), prefix + face
 
 
+class TestTheWebGPUExtra:
+    """``pip install OpenGLContext[webgpu]`` is what the engine's error message tells a user to run."""
+
+    def _extras(self):
+        return _project()['optional-dependencies']
+
+    def test_the_extra_names_wgpu_and_rendercanvas_with_lower_bounds(self):
+        requirements = {
+            requirement.split('>=')[0]: requirement
+            for requirement in self._extras()['webgpu']}
+        for name in ('wgpu', 'rendercanvas'):
+            assert '>=' in requirements[name], requirements
+
+    def test_the_extra_brings_the_window_a_webgpu_context_presents_into(self):
+        assert any(requirement.startswith('glfw') for requirement in self._extras()['webgpu'])
+
+    def test_all_includes_it(self):
+        assert 'webgpu' in self._extras()['all'][0]
+
+    def test_the_core_install_does_not_require_wgpu(self):
+        assert not any(
+            requirement.startswith(('wgpu', 'rendercanvas'))
+            for requirement in _project()['dependencies'])
+
+
 class TestTheTypeDeclarationsShip:
     """``py.typed`` and the generated stub are what make the engine checkable.
 
