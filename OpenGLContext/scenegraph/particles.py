@@ -48,14 +48,14 @@ from OpenGL.GL import (
     GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLE_STRIP, GL_TRUE,
     glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray, glBlendFunc,
     glBufferData, glDepthMask, glDisable, glDrawArraysInstanced, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays, glGetUniformLocation,
-    glUniform1f, glUniform1i, glUniform2f, glUniform2fv, glUniform3f, glUniform3fv,
-    glUniform4f, glUniform4fv, glUniformMatrix3fv, glUniformMatrix4fv, glUseProgram,
+    glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays, glUseProgram,
     glVertexAttribDivisor, glVertexAttribPointer,
 )
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
+from OpenGLContext.passes import frameblocks
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
@@ -98,7 +98,7 @@ SHAPES: dict[str, int] = {'sprite': 0, 'quad': 1, 'line': 2, 'point': 3}
 
 #: The most texture-coordinate frames a system steps through; the shader's
 #: ``MAX_FRAMES``.
-MAX_FRAMES = 16
+MAX_FRAMES = blocks.MAX_FRAMES
 
 #: The fragments an opaque system cuts out of its texture, and the ones a
 #: blended system does not bother to blend: those with no more alpha than this.
@@ -117,11 +117,8 @@ _DRAWS: dict[int, tuple[int, int, int]] = {
 #: A line wider than a pixel: the quad's corners, as a strip across it.
 _WIDE_LINE = (GL_TRIANGLE_STRIP, 0, 4)
 
-_UNIFORMS = ('uModelView', 'uProjection', 'uShape', 'uSize', 'uSizeRange',
-             'uStartColor', 'uEndColor', 'uFrameCount', 'uFrames', 'uPointSize',
-             'uPointAttenuation', 'uTexture', 'uHasTexture', 'uRound', 'uCutoff',
-             'uLineWidth', 'uViewport', 'uNormalMatrix', 'uTexRows', 'uLit', 'uEmissive',
-             'uSpecular', 'uAmbientIntensity', 'uShininess', 'clipPlaneCount', 'clipPlanes')
+#: Systems a frame may draw before the block's ring starts over.
+_RING_RECORDS = 32
 
 Color4 = tuple[float, float, float, float]
 
@@ -203,11 +200,9 @@ class ParticleRenderer:
     """
 
     def __init__(self) -> None:
-        from OpenGLContext.passes.volumepass import light_locations  # noqa: PLC0415 GL module
         self.program = load_program('particle.vert', 'particle.frag')
-        self.uniforms = {name: int(glGetUniformLocation(self.program, name))
-                         for name in _UNIFORMS}
-        self.lights = light_locations(self.program)
+        uniforms.set_sampler_units(self.program, {'uTexture': 0})
+        self.block = uniforms.BlockState(blocks.PARTICLE, records=_RING_RECORDS)
         self.vao = int(glGenVertexArrays(1))
         glBindVertexArray(self.vao)
         self.corners = int(glGenBuffers(1))
@@ -227,51 +222,48 @@ class ParticleRenderer:
     def dispose(self) -> None:
         """Delete the GL objects, with their context current"""
         self.instances.delete()
+        self.block.release()
         delete_gl(vaos=[self.vao], buffers=[self.corners], programs=[self.program])
 
     def draw(self, rows: np.ndarray, look: ParticleLook, mode: Any,
              modelview: Any) -> None:
         """Draw ``rows`` in ``look``, placed by ``modelview``"""
         from OpenGLContext.passes.instancing import set_cull_state
-        uniforms = self.uniforms
+        block = self.block
         shape = SHAPES.get(look.shape, 0)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
         glUseProgram(self.program)
         glBindVertexArray(self.vao)
         self.instances.upload(rows)
-        glUniformMatrix4fv(uniforms['uModelView'], 1, GL_FALSE,
-                           np.ascontiguousarray(modelview, np.float32))
-        glUniformMatrix4fv(uniforms['uProjection'], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.projection, np.float32))
-        glUniform1i(uniforms['uShape'], shape)
-        glUniform2f(uniforms['uSize'], *look.size)
-        glUniform2f(uniforms['uSizeRange'], *look.size_range)
-        glUniform4f(uniforms['uStartColor'], *look.start_color)
-        glUniform4f(uniforms['uEndColor'], *look.end_color)
+        block.set('uModelView', modelview)
+        block.set('uProjection', mode.projection)
+        block.set('uShape', shape)
+        block.set('uSize', look.size)
+        block.set('uSizeRange', look.size_range)
+        block.set('uStartColor', look.start_color)
+        block.set('uEndColor', look.end_color)
         frames = look.frames if shape in (0, 1) else None
         count = 0 if frames is None else min(len(frames), MAX_FRAMES)
-        glUniform1i(uniforms['uFrameCount'], count)
+        block.set('uFrameCount', count)
         if count:
-            corners = np.ascontiguousarray(np.asarray(frames, np.float32)[:count]
-                                           .reshape(-1, 2))
-            glUniform2fv(uniforms['uFrames'], len(corners), corners)
-        glUniform3f(uniforms['uPointSize'], *look.point_size)
-        glUniform3f(uniforms['uPointAttenuation'], *look.point_attenuation)
+            block.set('uFrames', np.asarray(frames, np.float32)[:count].reshape(-1, 2))
+        block.set('uPointSize', look.point_size)
+        block.set('uPointAttenuation', look.point_attenuation)
         wide = shape == 2 and look.line_width > 1.0
-        glUniform1f(uniforms['uLineWidth'], float(look.line_width))
+        block.set('uLineWidth', float(look.line_width))
         viewport = getattr(mode, 'viewport', None) or (0, 0, 1, 1)
-        glUniform2f(uniforms['uViewport'], float(max(viewport[2], 1)), float(max(viewport[3], 1)))
-        glUniform3fv(uniforms['uTexRows'], 2, np.asarray(look.texture_matrix, np.float32))
+        block.set('uViewport', (float(max(viewport[2], 1)), float(max(viewport[3], 1))))
+        block.set('uTexRows', np.asarray(look.texture_matrix, np.float32))
         self._light(look, mode, modelview)
         self._clip(mode)
-        glUniform1i(uniforms['uRound'], 1 if look.round else 0)
-        glUniform1i(uniforms['uHasTexture'], 1 if look.texture else 0)
+        block.set('uRound', 1 if look.round else 0)
+        block.set('uHasTexture', 1 if look.texture else 0)
         if look.texture:
             glActiveTexture(GL_TEXTURE0)
             glBindTexture(GL_TEXTURE_2D, look.texture)
-            glUniform1i(uniforms['uTexture'], 0)
         factors = blend_factors(look.blending)
-        glUniform1f(uniforms['uCutoff'], OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
+        block.set('uCutoff', OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
+        block.commit()
         glEnable(GL_DEPTH_TEST)
         if factors is not None:
             # Depth *tested* so particles disappear behind walls, depth *writes*
@@ -303,28 +295,22 @@ class ParticleRenderer:
         """The frame's lights and the material, for a lit look"""
         from OpenGLContext.passes.shaderpass import normal_matrix  # noqa: PLC0415 GL module
         from OpenGLContext.passes.volumepass import upload_frame_lights  # noqa: PLC0415 GL module
-        uniforms = self.uniforms
-        glUniform1i(uniforms['uLit'], 1 if look.lit else 0)
+        block = self.block
+        block.set('uLit', 1 if look.lit else 0)
         if not look.lit:
             return
-        glUniformMatrix3fv(uniforms['uNormalMatrix'], 1, GL_FALSE, np.ascontiguousarray(
-            normal_matrix(np.asarray(modelview, np.float64))[:3, :3], np.float32))
+        block.set('uNormalMatrix', normal_matrix(np.asarray(modelview, np.float64))[:3, :3])
         emissive, specular = look.material[:3], look.material[3:6]
-        glUniform3f(uniforms['uEmissive'], *emissive)
-        glUniform3f(uniforms['uSpecular'], *specular)
-        glUniform1f(uniforms['uAmbientIntensity'], float(look.material[6]))
-        glUniform1f(uniforms['uShininess'], float(look.material[7]))
-        upload_frame_lights(self.lights, mode)
+        block.set('uEmissive', emissive)
+        block.set('uSpecular', specular)
+        block.set('uAmbientIntensity', float(look.material[6]))
+        block.set('uShininess', float(look.material[7]))
+        upload_frame_lights(mode)
 
     def _clip(self, mode: Any) -> None:
         """The clip planes reaching the system, in eye space (X3D's ClipPlane)"""
-        uniforms = self.uniforms
         planes = clip_planes_in_eye(mode)
-        glUniform1i(uniforms['clipPlaneCount'], len(planes))
-        if len(planes):
-            padded = np.zeros((8, 4), np.float32)
-            padded[:len(planes)] = planes
-            glUniform4fv(uniforms['clipPlanes'], 8, padded)
+        frameblocks.commit_clip_planes(planes)
         shader = getattr(mode, 'shader_program', None)
         enable = getattr(shader, 'enable_clip_distances', None)
         if enable is not None:

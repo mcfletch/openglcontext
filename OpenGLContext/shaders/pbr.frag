@@ -338,8 +338,8 @@ uniform float alphaCutoff;         // the appearance's, for MASK
 uniform bool hdrOutput;
 // A VRML97 or X3D document (OpenGLContext.passes.tonemapping): a Material and
 // an unlit appearance take the exposure and the tone curve, as X_ITE draws
-// them, and are lit in sRGB unless colorSpace is linear.
-uniform bool documentDisplay;
+// them, and are lit in sRGB unless colorSpace is linear (DisplayBlock).
+#include "_tonemap_inc.glsl"
 // The shading (OpenGLContext.passes.shading): flat lights each face with its
 // own normal; Gouraud lights a document's Material without its textures and
 // multiplies the result by its main texture (19775-1, 17.2.2.7).
@@ -580,7 +580,7 @@ vec4 layerTexture2D(int slot, vec2 uv) { return slotTexture(slot, uv); }
 #include "_texgen_inc.glsl"
 #include "_layers_inc.glsl"
 
-uniform float exposure;           // camera exposure multiplier (default 1.0)
+uniform float cameraExposure;     // camera exposure multiplier (default 1.0): the light meter's times the display's
 
 // The mirrored scene at this fragment, with alpha 0 where there was nothing
 // to mirror or the fragment falls outside the tile. The lookup is pushed by
@@ -616,7 +616,7 @@ vec3 planarReflected(vec3 probe, vec3 N, float rough) {
     vec4 mirrored = planarSample(N, rough);
     // The atlas holds colour already multiplied by the camera's exposure,
     // which the term this replaces has yet to be.
-    return planarReflectance * mix(probe, mirrored.rgb / max(exposure, 1e-6), mirrored.a);
+    return planarReflectance * mix(probe, mirrored.rgb / max(cameraExposure, 1e-6), mirrored.a);
 #else
     return probe;
 #endif
@@ -798,7 +798,7 @@ vec3 displayed(vec3 color) {
 // written out: in a document, times exposure and through the tone curve as
 // X_ITE draws one (documentDisplay); elsewhere as it is.
 vec3 displayedX3D(vec3 color) {
-    return finished(documentDisplay ? color * exposure : color, documentDisplay);
+    return finished(documentDisplay ? color * cameraExposure : color, documentDisplay);
 }
 
 // `N` turned by the material's tangent-space normal map, where it has one
@@ -1042,7 +1042,7 @@ void shadeFragment() {
     if (hasPlanarReflection && planarReplace) {
         vec3 Rs = normalize(mat3(eyeToWorld) * reflect(-V, N));
         vec3 sky = envRadiance(Rs, 0.0);
-        fragColor = vec4(displayed(planarReflected(sky, N, 0.0) * exposure), alpha);
+        fragColor = vec4(displayed(planarReflected(sky, N, 0.0) * cameraExposure), alpha);
         fragObjectId = encodeObjectId(effectiveObjectId());
         return;
     }
@@ -1530,7 +1530,7 @@ void shadeFragment() {
     // KHR_lights_punctual lights (candela/lux, values in the hundreds/thousands)
     // set it from a light-meter reading so they don't clip to white -- the same
     // job a real camera's aperture/ISO does. See gltf_view exposure handling.
-    color *= exposure;
+    color *= cameraExposure;
 
     color = displayed(color);
     fragColor = vec4(color, alpha);

@@ -22,19 +22,18 @@ import numpy as np
 
 from OpenGL.GL import (
     GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_TEXTURE0, GL_TEXTURE_2D,
-    GL_UNIFORM_BUFFER, GL_STATIC_DRAW, GL_DYNAMIC_DRAW, GL_INVALID_INDEX,
-    GL_MAX_TEXTURE_IMAGE_UNITS, GL_FALSE,
+    GL_UNIFORM_BUFFER, GL_STATIC_DRAW, GL_DYNAMIC_DRAW,
+    GL_MAX_TEXTURE_IMAGE_UNITS,
     glUseProgram, glActiveTexture, glBindTexture, glGetIntegerv,
     glGenBuffers, glBindBuffer, glBufferData, glBindBufferBase, glDeleteBuffers,
-    glGetUniformBlockIndex, glUniformBlockBinding, glUniformMatrix4fv,
-    glUniform1f, glUniform1fv, glUniform1i, glUniform1iv, glUniform3fv, glUniform4fv,
 )
 from OpenGL.GL import shaders as GL_shaders
 from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, tonemapping
+from OpenGLContext.render import uniforms
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
     SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
@@ -303,12 +302,15 @@ def ext_textures_supported(budget: int) -> bool:
 MATERIAL_BLOCK_WORDS = 56   # 224 B; must match the Material struct in pbr.frag
 MATERIAL_UBO_BINDING = 1        # glUniformBlockBinding / glBindBufferBase point
 
-def _upload_codes(location: int, codes: "tuple[int, ...]") -> None:
-    glUniform1iv(location, len(codes), np.asarray(codes, np.int32))
+#: Loose uniforms by GLSL type: a value is one element or an array of them.
+_INT = uniforms.foreign_setter('int')
+_FLOAT = uniforms.foreign_setter('float')
+_VEC3 = uniforms.foreign_setter('vec3')
+_VEC4 = uniforms.foreign_setter('vec4')
+_MAT4 = uniforms.foreign_setter('mat4')
 
-
-def _upload_rows(location: int, rows: "tuple[float, ...]") -> None:
-    glUniform4fv(location, len(rows) // 4, np.asarray(rows, np.float32))
+_upload_codes = _INT
+_upload_rows = _VEC4
 
 
 #: The shader's code for each alpha mode.
@@ -856,7 +858,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         try:
             parts = self._lit_parts(key)
             arguments = ('pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
-            options = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
+            options: dict[str, Any] = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
             thread = self.compile_thread() if self.compile_thread is not None else None
             if thread is not None:
                 try:
@@ -1135,7 +1137,6 @@ class PBRShaderProgram(VRML97ShaderProgram):
         super()._init_program_set()
         glUseProgram(self.program or 0)
         self._init_pbr_samplers()
-        self._init_material_block()
         self._init_skinning(self.program)
         glUseProgram(0)
 
@@ -1191,7 +1192,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             samples, least = scatter_samples()
             loc = self._get_location('scatterSamples[0]', self.program)
             if loc != -1:
-                glUniform3fv(loc, len(samples), samples)
+                _VEC3(loc, samples)
             self._set_uniform1f('scatterMinRadius', least, self.program)
 
     def set_fog_depths(self, owner: Any, depths: Optional[np.ndarray]) -> None:
@@ -1216,15 +1217,6 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('hasScatterBuffer', 1 if buffer is not None else 0, self.program)
 
     # -- per-material uniform block (UBO) ----------------------------------
-    def _init_material_block(self) -> None:
-        """Point the MaterialBlock uniform block at its binding index (once)."""
-        program = self.program
-        if program is None:
-            return                      # nothing compiled, so no block to point
-        idx = glGetUniformBlockIndex(program, 'MaterialBlock')
-        if idx != GL_INVALID_INDEX:
-            glUniformBlockBinding(program, idx, self.MATERIAL_UBO_BINDING)
-
     def _upload_material_ubo(self, material: Any, buf: Optional[int] = None) -> int:
         """Fill ``buf``, or a new buffer, with ``material``'s block; the buffer filled."""
         data = pack_material_block(material)
@@ -1303,8 +1295,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('hasPlanarReflection', 1, target)
         loc = self._get_location('planarMatrix', target)
         if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE,
-                               np.asarray(lookup.matrix, 'f').reshape(4, 4))
+            _MAT4(loc, np.asarray(lookup.matrix, 'f').reshape(4, 4))
         self._set_uniform4f('planarTile', lookup.transform, target)
         self._set_uniform4f('planarBounds', lookup.bounds, target)
         self._set_uniform3f('planarNormal', lookup.normal, target)
@@ -1370,18 +1361,18 @@ class PBRShaderProgram(VRML97ShaderProgram):
             return
         loc = self._get_location('zoneKind', target)
         if loc != -1:
-            glUniform1iv(loc, MAX_ZONE_LAYERS, pack.kinds)
+            _INT(loc, pack.kinds)
         loc = self._get_location('zoneToLocal', target)
         if loc != -1:
             # Row-vector, as the engine's matrices are, which GL reads as the
             # column-vector matrix the shader multiplies by.
-            glUniformMatrix4fv(loc, MAX_ZONE_LAYERS, GL_FALSE, pack.to_local)
+            _MAT4(loc, pack.to_local)
         loc = self._get_location('zoneShape', target)
         if loc != -1:
-            glUniform4fv(loc, MAX_ZONE_LAYERS, pack.shape)
+            _VEC4(loc, pack.shape)
         loc = self._get_location('zoneLight', target)
         if loc != -1:
-            glUniform4fv(loc, MAX_ZONE_LAYERS, pack.light)
+            _VEC4(loc, pack.light)
         self._set_uniform1i('zoneLayers', pack.count, target)
 
     def set_vertex_color(self, enabled: bool) -> None:
@@ -1441,7 +1432,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         if state[2]:
             loc = self._get_location('texGenParameter', self.program)
             if loc != -1:
-                glUniform1fv(loc, len(state[2]), np.asarray(state[2], dtype=np.float32))
+                _FLOAT(loc, state[2])
         self._texgen = state
 
     # -- skinning ----------------------------------------------------------
@@ -1705,7 +1696,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         """Set the camera exposure multiplier (1.0 = neutral). Scenes lit by
         absolute-unit KHR_lights_punctual lights stop down from here so they don't
         clip to white; everything else stays at 1.0."""
-        self._set_uniform1f('exposure', float(exposure), self.program)
+        self._set_uniform1f('cameraExposure', float(exposure), self.program)
 
     def set_display(self, display: tonemapping.Display, metered: float = 1.0) -> None:
         """Set the tone curve, the colour space and the exposure a frame is written with
@@ -1714,26 +1705,11 @@ class PBRShaderProgram(VRML97ShaderProgram):
         display's own exposure multiplies it.
         """
         self.set_exposure(float(metered) * display.exposure)
-        self._set_uniform1i('toneMapping', tonemapping.operator_code(display.operator),
-                            self.program)
-        self._set_uniform1i('colorSpace', tonemapping.color_space_code(display.color_space),
-                            self.program)
-        self._set_uniform1i('documentDisplay', int(display.document), self.program)
-        # The programs drawing colours X3D gives as displayed (_displayed_inc.glsl)
-        values = tonemapping.display_uniforms(display)
-        self._set_on_programs(
-            (self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('toneMapping', int(values['toneMapping']), glUniform1i),
-             ('documentDisplay', int(values['documentDisplay']), glUniform1i),
-             ('exposure', float(values['exposure']), glUniform1f)))
+        tonemapping.commit_display(display)
 
     def set_oit(self, enabled: bool) -> None:
         """Have the scene's programs write the order-independent targets' values (_oit_inc.glsl)"""
-        self._set_on_programs(
-            (self.program, self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('oitPass', int(bool(enabled)), glUniform1i),))
+        frameblocks.commit_oit(enabled, before=self.flushDraws)
 
     def set_shading(self, shading: str) -> None:
         """Shade the frame by ``shading``, one of :data:`OpenGLContext.passes.shading.SHADINGS`

@@ -24,7 +24,7 @@ from OpenGL.GL import (
     GL_TRUE, GL_UNSIGNED_INT, glActiveTexture, glBindBuffer, glBindTexture,
     glBindVertexArray, glBufferData, glDepthMask, glDisable, glDrawElementsInstanced,
     glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f, glVertexAttribPointer,
+    glVertexAttribPointer,
 )
 from OpenGLContext.loaders.resolver import contained_source
 from OpenGLContext.loaders.documentvalues import (
@@ -32,7 +32,7 @@ from OpenGLContext.loaders.documentvalues import (
     require_item, require_object, require_text, require_whole,
 )
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import InstancedVegBase, _BIG
 from OpenGLContext.scenegraph.vegetation.gpucull import rows_culler
@@ -300,28 +300,28 @@ class InstancedClumps(InstancedVegBase):
                                     drop=max(-bottom, 0.0), enabled=self.cull,
                                     triangles=len(self.idx) // 3)
         self._pending = True
-        self.U = {x: glGetUniformLocation(self._prog, x) for x in
-                  ("uModelView", "uProjection", "atlas", "sunDirEye", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS,
-                   "uFadeStart", "uFadeEnd", "uCutStart", "uCutEnd", "uUpEye")}
         self._commit_constants("veg_mesh.vert", "veg_clump.frag")
         self._gl = self._prog
 
-    def _upload_constants(self, U: "dict[str, int]") -> None:
-        glUniform1i(U["atlas"], 0)
-        glUniform3f(U["sunColor"], 1.25, 1.18, 1.02)
-        glUniform3f(U["skyAmbient"], 0.5, 0.58, 0.66)
-        glUniform3f(U["groundAmbient"], 0.14, 0.16, 0.11)
-        glUniform1f(U["uFadeStart"], self.fade_start)
-        glUniform1f(U["uFadeEnd"], self.fade_end)
-        glUniform1f(U["uCutStart"], self.cut_start)
-        glUniform1f(U["uCutEnd"], self.cut_end)
+    SAMPLERS = {"atlas": 0}
+
+    def _constants(self) -> "dict[str, Any]":
+        return {
+            "sunColor": (1.25, 1.18, 1.02),
+            "skyAmbient": (0.5, 0.58, 0.66),
+            "groundAmbient": (0.14, 0.16, 0.11),
+            "uFadeStart": self.fade_start,
+            "uFadeEnd": self.fade_end,
+            "uCutStart": self.cut_start,
+            "uCutEnd": self.cut_end,
+        }
 
     def dispose(self) -> None:
         """Free this node's GL objects (VAO, buffers, texture, program). GL thread."""
         if not self._gl:
             return
         self._visible.release()
+        self._block.release()
         delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ib, self._ibuf.id],
                   textures=[self._tex], programs=list(self.programs.programs()))
         self._gl = None

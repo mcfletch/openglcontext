@@ -19,7 +19,7 @@ from typing import Any, Optional
 import numpy as np
 from PIL import Image
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_CLAMP_TO_EDGE, GL_CURRENT_PROGRAM, GL_DYNAMIC_DRAW, GL_FALSE, GL_FLOAT,
+    GL_ARRAY_BUFFER, GL_CLAMP_TO_EDGE, GL_DYNAMIC_DRAW, GL_FALSE, GL_FLOAT,
     GL_FRAGMENT_SHADER, GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_REPEAT,
     GL_RGBA, GL_RGBA8, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
     GL_SRGB8_ALPHA8, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE,
@@ -27,13 +27,13 @@ from OpenGL.GL import (
     glBindBuffer, glBindTexture, glBufferData, glBufferSubData,
     glDeleteBuffers, glDeleteProgram, glDeleteTextures, glDeleteVertexArrays,
     glEnableVertexAttribArray, glGenBuffers, glGenTextures,
-    glGenerateMipmap, glGetIntegerv, glGetUniformLocation, glTexImage2D, glTexParameteri,
-    glUniform1f, glUniform1i, glUniform1ui, glUniform3f, glUniform4iv, glUseProgram,
+    glGenerateMipmap, glTexImage2D, glTexParameteri,
     glVertexAttribDivisor, glVertexAttribPointer,
 )
 from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext import contextresources
+from OpenGLContext.passes import frameblocks
 from OpenGLContext.scenegraph.fog import FOG_DENSITY
 from OpenGLContext.scenegraph.walk import reachable
 
@@ -42,10 +42,6 @@ log = logging.getLogger(__name__)
 # OpenGLContext/shaders (this file lives in OpenGLContext/scenegraph/).
 SHADER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'shaders')
 
-
-#: The uniforms the fragment shaders of the instanced layers take their fog from
-#: (``_x3d_fog_inc.glsl``).
-FOG_UNIFORMS = ("fogMode", "fogDensity", "fogColor")
 
 #: The fog a layer is drawn in where the scene binds no Fog node: the engine's aerial
 #: haze, as a (mode, density per metre, colour in linear light).
@@ -71,12 +67,9 @@ def frame_fog(mode: Any) -> "tuple[int, float, Sequence[float]]":
     return found
 
 
-def upload_fog(U: "dict[str, int]", fog: "tuple[int, float, Sequence[float]]") -> None:
-    """Send ``fog``, a :func:`frame_fog` answer, to the bound program's :data:`FOG_UNIFORMS`."""
-    fog_mode, density, colour = fog
-    glUniform1i(U["fogMode"], int(fog_mode))
-    glUniform1f(U["fogDensity"], float(density))
-    glUniform3f(U["fogColor"], *(float(value) for value in tuple(colour)[:3]))
+def upload_fog(fog: "tuple[int, float, Sequence[float]]") -> None:
+    """Make ``fog``, a :func:`frame_fog` answer, the fog the programs that follow read."""
+    frameblocks.commit_fog(*fog)
 
 
 def load_program(vert_name: str, frag_name: str) -> int:
@@ -99,10 +92,6 @@ def load_program(vert_name: str, frag_name: str) -> int:
         validate=False))
 
 
-#: A program and its uniforms' locations, by name.
-Program = tuple[int, dict[str, int]]
-
-
 class ViewPrograms:
     """A node's own program, and the same program compiled for shared draws.
 
@@ -112,28 +101,21 @@ class ViewPrograms:
     answers the program the draw in progress wants: the one a single view
     draws with, or the form for the views and strategy the pass's own programs
     are compiled for at the moment. Each form is compiled the first time it is
-    asked for and kept. ``names`` are the uniforms to look up; ``setup`` is
-    called with the program bound and its locations whenever a form is made,
-    for the uniforms that are set once. ``position`` is the vertex stage's
-    eye-space position, which a geometry stage projects to each view.
+    asked for and kept. ``setup`` is called with the program whenever a form is
+    made, for what is set on the program once (its sampler units). ``position`` is
+    the vertex stage's eye-space position, which a geometry stage projects to each view.
 
     The shaders include ``_multiview_inc.glsl`` and end their vertex stage by
     calling ``routeToView`` under ``MULTIVIEW_VERTEX``.
     """
 
-    def __init__(self, vert: str, frag: str, names: Sequence[str], base: int,
-                 setup: Optional[Callable[[dict[str, int]], None]] = None,
+    def __init__(self, vert: str, frag: str, base: int,
+                 setup: Optional[Callable[[int], None]] = None,
                  position: str = 'vEyePos') -> None:
         self.vert, self.frag = vert, frag
-        self.names = tuple(names)
         self.setup = setup
         self.position = position
-        self._forms: dict[tuple[str, int], Optional[Program]] = {
-            ('', 0): (int(base), self._locations(int(base)))}
-
-    def _locations(self, program: int) -> dict[str, int]:
-        return {name: int(glGetUniformLocation(program, name))
-                for name in self.names + ('viewCount', 'viewList', 'viewMask')}
+        self._forms: dict[tuple[str, int], Optional[int]] = {('', 0): int(base)}
 
     @staticmethod
     def shared(mode: Any) -> tuple[str, int]:
@@ -142,14 +124,14 @@ class ViewPrograms:
         views = int(getattr(shader, 'program_set', 0) or 0)
         return (str(getattr(shader, 'program_strategy', '') or ''), views) if views else ('', 0)
 
-    def for_mode(self, mode: Any) -> Optional[Program]:
-        """The program to draw with now, and its locations; None where it would not compile."""
+    def for_mode(self, mode: Any) -> Optional[int]:
+        """The program to draw with now; None where it would not compile."""
         key = self.shared(mode)
         if key not in self._forms:
             self._forms[key] = self._build(*key)
         return self._forms[key]
 
-    def _build(self, strategy: str, views: int) -> Optional[Program]:
+    def _build(self, strategy: str, views: int) -> Optional[int]:
         from OpenGLContext.passes.shaderpass import link_program
         from OpenGLContext.passes.shadersource import preprocess_shader
         try:
@@ -160,49 +142,24 @@ class ViewPrograms:
             log.error('%s/%s would not compile for %d views drawn by the %s strategy: %s',
                       self.vert, self.frag, views, strategy, err)
             return None
-        found = (program, self._locations(program))
         if self.setup is not None:
-            glUseProgram(program)
-            self.setup(found[1])
-        return found
+            self.setup(program)
+        return program
 
     @staticmethod
-    def apply_views(mode: Any, locations: dict[str, int]) -> None:
-        """Say which views the draw reaches, on the bound program, in a shared draw."""
+    def apply_views(mode: Any) -> None:
+        """Say which views the draw reaches, in a shared draw."""
         shader = getattr(mode, 'shader_program', None)
         if not getattr(shader, 'program_set', 0):
             return
-        mask = int(getattr(shader, 'view_mask', 0))
-        if getattr(shader, 'program_strategy', '') == 'vertex':
-            from OpenGLContext.multiview.strategy import view_list
-            count, indices = view_list(mask)
-            glUniform1i(locations['viewCount'], count)
-            glUniform4iv(locations['viewList'], 4, np.asarray(indices, np.int32))
-        elif locations['viewMask'] != -1:
-            glUniform1ui(locations['viewMask'], mask)
-
-    def resend(self) -> None:
-        """Call ``setup`` again on every form compiled, for constants that changed.
-
-        Each form is bound in turn; the program bound before is bound again
-        after.
-        """
-        if self.setup is None:
-            return
-        previous = int(glGetIntegerv(GL_CURRENT_PROGRAM))
-        try:
-            for form in self._forms.values():
-                if form is not None:
-                    glUseProgram(form[0])
-                    self.setup(form[1])
-        finally:
-            glUseProgram(previous)
+        frameblocks.commit_view_route(int(getattr(shader, 'view_mask', 0)),
+                                      str(getattr(shader, 'program_strategy', '')))
 
     def programs(self) -> Iterator[int]:
         """Every form compiled, for disposal."""
         for form in self._forms.values():
             if form is not None:
-                yield form[0]
+                yield form
 
 
 @contextmanager

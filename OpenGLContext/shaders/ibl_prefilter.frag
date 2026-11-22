@@ -5,6 +5,7 @@
 // environment map (Karis 2013 / Epic).
 
 #include "_brdf_inc.glsl"      // PI, hammersley, importanceSampleGGX, D_GGX
+#include "_ibl_inc.glsl"
 #include "_cubemap_inc.glsl"   // faceDir
 
 // Ceiling on a single env-radiance sample fed into the probe convolution, so an
@@ -17,11 +18,6 @@ out vec4 fragColor;
 uniform samplerCube envMap;
 // The environment read turned and scaled: an EnvironmentLight's rotation and
 // colour times intensity; the identity and 1 for the engine's own.
-uniform mat3 envTurn;
-uniform vec3 envScale;
-uniform int faceIndex;
-uniform float roughness;
-uniform float envResolution;   // face size of envMap (for mip selection)
 
 const uint SAMPLE_COUNT = 128u;
 

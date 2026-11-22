@@ -5,12 +5,12 @@
 // captured environment drive the same irradiance / prefilter / BRDF chain as the
 // procedural studio env, so metals reflect the loaded scene.
 
+#include "_ibl_inc.glsl"
 #include "_cubemap_inc.glsl"   // faceDir, dirToEquirect
 
 in vec2 vUV;
 out vec4 fragColor;
 
-uniform int faceIndex;          // 0=+X 1=-X 2=+Y 3=-Y 4=+Z 5=-Z
 uniform sampler2D equirectMap;  // linear-radiance equirectangular panorama
 
 void main() {

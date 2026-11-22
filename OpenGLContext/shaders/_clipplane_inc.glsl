@@ -3,8 +3,11 @@
 // plane's a*x + b*y + c*z + d is zero or more. The pass enables
 // GL_CLIP_DISTANCE0 .. clipPlaneCount-1; a distance past the count is written
 // as 1.0 and is not enabled.
-uniform int clipPlaneCount;     // how many of clipPlanes clip the draw
-uniform vec4 clipPlanes[8];
+// (render.blocks.CLIP, passes.frameblocks.commit_clip_planes)
+layout(std140) uniform ClipBlock {
+    int clipPlaneCount;     // how many of clipPlanes clip the draw
+    vec4 clipPlanes[8];
+};
 
 float clipDistance(int index, vec4 point) {
     return index < clipPlaneCount ? dot(clipPlanes[index], point) : 1.0;

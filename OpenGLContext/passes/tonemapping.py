@@ -1,6 +1,6 @@
 """What the PBR pass writes for a colour: tone curve, exposure and colour space
 
-The arithmetic and the choice need no GL; :func:`upload_display` hands the
+The arithmetic and the choice need no GL; :func:`commit_display` hands the
 choice to a bound program.
 
 Three settings decide it, each a :class:`~OpenGLContext.contextdefinition.ContextDefinition`
@@ -46,7 +46,7 @@ __all__ = [
     'DOCUMENT_OPERATOR', 'ENGINE_OPERATOR', 'Display', 'display', 'operator_code',
     'color_space_code', 'resolve_operator', 'resolve_color_space', 'tone_map',
     'untone', 'default_tone_mapping', 'default_exposure', 'default_color_space',
-    'ENGINE', 'display_uniforms', 'frame_display', 'upload_display',
+    'ENGINE', 'commit_display', 'display_uniforms', 'frame_display',
 ]
 
 #: The tone curves, in the order of their codes in the shaders.
@@ -179,20 +179,16 @@ def display_uniforms(shown: Display) -> dict[str, float]:
             'documentDisplay': int(shown.document)}
 
 
-def upload_display(program: int, shown: Display) -> None:
-    """Set :func:`display_uniforms` on ``program``, the program in use
+def commit_display(shown: Display) -> None:
+    """Write :func:`display_uniforms` to the current context's ``DisplayBlock`` and bind it.
 
-    A uniform the program does not declare is passed over.
+    Every program that includes ``_tonemap_inc.glsl`` reads it.
     """
-    from OpenGL import GL  # noqa: PLC0415 the rest of the module needs no GL
+    from OpenGLContext.render import blocks, uniforms
+    state = uniforms.shared_blocks().state(blocks.DISPLAY)
     for name, value in display_uniforms(shown).items():
-        location = GL.glGetUniformLocation(program, name)
-        if location == -1:
-            continue
-        if isinstance(value, float):
-            GL.glUniform1f(location, value)
-        else:
-            GL.glUniform1i(location, value)
+        state.set(name, value)
+    state.commit()
 
 
 def frame_display(mode: Any) -> Display:

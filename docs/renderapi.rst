@@ -152,17 +152,19 @@ imports ``OpenGL.GLES3`` and loads no desktop binding, ``webgpu`` makes the WebG
 device, and ``common`` is pure Python that the OpenGL backends use. A backend imports its own binding and ``common`` and never
 another backend, so the two OpenGL backends share logic only through ``common``.
 
-Ruff's banned-api rule (``TID251`` in ``pyproject.toml``) refuses ``OpenGL`` and
-``wgpu`` imports in ``OpenGLContext/`` outside ``backends/``. The modules that
-still import one are the ``per-file-ignores`` lines between the
-``graphics-api imports`` markers, one path to a line. ``python tools/gl_surface.py``
-reports the calls those modules still make, by package, and ``--ruff`` writes the
-lines. ``tests/unit/test_backend_boundary.py`` fails when a module off the list
-imports an API or a module on it no longer does, when ``render/`` or
-``backends/common`` imports an API, when a backend imports another backend, and
-when ``backends/gles`` imports a desktop binding. Tests and tutorials that are
-about desktop OpenGL keep importing ``OpenGL.GL``; the rule covers the engine's
-package only.
+The ``oglc-check`` rule OGC171 (openglcontext-checks) refuses ``OpenGL`` and ``wgpu``
+imports in ``OpenGLContext/`` outside ``backends/``. ``pyproject.toml`` puts the engine
+in the rule's ``boundary`` scope, exempts ``backends/**``, and lists the modules that
+still import one as ``per-file-ignores`` lines between the ``graphics-api imports``
+markers, one path to a line. Ruff's banned-api list names no graphics API, so its
+checks on ``os.environ``, ``urllib`` and the rest run on every module.
+``python tools/gl_surface.py`` reports the calls those modules still make, by package,
+and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
+a module off the list imports an API or a module on it no longer does, when the OGC171
+configuration stops covering a new module, when ``render/`` or ``backends/common``
+imports an API, when a backend imports another backend, and when ``backends/gles``
+imports a desktop binding. Tests and tutorials that are about desktop OpenGL keep
+importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
 thread draws with. A context activates its backend when it is made and each time
@@ -208,6 +210,136 @@ The GL and ES render passes do not yet draw through the device; the extraction
 that moves them is in ``plans/RENDERING-BACKENDS.md``. The WebGPU
 implementation in ``OpenGLContext.renderapi.webgpu`` is written against
 ``OpenGLContext.renderapi.rhi``, which names WebGPU's formats as strings.
+
+
+Uniform blocks
+~~~~~~~~~~~~~~
+
+The engine's programs read their uniforms from std140 blocks that a buffer holds.
+:mod:`OpenGLContext.render.blocks`
+registers each block by its GLSL name, with one binding point for every program, so a
+buffer bound once at a binding serves every program that declares the block. A program is
+pointed at the binding points once, when ``render.shading.compileProgram`` links it, and the
+backend checks each block's size against the driver then: a GLSL declaration whose members or
+order differ from the ``UniformField`` list raises ``RuntimeError`` at the link.
+
+``UniformValues`` is one record of a block in memory. ``values.set('lights[1].position', p)``
+writes a member by name; a matrix is written in the order ``glUniformMatrix*`` takes with no
+transpose, ``transpose=True`` reads it as rows, and an array takes a sequence no longer than its
+count. ``UniformBlockLayout.std140`` gives each member its byte offset: a ``vec3`` takes 16 bytes
+unless a float follows it, an array element or a matrix column takes 16, and a ``UniformStruct``
+aligns to 16. ``render.uniforms.make_buffer(layout, records)`` makes the GPU buffer on the
+current backend. A buffer of one record takes ``update(values)``, which writes only when the bytes
+differ from what it holds, then ``bind(binding)``. A buffer of several records is a ring for values
+that change every draw: ``push(values, binding)`` writes the next record, binds it and answers its
+index, and the ring starts over with fresh storage after the last record while draws already
+issued keep reading theirs. The GL backend uses ``glBindBufferRange`` for both; the ES backend
+makes the same calls through ``OpenGL.GLES3`` in a module of its own.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 10 68
+
+   * - Block
+     - Binding
+     - Read by
+   * - ``DisplayBlock``
+     - 3
+     - Every program that includes ``_tonemap_inc.glsl``: the tone curve, colour space, document flag
+       and exposure of the frame. ``passes.tonemapping.commit_display`` writes it.
+   * - ``FogBlock``
+     - 4
+     - Every program that includes ``_x3d_fog_inc.glsl``: the fog mode, density and colour.
+       ``passes.frameblocks.commit_fog`` writes it.
+   * - ``ClipBlock``
+     - 5
+     - Every program that includes ``_clipplane_inc.glsl``: the count and the eight planes of
+       X3D's ClipPlane. ``frameblocks.commit_clip_planes`` writes it.
+   * - ``PassBlock``
+     - 6
+     - Every program that includes ``_oit_inc.glsl``: whether the draw writes the
+       order-independent transparency targets. ``frameblocks.commit_oit`` writes it.
+   * - ``MaterialBlock``
+     - 1
+     - The PBR program's per-material factors (``pbr.frag``): 73 structs of 224 bytes. The pass fills
+       and binds the buffers; the backend points each program at the binding when it links it and
+       checks the block's size.
+   * - ``ViewBlock``
+     - 2
+     - The table of views a shared draw reaches. A program compiled for a number of views has a block of
+       that length (``render.blocks.view_block_registry``).
+   * - ``LightBlock``
+     - 8
+     - Every program that includes ``_lights_inc.glsl``: the frame's eight light slots, the
+       scene ambient and the ``lightsOff`` mask. ``frameblocks.set_light``, ``set_num_lights``,
+       ``set_scene_ambient`` and ``set_lights_off`` write it, and a node that draws with a program
+       of its own lights it the same way (``frameblocks.SharedLights``).
+   * - ``RouteBlock``
+     - 7
+     - Every program compiled for a shared draw of several views (``_multiview_inc.glsl``): the view
+       mask of the geometry strategy and the count and list of the vertex strategy.
+       ``frameblocks.commit_view_route`` writes it.
+   * - ``OverlayBlock``
+     - 16
+     - The UI overlay program: the surface size.
+   * - ``SkyBlock``
+     - 16
+     - The panorama sky program: its matrix, exposure and the HDR output flag.
+   * - ``GroundBlock``
+     - 16
+     - The terrain splat program: matrices, sun, ambient and constants, one ring record for each patch.
+   * - ``VegBlock``
+     - 16
+     - The instanced vegetation programs (mesh, clump and card): matrices, sun, ambient, fades and
+       the LOD window, one ring record for each draw.
+   * - ``SplatBlock``
+     - 16
+     - The Gaussian splat program: matrices, viewport and flags, one ring record for each draw.
+   * - ``ParticleBlock``
+     - 16
+     - The particle programs: the look, matrices and material of one system, one ring record for
+       each system.
+   * - ``CullBlock``
+     - 16
+     - The vegetation culling compute program: planes, disc and counts, one ring record for each dispatch.
+   * - ``BackdropBlock``, ``FacesBlock``
+     - 16
+     - The sky sphere's matrices and the cube background's matrix.
+   * - ``VolumeBlock``
+     - 16
+     - A volume program: the matrices, sizes and flags every volume has and the values of its
+       styles. The block is declared from the plan (``volumepass.block_fields``), so its layout
+       belongs to the program and is bound with ``bind_blocks`` and a registry of its own.
+   * - ``BloomBlock``
+     - 16
+     - The bloom chain's three programs: the tile, the clamp, the blur step and the pass's own value,
+       written whole before each draw into a ring.
+   * - ``OitComposeBlock``
+     - 16
+     - The order-independent transparency composite: the view's origin in the window.
+   * - ``IblBlock``
+     - 16
+     - The image-based-light convolutions: the environment's turn and scale, the face, the
+       roughness and the levels, one ring record for each face drawn.
+
+A block from binding 16 up is local to its owner, who commits it before each draw that reads it,
+so local blocks of different owners share the point. A block below 16 is shared: its binding point
+is its own, one buffer per context serves every program, and
+``render.uniforms.shared_blocks().state(block)`` is where the owners write it.
+
+The scene programs (lit, vertex-colour, unlit, point, line, wide-line, depth and the PBR variants)
+read their display, fog, clip planes, lights, multiview route and material factors from blocks.
+Their other uniforms (the per-draw matrices, the per-draw material of the VRML97 lit program, shadows, texture
+layers, projectors, zones, wave, skinning, texture generation, fill style, point size, dashes and the
+sampler units) are set one at a time through ``render.uniforms.foreign_setter``, which calls the
+current backend, so no pass calls ``glUniform*``. ``VRML97ShaderProgram._set_uniform`` caches each
+value and flushes the draw queue before a change; the blocks move these into buffers when there is
+a place before each draw to write a record once.
+
+A sampler is not a member of a block, and the ``layout(binding = n)`` qualifier is not in
+desktop GL 3.3 or ES 3.0. ``render.uniforms.set_sampler_units(program, {'name': unit})`` gives a
+program's samplers their units. A program someone else wrote, an X3D ``ComposedShader``, has
+uniforms its author named, and ``render.uniforms.set_foreign`` sets those by name and GLSL type.
 
 Shader source
 -------------

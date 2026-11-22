@@ -11,14 +11,13 @@ from OpenGL import GL
 from OpenGL.GL import shaders as _pyopengl_shaders
 
 from OpenGLContext.backends.common.shadertext import source_text
-from OpenGLContext.backends.gl import dialect
+from OpenGLContext.backends.gl import dialect, uniforms
 
 __all__ = ['compile_program', 'compile_shader']
 
 _compile = _pyopengl_shaders.compileShader
 
-#: PyOpenGL's linker.
-compile_program = _pyopengl_shaders.compileProgram
+_link = _pyopengl_shaders.compileProgram
 
 #: The stage a ``glCreateShader`` type names, as the text step spells it.
 _STAGES = {
@@ -35,3 +34,15 @@ def compile_shader(source: Any, shader_type: int) -> Any:
     if isinstance(text, str):
         text = dialect.translate(text, _STAGES.get(int(shader_type)))
     return _compile(text, shader_type)
+
+
+def compile_program(*shaders: int, **named: Any) -> Any:
+    """Link compiled shaders and point the program's uniform blocks at their binding points.
+
+    PyOpenGL's ``compileProgram`` links and validates; ``validate=False`` skips the
+    validation.  ``RuntimeError`` where the program does not link or a block's size is not
+    its layout's.
+    """
+    program = _link(*shaders, **named)
+    uniforms.bind_blocks(program)
+    return program

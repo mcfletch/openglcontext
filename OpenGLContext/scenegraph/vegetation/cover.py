@@ -480,8 +480,6 @@ class CoverRung:
             inner = clump_radius * CLUMP_LOD_FRAC
             self.clumps_near.fade_start = inner * fade
             self.clumps_near.fade_end = inner
-        for node in self.nodes:
-            node.refresh_constants()
 
 
 class GroundCover(Group):

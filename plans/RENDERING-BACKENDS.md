@@ -8,7 +8,7 @@ extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGP
 remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
 Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
 device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
-`backends/{gl,gles,webgpu,common}` exist and the banned-import rule holds the list.
+`backends/{gl,gles,webgpu,common}` exist and OGC171 holds the list.
 Seams 2 to 9 are open.
 
 ## Decision
@@ -275,9 +275,11 @@ OpenGLContext/backends/
 
 A backend module may import its own API binding and `common`; it may not import another
 backend. GL and GLES may share logic only through `common`, which is how they stay
-independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are banned in `OpenGLContext/` outside `backends/` by a
-ruff banned-api rule plus an `oglc-check` rule; the exceptions are listed in
-`pyproject.toml` per package with the call count, and each seam shrinks the list. A package
+independent. `OpenGL`, `OpenGL.GL*`, `wgpu` imports are refused in `OpenGLContext/` outside `backends/` by
+the `oglc-check` rule OGC171 (a `boundary` scope and `per-file-ignores`, with the allowed
+modules between markers in `pyproject.toml`) and by `tests/unit/test_backend_boundary.py`.
+Ruff's banned-api list does not name an API, because a per-file ignore of TID251 also turns
+off its `os.environ` and `urllib` checks. Each seam shrinks the list. A package
 not yet moved is on the list; a package off the list cannot regress.
 
 ### What the interface is
@@ -318,6 +320,24 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    modules to 2,609 in 151 (the 93 calls moved into the backends); the banned-import list has
    148 modules.
 2. Uniform blocks: the 197 loose `glUniform*` calls in 29 files become blocks (also a GL win).
+   Landed on branch `backends-uniforms`: `render/uniforms.py` (std140 packing with structs and
+   arrays, `UniformValues`, `BlockRegistry`, `BlockState`, the per-context `BlockStore`,
+   `set_sampler_units`, `foreign_setter`), `render/blocks.py` (each block's GLSL name, binding
+   point and layout), the GL and GLES uniform buffers (a ring that writes each distinct content
+   once and starts over with fresh storage), and block binding with a size check against the
+   driver at link. Blocks: display, fog, clip planes, OIT flag, lights, multiview route and the
+   material and view tables (shared, bindings 1 to 8); the UI overlay, sky, bloom, OIT composite,
+   IBL convolutions, terrain ground, vegetation and its cull compute program, Gaussian splats,
+   particles, volumes, the skeleton compute programs and the backgrounds (local, binding 16).
+   No module outside `backends/` calls `glUniform*`: the uniforms that are not in a block (samplers
+   and what the scene programs set one at a time) go through `render.uniforms.foreign_setter`.
+   Open: the scene programs' per-draw uniforms (matrices, the lit program's material, shadows,
+   texture layers, projectors, zones, wave, skinning, texture generation, fill, point size,
+   dashes, object id). A per-draw record of the matrices was built and measured: on llvmpipe the
+   CPU frame time rose 5 to 6 percent at 150 and 500 shapes (0 at 1500) and on the GPU
+   0.6 to 1.8 percent, because each draw rebinds a uniform buffer range where it used to make
+   one or two uniform calls. It is not landed. A block per draw needs a form that does not
+   rebind per draw (records indexed by an instance attribute) before it is a win.
 3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
    `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.

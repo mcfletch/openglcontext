@@ -15,6 +15,14 @@ struct ViewData {
 layout(std140) uniform ViewBlock {
     ViewData views[MULTIVIEW_VIEWS];
 };
+// Which views the draw reaches (render.blocks.ROUTE, passes.frameblocks.commit_view_route):
+// the geometry strategy's stage reads viewMask, the vertex strategy's routing the
+// count and the list.
+layout(std140) uniform RouteBlock {
+    uint viewMask;                  // a bit for each view index
+    int viewCount;                  // how many views this draw reaches
+    ivec4 viewList[4];              // their indices, packed: MAX_VIEWS (16) of them
+};
 #endif
 
 // The vertex strategy: the draw is instanced once per view in its list, and
@@ -22,8 +30,6 @@ layout(std140) uniform ViewBlock {
 // view count, so an instance's data serves all of its copies.
 #ifdef MULTIVIEW_VERTEX
 flat out int vView;
-uniform int viewCount;                          // how many views this draw reaches
-uniform ivec4 viewList[4];     // their indices, packed: MAX_VIEWS (16) of them
 void routeToView(vec3 eye) {
     int slot = gl_InstanceID % viewCount;
     int view = viewList[slot / 4][slot % 4];

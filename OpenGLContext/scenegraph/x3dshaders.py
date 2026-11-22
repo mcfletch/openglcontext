@@ -44,6 +44,7 @@ from vrml import cache, fieldtypes, protofunctions
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import uniforms
 from OpenGLContext.render.shading import ShaderDialectError, translate
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
@@ -240,14 +241,15 @@ _TEXTURE_BINDINGS = {
     GL.GL_TEXTURE_2D_ARRAY: GL.GL_TEXTURE_BINDING_2D_ARRAY,
 }
 
-_VECTOR_UPLOADS = {
-    ('f', 1): GL.glUniform1fv, ('f', 2): GL.glUniform2fv, ('f', 3): GL.glUniform3fv,
-    ('f', 4): GL.glUniform4fv, ('i', 1): GL.glUniform1iv, ('i', 2): GL.glUniform2iv,
-    ('i', 3): GL.glUniform3iv, ('i', 4): GL.glUniform4iv, ('u', 1): GL.glUniform1uiv,
-    ('u', 2): GL.glUniform2uiv, ('u', 3): GL.glUniform3uiv, ('u', 4): GL.glUniform4uiv,
+#: The GLSL type of a uniform by its component kind and width, for ``render.uniforms.set_foreign``;
+#: a matrix is its kind (``'m3'``) and its size.
+_GLSL_TYPES = {
+    ('f', 1): 'float', ('f', 2): 'vec2', ('f', 3): 'vec3', ('f', 4): 'vec4',
+    ('i', 1): 'int', ('i', 2): 'ivec2', ('i', 3): 'ivec3', ('i', 4): 'ivec4',
+    ('u', 1): 'uint', ('u', 2): 'uvec2', ('u', 3): 'uvec3', ('u', 4): 'uvec4',
 }
-_MATRIX_UPLOADS = {'m2': GL.glUniformMatrix2fv, 'm3': GL.glUniformMatrix3fv,
-                   'm4': GL.glUniformMatrix4fv}
+for _size in (2, 3, 4):
+    _GLSL_TYPES[('m%d' % _size, _size * _size)] = 'mat%d' % _size
 
 
 class LinkedProgram:
@@ -293,7 +295,7 @@ class LinkedProgram:
             for element in elements:
                 location = self.location(element)
                 if location != -1:
-                    GL.glUniform1i(location, unit)
+                    uniforms.set_foreign(self.program, element, 'int', unit, location)
                     self.samplers[element] = (unit, target)
                     unit += 1
 
@@ -334,10 +336,7 @@ class LinkedProgram:
         if self._uploaded.get(location) == packed:
             return
         self._uploaded[location] = packed
-        if kind.startswith('m'):
-            _MATRIX_UPLOADS[kind](location, elements, GL.GL_FALSE, data)
-        else:
-            _VECTOR_UPLOADS[(kind, width)](location, elements, data)
+        uniforms.set_foreign(self.program, name, _GLSL_TYPES[(kind, width)], data, location)
 
     def set_field(self, name: str, found: x3dglsl.Uniform) -> None:
         """Upload a field's value to the uniform of its name, fitted to its declaration"""

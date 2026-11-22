@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_TEXTURE0, GL_TEXTURE_2D, glActiveTexture, glBindTexture, glUniform4fv, glUniform4iv,
+    GL_TEXTURE0, GL_TEXTURE_2D, glActiveTexture, glBindTexture,
 )
 
+from OpenGLContext.render import uniforms
 from OpenGLContext.scenegraph.texturelayers import (
     COORD_GENERATED, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, LayerTable,
 )
@@ -148,12 +149,8 @@ def box_of(geometry: Any, mode: Any) -> tuple[tuple[float, ...], tuple[float, ..
     return tuple(float(v) for v in low), tuple(float(v) for v in high - low)
 
 
-def _ints(location: int, value: Any) -> None:
-    glUniform4iv(location, len(value) // 4, np.asarray(value, np.int32))
-
-
-def _floats(location: int, value: Any) -> None:
-    glUniform4fv(location, len(value) // 4, np.asarray(value, np.float32))
+_ints = uniforms.foreign_setter('ivec4')
+_floats = uniforms.foreign_setter('vec4')
 
 
 class TextureLayersMixin:

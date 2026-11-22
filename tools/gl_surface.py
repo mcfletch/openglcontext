@@ -11,6 +11,7 @@ total is zero.
     python tools/gl_surface.py --files scenegraph   # the files of one package, largest first
     python tools/gl_surface.py --functions 30   # the commonest gl functions
     python tools/gl_surface.py --json           # the same as JSON
+    python tools/gl_surface.py --ignores        # the OGC171 per-file-ignores lines for pyproject.toml
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import collections
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / 'OpenGLContext'
@@ -107,9 +109,30 @@ def api_importers(root: Path = ROOT) -> list[str]:
     return sorted('OpenGLContext/' + name for name, entry in survey(root).items() if entry['imports'])
 
 
-def ruff_block(root: Path = ROOT) -> str:
-    """The ``per-file-ignores`` lines of pyproject.toml that allow ``api_importers`` to import an API."""
-    return ''.join('"%s" = ["TID251"]\n' % name for name in api_importers(root))
+PYPROJECT = ROOT.parent / 'pyproject.toml'
+BEGIN = '# BEGIN graphics-api imports'
+END = '# END graphics-api imports'
+
+
+def listed_ignores(pyproject: Path = PYPROJECT) -> dict[str, list[str]]:
+    """The ``per-file-ignores`` entries between the markers in pyproject.toml, path to codes."""
+    block = pyproject.read_text(encoding='utf-8').split(BEGIN, 1)[1].split(END, 1)[0]
+    return tomllib.loads(block)
+
+
+def ignores_block(root: Path = ROOT, listed: dict[str, list[str]] | None = None) -> str:
+    """The ``per-file-ignores`` lines that exempt ``api_importers`` from OGC171.
+
+    A module that has another rule's ignore keeps it: TOML allows one entry per path, so the
+    line for that module carries both codes, taken from ``listed`` (default: pyproject.toml).
+    """
+    if listed is None:
+        listed = listed_ignores()
+    lines = []
+    for name in api_importers(root):
+        codes = sorted({'OGC171', *listed.get(name, [])})
+        lines.append('"%s" = [%s]\n' % (name, ', '.join('"%s"' % code for code in codes)))
+    return ''.join(lines)
 
 
 def gl_calls(tree: ast.AST) -> list[str]:
@@ -159,10 +182,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--files', metavar='PACKAGE', help='list the files of one package')
     parser.add_argument('--functions', type=int, metavar='N', help='the N commonest gl functions')
     parser.add_argument('--json', action='store_true')
-    parser.add_argument('--ruff', action='store_true', help='print the per-file-ignores block of modules that import an API')
+    parser.add_argument('--ignores', action='store_true',
+                        help='print the OGC171 per-file-ignores block of modules that import an API')
     arguments = parser.parse_args(argv)
-    if arguments.ruff:
-        sys.stdout.write(ruff_block())
+    if arguments.ignores:
+        sys.stdout.write(ignores_block())
         return 0
     modules = survey()
     table = by_package(modules)

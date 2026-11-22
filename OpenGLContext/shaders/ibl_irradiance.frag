@@ -4,6 +4,7 @@
 // irradiance for one output cube face (Lambertian ambient).
 
 #include "_common_inc.glsl"    // PI
+#include "_ibl_inc.glsl"
 #include "_cubemap_inc.glsl"   // faceDir
 
 // Ceiling on a single env-radiance sample (see ibl_prefilter.frag): an outdoor
@@ -15,9 +16,6 @@ out vec4 fragColor;
 
 uniform samplerCube envMap;
 // The environment read turned and scaled, as ibl_prefilter.frag reads it.
-uniform mat3 envTurn;
-uniform vec3 envScale;
-uniform int faceIndex;
 
 void main() {
     vec3 N = normalize(faceDir(faceIndex, vUV));

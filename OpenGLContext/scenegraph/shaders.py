@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from OpenGL.GL import *
 from OpenGL.GL import glBindAttribLocation, glUseProgram
+from OpenGLContext.render import uniforms
 from OpenGLContext.render import shading as GL_shaders
 from OpenGL._bytes import as_str, as_8_bit
 from OpenGL import error
@@ -45,6 +46,39 @@ def glsl_version() -> list[int]:
     from OpenGLContext.render.capabilities import parse_glsl_version
     number = parse_glsl_version(glGetString(GL_SHADING_LANGUAGE_VERSION))
     return [number // 100, number % 100]
+
+
+_INT = uniforms.foreign_setter('int')
+
+
+def _set_sampler(location: int, index: int) -> None:
+    """Give the sampler at ``location`` its texture unit."""
+    _INT(location, index)
+
+
+#: The GLSL type of each vector uniform class, by its suffix.
+_VECTOR_KINDS = {
+    '1f': 'float', '2f': 'vec2', '3f': 'vec3', '4f': 'vec4',
+    '1i': 'int', '2i': 'ivec2', '3i': 'ivec3', '4i': 'ivec4',
+}
+
+
+def _vector_function(kind: str) -> Any:
+    """The ``glUniform*v`` form of a uniform class: ``function(location, count, value)``."""
+    setter = uniforms.foreign_setter(kind)
+
+    def set_vector(location: int, size: int, value: Any) -> None:  # noqa: ARG001 the value holds its elements
+        setter(location, value)
+    return set_vector
+
+
+def _matrix_function(kind: str) -> Any:
+    """The ``glUniformMatrix*fv`` form of a uniform class: ``function(location, count, transpose, value)``."""
+    setter = uniforms.foreign_setter(kind)
+
+    def set_matrix(location: int, size: int, transpose: bool, value: Any) -> None:  # noqa: ARG001 the value holds its elements
+        setter(location, value, transpose)
+    return set_matrix
 
 
 class _Buffer(object):
@@ -295,7 +329,7 @@ class _TextureUniform(_Uniform):
 class TextureUniform(_TextureUniform, shaders.TextureUniform):
     """Uniform (variable) binding for a texture sampler"""
 
-    baseFunction = staticmethod(glUniform1i)
+    baseFunction = staticmethod(_set_sampler)
 
     def render(self, shader: Any, mode: Any, index: int) -> bool:
         """Bind the actual uniform value"""
@@ -313,7 +347,7 @@ class TextureUniform(_TextureUniform, shaders.TextureUniform):
 class TextureBufferUniform(_TextureUniform, shaders.TextureBufferUniform):
     """Uniform (variable) finding for a VBO-based texture sampler"""
 
-    baseFunction = staticmethod(glUniform1i)
+    baseFunction = staticmethod(_set_sampler)
 
     def get_format(self) -> Any:
         return globals().get("GL_%s" % (self.format))
@@ -358,7 +392,7 @@ def _uniformCls(suffix: str) -> None:
             {
                 "suffix": suffix,
                 "PROTO": name,
-                "baseFunction": function,
+                "baseFunction": staticmethod(function),
                 "shape": size,
                 "NEED_TRANSPOSE": NEED_TRANSPOSE,
             },
@@ -367,7 +401,7 @@ def _uniformCls(suffix: str) -> None:
 
     if suffix.startswith("m"):
         dimensions = suffix[1:]
-        function = globals()["glUniformMatrix%sfv" % (dimensions,)]
+        function = _matrix_function('mat' + dimensions)
         extent = [int(x) for x in dimensions.split("x")]
         if len(extent) == 1:
             extent = [extent[0], extent[0]]
@@ -379,7 +413,7 @@ def _uniformCls(suffix: str) -> None:
             base, prefix = IntUniform, "IntUniform"
         else:
             base, prefix = FloatUniform, "FloatUniform"
-        function = globals()["glUniform%sv" % (suffix,)]
+        function = _vector_function(_VECTOR_KINDS[suffix])
         buildCls(prefix + suffix, suffix, (int(suffix[:1]),), function, base)
 
 

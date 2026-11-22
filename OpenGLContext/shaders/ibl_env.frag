@@ -5,12 +5,12 @@
 // HDR (values > 1), so prefiltering them gives metals crisp studio highlights --
 // much closer to the neutral reference environment than a plain sky gradient.
 
+#include "_ibl_inc.glsl"
 #include "_cubemap_inc.glsl"   // faceDir
 
 in vec2 vUV;
 out vec4 fragColor;
 
-uniform int faceIndex;   // 0=+X 1=-X 2=+Y 3=-Y 4=+Z 5=-Z
 
 vec3 studioEnv(vec3 d) {
     // Dark neutral studio with a few big bright soft panels -- the classic product

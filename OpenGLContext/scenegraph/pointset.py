@@ -1,6 +1,6 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
-from OpenGLContext.render import immediate
+from OpenGLContext.render import immediate, uniforms
 from OpenGL.GL import *
 from OpenGL.GL import glDeleteVertexArrays
 from OpenGL.arrays import vbo
@@ -18,6 +18,8 @@ from OpenGL.GL.EXT.point_parameters import *
 import ctypes
 import numpy as np
 import logging
+
+_INT = uniforms.foreign_setter('int')
 
 
 #: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
@@ -183,15 +185,15 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         has_texture_loc = glGetUniformLocation(program, 'hasTexture')
         if has_texture_loc != -1:
             if bound_texture and textured:
-                glUniform1i(has_texture_loc, 1)
+                _INT(has_texture_loc, 1)
                 # Bind the texture and set sampler uniform
                 glActiveTexture(GL_TEXTURE0)
                 glBindTexture(GL_TEXTURE_2D, bound_texture)
                 tex_loc = glGetUniformLocation(program, 'pointTexture')
                 if tex_loc != -1:
-                    glUniform1i(tex_loc, 0)
+                    _INT(tex_loc, 0)
             else:
-                glUniform1i(has_texture_loc, 0)
+                _INT(has_texture_loc, 0)
                 # Unbind any texture
                 glActiveTexture(GL_TEXTURE0)
                 glBindTexture(GL_TEXTURE_2D, 0)

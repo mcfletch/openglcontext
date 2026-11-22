@@ -9,9 +9,9 @@
 
 layout(location = 2) in vec3 aPosition;   // required: the unit cube's corners, -0.5 .. 0.5
 
-uniform mat4 uModelView;
-uniform mat4 uProjection;
-uniform vec3 uDimensions;                 // the box's size in the volume's own units
+// The volume's block, declared by the pass (VolumePrograms): uModelView, uProjection and
+// uDimensions, the box's size in the volume's own units, among the members.
+// @VOLUME_BLOCK@
 
 void main() {
     gl_Position = uProjection * uModelView * vec4(aPosition * uDimensions, 1.0);

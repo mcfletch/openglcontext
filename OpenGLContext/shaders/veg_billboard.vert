@@ -1,13 +1,12 @@
 #version 330 core
 // In a shared draw of several views, each copy is sent on to its view.
 #include "_multiview_inc.glsl"
+#include "_veg_inc.glsl"
 layout(location=0) in vec3 aPos;     // quad: x in [-0.5,0.5], y in [0,1]
 layout(location=1) in vec2 aUV;
 layout(location=2) in vec4 aInst;    // x,y,z, yaw
 layout(location=3) in float aScale;  // height
 layout(location=4) in float aShade;  // sun reaching this instance, 0..1
-uniform mat4 uModelView, uProjection;
-uniform float uWidth;                // width/height aspect
 out vec2 vUV; out vec3 vEyePos; out float vH; out float vShade;
 void main(){
     // cylindrical (upright) billboard: quad's horizontal axis faces the camera

@@ -24,10 +24,10 @@ from OpenGL.GL import (
     GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES, glActiveTexture, glBindBuffer,
     glBindTexture, glBindVertexArray, glBufferData, glDrawArraysInstanced,
     glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f, glVertexAttribPointer,
+    glVertexAttribPointer,
 )
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
@@ -107,31 +107,31 @@ class InstancedBillboards(InstancedVegBase):
                                     enabled=self.cull, triangles=2)
         self._pending = True
         self._tex = texture_rgba(self.texture, srgb=True)
-        self.U = {n: glGetUniformLocation(self._prog, n) for n in
-                  ("uModelView", "uProjection", "pine", "uWidth", "uNearFade", "uFarFade",
-                   "uNearCut", "uSunLevel", "uLodStart", "uLodEnd", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS)}
         self._commit_constants("veg_billboard.vert", "veg_billboard.frag")
         self._gl = self._prog
 
-    def _upload_constants(self, U: "dict[str, int]") -> None:
-        glUniform1i(U["pine"], 0)
-        glUniform1f(U["uWidth"], self.width)
-        glUniform1f(U["uNearFade"], 1.0 if self.near_fade else 0.0)
-        glUniform1f(U["uFarFade"], self.far_fade)
-        glUniform1f(U["uNearCut"], self.near_cut)
-        glUniform1f(U["uSunLevel"], self.sun_level)
-        glUniform1f(U["uLodStart"], LOD_NEAR)
-        glUniform1f(U["uLodEnd"], LOD_FAR)
-        glUniform3f(U["sunColor"], 1.3, 1.22, 1.05)
-        glUniform3f(U["skyAmbient"], 0.5, 0.58, 0.66)
-        glUniform3f(U["groundAmbient"], 0.14, 0.16, 0.11)
+    SAMPLERS = {"pine": 0}
+
+    def _constants(self) -> "dict[str, Any]":
+        return {
+            "uWidth": self.width,
+            "uNearFade": 1.0 if self.near_fade else 0.0,
+            "uFarFade": self.far_fade,
+            "uNearCut": self.near_cut,
+            "uSunLevel": self.sun_level,
+            "uLodStart": LOD_NEAR,
+            "uLodEnd": LOD_FAR,
+            "sunColor": (1.3, 1.22, 1.05),
+            "skyAmbient": (0.5, 0.58, 0.66),
+            "groundAmbient": (0.14, 0.16, 0.11),
+        }
 
     def dispose(self) -> None:
         """Free this node's GL objects (VAO, buffers, texture, program). GL thread."""
         if not self._gl:
             return
         self._visible.release()
+        self._block.release()
         delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ibuf.id],
                   textures=[self._tex], programs=list(self.programs.programs()))
         self._gl = None

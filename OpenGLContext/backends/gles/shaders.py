@@ -11,6 +11,7 @@ from typing import Any
 from OpenGL import GLES3
 
 from OpenGLContext.backends.common.shadertext import source_text
+from OpenGLContext.backends.gles import uniforms
 from OpenGLContext.backends.gles.dialect import ShaderDialect
 from OpenGLContext.render.capabilities import RenderCapabilities
 
@@ -84,7 +85,9 @@ def compile_program(*shaders: int, **named: Any) -> ShaderProgram:
 
     ``validate=False`` skips the validation against the current state; the default
     validates, as ``OpenGL.GL.shaders.compileProgram`` does.  Raises
-    :class:`ShaderLinkError` where the program does not link.
+    :class:`ShaderLinkError` where the program does not link, and ``RuntimeError`` where
+    a uniform block's size is not its layout's.  The program's blocks are pointed at their
+    binding points.
     """
     program = ShaderProgram(GLES3.glCreateProgram())
     for shader in shaders:
@@ -95,4 +98,5 @@ def compile_program(*shaders: int, **named: Any) -> ShaderProgram:
         program.check_validate()
     for shader in shaders:
         GLES3.glDeleteShader(shader)
+    uniforms.bind_blocks(program)
     return program

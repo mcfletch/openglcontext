@@ -31,9 +31,9 @@ from OpenGL.GL import (
     GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glBindBuffer, glBindBufferBase,
     glBufferData, glBufferSubData, glDeleteBuffers, glDeleteProgram, glDispatchCompute,
     glDrawArraysIndirect, glDrawElementsIndirect, glGenBuffers, glGetBufferSubData,
-    glGetIntegerv, glGetUniformLocation, glMemoryBarrier, glUniform1i,
-    glUniform1ui, glUniform3f, glUniform4fv, glUseProgram,
+    glGetIntegerv, glMemoryBarrier, glUseProgram,
 )
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import contextresources, renderoptions
@@ -48,7 +48,7 @@ __all__ = ['GPUCulledRows', 'RowCuller', 'gpu_cull_is_available', 'gpu_cull_is_e
 #: Threads per work group; matches ``local_size_x`` in ``veg_cull.comp``.
 GROUP = 64
 #: The most frustum planes the shader tests; a frustum has six.
-MAX_PLANES = 8
+MAX_PLANES = blocks.MAX_CULL_PLANES
 #: Bytes of an indirect draw command: five 32-bit words, of which an arrays draw
 #: reads four.
 COMMAND_BYTES = 20
@@ -75,10 +75,11 @@ class RowCuller(Protocol):
     def release(self) -> None: ...
 
 
-_UNIFORMS = ('uPlanes', 'uPlaneCount', 'uDisc', 'uExtent', 'uCount', 'uCopies', 'uCommands')
+#: Dispatches a frame may make before the block's ring starts over.
+_RING_RECORDS = 32
 _AVAILABLE: Optional[bool] = None
 #: Each context's culling program and its uniforms' locations.
-_PROGRAMS: dict[Any, tuple[int, dict[str, int]]] = {}
+_PROGRAMS: dict[Any, int] = {}
 
 
 def gpu_cull_is_enabled() -> bool:
@@ -123,14 +124,13 @@ def _compile() -> int:
                                          validate=False))
 
 
-def _program() -> tuple[int, dict[str, int]]:
-    """This context's culling program and its uniforms, made on first use."""
+def _program() -> int:
+    """This context's culling program, made on first use."""
     key = contextresources.context_key()
     held = _PROGRAMS.get(key)
     if held is None:
         program = _compile()
-        held = (program, {name: glGetUniformLocation(program, name) for name in _UNIFORMS})
-        _PROGRAMS[key] = held
+        held = _PROGRAMS[key] = program
     return held
 
 
@@ -138,7 +138,7 @@ def _forget_programs() -> None:
     """Drop the program of the context going away, deleting it where that context is current."""
     held = _PROGRAMS.pop(contextresources.context_key(), None)
     if held is not None and contextresources.deletable():
-        glDeleteProgram(held[0])
+        glDeleteProgram(held)
 
 
 contextresources.on_context_lost(_forget_programs)
@@ -239,7 +239,7 @@ class GPUCulledRows:
         return planes if len(planes) else None
 
     def _cull(self, planes: Optional[np.ndarray], disc: Optional[Disc]) -> None:
-        program, U = _program()
+        program = _program()
         current = int(glGetIntegerv(GL_CURRENT_PROGRAM))
         glUseProgram(program)
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
@@ -247,16 +247,18 @@ class GPUCulledRows:
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, self._source)
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, self.buffer.id)
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, self._command)
+        given = uniforms.shared_blocks().state(blocks.CULL, _RING_RECORDS)
         if planes is None:
-            glUniform1i(U['uPlaneCount'], 0)
+            given.set('uPlaneCount', 0)
         else:
-            glUniform4fv(U['uPlanes'], len(planes), planes)
-            glUniform1i(U['uPlaneCount'], len(planes))
-        glUniform3f(U['uDisc'], *(disc if disc is not None else (0.0, 0.0, -1.0)))
-        glUniform3f(U['uExtent'], self.reach, self.rise, self.drop)
-        glUniform1i(U['uCount'], self._count)
-        glUniform1ui(U['uCopies'], self._copies)
-        glUniform1i(U['uCommands'], len(self._fresh))
+            given.set('uPlanes', planes)
+            given.set('uPlaneCount', len(planes))
+        given.set('uDisc', disc if disc is not None else (0.0, 0.0, -1.0))
+        given.set('uExtent', (self.reach, self.rise, self.drop))
+        given.set('uCount', self._count)
+        given.set('uCopies', self._copies)
+        given.set('uCommands', len(self._fresh))
+        given.commit()
         glDispatchCompute((self._count + GROUP - 1) // GROUP, 1, 1)
         glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT)
         glUseProgram(current)

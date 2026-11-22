@@ -1,12 +1,9 @@
 #version 330 core
 // In a shared draw of several views, each copy is sent on to its view.
 #include "_multiview_inc.glsl"
+#include "_ground_inc.glsl"
 layout(location=2) in vec3 aPosition;   // required: the mesh's own vertex
 layout(location=1) in vec3 aNormal;     // required: the mesh's own normal
-uniform mat4 uModel;                    // where the world puts the mesh
-uniform mat4 uModelView;
-uniform mat4 uProjection;
-uniform mat3 uNormalMatrix;             // world-normal -> eye-normal
 out vec3 vEyePos;
 out vec3 vWorldPos;
 out vec3 vWorldNormal;

@@ -37,16 +37,19 @@ const int ROW = 6;
 const int COMMAND_WORDS = 5;
 const int MAX_PLANES = 8;
 
-uniform vec4 uPlanes[MAX_PLANES];
-// The planes in use. None sends every instance on to the disc.
-uniform int uPlaneCount;
-// The disc's centre x and z, and its radius; a negative radius is no disc.
-uniform vec3 uDisc;
-// reach, rise, drop
-uniform vec3 uExtent;
-uniform int uCount;
-uniform uint uCopies;
-uniform int uCommands;
+// What a cull is given (render.blocks.CULL; the node writes a record before each dispatch).
+layout(std140) uniform CullBlock {
+    vec4 uPlanes[MAX_PLANES];
+    // The planes in use. None sends every instance on to the disc.
+    int uPlaneCount;
+    // The disc's centre x and z, and its radius; a negative radius is no disc.
+    vec3 uDisc;
+    // reach, rise, drop
+    vec3 uExtent;
+    int uCount;
+    uint uCopies;
+    int uCommands;
+};
 
 void main() {
     uint at = gl_GlobalInvocationID.x;
