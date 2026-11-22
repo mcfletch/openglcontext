@@ -12,6 +12,7 @@ from OpenGLContext import contextresources, texture
 from OpenGLContext.passes import glstate, tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.render.device import CullMode
 from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import (
@@ -172,7 +173,7 @@ class _CubeBackground( object ):
         if render_data is None:
             render_data = self.compile(mode)
         if clear:
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
         textures, layout = render_data
         if not textures:
             return 0

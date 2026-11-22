@@ -207,10 +207,10 @@ The flush is not done with ``eglSwapBuffers``. The EGL specification gives
 so on a pbuffer it returns ``EGL_TRUE`` and does nothing.
 
 The surface is single-buffered, so the finished frame is in the *front*
-buffer, not the back buffer. Every capture path in the engine calls
-``OpenGLContext.capture.presented_buffer`` to find the buffer the framebuffer
-has, rather than naming ``GL_BACK``. Reading a buffer the framebuffer does
-not have raises ``GL_INVALID_OPERATION``.
+buffer, not the back buffer. Every capture path in the engine reads the window
+through ``render.targets.window_target()``, which asks the default framebuffer which
+colour buffer it has and reads that one rather than naming ``GL_BACK``. Reading a buffer
+the framebuffer does not have raises ``GL_INVALID_OPERATION``.
 
 Resizing
 --------

@@ -18,14 +18,8 @@ import math
 from collections.abc import Iterable
 from typing import Optional
 
-from OpenGL.GL import (
-    GL_READ_BUFFER, GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING,
-    GL_COLOR_ATTACHMENT0,
-    glReadBuffer, glGetIntegerv,
-)
-
 from OpenGLContext import renderoptions
-from OpenGLContext.render import resources
+from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
@@ -96,31 +90,18 @@ class TransmissionBuffer(object):
         in the framebuffer: the rectangle of the view being drawn, since the
         shader addresses the backdrop by where a point falls in that view.
 
-        Explicitly reads COLOR_ATTACHMENT0: under MRT the current read buffer may
+        Explicitly reads colour attachment 0, or the buffer holding the frame
+        where the target is the window: under MRT the current read buffer may
         be the object-id attachment, and copying that would capture pick ids as the
         transmission backdrop. The caller's read buffer is saved and
         restored. The copy assumes a linear (non-sRGB) colour FBO, so the RGB8
         backdrop is sampled and refracted in the same space the shader shades in.
         """
-        from OpenGLContext.capture import presented_buffer
-
-        prev_buffer = int(glGetIntegerv(GL_READ_BUFFER))
-        read_fbo = int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING))
-        # COLOR_ATTACHMENT0 is only valid on a framebuffer object; the default
-        # framebuffer holds the frame in the back buffer, or in the front one
-        # where it has no back buffer -- an offscreen surface may have none, and
-        # naming a buffer that is not there is GL_INVALID_OPERATION.  Only the
-        # read binding is known to be the default framebuffer here, so that is
-        # the one asked.
-        glReadBuffer(
-            GL_COLOR_ATTACHMENT0 if read_fbo != 0
-            else presented_buffer(GL_READ_FRAMEBUFFER))
         if self.tex is None:
             return                      # nothing sized yet, so nothing to copy into
-        self.tex.copy_from_framebuffer(int(x), int(y), self.w, self.h)
+        targets.current_target().copy_color(self.tex, int(x), int(y), self.w, self.h)
         self.tex.generate_mipmaps()
         self.tex.unbind()
-        glReadBuffer(prev_buffer)
 
     def bind(self) -> None:
         if self.tex is None:

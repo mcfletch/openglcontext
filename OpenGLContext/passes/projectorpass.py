@@ -21,22 +21,16 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
-    GL_DRAW_FRAMEBUFFER_BINDING, GL_FALSE, GL_LINEAR, GL_READ_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER_BINDING, GL_TEXTURE_2D,
-    glBindFramebuffer, glBlitFramebuffer,
-    glDeleteFramebuffers, glFramebufferTexture2D,
-    glFramebufferTextureLayer, glGenFramebuffers, glGetIntegerv,
-)
+from OpenGL.GL import GL_FALSE, GL_TEXTURE_2D
 
 from OpenGLContext.passes import lightscope
-from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import resources, targets, uniforms
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage,
-    WrapMode,
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureTarget,
+    TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
 
 log = logging.getLogger(__name__)
@@ -76,7 +70,8 @@ class ProjectorImages:
     def __init__(self, size: int = PICTURE_SIZE) -> None:
         self.size = int(size)
         self.texture: Optional[TextureObject] = None
-        self._fbos: Optional[tuple[int, int]] = None
+        #: The targets that read the picture copied and draw into the layer it goes to.
+        self._targets: Optional[tuple[RenderTarget, RenderTarget]] = None
         #: What each layer last had copied into it: the source texture holder.
         self._held: list[Any] = [None] * MAX_PROJECTORS
 
@@ -91,7 +86,8 @@ class ProjectorImages:
             WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
         texture.unbind()
         self.texture = texture
-        self._fbos = (int(glGenFramebuffers(1)), int(glGenFramebuffers(1)))
+        self._targets = (targets.create_target([], None, 'projector source'),
+                         targets.create_target([], None, 'projector layer'))
 
     def copy(self, layer: int, holder: Any, again: bool) -> None:
         """Copy the 2D texture ``holder`` into ``layer``, resampled
@@ -103,36 +99,27 @@ class ProjectorImages:
         if not again and self._held[layer] is holder:
             return
         self._ensure()
-        assert self._fbos is not None and self.texture is not None
-        read, draw = self._fbos
-        previous = (int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING)),
-                    int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)))
+        assert self._targets is not None and self.texture is not None
+        read, draw = self._targets
         width, height = resources.texture_level_size(TextureKind.TEXTURE_2D, holder.texture)
-        try:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, read)
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   holder.texture, 0)
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw)
-            glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, self.texture.id,
-                                      0, layer)
-            glBlitFramebuffer(0, 0, max(1, width), max(1, height), 0, 0, self.size, self.size,
-                              GL_COLOR_BUFFER_BIT, GL_LINEAR)
-        finally:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, previous[0])
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous[1])
+        read.set_color(0, TextureTarget(resources.adopt_texture(holder.texture)))
+        draw.set_color(0, TextureTarget(self.texture, 0, layer))
+        read.blit(draw, (0, 0, max(1, width), max(1, height)), (0, 0, self.size, self.size),
+                  filter=FilterMode.LINEAR)
         self._held[layer] = holder
 
     def release(self) -> None:
         """Let go of the GL objects"""
         try:
-            if self._fbos is not None:
-                glDeleteFramebuffers(2, np.array(self._fbos, dtype=np.uint32))
+            if self._targets is not None:
+                for target in self._targets:
+                    target.delete()
             if self.texture is not None:
                 self.texture.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('projector images teardown: %s', err)
         self.texture = None
-        self._fbos = None
+        self._targets = None
         self._held = [None] * MAX_PROJECTORS
 
 

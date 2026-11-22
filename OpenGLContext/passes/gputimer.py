@@ -16,7 +16,7 @@ GL allows one ``GL_TIME_ELAPSED`` query at a time, so timers do not nest.
 
 Timer queries are GL 3.3, or ``GL_EXT_timer_query`` before it, and on some
 platforms an entry point resolves only through a current context. A timer whose
-GL has not got them (:meth:`GpuTimer.timeable`) measures nothing: the stretch it
+context has not got them (:meth:`GpuTimer.timeable`) measures nothing: the stretch it
 brackets is drawn as it was, :attr:`GpuTimer.milliseconds` stays None, and a
 caller reading it adapts to nothing.
 """
@@ -24,6 +24,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Optional
+
+from OpenGLContext.render import targets
+from OpenGLContext.render.targets import TimerQuery
 
 __all__ = ['DEPTH', 'GpuTimer']
 
@@ -33,20 +36,12 @@ log = logging.getLogger(__name__)
 #: the work it measures was issued.
 DEPTH = 3
 
-#: The entry points a measurement needs. The queries are GL 1.5; bracketing one
-#: on ``GL_TIME_ELAPSED`` and reading a nanosecond count back as 64 bits are
-#: GL 3.3, or ``GL_EXT_timer_query`` before it. A platform whose entry points
-#: resolve through the current context has none of them without one.
-NEEDED = ('glGenQueries', 'glBeginQuery', 'glEndQuery', 'glGetQueryObjectuiv',
-          'glGetQueryObjectui64v', 'glDeleteQueries')
-
-
 class GpuTimer:
     """Milliseconds of GPU time for a bracketed stretch, a frame or two late."""
 
     def __init__(self, depth: int = DEPTH) -> None:
         self.depth = int(depth)
-        self._queries: list[int] = []
+        self._queries: list[TimerQuery] = []
         self._issued: list[bool] = [False] * self.depth
         self._tags: list[Any] = [None] * self.depth
         self._next = 0
@@ -61,18 +56,16 @@ class GpuTimer:
         self._timeable: Optional[bool] = None
 
     def timeable(self) -> bool:
-        """Whether this GL resolves what a measurement needs (asked once).
+        """Whether this context measures GPU time (asked once).
 
         Where it does not, :meth:`begin` and :meth:`end` do nothing and
         :attr:`milliseconds` stays None: the stretch they bracket is drawn as
         it was, and the caller reads no measurement of it.
         """
         if self._timeable is None:
-            from OpenGL import GL as gl
-            missing = [name for name in NEEDED if not bool(getattr(gl, name, None))]
-            self._timeable = not missing
-            if missing:
-                log.info('no GPU timing here: this GL has no %s', ', '.join(missing))
+            self._timeable = targets.timer_queries_available()
+            if not self._timeable:
+                log.info('no GPU timing here: this context has no timer queries')
         return self._timeable
 
     def begin(self, tag: Any = None) -> None:
@@ -81,48 +74,42 @@ class GpuTimer:
         ``tag`` comes back as :attr:`tag` with this stretch's measurement.
         Nothing is measured where :meth:`timeable` is False.
         """
-        from OpenGL import GL as gl
         if not self.timeable():
             return
         if not self._queries:
-            self._queries = [int(name) for name in gl.glGenQueries(self.depth)]
+            self._queries = targets.create_timer_queries(self.depth)
         self._collect()
-        gl.glBeginQuery(gl.GL_TIME_ELAPSED, self._queries[self._next])
+        self._queries[self._next].begin()
         self._tags[self._next] = tag
         self._open = True
 
     def end(self) -> None:
         """Stop timing what :meth:`begin` started."""
-        from OpenGL import GL as gl
         if not self._open:
             return
-        gl.glEndQuery(gl.GL_TIME_ELAPSED)
+        self._queries[self._next].end()
         self._open = False
         self._issued[self._next] = True
         self._next = (self._next + 1) % self.depth
 
     def _collect(self) -> None:
         """Read every finished query, oldest first, keeping the newest answer."""
-        from OpenGL import GL as gl
         for step in range(self.depth):
             slot = (self._next + step) % self.depth
             if not self._issued[slot]:
                 continue
             query = self._queries[slot]
-            ready = gl.glGetQueryObjectuiv(query, gl.GL_QUERY_RESULT_AVAILABLE)
-            if not int(ready):
+            if not query.ready():
                 continue
-            nanoseconds = gl.glGetQueryObjectui64v(query, gl.GL_QUERY_RESULT)
-            self.milliseconds = int(nanoseconds) / 1.0e6
+            self.milliseconds = query.nanoseconds() / 1.0e6
             self.tag = self._tags[slot]
             self.reading += 1
             self._issued[slot] = False
 
     def release(self) -> None:
         """Give back the queries."""
-        from OpenGL import GL as gl
         if self._queries:
-            gl.glDeleteQueries(self.depth, self._queries)
+            targets.delete_timer_queries(self._queries)
         self._queries = []
         self._issued = [False] * self.depth
         self._open = False

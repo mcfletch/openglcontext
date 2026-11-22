@@ -53,21 +53,21 @@ class TestWhatEnsureAnswers:
     The attributes are Optional because there is a moment before the objects
     exist.  A caller that got past ``_ensure`` is past that moment, and it can
     say so by using what it was handed rather than reading the attributes back
-    and hoping.  ``glBindFramebuffer(GL_FRAMEBUFFER, None)`` is what the other
-    shape risks.
+    and hoping.
     """
 
-    def test_the_array_hands_back_its_framebuffer_and_texture(self):
+    def test_the_array_hands_back_its_target_and_texture(self):
         array = shadowmap.ShadowMapArray(256, 4)
-        assert array._ensure(256, 4) == (array.fbo, array.depth_texture.id) == (array.fbo, array.texture)
+        assert array._ensure(256, 4) == (array.target, array.depth_texture)
+        assert array.texture == array.depth_texture.id
 
-    def test_the_cube_hands_back_its_framebuffer_and_texture(self):
+    def test_the_cube_hands_back_its_target_and_texture(self):
         cube = shadowmap.ShadowMapCube(256)
-        assert cube._ensure(256) == (cube.fbo, cube.depth_texture.id)
+        assert cube._ensure(256) == (cube.target, cube.depth_texture)
 
-    def test_the_cube_array_hands_back_its_framebuffer_and_texture(self):
+    def test_the_cube_array_hands_back_its_target_and_texture(self):
         cubes = shadowmap.ShadowMapCubeArray(256, 2)
-        assert cubes._ensure(256, 2) == (cubes.fbo, cubes.depth_texture.id)
+        assert cubes._ensure(256, 2) == (cubes.target, cubes.depth_texture)
 
     def test_a_resize_makes_new_storage_and_deletes_the_old(self):
         cube = shadowmap.ShadowMapCube(256)
@@ -86,7 +86,7 @@ class TestWhatEnsureAnswers:
         def refuse(*_args, **_named):
             raise RuntimeError('out of memory')
 
-        monkeypatch.setattr(shadowmap, 'glGenFramebuffers', refuse)
+        monkeypatch.setattr(shadowmap.targets, 'create_target', refuse)
         assert build()._ensure(*names) is None
 
 

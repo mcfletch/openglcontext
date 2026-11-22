@@ -20,6 +20,7 @@ from vrml.x3d import nodes as x3dnodes
 from OpenGLContext.passes import glstate, lightscope
 from OpenGLContext.scenegraph import nodepath,switch,boundingvolume
 from OpenGL.GL import *
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.arrays import array, dot, allclose
 from OpenGLContext.debug.logs import getTraceback
 from vrml.vrml97 import nodetypes
@@ -169,8 +170,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
             bPath[-1].Render( mode=self, clear=True )
         else:
             ### default VRML background is black
-            glClearColor(0.0,0.0,0.0,1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def legacyNormalRescale( self ) -> None:
         """Have the GL return transformed normals to unit length
@@ -312,7 +312,7 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         """
         _flat._color_select_render(
             self, mode, toRender, events,
-            id_shift=0, read_format=GL_RGB,
+            id_shift=0, read_alpha=False,
             setup_fixed_function=True, require_pick_enabled=True, missed=missed)
 
     MAX_LIGHTS = -1

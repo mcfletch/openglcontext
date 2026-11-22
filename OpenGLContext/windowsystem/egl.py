@@ -70,13 +70,13 @@ from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any, Literal, Optional
 
 from OpenGL import EGL
-from OpenGL.GL import glFlush
 from OpenGL.EGL.devices import DeviceInfo, devices
 from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
 from OpenGL.EGL.EXT.platform_device import EGL_PLATFORM_DEVICE_EXT
 
 from OpenGLContext import backends, renderoptions
 from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import resources
 from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
@@ -570,7 +570,7 @@ class PbufferContext:
 
     def flush(self) -> None:
         """Finish the frame so its pixels can be read back."""
-        glFlush()
+        resources.flush()
 
     def release(self) -> None:
         """Give back the EGL objects this holds.  Safe to call twice.
@@ -814,7 +814,7 @@ class EGLWindowSystem(WindowSystem):
         no effect on any surface that is not a back-buffered window, so on a
         pbuffer it returns EGL_TRUE and issues nothing.
         """
-        glFlush()
+        resources.flush()
 
     def running(self) -> bool:
         return self.display is not None and not self.finished

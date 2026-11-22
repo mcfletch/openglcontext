@@ -543,6 +543,8 @@ upload thread, which draws through a context that shares objects, makes no state
 
 The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
 
+.. _render-targets:
+
 Render targets and passes
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -605,6 +607,28 @@ over for WebGPU, ``read_points(..., frame=frame)`` records its copies in the fra
 of equal rectangles. It has no clear in the middle of a pass (begin another pass with a ``CLEAR`` load), no
 read-back of a 24-bit depth format, and ignores ``DISCARD``. The GL and GLES implementation is
 ``backends/common/targets.py``, over each backend's binding.
+
+``RenderPass.switch(target, colors, depth, viewport=)`` continues a pass on another target with the ops of
+``begin`` and no restore between: a run of passes that each draw what the one before made (the bloom blur's
+ten steps, the six faces of a shadow cube, a zone probe's faces) is one pass that puts the framebuffer and
+viewport back once. On WebGPU it ends the render pass and begins the next in the same frame.
+
+``RenderPass.clear(color, depth, stencil, attachment)`` clears colour attachment ``attachment``, or every
+one, without changing the clear values the context holds. ``render.targets.clear(color, depth, stencil)`` is
+``glClear`` on whatever is bound, which the backgrounds use. ``target.copy_color(texture, x, y, width, height)``
+copies a rectangle of a colour attachment into a texture, for a backdrop; ``target.read_stencil`` reads
+stencil on desktop OpenGL. ``target.framebuffer`` is the GL name of the framebuffer for code that makes raw
+calls, 0 until a pass has begun. The window reads the buffer that holds the finished frame, back where
+there is one and front where there is not (the default framebuffer is asked which it has, once for a
+context).
+
+What each part of the engine draws into goes through these targets: the shadow maps (a pass for each cascade
+layer, cube face or cube-array face), the planar-reflection atlas, the bloom scene and blur targets, the
+order-independent transparency targets, the volume-scatter buffer, the image-based-lighting probe and the
+zone probe captures, generated and rendered textures, the texture projectors' picture copies, the selection
+buffers, transmission backdrops and the screenshot and video captures. A pick reads the selection buffer's
+ids and depth with ``read_points``: the staging buffers are pooled by the target, the fence is polled on later
+frames, and a blocking resolve waits up to 30 seconds before it drops the batch.
 
 Per-draw matrices
 ~~~~~~~~~~~~~~~~~
@@ -686,8 +710,10 @@ What differs on ES
 - Movie textures and hardware video recording are not offered: ``pyopengl_video``'s
   conversion pass is GLSL 330 core, so its decoders and encoders list no backend
   while an ES context is current.
-- Depth and stencil read-back (``glReadPixels`` of either) is not available; picking
-  depth comes from the selection buffer's depth probe.
+- Depth and stencil read-back (``glReadPixels`` of either) is not available;
+  ``RenderTarget.read_depth`` of a target with a depth texture goes through the depth
+  probe, a depth renderbuffer or the window reads as 1.0, and ``read_stencil`` raises
+  ``DeviceUnavailable``.
 - The compatibility profile and everything that needs it (``glBegin``, the
   matrix stack, display lists) are desktop GL's.
 

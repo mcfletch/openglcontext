@@ -1,10 +1,11 @@
 """Non-blocking (asynchronous) pick readback for :class:`SelectionMixin`.
 
-A synchronous ``glReadPixels`` under a pick sample stalls the CPU on the GPU. This
-mixin instead reads each sample's object-id and depth into a pooled Pixel Pack
-Buffer, fences it, and dispatches the resolved events a frame later once the fence
-has signalled. :class:`SelectionMixin` inherits it, so ``self`` is the pass. The
-pick *policy* lives in :mod:`selection`; this module holds the PBO/fence plumbing.
+A synchronous read under a pick sample stalls the CPU on the GPU. This
+mixin instead has the selection buffer's target copy each sample's object-id and depth
+into staging memory (:meth:`~OpenGLContext.render.targets.RenderTarget.read_points`),
+and dispatches the resolved events a frame later once the read says it is ready.
+:class:`SelectionMixin` inherits it, so ``self`` is the pass. The pick *policy* lives
+in :mod:`selection`; this module holds the batches in flight.
 
 Also home to :meth:`_AsyncPickMixin._dispatchPickEvent`, the one place the
 ``setObjectPaths``/``viewCoordinate``/matrix event-population sequence lives — the
@@ -16,25 +17,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional
 
-import ctypes
-
 import numpy as np
 
-from OpenGL.GL import (
-    GL_ALREADY_SIGNALED, GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_CONDITION_SATISFIED,
-    GL_DEPTH_COMPONENT, GL_FLOAT,
-    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA,
-    GL_SYNC_FLUSH_COMMANDS_BIT, GL_SYNC_GPU_COMMANDS_COMPLETE, GL_TIMEOUT_EXPIRED,
-    GL_UNSIGNED_BYTE,
-    glBindFramebuffer, glClientWaitSync,
-    glDeleteSync, glFenceSync, glGetIntegerv, glReadBuffer,
-    glReadPixels,
-)
-from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferHint, BufferUsage
-from OpenGLContext.render.resources import BufferObject
-from OpenGLContext.render.depthprobe import decode_depth
-from OpenGLContext.arrays import frombuffer
 from OpenGLContext.passes.disposal import PassResources
 import logging
 
@@ -49,12 +33,7 @@ class _AsyncPickMixin(PassResources):
 
     use_async_pick: bool = True
     _async_batches: Optional[list] = None
-    _pbo_free: Optional[list] = None
     _ASYNC_MAX_INFLIGHT = 4
-    #: A blocking resolve waits for a pick's fence in slices of this many
-    #: nanoseconds, up to this many slices, before it drops the pick.
-    _FENCE_WAIT_SLICE_NS = 1_000_000_000
-    _FENCE_WAIT_SLICES = 30
 
     if TYPE_CHECKING:
         matrix: Any
@@ -127,57 +106,31 @@ class _AsyncPickMixin(PassResources):
         return resolve
 
     def disposeResources(self) -> None:
-        """Delete the pooled pack buffers and the fences of picks in flight.
+        """Release the reads of picks in flight.
 
         A pick still in flight is dropped rather than delivered: its ids
         name paths of the scene the pass is being disposed of with.
         """
         batches, self._async_batches = self._async_batches or [], None
-        pool, self._pbo_free = self._pbo_free or [], None
-        buffers = [buffer for buffer, _capacity in pool]
         for batch in batches:
-            buffers.extend((batch['id_pid'], batch['dz_pid']))
             try:
-                glDeleteSync(batch['fence'])
+                batch['read'].release()
             except Exception:
-                log.debug('deleting a pick fence failed', exc_info=True)
-        for buffer in buffers:
-            try:
-                buffer.delete()
-            except Exception:
-                log.debug('deleting a pick buffer failed', exc_info=True)
+                log.debug('releasing a pick read failed', exc_info=True)
         super().disposeResources()
-
-    def _acquirePBO(self, nbytes: int) -> tuple[BufferObject, int]:
-        """Get a pooled Pixel Pack Buffer of at least nbytes (buffer, capacity)."""
-        pool = self._pbo_free
-        if pool is None:
-            pool = self._pbo_free = []
-        for i, (pid, cap) in enumerate(pool):
-            if cap >= nbytes:
-                pool.pop(i)
-                return pid, cap
-        cap = max(nbytes, 256)
-        return resources.create_buffer(BufferUsage.PIXEL_PACK, size=cap, hint=BufferHint.READBACK), cap
-
-    def _releasePBO(self, pid: BufferObject, cap: int) -> None:
-        if self._pbo_free is None:
-            self._pbo_free = []
-        self._pbo_free.append((pid, cap))
 
     def submitAsyncPicks(self, mode: Any, events: dict, id_map: dict) -> None:
         """Issue async reads of object-id + depth under each pick sample.
 
         Reads from the MRT selection FBO (which now holds this frame's render)
-        into pooled PBOs and records a fence; the batch is resolved by
+        into staging memory; the batch is resolved by
         drainAsyncPicks on a later frame. Must run after the selection buffer
         has been rendered this frame.
         """
         if not events:
             return
         sb = self._getSelectionBuffer()
-        ready = sb.readyFramebuffer
-        if ready is None:
+        if sb.readyFramebuffer is None or sb.target is None:
             return
 
         samples, evs, inb = [], [], []
@@ -189,46 +142,16 @@ class _AsyncPickMixin(PassResources):
             inb.append(0 <= x < sb.width and 0 <= y < sb.height)
         n = len(samples)
 
-        id_pid, id_cap = self._acquirePBO(n * 4)
-        dz_pid, dz_cap = self._acquirePBO(n * 4)
-
-        prev = int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING))
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, ready)
-        try:
-            glReadBuffer(GL_COLOR_ATTACHMENT1)
-            id_pid.bind()
-            for i, (x, y) in enumerate(samples):
-                if inb[i]:
-                    glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
-                                 ctypes.c_void_p(i * 4))
-            depth_texture = sb.depth_texture
-            depth_packed = depth_texture is not None
-            if depth_texture is not None:
-                # ES cannot read depth: one probe draw puts every sample's depth
-                # in a row of RGBA8 pixels, which is read into the PBO as colour.
-                count = sb.depth_probe().draw(
-                    depth_texture.id, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
-                dz_pid.bind()
-                glReadBuffer(GL_COLOR_ATTACHMENT0)
-                glReadPixels(0, 0, count, 1, GL_RGBA, GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
-            else:
-                dz_pid.bind()
-                for i, (x, y) in enumerate(samples):
-                    if inb[i]:
-                        glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
-                                     ctypes.c_void_p(i * 4))
-            dz_pid.unbind()
-        finally:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, prev)
-
-        fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        # The ids of attachment 1 and the depth under every sample, copied into staging
+        # memory the GPU fills while the frame goes on. A sample outside the buffer reads
+        # the texel at the origin and is answered as no object.
+        read = sb.target.read_points(
+            [s if ok else (0, 0) for s, ok in zip(samples, inb)], color=1, depth=True)
         if self._async_batches is None:
             self._async_batches = []
         self._async_batches.append({
             'events': evs, 'samples': samples, 'inb': inb, 'n': n,
-            'id_pid': id_pid, 'id_cap': id_cap,
-            'dz_pid': dz_pid, 'dz_cap': dz_cap, 'depth_packed': depth_packed,
-            'fence': fence, 'id_map': id_map,
+            'read': read, 'id_map': id_map,
             # Each event's cameras as they were when this frame was drawn, not
             # as they are when the batch resolves a frame or more later.
             'resolvers': [self._pickResolver(e) for e in evs],
@@ -279,14 +202,13 @@ class _AsyncPickMixin(PassResources):
         return len(batches)
 
     def drainAsyncPicks(self, mode: Any) -> None:
-        """Dispatch any batches whose fence has signalled (non-blocking)."""
+        """Dispatch any batches whose reads have finished (non-blocking)."""
         batches = self._async_batches
         if not batches:
             return
         remaining = []
         for b in batches:
-            status = glClientWaitSync(b['fence'], GL_SYNC_FLUSH_COMMANDS_BIT, 0)
-            if status in (GL_ALREADY_SIGNALED, GL_CONDITION_SATISFIED):
+            if b['read'].ready():
                 self._resolveBatch(mode, b, block=False)
             else:
                 remaining.append(b)
@@ -294,44 +216,23 @@ class _AsyncPickMixin(PassResources):
         if remaining:
             self._askForDelivery(mode)
 
-    def _readPBO(self, pid: BufferObject, n: int) -> np.ndarray:
-        """Copy n*4 bytes out of a Pixel Pack Buffer as a uint8 array."""
-        return frombuffer(pid.read(0, n * 4), dtype='B').copy()
-
-    def _waitForFence(self, fence: Any) -> bool:
-        """Whether ``fence`` signalled, waiting for it in one-second slices.
-
-        A slice that expires means the GPU is still busy, which on a loaded
-        machine can last several seconds, so the wait goes on for up to
-        ``_FENCE_WAIT_SLICES`` of them. ``GL_WAIT_FAILED`` ends it at once.
-        """
-        for _slice in range(self._FENCE_WAIT_SLICES):
-            status = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT,
-                                      self._FENCE_WAIT_SLICE_NS)
-            if status in (GL_ALREADY_SIGNALED, GL_CONDITION_SATISFIED):
-                return True
-            if status != GL_TIMEOUT_EXPIRED:
-                return False
-        return False
-
     def _resolveBatch(self, mode: Any, b: dict, block: bool = False) -> None:
-        """Read a batch's PBOs back to the CPU and dispatch its pick events."""
-        if block and not self._waitForFence(b['fence']):
-            # The GPU write has not landed, so the PBO holds no ids; dispatching
+        """Take a batch's texels and dispatch its pick events.
+
+        A blocking resolve waits for the GPU, and drops the batch where it does not finish.
+        """
+        n = b['n']
+        try:
+            id_texels, depth_texels = b['read'].result()
+        except TimeoutError:
+            # The GPU write has not landed, so the staging memory holds no ids; dispatching
             # them would report a click on nothing.
             log.warning(
-                "pick fence did not signal; dropping batch of %d event(s) "
-                "rather than dispatch ids that were never written", b['n'])
+                "pick read did not finish; dropping batch of %d event(s) "
+                "rather than dispatch ids that were never written", n)
             return
-        n = b['n']
-        # Read the PBOs by mapping them; glGetBufferSubData returns zeroes with
-        # this PyOpenGL build, whereas glMapBufferRange gives the real bytes.
-        ids = self._readPBO(b['id_pid'], n).view('<u4')
-        raw_depth = self._readPBO(b['dz_pid'], n)
-        if b.get('depth_packed'):
-            dz = decode_depth(bytes(raw_depth), count=n)
-        else:
-            dz = raw_depth.view('<f4')
+        ids = np.ascontiguousarray(id_texels).view('<u4').reshape(n)
+        dz = depth_texels[:, 0]
 
         id_map = b['id_map'] or {}
         for i, event in enumerate(b['events']):
@@ -347,7 +248,3 @@ class _AsyncPickMixin(PassResources):
             self._dispatchPickEvent(
                 mode, event, [path] if path else [[]], x, y, depth,
                 modelview, projection, viewport, layer=layer)
-
-        glDeleteSync(b['fence'])
-        self._releasePBO(b['id_pid'], b['id_cap'])
-        self._releasePBO(b['dz_pid'], b['dz_cap'])

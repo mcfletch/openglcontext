@@ -19,11 +19,12 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy
 from OpenGL.GL import (
-    GL_CCW, GL_COLOR_BUFFER_BIT, GL_CW, GL_DEPTH_BUFFER_BIT, GL_SCISSOR_TEST,
-    glClear, glClearColor, glDisable, glEnable, glFrontFace,
+    GL_CCW, GL_CW, GL_SCISSOR_TEST,
+    glDisable, glEnable, glFrontFace,
     glScissor, )
 
 from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.render.device import FrontFace
 from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
@@ -493,8 +494,7 @@ class MultiviewPassMixin( PassResources ):
             return
         render_state.cache().set_scissor_test( False )
         render_state.set_viewport( 0, 0, int( width ), int( height ) )
-        glClearColor( 0.0, 0.0, 0.0, 1.0 )
-        glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+        render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def applyViewFrame( self, frame: 'ViewFrame', gl: bool = True ) -> None:
         """Look through ``frame``'s view: its camera, its rectangle, its draw list.

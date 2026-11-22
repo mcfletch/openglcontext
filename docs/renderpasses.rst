@@ -557,7 +557,7 @@ attribute, logging a failure rather than raising it.
 GL state a draw changes
 -----------------------
 
-A draw that switches blending on, binds its own framebuffer, uses its own
+A draw that switches blending on, draws into a target of its own, uses its own
 program or narrows the scissor puts each back when it is done, whether it
 finishes or raises part way. Left behind, a scissor clips the next view, an
 offscreen framebuffer takes the next frame and a reversed cull face turns the
@@ -572,14 +572,18 @@ reaches the cache as ``self.pipeline``, and a geometry node through
 ``self.pipeline.forget()`` and ``apply(FRAME_STATE)``, so nothing an earlier frame left
 behind reaches it.
 
-``passes.glstate`` holds the managers for what is not pipeline state, each of which
-sets the state on entry and restores what was there before in a ``finally``:
+A draw into a render target begins a pass on it (:ref:`render-targets`) and the pass
+puts the framebuffer binding and viewport back as it ends, from what the state cache
+remembers.
+
+``passes.glstate`` holds the managers for the rest of what is not pipeline state, each of
+which sets the state on entry and restores what was there before in a ``finally``:
 
 .. code-block:: python
 
    from OpenGLContext.passes import glstate
 
-   with glstate.program(name), glstate.bound_framebuffer(target):
+   with glstate.program(name), glstate.scissor(x, y, width, height):
        draw()
 
 .. list-table::
@@ -588,15 +592,12 @@ sets the state on entry and restores what was there before in a ``finally``:
 
    * - Manager
      - For the block
-   * - ``bound_framebuffer(fbo, target=GL_FRAMEBUFFER, restore=None)``
-     - A framebuffer bound. ``GL_FRAMEBUFFER`` binds the draw and read targets
-       and puts both back.
    * - ``program(name, restore=None)``
      - A program in use.
    * - ``scissor(x, y, width, height)``
      - Drawing clipped to a rectangle; the test and the box are put back.
 
-What was there before is asked of GL on entry. A draw issued once per node
+What was there before is asked of the backend on entry. A draw issued once per node
 that already knows it, from the pass's own record of the bound program say,
 passes ``restore=`` to keep the query off its path. The ``OGC151`` rule of
 :doc:`openglcontext-checks <checks>` holds the engine's draw code to these

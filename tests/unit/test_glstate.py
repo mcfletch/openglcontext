@@ -34,44 +34,8 @@ def integer(name):
     return int(np.asarray(GL.glGetIntegerv(name)).ravel()[0])
 
 
-@pytest.fixture
-def framebuffer(gl_context):
-    """A complete framebuffer to bind, deleted afterwards."""
-    fbo = int(GL.glGenFramebuffers(1))
-    rbo = int(GL.glGenRenderbuffers(1))
-    GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, rbo)
-    GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, GL.GL_RGBA8, 4, 4)
-    GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, fbo)
-    GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0,
-                                 GL.GL_RENDERBUFFER, rbo)
-    GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-    yield fbo
-    GL.glDeleteFramebuffers(1, [fbo])
-    GL.glDeleteRenderbuffers(1, [rbo])
-
-
 @pytest.mark.parametrize('raising', [False, True], ids=['finishes', 'raises'])
 class TestTheManagersPutStateBack:
-    def test_bound_framebuffer(self, raising, framebuffer):
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-        seen = []
-        manager = glstate.bound_framebuffer(framebuffer)
-        if raising:
-            with pytest.raises(Boom), manager:
-                seen.append(integer(GL.GL_DRAW_FRAMEBUFFER_BINDING))
-                raise Boom()
-        else:
-            with manager:
-                seen.append(integer(GL.GL_DRAW_FRAMEBUFFER_BINDING))
-        assert seen == [framebuffer]
-        assert integer(GL.GL_DRAW_FRAMEBUFFER_BINDING) == 0
-        assert integer(GL.GL_READ_FRAMEBUFFER_BINDING) == 0
-
-    def test_bound_framebuffer_for_one_target(self, raising, framebuffer):
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
-        run(glstate.bound_framebuffer(framebuffer, GL.GL_READ_FRAMEBUFFER), raising)
-        assert integer(GL.GL_READ_FRAMEBUFFER_BINDING) == 0
-
     @pytest.mark.usefixtures('gl_context')
     def test_program(self, raising):
         made = int(compileProgram(
@@ -107,8 +71,8 @@ class TestInside:
 
     def test_a_program_known_to_be_bound_is_restored_without_asking(self, monkeypatch):
         asked = []
-        real = glstate.glGetIntegerv
-        monkeypatch.setattr(glstate, 'glGetIntegerv',
+        real = GL.glGetIntegerv
+        monkeypatch.setattr(GL, 'glGetIntegerv',
                             lambda name: asked.append(name) or real(name))
         with glstate.program(0, restore=0):
             pass

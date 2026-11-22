@@ -15,6 +15,16 @@ import pytest
 from OpenGLContext.passes import asyncpick
 
 
+class _Read:
+    """A read that is, or is not, finished."""
+
+    def __init__(self, finished):
+        self.finished = finished
+
+    def ready(self):
+        return self.finished
+
+
 class RecordingContext:
     """As much of a context as the pick mixin asks anything of."""
 
@@ -36,22 +46,18 @@ def _mixin(batches):
 
 
 class TestDrainAsksForAnotherFrame:
-    def test_an_unsignalled_batch_asks_for_a_frame(self, monkeypatch):
-        """The fence has not signalled, so the batch needs another render."""
-        monkeypatch.setattr(asyncpick, 'glClientWaitSync',
-                            lambda _fence, _flags, _timeout: 0)
-        mixin = _mixin([{'fence': object()}])
+    def test_an_unfinished_batch_asks_for_a_frame(self):
+        """The read has not finished, so the batch needs another render."""
+        mixin = _mixin([{'read': _Read(False)}])
         mode = _mode()
         mixin.drainAsyncPicks(mode)
         assert mixin._async_batches, "the batch should still be in flight"
         assert mode.context.redraws == 1
 
-    def test_a_resolved_batch_asks_for_nothing(self, monkeypatch):
+    def test_a_resolved_batch_asks_for_nothing(self):
         """Nothing is left in flight, so the loop is free to go quiet."""
-        monkeypatch.setattr(asyncpick, 'glClientWaitSync',
-                            lambda _fence, _flags, _timeout: asyncpick.GL_ALREADY_SIGNALED)
         resolved = []
-        mixin = _mixin([{'fence': object()}])
+        mixin = _mixin([{'read': _Read(True)}])
         mixin._resolveBatch = lambda _mode, batch, **_named: resolved.append(batch)
         mode = _mode()
         mixin.drainAsyncPicks(mode)
@@ -75,14 +81,14 @@ class TestFlushingWhatIsInFlight:
 
     def test_it_waits_for_every_batch(self):
         blocked = []
-        mixin = _mixin([{'fence': object()}, {'fence': object()}])
+        mixin = _mixin([{'read': _Read(True)}, {'read': _Read(True)}])
         mixin._resolveBatch = (
             lambda _mode, _batch, block=False: blocked.append(block))
         assert mixin.flushAsyncPicks(_mode()) == 2
         assert blocked == [True, True], 'each batch is waited for, not polled'
 
     def test_the_queue_is_empty_afterwards(self):
-        mixin = _mixin([{'fence': object()}])
+        mixin = _mixin([{'read': _Read(True)}])
         mixin._resolveBatch = lambda *_args, **_named: None
         mixin.flushAsyncPicks(_mode())
         assert not mixin._async_batches
@@ -99,7 +105,7 @@ class TestFlushingWhatIsInFlight:
     def test_it_dispatches_through_the_pass_by_default(self):
         """The pass is the render mode, and the events go through it."""
         seen = []
-        mixin = _mixin([{'fence': object()}])
+        mixin = _mixin([{'read': _Read(True)}])
         mixin._resolveBatch = (
             lambda mode, _batch, **_named: seen.append(mode))
         mixin.flushAsyncPicks()

@@ -20,12 +20,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    glGetIntegerv, glBindFramebuffer, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_VIEWPORT,
-)
 from OpenGLContext.render import immediate
 from OpenGLContext.render.device import CullMode, DepthState
-from OpenGLContext.render import state as render_state
 from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star import
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext import renderoptions
@@ -234,35 +230,29 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         frusta = self._shadowFrusta() if zoned is not None else None
         light_index = -1
         slot = 0
-        # Save the render target once for the whole batch and restore it once
-        # at the end: the per-map bind() calls save nothing, since a
-        # glGetIntegerv per pass would serialise every cascade and cube face.
-        saved_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        saved_viewport = tuple(int(v) for v in glGetIntegerv(GL_VIEWPORT))
-        try:
-            for path in self.layerPaths(nodetypes.Light):
-                light_node = path[-1]
-                if not getattr(light_node, 'on', True):
-                    continue
-                light_index += 1
-                if light_index >= shader.MAX_LIGHTS:
-                    break
-                if slot >= max_slots or not self._castsShadow(light_node, caps):
-                    continue
-                if frusta is not None and zoned is not None \
-                        and not zoned(light_node, frusta):
-                    continue
-                binding = self._renderLight(
-                    path, light_node, slot, light_index,
-                    camera_view, camera_proj, occluder_points, caps,
-                )
-                if binding is not None:
-                    binding['intensity'] = shadow_intensity(light_node)
-                    self._shadow_bindings.append(binding)
-                    slot += 1
-        finally:
-            glBindFramebuffer(GL_FRAMEBUFFER, saved_fbo)
-            render_state.set_viewport(*saved_viewport)
+        # Each map's pass puts the framebuffer and viewport it found back from the
+        # state cache's memo, so the batch asks the driver for nothing per cascade
+        # or cube face.
+        for path in self.layerPaths(nodetypes.Light):
+            light_node = path[-1]
+            if not getattr(light_node, 'on', True):
+                continue
+            light_index += 1
+            if light_index >= shader.MAX_LIGHTS:
+                break
+            if slot >= max_slots or not self._castsShadow(light_node, caps):
+                continue
+            if frusta is not None and zoned is not None \
+                    and not zoned(light_node, frusta):
+                continue
+            binding = self._renderLight(
+                path, light_node, slot, light_index,
+                camera_view, camera_proj, occluder_points, caps,
+            )
+            if binding is not None:
+                binding['intensity'] = shadow_intensity(light_node)
+                self._shadow_bindings.append(binding)
+                slot += 1
 
     def bindShadowUniforms(self, fitted: bool = True) -> None:
         """Bind rendered shadow maps onto every shadow-receiving program.
@@ -484,25 +474,25 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         cascade_splits = []
         biases = []
         texel_bias = light_depth_bias(light_node)
-        for c, (view, proj, far_d, reused) in enumerate(cascades):
-            if not reused:
-                if not smap.bind_layer(base_layer + c, self.shadow_resolution, self._array_layers()):
-                    return None
-                reaching = next(reach_iter)
-                if len(reaching) == len(occluders):
-                    cascade_occluders, cascade_grouping = occluders, grouping
-                else:
-                    cascade_occluders, cascade_grouping = reaching, self._depthGrouping(reaching)
-                try:
+        try:
+            for c, (view, proj, far_d, reused) in enumerate(cascades):
+                if not reused:
+                    if not smap.bind_layer(base_layer + c, self.shadow_resolution, self._array_layers()):
+                        return None
+                    reaching = next(reach_iter)
+                    if len(reaching) == len(occluders):
+                        cascade_occluders, cascade_grouping = occluders, grouping
+                    else:
+                        cascade_occluders, cascade_grouping = reaching, self._depthGrouping(reaching)
                     self._renderDepth(cascade_occluders, view, proj, grouping=cascade_grouping)
-                finally:
-                    smap.unbind()
-            lights.append((view, proj))
-            cascade_splits.append(far_d)
-            # Each cascade fits its own box, so a world bias is a different share
-            # of each one's depth range.
-            biases.append(shadowmath.depth_bias_terms(
-                proj, texel_bias, self.shadow_resolution))
+                lights.append((view, proj))
+                cascade_splits.append(far_d)
+                # Each cascade fits its own box, so a world bias is a different share
+                # of each one's depth range.
+                biases.append(shadowmath.depth_bias_terms(
+                    proj, texel_bias, self.shadow_resolution))
+        finally:
+            smap.unbind()
         if interval > 1:
             self._keepCascades(slot, direction, smap, cascades)
         return {'kind': 'directional', 'slot': slot, 'light_index': light_index,
@@ -585,30 +575,30 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         Returns True on success, None if a face bind failed (the caller then skips
         the light this frame).
         """
-        for face in range(6):
-            view = shadowmath.cube_face_view(pos, face)
-            # Always bind + clear every face to depth 1.0, even when no caster
-            # lies in this face's 90-degree frustum this frame. A receiver samples
-            # the cube by the light->fragment direction, which can land on ANY
-            # face, so a face left holding undefined depth (first frame, from
-            # glTexStorage with no write) or last frame's depth (a caster that has
-            # since left this face's frustum) produces phantom shadows that never
-            # clear. bind_face() issues the glClear, so binding all six resets
-            # them; only the *draw* is skipped when the face has no caster
-            #.
-            if cube_array:
-                ok = smap.bind_face(slot, face, self.shadow_cube_resolution)
-            else:
-                ok = smap.bind_face(face, self.shadow_cube_resolution)
-            if not ok:
-                return None
-            occluders = self._cullOccluders(self._toRender_cache, view, proj)
-            if not occluders:
-                continue   # face cleared above; nothing to render into it
-            try:
+        try:
+            for face in range(6):
+                view = shadowmath.cube_face_view(pos, face)
+                # Always bind + clear every face to depth 1.0, even when no caster
+                # lies in this face's 90-degree frustum this frame. A receiver samples
+                # the cube by the light->fragment direction, which can land on ANY
+                # face, so a face left holding undefined depth (first frame, from
+                # glTexStorage with no write) or last frame's depth (a caster that has
+                # since left this face's frustum) produces phantom shadows that never
+                # clear. bind_face() issues the glClear, so binding all six resets
+                # them; only the *draw* is skipped when the face has no caster
+                #.
+                if cube_array:
+                    ok = smap.bind_face(slot, face, self.shadow_cube_resolution)
+                else:
+                    ok = smap.bind_face(face, self.shadow_cube_resolution)
+                if not ok:
+                    return None
+                occluders = self._cullOccluders(self._toRender_cache, view, proj)
+                if not occluders:
+                    continue   # face cleared above; nothing to render into it
                 self._renderDepth(occluders, view, proj)
-            finally:
-                smap.unbind()
+        finally:
+            smap.unbind()
         return True
 
     # -- teardown ----------------------------------------------------------

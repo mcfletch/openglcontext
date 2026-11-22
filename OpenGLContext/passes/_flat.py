@@ -30,13 +30,14 @@ from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGL.GL import *
 from OpenGL.GL import (
     glEnable, glDisable, glDisablei, glBlendFunc, glDepthMask, glDepthFunc,
-    glClear, glClearColor, glPolygonMode, glScissor,
+    glPolygonMode,
     GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_LEQUAL, GL_DEPTH_TEST,
-    GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_FILL, GL_FRONT_AND_BACK,
+    GL_FILL, GL_FRONT_AND_BACK,
     GL_LINE, GL_SCISSOR_TEST,
 )
 from OpenGLContext.arrays import (
@@ -505,7 +506,7 @@ def get_inv_modelproj( shader: Any, mode: Any ) -> Any:
 
 def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any],
                          events: dict[Any, Any], *,
-                         id_shift: int, read_format: int,
+                         id_shift: int, read_alpha: bool,
                          setup_fixed_function: bool,
                          require_pick_enabled: bool,
                          missed: Optional[list[Any]] = None) -> None:
@@ -523,8 +524,7 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     fallback; the modern path is ``SelectionMixin`` (MRT).
     """
     self = pass_obj
-    glClearColor(0, 0, 0, 0)
-    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
+    render_targets.clear(color=(0, 0, 0, 0), depth=1.0)
     if setup_fixed_function:
         glDisable(GL_LIGHTING)
         glEnable(GL_COLOR_MATERIAL)
@@ -558,8 +558,7 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     cd = mode.context.contextDefinition
     debug_selection = cd.debugSelection and (cd.pickEnabled or not require_pick_enabled)
     if not debug_selection:
-        glScissor(min_x, min_y, int(max_x) - min_x, int(max_y) - min_y)
-        glEnable(GL_SCISSOR_TEST)
+        render_state.set_scissor((min_x, min_y, int(max_x) - min_x, int(max_y) - min_y))
 
     glMatrixMode(GL_MODELVIEW)
     try:
@@ -574,14 +573,14 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
             glstate.load_matrix(mvmatrix)
             node.Render(mode=self)
             id_map[color_id] = path
-        pixel = array([0, 0, 0, 0], 'B')
         depth_pixel = array([[0]], 'f')
         for point, event_set in pick_points.items():
             px, py = int(point[0]), int(point[1])
-            glReadPixels(px, py, 1, 1, read_format, GL_UNSIGNED_BYTE, pixel)
-            lpixel = int(pixel.view('<I')[0])
+            texel = render_targets.window_target().read_color(px, py, 1, 1)
+            # A pick drawn without alpha has no fourth byte: it is not what the id packed.
+            lpixel = int(numpy.ascontiguousarray(texel).view('<u4')[0, 0, 0]) & (0xFFFFFFFF if read_alpha else 0xFFFFFF)
             paths = id_map.get(lpixel, [])
-            depth_pixel[0][0] = immediate.read_depth_pixel(px, py)
+            depth_pixel[0][0] = render_targets.window_target().read_depth(px, py)[0, 0]
             for event in event_set:
                 if missed is not None and not paths:
                     missed.append(event)
@@ -593,7 +592,7 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
         glColor4f(1.0, 1.0, 1.0, 1.0)
         glDisable(GL_COLOR_MATERIAL)
         glEnable(GL_LIGHTING)
-        glDisable(GL_SCISSOR_TEST)
+        render_state.set_scissor(None)
 
 
 def presentFrame( context: Any ) -> Any:
@@ -991,8 +990,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 background.Render(mode=self, clear=True)
         else:
             # Default VRML background is black
-            glClearColor(0.0, 0.0, 0.0, 1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def batchingFunctions(self) -> Batchers:
         """The ``(key, instanceable)`` functions an instance grouping is made with.
@@ -2134,6 +2132,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self.shader_program = None
         #: The state cache of the context this frame draws in.
         self.pipeline = render_state.cache()
+        # What the window system or the application bound since the last frame is asked of the
+        # context by the first pass of this one.
+        self.pipeline.forget_framebuffers()
         if self.shader_program is not None:
             self.shader_program.pipeline = self.pipeline
             self.pipeline.before_change = self.shader_program.flushDraws
@@ -2335,7 +2336,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             if not part.first:
                 return
             if self.currentBackground() is None:
-                glClear( GL_DEPTH_BUFFER_BIT )
+                render_targets.clear(depth=1.0)
                 return
             if self.use_shaders:
                 self.shaderBackgroundRender( frame.camera, frame.modelView )
@@ -2344,8 +2345,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             return
         colour = frame.view.style.clear_colour()
         if colour is not None:
-            glClearColor( *colour )
-            glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+            render_targets.clear(color=tuple(colour), depth=1.0)
         elif self.use_shaders:
             self.shaderBackgroundRender( frame.camera, frame.modelView )
         else:
@@ -2509,8 +2509,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             bPath[-1].Render( mode=self, clear=True )
         else:
             ### default VRML background is black
-            glClearColor(0.0,0.0,0.0,1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def legacyLightRender( self, matrix: Any ) -> None:
         """Do legacy light-rendering operation"""
@@ -2653,7 +2652,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         _color_select_render(
             self, mode, toRender, events,
-            id_shift=12, read_format=GL_RGBA,
+            id_shift=12, read_alpha=True,
             setup_fixed_function=False, require_pick_enabled=False, missed=missed)
 
     MAX_LIGHTS = -1

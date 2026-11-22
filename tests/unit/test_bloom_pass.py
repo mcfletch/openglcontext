@@ -14,8 +14,13 @@ from OpenGL.GL import (
 )
 
 from OpenGLContext.backends.common import resources as common_resources
-from OpenGLContext.passes import bloom
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.passes.bloom import BloomPass, bloom_enabled, scaled_rect, tile_uniforms
+
+
+def _api():
+    """The binding the current backend draws through, which a test replaces an entry point of."""
+    return render_backend.current_gl().resource_kit.api
 
 
 @pytest.fixture
@@ -76,10 +81,10 @@ def test_same_size_begin_reuses_targets():
     """A second begin() at the same size must not reallocate the scene target."""
     bp = BloomPass()
     bp.begin(64, 64)
-    first_fbo = bp._targets.scene_fbo
+    first_target = bp._targets.scene
     first_tex = bp._targets.scene_tex
     bp.begin(64, 64)                     # size unchanged -> early return in _ensure
-    assert bp._targets.scene_fbo == first_fbo
+    assert bp._targets.scene is first_target
     assert bp._targets.scene_tex == first_tex
     assert bp.size == (64, 64)
 
@@ -108,9 +113,9 @@ def test_release_targets_swallows_delete_errors(monkeypatch):
     def boom(*_args, **_named):
         raise RuntimeError("simulated driver delete failure")
 
-    monkeypatch.setattr(bloom, 'glDeleteFramebuffers', boom)
+    monkeypatch.setattr(_api(), 'glDeleteFramebuffers', boom)
     monkeypatch.setattr(common_resources.Texture, 'delete', boom)
-    monkeypatch.setattr(bloom, 'glDeleteRenderbuffers', boom)
+    monkeypatch.setattr(_api(), 'glDeleteRenderbuffers', boom)
     bp._release_targets()                # every delete throws; must still reset
     assert bp._targets is None
     assert bp.size is None

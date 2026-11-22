@@ -23,30 +23,27 @@ may not read the texture it is drawing into.
 Each call leaves the GL state it found: the clear colour, the texture on the
 active unit and both framebuffer bindings. The atlas's texture is worked on
 through :data:`~OpenGLContext.passes.reflection.REFLECTION_UNIT`, the unit it
-is read from.
+is read from. :meth:`ReflectionAtlas.begin` begins a pass on the atlas's target
+that keeps what it holds, and :meth:`ReflectionAtlas.end` ends it.
 """
 from __future__ import annotations
 
-import numpy as np
 import contextlib
 import math
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
-from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.reflection import REFLECTION_UNIT, TileRect
 from OpenGLContext.passes.reflectiontiles import GUTTER
-from OpenGLContext.render import resources
+from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage,
-    WrapMode,
+    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TextureDescription,
+    TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 __all__ = ['LEVELS', 'FILL', 'atlas_size', 'ReflectionAtlas']
-
-#: The draw and read framebuffers bound when the atlas was asked to draw.
-Bindings = tuple[int, int]
 
 #: Mip levels the atlas holds: the full texels and two blurred ones.
 LEVELS = 3
@@ -74,18 +71,6 @@ def atlas_size(width: int, height: int, share: float) -> tuple[int, int]:
     return texels(width), texels(height)
 
 
-def _bindings() -> Bindings:
-    from OpenGL import GL as gl
-    return (int(gl.glGetIntegerv(gl.GL_DRAW_FRAMEBUFFER_BINDING)),
-            int(gl.glGetIntegerv(gl.GL_READ_FRAMEBUFFER_BINDING)))
-
-
-def _restore(bindings: Bindings) -> None:
-    from OpenGL import GL as gl
-    gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, bindings[0])
-    gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, bindings[1])
-
-
 class ReflectionAtlas:
     """Linear HDR colour and depth, with a tile per reflection.
 
@@ -97,20 +82,20 @@ class ReflectionAtlas:
 
     def __init__(self) -> None:
         self.size: tuple[int, int] = (0, 0)
-        self.framebuffer = 0
+        self.target: Optional[RenderTarget] = None
         self.texture: Optional[TextureObject] = None
-        self.depth = 0
+        self.depth: Optional[Renderbuffer] = None
         #: Whether the blurred levels hold what level 0 holds.
         self.mipmapped = False
-        #: The copy of the last frame's reflections, and its framebuffer.
+        #: The copy of the last frame's reflections, and its target.
         self.kept: Optional[TextureObject] = None
-        self._kept_framebuffer = 0
+        self._kept_target: Optional[RenderTarget] = None
+        self._pass: Optional[RenderPass] = None
 
     def ensure_size(self, width: int, height: int) -> bool:
         """Hold an atlas of ``width`` by ``height`` texels; True where it was made anew."""
-        from OpenGL import GL as gl
         width, height = max(1, int(width)), max(1, int(height))
-        if (width, height) == self.size and self.framebuffer:
+        if (width, height) == self.size and self.target is not None:
             return False
         self.release()
         # A driver refusing any step leaves nothing allocated behind it.
@@ -122,25 +107,10 @@ class ReflectionAtlas:
                 self.texture.set_sampling(SamplerDescription(
                     FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
                     WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, mip_levels=LEVELS))
-            self.depth = int(gl.glGenRenderbuffers(1))
-            gl.glBindRenderbuffer(gl.GL_RENDERBUFFER, self.depth)
-            gl.glRenderbufferStorage(gl.GL_RENDERBUFFER, gl.GL_DEPTH_COMPONENT24,
-                                     width, height)
-            gl.glBindRenderbuffer(gl.GL_RENDERBUFFER, 0)
-            previous = _bindings()
-            try:
-                self.framebuffer = int(gl.glGenFramebuffers(1))
-                gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.framebuffer)
-                gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0,
-                                          gl.GL_TEXTURE_2D, self.texture.id, 0)
-                gl.glFramebufferRenderbuffer(gl.GL_FRAMEBUFFER, gl.GL_DEPTH_ATTACHMENT,
-                                             gl.GL_RENDERBUFFER, self.depth)
-                gl.glDrawBuffers(1, [gl.GL_COLOR_ATTACHMENT0])
-                status = gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER)
-            finally:
-                _restore(previous)
-            if status != gl.GL_FRAMEBUFFER_COMPLETE:
-                raise RuntimeError('the reflection atlas is incomplete (0x%x)' % int(status))
+            self.depth = targets.create_renderbuffer(width, height, TextureFormat.DEPTH24)
+            self.target = targets.create_target(
+                [TextureTarget(self.texture)], TextureTarget(self.depth), 'reflection atlas')
+            self.target.check()
         except BaseException:
             self.release()
             raise
@@ -158,9 +128,7 @@ class ReflectionAtlas:
     def keep(self, tiles: Iterable[TileRect]) -> None:
         """Copy ``tiles`` of the atlas aside, each with its gutter, for the
         mirror views about to be drawn to read."""
-        from OpenGL import GL as gl
         width, height = self.size
-        previous = _bindings()
         if not self.kept:
             with self._on_unit():
                 self.kept = resources.create_texture(TextureDescription(
@@ -168,50 +136,38 @@ class ReflectionAtlas:
                 self.kept.set_sampling(SamplerDescription(
                     FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
                     WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
-            self._kept_framebuffer = int(gl.glGenFramebuffers(1))
-            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self._kept_framebuffer)
-            gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0,
-                                      gl.GL_TEXTURE_2D, self.kept.id, 0)
-        gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, self.framebuffer)
-        gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, self._kept_framebuffer)
-        render_state.cache().set_scissor_test(False)
-        for x, y, w, h in {self._slot(tile) for tile in tiles}:
-            if w and h:
-                gl.glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h,
-                                     gl.GL_COLOR_BUFFER_BIT, gl.GL_NEAREST)
-        _restore(previous)
+            self._kept_target = targets.create_target([TextureTarget(self.kept)], None, 'reflection atlas copy')
+        assert self.target is not None and self._kept_target is not None
+        for slot in {self._slot(tile) for tile in tiles}:
+            if slot[2] and slot[3]:
+                self.target.blit(self._kept_target, slot, slot)
 
     def bind_kept(self) -> None:
         """Put the copy :meth:`keep` made on :data:`REFLECTION_UNIT`."""
         self._bind_unit(self.kept)
 
-    def begin(self) -> Bindings:
-        """Draw into the atlas from here; answers the bindings to go back to."""
-        from OpenGL import GL as gl
-        previous = _bindings()
-        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.framebuffer)
-        render_state.cache().set_scissor_test(True)
+    def begin(self) -> RenderPass:
+        """Draw into the atlas from here, keeping what it holds; the pass to end with :meth:`end`."""
+        assert self.target is not None
         self.mipmapped = False
-        return previous
+        self._pass = self.target.begin([ColorOps(load=LoadOp.LOAD)], DepthOps(load=LoadOp.LOAD))
+        return self._pass
 
     def clear(self, rect: TileRect) -> None:
         """Clear one tile and its gutter to nothing: alpha 0, the far plane.
 
         The viewport is left on the tile, for its mirror view to draw in.
         """
-        from OpenGL import GL as gl
-        render_state.set_viewport(*rect)
-        render_state.set_scissor(self._slot(rect))
-        colour = [float(value) for value in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
-        gl.glClearColor(0.0, 0.0, 0.0, 0.0)
-        gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
-        gl.glClearColor(*colour)
-        render_state.set_scissor(tuple(rect))
+        assert self._pass is not None
+        self._pass.set_viewport(*rect)
+        self._pass.set_scissor(*self._slot(rect))
+        self._pass.clear(color=(0.0, 0.0, 0.0, 0.0), depth=1.0)
+        self._pass.set_scissor(*rect)
 
-    def end(self, previous: Bindings, mipmap: bool = False) -> None:
+    def end(self, drawing: RenderPass, mipmap: bool = False) -> None:
         """Stop drawing into the atlas, blurring its levels where ``mipmap``."""
-        from OpenGL import GL as gl
-        _restore(previous)
+        drawing.end()
+        self._pass = None
         if mipmap:
             if self.texture is not None:
                 with self._on_unit():
@@ -250,19 +206,16 @@ class ReflectionAtlas:
 
     def release(self) -> None:
         """Give back the atlas's GL names; the next use allocates again."""
-        from OpenGL import GL as gl
-        if self.framebuffer:
-            gl.glDeleteFramebuffers(1, np.array([self.framebuffer], dtype=np.uint32))
-        if self.texture is not None:
-            self.texture.delete()
-        if self.depth:
-            gl.glDeleteRenderbuffers(1, np.array([self.depth], dtype=np.uint32))
-        if self._kept_framebuffer:
-            gl.glDeleteFramebuffers(1, np.array([self._kept_framebuffer], dtype=np.uint32))
-        if self.kept is not None:
-            self.kept.delete()
-        self.framebuffer = self.depth = 0
-        self.texture = self.kept = None
-        self._kept_framebuffer = 0
+        if self._pass is not None:
+            self._pass.end()
+            self._pass = None
+        for target in (self.target, self._kept_target):
+            if target is not None:
+                target.delete()
+        for owned in (self.texture, self.depth, self.kept):
+            if owned is not None:
+                owned.delete()
+        self.target = self._kept_target = None
+        self.texture = self.depth = self.kept = None
         self.size = (0, 0)
         self.mipmapped = False

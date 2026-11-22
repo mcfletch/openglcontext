@@ -12,16 +12,22 @@ import pytest
 
 
 from OpenGL.GL import (
-    GL_FRAMEBUFFER, GL_FRAMEBUFFER_COMPLETE, GL_MAX_TEXTURE_IMAGE_UNITS, GL_VERSION,
-    glCheckFramebufferStatus, glGetIntegerv, glGetString, glViewport,
+    GL_DRAW_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER, GL_FRAMEBUFFER_COMPLETE, GL_MAX_TEXTURE_IMAGE_UNITS, GL_VERSION,
+    GL_VIEWPORT, glCheckFramebufferStatus, glGetIntegerv, glGetString, glViewport,
 )
 
 from OpenGLContext.backends.common import resources as common_resources
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.passes import shadowmap
 from OpenGLContext.passes.shadowmap import (
     ShadowMapArray, ShadowMapCubeArray, ShadowMapCube,
-    _save_target, _restore_target,
 )
+from OpenGLContext.render import state as render_state
+
+
+def _api():
+    """The binding the current backend draws through, which a test replaces an entry point of."""
+    return render_backend.current_gl().resource_kit.api
 
 
 @pytest.fixture
@@ -35,16 +41,31 @@ def _complete():
 
 
 # --------------------------------------------------------------------------- #
-# save/restore target helpers
+# the pass puts the framebuffer and viewport back
 # --------------------------------------------------------------------------- #
 @pytest.mark.usefixtures('gl_context')
-def test_save_and_restore_target_roundtrip():
+def test_unbind_puts_the_framebuffer_and_viewport_back():
     glViewport(0, 0, 40, 30)
-    fbo, viewport = _save_target()
-    assert fbo == 0
-    assert viewport == (0, 0, 40, 30)
-    _restore_target(fbo, viewport)          # must not raise
-    _restore_target(fbo, None)              # viewport None branch
+    render_state.cache().forget_framebuffers()
+    arr = ShadowMapArray(size=64, layers=2)
+    assert arr.bind_layer(1) is True
+    assert int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)) != 0
+    assert tuple(int(v) for v in glGetIntegerv(GL_VIEWPORT)) == (0, 0, 64, 64)
+    arr.unbind()
+    assert int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)) == 0
+    assert tuple(int(v) for v in glGetIntegerv(GL_VIEWPORT)) == (0, 0, 40, 30)
+    arr.unbind()                      # ending again does nothing
+    arr.cleanup()
+
+
+@pytest.mark.usefixtures('gl_context')
+def test_binding_another_layer_ends_the_pass_before():
+    arr = ShadowMapArray(size=64, layers=3)
+    assert arr.bind_layer(0) is True
+    assert arr.bind_layer(2) is True
+    arr.unbind()
+    assert int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)) == 0
+    arr.cleanup()
 
 
 # --------------------------------------------------------------------------- #
@@ -55,14 +76,14 @@ class TestShadowMapArray:
     def test_bind_layer_creates_complete_fbo(self):
         arr = ShadowMapArray(size=256, layers=4)
         assert arr.bind_layer(0) is True
-        assert arr.fbo is not None and arr.depth_texture is not None
+        assert arr.target is not None and arr.depth_texture is not None
         assert arr.texture == arr.depth_texture.id
         assert _complete()
         # second layer reuses the same allocation (validated-once path)
         assert arr.bind_layer(2) is True
         arr.unbind()
         arr.cleanup()
-        assert arr.fbo is None and arr.depth_texture is None
+        assert arr.target is None and arr.depth_texture is None
 
     @pytest.mark.usefixtures('gl_context')
     def test_resize_recreates_storage(self):
@@ -74,7 +95,7 @@ class TestShadowMapArray:
 
     @pytest.mark.usefixtures('gl_context')
     def test_incomplete_fbo_reports_failure(self, monkeypatch):
-        monkeypatch.setattr(shadowmap, 'glCheckFramebufferStatus', lambda _t: 0)
+        monkeypatch.setattr(_api(), 'glCheckFramebufferStatus', lambda _t: 0)
         arr = ShadowMapArray(size=128, layers=2)
         assert arr.bind_layer(0) is False
 
@@ -94,10 +115,10 @@ class TestShadowMapArray:
 
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
-        monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
+        monkeypatch.setattr(_api(), 'glDeleteFramebuffers', boom)
         monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         arr.cleanup()
-        assert arr.fbo is None and arr.depth_texture is None
+        assert arr.target is None and arr.depth_texture is None
         assert arr._initialized is False  # noqa: SLF001 ShadowMapArray has no public readiness query
 
 
@@ -141,7 +162,7 @@ class TestShadowMapCubeArray:
     def test_incomplete_reports_failure(self, monkeypatch):
         if not _has_cube_array():
             pytest.skip("no GL 4.0 cube-map-array")
-        monkeypatch.setattr(shadowmap, 'glCheckFramebufferStatus', lambda _t: 0)
+        monkeypatch.setattr(_api(), 'glCheckFramebufferStatus', lambda _t: 0)
         ca = ShadowMapCubeArray(size=64, num_cubes=1)
         assert ca.bind_face(0, 0) is False
 
@@ -163,10 +184,10 @@ class TestShadowMapCubeArray:
 
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
-        monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
+        monkeypatch.setattr(_api(), 'glDeleteFramebuffers', boom)
         monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         ca.cleanup()
-        assert ca.fbo is None and ca.depth_texture is None
+        assert ca.target is None and ca.depth_texture is None
 
 
 # --------------------------------------------------------------------------- #
@@ -195,7 +216,7 @@ class TestShadowMapCube:
 
     @pytest.mark.usefixtures('gl_context')
     def test_incomplete_reports_failure(self, monkeypatch):
-        monkeypatch.setattr(shadowmap, 'glCheckFramebufferStatus', lambda _t: 0)
+        monkeypatch.setattr(_api(), 'glCheckFramebufferStatus', lambda _t: 0)
         cube = ShadowMapCube(size=64)
         assert cube.bind_face(0) is False
 
@@ -215,10 +236,10 @@ class TestShadowMapCube:
 
         def boom(*_a, **_k):
             raise RuntimeError("delete failed")
-        monkeypatch.setattr(shadowmap, 'glDeleteFramebuffers', boom)
+        monkeypatch.setattr(_api(), 'glDeleteFramebuffers', boom)
         monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         cube.cleanup()
-        assert cube.fbo is None and cube.depth_texture is None
+        assert cube.target is None and cube.depth_texture is None
 
 
 @pytest.mark.usefixtures('gl_context')

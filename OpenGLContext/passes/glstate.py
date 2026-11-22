@@ -1,18 +1,18 @@
-"""Framebuffer bindings, the program in use and the scissor box, put back however a block ends.
+"""The program in use and the scissor box, put back however a block ends, and the fixed-function matrices.
 
-A draw that binds its own framebuffer, uses a program of its own or narrows the scissor
-has to put each back whether it finishes or raises part way: left behind, scissoring clips
-the next view and the offscreen framebuffer takes the next frame. Each manager here sets the
-state on entry and restores what was there before on exit, in a ``finally``::
+A draw that uses a program of its own or narrows the scissor has to put each back whether it
+finishes or raises part way: left behind, scissoring clips the next view. Each manager here
+sets the state on entry and restores what was there before on exit, in a ``finally``::
 
     from OpenGLContext.passes import glstate
 
-    with glstate.program(name), glstate.bound_framebuffer(target):
+    with glstate.program(name), glstate.scissor(x, y, width, height):
         draw()
 
-What was there before is asked of GL on entry (``glGetIntegerv``), unless the caller
+The program that was in use is asked of the current backend on entry, unless the caller
 already knows it and passes ``restore=``, which a draw issued once per node does to keep the
-query off its path.
+query off its path. A draw into a render target of its own begins a pass on the target
+(:mod:`OpenGLContext.render.targets`), which puts the framebuffer and viewport back as it ends.
 
 Depth, blending, culling, colour mask and stencil are pipeline state, set and scoped through
 :mod:`OpenGLContext.render.state`: ``cache().scoped(state)`` applies a
@@ -31,13 +31,6 @@ from typing import Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_DRAW_FRAMEBUFFER,
-    GL_DRAW_FRAMEBUFFER_BINDING,
-    GL_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER_BINDING,
-    glBindFramebuffer,
-    glGetIntegerv,
     glLoadMatrixd,
     glLoadMatrixf,
     glMultMatrixd,
@@ -48,7 +41,6 @@ from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import state as render_state
 
 __all__ = [
-    'bound_framebuffer',
     'load_matrix',
     'multiply_matrix',
     'program',
@@ -77,41 +69,6 @@ def multiply_matrix(matrix: object) -> None:
         glMultMatrixf(found)
     else:
         glMultMatrixd(np.asarray(found, dtype=np.float64))
-
-
-#: The binding query of each framebuffer target.
-_BINDINGS = {
-    GL_DRAW_FRAMEBUFFER: GL_DRAW_FRAMEBUFFER_BINDING,
-    GL_READ_FRAMEBUFFER: GL_READ_FRAMEBUFFER_BINDING,
-}
-
-
-def _integers(name: int) -> list[int]:
-    """The integers ``glGetIntegerv(name)`` answers."""
-    return [int(value) for value in np.asarray(glGetIntegerv(name)).ravel()]
-
-
-@contextmanager
-def bound_framebuffer(framebuffer: int, target: int = GL_FRAMEBUFFER,
-                      restore: Optional[int] = None) -> Iterator[None]:
-    """``framebuffer`` bound to ``target`` for the block, the previous binding after.
-
-    ``GL_FRAMEBUFFER`` binds both the draw and the read target, and both are
-    put back as they were, which may be two different framebuffers.
-    ``restore`` names the framebuffer to bind afterwards instead of asking.
-    """
-    targets = ((GL_DRAW_FRAMEBUFFER, GL_READ_FRAMEBUFFER)
-               if target == GL_FRAMEBUFFER else (target,))
-    if restore is None:
-        before = [(one, _integers(_BINDINGS[one])[0]) for one in targets]
-    else:
-        before = [(one, int(restore)) for one in targets]
-    glBindFramebuffer(target, framebuffer)
-    try:
-        yield
-    finally:
-        for one, previous in before:
-            glBindFramebuffer(one, previous)
 
 
 @contextmanager

@@ -5,6 +5,8 @@ import pytest
 from OpenGL import GL
 
 from OpenGLContext import capture
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import state as render_state
 
 
 @pytest.fixture(params=['gl', 'gles'])
@@ -15,7 +17,9 @@ def api_context(request):
 
 def test_the_presented_buffer_is_one_the_framebuffer_has(api_context):
     api, _context = api_context
-    buffer = capture.presented_buffer()
+    cache = render_state.cache()
+    cache.presented = None
+    buffer = render_backend.current_gl().target_kit.presented_buffer(cache)
     assert GL.glGetError() == GL.GL_NO_ERROR
     if api == 'gles':
         assert buffer == GL.GL_BACK

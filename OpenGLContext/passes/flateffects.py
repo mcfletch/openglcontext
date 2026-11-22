@@ -411,7 +411,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         shader = self.shader_program
         if not records or not getattr(shader, 'volume_scatter_supported', False):
             return False
-        from OpenGLContext.passes import glstate  # noqa: PLC0415 beside its use
         from OpenGLContext.passes.scatter import ScatterBuffer  # noqa: PLC0415 beside its use
         x, y, width, height = (int(value) for value in self.viewport)
         if self._scatter_buffer is None:
@@ -426,9 +425,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         prog = shader.program
         shader.set_scatter_pass(True)
         try:
-            with glstate.bound_framebuffer(buffer.framebuffer or 0):
-                render_state.set_viewport(0, 0, width, height)
-                buffer.begin()
+            with buffer.begin():
                 for record in records:
                     _key, mvmatrix, tmatrix, bvolume, path, node = record
                     self.matrix = mvmatrix
@@ -545,11 +542,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def _bloomOff(self) -> None:
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
-        from OpenGL.GL import glBindFramebuffer, GL_FRAMEBUFFER
         self._bloom_active = False
-        previous = getattr(self._bloom_pass, 'previous', 0)
         try:
-            glBindFramebuffer(GL_FRAMEBUFFER, previous)
+            if self._bloom_pass is not None:
+                self._bloom_pass.abandon()
         except Exception:
             log.debug('binding the framebuffer bloom drew over failed', exc_info=True)
 

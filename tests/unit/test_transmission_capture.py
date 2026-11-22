@@ -1,86 +1,97 @@
-"""The transmission backdrop capture must read COLOR_ATTACHMENT0
-(not whatever MRT read buffer is current, which could be the object-id target)
-and restore the caller's read buffer. GL entry points are monkeypatched.
+"""The transmission backdrop capture reads colour attachment 0 of a framebuffer object
+(not whatever MRT read buffer is current, which could be the object-id target) and puts the
+caller's read buffer back.
 
-On the *default* framebuffer there is no colour attachment to name, and which
-buffer holds the finished frame depends on whether it has two: the back one on
-a window, the front one on a surface nothing presents. Naming a buffer that is
-not there is GL_INVALID_OPERATION rather than a quiet fallback, so it is asked
--- and a wrong answer here would take the frame down wherever there is glass in
-it, not merely spoil a screenshot.
+On the *default* framebuffer there is no colour attachment to name, and which buffer holds the
+finished frame depends on whether it has two: the back one on a window, the front one on a
+surface nothing presents. Naming a buffer that is not there is GL_INVALID_OPERATION rather than
+a quiet fallback, so it is asked, and a wrong answer here would take the frame down wherever
+there is glass in it, not merely spoil a screenshot.
 """
+import numpy as np
 import pytest
-from OpenGL.GL import GL_FRAMEBUFFER_DEFAULT
+from OpenGL import GL
 
-from OpenGLContext import capture
-from OpenGLContext.passes import transmission
 from OpenGLContext.passes.transmission import TransmissionBuffer
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import (
+    ColorOps, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
+)
 
-
-class _GL:
-    def __init__(self, monkeypatch, read_fbo, has_back_buffer=True):
-        self.read_buffer_calls = []
-        self.state = {
-            transmission.GL_READ_BUFFER: 0x8CE7,  # a stand-in "object-id" buffer
-            transmission.GL_READ_FRAMEBUFFER_BINDING: read_fbo,
-        }
-        monkeypatch.setattr(transmission, 'glGetIntegerv', lambda e: self.state[e])
-        monkeypatch.setattr(transmission, 'glReadBuffer',
-                            lambda b: self.read_buffer_calls.append(b))
-        # `presented_buffer` lives in `capture` and asks GL its own question:
-        # which colour buffers the read framebuffer actually has.
-        monkeypatch.setattr(
-            capture, 'glGetFramebufferAttachmentParameteriv',
-            lambda *_args: GL_FRAMEBUFFER_DEFAULT if has_back_buffer else capture.GL_NONE)
-
-
-class _Texture:
-    """What the buffer copies into: it takes the copy and the mips and does nothing with them."""
-
-    def copy_from_framebuffer(self, *_args, **_named):
-        return None
-
-    def generate_mipmaps(self):
-        return None
-
-    def unbind(self):
-        return None
+RED, BLUE, GREEN = (1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (0.0, 1.0, 0.0, 1.0)
 
 
 def _buffer():
     b = TransmissionBuffer.__new__(TransmissionBuffer)
-    b.tex, b.w, b.h = _Texture(), 4, 4
+    b.tex, b.w, b.h = resources.create_texture(TextureDescription(
+        4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER, mip_levels=3)), 4, 4
     return b
 
 
+def _two_attachments():
+    backend = render_backend.current_gl()
+    textures = [resources.create_texture(TextureDescription(
+        4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER)) for _ in range(2)]
+    return backend.create_target([TextureTarget(texture) for texture in textures])
+
+
+@pytest.mark.usefixtures('gl_context')
 class TestCaptureReadBuffer:
-    def test_reads_color_attachment_when_fbo_bound(self, monkeypatch):
-        gl = _GL(monkeypatch, read_fbo=9)
-        _buffer().capture()
-        # first sets COLOR_ATTACHMENT0, then restores the saved read buffer
-        assert gl.read_buffer_calls[0] == transmission.GL_COLOR_ATTACHMENT0
-        assert gl.read_buffer_calls[-1] == 0x8CE7
+    def test_reads_color_attachment_when_fbo_bound(self):
+        target = _two_attachments()
+        buffer = _buffer()
+        with target.begin([ColorOps(clear=RED), ColorOps(clear=BLUE)]):
+            GL.glReadBuffer(GL.GL_COLOR_ATTACHMENT1)
+            buffer.capture()
+            # the copy is attachment 0's, and the caller's read buffer is back
+            assert int(GL.glGetIntegerv(GL.GL_READ_BUFFER)) == GL.GL_COLOR_ATTACHMENT1
+        assert np.all(buffer.tex.read(floats=False) == [255, 0, 0, 255])
 
-    def test_reads_back_on_a_double_buffered_default_framebuffer(self, monkeypatch):
-        gl = _GL(monkeypatch, read_fbo=0, has_back_buffer=True)
-        _buffer().capture()
-        # COLOR_ATTACHMENT0 is invalid on the default framebuffer -> GL_BACK
-        assert gl.read_buffer_calls[0] == capture.GL_BACK
-        assert gl.read_buffer_calls[-1] == 0x8CE7
+    def test_reads_the_frame_of_the_default_framebuffer(self):
+        window = render_backend.current_gl().window_target()
+        with window.begin([ColorOps(clear=GREEN)]):
+            pass
+        before = int(GL.glGetIntegerv(GL.GL_READ_BUFFER))
+        buffer = _buffer()
+        buffer.capture()
+        assert int(GL.glGetIntegerv(GL.GL_READ_BUFFER)) == before
+        assert np.all(buffer.tex.read(floats=False) == [0, 255, 0, 255])
 
-    def test_reads_front_where_there_is_no_back_buffer(self, monkeypatch):
-        """What an offscreen surface has: one colour buffer, holding the frame."""
-        gl = _GL(monkeypatch, read_fbo=0, has_back_buffer=False)
-        _buffer().capture()
-        assert gl.read_buffer_calls[0] == capture.GL_FRONT
-        assert gl.read_buffer_calls[-1] == 0x8CE7
+    def test_does_nothing_before_it_is_sized(self):
+        buffer = _buffer()
+        buffer.tex = None
+        buffer.capture()
+        assert buffer.tex is None
 
-    def test_the_framebuffer_object_case_does_not_ask(self, monkeypatch):
-        """A colour attachment is a colour attachment whatever the default
-        framebuffer happens to carry."""
-        gl = _GL(monkeypatch, read_fbo=9, has_back_buffer=False)
-        _buffer().capture()
-        assert gl.read_buffer_calls[0] == transmission.GL_COLOR_ATTACHMENT0
+
+class TestPresentedBuffer:
+    @pytest.fixture
+    def kit(self, desktop_gl, gl_context):
+        backend = render_backend.current_gl()
+        render_state.cache().presented = None
+        return backend.target_kit
+
+    def test_a_framebuffer_with_a_back_buffer_is_read_at_the_back(self, kit, monkeypatch):
+        monkeypatch.setattr(GL, 'glGetFramebufferAttachmentParameteriv', lambda *_args: GL.GL_FRAMEBUFFER_DEFAULT)
+        assert kit.presented_buffer(render_state.cache()) == GL.GL_BACK
+
+    def test_a_framebuffer_with_no_back_buffer_is_read_at_the_front(self, kit, monkeypatch):
+        monkeypatch.setattr(GL, 'glGetFramebufferAttachmentParameteriv', lambda *_args: GL.GL_NONE)
+        assert kit.presented_buffer(render_state.cache()) == GL.GL_FRONT
+
+    def test_the_answer_is_asked_once_for_a_context(self, kit, monkeypatch):
+        asked = []
+
+        def answer(*_args):
+            asked.append(1)
+            return GL.GL_FRAMEBUFFER_DEFAULT
+
+        monkeypatch.setattr(GL, 'glGetFramebufferAttachmentParameteriv', answer)
+        kit.presented_buffer(render_state.cache())
+        kit.presented_buffer(render_state.cache())
+        assert len(asked) == 1
 
 
 if __name__ == '__main__':

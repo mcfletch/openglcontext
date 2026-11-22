@@ -26,16 +26,17 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-import numpy as np
 from OpenGL import GL
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
 from OpenGLContext.render.state import ColorMask
-from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, targets, uniforms
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
+    ColorOps, FilterMode, MipmapMode, SamplerDescription, TargetIncomplete, TextureDescription, TextureFormat,
+    TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
 
@@ -111,12 +112,12 @@ class OITTargets:
 
     def __init__(self) -> None:
         self.size: Optional[tuple[int, int]] = None
-        self.framebuffer = 0
+        self.target: Optional[RenderTarget] = None
         self.textures: tuple[TextureObject, ...] = ()
         self.program = 0
         self.vertex_array: Optional[VertexArrayObject] = None
         self._block = uniforms.BlockState(blocks.OIT_COMPOSE)
-        self._previous = 0
+        self._pass: Optional[RenderPass] = None
         self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
 
     def _ensure(self, width: int, height: int) -> None:
@@ -124,14 +125,8 @@ class OITTargets:
             self._release_targets()
             self.textures = (_texture(width, height, TextureFormat.RGBA16_FLOAT),
                              _texture(width, height, TextureFormat.R16_FLOAT))
-            self.framebuffer = int(GL.glGenFramebuffers(1))
-            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.framebuffer)
-            for attachment, texture in zip((GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1),
-                                           self.textures):
-                GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, attachment, GL.GL_TEXTURE_2D,
-                                          texture.id, 0)
-            GL.glDrawBuffers(2, np.array([GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1],
-                                         np.uint32))
+            self.target = targets.create_target(
+                [TextureTarget(texture) for texture in self.textures], None, 'oit')
             self.size = (width, height)
         if not self.program:
             self.program = programs.build_program(vertex=_VERTEX, fragment=_COMPOSE, label='oit composite').id
@@ -146,31 +141,24 @@ class OITTargets:
         changed and the caller blends in order.
         """
         x, y, width, height = (int(value) for value in viewport)
-        self._previous = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
         self._ensure(max(1, width), max(1, height))
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.framebuffer)
-        GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_DEPTH_ATTACHMENT, GL.GL_TEXTURE_2D,
-                                  depth, 0)
-        if GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) != GL.GL_FRAMEBUFFER_COMPLETE:
-            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
+        assert self.target is not None
+        self.target.set_depth(TextureTarget(resources.adopt_texture(depth)))
+        try:
+            self._pass = self.target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], None, viewport=(0, 0, width, height))
+        except TargetIncomplete:
             return False
         self._viewport = (x, y, width, height)
-        render_state.set_viewport(0, 0, width, height)
-        pipeline = render_state.cache()
-        scissored = pipeline.scissor_test()
-        pipeline.set_scissor_test(False)
-        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
-        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
-        if scissored:
-            pipeline.set_scissor_test(True)
-        pipeline.set_blend(ACCUMULATE)
+        render_state.cache().set_blend(ACCUMULATE)
         return True
 
     def compose(self) -> None:
         """Lay the targets over the view in the framebuffer :meth:`begin` found bound"""
         from OpenGLContext.passes._flat import OBJECT_ID_ATTACHMENT  # noqa: PLC0415 the pass imports this module
         x, y, width, height = self._viewport
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
+        drawing, self._pass = self._pass, None
+        if drawing is not None:
+            drawing.end()
         render_state.set_viewport(x, y, width, height)
         programs.use_program(self.program)
         for unit, texture in enumerate(self.textures):
@@ -198,11 +186,14 @@ class OITTargets:
             programs.use_program(0)
 
     def _release_targets(self) -> None:
-        if self.framebuffer:
-            GL.glDeleteFramebuffers(1, np.array([self.framebuffer], np.uint32))
+        if self._pass is not None:
+            self._pass.end()
+            self._pass = None
+        if self.target is not None:
+            self.target.delete()
         for texture in self.textures:
             texture.delete()
-        self.framebuffer, self.textures, self.size = 0, (), None
+        self.target, self.textures, self.size = None, (), None
 
     def release(self) -> None:
         """Delete the targets, the composite program and its vertex array"""

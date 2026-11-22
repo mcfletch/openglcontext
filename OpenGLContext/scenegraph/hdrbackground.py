@@ -19,11 +19,12 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_COLOR_BUFFER_BIT, GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FALSE,
-    GL_LIGHTING, GL_STENCIL_BUFFER_BIT, GL_TRIANGLES, GL_TRUE,
-    GL_UNSIGNED_SHORT, glClear, glDepthMask, glDisable,
+    GL_CULL_FACE, GL_DEPTH_TEST, GL_FALSE,
+    GL_LIGHTING, GL_TRIANGLES, GL_TRUE,
+    GL_UNSIGNED_SHORT, glDepthMask, glDisable,
     glDrawElements, glEnable, glIsEnabled,
 )
+from OpenGLContext.render import targets as render_targets
 
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
@@ -350,7 +351,7 @@ class _HDRBackground(object):
         tex, vert_vbo, index_vbo, program, locations, vao = render_data
 
         if clear:
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
 
         # Fixed-function lighting means nothing to a program-drawn sky, and
         # naming GL_LIGHTING at all is an invalid enumerant in a core profile.
@@ -384,7 +385,7 @@ class _HDRBackground(object):
             tex.unbind()
             # Clear depth so the skybox sits behind the scene geometry; the mask is on for the clear.
             pipeline.set_depth_write(True)
-            glClear(GL_DEPTH_BUFFER_BIT)
+            render_targets.clear(depth=1.0)
             pipeline.apply(before)
             if not shader_mode:
                 glEnable(GL_LIGHTING)

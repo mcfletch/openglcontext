@@ -21,7 +21,7 @@ from collections.abc import Iterator
 import pytest
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import pbrpass, quality, shadersource, shadowcaps
+from OpenGLContext.passes import ibl, pbrpass, quality, shadersource, shadowcaps
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +38,13 @@ def reset_environment_memos() -> Iterator[None]:
     The driver's shadow capabilities are memoised for the same reason the
     environment reads are -- they cannot change while a context lives -- and a
     test that fakes a failing GL query has to reach the query to see it fail.
+
+    The panorama a test registers as the IBL environment (an HDR background's
+    ``setImage`` does it) is process-wide, and is let go for the same reason.
     """
     def clear() -> None:
+        if ibl.get_equirect_env() is not None:
+            ibl.set_equirect_env(None)
         pbrpass.reset_renderer_cache()
         renderoptions.reset_env_cache()
         shadowcaps.reset_detected()

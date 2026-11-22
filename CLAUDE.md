@@ -293,9 +293,10 @@ OpenGLContext/
 │   │                 # the scene), dropped when the frame ends
 │   ├── frameblocks.py # Writes the shared uniform blocks of a frame: fog, clip
 │   │                 # planes, lights, the OIT flag and the view route -- docs/renderapi.rst
-│   ├── glstate.py    # The framebuffer binding, program and scissor box set
-│   │                 # for a block and put back however it ends; pipeline
-│   │                 # state is render/state.py -- docs/renderpasses.rst
+│   ├── glstate.py    # The program and scissor box set for a block and put
+│   │                 # back however it ends; pipeline state is render/state.py
+│   │                 # and a framebuffer is a pass on a render/targets.py
+│   │                 # target -- docs/renderpasses.rst
 │   ├── drawrecords.py # The modelview and normal matrices of a run of draws, made
 │   │                 # for all of them in NumPy and read by row -- no GL -- docs/renderapi.rst
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst

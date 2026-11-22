@@ -26,6 +26,7 @@ from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.render.device import BlendFactor, BlendState, CullMode
 from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
@@ -72,16 +73,7 @@ def sky_alpha(node: Any) -> float:
 
 def clear_for(alpha: float) -> None:
     """Clear colour, depth and stencil; to transparent black under a sky less than opaque"""
-    bits = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT
-    if alpha >= 1.0:
-        glClear(bits)
-        return
-    previous = [float(value) for value in glGetFloatv(GL_COLOR_CLEAR_VALUE)]
-    glClearColor(0.0, 0.0, 0.0, 0.0)
-    try:
-        glClear(bits)
-    finally:
-        glClearColor(*previous)
+    render_targets.clear(color=(0.0, 0.0, 0.0, 1.0 if alpha >= 1.0 else 0.0), depth=1.0, stencil=0)
 
 
 #: Composite a background over what is drawn at the alpha set as the blend colour.
@@ -182,7 +174,7 @@ class _SphereBackground( object ):
                 glDisableClientState( GL_VERTEX_ARRAY )
                 glDisableClientState( GL_COLOR_ARRAY )
                 # now, completely wipe out the depth buffer, so this appears as a "background"... no idea how expensive this is
-                glClear( GL_DEPTH_BUFFER_BIT )
+                render_targets.clear(depth=1.0)
 
                 glDisable( GL_DEPTH_CLAMP )
                 glEnable( GL_DEPTH_TEST )
@@ -532,7 +524,7 @@ class _SphereBackground( object ):
 
             # Clear depth buffer so background appears behind everything
             pipeline.set_depth_write(True)
-            glClear(GL_DEPTH_BUFFER_BIT)
+            render_targets.clear(depth=1.0)
 
         finally:
             # Restore state

@@ -19,9 +19,15 @@ from OpenGL.GL import (
 )
 
 from OpenGLContext.backends.common import resources as common_resources
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import immediate
 from OpenGLContext.passes import selectionbuffers
 from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferFBO
+
+
+def _api():
+    """The binding the current backend draws through, which a test replaces an entry point of."""
+    return render_backend.current_gl().resource_kit.api
 
 
 @pytest.fixture
@@ -94,7 +100,7 @@ class TestSelectionFBO:
     def test_incomplete_framebuffer_reported_as_failure(self, monkeypatch):
         # A driver returning an incomplete status must make bind() fail and leave
         # no resources bound/initialized.
-        monkeypatch.setattr(selectionbuffers, 'glCheckFramebufferStatus',
+        monkeypatch.setattr(_api(), 'glCheckFramebufferStatus',
                             lambda _target: 0)
         fbo = SelectionFBO()
         assert fbo.bind(0, 0, 8, 8) is False
@@ -114,11 +120,11 @@ class TestSelectionFBO:
     def test_cleanup_swallows_delete_errors(self, monkeypatch):
         fbo = SelectionFBO()
         assert fbo.bind(0, 0, 8, 8) is True
-        monkeypatch.setattr(selectionbuffers, 'glDeleteFramebuffers',
+        monkeypatch.setattr(_api(), 'glDeleteFramebuffers',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
         monkeypatch.setattr(common_resources.Texture, 'delete',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
-        monkeypatch.setattr(selectionbuffers, 'glDeleteRenderbuffers',
+        monkeypatch.setattr(_api(), 'glDeleteRenderbuffers',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
         fbo.release()   # must not raise despite every delete throwing
         assert fbo.fbo is None
@@ -267,7 +273,7 @@ class TestSelectionBufferFBO:
 
     @pytest.mark.usefixtures('gl_context')
     def test_incomplete_framebuffer_reported_as_failure(self, monkeypatch):
-        monkeypatch.setattr(selectionbuffers, 'glCheckFramebufferStatus',
+        monkeypatch.setattr(_api(), 'glCheckFramebufferStatus',
                             lambda _target: 0)
         sb = SelectionBufferFBO()
         assert sb.ensure_size(16, 16) is False
@@ -290,9 +296,9 @@ class TestSelectionBufferFBO:
 
         def raiser(*_a):
             raise RuntimeError("x")
-        monkeypatch.setattr(selectionbuffers, 'glDeleteFramebuffers', raiser)
+        monkeypatch.setattr(_api(), 'glDeleteFramebuffers', raiser)
         monkeypatch.setattr(common_resources.Texture, 'delete', raiser)
-        monkeypatch.setattr(selectionbuffers, 'glDeleteRenderbuffers', raiser)
+        monkeypatch.setattr(_api(), 'glDeleteRenderbuffers', raiser)
         sb.release()   # every delete throws; must still fully reset
         assert sb.fbo is None
         assert sb.color_texture is None

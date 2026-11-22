@@ -41,6 +41,7 @@ from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
 from OpenGLContext import backends as _backends
 from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi import contexts as renderapi_contexts
@@ -1908,7 +1909,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
                 return 0
         finally:
             if self.windowsystem.drawsWithGL:
-                glFlush()
+                render_resources.flush()
             self.drawing = None
             self.unsetCurrent()
 

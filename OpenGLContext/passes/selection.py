@@ -15,12 +15,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_FLOAT,
-    GL_FRAMEBUFFER, GL_RGBA, GL_SCISSOR_TEST, GL_UNSIGNED_BYTE, glBindFramebuffer,
-    glClear, glClearColor, glDisable, glEnable, glReadPixels, glScissor, )
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render import immediate
+from OpenGLContext.render import targets
 from OpenGLContext.arrays import array, asarray, dot, concatenate, ones
 import logging
 
@@ -273,7 +269,6 @@ class SelectionMixin(_AsyncPickMixin):
         pick_size = 3
         half_pick = pick_size // 2
 
-        pixel = array([0, 0, 0, 0], 'B')
         depth_pixel = array([[0]], 'f')
 
         try:
@@ -324,14 +319,11 @@ class SelectionMixin(_AsyncPickMixin):
                 if use_fbo:
                     pick_region = (region_x, region_y, region_w, region_h)
                     pick_projection = self._createPickProjection(pick_region, vp)
-                    glClearColor(0, 0, 0, 0)
-                    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
                 else:
                     pick_projection = self.projection
                     if not debugSelection:
                         render_state.set_scissor((region_x, region_y, region_w, region_h))
-                    glClearColor(0, 0, 0, 0)
-                    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
+                    targets.clear(color=(0, 0, 0, 0), depth=1.0)
 
                 # Render only the objects that may be under this pick point
                 id_map = {}
@@ -361,15 +353,19 @@ class SelectionMixin(_AsyncPickMixin):
                 else:
                     read_x, read_y = int(px), int(py)
 
-                glReadPixels(read_x, read_y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
+                if use_fbo:
+                    packed = selection_fbo.read_pixel(read_x, read_y)
+                else:
+                    packed = int(np.ascontiguousarray(
+                        targets.window_target().read_color(read_x, read_y, 1, 1)).view('<u4')[0, 0, 0])
                 # id_map is keyed by the 24-bit RGB colour id; the solid-colour
                 # fill writes alpha 1.0 (0xFF) so the fragment survives, so mask
                 # the alpha byte out of the packed readback before the lookup.
-                lpixel = int(pixel.view('<I')[0]) & 0xFFFFFF
+                lpixel = packed & 0xFFFFFF
                 paths = id_map.get(lpixel, [])
 
                 depth_pixel[0][0] = (selection_fbo.read_depth(read_x, read_y) if use_fbo
-                                     else immediate.read_depth_pixel(read_x, read_y))
+                                     else float(targets.window_target().read_depth(read_x, read_y)[0, 0]))
 
                 for event in eventSet:
                     if missed is not None and not paths:
@@ -393,7 +389,7 @@ class SelectionMixin(_AsyncPickMixin):
             # frame: an exception mid-pick-loop skips a point's own
             # cleanup, so restore both defensively here (idempotent).
             try:
-                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                selection_fbo.unbind()
             except Exception as err:
                 log.debug("pick-loop FBO restore failed: %s", err)
             render_state.set_scissor(None)

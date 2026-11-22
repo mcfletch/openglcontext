@@ -27,21 +27,14 @@ from collections.abc import Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_COLOR_CLEAR_VALUE,
-    GL_DEPTH_ATTACHMENT, GL_DEPTH_BUFFER_BIT,
-    GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER_COMPLETE,
-    GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP, GL_VIEWPORT,
-    glBindFramebuffer, glCheckFramebufferStatus, glClear, glClearColor,
-    glDeleteFramebuffers, glFramebufferTexture2D, glGenFramebuffers,
-    glGetFloatv, glGetIntegerv, )
+from OpenGL.GL import GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP
 
-from OpenGLContext.render import state as render_state
-from OpenGLContext.render import resources
+from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, WrapMode,
+    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureTarget, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
 
@@ -146,10 +139,8 @@ class PictureTarget:
         self.width, self.height = max(1, int(width)), max(1, int(height))
         self.colour: Optional[TextureObject] = None
         self.depth: Optional[TextureObject] = None
-        self._fbo: Optional[int] = None
-        self._previous = 0
-        self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
-        self._clear: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+        self._target: Optional[RenderTarget] = None
+        self._pass: Optional[RenderPass] = None
 
     def _ensure(self) -> None:
         if self.colour is not None:
@@ -168,50 +159,38 @@ class PictureTarget:
         depth.set_swizzle(Swizzle.RED, Swizzle.RED, Swizzle.RED, Swizzle.ONE)
         depth.unbind()
         self.colour, self.depth = colour, depth
-        self._fbo = int(glGenFramebuffers(1))
+        self._target = targets.create_target([TextureTarget(colour)], TextureTarget(depth), 'rendered texture')
 
     def begin(self) -> None:
         """Draw into the picture, cleared, from here on; :meth:`end` puts back the
-        caller's target, viewport and clear colour"""
-        self._previous = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        x, y, width, height = (int(v) for v in glGetIntegerv(GL_VIEWPORT))
-        self._viewport = (x, y, width, height)
-        red, green, blue, alpha = (float(v) for v in glGetFloatv(GL_COLOR_CLEAR_VALUE))
-        self._clear = (red, green, blue, alpha)
+        caller's target and viewport"""
         self._ensure()
-        assert self._fbo is not None and self.colour is not None and self.depth is not None
-        glBindFramebuffer(GL_FRAMEBUFFER, self._fbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                               self.colour.id, 0)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
-                               self.depth.id, 0)
-        status = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
-        if status != GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError('rendered texture target incomplete: 0x%x' % (status,))
-        render_state.set_viewport(0, 0, self.width, self.height)
-        glClearColor(0.0, 0.0, 0.0, 1.0)
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        assert self._target is not None
+        self.end(mips=False)
+        self._pass = self._target.begin(
+            [ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, self.width, self.height))
 
-    def end(self) -> None:
+    def end(self, mips: bool = True) -> None:
         """Give the caller's target back, and make the picture's mips"""
-        glBindFramebuffer(GL_FRAMEBUFFER, self._previous)
-        render_state.set_viewport(*self._viewport)
-        glClearColor(*self._clear)
-        if self.colour is not None:
+        ended, self._pass = self._pass, None
+        if ended is not None:
+            ended.end()
+        if mips and self.colour is not None:
             self.colour.generate_mipmaps()
             self.colour.unbind()
 
     def release(self) -> None:
         """Let go of the GL objects"""
         try:
-            if self._fbo is not None:
-                glDeleteFramebuffers(1, np.array([self._fbo], dtype=np.uint32))
+            self.end(mips=False)
+            if self._target is not None:
+                self._target.delete()
             for texture in (self.colour, self.depth):
                 if texture is not None:
                     texture.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('rendered texture target teardown: %s', err)
-        self.colour = self.depth = self._fbo = None
+        self.colour = self.depth = self._target = None
 
 
 class _SceneWalk:

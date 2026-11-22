@@ -422,14 +422,42 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    its matrices with `webgpuscene.normal_matrix_bytes` (a LAPACK inverse, identity for a singular matrix) and
    does not read `DrawRecords` yet.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
-   Branch `backends-targets`. Core landed: `render/targets.py` (`RenderTarget`, `RenderPass`, `Fence`,
-   `TimerQuery`; `ColorOps`, `DepthOps`, `Renderbuffer` and `TargetIncomplete` in `render/device.py`),
-   `backends/common/targets.py` over each binding (a target is a framebuffer made at its first pass, attached
-   and checked only when a texture or format changes; a pass begin and end ask the driver nothing once a frame
-   has asked for the binding and viewport, which the state cache remembers; ES invalidates a discarded
-   attachment), `backends/webgpu/targets.py` on the rhi frame (`rhi.Frame.render_pass` gained per-attachment
-   clears and a depth clear value, `RenderPassEncoder` gained `set_viewport` and `set_scissor`, `Frame` gained
-   `copy_texture`), `StateCache` framebuffer, viewport, scissor-test and clear calls, and `resources.flush()`.
+   Branch `backends-targets`. `render/targets.py` holds `RenderTarget` (attachments, `begin(colors, depth,
+   viewport, frame)`, `read_color`, `read_depth`, `read_stencil`, `read_points`, `blit`, `copy_color`),
+   `RenderPass` (`set_viewport`, `set_scissor`, `clear`, `end`), `Fence` and `TimerQuery`, with `ColorOps`,
+   `DepthOps`, `Renderbuffer` and `TargetIncomplete` in `render/device.py`. `backends/common/targets.py`
+   implements them once over each GL-family binding: a target is a framebuffer made at its first pass,
+   attached and checked only when a texture or format changes, cleared by the ops whatever the colour mask,
+   depth mask and scissor are, with `glInvalidateFramebuffer` for a `DISCARD` store on ES. Beginning and ending
+   a pass ask the driver nothing once a frame has asked for the framebuffer binding and viewport, which the
+   `StateCache` remembers (`bind_framebuffer`, `framebuffer`, `viewport`, `scissor_test`, `clear_attachments`;
+   `forget_framebuffers()` at the start of each frame and after raw calls). A pass puts the binding and
+   viewport back as it ends, so every `glBindFramebuffer` and save-and-restore pair is a `with` block.
+   `backends/webgpu/targets.py` answers the same protocol on the rhi frame; `rhi.Frame.render_pass` takes
+   per-attachment clears and a depth clear value, `RenderPassEncoder` has `set_viewport` and `set_scissor`,
+   `Frame.copy_texture` backs `blit`, and a frame readback of an 8-bit format returns every channel.
+   Sites moved: shadow maps (`passes/shadowmap.py`, `shadowmixin.py`), the reflection atlas, bloom, OIT,
+   volume scatter, transmission, the IBL probe and its layers, zone probe captures, generated and rendered
+   textures, projector pictures, the selection buffers and picking (`selection.py`, `asyncpick.py`, the colour
+   pick in `_flat.py`), the backgrounds' and views' clears, `capture.py`, the video recorder's copy,
+   `debug/bufferimage.py`, the GPU timer (timer queries), the fences of picks, and the flushes of the
+   context and the offscreen window systems. `passes/glstate.py` lost `bound_framebuffer`;
+   `capture.presented_buffer` is the window target's read buffer. `tools/gl_surface.py` went from 1,001 calls
+   in 131 modules to 691 in 115. What remains of this seam's calls is the compatibility profile's
+   fixed-function pixel paths (`wxfont` and `pygamefont`: `glDrawPixels`, pixel store). `RenderPass.switch`
+   continues a pass on another target with no restore between, which keeps the bloom blur (twelve steps a
+   tile), the shadow cascades and cube faces and the zone probe faces to one restore each.
+   Cost, CPU frame time of `OnDraw` against the tip the seam was cut from (8f55c712), median of five
+   alternating runs, 1280 by 720: llvmpipe 150, 500 and 1500 spheres 12.06 and 11.58, 29.17 and 28.86,
+   66.71 and 66.33 ms; no shadows, shadows, bloom and extras (points, lines, text) 11.93 and 11.68,
+   26.21 and 26.44, 21.84 and 22.09, 13.67 and 13.73 ms (before `switch`; bloom is 21.9 ms after).
+   Radeon 8060S under the bench lock, five alternating runs: CPU 150 and 500 spheres 4.55 and 4.10,
+   15.51 and 14.41 ms; bloom 6.18 and 5.86 ms; shadows 8.15 and 8.02 ms; frame with `glFinish` bloom
+   7.45 and 7.33, shadows 9.96 and 9.97 ms. The first GPU measurement, before `switch`, showed bloom 10 to
+   20 percent slower in CPU time: each pass of the blur bound and restored a framebuffer.
+   The groups landed as one change: the framebuffer binding a pass restores comes from the state cache's memo,
+   so a persistent raw binder left beside it (the selection buffer under a bloom, an OIT or an atlas
+   pass) restores the wrong framebuffer, and every one is converted together.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.

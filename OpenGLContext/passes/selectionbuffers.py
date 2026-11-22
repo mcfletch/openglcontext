@@ -9,8 +9,10 @@ Two self-contained GL resource classes used by :class:`SelectionMixin`
   that writes object ids alongside scene colour during the forward pass, so a
   pick resolves to a 1x1 readback instead of a whole extra render.
 
-Neither class references the pass; they are pure GL-resource holders, so the
+Neither class references the pass; they hold render targets, so the
 picking *logic* in :mod:`selection` stays free of framebuffer bookkeeping.
+``bind`` begins a pass on the target and ``unbind`` ends it, which puts the
+framebuffer and viewport that were current back.
 :mod:`selection` re-exports both names, so
 ``from OpenGLContext.passes.selection import SelectionBufferFBO`` resolves.
 """
@@ -19,30 +21,22 @@ from __future__ import annotations
 import numpy as np
 from typing import Optional
 
-from OpenGL.GL import (
-    GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_BUFFER_BIT, GL_DEPTH_ATTACHMENT,
-    GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_DEPTH_COMPONENT24, GL_DRAW_FRAMEBUFFER,
-    GL_FLOAT, GL_FRAMEBUFFER, GL_FRAMEBUFFER_COMPLETE, GL_NEAREST, GL_READ_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER_BINDING, GL_RENDERBUFFER, GL_RGBA, GL_TEXTURE_2D,
-    GL_UNSIGNED_BYTE, glBindFramebuffer,
-    glBindRenderbuffer, glBlitFramebuffer, glCheckFramebufferStatus,
-    glClear, glClearColor, glDeleteFramebuffers, glDeleteRenderbuffers,
-    glDrawBuffers, glFramebufferRenderbuffer, glFramebufferTexture2D, glGenFramebuffers,
-    glGenRenderbuffers, glGetIntegerv, glReadBuffer, glReadPixels,
-    glRenderbufferStorage, )
-from OpenGLContext.render import state as render_state
-from OpenGLContext.arrays import array
-from OpenGLContext.render import immediate, resources
+from OpenGLContext.render import resources, targets
 from OpenGLContext.render.capabilities import RenderCapabilities
-from OpenGLContext.render import backend as render_backend
-from OpenGLContext.render.depthprobe import DepthProbe
-from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, TextureFormat
+from OpenGLContext.render.device import (
+    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TargetIncomplete,
+    TextureFormat, TextureTarget,
+)
 from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 import logging
 
 log = logging.getLogger(__name__)
 
 _NEAREST = SamplerDescription(FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE)
+
+#: What the id attachment is cleared to: no object.
+_NO_OBJECT = (0.0, 0.0, 0.0, 0.0)
 
 
 def _target_texture(width: int, height: int, format: TextureFormat) -> TextureObject:
@@ -53,7 +47,93 @@ def _target_texture(width: int, height: int, format: TextureFormat) -> TextureOb
     return texture
 
 
-class SelectionFBO:
+class _Holder:
+    """What the two selection buffers share: a target over textures, a depth attachment, and the pass open on it."""
+
+    def __init__(self) -> None:
+        self.target: Optional[RenderTarget] = None
+        self.color_texture: Optional[TextureObject] = None
+        self.depth_renderbuffer: Optional[Renderbuffer] = None
+        #: The depth attachment where the device cannot read depth back (ES): a
+        #: texture, which the target reads through the backend's depth probe.
+        #: ``None`` where a renderbuffer is read directly.
+        self.depth_texture: Optional[TextureObject] = None
+        self._pass: Optional[RenderPass] = None
+        self._initialized = False
+
+    @property
+    def fbo(self) -> Optional[int]:
+        """The framebuffer's name for code that calls the API itself, or None while there is no target."""
+        return None if self.target is None else self.target.framebuffer
+
+    @property
+    def readyFramebuffer(self) -> Optional[int]:
+        """The framebuffer to bind, or None while there is not one ready.
+
+        ``_initialized`` and holding a framebuffer name are the same fact.  A
+        caller about to bind wants the name, and asking for it this way is the
+        form that cannot reach a bind with None.
+        """
+        return self.fbo if self._initialized else None
+
+    def _depth_attachment(self, width: int, height: int) -> TextureTarget:
+        """Make the depth storage: a renderbuffer where the device reads depth, a texture where only that is read."""
+        if RenderCapabilities.detect().has('read_depth'):
+            self.depth_renderbuffer = targets.create_renderbuffer(width, height, TextureFormat.DEPTH24)
+            return TextureTarget(self.depth_renderbuffer)
+        # ES cannot read a depth renderbuffer; a texture can be sampled.
+        self.depth_texture = _target_texture(width, height, TextureFormat.DEPTH24)
+        return TextureTarget(self.depth_texture)
+
+    def _begin(self, colors: list[ColorOps], viewport: Optional[tuple[int, int, int, int]] = None) -> bool:
+        """Begin a pass on the target, ending the one still open; False where there is none."""
+        if not self._initialized or self.target is None:
+            return False
+        self._end()
+        self._pass = self.target.begin(colors, DepthOps(load=LoadOp.LOAD), viewport=viewport)
+        return True
+
+    def _end(self) -> None:
+        ended, self._pass = self._pass, None
+        if ended is not None:
+            ended.end()
+
+    def unbind(self) -> None:
+        """End the pass, which puts the framebuffer and viewport it found back."""
+        self._end()
+
+    def release(self) -> None:
+        """Give back the GL names; the next use allocates them again."""
+        self._cleanup()
+
+    def _cleanup(self) -> None:
+        """Clean up OpenGL resources."""
+        self._end()
+        target, self.target = self.target, None
+        owned = [self.color_texture, self.depth_renderbuffer, self.depth_texture, *self._extra()]
+        if target is not None:
+            try:
+                target.delete()
+            except Exception:
+                pass
+        for item in owned:
+            if item is not None:
+                try:
+                    item.delete()
+                except Exception:
+                    pass
+        self.color_texture = self.depth_renderbuffer = self.depth_texture = None
+        self._forget()
+        self._initialized = False
+
+    def _extra(self) -> list[Optional[TextureObject]]:
+        return []
+
+    def _forget(self) -> None:
+        """Drop what the subclass remembers of the storage it released."""
+
+
+class SelectionFBO(_Holder):
     """Framebuffer Object for optimized selection rendering.
 
     Renders selection pass to a small FBO covering only the pick region,
@@ -67,28 +147,15 @@ class SelectionFBO:
             max_width: Maximum width of the FBO texture
             max_height: Maximum height of the FBO texture
         """
+        super().__init__()
         self.max_width = max_width
         self.max_height = max_height
-        self.fbo: Optional[int] = None
-        self.color_texture: Optional[TextureObject] = None
-        self.depth_renderbuffer: Optional[int] = None
-        #: The depth attachment where the device cannot read depth back (ES): a
-        #: texture that a depth probe samples.  ``None`` where a renderbuffer is read.
-        self.depth_texture: Optional[TextureObject] = None
-        self._probe: Optional[DepthProbe] = None
         self.current_width = 0
         self.current_height = 0
-        self._initialized = False
 
-    @property
-    def readyFramebuffer(self) -> Optional[int]:
-        """The framebuffer to bind, or None while there is not one ready.
-
-        ``_initialized`` and holding a framebuffer name are the same fact.  A
-        caller about to bind wants the name, and asking for it this way is the
-        form that cannot reach ``glBindFramebuffer`` with None.
-        """
-        return self.fbo if self._initialized else None
+    def _forget(self) -> None:
+        self.current_width = 0
+        self.current_height = 0
 
     def _ensure_initialized(self, width: int, height: int) -> bool:
         """Ensure FBO is created and sized appropriately.
@@ -110,102 +177,25 @@ class SelectionFBO:
         self._cleanup()
 
         try:
-            # Create FBO
-            self.fbo = glGenFramebuffers(1)
-            glBindFramebuffer(GL_FRAMEBUFFER, self.fbo)
-
-            # Create color texture
             self.color_texture = _target_texture(width, height, TextureFormat.RGBA8_UNORM)
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                GL_TEXTURE_2D, self.color_texture.id, 0
-            )
-
-            if RenderCapabilities.detect().has('read_depth'):
-                # Create depth renderbuffer
-                self.depth_renderbuffer = glGenRenderbuffers(1)
-                glBindRenderbuffer(GL_RENDERBUFFER, self.depth_renderbuffer)
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height)
-                glFramebufferRenderbuffer(
-                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                    GL_RENDERBUFFER, self.depth_renderbuffer
-                )
-            else:
-                # ES cannot read a depth renderbuffer; a texture can be sampled.
-                self.depth_texture = _target_texture(width, height, TextureFormat.DEPTH24)
-                glFramebufferTexture2D(
-                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                    GL_TEXTURE_2D, self.depth_texture.id, 0
-                )
-
-            # Check framebuffer completeness
-            status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
-            if status != GL_FRAMEBUFFER_COMPLETE:
-                log.warning("Selection FBO incomplete: status=%s", status)
-                self._cleanup()
-                glBindFramebuffer(GL_FRAMEBUFFER, 0)
-                return False
-
-            self.current_width = width
-            self.current_height = height
-            self._initialized = True
-
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
-            return True
-
+            self.target = targets.create_target(
+                [TextureTarget(self.color_texture)], self._depth_attachment(width, height), 'selection')
+            self.target.check()
+        except TargetIncomplete as e:
+            log.warning("Selection FBO incomplete: %s", e)
+            self._cleanup()
+            return False
         except Exception as e:
             log.warning("Failed to create selection FBO: %s", e)
             self._cleanup()
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
             return False
-
-    def release(self) -> None:
-        """Give back the GL names; the next use allocates them again."""
-        self._cleanup()
-
-    def _cleanup(self) -> None:
-        """Clean up OpenGL resources."""
-        if self.fbo is not None:
-            try:
-                glDeleteFramebuffers(1, np.array([self.fbo], dtype=np.uint32))
-            except Exception:
-                pass
-            self.fbo = None
-
-        if self.color_texture is not None:
-            try:
-                self.color_texture.delete()
-            except Exception:
-                pass
-            self.color_texture = None
-
-        if self.depth_renderbuffer is not None:
-            try:
-                glDeleteRenderbuffers(1, np.array([self.depth_renderbuffer], dtype=np.uint32))
-            except Exception:
-                pass
-            self.depth_renderbuffer = None
-
-        if self.depth_texture is not None:
-            try:
-                self.depth_texture.delete()
-            except Exception:
-                pass
-            self.depth_texture = None
-
-        if self._probe is not None:
-            try:
-                self._probe.release()
-            except Exception:
-                pass
-            self._probe = None
-
-        self._initialized = False
-        self.current_width = 0
-        self.current_height = 0
+        self.current_width = width
+        self.current_height = height
+        self._initialized = True
+        return True
 
     def bind(self, region_x: int, region_y: int, region_width: int, region_height: int) -> bool:
-        """Bind the FBO and set up viewport for the pick region.
+        """Begin a pass on the FBO, cleared, with the viewport on the pick region.
 
         Args:
             region_x: Left edge of pick region in viewport coords
@@ -218,17 +208,12 @@ class SelectionFBO:
         """
         if not self._ensure_initialized(region_width, region_height):
             return False
-        ready = self.readyFramebuffer
-        if ready is None:
+        if self.target is None:
             return False
-
-        glBindFramebuffer(GL_FRAMEBUFFER, ready)
-        render_state.set_viewport(0, 0, region_width, region_height)
+        self._end()
+        self._pass = self.target.begin(
+            [ColorOps(clear=_NO_OBJECT)], DepthOps(), viewport=(0, 0, region_width, region_height))
         return True
-
-    def unbind(self) -> None:
-        """Unbind the FBO and restore default framebuffer."""
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
 
     def read_pixel(self, local_x: int, local_y: int) -> int:
         """Read a pixel from the FBO.
@@ -240,24 +225,21 @@ class SelectionFBO:
         Returns:
             32-bit RGBA value as integer
         """
-        pixel = array([0, 0, 0, 0], 'B')
-        glReadPixels(local_x, local_y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
-        return int(pixel.view('<I')[0])
+        assert self.target is not None
+        pixel = np.ascontiguousarray(self.target.read_color(local_x, local_y, 1, 1))
+        return int(pixel.view('<u4')[0, 0, 0])
 
     def read_depth(self, local_x: int, local_y: int) -> float:
-        """The depth, in 0 to 1, of a pixel of the FBO (the bound framebuffer).
+        """The depth, in 0 to 1, of a pixel of the FBO.
 
         Read directly where the device can, and through a depth probe of the
         depth texture where it cannot.
         """
-        if self.depth_texture is None:
-            return immediate.read_depth_pixel(local_x, local_y)
-        if self._probe is None:
-            self._probe = render_backend.current_gl().depth_probe()
-        return self._probe.read(self.depth_texture.id, [(local_x, local_y)])[0]
+        assert self.target is not None
+        return float(self.target.read_depth(local_x, local_y)[0, 0])
 
 
-class SelectionBufferFBO:
+class SelectionBufferFBO(_Holder):
     """Full-resolution selection buffer using Multiple Render Targets (MRT).
 
     Renders object IDs alongside normal scene color during the forward pass,
@@ -273,31 +255,21 @@ class SelectionBufferFBO:
 
     def __init__(self) -> None:
         """Initialize the selection buffer (lazy GPU resource creation)."""
-        self.fbo: Optional[int] = None
-        self.color_texture: Optional[TextureObject] = None       # Normal scene color (attachment 0)
+        super().__init__()
         self.id_texture: Optional[TextureObject] = None          # Object ID buffer (attachment 1)
-        self.depth_renderbuffer: Optional[int] = None
-        #: The depth attachment where the device cannot read depth back (ES):
-        #: a texture, which a :class:`~OpenGLContext.render.depthprobe.DepthProbe`
-        #: samples.  ``None`` where a renderbuffer is read directly.
-        self.depth_texture: Optional[TextureObject] = None
-        self._probe: Optional[DepthProbe] = None
         self.width = 0
         self.height = 0
-        self._initialized = False
 
         # Object ID to path mapping (rebuilt each frame)
         self.id_map: dict = {}
 
-    @property
-    def readyFramebuffer(self) -> Optional[int]:
-        """The framebuffer to bind, or None while there is not one ready.
+    def _extra(self) -> list[Optional[TextureObject]]:
+        return [self.id_texture]
 
-        ``_initialized`` and holding a framebuffer name are the same fact.  A
-        caller about to bind wants the name, and asking for it this way is the
-        form that cannot reach ``glBindFramebuffer`` with None.
-        """
-        return self.fbo if self._initialized else None
+    def _forget(self) -> None:
+        self.id_texture = None
+        self.width = 0
+        self.height = 0
 
     def ensure_size(self, width: int, height: int) -> bool:
         """Ensure FBO is created and sized to match viewport.
@@ -323,157 +295,47 @@ class SelectionBufferFBO:
         self._cleanup()
 
         try:
-            # Create FBO
-            self.fbo = glGenFramebuffers(1)
-            glBindFramebuffer(GL_FRAMEBUFFER, self.fbo)
-
-            # Create color texture (attachment 0) - normal scene color
+            # Colour attachment 0 is the normal scene colour, attachment 1 the object ids as RGBA8.
             self.color_texture = _target_texture(width, height, TextureFormat.RGBA8_UNORM)
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                GL_TEXTURE_2D, self.color_texture.id, 0
-            )
-
-            # Create ID texture (attachment 1) - object IDs as RGBA8
             self.id_texture = _target_texture(width, height, TextureFormat.RGBA8_UNORM)
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1,
-                GL_TEXTURE_2D, self.id_texture.id, 0
-            )
-
-            if RenderCapabilities.detect().has('read_depth'):
-                # Create depth renderbuffer
-                self.depth_renderbuffer = glGenRenderbuffers(1)
-                glBindRenderbuffer(GL_RENDERBUFFER, self.depth_renderbuffer)
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height)
-                glFramebufferRenderbuffer(
-                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                    GL_RENDERBUFFER, self.depth_renderbuffer
-                )
-            else:
-                # ES cannot read a depth renderbuffer; a texture can be sampled.
-                self.depth_texture = _target_texture(width, height, TextureFormat.DEPTH24)
-                glFramebufferTexture2D(
-                    GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
-                    GL_TEXTURE_2D, self.depth_texture.id, 0
-                )
-
-            # Set draw buffers for MRT
-            glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1])
-
-            # Check framebuffer completeness
-            status = glCheckFramebufferStatus(GL_FRAMEBUFFER)
-            if status != GL_FRAMEBUFFER_COMPLETE:
-                log.warning("Selection buffer FBO incomplete: status=%s", status)
-                self._cleanup()
-                glBindFramebuffer(GL_FRAMEBUFFER, 0)
-                return False
-
-            self.width = width
-            self.height = height
-            self._initialized = True
-
-            # No full-framebuffer CPU mirror: picking reads 1x1 pixels on demand
-            # from the FBO (read_pixel). A per-frame full-buffer readback both
-            # stalls the GPU and, when allocated as array([0]*N), built a
-            # multi-million-element Python list that froze the loop on large windows.
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
-            log.debug("Selection buffer FBO created: %dx%d", width, height)
-            return True
-
+            self.target = targets.create_target(
+                [TextureTarget(self.color_texture), TextureTarget(self.id_texture)],
+                self._depth_attachment(width, height), 'selection buffer')
+            self.target.check()
+        except TargetIncomplete as e:
+            log.warning("Selection buffer FBO incomplete: %s", e)
+            self._cleanup()
+            return False
         except Exception as e:
             log.warning("Failed to create selection buffer FBO: %s", e)
             self._cleanup()
-            glBindFramebuffer(GL_FRAMEBUFFER, 0)
             return False
-
-    def release(self) -> None:
-        """Give back the GL names; the next use allocates them again."""
-        self._cleanup()
-
-    def _cleanup(self) -> None:
-        """Clean up OpenGL resources."""
-        if self.fbo is not None:
-            try:
-                glDeleteFramebuffers(1, np.array([self.fbo], dtype=np.uint32))
-            except Exception:
-                pass
-            self.fbo = None
-
-        if self.color_texture is not None:
-            try:
-                self.color_texture.delete()
-            except Exception:
-                pass
-            self.color_texture = None
-
-        if self.id_texture is not None:
-            try:
-                self.id_texture.delete()
-            except Exception:
-                pass
-            self.id_texture = None
-
-        if self.depth_renderbuffer is not None:
-            try:
-                glDeleteRenderbuffers(1, np.array([self.depth_renderbuffer], dtype=np.uint32))
-            except Exception:
-                pass
-            self.depth_renderbuffer = None
-
-        if self.depth_texture is not None:
-            try:
-                self.depth_texture.delete()
-            except Exception:
-                pass
-            self.depth_texture = None
-
-        if self._probe is not None:
-            try:
-                self._probe.release()
-            except Exception:
-                pass
-            self._probe = None
-
-        self._initialized = False
-        self.width = 0
-        self.height = 0
+        self.width = width
+        self.height = height
+        self._initialized = True
+        # No full-framebuffer CPU mirror: picking reads 1x1 pixels on demand
+        # from the FBO (read_pixel). A per-frame full-buffer readback both
+        # stalls the GPU and, when allocated as array([0]*N), built a
+        # multi-million-element Python list that froze the loop on large windows.
+        log.debug("Selection buffer FBO created: %dx%d", width, height)
+        return True
 
     def bind(self) -> bool:
-        """Bind the FBO for rendering.
+        """Begin a pass on the buffer, keeping what it holds and writing both attachments.
 
         Returns:
             True if bound successfully
         """
-        ready = self.readyFramebuffer
-        if ready is None:
-            return False
-        glBindFramebuffer(GL_FRAMEBUFFER, ready)
-        # Ensure both attachments are written to
-        glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1])
-        return True
-
-    def unbind(self) -> None:
-        """Unbind the FBO."""
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        return self._begin([ColorOps(load=LoadOp.LOAD)])
 
     def clear(self) -> None:
-        """Clear both color attachments and depth buffer.
+        """Clear the id attachment and the depth buffer, in the pass :meth:`bind` began.
 
-        Clears color attachment 0 to scene background (handled by caller)
-        and color attachment 1 to zero (no object ID).
+        Colour attachment 0 is cleared to the scene background by the caller and
+        attachment 1 to zero (no object ID).
         """
-        # Clear ID buffer to 0 (no object) - need to clear attachment 1 specifically
-        # First clear depth
-        glClear(GL_DEPTH_BUFFER_BIT)
-
-        # Clear ID attachment to 0 by drawing to only that buffer
-        immediate.draw_to_attachments(1)
-        glClearColor(0, 0, 0, 0)
-        glClear(GL_COLOR_BUFFER_BIT)
-
-        # Restore both draw buffers
-        immediate.draw_to_attachments(0, 1)
+        if self._pass is not None:
+            self._pass.clear(color=_NO_OBJECT, depth=1.0, attachment=1)
 
     def read_pixel(self, x: int, y: int) -> tuple[int, float]:
         """Read (object_id, depth) at one pixel straight from the FBO.
@@ -484,59 +346,27 @@ class SelectionBufferFBO:
         1x1 on demand from the still-populated FBO (called at frame top, before
         this frame overwrites it).
         """
-        ready = self.readyFramebuffer
-        if ready is None:
+        if not self._initialized or self.target is None:
             return 0, 1.0
         x, y = int(x), int(y)
         if x < 0 or x >= self.width or y < 0 or y >= self.height:
             return 0, 1.0
-        prev = int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING))
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, ready)
-        try:
-            glReadBuffer(GL_COLOR_ATTACHMENT1)
-            px = array([0, 0, 0, 0], 'B')
-            glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px)
-            if self.depth_texture is None:
-                dz = array([0.0], 'f')
-                glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, dz)
-                depth = float(dz[0])
-            else:
-                depth = self.depth_probe().read(self.depth_texture.id, [(x, y)])[0]
-        finally:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, prev)
-        obj_id = int(px[0]) | (int(px[1]) << 8) | (int(px[2]) << 16) | (int(px[3]) << 24)
-        return obj_id, depth
-
-    def depth_probe(self) -> DepthProbe:
-        """The probe that reads this buffer's depth texture, made on first use."""
-        if self._probe is None:
-            self._probe = render_backend.current_gl().depth_probe()
-        return self._probe
+        ids = np.ascontiguousarray(self.target.read_color(x, y, 1, 1, attachment=1))
+        depth = float(self.target.read_depth(x, y)[0, 0])
+        return int(ids.view('<u4')[0, 0, 0]), depth
 
     def blit_to_screen(self, target_width: int, target_height: int) -> None:
-        """Blit the color buffer to the default framebuffer.
+        """Blit the color buffer to the default framebuffer, which ends the pass.
 
         Args:
             target_width: Screen width
             target_height: Screen height
         """
-        ready = self.readyFramebuffer
-        if ready is None:
+        if not self._initialized or self.target is None:
             return
-
-        # Blit from our FBO to default framebuffer
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, ready)
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0)
-        glReadBuffer(GL_COLOR_ATTACHMENT0)
-
-        glBlitFramebuffer(
-            0, 0, self.width, self.height,
-            0, 0, target_width, target_height,
-            GL_COLOR_BUFFER_BIT,
-            GL_NEAREST
-        )
-
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        self._end()
+        self.target.blit(targets.window_target(), (0, 0, self.width, self.height),
+                         (0, 0, target_width, target_height))
 
     def set_id_map(self, id_map: dict) -> None:
         """Set the object ID to path mapping for this frame."""

@@ -8,8 +8,9 @@ includes the expected results.
 """
 from typing import Any
 
-from OpenGL.GL import *
 from OpenGLContext.arrays import *
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets
 from PIL import Image
 
 
@@ -17,7 +18,9 @@ def _rectangle(x: int, y: int, width: int, height: int) -> tuple[int, int]:
     """Fill in a negative width or height from the current viewport"""
     if width >= 0 and height >= 0:
         return width, height
-    viewport = glGetIntegerv(GL_VIEWPORT)
+    cache = render_state.cache()
+    cache.forget_framebuffers()
+    viewport = cache.viewport()
     if width < 0:
         width = int(viewport[2]) - x
     if height < 0:
@@ -77,8 +80,7 @@ def depth(
     conventions instead of the OpenGL conventions.
     """
     width, height = _rectangle(x, y, width, height)
-    glPixelStorei(GL_PACK_ALIGNMENT, 1)
-    data = glReadPixels(x, y, width, height, GL_DEPTH_COMPONENT, GL_FLOAT)
+    data = targets.current_target().read_depth(x, y, width, height)
     return _image(data, width, height, normalise, flip, 255.0)
 
 
@@ -106,6 +108,5 @@ def stencil(
     conventions instead of the OpenGL conventions.
     """
     width, height = _rectangle(x, y, width, height)
-    glPixelStorei(GL_PACK_ALIGNMENT, 1)
-    data = glReadPixels(x, y, width, height, GL_STENCIL_INDEX, GL_FLOAT)
+    data = targets.current_target().read_stencil(x, y, width, height)
     return _image(data, width, height, normalise, flip, 1.0)

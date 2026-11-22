@@ -12,6 +12,7 @@ import pytest
 from OpenGL import GL
 
 from OpenGLContext.backends.common import resources as common_resources
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import IBLProbe
@@ -180,6 +181,7 @@ class TestConvolvingALayer:
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_CULL_FACE)
         GL.glEnable(GL.GL_BLEND)
+        render_state.cache().forget()        # state set by calls of the API's own is not what the cache remembers
         try:
             assert probe.convolve(probe.env.id, 1)
             assert int(GL.glGetIntegerv(GL.GL_CURRENT_PROGRAM)) == program

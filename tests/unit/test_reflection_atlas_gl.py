@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from OpenGL import GL as gl
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import immediate
 from OpenGLContext.passes.gputimer import GpuTimer
 from OpenGLContext.passes import reflectionatlas
@@ -45,7 +46,7 @@ def test_a_cleared_tile_holds_nothing_and_its_neighbour_is_untouched():
     assert atlas.size == (0, 0) and not atlas.texture
 
 
-@pytest.mark.usefixtures('gl_context')
+@pytest.mark.usefixtures('desktop_gl', 'gl_context')
 def test_the_timer_measures_without_waiting():
     timer = GpuTimer()
     try:
@@ -68,7 +69,7 @@ def test_ending_a_timer_that_never_began_does_nothing():
     assert timer.milliseconds is None
 
 
-@pytest.mark.usefixtures('gl_context')
+@pytest.mark.usefixtures('desktop_gl', 'gl_context')
 def test_each_reading_is_numbered_and_carries_what_its_frame_was_tagged():
     """The newest reading stays until another arrives; its number says when
     one has, and its tag is what the measured frame was drawn with."""
@@ -214,9 +215,9 @@ def test_an_atlas_the_driver_refuses_gives_back_what_it_made(monkeypatch):
         raise gl.GLError(gl.GL_OUT_OF_MEMORY, 'glRenderbufferStorage')
 
     monkeypatch.setattr(reflectionatlas.resources, 'create_texture', remembered)
-    monkeypatch.setattr(gl, 'glRenderbufferStorage', refused)
+    monkeypatch.setattr(render_backend.current_gl().resource_kit.api, 'glRenderbufferStorage', refused)
     atlas = ReflectionAtlas()
     with pytest.raises(gl.GLError):
         atlas.ensure_size(64, 64)
-    assert (atlas.texture, atlas.depth, atlas.framebuffer) == (None, 0, 0)
+    assert (atlas.texture, atlas.depth, atlas.target) == (None, None, None)
     assert made and not gl.glIsTexture(made[0])
