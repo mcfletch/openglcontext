@@ -661,7 +661,6 @@ OGC151 = [
 "OpenGLContext/scenegraph/polygonsort.py" = ["OGC171"]
 "OpenGLContext/scenegraph/polygontessellator.py" = ["OGC171"]
 "OpenGLContext/scenegraph/renderedtexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/rendermodes.py" = ["OGC171"]
 "OpenGLContext/scenegraph/scenegraph.py" = ["OGC171"]
 "OpenGLContext/scenegraph/shaders.py" = ["OGC171"]
 "OpenGLContext/scenegraph/shape.py" = ["OGC171"]

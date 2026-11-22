@@ -780,7 +780,7 @@ class DepthState:
 
     write: bool = True
     compare: CompareFunction = CompareFunction.LESS
-    bias: int = 0
+    bias: float = 0
     slope_bias: float = 0.0
 
 
