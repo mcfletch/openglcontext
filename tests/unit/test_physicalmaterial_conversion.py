@@ -179,7 +179,8 @@ class TestImageDataTextureGL:
         def _boom(_target):
             raise GLError(GL_INVALID_OPERATION, None)
 
-        monkeypatch.setattr(GLmod, 'glGenerateMipmap', _boom)
+        from OpenGLContext.backends.common.resources import Texture as BackendTexture
+        monkeypatch.setattr(BackendTexture, 'generate_mipmaps', lambda self: _boom(self.target))
         img = Image.new("RGBA", (4, 4), (1, 2, 3, 255))
         built = ImageDataTexture(image=img).cached(_Mode())
         glBindTexture(GL_TEXTURE_2D, built.texture)
