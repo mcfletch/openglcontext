@@ -27,6 +27,12 @@ class WebGPUBackend:
         """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: WebGPU reports no GL driver strings."""
         raise DeviceUnavailable('a WebGPU context has no GL-family driver report; ask its device')
 
+    def resources(self, device: Any) -> Any:
+        """The buffers, textures and samplers of ``device`` as the shared resource protocols; see :mod:`OpenGLContext.backends.webgpu.resources`."""
+        from OpenGLContext.backends.webgpu.resources import WebGPUResources
+
+        return WebGPUResources(device)
+
     def create_device(self) -> Any:
         """A new :class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice` on the best adapter."""
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice

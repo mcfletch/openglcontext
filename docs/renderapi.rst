@@ -349,6 +349,49 @@ desktop GL 3.3 or ES 3.0. ``render.uniforms.set_sampler_units(program, {'name': 
 program's samplers their units. A program someone else wrote, an X3D ``ComposedShader``, has
 uniforms its author named, and ``render.uniforms.set_foreign`` sets those by name and GLSL type.
 
+Buffers, textures, samplers and vertex arrays
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:mod:`OpenGLContext.render.resources` is the engine's way to make and change GPU memory. Every
+backend answers ``create_buffer(usage, size, data, hint)``, ``create_texture(description)`` and
+``create_sampler(description)``, and each object has ``write`` (a sub-upload), ``read`` and
+``delete``. A texture is described by a ``TextureDescription`` (width, height,
+``TextureFormat``, ``TextureUsage``, mip levels, layers, ``cube``, ``array``, depth, samples),
+whose ``kind`` is the sampler type it makes: 2D, 2D array, cube, cube array, 3D or multisampled.
+Formats, filters, wrap modes and usages are the enums of ``render.device``; each backend maps them
+to its own values, so no engine module names an API constant for them.
+
+A GL-family backend (``gl`` and ``gles``) is driven by calls on the current context, so its objects
+also carry the verbs a draw loop uses:
+
+- ``Buffer.bind()``, ``bind_base(index)``, ``replace(data)`` (new storage, which orphans the old),
+  and ``write`` and ``read``, which go through ``GL_COPY_WRITE_BUFFER`` and ``GL_COPY_READ_BUFFER``
+  and never change the vertex array that is bound.
+- ``Texture.bind(unit)``, ``specify`` (define a level of a texture with no immutable storage),
+  ``specify_compressed``, ``write``, ``write_compressed``, ``generate_mipmaps``,
+  ``copy_from_framebuffer``, ``set_sampling(SamplerDescription)``, ``set_swizzle``, ``set_mip_range``,
+  ``attach_buffer`` (a texel buffer) and ``read``.
+- ``Sampler.bind(unit)``.
+- ``VertexArray.attribute(location, buffer, VertexFormat, stride, offset, divisor)``, ``layout``
+  (every attribute of a ``VertexLayout``), ``set_index_buffer``, ``disable``, ``bind`` and ``unbind``.
+
+``Buffer.bind`` and ``VertexArray.bind`` are ready-made ``functools.partial`` objects, so a bind
+in a draw loop is the binding's own call. A texture that was given pixels from an array takes the
+format's channel count, so a ``(height, width, 3)`` array does not go into an RGBA texture, and an
+array of ``float32`` is a ``FLOAT`` upload on every API. A new texture has no sampling parameters
+set: ``set_sampling`` or a bound sampler object gives them.
+
+The GL and GLES backends share one implementation, ``backends/common/resources.py``, which takes
+its binding module (``OpenGL.GL`` or ``OpenGL.GLES3``) from the backend that builds it; the ES
+backend imports no desktop binding. WebGPU's ``backends.for_api('webgpu').resources(device)`` wraps
+a ``WebGPUDevice`` in the same ``create_*`` calls; the object's ``native`` is the device's own
+object, which a bind group takes. WebGPU has no 3-channel formats, clamp-to-border, or buffer usages
+for pixel transfers and texel views; a description that needs one raises ``DeviceUnavailable``.
+
+Code that holds only a GL name (a cache of ids) deletes it with ``render.resources.delete_buffers``,
+``delete_textures`` and ``delete_vertex_arrays``. ``resources.texture_deleter(name)`` is the callback a
+weak reference calls to delete a texture its owner dropped.
+
 Shader source
 -------------
 

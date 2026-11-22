@@ -101,13 +101,15 @@ OpenGLContext/
 │   ├── common/       # Pure Python the backends share; no API import: shader
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
-│   │                 # arithmetic
+│   │                 # arithmetic, and the buffer, texture, sampler and vertex
+│   │                 # array objects over a binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe,
 │   │                 # uniform buffers and block binding
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
+│                     # and wraps it in the shared resource protocols
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -470,6 +472,9 @@ OpenGLContext/
 │   ├── device.py     # The device interface: enums, descriptions, protocols
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
+│   ├── resources.py  # Buffer, texture, sampler and vertex array protocols for a
+│   │                 # GL-family backend, and create_buffer, create_texture ... on
+│   │                 # the current backend
 │   ├── shading.py    # compileShader, compileProgram and translate, on the
 │   │                 # current backend; ShaderDialectError
 │   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,

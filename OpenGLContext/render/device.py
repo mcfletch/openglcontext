@@ -34,14 +34,14 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = [
     'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
-    'Buffer', 'BufferBinding', 'BufferUsage', 'ColorAttachment', 'CompareFunction',
+    'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'CompareFunction',
     'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
     'MipmapMode', 'Pipeline', 'PipelineDescription', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'Readback', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages',
-    'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding',
-    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureTarget', 'TextureUsage',
+    'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Swizzle', 'Texture', 'TextureBinding',
+    'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
     'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
     'VertexLayout', 'VertexStep', 'WrapMode',
 ]
@@ -71,15 +71,20 @@ class TextureFormat(enum.Enum):
 
     R8_UNORM = 'r8unorm'
     RG8_UNORM = 'rg8unorm'
+    RGB8_UNORM = 'rgb8unorm'
     RGBA8_UNORM = 'rgba8unorm'
     RGBA8_SRGB = 'rgba8unorm-srgb'
     BGRA8_UNORM = 'bgra8unorm'
     BGRA8_SRGB = 'bgra8unorm-srgb'
     R16_FLOAT = 'r16float'
+    RG16_FLOAT = 'rg16float'
+    RGB16_FLOAT = 'rgb16float'
     RGBA16_FLOAT = 'rgba16float'
     R32_FLOAT = 'r32float'
+    RG32_FLOAT = 'rg32float'
     RGBA32_FLOAT = 'rgba32float'
     R32_UINT = 'r32uint'
+    DEPTH16 = 'depth16unorm'
     DEPTH24 = 'depth24plus'
     DEPTH32_FLOAT = 'depth32float'
     DEPTH24_STENCIL8 = 'depth24plus-stencil8'
@@ -109,21 +114,26 @@ class TextureFormat(enum.Enum):
 
 
 _DEPTH_FORMATS = frozenset([
-    TextureFormat.DEPTH24, TextureFormat.DEPTH32_FLOAT, TextureFormat.DEPTH24_STENCIL8,
+    TextureFormat.DEPTH16, TextureFormat.DEPTH24, TextureFormat.DEPTH32_FLOAT, TextureFormat.DEPTH24_STENCIL8,
 ])
 
 _TEXEL_BYTES = {
     TextureFormat.R8_UNORM: 1,
     TextureFormat.RG8_UNORM: 2,
+    TextureFormat.RGB8_UNORM: 3,
     TextureFormat.RGBA8_UNORM: 4,
     TextureFormat.RGBA8_SRGB: 4,
     TextureFormat.BGRA8_UNORM: 4,
     TextureFormat.BGRA8_SRGB: 4,
     TextureFormat.R16_FLOAT: 2,
+    TextureFormat.RG16_FLOAT: 4,
+    TextureFormat.RGB16_FLOAT: 6,
     TextureFormat.RGBA16_FLOAT: 8,
     TextureFormat.R32_FLOAT: 4,
+    TextureFormat.RG32_FLOAT: 8,
     TextureFormat.RGBA32_FLOAT: 16,
     TextureFormat.R32_UINT: 4,
+    TextureFormat.DEPTH16: 2,
     TextureFormat.DEPTH32_FLOAT: 4,
 }
 
@@ -133,6 +143,35 @@ class TextureDimension(enum.Enum):
 
     D2 = '2d'
     D3 = '3d'
+
+
+class TextureKind(enum.Enum):
+    """What a texture is addressed as: the shader's sampler type for it."""
+
+    TEXTURE_2D = '2d'
+    TEXTURE_2D_ARRAY = '2d-array'
+    CUBE = 'cube'
+    CUBE_ARRAY = 'cube-array'
+    TEXTURE_3D = '3d'
+    MULTISAMPLE_2D = '2d-multisampled'
+    #: A buffer a shader reads as an array of texels (``samplerBuffer``).
+    TEXEL_BUFFER = 'buffer'
+
+    @property
+    def is_layered(self) -> bool:
+        """Whether the texture holds layers or faces that are written one at a time."""
+        return self in (TextureKind.TEXTURE_2D_ARRAY, TextureKind.CUBE, TextureKind.CUBE_ARRAY)
+
+
+class Swizzle(enum.Enum):
+    """What a shader reads for one channel of a texture sample."""
+
+    RED = 'red'
+    GREEN = 'green'
+    BLUE = 'blue'
+    ALPHA = 'alpha'
+    ZERO = 'zero'
+    ONE = 'one'
 
 
 class VertexFormat(enum.Enum):
@@ -334,7 +373,11 @@ class ShaderStages(enum.Flag):
 
 
 class BufferUsage(enum.Flag):
-    """What a buffer is used for."""
+    """What a buffer is used for.
+
+    ``PIXEL_PACK`` receives pixels read back from a target, ``PIXEL_UNPACK`` supplies pixels to a
+    texture upload and ``TEXEL`` is read by a shader as an array of texels (a texel buffer).
+    """
 
     VERTEX = enum.auto()
     INDEX = enum.auto()
@@ -343,6 +386,21 @@ class BufferUsage(enum.Flag):
     INDIRECT = enum.auto()
     COPY_SRC = enum.auto()
     COPY_DST = enum.auto()
+    PIXEL_PACK = enum.auto()
+    PIXEL_UNPACK = enum.auto()
+    TEXEL = enum.auto()
+
+
+class BufferHint(enum.Enum):
+    """How often a buffer's contents change, which lets a driver place it.
+
+    ``STATIC`` is written once and read many times, ``DYNAMIC`` is rewritten now and then and
+    ``STREAM`` is rewritten every frame.
+    """
+
+    STATIC = 'static'
+    DYNAMIC = 'dynamic'
+    STREAM = 'stream'
 
 
 class TextureUsage(enum.Flag):
@@ -576,9 +634,10 @@ class TextureDescription:
 
     ``dimension`` ``D3`` is a volume of ``depth`` slices and has no layers.  A
     positive ``layers`` makes an array of that many, and with ``cube`` the layers
-    are cube maps, six each.  ``mip_levels`` levels are allocated, each half the size
+    are cube maps, six each: six layers are one cube map, and ``array`` makes a
+    cube map array of them.  ``mip_levels`` levels are allocated, each half the size
     of the one before.  A texture with ``samples`` above 1 is multisampled and has
-    one level.
+    one level.  :attr:`kind` is the sampler type the description makes.
     """
 
     width: int
@@ -592,6 +651,18 @@ class TextureDescription:
     mip_levels: int = 1
     samples: int = 1
     label: str = ''
+    array: bool = False
+
+    @property
+    def kind(self) -> TextureKind:
+        """The sampler type of the texture this describes."""
+        if self.dimension is TextureDimension.D3:
+            return TextureKind.TEXTURE_3D
+        if self.cube:
+            return TextureKind.CUBE_ARRAY if self.array or self.layers > 6 else TextureKind.CUBE
+        if self.samples > 1:
+            return TextureKind.MULTISAMPLE_2D
+        return TextureKind.TEXTURE_2D_ARRAY if self.layers else TextureKind.TEXTURE_2D
 
     def __post_init__(self) -> None:
         if self.width < 1 or self.height < 1 or self.depth < 1:
@@ -878,6 +949,12 @@ class Buffer(Protocol):
     def write(self, data: Any, offset: int = 0) -> None:
         """Copy ``data``, an array or bytes, into the buffer at byte ``offset``."""
 
+    def read(self, offset: int = 0, size: Optional[int] = None) -> bytes:
+        """``size`` bytes from ``offset``, to the end where ``size`` is None; waits for the GPU to finish writing them."""
+
+    def delete(self) -> None:
+        """Free the buffer's memory; calling it again does nothing."""
+
 
 class Texture(Protocol):
     """A device image."""
@@ -898,6 +975,16 @@ class Texture(Protocol):
         ``ValueError`` where the array does not fit the level or the format, or the level or layer
         does not exist.
         """
+
+    def read(self, level: int = 0, layer: Optional[int] = None, floats: bool = True) -> np.ndarray:
+        """Mip ``level`` of ``layer`` as a ``(height, width, 4)`` array of RGBA, first stored row first.
+
+        A format with fewer channels reads as (red, 0, 0, 1) for one and (red, green, 0, 1) for two.
+        ``floats`` returns float32, where an 8-bit format is its byte over 255.
+        """
+
+    def delete(self) -> None:
+        """Free the texture's memory; calling it again does nothing."""
 
 
 class Sampler(Protocol):

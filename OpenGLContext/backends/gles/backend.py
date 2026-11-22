@@ -6,7 +6,7 @@ from typing import Any, Optional
 from OpenGL import GLES3, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
-from OpenGLContext.backends.gles import depthprobe, immediate, shaders, uniforms
+from OpenGLContext.backends.gles import depthprobe, immediate, resources, shaders, uniforms
 from OpenGLContext.backends.gles.dialect import ShaderDialect
 from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
 
@@ -34,6 +34,20 @@ class GLESBackend:
     set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
+
+    #: The resource objects' kit, over this API's binding.
+    resource_kit = resources.KIT
+    create_buffer = staticmethod(resources.KIT.create_buffer)
+    new_texture = staticmethod(resources.KIT.new_texture)
+    create_texture = staticmethod(resources.KIT.create_texture)
+    create_sampler = staticmethod(resources.KIT.create_sampler)
+    create_vertex_array = staticmethod(resources.KIT.create_vertex_array)
+    delete_buffers = staticmethod(resources.KIT.delete_buffers)
+    delete_textures = staticmethod(resources.KIT.delete_textures)
+    delete_vertex_arrays = staticmethod(resources.KIT.delete_vertex_arrays)
+    texture_deleter = staticmethod(resources.KIT.texture_deleter)
+    unbind_vertex_array = staticmethod(resources.KIT.unbind_vertex_array)
+    finish = staticmethod(resources.KIT.finish)
 
     make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)
