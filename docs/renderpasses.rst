@@ -646,7 +646,7 @@ passes ``restore=`` to keep the query off its path. The ``OGC151`` rule of
 managers, a pipeline state scope or a ``try``/``finally``.
 
 In the compatibility profile, ``mode.compat.load_matrix(matrix)`` and
-``mode.compat.mult_matrix(matrix)`` (:ref:`compat-verbs`) set the fixed-function matrix in the
+``mode.compat.mult_matrix(matrix)`` (:ref:`render-compat`) set the fixed-function matrix in the
 precision the array has: a float64 matrix by ``glLoadMatrixd`` and ``glMultMatrixd``, a float32 one
 by ``glLoadMatrixf`` and ``glMultMatrixf``. Path and modelview matrices are float64, so they reach
 GL without a copy, and a program that sets PyOpenGL's ``ERROR_ON_COPY`` runs.
