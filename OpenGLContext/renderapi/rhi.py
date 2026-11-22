@@ -476,7 +476,7 @@ class Frame(abc.ABC):
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
         extra_colors: Sequence[Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
-        depth_clear: float = 1.0,
+        depth_clear: float = 1.0, depth_read_only: bool = False,
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
@@ -489,8 +489,9 @@ class Frame(abc.ABC):
         texture keeps what it held, as the colour does for a ``clear`` of None.  ``extra_colors``
         are further plain 2D colour targets of the same size, drawn into beside ``color``; each is
         cleared to the entry of ``extra_clears`` at its position (None keeps it) and, where there is no
-        such entry, is cleared and kept with ``color``.  The depth starts as ``depth_clear``.  Use as
-        a ``with`` block; the pass ends when it does.
+        such entry, is cleared and kept with ``color``.  The depth starts as ``depth_clear``.  With ``depth_read_only``
+        the depth keeps what it held, is tested against and not written, and a draw of the pass may bind the same texture
+        as a sampled texture.  Use as a ``with`` block; the pass ends when it does.
         """
 
 

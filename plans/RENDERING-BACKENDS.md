@@ -1253,8 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): volume rendering (`VolumeData`, `SegmentedVolumeData`, `IsoSurfaceVolumeData`: it needs the opaque scene's depth
-as a texture, which the pass's `depth24plus` buffer cannot be copied into, and the WGSL of the ten render styles beside the GLSL `volumestyles.Plan` generates), the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
 and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, bloom on a splat's colour, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
@@ -1296,3 +1295,12 @@ Increment 2026-11-22 (local state on lines, points and text, branch `wgpu-parity
 fogs lines and points, and the planes of a ClipPlane discard their fragments (`LineOutput.local` is the vertex in the shape's own space). The pipelines of lines and points declare the table of states
 (binding 31 is statically used, so the layout has it whatever `FEATURES` says) and are compiled with the draw's `FEATURES`. A text's quads carry the state of the text's path (`text_draws` takes the static, the path and the world matrix).
 Seven parity scenes (lines, points and text in a LocalFog or cut by a ClipPlane): points and text within 1 of 255, lines as coverage. Not done: `FogCoordinate` on lines and points.
+
+Increment 2026-11-22 (volumes, branch `wgpu-final`): `VolumeData`, `SegmentedVolumeData` and `IsoSurfaceVolumeData` draw through `passes/webgpuvolume.py` and `shaders/volume.wgsl`, with
+the styles generated from `volumestyles.Plan` by `passes/volumewgsl.py` (the block, the texture bindings, a function for each of the ten styles) and the march and lights hand-written beside `volume.frag`.
+`passes/volumemath.py` holds the box and the block's members both passes read. The scene depth is the frame's own `depth24plus` buffer held read-only in the volume's pass (`Frame.render_pass(depth_read_only=True)`,
+`DepthOps.read_only`, `NodeDraw.reads_depth`, the `sampled` step of `plan_steps`) and bound as a `texture_depth_2d`: no copy, no extra target, one more pass begin for each run of volumes; a depth-as-colour
+pre-pass or a second colour target would write the whole view's depth again, and `copy_texture_to_texture` of a depth texture needs `depth32float` for every frame. A pick draws the march into the pick targets
+(`NodeDraw.pick`). `PartState.restrict` had dropped the walk's layer nodes and levelled nodes from each layer and each generated texture's drawing; it keeps them. Fifty parity scenes within 2 of 255 (mean under 0.45; the bloom
+of a tone-mapped volume within 4), eight pick scenes agree with GL within 1e-4 in depth. Radeon 8060S, 1280 by 720, 128 voxels a side, three alternating runs: default style GL 1.47 ms, WebGPU 1.04; tone mapped 1.86 and 1.17; shaded 1.62 and 1.17;
+isosurface 1.27 and 1.07; maximum projection 2.42 and 1.36.

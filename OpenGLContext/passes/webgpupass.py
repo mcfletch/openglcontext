@@ -348,6 +348,8 @@ class _Draw:
     #: draw goes through the targets of order-independent transparency, as against blending in order.
     glass = False
     weighted = False
+    #: Whether the draw samples the depth buffer, so that it is drawn in a pass that holds the depth read-only (a volume's ray march).
+    reads_depth = False
     #: The path of the shape, set where the frame has pointer events; whether a pick can find it; and whether the
     #: draw is one into the pick target.
     path: Any = None
@@ -371,9 +373,10 @@ class _Draw:
     reach = 0.0
     #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
     features = 0
-    #: For a draw of a layer node (``kind`` ``node``): what records it, and whether it is a shadow map's draw.
+    #: For a draw of a layer node (``kind`` ``node``): what records it, whether it is a shadow map's draw, and what records it into the pick pass.
     node: Any = None
     shadow_node = False
+    pick_node: Any = None
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -530,12 +533,19 @@ def _world_of(draw: _Draw) -> np.ndarray:
     return world
 
 
+def _pick_record(pick: Callable[[rhi.RenderPassEncoder, webgpunodes.NodeTarget, int], None], ident: int,
+                 encoder: rhi.RenderPassEncoder, target: webgpunodes.NodeTarget) -> None:
+    """Record a layer node's draw into the pick pass, writing ``ident``, its place in the frame's table of paths."""
+    pick(encoder, target, ident)
+
+
 class _Step(NamedTuple):
     """One step of a frame's colour passes.
 
     ``colour`` draws into the frame's target, which keeps what it holds after the first step; ``backdrop``
     copies the target for the glass that follows; ``weighted`` draws into the targets of order-independent
-    transparency and lays them over the frame.
+    transparency and lays them over the frame; ``sampled`` draws as ``colour`` does with the depth held read-only,
+    for the draws that sample it.
     """
 
     kind: str
@@ -754,6 +764,8 @@ class WebGPUPass:
         self._transmission_mode: Optional[str] = None
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        #: The depth texture of the colour pass being encoded where it holds the depth read-only, for the draws that sample it.
+        self._reading_depth: Optional[rhi.Texture] = None
         self._no_backdrop: Optional[rhi.Texture] = None
         self._oit: Optional[webgpuoit.Targets] = None
         self._pick: Optional[webgpupick.Targets] = None
@@ -929,9 +941,12 @@ class WebGPUPass:
                         self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
                     targets.compose(frame, target)
                 else:
+                    sampling = step.kind == 'sampled'
+                    self._reading_depth = system.depth if sampling else None
                     with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
-                                    keep_depth=not first, rect=rect) as rendering:
+                                    keep_depth=not first, rect=rect, depth_read_only=sampling) as rendering:
                         self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                    self._reading_depth = None
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -1300,7 +1315,7 @@ class WebGPUPass:
             stack = planned.stack or [planned]
             paths: list[Any] = []
             for each in stack:
-                each.pick_draws, found = self.pick_draws(each.draws_of_shapes, len(paths))
+                each.pick_draws, found = self.pick_draws(each.draws_of_shapes + [d for d in each.draws if d.kind == 'node'], len(paths))
                 paths.extend(found)
             planned.pick_paths = paths
         return planned
@@ -1624,7 +1639,8 @@ class WebGPUPass:
             shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1])
+            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1],
+            origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes)
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
@@ -1687,7 +1703,10 @@ class WebGPUPass:
             if drawer is None:
                 continue
             try:
-                made.extend(self.node_draw(each, False) for each in drawer.draws(frame, path))
+                for each in drawer.draws(frame, path):
+                    drawn = self.node_draw(each, False)
+                    drawn.path, drawn.pickable = path, bool(getattr(node, 'pickable', True))
+                    made.append(drawn)
             except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
                 self.broken_node(node)
         return made
@@ -1706,6 +1725,8 @@ class WebGPUPass:
         """``drawn`` as an entry of a frame's list of draws, which the pass encodes by letting it record itself."""
         draw = _Draw(None, b'', None, 'none', 'ccw', drawn.blended, drawn.depth, kind='node')
         draw.node, draw.shadow_node, draw.may_cast = drawn, shadow, False
+        draw.reads_depth = drawn.reads_depth
+        draw.pick_node = drawn.pick
         return draw
 
     def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any, bool]]:
@@ -1780,10 +1801,15 @@ class WebGPUPass:
         steps = [_Step('colour', solid)]
 
         def add(kind: str, draws: list[_Draw]) -> None:
-            if kind == 'colour' and steps[-1].kind == 'colour':
+            if kind in ('colour', 'sampled') and steps[-1].kind == kind:
                 steps[-1].draws.extend(draws)
             else:
                 steps.append(_Step(kind, list(draws)))
+
+        def add_in_order(draws: list[_Draw]) -> None:
+            # The draws that sample the depth buffer are drawn in passes of their own, which hold it read-only.
+            for reads, first, end in webgpuoit.runs_of([d.reads_depth for d in draws]):
+                add('sampled' if reads else 'colour', draws[first:end])
 
         if glass:
             if self.transmission_mode() == 'full':
@@ -1791,11 +1817,14 @@ class WebGPUPass:
             add('colour', glass)
         if blended and self.oit_enabled():
             for weighted, first, end in webgpuoit.runs_of([d.weighted for d in blended]):
-                add('weighted' if weighted else 'colour', blended[first:end])
+                if weighted:
+                    add('weighted', blended[first:end])
+                else:
+                    add_in_order(blended[first:end])
         elif blended:
             for draw in blended:
                 draw.weighted = False
-            add('colour', blended)
+            add_in_order(blended)
         return steps
 
     @staticmethod
@@ -1812,8 +1841,9 @@ class WebGPUPass:
 
     @staticmethod
     def pick_draws(draws: list[_Draw], offset: int = 0) -> tuple[list[_Draw], list[Any]]:
-        """The draws of the pick target and the table of paths their ids name, from the frame's shape draws.
+        """The draws of the pick target and the table of paths their ids name, from the frame's shape draws and its layer nodes' draws.
 
+        A layer node that can be picked (:attr:`~OpenGLContext.passes.webgpunodes.NodeDraw.pick`) draws itself with its place in the table as its id.
         Each mesh is drawn on its own, not as part of an instanced group, with its place in the
         table (from 1, after the ``offset`` paths of the parts drawn before it) as its first instance, which the shader writes as its id.  A shape of placements is
         drawn at each, all under its one id.  A shape that cannot be picked is drawn with the id 0, and
@@ -1822,6 +1852,14 @@ class WebGPUPass:
         picks: list[_Draw] = []
         paths: list[Any] = []
         for draw in draws:
+            if draw.kind == 'node':
+                if draw.pick_node is not None and draw.pickable and not draw.shadow_node:
+                    paths.append(draw.path)
+                    picked = _Draw(None, b'', None, 'none', 'ccw', False, draw.depth, kind='node')
+                    picked.node = webgpunodes.NodeDraw(functools.partial(_pick_record, draw.pick_node, offset + len(paths)), draw.depth)
+                    picked.pick = True
+                    picks.append(picked)
+                continue
             if draw.kind not in ('mesh', 'line', 'point') or draw.path is None:
                 continue
             if draw.pickable:
@@ -3966,7 +4004,10 @@ class WebGPUPass:
 
         if draw.shadow_node:
             return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)
-        return webgpunodes.NodeTarget(HDR_FORMAT if self._hdr else COLOR_FORMAT, DEPTH_FORMAT)
+        if draw.pick:
+            return webgpunodes.NodeTarget(webgpupick.ID_FORMAT, webgpupick.Z_FORMAT, pick=True, depth=self.context.windowsystem.depth,
+                                          extra_formats=(webgpupick.DEPTH_FORMAT,))
+        return webgpunodes.NodeTarget(HDR_FORMAT if self._hdr else COLOR_FORMAT, DEPTH_FORMAT, depth=self._reading_depth)
 
     def bind_object(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, pipeline: rhi.Pipeline,
                     draw: _Draw, kind: tuple) -> None:

@@ -706,7 +706,9 @@ divide the work:
 - ``transmission.py`` -- the backdrop capture for glass
   (``KHR_materials_transmission``).
 - ``volumepass.py`` -- the opaque depth copy, the X3D volume programs and
-  their draw. See :ref:`x3d-volume-rendering`.
+  their draw. See :ref:`x3d-volume-rendering`. ``volumemath.py`` holds what
+  the GL and WebGPU passes share of the march (the box, the constants and the
+  members of the block), and ``volumewgsl.py`` generates the WGSL of a plan.
 - ``instancing.py`` -- collapsing repeated shapes into one draw. See
   :doc:`Instanced Geometry <instancing>`.
 - ``shaderfeatures.py``, ``variantdraw.py`` -- which optional parts of the lit

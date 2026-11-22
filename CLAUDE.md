@@ -333,6 +333,12 @@ OpenGLContext/
 │   ├── reflectionatlas.py    # The texture every reflection is a tile of
 │   ├── volumepass.py # The pass's side of volumes: the opaque depth copy,
 │   │                 # the programs by plan, the march's draw and pick
+│   ├── volumemath.py # What the GL and WebGPU volume passes share: the box,
+│   │                 # the march's constants, the block's members -- no GL
+│   ├── volumewgsl.py # The WGSL of a volume plan: the block, the texture
+│   │                 # bindings and the styles -- no GL, no wgpu
+│   ├── webgpuvolume.py  # Volumes on WebGPU: textures, blocks, the draw and
+│   │                 # the pick -- docs/renderapi.rst#webgpu-volumes
 │   ├── gputimer.py   # GPU time of a stretch of a frame, read without waiting
 │   ├── renderstats.py # What a frame cost in shapes and draws, for the
 │   │                 # developer overlay -- docs/hud.rst

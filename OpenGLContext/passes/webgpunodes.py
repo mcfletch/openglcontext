@@ -76,6 +76,12 @@ class NodeTarget:
     color_format: Optional[str]
     depth_format: str
     shadow: bool = False
+    #: The pass's depth texture where the pass binds it read-only (:attr:`NodeDraw.reads_depth`), else None.
+    depth: Optional[rhi.Texture] = None
+    #: Whether the pass is the pick's, which draws an id into ``color_format`` and a window depth into ``extra_formats``, tested
+    #: against ``depth_format``; its ``depth`` is then the colour pass's depth buffer, sampled.
+    pick: bool = False
+    extra_formats: tuple[str, ...] = ()
 
 
 @dataclass
@@ -87,7 +93,8 @@ class NodeFrame:
     ``exposure``, ``tone`` (the tone curve's code), ``linear`` (colours are written encoded to sRGB) and ``document`` are the display
     of :mod:`~OpenGLContext.passes.tonemapping`; ``fog`` is ``(mode, density, colour)`` as the lit surfaces are fogged.
     ``mirrored`` is whether the part turns the winding of what it draws.  ``serial`` counts the frames drawn, so a
-    drawer's :class:`UniformRing` starts over once a frame.
+    drawer's :class:`UniformRing` starts over once a frame.  ``origin`` is the lower left corner of the part in the window
+    (``size`` is its width and height) and ``scopes`` the masks of the lights each path is outside of.
     """
 
     device: rhi.Device
@@ -108,6 +115,8 @@ class NodeFrame:
     lights: Sequence[Any] = ()
     #: The height of the window the frame is drawn into, which a fragment's position is counted from the bottom of.
     window_height: int = 0
+    origin: tuple[int, int] = (0, 0)
+    scopes: Optional[Any] = None
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:
@@ -124,14 +133,21 @@ class NodeDraw:
     """One draw of a node: ``record(encoder, target)`` puts it in a render pass.
 
     ``depth`` is the eye-space z of the node's origin, which orders ``blended`` draws farthest first.  The frame calls
-    ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.
+    ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.  A draw with
+    ``reads_depth`` samples the frame's depth buffer: it is recorded into a pass that holds the depth read-only and
+    :attr:`NodeTarget.depth` is that texture; it is blended and writes no depth.  ``pick``, where a draw can be picked, records
+    it into the pick pass (``pick(encoder, target, ident)``), writing the id ``ident`` where the node is hit.
     """
 
     def __init__(self, record: Callable[[rhi.RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
-                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None) -> None:
+                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None,
+                 reads_depth: bool = False,
+                 pick: Optional[Callable[[rhi.RenderPassEncoder, NodeTarget, int], None]] = None) -> None:
         self.record = record
+        self.pick = pick
         self.depth = depth
         self.blended = blended
+        self.reads_depth = reads_depth
         #: Work that has to be recorded before the frame's render passes, in a compute pass: a cull that writes what ``record`` draws from.
         self.compute = compute
 
@@ -256,3 +272,4 @@ register('OpenGLContext.scenegraph.vegetation.nearmesh.InstancedMeshLOD', 'OpenG
 register('OpenGLContext.scenegraph.particles.ParticleEmitter', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')
+register('OpenGLContext.scenegraph.volumedata._VolumeData', 'OpenGLContext.passes.webgpuvolume:VolumeDrawer')

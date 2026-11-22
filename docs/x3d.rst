@@ -1675,6 +1675,13 @@ compatibility-profile context of OpenGL 3.3 or later draws them as a core
 one does. Where the depth buffer cannot be copied the volume is drawn over
 the opaque geometry inside it, and the failure is logged once.
 
+A context of ``api='webgpu'`` draws the same volumes through
+``shaders/volume.wgsl`` (``OpenGLContext.passes.webgpuvolume``), written
+from the same plan as the GLSL: every node, style and pick above is drawn
+and picked there, the rays stopping at the opaque geometry in the frame's
+depth buffer, which the volume's pass holds read-only in place of a copy.
+See :ref:`webgpu-volumes`.
+
 The costs: one depth copy a view in each frame that draws a volume, and per
 pixel the box covers, one texture read a sample, six more where a style
 reads normals. A still frame compiles and makes nothing. On a Radeon 8060S

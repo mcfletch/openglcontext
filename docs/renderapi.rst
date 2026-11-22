@@ -1203,7 +1203,8 @@ For each part of the frame (the whole frame, a layer, a view, a mirror's tile, a
 renderer a ``NodeFrame``: the camera, the projection and its WebGPU clip form, the display (exposure, tone curve code, encoding
 to sRGB), the fog (the scene's bound Fog, or the engine's aerial haze where there is none, as GL layers are fogged), the target's
 size and whether the part turns the winding over.  The renderer answers ``NodeDraw`` objects, each of which records itself into a
-render pass for the ``NodeTarget`` formats of that pass (the colour and depth formats, or a shadow map's depth alone).  Opaque draws
+render pass for the ``NodeTarget`` formats of that pass (the colour and depth formats, or a shadow map's depth alone).  A draw that samples the frame's depth
+(``reads_depth``, :ref:`webgpu-volumes`) is recorded into a pass that holds the depth read-only, and ``NodeTarget.depth`` is that texture; a draw that can be picked (``pick``) is recorded again into the pick pass.  Opaque draws
 follow the lit shapes' in the colour pass; draws that blend are ordered farthest first with the blended shapes.  A renderer that
 casts shadows answers ``shadow_draws`` for each shadow map with the light's view and clip matrices, and a node that casts takes part
 in the fitting of the maps as any caster does.  A renderer that raises is logged once and its node is drawn no more; the frame is
@@ -1328,6 +1329,37 @@ Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96): seven 
 are within 5 of 255, with a mean of 0.5 to 1.0 from the 8-bit rounding of each of the blends.  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
 run medians): 30,000 splats 7.77 ms on GL and 6.19 ms on WebGPU, 200,000 splats 40.8 ms and 36.7 ms.
 
+.. _webgpu-volumes:
+
+Volume rendering
+^^^^^^^^^^^^^^^^
+
+``VolumeData``, ``SegmentedVolumeData`` and ``IsoSurfaceVolumeData`` with every render style (:ref:`x3d-volume-rendering`) are drawn by ``passes/webgpuvolume.py`` with
+``shaders/volume.wgsl``, which follows ``volume.vert`` and ``volume.frag``.  The styles are generated from the same ``volumestyles.Plan`` that makes the GLSL
+(``passes/volumewgsl.py``: the block, the texture bindings and a function for each style, with the march and the lights hand-written in ``volume.wgsl``), so a plan
+that GL draws is drawn here by the same equations, palettes and transfer tables.  The module of a plan is made once for each ``Plan.signature`` and compiled with the node's first draw.
+
+* The box is drawn as its back faces with no depth test, and each fragment marches its ray as ``volume.frag`` does: the near and far points are unprojected with the GL
+  projection, the window's rows are counted from the bottom for the per-pixel jitter, and the samples fall where GL's do.  The block is the plan's values packed as std140 packs them
+  (an array of scalars is an array of ``vec4``), then the frame's display and fog, the count of lights and the lights as ``LightRecord.pack`` writes them.  A light whose ``global`` is false
+  is left out of the volumes outside its group (``NodeFrame.scopes``).  Each texture the styles read is a 3D ``rgba8unorm`` texture made from the node's pixels and kept while they are its pixels, read through the sampler
+  of its own node (a transfer table through a linear, clamped one).
+* A ray stops at the first opaque surface, which it reads from the frame's own depth buffer.  The depth buffer is a ``depth24plus`` texture, which cannot be copied, and a pass cannot sample the depth it writes, so a
+  volume is drawn in a pass that holds the depth read-only (``Frame.render_pass(depth_read_only=True)``, ``DepthOps.read_only``): the buffer is both the pass's depth attachment and a bound ``texture_depth_2d``, and nothing is copied.
+  A draw with ``NodeDraw.reads_depth`` makes ``plan_steps`` start a step of its own (``sampled``), so a frame with volumes has one more render pass for each run of volumes between the other transparent draws, and a frame
+  without them none.  In the drawings of a generated texture and a mirror the pass holds no depth to read and the volume is drawn without the opaque geometry's depth.
+* A volume is blended (straight alpha) with the transparent shapes, farthest origin first.  Where bloom is on its colour is written as the linear light the composite displays as it (``ld_untoned``).  A volume casts and receives no shadow.
+* A pick reaches the first sample where the volume is half opaque, as on GL: a ``NodeDraw.pick`` draws the march into the id and depth targets with the volume's place in the table of paths as its id and the hit's window depth
+  as the pixel's depth (``volume_pick_fragment``), the ray stopping at the opaque depth the colour pass holds, and a ray that never reaches half passes through.  A volume whose ``pickable`` is false is not drawn into the targets.
+* The layer nodes of a scene are drawn in each part of a layer stack and in each drawing of a generated texture (``PartState.restrict`` keeps them), a ``RenderedTexture``'s own ``scene`` among them.
+
+Parity with desktop GL (``tests/unit/webgpu_volume_scenes.py``, 96 by 96 on llvmpipe and lavapipe): 50 scenes (the three nodes and the ten styles in each arrangement the plan has: a transfer function of 1, 2 and 3 dimensions, boundary, edge and silhouette
+enhancement, cartoons of 1 to 4 steps with and without normals, tone mapping, shading by a directional, point and spot light and a scoped light, composed and blended styles with each weight function, maximum, minimum, mean and local maximum projections, segments with one off, isosurfaces
+of one, several and a stepped set of values, with gradients and with no style; and an opaque box in front of, around and behind a volume, a camera inside, a plane, a moved and turned volume, two volumes, a volume among blended shapes, fog, an orthographic and a tilted view, 4 voxels a side,
+a volume in a rendered texture and bloom) are within 2 of 255 with a mean under 0.45, except the bloom of a tone-mapped volume, whose halo is within 4 on 2% of the picture because the composite inverts a steep part of the tone curve.  The picks of eight scenes (25 points each) answer the same node and a depth within 1e-4.
+On the Radeon 8060S (1280 by 720, a ball of 128 voxels a side in a box 4 across about 6 from the camera, three alternating runs under the bench lock, median of the run medians): the default style 1.47 ms on GL and 1.04 ms on WebGPU,
+``ToneMappedVolumeStyle`` 1.86 and 1.17 ms, ``ShadedVolumeStyle`` 1.62 and 1.17 ms, an isosurface 1.27 and 1.07 ms, a maximum projection 2.42 and 1.36 ms.  The GL figures include the copy of the depth buffer.
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
@@ -1337,9 +1369,9 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 ``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
 :ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
-* Layers that make GL objects of their own (volumes: the nodes with ``ensure_gl``) draw through programs, buffers
-  and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain
-  vegetation, particles and Gaussian splats have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`).  A particle system is not clipped by ``ClipPlane`` nodes.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+* Layers that make GL objects of their own draw through programs, buffers
+  and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain,
+  vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  A particle system is not clipped by ``ClipPlane`` nodes.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
 * A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
   but the views' chrome itself is not drawn on a WebGPU window.
@@ -1630,7 +1662,8 @@ in flight, waiting for the GPU, as it does on GL.
   with the id in the draw's block, since a point's instance index is its place in the set.
   The fragment shades as a lit one does, so an alpha mask discards where it does and a cut-out cell
   is not picked.  Opaque, glass and blended surfaces are drawn alike: the nearest wins whether or not it blends.
-  A shape whose ``pickable`` is false is drawn with the id 0, and hides what is behind it.
+  A shape whose ``pickable`` is false is drawn with the id 0, and hides what is behind it.  A layer node that can be picked (a volume, :ref:`webgpu-volumes`) draws itself into the targets with its place in the
+  table as its id, and one whose ``pickable`` is false is left out.
 * The pointer's texel is read from each target: ``(x, y)`` counts up from the bottom left of the view as
   on GL.  The frame that drew the targets copies the texel under each event into a pooled staging buffer
   (``Frame.read_texels``, a copy of 4 bytes from each target for each event), and the buffer is mapped
