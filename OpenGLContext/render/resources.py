@@ -51,6 +51,7 @@ __all__ = [
     'disable_attribute',
     'finish',
     'flush',
+    'bind_context',
     'forget_context',
     'new_texture',
     'point_attribute',
@@ -58,6 +59,7 @@ __all__ = [
     'set_bound_attribute_divisor',
     'set_constant_attribute',
     'set_fixed_function_texturing',
+    'release_current_context',
     'share_context',
     'supports_image_copy',
     'texture_deleter',
@@ -234,6 +236,8 @@ class ResourceBackend(Protocol):
     def share_context(self, handle: Hashable, with_handle: Hashable) -> None: ...
     def context_identity(self) -> Hashable: ...
     def forget_context(self, handle: Hashable) -> None: ...
+    def bind_context(self, handle: Hashable) -> None: ...
+    def release_current_context(self) -> bool: ...
 
 
 def _current() -> ResourceBackend:
@@ -344,6 +348,16 @@ def context_identity() -> Hashable:
 def forget_context(handle: Hashable) -> None:
     """Drop what the binding holds for the context ``handle``, which is being destroyed."""
     _current().forget_context(handle)
+
+
+def bind_context(handle: Hashable) -> None:
+    """Tell the binding that the calling thread now draws through the context ``handle``, so it resolves entry points for that context."""
+    _current().bind_context(handle)
+
+
+def release_current_context() -> bool:
+    """Make no context current on the calling thread; ``True`` where a context was released."""
+    return _current().release_current_context()
 
 
 def set_fixed_function_texturing(kind: TextureKind, enabled: bool) -> None:

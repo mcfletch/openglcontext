@@ -110,6 +110,12 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
         """A function ``set(location, value)`` for loose uniforms of the GLSL type ``kind``."""
 
 
+    def list_extensions(self) -> list[bytes]:
+        """The names of the extensions the current context lists."""
+
+    def list_glu_extensions(self) -> list[bytes]:
+        """The names of the extensions the GLU library lists; empty where the API has no GLU."""
+
     def depth_probe(self) -> DepthProbe:
         """A new depth probe for the current context; see :mod:`OpenGLContext.render.depthprobe`."""
 

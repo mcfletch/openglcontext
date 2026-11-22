@@ -359,3 +359,15 @@ class TestUniformBlockLayout:
     def test_an_array_count_below_one_is_refused(self):
         with pytest.raises(ValueError, match='count'):
             UniformField('a', UniformType.FLOAT, count=0)
+
+
+class TestPrimitiveMode:
+    def test_each_topology_has_the_number_its_mode_names_it_by(self):
+        assert {topology: topology.mode for topology in PrimitiveTopology} == {
+            PrimitiveTopology.POINT_LIST: 0, PrimitiveTopology.LINE_LIST: 1,
+            PrimitiveTopology.LINE_LOOP: 2, PrimitiveTopology.LINE_STRIP: 3,
+            PrimitiveTopology.TRIANGLE_LIST: 4, PrimitiveTopology.TRIANGLE_STRIP: 5,
+            PrimitiveTopology.TRIANGLE_FAN: 6, PrimitiveTopology.PATCH_LIST: 14}
+
+    def test_the_mode_and_from_mode_are_inverses(self):
+        assert all(PrimitiveTopology.from_mode(topology.mode) is topology for topology in PrimitiveTopology)

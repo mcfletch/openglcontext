@@ -34,7 +34,6 @@ the Context exposes.
 # TYPE_CHECKING and written plainly rather than in quotes.
 from __future__ import annotations
 
-from OpenGL.GL import *
 from OpenGLContext.render import state as render_state
 from OpenGLContext import contextresources, texturecache, plugins, renderoptions
 from OpenGLContext.screenshot import ScreenshotMixin
@@ -891,7 +890,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """Create an extension manager for this context"""
         from OpenGLContext import extensionmanager
 
-        self.extensions = extensionmanager.ExtensionManager()
+        self.extensions = extensionmanager.ExtensionManager(self.backend)
 
     def setupDefaultEventCallbacks(self) -> None:
         """Setup common callbacks for the context
@@ -1658,15 +1657,13 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         thread, and the cost is one query where the context already current is
         its own.
         """
-        from OpenGL import platform
-
         try:
-            current = platform.PLATFORM.GetCurrentContext()
+            current = cast('render_backend.GLFamilyBackend', self.backend).context_key()
         except Exception:               # pragma: no cover - no GL at all
             return False
         if not current or sameContext(current, self._ownContext):
             return False
-        return bool(platform.PLATFORM.releaseCurrentContext())
+        return bool(cast('render_backend.GLFamilyBackend', self.backend).release_current_context())
 
     def bindContextResources(self, handle: Any = None) -> None:
         """Say that ``handle`` is the GL context this thread now draws through.
@@ -1683,9 +1680,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         if handle is None:
             return
         self._ownContext = handle
-        from OpenGL import _dispatch
-
-        _dispatch.make_current(handle)
+        cast('render_backend.GLFamilyBackend', self.backend).bind_context(handle)
 
     def releaseContextResources(self, handle: Any = None) -> None:
         """Say that this context is going away, **while it is still current**.
@@ -1706,17 +1701,16 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         that is current.  A window system that never named its handle
         (:meth:`bindContextResources`) is taken to have its context current.
         """
-        from OpenGL import _dispatch
-
+        backend = cast('render_backend.GLFamilyBackend', self.backend)
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
                            and (handle == own or sameContext(handle, own))):
             contextresources.context_lost()
             if handle is not None:
-                _dispatch.forget_context(handle)
+                backend.forget_context(handle)
             return
         contextresources.context_lost(contextresources.key_for(own))
-        _dispatch.forget_context(own)
+        backend.forget_context(own)
 
     @classmethod
     def ContextMainLoop(cls, *args: Any, **named: Any) -> Any:

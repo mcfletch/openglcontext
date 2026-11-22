@@ -21,7 +21,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from OpenGL.extensions import available
+from OpenGLContext.backends.windowing import available
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +54,7 @@ def set_swap_interval(interval: int) -> bool:
 
 def _glx(interval: int) -> bool:
     """GLX_EXT_swap_control, which is X11 with a desktop GL driver"""
-    from OpenGL import GLX
-    from OpenGL.GLX.EXT import swap_control
+    from OpenGLContext.backends.windowing.glx import GLX, swap_control
 
     if not available(swap_control.glXSwapIntervalEXT):
         return False
@@ -69,7 +68,7 @@ def _glx(interval: int) -> bool:
 
 def _egl(interval: int) -> bool:
     """eglSwapInterval, which is Wayland and X11-on-EGL alike"""
-    from OpenGL import EGL
+    from OpenGLContext.backends.windowing.egl import EGL
 
     display: Any = EGL.eglGetCurrentDisplay()
     if not display:

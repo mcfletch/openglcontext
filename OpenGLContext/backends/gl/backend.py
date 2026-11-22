@@ -9,7 +9,7 @@ from OpenGL.error import GLError
 from OpenGLContext.backends.common.driver import read_report
 from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gl import (
-    depthprobe, dialect, draws, immediate, programs, resources, shaders, targets, uniforms,
+    depthprobe, dialect, draws, extensions, immediate, programs, resources, shaders, targets, uniforms,
 )
 from OpenGLContext.render.capabilities import DriverReport
 
@@ -44,6 +44,9 @@ class GLBackend:
     set_program_point_size = staticmethod(immediate.set_program_point_size)
     set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
     set_srgb_framebuffer = staticmethod(immediate.set_srgb_framebuffer)
+
+    list_extensions = staticmethod(extensions.list_extensions)
+    list_glu_extensions = staticmethod(extensions.list_glu_extensions)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
 
@@ -80,6 +83,8 @@ class GLBackend:
     share_context = staticmethod(resources.share_context)
     context_identity = staticmethod(resources.context_identity)
     forget_context = staticmethod(resources.forget_context)
+    bind_context = staticmethod(resources.bind_context)
+    release_current_context = staticmethod(resources.release_current_context)
 
     #: The draw verbs and meshes, over this API's binding.
     draw_kit = draws.KIT

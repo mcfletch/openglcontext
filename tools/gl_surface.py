@@ -27,7 +27,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / 'OpenGLContext'
 BACKENDS = ('backends',)
 API_MODULES = ('OpenGL', 'wgpu')
-GL_NAME = re.compile(r'gl[A-Z]')
+#: ``glX`` is GLX, a windowing library; the other ``gl`` names are the GL family's.
+GL_NAME = re.compile(r'gl(?!X[A-Z])[A-Z]')
+#: Names that match ``GL_NAME`` and are not calls into an API: the window systems' ``glHandle`` answers a context's handle.
+NOT_API_CALLS = frozenset({'glHandle'})
 
 
 def imports_an_api(tree: ast.AST) -> bool:
@@ -142,7 +145,7 @@ def gl_calls(tree: ast.AST) -> list[str]:
             function = node.func
             name = (function.id if isinstance(function, ast.Name)
                     else function.attr if isinstance(function, ast.Attribute) else '')
-            if GL_NAME.match(name):
+            if GL_NAME.match(name) and name not in NOT_API_CALLS:
                 found.append(name)
     return found
 

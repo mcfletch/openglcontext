@@ -55,7 +55,7 @@ import logging
 from collections.abc import Hashable, Mapping, Sequence
 from typing import Any, Optional
 
-from OpenGL.WGL import offscreen as wgloffscreen
+from OpenGLContext.backends.windowing.wgl import offscreen as wgloffscreen
 
 from OpenGLContext import renderoptions
 from OpenGLContext.windowsystem.base import WindowSystem

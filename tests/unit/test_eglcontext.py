@@ -482,7 +482,7 @@ class TestFinishingAFrame:
 
     def test_it_flushes(self, monkeypatch):
         flushed = []
-        monkeypatch.setattr(eglwindowsystem, 'glFlush', lambda: flushed.append(True))
+        monkeypatch.setattr(eglwindowsystem.resources, 'flush', lambda: flushed.append(True))
         instance = _unopened()
         instance.SwapBuffers()
         assert flushed == [True]

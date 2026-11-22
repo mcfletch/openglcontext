@@ -37,6 +37,8 @@ import weakref
 from collections.abc import Callable, Hashable, Iterable
 from typing import Any, Optional
 
+from OpenGLContext.render import backend as render_backend
+
 log = logging.getLogger(__name__)
 
 __all__ = [
@@ -120,12 +122,10 @@ def context_key() -> Optional[ContextKey]:
 def _current_key() -> Optional[ContextKey]:
     """The key of the context current on this thread, or ``None``."""
     try:
-        from OpenGL import contextdata
-
-        handle = contextdata.getContext()
+        handle = render_backend.current().context_key()
     except Exception:
         return None
-    return ContextKey(handle, _ASKED)
+    return None if handle is None else ContextKey(handle, _ASKED)
 
 
 def key_for(handle: Hashable) -> ContextKey:

@@ -34,7 +34,7 @@ from OpenGLContext.events.wheel import WheelNotches
 from OpenGLContext.windowsystem.base import WarpedPointer, WindowSystem, wantsVSync
 
 try:
-    from OpenGL.Tk import ContextAttributes, GLFrame
+    from OpenGLContext.backends.windowing.tk import ContextAttributes, GLFrame
 except ImportError as err:              # pragma: no cover - an old PyOpenGL
     raise ImportError(
         "The Tk GL widget is required for the Tk window system; it needs "

@@ -14,8 +14,6 @@ import logging
 import warnings
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
-from OpenGL.plugins import Plugin
-
 from OpenGLContext import atomicfiles, plugins, renderoptions
 
 if TYPE_CHECKING:
@@ -138,7 +136,7 @@ class ContextConfigMixin:
     def getContextTypes(
         cls,
         type: type[plugins.Context] = plugins.InteractiveContext,
-    ) -> list[Plugin]:
+    ) -> list[plugins.Plugin]:
         """The registered per-window-system context classes, as plug-ins
 
         Deprecated: a context's window system is its definition's
@@ -149,7 +147,7 @@ class ContextConfigMixin:
             'Context.getContextTypes is deprecated; the window systems are '
             'OpenGLContext.windowsystem.registered()',
             DeprecationWarning, stacklevel=2)
-        registered: list[Plugin] = type.all()
+        registered: list[plugins.Plugin] = type.all()
         return registered
 
     @classmethod

@@ -69,10 +69,9 @@ import threading
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from typing import Any, Literal, Optional
 
-from OpenGL import EGL
-from OpenGL.EGL.devices import DeviceInfo, devices
-from OpenGL.EGL.EXT.platform_base import eglGetPlatformDisplayEXT
-from OpenGL.EGL.EXT.platform_device import EGL_PLATFORM_DEVICE_EXT
+from OpenGLContext.backends.windowing.egl import (
+    EGL, EGL_PLATFORM_DEVICE_EXT, DeviceInfo, devices, eglGetPlatformDisplayEXT,
+)
 
 from OpenGLContext import backends, renderoptions
 from OpenGLContext.render import backend as render_backend

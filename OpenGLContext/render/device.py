@@ -365,12 +365,19 @@ class PrimitiveTopology(enum.Enum):
         except KeyError:
             raise ValueError('%r is not a primitive mode' % (mode,)) from None
 
+    @property
+    def mode(self) -> int:
+        """The number a geometry names this topology by: glTF's primitive mode, which is also the GL family's."""
+        return _MODE_NUMBERS[self]
+
 
 _PRIMITIVE_MODES = {
     0: PrimitiveTopology.POINT_LIST, 1: PrimitiveTopology.LINE_LIST, 2: PrimitiveTopology.LINE_LOOP,
     3: PrimitiveTopology.LINE_STRIP, 4: PrimitiveTopology.TRIANGLE_LIST, 5: PrimitiveTopology.TRIANGLE_STRIP,
     6: PrimitiveTopology.TRIANGLE_FAN, 14: PrimitiveTopology.PATCH_LIST,
 }
+
+_MODE_NUMBERS = {topology: number for number, topology in _PRIMITIVE_MODES.items()}
 
 _INDEX_TYPES = {5123: IndexFormat.UINT16, 5125: IndexFormat.UINT32}
 

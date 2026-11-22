@@ -156,3 +156,56 @@ class TestClipDistances:
         immediate.set_clip_distances(0, 1)
         assert not bool(api.glIsEnabled(first))
         assert api.glGetError() == api.GL_NO_ERROR
+
+
+class TestContextHandle:
+    def test_the_current_context_is_named_and_other_threads_have_none(self, backend):
+        import threading
+
+        handle = backend.context_key()
+        assert handle is not None
+        seen = []
+        thread = threading.Thread(target=lambda: seen.append(backend.context_key()))
+        thread.start()
+        thread.join()
+        assert seen == [None]
+
+    def test_binding_the_current_handle_changes_nothing(self, backend, api):
+        backend.bind_context(backend.context_key())
+        assert api.glGetError() == api.GL_NO_ERROR
+
+    def test_releasing_in_a_thread_with_no_context_leaves_this_thread_current(self, backend):
+        import threading
+
+        handle = backend.context_key()
+        answered = []
+        thread = threading.Thread(target=lambda: answered.append(backend.release_current_context()))
+        thread.start()
+        thread.join()
+        assert isinstance(answered[0], bool)
+        assert backend.context_key() == handle
+
+
+class TestExtensionNames:
+    def test_the_names_are_the_capabilities_extensions_as_bytes(self, backend):
+        names = backend.list_extensions()
+        assert all(isinstance(name, bytes) for name in names)
+        assert {name.decode() for name in names} == capabilities.RenderCapabilities.detect().extensions
+
+    def test_the_glu_names_are_a_list_and_es_has_none(self, backend):
+        names = backend.list_glu_extensions()
+        assert isinstance(names, list)
+        if backend.api == 'gles':
+            assert names == []
+
+    def test_the_manager_lists_what_its_backend_does(self, backend):
+        from OpenGLContext.extensionmanager import ExtensionManager
+
+        manager = ExtensionManager(backend)
+        assert manager.listGL() == backend.list_extensions()
+        assert manager.listGLU() == backend.list_glu_extensions()
+
+    def test_a_backend_with_no_listing_has_no_extensions(self):
+        from OpenGLContext.extensionmanager import ExtensionManager
+
+        assert ExtensionManager(object()).listGL() == []

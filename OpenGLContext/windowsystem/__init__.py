@@ -22,7 +22,7 @@ import sys
 from collections.abc import Callable, Iterable, Sequence
 from typing import Optional
 
-from OpenGL.plugins import importByName
+from OpenGLContext.plugins import importByName
 
 from OpenGLContext import plugins
 from OpenGLContext.windowsystem.base import WindowSystem

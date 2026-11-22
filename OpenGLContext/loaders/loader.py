@@ -18,7 +18,7 @@ from urllib.request import url2pathname
 from io import BytesIO
 from collections.abc import Sequence
 from typing import Any, ClassVar, IO, Optional
-from OpenGL._bytes import as_8_bit
+from OpenGLContext.textconv import as_bytes
 from OpenGLContext.loaders.resolver import (
     CheckedURL,
     Resolver,
@@ -221,7 +221,7 @@ class _Loader(object):
                 raise ValueError("Invalid character in resource url: %s" % (url,))
             name = "OpenGLContext.resources.%s" % (resource,)
             module = __import__(name, {}, {}, name.split("."))
-            return (url, BytesIO(as_8_bit(module.data)), module.source, None)
+            return (url, BytesIO(as_bytes(module.data)), module.source, None)
         scheme = url_scheme(url)
         if scheme in _ALLOWED_URL_SCHEMES:
             log.debug("download: %s", url)
