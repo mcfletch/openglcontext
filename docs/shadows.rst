@@ -449,7 +449,12 @@ Implementation Notes
 Shadow storage is pooled in immutable depth textures, allocated once with
 ``glTexStorage*``: a 2D array holding all spot maps and directional cascades
 (``ShadowMapArray``), and a cube-map array (or a single-cube fallback) for
-point lights (``passes/shadowmap.py``). The depth textures use hardware
+point lights (``passes/shadowmap.py``). The 2D array has the layers the casting
+lights use: slot ``s`` of a directional light takes layers ``s * 4`` up to its cascades (at most the
+pinned or VRAM-budgeted count) and a spot light takes layer ``s * 4``, so a scene with one sun and two
+cascades allocates two layers where the shader's slot arithmetic could address sixteen. A driver works
+over every layer of an array it samples after drawing into it, and the array grows, with the maps made
+again, when a light that needs more is added. The depth textures use hardware
 comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
 sampler does the 2×2 PCF tap and the shader adds only the extra taps. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each

@@ -251,6 +251,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             self._caster_points = occluder_points
 
         max_slots = min(caps.max_shadow_lights(), shader.MAX_SHADOW_LIGHTS)
+        self._reserveLayers(self._layersNeeded(caps, max_slots))
         # A light zones confine to their shapes has no shadow to draw while
         # none of those shapes is in view.
         zoned = getattr(self, 'zoneLightSeen', None)
@@ -280,6 +281,38 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 binding['intensity'] = shadow_intensity(light_node)
                 self._shadow_bindings.append(binding)
                 slot += 1
+
+    def _layersNeeded(self, caps: ShadowCapabilities, max_slots: int) -> int:
+        """The layers of the shared depth array the lights that cast a shadow use
+
+        Slot ``s`` of a directional light uses the layers ``s * MAX_CASCADES`` up to its cascades, which are
+        at most :meth:`_cascadeCeiling`, and that of a spot light the layer ``s * MAX_CASCADES``. Every light
+        that could take a slot is counted, which is the most the frame can use.
+        """
+        shader = self.shader_program
+        assert shader is not None  # a pass that draws shadows has its program
+        ceiling = self._cascadeCeiling()
+        needed = 0
+        slot = 0
+        light_index = -1
+        for path in self.layerPaths(nodetypes.Light):
+            light_node = path[-1]
+            if not getattr(light_node, 'on', True):
+                continue
+            light_index += 1
+            if light_index >= shader.MAX_LIGHTS:
+                break
+            if slot >= max_slots or not self._castsShadow(light_node, caps):
+                continue
+            if isinstance(light_node, light_module.DirectionalLight):
+                used = ceiling
+            elif isinstance(light_node, light_module.SpotLight):
+                used = 1
+            else:
+                used = 0
+            needed = max(needed, slot * shader.MAX_CASCADES + used)
+            slot += 1
+        return needed
 
     def _visibleCasters(self, toRender: list) -> tuple[list, Optional[np.ndarray]]:
         """The camera-visible records that cast a shadow, and their world points for fitting the cascades
