@@ -12,7 +12,9 @@ only sets up the VAO and issues the draw.
 """
 from __future__ import annotations
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import immediate, resources
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 from OpenGLContext.render.device import BufferUsage
 import weakref
 from collections.abc import Callable
@@ -23,8 +25,6 @@ import numpy as np
 from OpenGL.GL import (
     GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN, GL_POINTS, GL_UNSIGNED_INT,
     GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP,
-    GL_CCW, GL_CW,
-    glDrawElements, glDrawArrays,
 )
 from pydispatch import dispatcher
 from vrml import node, field
@@ -1221,7 +1221,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         mesh is wound the right way round and a double-sided one leaves
         culling as the record says.
         """
-        from OpenGL import GL
+        compat = render_compat.of_mode(mode)
         positions, normals = self.positions, self.normals
         assert positions is not None, 'render draws nothing without positions'
         if self.is_deformable:
@@ -1232,38 +1232,35 @@ class PBRMesh(x3d.X3DGeometryNode):
                 normals = np.ascontiguousarray(posed_normals, dtype=np.float32)
         resources.unbind_buffer(BufferUsage.VERTEX)
         resources.unbind_buffer(BufferUsage.INDEX)
-        arrays = [GL.GL_VERTEX_ARRAY]
-        GL.glVertexPointer(3, GL.GL_FLOAT, 0, positions)
+        arrays = [ArrayKind.VERTEX]
+        compat.set_array(ArrayKind.VERTEX, positions, 3)
         if normals is not None:
-            arrays.append(GL.GL_NORMAL_ARRAY)
-            GL.glNormalPointer(GL.GL_FLOAT, 0, normals)
+            arrays.append(ArrayKind.NORMAL)
+            compat.set_array(ArrayKind.NORMAL, normals)
         if textured and self.texcoords is not None:
-            arrays.append(GL.GL_TEXTURE_COORD_ARRAY)
-            GL.glTexCoordPointer(2, GL.GL_FLOAT, 0, self.texcoords)
+            arrays.append(ArrayKind.TEXCOORD)
+            compat.set_array(ArrayKind.TEXCOORD, self.texcoords, 2)
         if self.colors is not None:
-            arrays.append(GL.GL_COLOR_ARRAY)
-            GL.glColorPointer(4, GL.GL_FLOAT, 0, self.colors)
-            GL.glColorMaterial(GL.GL_FRONT_AND_BACK, GL.GL_AMBIENT_AND_DIFFUSE)
-            GL.glEnable(GL.GL_COLOR_MATERIAL)
+            arrays.append(ArrayKind.COLOR)
+            compat.set_array(ArrayKind.COLOR, self.colors, 4)
+            compat.color_material(MaterialComponent.AMBIENT_AND_DIFFUSE)
+            compat.enable(Feature.COLOR_MATERIAL)
         self._apply_draw_state(mode)
         two_sided = not self._wants_cull(mode)
         if two_sided:
-            GL.glLightModeli(GL.GL_LIGHT_MODEL_TWO_SIDE, GL.GL_TRUE)
-        for array in arrays:
-            GL.glEnableClientState(array)
+            compat.light_model(two_sided=True)
         try:
+            primitive = Primitive.of(self.draw_mode)
             if self.indices is not None:
-                GL.glDrawElements(self.draw_mode, len(self.indices),
-                                  GL.GL_UNSIGNED_INT, self.indices)
+                compat.draw_elements(primitive, self.indices)
             else:
-                GL.glDrawArrays(self.draw_mode, 0, len(positions))
+                compat.draw_arrays(primitive, 0, len(positions))
         finally:
-            for array in arrays:
-                GL.glDisableClientState(array)
+            compat.disable_arrays(*arrays)
             if self.colors is not None:
-                GL.glDisable(GL.GL_COLOR_MATERIAL)
+                compat.disable(Feature.COLOR_MATERIAL)
             if two_sided:
-                GL.glLightModeli(GL.GL_LIGHT_MODEL_TWO_SIDE, GL.GL_FALSE)
+                compat.light_model(two_sided=False)
         return 1
 
     # -- skinning -----------------------------------------------------------

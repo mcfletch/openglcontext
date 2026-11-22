@@ -1,6 +1,7 @@
 """Display lists, the raster position, bitmaps, pixels and the toolkit's bitmap fonts; see :mod:`OpenGLContext.render.compat`."""
 from __future__ import annotations
 
+import functools
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ __all__ = [
     'draw_pixels',
     'draw_solid_teapot',
     'draw_wire_teapot',
+    'glut_teapot_available',
     'end_list',
     'move_raster',
     'set_pixel_alignment',
@@ -89,6 +91,15 @@ def draw_bitmap_font_character(font: Any, character: int) -> None:
     from OpenGL import GLUT  # noqa: PLC0415 GLUT is imported where a GLUT font is asked for
 
     GLUT.glutBitmapCharacter(font, character)
+
+
+@functools.cache
+def glut_teapot_available() -> bool:
+    try:
+        from OpenGL.GLUT import glutSolidTeapot  # noqa: F401, PLC0415 asked for the answer; GLUT is imported where a teapot is
+    except ImportError:
+        return False
+    return True
 
 
 def draw_solid_teapot(size: float) -> None:

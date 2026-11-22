@@ -90,6 +90,7 @@ class GLCompat:
     set_pixel_alignment = staticmethod(lists.set_pixel_alignment)
     bitmap_font_width = staticmethod(lists.bitmap_font_width)
     draw_bitmap_font_character = staticmethod(lists.draw_bitmap_font_character)
+    glut_teapot_available = staticmethod(lists.glut_teapot_available)
     draw_solid_teapot = staticmethod(lists.draw_solid_teapot)
     draw_wire_teapot = staticmethod(lists.draw_wire_teapot)
 

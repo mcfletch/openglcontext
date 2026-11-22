@@ -396,7 +396,7 @@ def pipeline_cache(mode: Any) -> Any:
     return held if held is not None else render_state.cache()
 
 
-def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
+def set_cull_state(mode: Any, enabled: bool, front_face: Any) -> None:
     """Set face culling and winding for the next draw, if they are not already.
 
     The cache of what the context has belongs to the context (:mod:`OpenGLContext.render.state`),
@@ -411,7 +411,8 @@ def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
         enabled = True
         culled = CullMode.FRONT if drawn == GL_BACK else CullMode.BACK
     pipeline_cache(mode).set_cull(
-        culled if enabled else CullMode.NONE, FrontFace.CW if front_face == GL_CW else FrontFace.CCW)
+        culled if enabled else CullMode.NONE,
+        front_face if isinstance(front_face, FrontFace) else FrontFace.CW if front_face == GL_CW else FrontFace.CCW)
 
 
 def forget_cull_state(mode: Any) -> None:

@@ -258,6 +258,11 @@ class IndexFormat(enum.Enum):
         """The bytes one index takes."""
         return 2 if self is IndexFormat.UINT16 else 4
 
+    @property
+    def component_type(self) -> int:
+        """The format as glTF numbers a component type: 5123 unsigned short, 5125 unsigned int."""
+        return 5123 if self is IndexFormat.UINT16 else 5125
+
     @classmethod
     def from_component_type(cls, code: int) -> IndexFormat:
         """The index format of a component type as glTF numbers them (and the GL family does): 5123 unsigned short, 5125 unsigned int

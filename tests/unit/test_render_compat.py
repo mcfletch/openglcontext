@@ -106,6 +106,20 @@ class TestMatrices:
             compat.mult_matrix(matrix.astype(dtype))
             assert current_matrix(GL.GL_MODELVIEW_MATRIX)[3, 0] == 4.0
 
+    @pytest.mark.parametrize('dtype', ['d', 'f'])
+    @pytest.mark.parametrize('multiply', [False, True])
+    def test_a_matrix_of_either_precision_loads_without_a_copy(self, compat, dtype, multiply):
+        """Path matrices are float64 and core's camera-relative ones float32; neither is copied"""
+        import OpenGL  # noqa: PLC0415 the copy switch is the module's own
+        matrix = np.arange(16, dtype=dtype).reshape(4, 4) + 1
+        was, OpenGL.ERROR_ON_COPY = OpenGL.ERROR_ON_COPY, True
+        try:
+            compat.load_identity()
+            (compat.mult_matrix if multiply else compat.load_matrix)(matrix)
+        finally:
+            OpenGL.ERROR_ON_COPY = was
+        assert current_matrix(GL.GL_MODELVIEW_MATRIX) == pytest.approx(matrix.astype('d'))
+
     def test_stacks_are_separate(self, compat):
         compat.matrix_mode(MatrixStack.TEXTURE)
         compat.load_identity()

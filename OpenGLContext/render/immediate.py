@@ -11,6 +11,7 @@ without it.  :func:`polygon_mode` is the case: OpenGL ES draws filled triangles 
 """
 from __future__ import annotations
 
+import enum
 import logging
 from typing import Optional
 
@@ -22,6 +23,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 log = logging.getLogger(__name__)
 
 __all__ = [
+    'PolygonMode',
     'depth_range',
     'draw_to_attachments',
     'polygon_mode',
@@ -37,6 +39,18 @@ __all__ = [
     'set_program_point_size',
     'set_seamless_cube_maps',
 ]
+
+class PolygonMode(enum.IntEnum):
+    """How :func:`polygon_mode` draws polygons.
+
+    The values are the numbers the GL family gives ``GL_POINT``, ``GL_LINE`` and ``GL_FILL``,
+    which the function takes in their place.
+    """
+
+    POINT = 0x1B00
+    LINE = 0x1B01
+    FILL = 0x1B02
+
 
 #: What has been reported already, as ``(api, version, what)``.
 _REPORTED: set[tuple] = set()
@@ -111,7 +125,7 @@ def read_texture_rgba(
 
 
 def polygon_mode(mode: int) -> bool:
-    """Draw front and back faces as ``mode`` (``GL_FILL``, ``GL_LINE`` or ``GL_POINT``); answers whether it was done."""
+    """Draw front and back faces as ``mode`` (a :class:`PolygonMode`, or the number the GL family gives ``GL_FILL``, ``GL_LINE`` or ``GL_POINT``); answers whether it was done."""
     return _backend.current_gl().polygon_mode(mode)
 
 

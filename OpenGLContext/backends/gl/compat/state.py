@@ -6,7 +6,9 @@ from typing import Any
 
 from OpenGL import GL
 from OpenGL.GL import glDisable, glEnable
-from OpenGL.extensions import available
+from OpenGL.extensions import alternate, available
+from OpenGL.GL.ARB.point_parameters import glPointParameterfARB, glPointParameterfvARB
+from OpenGL.GL.EXT.point_parameters import glPointParameterfEXT, glPointParameterfvEXT
 
 from OpenGLContext.render.compat import Face, Feature, StateGroup
 
@@ -153,12 +155,17 @@ def set_polygon_stipple(pattern: Any) -> None:
     GL.glPolygonStipple(pattern)
 
 
-def set_point_attenuation(minimum: float, maximum: float, distance: Sequence[float]) -> None:
-    if not available(GL.glPointParameterf):
+#: Point parameters are core from 1.4; older drivers offer them as an ARB or EXT extension.
+_POINT_PARAMETER = alternate(GL.glPointParameterf, glPointParameterfARB, glPointParameterfEXT)
+_POINT_PARAMETER_V = alternate(GL.glPointParameterfv, glPointParameterfvARB, glPointParameterfvEXT)
+
+
+def set_point_attenuation(minimum: float, maximum: float, distance: Any) -> None:
+    if not available(_POINT_PARAMETER):
         return
-    GL.glPointParameterf(GL.GL_POINT_SIZE_MIN, minimum)
-    GL.glPointParameterf(GL.GL_POINT_SIZE_MAX, maximum)
-    GL.glPointParameterfv(GL.GL_POINT_DISTANCE_ATTENUATION, distance)
+    _POINT_PARAMETER(GL.GL_POINT_SIZE_MIN, minimum)
+    _POINT_PARAMETER(GL.GL_POINT_SIZE_MAX, maximum)
+    _POINT_PARAMETER_V(GL.GL_POINT_DISTANCE_ATTENUATION, distance)
 
 
 def set_point_sprite(enabled: bool) -> None:

@@ -46,6 +46,8 @@ from vrml import field, node, protofunctions
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import ArrayKind, Primitive
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.frommesh import mesh_from_primitive
 
@@ -146,22 +148,15 @@ class SweptGeometry(nodetypes.Geometry, node.Node):
         if getattr(mode, 'shader_mode', False):
             return int(built.render(visible=visible, lit=lit, textured=textured,
                                     transparent=transparent, mode=mode))
-        return self._render_legacy(built, lit=lit, textured=textured)
+        return self._render_legacy(built, lit=lit, textured=textured, mode=mode)
 
-    def _render_legacy(self, built: Any, lit: int = 1, textured: int = 1) -> int:
+    def _render_legacy(self, built: Any, lit: int = 1, textured: int = 1, mode: Any = None) -> int:
         """Fixed-function draw of the generated arrays, through vertex buffers.
 
         The buffers are built once and hung on the mesh, so a compatibility
         profile pays the upload once rather than streaming the arrays every
         frame.
         """
-        from OpenGL.GL import (
-            GL_FLOAT, GL_NORMAL_ARRAY,
-            GL_TEXTURE_COORD_ARRAY, GL_TRIANGLES, GL_UNSIGNED_INT,
-            GL_VERTEX_ARRAY, glDisableClientState, glDrawElements,
-            glEnableClientState, glNormalPointer, glTexCoordPointer,
-            glVertexPointer,
-        )
         from OpenGLContext.render import resources
         from OpenGLContext.render.device import BufferUsage
 
@@ -179,31 +174,28 @@ class SweptGeometry(nodetypes.Geometry, node.Node):
 
         normals = buffers.get('normals') if lit else None
         texcoords = buffers.get('texcoords') if textured else None
+        compat = render_compat.of_mode(mode)
         buffers['positions'].bind()
         try:
-            glEnableClientState(GL_VERTEX_ARRAY)
-            glVertexPointer(3, GL_FLOAT, 0, buffers['positions'])
+            compat.set_array(ArrayKind.VERTEX, buffers['positions'], 3)
             if normals is not None:
                 normals.bind()
-                glEnableClientState(GL_NORMAL_ARRAY)
-                glNormalPointer(GL_FLOAT, 0, normals)
+                compat.set_array(ArrayKind.NORMAL, normals)
             if texcoords is not None:
                 texcoords.bind()
-                glEnableClientState(GL_TEXTURE_COORD_ARRAY)
-                glTexCoordPointer(2, GL_FLOAT, 0, texcoords)
+                compat.set_array(ArrayKind.TEXCOORD, texcoords, 2)
             buffers['indices'].bind()
             try:
-                glDrawElements(GL_TRIANGLES, len(built.indices),
-                               GL_UNSIGNED_INT, buffers['indices'])
+                compat.draw_elements(Primitive.TRIANGLES, buffers['indices'], len(built.indices))
             finally:
                 buffers['indices'].unbind()
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays(ArrayKind.VERTEX)
             if normals is not None:
-                glDisableClientState(GL_NORMAL_ARRAY)
+                compat.disable_arrays(ArrayKind.NORMAL)
                 normals.unbind()
             if texcoords is not None:
-                glDisableClientState(GL_TEXTURE_COORD_ARRAY)
+                compat.disable_arrays(ArrayKind.TEXCOORD)
                 texcoords.unbind()
             buffers['positions'].unbind()
         return 1

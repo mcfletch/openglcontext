@@ -272,7 +272,7 @@ class Compat(Protocol):
     def set_polygon_stipple(self, pattern: Any) -> None:
         """Stipple filled polygons by ``pattern``, a 32 by 32 bit mask as 128 bytes."""
 
-    def set_point_attenuation(self, minimum: float, maximum: float, distance: Sequence[float]) -> None:
+    def set_point_attenuation(self, minimum: float, maximum: float, distance: Any) -> None:
         """Size points by distance: clamp to ``minimum`` and ``maximum``, scale by the three ``distance`` coefficients."""
 
     def set_point_sprite(self, enabled: bool) -> None:
@@ -406,7 +406,12 @@ class Compat(Protocol):
     def draw_bitmap_font_character(self, font: Any, character: int) -> None:
         """Draw ``character`` of the toolkit's bitmap ``font`` at the raster position and advance it."""
 
-    def draw_solid_teapot(self, size: float) -> None: ...
+    def glut_teapot_available(self) -> bool:
+        """Whether GLUT is installed to draw its teapot."""
+
+    def draw_solid_teapot(self, size: float) -> None:
+        """Draw GLUT's filled teapot, ``size`` across its body; ``ImportError`` where GLUT is not installed."""
+
     def draw_wire_teapot(self, size: float) -> None: ...
 
 

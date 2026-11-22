@@ -12,10 +12,8 @@ from collections.abc import Iterator
 from typing import Any, Optional
 
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
 # PyOpenGL generates the type-inferring entry points at import time, so
 # they need naming to be seen.
-from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
 
 from vrml import cache
 from vrml import field, protofunctions, node
@@ -23,7 +21,9 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import glstate, tonemapping
+from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render import targets as render_targets
@@ -145,45 +145,43 @@ class _SphereBackground( object ):
         colorSet = self.colorSet()
         if len(colorSet):
             vertices, colors = self.buildSphere( colorSet )
-            glstate.multiply_matrix( mode.matrix )
+            compat = render_compat.of_mode(mode)
+            compat.mult_matrix( mode.matrix )
             first = displaylist.DisplayList()
             first.start()
             try:
-                glVertexPointerf(vertices)
-                glColorPointerf ( colors )
-                glEnableClientState( GL_VERTEX_ARRAY )
-                glEnableClientState( GL_COLOR_ARRAY )
-                glDrawArrays( GL_TRIANGLE_STRIP, 0, len(vertices))
+                compat.set_array( ArrayKind.VERTEX, vertices, 3 )
+                compat.set_array( ArrayKind.COLOR, colors, 3 )
+                compat.draw_arrays( Primitive.TRIANGLE_STRIP, 0, len(vertices))
             finally:
                 first.end()
             second = displaylist.DisplayList()
             second.start()
             try:
-                glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
+                compat.color_material( MaterialComponent.AMBIENT_AND_DIFFUSE )
                 # The sphere has a radius of one about the eye, and a camera's
                 # near plane may be further off than that; clamping depth
                 # rather than clipping at the planes draws it whatever they are.
-                glEnable( GL_DEPTH_CLAMP )
-                glDisable( GL_DEPTH_TEST ) # we don't want to do anything with the depth buffer...
-                glDisable( GL_LIGHTING )
-                glEnable( GL_COLOR_MATERIAL )
-                glDisable( GL_CULL_FACE )
+                compat.enable( Feature.DEPTH_CLAMP )
+                compat.disable( Feature.DEPTH_TEST ) # we don't want to do anything with the depth buffer...
+                compat.disable( Feature.LIGHTING )
+                compat.enable( Feature.COLOR_MATERIAL )
+                compat.disable( Feature.CULL_FACE )
                 
                 for _index in range( int(SEGMENTS) ):
                     first()
-                    glRotated( 360.0/SEGMENTS, 0,1,0)
-                glDisableClientState( GL_VERTEX_ARRAY )
-                glDisableClientState( GL_COLOR_ARRAY )
+                    compat.rotate( 360.0/SEGMENTS, 0,1,0)
+                compat.disable_arrays( ArrayKind.VERTEX, ArrayKind.COLOR )
                 # now, completely wipe out the depth buffer, so this appears as a "background"... no idea how expensive this is
                 render_targets.clear(depth=1.0)
 
-                glDisable( GL_DEPTH_CLAMP )
-                glEnable( GL_DEPTH_TEST )
-                glEnable( GL_LIGHTING )
-                glColor( 0.0,0.0,0.0)
-                glDisable( GL_COLOR_MATERIAL )
-                glEnable( GL_CULL_FACE )
-                glFrontFace( GL_CCW )
+                compat.disable( Feature.DEPTH_CLAMP )
+                compat.enable( Feature.DEPTH_TEST )
+                compat.enable( Feature.LIGHTING )
+                compat.set_color( 0.0,0.0,0.0)
+                compat.disable( Feature.COLOR_MATERIAL )
+                compat.enable( Feature.CULL_FACE )
+                compat.set_front_face( False )
                 
                 holder = mode.cache.holder(self, (first, second), LEGACY_CACHE_KEY)
                 for field in protofunctions.getFields( self ):
