@@ -460,6 +460,14 @@ class Frame(abc.ABC):
         source.  Nothing is read until the frame is submitted; see :class:`Readback`.
         """
 
+    def copy_buffer(self, source: Buffer, destination: Buffer, size: int, source_offset: int = 0,
+                    destination_offset: int = 0) -> None:
+        """Copy ``size`` bytes of ``source`` from ``source_offset`` to ``destination`` at ``destination_offset``, after the passes recorded so far.
+
+        The source is a copy source, and the size and both offsets are multiples of 4 inside their buffers.
+        """
+        raise DeviceUnavailable('this device has no buffer copies')
+
     @abc.abstractmethod
     def copy_texture(self, source: Texture, destination: Texture, width: int, height: int,
                      source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
@@ -554,6 +562,8 @@ class Device(abc.ABC):
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
     storage_limit: int
+    #: The most storage buffers the bind groups of one shader stage can show it; the 8 every WebGPU device has.
+    storage_stage_limit: int = 8
 
     def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
         """A compute pipeline; :class:`DeviceUnavailable` where the device has no compute."""

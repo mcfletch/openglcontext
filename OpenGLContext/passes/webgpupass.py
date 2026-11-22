@@ -2909,12 +2909,20 @@ class WebGPUPass:
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
         if self._skin is None:
+            if self._device is None:
+                # Asked for before the first frame, as a crowd does; the window system's device is the frame's.
+                self._device = self.context.windowsystem.device
             assert self._device is not None
             self._skin = webgpuskin.SkinPalette(self._device)
         return self._skin
 
     def joint_base(self, geometry: Any) -> Optional[int]:
-        """The first joint of ``geometry``'s range of the palette, its pose written there; None for a mesh not yet posed."""
+        """The first joint of ``geometry``'s range of the palette, its pose written there; None for a mesh not yet posed.
+
+        The range of a mesh whose pose a compute pass writes (``Crowd``) is not written here.
+        """
+        if geometry.skin_is_computed:
+            return self.skin_palette().reserved_base(geometry)
         matrices = geometry.skin_matrices
         if matrices is None:
             return None

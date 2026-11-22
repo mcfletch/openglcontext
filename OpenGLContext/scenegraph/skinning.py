@@ -25,7 +25,7 @@ column vector by it is the row-vector transform.
 from __future__ import annotations
 
 import weakref
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 import numpy as np
 from OpenGLContext.render import resources
@@ -33,7 +33,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 
 __all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
-           'gpu_skinning_is_enabled', 'palette_for', 'palette_supported']
+           'RangedPalette', 'api_of', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
 
 #: Floats per joint matrix in the palette (four RGBA32F texels).
 MATRIX_FLOATS = 16
@@ -216,6 +216,12 @@ def _palette_owner(mesh: Any) -> Any:
     return mesh
 
 
+def api_of(mode: Any) -> str:
+    """The graphics API of the context ``mode`` is, or belongs to: ``'gl'``, ``'gles'`` or ``'webgpu'``."""
+    target = getattr(mode, 'context', None) or mode
+    return str(getattr(getattr(target, 'contextDefinition', None), 'api', 'gl'))
+
+
 def palette_for(mode: Any) -> Optional[JointPalette]:
     """The context's joint palette, made on first ask; None where it cannot be.
 
@@ -238,3 +244,31 @@ def palette_for(mode: Any) -> Optional[JointPalette]:
     except Exception:       # pragma: no cover - a mode that refuses attributes
         pass
     return palette
+
+
+class RangedPalette(Protocol):
+    """What a mesh and a compute skeleton ask of a joint palette whichever API owns it."""
+
+    @property
+    def buffer(self) -> Any:
+        """The device buffer the matrices are in, which a compute shader writes."""
+
+    def reserve(self, owner: Any, joints: int) -> int:
+        """The first joint of ``owner``'s range of ``joints``, made on first ask."""
+
+    def reserved_base(self, owner: Any) -> Optional[int]:
+        """The range ``owner`` holds, or None if it holds none."""
+
+
+def ranges_for(mode: Any) -> Optional[RangedPalette]:
+    """The joint palette of the context ``mode`` is or belongs to, whatever its API; None where it has none.
+
+    On WebGPU the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the pass keeps; on GL
+    :func:`palette_for`.
+    """
+    target = getattr(mode, 'context', None) or mode
+    if api_of(target) == 'webgpu':
+        from OpenGLContext.passes.renderpass import webgpu_pass
+        palette: RangedPalette = webgpu_pass(target).skin_palette()
+        return palette
+    return palette_for(mode)

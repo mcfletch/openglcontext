@@ -1081,6 +1081,19 @@ or an attachment whose transform is read) is blended in numpy instead, with
 the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
 figure in numpy.
 
+On a WebGPU context (``api='webgpu'``) the same work runs in WGSL compute
+passes (``shaders/pose_blend.wgsl``, ``skeleton_world.wgsl``,
+``skeleton_palette.wgsl``) over the same tables and with the same dispatches,
+and the palettes are written into the device's joint palette, the storage
+buffer the skinned vertex stage reads (:ref:`webgpu-skinning`). A crowd is
+given the context in ``update(dt, mode=context)``, as on GL, and chooses the
+implementation by the context's API. ``OPENGLCONTEXT_GPU_SKELETON=0`` and
+``OPENGLCONTEXT_GPU_BLEND=0`` switch it off in the same way. The blend binds ten
+storage buffers to one stage, so a device that allows fewer than ten
+(``Device.storage_stage_limit``) keeps the blend in numpy and composes the
+skeletons on the device. A pose is held to the numpy pose to 1e-5 and a palette
+to 1e-5, as on GL.
+
 Figures of one build that share their rest-pose geometry are drawn as a single
 instanced call, each instance using its own range of the palette, so a crowd
 takes a handful of draws, not one per figure. The environment variables above
