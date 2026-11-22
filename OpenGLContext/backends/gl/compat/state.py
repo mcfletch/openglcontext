@@ -68,18 +68,14 @@ _BLEND_FACTORS = {
     'one': GL.GL_ONE, 'zero': GL.GL_ZERO,
 }
 
-#: The bits of an attribute push that every group asks for, so the common ones are made once.
-_ALL_BITS = GL.GL_ALL_ATTRIB_BITS
+#: The API's bits for each combination of groups a caller has pushed, made at the first push of it.
+_BITS: dict[StateGroup, int] = {StateGroup.ALL: int(GL.GL_ALL_ATTRIB_BITS)}
 
 
 def push_attributes(groups: StateGroup = StateGroup.ALL) -> None:
-    if groups == StateGroup.ALL:
-        GL.glPushAttrib(_ALL_BITS)
-        return
-    bits = 0
-    for group, bit in _GROUPS:
-        if group & groups:
-            bits |= int(bit)
+    bits = _BITS.get(groups)
+    if bits is None:
+        bits = _BITS[groups] = sum(int(bit) for group, bit in _GROUPS if group & groups)
     GL.glPushAttrib(bits)
 
 

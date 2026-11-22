@@ -85,9 +85,12 @@ class Primitive(enum.Enum):
         if isinstance(value, cls):
             return value
         try:
-            return cls(int(value))
-        except (TypeError, ValueError):
+            return _PRIMITIVES[int(value)]
+        except (KeyError, TypeError, ValueError):
             raise ValueError('%r is not a primitive mode' % (value,)) from None
+
+
+_PRIMITIVES = {primitive.value: primitive for primitive in Primitive}
 
 
 class ArrayKind(enum.Enum):
