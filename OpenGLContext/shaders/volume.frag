@@ -58,22 +58,15 @@
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
 
-uniform mat4 uProjection;
-uniform mat4 uInverseModelView;
-uniform mat4 uInverseProjection;
-uniform vec3 uDimensions;          // the box's size in the volume's own units
-uniform vec3 uVoxels;              // the data's size in voxels: width, height, depth
-uniform vec4 uViewport;            // the view's rectangle in the window, pixels
+// The volume's block, declared by the pass (VolumePrograms): the matrices, uDimensions (the
+// box's size in the volume's own units), uVoxels (the data's size in voxels), uViewport (the
+// view's rectangle in the window, pixels), uHasSceneDepth, uStep (voxels between samples),
+// uMaxSteps, hdrOutput, objectId (the pick's id for the volume) and uPickPass (a pick's draw:
+// the depth of the first sample where the volume is half opaque, and nothing where it never
+// is, 19775-1, 41.2.4.3), then the styles' values.
+// @VOLUME_BLOCK@
 uniform sampler3D uVolume;
 uniform sampler2D uSceneDepth;     // the opaque scene's depth, the view's size
-uniform bool uHasSceneDepth;
-uniform float uStep;               // voxels between samples
-uniform int uMaxSteps;
-uniform bool hdrOutput;
-uniform uint objectId;             // the pick's id for the volume
-// A pick's draw: the depth of the first sample where the volume is half opaque,
-// and nothing where it never is (19775-1, 41.2.4.3).
-uniform bool uPickPass;
 
 // The generated section declares the rest: the styles' values and textures,
 // `segments` and `segmentsOff`, `gradients`, the isosurfaces (isoCount,

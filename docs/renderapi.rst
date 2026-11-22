@@ -259,6 +259,12 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
      - 6
      - Every program that includes ``_oit_inc.glsl``: whether the draw writes the
        order-independent transparency targets. ``frameblocks.commit_oit`` writes it.
+   * - ``LightBlock``
+     - 8
+     - Every program that includes ``_lights_inc.glsl``: the frame's eight light slots, the
+       scene ambient and the ``lightsOff`` mask. ``frameblocks.set_light``, ``set_num_lights``,
+       ``set_scene_ambient`` and ``set_lights_off`` write it, and a node that draws with a program
+       of its own lights it the same way (``frameblocks.SharedLights``).
    * - ``RouteBlock``
      - 7
      - Every program compiled for a shared draw of several views (``_multiview_inc.glsl``): the view
@@ -277,6 +283,24 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
      - 16
      - The instanced vegetation programs (mesh, clump and card): matrices, sun, ambient, fades and
        the LOD window, one ring record for each draw.
+   * - ``SplatBlock``
+     - 16
+     - The Gaussian splat program: matrices, viewport and flags, one ring record for each draw.
+   * - ``ParticleBlock``
+     - 16
+     - The particle programs: the look, matrices and material of one system, one ring record for
+       each system.
+   * - ``CullBlock``
+     - 16
+     - The vegetation culling compute program: planes, disc and counts, one ring record for each dispatch.
+   * - ``BackdropBlock``, ``FacesBlock``
+     - 16
+     - The sky sphere's matrices and the cube background's matrix.
+   * - ``VolumeBlock``
+     - 16
+     - A volume program: the matrices, sizes and flags every volume has and the values of its
+       styles. The block is declared from the plan (``volumepass.block_fields``), so its layout
+       belongs to the program and is bound with ``bind_blocks`` and a registry of its own.
    * - ``BloomBlock``
      - 16
      - The bloom chain's three programs: the tile, the clamp, the blur step and the pass's own value,

@@ -378,6 +378,7 @@ class UniformType(enum.Enum):
     FLOAT = 'float'
     INT = 'int'
     UINT = 'uint'
+    BOOL = 'bool'
     VEC2 = 'vec2'
     VEC3 = 'vec3'
     VEC4 = 'vec4'
@@ -395,6 +396,7 @@ _STD140 = {
     UniformType.FLOAT: (4, 4, 16),
     UniformType.INT: (4, 4, 16),
     UniformType.UINT: (4, 4, 16),
+    UniformType.BOOL: (4, 4, 16),
     UniformType.VEC2: (8, 8, 16),
     UniformType.VEC3: (16, 12, 16),
     UniformType.VEC4: (16, 16, 16),

@@ -13,6 +13,7 @@ from vrml.x3d import binding
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.passes import glstate, tonemapping
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.passes.shadersource import preprocess_shader
 from OpenGLContext.scenegraph import bindable, imagetexture
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION, LOC_TEXCOORD
@@ -108,18 +109,18 @@ def has_image(side: Any) -> bool:
                 and getattr(side, 'image', None) is not None)
 
 
-def _program() -> tuple[Any, int, int]:
-    """The faces' program and its two uniforms, for the current context"""
+def _program() -> Any:
+    """The faces' program, for the current context"""
     key = contextresources.context_key()
-    found: Optional[tuple[Any, int, int]] = _programs.get(key)
+    found: Optional[Any] = _programs.get(key)
     if found is None:
         sources = [preprocess_shader(name)
                    for name in ('background_faces.vert', 'background_faces.frag')]
         program = shaders.compileProgram(
             shaders.compileShader(sources[0], GL_VERTEX_SHADER),
             shaders.compileShader(sources[1], GL_FRAGMENT_SHADER))
-        found = (program, glGetUniformLocation(program, 'mvpMatrix'),
-                 glGetUniformLocation(program, 'faceImage'))
+        uniforms.set_sampler_units(program, {'faceImage': 0})
+        found = program
         _programs[key] = found
     return found
 
@@ -166,7 +167,7 @@ class _CubeBackground( object ):
         if not textures:
             return 0
         vertices, vao = _faces(layout)
-        program, mvp_location, image_location = _program()
+        program = _program()
         matrix = dot(mode.matrix, mode.projection).astype('f')
         blending = (int(glGetIntegerv(GL_BLEND_SRC_RGB)), int(glGetIntegerv(GL_BLEND_DST_RGB)),
                     int(glGetIntegerv(GL_BLEND_SRC_ALPHA)), int(glGetIntegerv(GL_BLEND_DST_ALPHA)))
@@ -175,8 +176,9 @@ class _CubeBackground( object ):
                 glstate.enabled(GL_BLEND):
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
             glDepthMask(GL_FALSE)
-            glUniformMatrix4fv(mvp_location, 1, GL_FALSE, matrix)
-            glUniform1i(image_location, 0)
+            faces = uniforms.shared_blocks().state(blocks.FACES)
+            faces.set('mvpMatrix', matrix)
+            faces.commit()
             tonemapping.commit_display(tonemapping.frame_display(mode))
             glBindVertexArray(vao)
             try:

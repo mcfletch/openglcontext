@@ -27,17 +27,9 @@
 
 layout(location = 0) in uint aSplat;       // required: the splat this instance draws
 
-uniform mat4 uModelView;
-uniform mat4 uProjection;
-uniform vec2 uViewport;                    // the view's size in pixels
-uniform mat3 uTurn;                        // the modelview's rotation, its columns unit
+#include "_splat_inc.glsl"
 uniform samplerBuffer uGeometry;
 uniform samplerBuffer uHarmonics;
-uniform int uDegree;                       // 0 to 3
-uniform int uHarmonicTexels;
-uniform bool uLinearColour;                // colorSpace LIN_REC709_DISPLAY
-uniform bool uHdrOutput;                   // bloom composites the frame afterwards
-uniform bool uShadeColour;                 // false for the id and depth draws
 
 out vec2 vCorner;                          // -1 .. 1 across the quad: 3 deviations
 flat out vec4 vColour;                     // display colour and opacity

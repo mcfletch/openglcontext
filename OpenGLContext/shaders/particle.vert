@@ -36,23 +36,8 @@ layout(location = 2) in vec4 aParams;     // rotation, life fraction, random, fr
 layout(location = 3) in vec4 aParticleColor;  // optional: white where there is no ramp
 layout(location = 4) in vec3 aVelocity;   // optional: read by the line shape only
 
-const int MAX_FRAMES = 16;
+#include "_particle_inc.glsl"
 
-uniform mat4 uModelView;
-uniform mat4 uProjection;
-uniform int uShape;
-uniform vec2 uSize;                       // width and height in world units
-uniform vec2 uSizeRange;                  // size multiplier at birth, at death
-uniform vec4 uStartColor;
-uniform vec4 uEndColor;
-uniform int uFrameCount;                  // 0: the quad's own texture coordinates
-uniform vec2 uFrames[MAX_FRAMES * 4];     // lower left, lower right, upper right, upper left
-uniform vec3 uPointSize;                  // pixels: scale, least, most
-uniform vec3 uPointAttenuation;           // constant, linear, quadratic in eye distance
-uniform float uLineWidth;                 // pixels; a strip where above 1
-uniform vec2 uViewport;                   // pixels, width and height
-uniform mat3 uNormalMatrix;               // the system's frame's normals into eye space
-uniform vec3 uTexRows[2];                 // the texture transform's rows for s and t
 
 out vec2 vCorner;
 out vec3 vEyePosition;

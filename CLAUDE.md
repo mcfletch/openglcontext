@@ -287,6 +287,8 @@ OpenGLContext/
 │   │                 # swap or a context's teardown -- docs/renderpasses.rst
 │   ├── framestate.py # What one frame shares among its stages (the walk of
 │   │                 # the scene), dropped when the frame ends
+│   ├── frameblocks.py # Writes the shared uniform blocks of a frame: fog, clip
+│   │                 # planes, lights, the OIT flag and the view route -- docs/renderapi.rst
 │   ├── glstate.py    # GL state set for a block and put back however it
 │   │                 # ends (enabled, bound_framebuffer, program, scissor),
 │   │                 # and the baseline a frame starts from -- docs/renderpasses.rst

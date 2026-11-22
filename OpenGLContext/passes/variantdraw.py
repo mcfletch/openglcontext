@@ -20,21 +20,22 @@ from typing import Any, Optional
 from OpenGLContext.passes import shaderfeatures
 from OpenGLContext.scenegraph import rendermodes
 
-__all__ = ['PASS_MEMOS', 'VariantSelection']
+__all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'VariantSelection']
 
 #: The attributes of a pass that say what its draws have left set on the program.
-PASS_MEMOS: tuple[str, ...] = (
-    '_zoneApplied', '_lightsOffApplied', '_reflection_applied', '_localFogApplied',
-    '_clipApplied')
+PASS_MEMOS: tuple[str, ...] = ('_zoneApplied', '_reflection_applied')
+
+#: The attributes of a pass that say what its draws have left in a shared uniform block (the
+#: light mask, the local fog, the clip planes).  Every program reads that state, so a switch
+#: of program leaves these as they are.
+SHARED_MEMOS: tuple[str, ...] = ('_lightsOffApplied', '_localFogApplied', '_clipApplied')
 
 
 _STALE = object()
 
 #: What each memo is set to for a program whose state it no longer describes: a value no
 #: draw leaves it at, so that the next draw sets the state it wants and the memo with it.
-STALE_MEMOS: dict[str, Any] = {
-    '_zoneApplied': _STALE, '_lightsOffApplied': -1, '_reflection_applied': _STALE,
-    '_localFogApplied': _STALE, '_clipApplied': True}
+STALE_MEMOS: dict[str, Any] = {'_zoneApplied': _STALE, '_reflection_applied': _STALE}
 
 
 class VariantSelection:

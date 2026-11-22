@@ -29,9 +29,10 @@ from vrml import field, protofunctions
 
 from OpenGL.GL import *
 from OpenGL.arrays import vbo
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 log = logging.getLogger(__name__)
+from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.winding import apply_winding_cull
@@ -204,6 +205,8 @@ class _SurfaceRenderer(object):
         # lit one is put back afterwards.
         switched_shader = False
         vc_prog = None
+        #: The frame's lights, which the vertex-colour draw lights itself from its own view of them.
+        frame_lights = frameblocks.snapshot_lights() if has_colors else None
         if has_colors:
             shader_program.use_vertex_color()
             switched_shader = True
@@ -217,7 +220,7 @@ class _SurfaceRenderer(object):
             shader_program._set_uniform1f('ambientIntensity', 0.2, vc_prog)
             shader_program._set_uniform1f('shininess', 0.2, vc_prog)
             shader_program._set_uniform1f('transparency', 0.0, vc_prog)
-            shader_program._set_uniform3f('sceneAmbient', (0.2, 0.2, 0.2), vc_prog)
+            frameblocks.set_scene_ambient((0.2, 0.2, 0.2), before=shader_program.flushDraws)
             self._setup_vertex_color_lights(mode, shader_program, vc_prog)
 
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
@@ -268,6 +271,8 @@ class _SurfaceRenderer(object):
                     glBindVertexArray(0)
                     glDeleteVertexArrays(1, np.array([transient], dtype=np.uint32))
         finally:
+            if frame_lights is not None:
+                frameblocks.restore_lights(frame_lights, before=shader_program.flushDraws)
             if switched_shader:
                 shader_program.use(lit=True, vertex_colors=False)
                 shader_program.set_matrices(
@@ -386,6 +391,7 @@ class _SurfaceRenderer(object):
         from OpenGLContext.passes.shaderpass import configure_light_from_node
         from numpy import dot
 
+        lamps = frameblocks.SharedLights()
         light_count = 0
         paths_dict = getattr(mode, 'paths', {})
         light_paths = paths_dict.get(nodetypes.Light, ())
@@ -399,23 +405,15 @@ class _SurfaceRenderer(object):
                 # Transform light to eye space
                 light_matrix = dot(tmatrix, mode.matrix)
                 # Configure light on the vertex color program
-                configure_light_from_node(shader_program, light_count, light_node,
-                                         light_matrix, program=vc_prog)
+                configure_light_from_node(cast(Any, lamps), light_count, light_node, light_matrix)
                 light_count += 1
 
         if light_count == 0:
             # Set default headlight on vertex color program
-            shader_program._set_uniform1i('numLights', 1, vc_prog)
-            shader_program._set_uniform1i('lightType[0]', 1, vc_prog)  # directional
-            shader_program._set_uniform3f('lightColor[0]', (1.0, 1.0, 1.0), vc_prog)
-            shader_program._set_uniform4f('lightPosition[0]', (0.0, 0.0, 1.0, 0.0), vc_prog)
-            shader_program._set_uniform3f('lightDirection[0]', (0.0, 0.0, -1.0), vc_prog)
-            shader_program._set_uniform3f('lightAttenuation[0]', (1.0, 0.0, 0.0), vc_prog)
-            shader_program._set_uniform1f('lightIntensity[0]', 1.0, vc_prog)
-            shader_program._set_uniform1f('lightBeamWidth[0]', 1.57, vc_prog)
-            shader_program._set_uniform1f('lightCutOffAngle[0]', 0.785, vc_prog)
+            lamps.set_light(0, 'directional')
+            frameblocks.set_num_lights(1, before=shader_program.flushDraws)
         else:
-            shader_program._set_uniform1i('numLights', light_count, vc_prog)
+            frameblocks.set_num_lights(light_count, before=shader_program.flushDraws)
 
     def _get_trimming_contours(self) -> Any:
         """Get trimming contours for this surface.

@@ -728,8 +728,6 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 self._apply_object_id(program)
             if self.program_set and lit:
                 self._apply_view_mask(program)
-            if self._lights_off and lit and vertex_colors:
-                self._set_uniform1i('lightsOff', self._lights_off, program)
         return program is not None
 
     def use_depth(self) -> Optional[int]:
@@ -982,7 +980,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
 
     def set_scene_ambient(self, ambient: Color3 = (0.2, 0.2, 0.2)) -> None:
         """Set scene ambient color."""
-        self._set_uniform3f('sceneAmbient', ambient)
+        frameblocks.set_scene_ambient(ambient, before=self.flushDraws)
 
     def set_vertex_color(self, enabled: bool) -> None:
         """Whether the lit program reads the mesh's per-vertex colours in place
@@ -1036,8 +1034,11 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                     self._set_uniform(uniform, value, name, upload)
 
     def set_num_lights(self, count: int, program: Optional[int] = None) -> None:
-        """Set the number of active lights."""
-        self._set_uniform1i('numLights', min(count, self.MAX_LIGHTS), program)
+        """Set the number of active lights.
+
+        The lights are one block every program reads, so ``program`` is accepted and ignored.
+        """
+        frameblocks.set_num_lights(min(count, self.MAX_LIGHTS), before=self.flushDraws)
 
     def set_light(
         self,
@@ -1056,7 +1057,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         ambient_intensity: float = 0.0,
         program: Optional[int] = None
     ) -> None:
-        """Set parameters for a single light.
+        """Set the parameters of a single light.
 
         Args:
             index: Light index (0 to MAX_LIGHTS-1)
@@ -1076,26 +1077,12 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 and near 0 for glTF's, which fall off inverse-square
             ambient_intensity: X3D's ambientIntensity, the light's ambient
                 term in the Phong equation; 0 for a glTF light
-            program: Shader program to set uniforms on (defaults to main lit program)
+            program: accepted and ignored: every program reads the same lights
         """
-        if index >= self.MAX_LIGHTS:
-            return
-
-        type_map = {'off': 0, 'directional': 1, 'point': 2, 'spot': 3}
-        type_val = type_map.get(light_type, 0)
-
-        self._set_uniform1i(f'lightType[{index}]', type_val, program)
-        self._set_uniform3f(f'lightColor[{index}]', color, program)
-        self._set_uniform4f(f'lightPosition[{index}]', position, program)
-        self._set_uniform3f(f'lightDirection[{index}]', direction, program)
-        self._set_uniform3f(f'lightAttenuation[{index}]', attenuation, program)
-        self._set_uniform1f(f'lightRange[{index}]', light_range, program)
-        self._set_uniform1f(f'lightRadius[{index}]', light_radius, program)
-        self._set_uniform1f(f'lightAttenuationFloor[{index}]', attenuation_floor, program)
-        self._set_uniform1f(f'lightAmbientIntensity[{index}]', ambient_intensity, program)
-        self._set_uniform1f(f'lightIntensity[{index}]', intensity, program)
-        self._set_uniform1f(f'lightBeamWidth[{index}]', beam_width, program)
-        self._set_uniform1f(f'lightCutOffAngle[{index}]', cutoff_angle, program)
+        frameblocks.set_light(
+            index, light_type, color, position, direction, attenuation, intensity, beam_width,
+            cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity,
+            before=self.flushDraws)
 
     def set_texture_enabled(self, enabled: bool, texture_unit: int = 0) -> None:
         """Enable or disable diffuse texture."""
@@ -1142,12 +1129,11 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     def set_lights_off(self, mask: int = 0, program: Optional[int] = None) -> None:
         """Switch off the lights in slots whose bits are set in ``mask``, for the next draw.
 
-        Set on ``program`` (the lit program by default) and remembered, so a
-        geometry that switches to the vertex-colour program carries it there.
+        Every program reads the mask from the one block; ``program`` is accepted
+        and ignored.
         """
         self._lights_off = int(mask)
-        self._set_uniform1i('lightsOff', self._lights_off,
-                            program if program is not None else self.program)
+        frameblocks.set_lights_off(self._lights_off, before=self.flushDraws)
 
     def set_instancing(self, enabled: bool, program: Optional[int] = None) -> None:
         """Toggle the shader's per-instance path (instanced model + object id).

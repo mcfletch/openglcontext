@@ -54,8 +54,7 @@ from OpenGL.GL import (
     glBufferData, glColorMaski, glDeleteBuffers, glDeleteProgram, glDeleteTextures,
     glDeleteVertexArrays, glDepthMask, glDrawArraysInstanced, glEnable,
     glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGetIntegerv, glGetUniformLocation, glTexBuffer, glUniform1i, glUniform1ui,
-    glUniform2f, glUniformMatrix3fv, glUniformMatrix4fv, glUseProgram,
+    glGetIntegerv, glTexBuffer, glUseProgram,
     glVertexAttribDivisor, glVertexAttribIPointer,
 )
 from pydispatch import dispatcher
@@ -64,6 +63,7 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.scenegraph import boundingvolume, splatmath
 from OpenGLContext.scenegraph.instancedgl import load_program
 
@@ -93,10 +93,11 @@ ORDER_SLOTS = 4
 #: Attribute location of the per-instance splat index in gaussian_splat.vert.
 _SPLAT_INDEX = 0
 
-#: Uniforms the program's draws set.
-_UNIFORMS = ('uModelView', 'uProjection', 'uViewport', 'uTurn',
-             'uGeometry', 'uHarmonics', 'uDegree', 'uHarmonicTexels',
-             'uLinearColour', 'uHdrOutput', 'uShadeColour', 'uObjectId')
+#: Draws of splats a frame may make before the block's ring starts over.
+_RING_RECORDS = 16
+
+#: The texture unit each sampler of the program reads.
+_SAMPLER_UNITS = {'uGeometry': 0, 'uHarmonics': 1}
 
 #: The object-id attachment of the picking framebuffer
 #: (OpenGLContext.passes._flat.OBJECT_ID_ATTACHMENT).
@@ -267,20 +268,17 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             self.failed = True
             log.error('GaussianSplats %s not drawn: %s', self.DEF or '', err, exc_info=err)
 
-    def _program(self) -> tuple[int, dict[str, int], int]:
-        """This context's program, its uniform locations and its texel limit"""
+    def _program(self) -> tuple[int, int]:
+        """This context's program and its texel limit"""
         held = _PROGRAMS.entries(_PROGRAM_OWNER)
         if held is None:
             raise RuntimeError('no GL context is current')
         found = held.get('program')
         if found is None:
             program = load_program('gaussian_splat.vert', 'gaussian_splat.frag')
-            locations = {name: int(glGetUniformLocation(program, name)) for name in _UNIFORMS}
-            glUseProgram(program)
-            glUniform1i(locations['uGeometry'], 0)
-            glUniform1i(locations['uHarmonics'], 1)
+            uniforms.set_sampler_units(program, _SAMPLER_UNITS)
             limit = int(glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE))
-            found = held['program'] = (program, locations, limit)
+            found = held['program'] = (program, limit)
         return found
 
     def _upload(self, packed: splatmath.SplatSet, limit: int) -> tuple[int, int]:
@@ -385,7 +383,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         packed = self.splats()
         if not packed.count:
             return
-        program, uniforms, limit = self._program()
+        program, limit = self._program()
         count, harmonic_texels = self._upload(packed, limit)
         modelview = np.asarray(mode.matrix, np.float64)
         projection = np.asarray(mode.projection, np.float64)
@@ -401,19 +399,17 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         else:
             vao = self._ordered(packed, modelview, bool(projection[3, 3] == 0.0), count)
             viewport = tuple(float(value) for value in mode.viewport[2:4])
-        glUniformMatrix4fv(uniforms['uModelView'], 1, GL_FALSE,
-                           np.ascontiguousarray(modelview, np.float32))
-        glUniformMatrix4fv(uniforms['uProjection'], 1, GL_FALSE,
-                           np.ascontiguousarray(projection, np.float32))
-        glUniformMatrix3fv(uniforms['uTurn'], 1, GL_FALSE, np.ascontiguousarray(
-            splatmath.turn_of(modelview[:3, :3].T).T, np.float32))
-        glUniform2f(uniforms['uViewport'], *viewport)
-        glUniform1i(uniforms['uDegree'], packed.degree)
-        glUniform1i(uniforms['uHarmonicTexels'], harmonic_texels)
-        glUniform1i(uniforms['uLinearColour'], int(self.colorSpace == 'LIN_REC709_DISPLAY'))
-        glUniform1i(uniforms['uHdrOutput'], int(bool(getattr(shader, 'hdr_output', False))))
+        block = uniforms.shared_blocks().state(blocks.SPLAT, _RING_RECORDS)
+        block.set('uModelView', modelview)
+        block.set('uProjection', projection)
+        block.set('uTurn', splatmath.turn_of(modelview[:3, :3].T).T)
+        block.set('uViewport', viewport)
+        block.set('uDegree', packed.degree)
+        block.set('uHarmonicTexels', harmonic_texels)
+        block.set('uLinearColour', int(self.colorSpace == 'LIN_REC709_DISPLAY'))
+        block.set('uHdrOutput', int(bool(getattr(shader, 'hdr_output', False))))
+        block.set('uObjectId', int(getattr(shader, '_current_object_id', 0)))
         tonemapping.commit_display(tonemapping.frame_display(mode))
-        glUniform1ui(uniforms['uObjectId'], int(getattr(shader, '_current_object_id', 0)))
         textures = _TEXTURES.entries(self)
         assert textures is not None
         for unit, key in ((0, 'geometry'), (1, 'harmonics')):
@@ -425,10 +421,11 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         glBindVertexArray(vao)
         try:
             if shadow:
-                glUniform1i(uniforms['uShadeColour'], 0)
+                block.set('uShadeColour', 0)
+                block.commit()
                 glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
             else:
-                self._drawBlended(mode, uniforms, count)
+                self._drawBlended(mode, block, count)
         finally:
             glBindVertexArray(0)
             glActiveTexture(GL_TEXTURE0 + 1)
@@ -437,7 +434,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             glBindTexture(GL_TEXTURE_BUFFER, 0)
             glUseProgram(previous)
 
-    def _drawBlended(self, mode: Any, uniforms: dict[str, int], count: int) -> None:
+    def _drawBlended(self, mode: Any, block: uniforms.BlockState, count: int) -> None:
         """The colour draw, and in a picking frame the cores' id draw after it
 
         The transparent phase's blend factors and depth mask are put back
@@ -454,13 +451,15 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             disable_object_id_blend()
             glColorMaski(_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
         try:
-            glUniform1i(uniforms['uShadeColour'], 1)
+            block.set('uShadeColour', 1)
+            block.commit()
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
             if picking:
                 glColorMaski(_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
                 glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
                 glDepthMask(GL_TRUE)
-                glUniform1i(uniforms['uShadeColour'], 0)
+                block.set('uShadeColour', 0)
+                block.commit()
                 glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
         finally:
             if picking:

@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['GROUND', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -61,6 +61,27 @@ ROUTE = REGISTRY.define('RouteBlock', 7, [
     UniformField('viewList', UniformType.IVEC4, count=4),
 ])
 
+#: The lights the frame binds, in slot order, read by every program that includes
+#: ``_lights_inc.glsl``; ``MAX_LIGHTS`` is the ``#define`` those programs compile with.
+MAX_LIGHTS = 8
+LIGHTS = REGISTRY.define('LightBlock', 8, [
+    UniformField('numLights', _I),
+    UniformField('lightType', _I, count=MAX_LIGHTS),
+    UniformField('lightColor', UniformType.VEC3, count=MAX_LIGHTS),
+    UniformField('lightPosition', UniformType.VEC4, count=MAX_LIGHTS),
+    UniformField('lightDirection', UniformType.VEC3, count=MAX_LIGHTS),
+    UniformField('lightAttenuation', UniformType.VEC3, count=MAX_LIGHTS),
+    UniformField('lightAttenuationFloor', _F, count=MAX_LIGHTS),
+    UniformField('lightRange', _F, count=MAX_LIGHTS),
+    UniformField('lightRadius', _F, count=MAX_LIGHTS),
+    UniformField('lightBeamWidth', _F, count=MAX_LIGHTS),
+    UniformField('lightCutOffAngle', _F, count=MAX_LIGHTS),
+    UniformField('lightIntensity', _F, count=MAX_LIGHTS),
+    UniformField('lightAmbientIntensity', _F, count=MAX_LIGHTS),
+    UniformField('sceneAmbient', UniformType.VEC3),
+    UniformField('lightsOff', _I),
+])
+
 #: What the pass in progress asks of every program that includes ``_oit_inc.glsl``.
 PASS = REGISTRY.define('PassBlock', 6, [
     UniformField('oitPass', _I),
@@ -78,6 +99,71 @@ BLOOM = REGISTRY.define('BloomBlock', LOCAL_BINDINGS, [
 #: ``passes/oit.py``: where the view's lower left corner is in the window.
 OIT_COMPOSE = REGISTRY.define('OitComposeBlock', LOCAL_BINDINGS, [
     UniformField('origin', UniformType.VEC2),
+])
+
+#: ``scenegraph/vegetation/gpucull.py``: what a cull dispatch is given, one record a dispatch.
+MAX_CULL_PLANES = 8
+CULL = REGISTRY.define('CullBlock', LOCAL_BINDINGS, [
+    UniformField('uPlanes', UniformType.VEC4, count=MAX_CULL_PLANES),
+    UniformField('uPlaneCount', _I),
+    UniformField('uDisc', UniformType.VEC3),
+    UniformField('uExtent', UniformType.VEC3),
+    UniformField('uCount', _I),
+    UniformField('uCopies', UniformType.UINT),
+    UniformField('uCommands', _I),
+])
+
+#: ``scenegraph/particles.py``: one particle system's look, matrices and material, one record a system.
+MAX_FRAMES = 16
+PARTICLE = REGISTRY.define('ParticleBlock', LOCAL_BINDINGS, [
+    UniformField('uModelView', UniformType.MAT4),
+    UniformField('uProjection', UniformType.MAT4),
+    UniformField('uNormalMatrix', UniformType.MAT3),
+    UniformField('uPointSize', UniformType.VEC3),
+    UniformField('uPointAttenuation', UniformType.VEC3),
+    UniformField('uEmissive', UniformType.VEC3),
+    UniformField('uSpecular', UniformType.VEC3),
+    UniformField('uTexRows', UniformType.VEC3, count=2),
+    UniformField('uStartColor', UniformType.VEC4),
+    UniformField('uEndColor', UniformType.VEC4),
+    UniformField('uFrames', UniformType.VEC2, count=MAX_FRAMES * 4),
+    UniformField('uSize', UniformType.VEC2),
+    UniformField('uSizeRange', UniformType.VEC2),
+    UniformField('uViewport', UniformType.VEC2),
+    UniformField('uShape', _I),
+    UniformField('uFrameCount', _I),
+    UniformField('uLineWidth', _F),
+    UniformField('uHasTexture', _I),
+    UniformField('uRound', _I),
+    UniformField('uLit', _I),
+    UniformField('uCutoff', _F),
+    UniformField('uAmbientIntensity', _F),
+    UniformField('uShininess', _F),
+])
+
+#: ``scenegraph/spherebackground.py``: the sky sphere's matrices.
+BACKDROP = REGISTRY.define('BackdropBlock', LOCAL_BINDINGS, [
+    UniformField('modelViewMatrix', UniformType.MAT4),
+    UniformField('projectionMatrix', UniformType.MAT4),
+])
+
+#: ``scenegraph/cubebackground.py``: the cube background's matrix.
+FACES = REGISTRY.define('FacesBlock', LOCAL_BINDINGS, [
+    UniformField('mvpMatrix', UniformType.MAT4),
+])
+
+#: ``scenegraph/gaussiansplats.py``: the splat program's matrices and flags, one record a draw.
+SPLAT = REGISTRY.define('SplatBlock', LOCAL_BINDINGS, [
+    UniformField('uModelView', UniformType.MAT4),
+    UniformField('uProjection', UniformType.MAT4),
+    UniformField('uTurn', UniformType.MAT3),
+    UniformField('uViewport', UniformType.VEC2),
+    UniformField('uDegree', _I),
+    UniformField('uHarmonicTexels', _I),
+    UniformField('uLinearColour', _I),
+    UniformField('uHdrOutput', _I),
+    UniformField('uShadeColour', _I),
+    UniformField('uObjectId', UniformType.UINT),
 ])
 
 #: ``scenegraph/terrain/ground.py``: the splat program's matrices, light and constants, one record a patch.

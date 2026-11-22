@@ -158,6 +158,23 @@ class TestBuffer:
             buffer.delete()
         assert seen == [0, 1, 2, 0, 1]
 
+    def test_the_same_content_pushed_again_is_bound_from_its_record(self, api_context):
+        registry, block = make_registry('Ring', 7, [UniformField('v', V4)])
+        values = block.new_values()
+        buffer = uniforms.make_buffer(block.layout, records=4)
+        try:
+            indexes = []
+            for n in (1, 2, 1, 2, 3):
+                values.set('v', (n, 0, 0, 0))
+                indexes.append(buffer.push(values, block.binding))
+            pixels = probe(registry, 'Ring', '    vec4 v;\n', ['v'], lambda: None)
+            writes = buffer.writes
+        finally:
+            buffer.delete()
+        assert indexes == [0, 1, 0, 1, 2]
+        assert writes == 3
+        assert pixels.tolist() == [[3, 0, 0, 0]]
+
     def test_a_record_bound_by_index_is_the_one_read(self, api_context):
         registry, block = make_registry('Ring', 7, [UniformField('v', V4)])
         values = block.new_values()
@@ -228,13 +245,17 @@ class TestCommit:
             state.release()
         assert calls == ['first', 'changed']
 
-    def test_a_ring_always_writes_and_calls_before(self, api_context):
+    def test_a_ring_writes_a_new_content_and_binds_one_it_holds(self, api_context):
         _registry, block = make_registry('State', 17, [UniformField('v', V4)])
-        state = uniforms.BlockState(block, records=2)
+        state = uniforms.BlockState(block, records=4)
         calls = []
         try:
+            state.set('v', (1, 0, 0, 0))
             assert state.commit(before=lambda: calls.append(1)) is True
+            state.set('v', (2, 0, 0, 0))
             assert state.commit(before=lambda: calls.append(2)) is True
+            state.set('v', (1, 0, 0, 0))
+            assert state.commit(before=lambda: calls.append(3)) is False
         finally:
             state.release()
         assert calls == [1, 2]

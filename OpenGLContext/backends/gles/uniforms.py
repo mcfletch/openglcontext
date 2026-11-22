@@ -7,7 +7,7 @@ pointed at their binding points once, when it is linked.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 from OpenGL import GLES3
@@ -37,6 +37,10 @@ class UniformBuffer:
         self.records = records
         self.stride = common.record_stride(layout.size, records, _offset_alignment())
         self._ring = common.RingCursor(records)
+        #: The record each content written to the ring since it last started over is in.
+        self._records: dict[bytes, int] = {}
+        #: Writes made to the buffer, for a caller that asks whether a push wrote.
+        self.writes = 0
         self._held: Optional[np.ndarray] = None
         self.name = int(GLES3.glGenBuffers(1))
         GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
@@ -54,6 +58,7 @@ class UniformBuffer:
         GLES3.glBufferSubData(GLES3.GL_UNIFORM_BUFFER, 0, self.layout.size, values.pointer)
         GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, 0)
         self._held = values.data.copy()
+        self.writes += 1
         return True
 
     def bind(self, binding: int, index: int = 0) -> None:
@@ -63,22 +68,35 @@ class UniformBuffer:
             GLES3.glBindBufferRange(
                 GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
 
-    def push(self, values: UniformValues, binding: int) -> int:
-        index, wrapped = self._ring.take()
-        if wrapped:
-            # A new storage for the buffer: draws already issued keep reading the old one.
-            GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
-            GLES3.glBufferData(GLES3.GL_UNIFORM_BUFFER, self.stride * self.records, None, GLES3.GL_DYNAMIC_DRAW)
-        GLES3.glBindBufferRange(
-            GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
-        GLES3.glBufferSubData(
-            GLES3.GL_UNIFORM_BUFFER, index * self.stride, self.layout.size, values.pointer)
+    def push(self, values: UniformValues, binding: int, before: Optional[Callable[[], None]] = None) -> int:
+        key = values.data.tobytes()
+        index = self._records.get(key)
+        if index is None:
+            if before is not None:
+                before()
+            index, wrapped = self._ring.take()
+            if wrapped:
+                # A new storage for the buffer: draws already issued keep reading the old one.
+                GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
+                GLES3.glBufferData(
+                    GLES3.GL_UNIFORM_BUFFER, self.stride * self.records, None, GLES3.GL_DYNAMIC_DRAW)
+                self._records.clear()
+            GLES3.glBindBufferRange(
+                GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
+            GLES3.glBufferSubData(
+                GLES3.GL_UNIFORM_BUFFER, index * self.stride, self.layout.size, values.pointer)
+            self._records[key] = index
+            self.writes += 1
+        else:
+            GLES3.glBindBufferRange(
+                GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
         return index
 
     def delete(self) -> None:
         GLES3.glDeleteBuffers(1, [self.name])
         self.name = 0
         self._held = None
+        self._records.clear()
 
 
 def _block_parameter(program: int, index: int, name: int) -> int:

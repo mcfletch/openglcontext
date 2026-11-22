@@ -103,6 +103,14 @@ class TestValues:
         assert values.data.view(np.int32)[0] == -3
         assert values.data.view(np.uint32)[1] == 4000000000
 
+    def test_a_bool_is_stored_as_a_32_bit_integer(self):
+        values = uniforms.UniformValues(self.layout(
+            UniformField('on', UniformType.BOOL), UniformField('after', F)))
+        values.set('on', 1)
+        values.set('after', 2)
+        assert values.data.view(np.int32)[0] == 1
+        assert floats(values)[1] == 2
+
     def test_an_ivec4_takes_four_integers(self):
         values = uniforms.UniformValues(self.layout(UniformField('i', UniformType.IVEC4)))
         values.set('i', (1, -2, 3, -4))
@@ -240,3 +248,18 @@ class TestRegistry:
         from OpenGLContext.render import blocks
         shared = [b.binding for b in blocks.REGISTRY.blocks() if b.binding < uniforms.LOCAL_BINDINGS]
         assert len(set(shared)) == len(shared)
+
+
+class TestTheGlslBlock:
+    def test_the_declaration_lists_each_member_in_order_with_its_array_length(self):
+        layout = UniformBlockLayout.std140([
+            UniformField('a', V3), UniformField('on', UniformType.BOOL),
+            UniformField('w', F, count=3), UniformField('m', UniformType.MAT4)])
+        assert uniforms.glsl_block('Probe', layout) == (
+            'layout(std140) uniform Probe {\n    vec3 a;\n    bool on;\n    float w[3];\n'
+            '    mat4 m;\n};\n')
+
+    def test_a_struct_member_is_not_declared_for_the_caller(self):
+        layout = UniformBlockLayout.std140([UniformField('light', LIGHT)])
+        with pytest.raises(ValueError, match='struct'):
+            uniforms.glsl_block('Probe', layout)

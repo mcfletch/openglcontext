@@ -320,6 +320,21 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    modules to 2,609 in 151 (the 93 calls moved into the backends); the banned-import list has
    148 modules.
 2. Uniform blocks: the 197 loose `glUniform*` calls in 29 files become blocks (also a GL win).
+   Landed on branch `backends-uniforms`: `render/uniforms.py` (std140 packing with structs and
+   arrays, `UniformValues`, `BlockRegistry`, `BlockState`, the per-context `BlockStore`),
+   `render/blocks.py` (each block's GLSL name, binding point and layout), the GL and GLES uniform
+   buffers (a ring that writes each distinct content once and starts over with fresh storage),
+   block binding and a size check against the driver at link, `set_sampler_units` and
+   `set_foreign`. Converted: display, fog, clip planes, OIT flag, lights, multiview route (shared
+   blocks 3 to 8); the UI overlay, sky, bloom, OIT composite, IBL convolutions, terrain ground,
+   vegetation, Gaussian splats, particles, volumes, the vegetation cull compute program and the
+   backgrounds (local blocks at binding 16). Open: the uniforms of the lit, vertex-colour, unlit,
+   point, line, wide-line, depth and PBR programs that are not in a block yet (per-draw matrices and
+   material, shadows, texture layers, projectors, zones, wave, skinning, texture generation, fill,
+   point size, dashes), the text and point-set programs, the skeleton compute programs and X3D
+   shader fields. Their setters run through `VRML97ShaderProgram._set_uniform`, with no point
+   just before a draw at which a block could be committed once, so each needs a batch around the
+   appearance set-up that commits once.
 3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
    `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.

@@ -12,11 +12,10 @@
 
 #include "_objectid_inc.glsl"
 
+#include "_splat_inc.glsl"
 in vec2 vCorner;
 flat in vec4 vColour;
 
-uniform bool uShadeColour;
-uniform uint uObjectId;
 
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;

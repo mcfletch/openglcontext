@@ -6,8 +6,10 @@
 layout(location = 2) in vec3 aPosition;  // required
 layout(location = 4) in vec3 aColor;     // required: the gradient is the vertex colours
 
-uniform mat4 modelViewMatrix;
-uniform mat4 projectionMatrix;
+layout(std140) uniform BackdropBlock {   // render.blocks.BACKDROP
+    mat4 modelViewMatrix;
+    mat4 projectionMatrix;
+};
 
 out vec3 vColor;
 

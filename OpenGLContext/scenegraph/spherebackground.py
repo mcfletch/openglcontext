@@ -26,6 +26,7 @@ from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, tonemapping
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.passes.shadersource import preprocess_shader
 import bisect
 
@@ -414,8 +415,6 @@ class _SphereBackground( object ):
         compiled = (program, {
             'aPosition': glGetAttribLocation(program, 'aPosition'),
             'aColor': glGetAttribLocation(program, 'aColor'),
-            'modelViewMatrix': glGetUniformLocation(program, 'modelViewMatrix'),
-            'projectionMatrix': glGetUniformLocation(program, 'projectionMatrix'),
         })
         _shaders[key] = compiled
         return compiled
@@ -509,19 +508,14 @@ class _SphereBackground( object ):
             # a camera far from the world origin sees the finite gradient sphere
             # off to one side (black elsewhere). Strip the translation (row 3 in
             # this row-vector convention) so the sphere stays centred on the eye.
-            if locations['modelViewMatrix'] != -1:
-                mv = mode.matrix.astype('f').copy()
-                # Zero the translation regardless of row/column-vector convention.
-                mv[3, 0] = mv[3, 1] = mv[3, 2] = 0.0
-                mv[0, 3] = mv[1, 3] = mv[2, 3] = 0.0
-                glUniformMatrix4fv(
-                    locations['modelViewMatrix'], 1, GL_FALSE, mv
-                )
-            if locations['projectionMatrix'] != -1:
-                glUniformMatrix4fv(
-                    locations['projectionMatrix'], 1, GL_FALSE,
-                    mode.projection.astype('f')
-                )
+            mv = mode.matrix.astype('f').copy()
+            # Zero the translation regardless of row/column-vector convention.
+            mv[3, 0] = mv[3, 1] = mv[3, 2] = 0.0
+            mv[0, 3] = mv[1, 3] = mv[2, 3] = 0.0
+            matrices = uniforms.shared_blocks().state(blocks.BACKDROP)
+            matrices.set('modelViewMatrix', mv)
+            matrices.set('projectionMatrix', mode.projection)
+            matrices.commit()
 
             # Bind vertex data
             vertices_vbo.bind()

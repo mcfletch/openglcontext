@@ -33,7 +33,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'BlockRegistry', 'BlockState', 'BlockStore', 'LOCAL_BINDINGS', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
-    'bind_blocks', 'make_buffer', 'set_foreign', 'set_sampler_units', 'shared_blocks',
+    'bind_blocks', 'glsl_block', 'make_buffer', 'set_foreign', 'set_sampler_units', 'shared_blocks',
 ]
 
 #: The binding points every API has (OpenGL ES 3.0's floor; desktop OpenGL has 36 or more).
@@ -50,6 +50,7 @@ _SHAPES = {
     UniformType.FLOAT: (np.float32, 1, 1),
     UniformType.INT: (np.int32, 1, 1),
     UniformType.UINT: (np.uint32, 1, 1),
+    UniformType.BOOL: (np.int32, 1, 1),
     UniformType.VEC2: (np.float32, 2, 1),
     UniformType.VEC3: (np.float32, 3, 1),
     UniformType.VEC4: (np.float32, 4, 1),
@@ -269,10 +270,9 @@ class BlockState:
                 buffer.bind(self.block.binding)
                 self.bound = True
         else:
-            if before is not None:
-                before()
-            buffer.push(self.values, self.block.binding)
-            wrote = True
+            writes = buffer.writes
+            buffer.push(self.values, self.block.binding, before)
+            wrote = buffer.writes != writes
         return wrote
 
     def release(self) -> None:
@@ -351,11 +351,16 @@ class UniformBuffer(Protocol):
     def bind(self, binding: int, index: int = 0) -> None:
         """Make record ``index`` the one programs read their block at ``binding`` from."""
 
-    def push(self, values: UniformValues, binding: int) -> int:
-        """Write ``values`` to the next record of the ring, bind it at ``binding`` and answer its index.
+    #: Writes the buffer has made, which a caller compares to learn whether a push wrote.
+    writes: int
 
-        The ring starts again at record 0 after the last one, and the records of draws already
-        issued keep their contents.
+    def push(self, values: UniformValues, binding: int, before: Optional[Callable[[], None]] = None) -> int:
+        """Bind a record of the ring holding ``values`` at ``binding`` and answer its index.
+
+        A record that already holds the same bytes is bound as it is, so a frame that repeats
+        the last one's draws writes nothing.  Otherwise ``values`` go to the next record, after
+        ``before`` is called.  The ring starts again at record 0 after the last one with new
+        storage, and the records of draws already issued keep their contents.
         """
 
     def delete(self) -> None:
@@ -376,6 +381,22 @@ def bind_blocks(program: int, registry: Optional[BlockRegistry] = None) -> None:
     block a size other than its layout's.
     """
     _backend.current_gl().bind_uniform_blocks(program, registry)
+
+
+def glsl_block(name: str, layout: UniformBlockLayout) -> str:
+    """The GLSL declaration of the block ``name`` with the members of ``layout``, in order.
+
+    For a program whose block is made from a plan (the members are known when the program is
+    written); a struct member is not supported.
+    """
+    lines = ['layout(std140) uniform %s {' % (name,)]
+    for item in layout.fields:
+        if not isinstance(item.type, UniformType):
+            raise ValueError('%s: a struct member is declared by hand' % (item.name,))
+        lines.append('    %s %s%s;' % (item.type.value, item.name,
+                                       '[%d]' % item.count if item.count > 1 else ''))
+    lines.append('};')
+    return '\n'.join(lines) + '\n'
 
 
 def set_sampler_units(program: int, units: Mapping[str, int]) -> None:

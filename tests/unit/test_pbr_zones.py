@@ -77,7 +77,7 @@ class TestShaderSource:
     def test_a_zone_can_switch_a_light_off_for_a_draw(self):
         from OpenGLContext.passes.shadersource import preprocess_shader  # noqa: PLC0415 kept with its use
         source = preprocess_shader('pbr.frag')
-        assert source.count('uniform int lightsOff;') == 1
+        assert len(re.findall(r'\bint\s+lightsOff;', source)) == 1
         # the PBR loop and the Phong one (_phong_inc.phongLights)
         assert len(re.findall(r'if \(\(lightsOff & \(1 << i\)\) != 0\) continue;', source)) == 2
 
@@ -122,7 +122,10 @@ class TestTheProgramAPI:
         assert ('4fv', 3, MAX_ZONE_LAYERS) in calls and ('4fv', 4, MAX_ZONE_LAYERS) in calls
 
     def test_the_light_mask(self, monkeypatch):
+        from OpenGLContext.passes import frameblocks  # noqa: PLC0415 kept with its use
         program, calls = self._program(monkeypatch)
+        monkeypatch.setattr(frameblocks, 'set_lights_off',
+                            lambda mask, before=None: calls.append(('lightsOff', mask)))  # noqa: ARG005 the signature of frameblocks.set_lights_off
         program.set_lights_off(0b101)
         assert calls == [('lightsOff', 5)]
 

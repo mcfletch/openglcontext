@@ -16,7 +16,11 @@ import numpy as np
 
 from OpenGLContext.render import blocks, uniforms
 
-__all__ = ['commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route']
+__all__ = [
+    'SharedLights', 'commit_clip_planes', 'commit_fog', 'commit_oit', 'commit_view_route',
+    'restore_lights', 'set_light', 'set_lights_off', 'set_num_lights', 'set_scene_ambient',
+    'snapshot_lights',
+]
 
 Before = Optional[Callable[[], None]]
 
@@ -69,3 +73,97 @@ def commit_view_route(mask: int, strategy: str, before: Before = None) -> None:
     else:
         state.set('viewMask', int(mask))
     state.commit(before)
+
+
+# -- lights ---------------------------------------------------------------------------------------
+
+#: The shaders' code for each kind of light.
+LIGHT_TYPES = {'off': 0, 'directional': 1, 'point': 2, 'spot': 3}
+
+
+def _lights() -> uniforms.BlockState:
+    return uniforms.shared_blocks().state(blocks.LIGHTS)
+
+
+def set_light(
+    index: int, light_type: str = 'directional', color: Sequence[float] = (1.0, 1.0, 1.0),
+    position: Sequence[float] = (0.0, 0.0, 1.0, 0.0),
+    direction: Sequence[float] = (0.0, 0.0, -1.0),
+    attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
+    beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
+    light_radius: float = 0.0, attenuation_floor: float = 1.0, ambient_intensity: float = 0.0,
+    before: Before = None,
+) -> None:
+    """Write light slot ``index`` into the ``LightBlock`` and commit it.
+
+    ``light_type`` is ``'off'``, ``'directional'``, ``'point'`` or ``'spot'``.  A slot past
+    :data:`~OpenGLContext.render.blocks.MAX_LIGHTS` is left alone.
+    """
+    if index >= blocks.MAX_LIGHTS:
+        return
+    state = _lights()
+    state.set('lightType[%d]' % index, LIGHT_TYPES.get(light_type, 0))
+    state.set('lightColor[%d]' % index, color)
+    state.set('lightPosition[%d]' % index, position)
+    state.set('lightDirection[%d]' % index, direction)
+    state.set('lightAttenuation[%d]' % index, attenuation)
+    state.set('lightAttenuationFloor[%d]' % index, float(attenuation_floor))
+    state.set('lightRange[%d]' % index, float(light_range))
+    state.set('lightRadius[%d]' % index, float(light_radius))
+    state.set('lightBeamWidth[%d]' % index, float(beam_width))
+    state.set('lightCutOffAngle[%d]' % index, float(cutoff_angle))
+    state.set('lightIntensity[%d]' % index, float(intensity))
+    state.set('lightAmbientIntensity[%d]' % index, float(ambient_intensity))
+    state.commit(before)
+
+
+def set_num_lights(count: int, before: Before = None) -> None:
+    """Make ``count`` slots (at most the block holds) the lights, and commit the block."""
+    state = _lights()
+    state.set('numLights', min(int(count), blocks.MAX_LIGHTS))
+    state.commit(before)
+
+
+def set_scene_ambient(ambient: Sequence[float], before: Before = None) -> None:
+    """Set the pass's flat ambient fill and commit the block."""
+    state = _lights()
+    state.set('sceneAmbient', ambient)
+    state.commit(before)
+
+
+def set_lights_off(mask: int, before: Before = None) -> None:
+    """Switch off the lights, projectors and environment scopes whose bits are set in ``mask``, for the next draws."""
+    state = _lights()
+    state.set('lightsOff', int(mask))
+    state.commit(before)
+
+
+def snapshot_lights() -> uniforms.UniformValues:
+    """A copy of the values the ``LightBlock`` holds, for :func:`restore_lights`."""
+    return _lights().values.copy()
+
+
+def restore_lights(held: uniforms.UniformValues, before: Before = None) -> None:
+    """Put back the values :func:`snapshot_lights` copied, and commit the block."""
+    state = _lights()
+    state.values.data[:] = held.data
+    state.commit(before)
+
+
+class SharedLights:
+    """Stands where a shader program stands for :func:`~OpenGLContext.passes.shaderpass.configure_light_from_node`.
+
+    A node that draws with a program of its own lights it from the frame's lights, which every
+    program reads from the one block.  ``program`` is accepted and ignored.
+    """
+
+    @staticmethod
+    def set_light(index: int, light_type: str = 'directional', color: Sequence[float] = (1.0, 1.0, 1.0),
+                  position: Sequence[float] = (0.0, 0.0, 1.0, 0.0),
+                  direction: Sequence[float] = (0.0, 0.0, -1.0),
+                  attenuation: Sequence[float] = (1.0, 0.0, 0.0), intensity: float = 1.0,
+                  beam_width: float = 1.57, cutoff_angle: float = 0.785, light_range: float = 0.0,
+                  light_radius: float = 0.0, attenuation_floor: float = 1.0,
+                  ambient_intensity: float = 0.0, program: Optional[int] = None) -> None:
+        set_light(index, light_type, color, position, direction, attenuation, intensity, beam_width,
+                  cutoff_angle, light_range, light_radius, attenuation_floor, ambient_intensity)

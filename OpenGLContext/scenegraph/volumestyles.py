@@ -301,11 +301,12 @@ class Plan:
         return name
 
     def source(self) -> str:
-        """The GLSL: the style uniforms and samplers, a function per step, and
-        ``volumeStyle(VSample s)``, the colour and opacity of one sample"""
+        """The GLSL: the style samplers, a function per step, and
+        ``volumeStyle(VSample s)``, the colour and opacity of one sample
+
+        The style uniforms are members of the volume's block, which the pass declares from
+        :attr:`uniforms`."""
         lines = []
-        for name, (kind, length) in self.uniforms.items():
-            lines.append('uniform %s %s%s;' % (kind, name, '[%d]' % length if length else ''))
         for slot in self.textures:
             lines.append('uniform sampler3D %s;' % (slot.name,))
         for index in range(len(self.steps) - 1, -1, -1):

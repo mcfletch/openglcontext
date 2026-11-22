@@ -24,15 +24,8 @@ in vec2 vTexCoord;
 in vec4 vColor;
 in float vRandom;
 
+#include "_particle_inc.glsl"
 uniform sampler2D uTexture;
-uniform bool uHasTexture;
-uniform bool uRound;
-uniform float uCutoff;                    // fragments at or below this alpha are discarded
-uniform bool uLit;
-uniform vec3 uEmissive;
-uniform vec3 uSpecular;
-uniform float uAmbientIntensity;
-uniform float uShininess;
 
 in vec3 vEyePosition;
 in vec3 vEyeNormal;
