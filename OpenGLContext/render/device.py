@@ -395,12 +395,13 @@ class BufferHint(enum.Enum):
     """How often a buffer's contents change, which lets a driver place it.
 
     ``STATIC`` is written once and read many times, ``DYNAMIC`` is rewritten now and then and
-    ``STREAM`` is rewritten every frame.
+    ``STREAM`` is rewritten every frame.  ``READBACK`` is written by the GPU and read by the CPU.
     """
 
     STATIC = 'static'
     DYNAMIC = 'dynamic'
     STREAM = 'stream'
+    READBACK = 'readback'
 
 
 class TextureUsage(enum.Flag):
