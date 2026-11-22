@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 
 from OpenGL import GL, dispatch
+from OpenGL.error import GLError
 from OpenGL.arrays import vbo
 
 from OpenGLContext.backends.common.resources import ResourceKit
@@ -12,7 +13,7 @@ from OpenGLContext.backends.gl import immediate
 __all__ = ['KIT', 'context_identity', 'forget_context', 'share_context']
 
 #: The resource objects over ``OpenGL.GL``.
-KIT = ResourceKit(GL, immediate.read_texture_rgba, immediate.read_buffer, vbo_module=vbo)
+KIT = ResourceKit(GL, immediate.read_texture_rgba, immediate.read_buffer, vbo_module=vbo, api_error=GLError)
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:

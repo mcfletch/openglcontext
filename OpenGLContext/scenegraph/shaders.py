@@ -338,7 +338,7 @@ class TextureUniform(_TextureUniform, shaders.TextureUniform):
             value = self.currentValue(shader, mode)
             if value:
                 self.baseFunction(location, index)
-                glActiveTexture(GL_TEXTURE0 + index)
+                resources.select_texture_unit(index)
                 value.render(mode.visible, mode.lighting, mode)
                 return True
         return False

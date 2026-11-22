@@ -44,7 +44,8 @@ from vrml import cache, fieldtypes, protofunctions
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
-from OpenGLContext.render import uniforms
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.device import TextureKind
 from OpenGLContext.render.shading import ShaderDialectError, translate
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
@@ -227,18 +228,11 @@ _UNIFORM_TYPES: "dict[int, tuple[int, str]]" = {
     GL.GL_FLOAT_MAT2: (4, 'm2'), GL.GL_FLOAT_MAT3: (9, 'm3'), GL.GL_FLOAT_MAT4: (16, 'm4'),
 }
 
-#: Sampler type: the texture target it reads.
+#: Sampler type: the kind of texture it reads.
 _SAMPLERS = {
-    GL.GL_SAMPLER_2D: GL.GL_TEXTURE_2D, GL.GL_SAMPLER_2D_SHADOW: GL.GL_TEXTURE_2D,
-    GL.GL_SAMPLER_CUBE: GL.GL_TEXTURE_CUBE_MAP, GL.GL_SAMPLER_3D: GL.GL_TEXTURE_3D,
-    GL.GL_SAMPLER_2D_ARRAY: GL.GL_TEXTURE_2D_ARRAY,
-}
-
-_TEXTURE_BINDINGS = {
-    GL.GL_TEXTURE_2D: GL.GL_TEXTURE_BINDING_2D,
-    GL.GL_TEXTURE_CUBE_MAP: GL.GL_TEXTURE_BINDING_CUBE_MAP,
-    GL.GL_TEXTURE_3D: GL.GL_TEXTURE_BINDING_3D,
-    GL.GL_TEXTURE_2D_ARRAY: GL.GL_TEXTURE_BINDING_2D_ARRAY,
+    GL.GL_SAMPLER_2D: TextureKind.TEXTURE_2D, GL.GL_SAMPLER_2D_SHADOW: TextureKind.TEXTURE_2D,
+    GL.GL_SAMPLER_CUBE: TextureKind.CUBE, GL.GL_SAMPLER_3D: TextureKind.TEXTURE_3D,
+    GL.GL_SAMPLER_2D_ARRAY: TextureKind.TEXTURE_2D_ARRAY,
 }
 
 #: The GLSL type of a uniform by its component kind and width, for ``render.uniforms.set_foreign``;
@@ -275,8 +269,8 @@ class LinkedProgram:
         self._uploaded: dict[int, bytes] = {}
         #: The user values last uploaded, by the node they came from.
         self.user_values: 'weakref.WeakKeyDictionary[Any, Any]' = weakref.WeakKeyDictionary()
-        #: sampler name -> (texture unit, target), every sampler its own unit.
-        self.samplers: dict[str, tuple[int, int]] = {}
+        #: sampler name -> (texture unit, kind of texture), every sampler its own unit.
+        self.samplers: dict[str, tuple[int, TextureKind]] = {}
         count = int(GL.glGetProgramiv(self.program, GL.GL_ACTIVE_UNIFORMS) or 0)
         unit = 0
         GL.glUseProgram(self.program)
@@ -849,7 +843,7 @@ class X3DShaderDraw(ShaderAppearanceProgram):
         self.shader = shader
         self.mode = mode
         self.shape = shape
-        self._restore: list[tuple[int, int, int]] = []
+        self._restore: list[tuple[int, TextureKind, int]] = []
 
     # -- what the geometry asks of it
     def set_matrices(self, modelview: Any, projection: Any, program: Any = None) -> None:
@@ -927,11 +921,10 @@ class X3DShaderDraw(ShaderAppearanceProgram):
 
     def end(self) -> None:
         """Put back the texture bindings the shape's samplers replaced"""
-        for unit, target, previous in reversed(self._restore):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(target, previous)
+        for unit, kind, previous in reversed(self._restore):
+            resources.bind_texture(kind, previous, unit)
         if self._restore:
-            GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.select_texture_unit(0)
         self._restore = []
         if self.linked.patches:
             self.mode.patchVertices = 0
@@ -1010,16 +1003,16 @@ class X3DShaderDraw(ShaderAppearanceProgram):
         if not linked.samplers:
             return
         wanted: dict[str, Any] = {}
-        counts = {GL.GL_TEXTURE_2D: 0, GL.GL_TEXTURE_CUBE_MAP: 0, GL.GL_TEXTURE_3D: 0}
-        names = {GL.GL_TEXTURE_2D: 'x3d_Texture2D', GL.GL_TEXTURE_CUBE_MAP: 'x3d_TextureCube',
-                 GL.GL_TEXTURE_3D: 'x3d_Texture3D'}
+        counts = {TextureKind.TEXTURE_2D: 0, TextureKind.CUBE: 0, TextureKind.TEXTURE_3D: 0}
+        names = {TextureKind.TEXTURE_2D: 'x3d_Texture2D', TextureKind.CUBE: 'x3d_TextureCube',
+                 TextureKind.TEXTURE_3D: 'x3d_Texture3D'}
         for texture in _textures(appearance):
             held = texture.cached(mode) if hasattr(texture, 'cached') else None
-            target = int(getattr(held, 'target', GL.GL_TEXTURE_2D) or GL.GL_TEXTURE_2D)
-            if target not in counts:
+            kind = getattr(held, 'kind', TextureKind.TEXTURE_2D)
+            if kind not in counts:
                 continue
-            wanted['%s[%d]' % (names[target], counts[target])] = held
-            counts[target] += 1
+            wanted['%s[%d]' % (names[kind], counts[kind])] = held
+            counts[kind] += 1
         transforms = _transforms(appearance)
         for index in range(x3dglsl.MAX_TEXTURES):
             name = 'x3d_TextureMatrix[%d]' % index
@@ -1031,14 +1024,14 @@ class X3DShaderDraw(ShaderAppearanceProgram):
             for name, texture in user_values(owner)[1]:
                 wanted[linked.renamed.get(name, name)] = (
                     texture.cached(mode) if hasattr(texture, 'cached') else None)
-        for name, (unit, target) in linked.samplers.items():
+        for name, (unit, kind) in linked.samplers.items():
             held = wanted.get(name)
             texture = int(getattr(held, 'texture', 0) or 0) if held is not None else 0
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            previous = int(GL.glGetIntegerv(_TEXTURE_BINDINGS[target]))
-            self._restore.append((unit, target, previous))
-            GL.glBindTexture(target, texture)
-        GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.select_texture_unit(unit)
+            previous = resources.bound_texture(kind)
+            self._restore.append((unit, kind, previous))
+            resources.bind_texture(kind, texture)
+        resources.select_texture_unit(0)
 
 
 def appearance_shaders(appearance: Any) -> bool:

@@ -162,8 +162,9 @@ class ResourceKit:
 
     ``api`` is the binding module.  ``read_rgba`` and ``read_buffer`` are the backend's
     ``read_texture_rgba`` and ``read_buffer``, which :meth:`Texture.read` and :meth:`Buffer.read`
-    call.  ``fixed_function`` says whether the API has the fixed-function pipeline and
-    ``explicit_image_size`` whether its compressed-upload calls take the byte count of the data
+    call.  ``fixed_function`` says whether the API has the fixed-function pipeline,
+    ``api_error`` is the exception class the binding raises for an API error, and
+    ``explicit_image_size`` says whether its compressed-upload calls take the byte count of the data
     as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  ``vbo_module`` is
     PyOpenGL's ``OpenGL.arrays.vbo``, whose buffer class :meth:`array_buffer` builds on.  The name tables are
     resolved against ``api`` once, here.
@@ -171,8 +172,10 @@ class ResourceKit:
 
     def __init__(self, api: Any, read_rgba: Callable[..., np.ndarray],
                  read_buffer: Callable[[int, int, int], bytes], fixed_function: bool = True,
-                 explicit_image_size: bool = False, vbo_module: Any = None) -> None:
+                 explicit_image_size: bool = False, vbo_module: Any = None,
+                 api_error: type[Exception] = RuntimeError) -> None:
         self.api = api
+        self.api_error = api_error
         self.vbo = vbo_module
         self.array_buffer_class: Any = None if vbo_module is None else type(
             'ArrayBuffer', (_ArrayBufferMethods, vbo_module.VBO), {'_api': api})
@@ -764,6 +767,14 @@ class Texture:
         """Fill every level below the base from the base level."""
         self.bind()
         self._kit.api.glGenerateMipmap(self.target)
+
+    def try_generate_mipmaps(self) -> bool:
+        """Fill every level below the base from the base level; False where the format cannot be (a compressed one)."""
+        try:
+            self.generate_mipmaps()
+        except self._kit.api_error:
+            return False
+        return True
 
     def copy_from_framebuffer(self, x: int, y: int, width: int, height: int, *, level: int = 0,
                               layer: int = 0, dest_x: int = 0, dest_y: int = 0) -> None:

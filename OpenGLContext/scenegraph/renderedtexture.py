@@ -22,6 +22,9 @@ from typing import Any, Optional
 from vrml import field, node
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureKind
+
 __all__ = ['RenderedTexture']
 
 
@@ -56,7 +59,7 @@ class RenderedTexture(x3d.RenderedTexture):
         if tex is None:
             return None
         from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
-        GL.glBindTexture(GL.GL_TEXTURE_2D, tex.texture)
+        resources.bind_texture(TextureKind.TEXTURE_2D, tex.texture)
         GL.glEnable(GL.GL_TEXTURE_2D)
         GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
         return 0

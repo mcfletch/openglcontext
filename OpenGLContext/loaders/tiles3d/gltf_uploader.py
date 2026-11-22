@@ -284,7 +284,7 @@ def _dispose_material_textures(material: Any, cache: Any) -> None:
     :class:`~OpenGLContext.loaders.gltf.pool.MaterialPool` are shared, and
     :func:`_make_dispose` does not pass them here.
     """
-    from OpenGL.GL import glDeleteTextures
+    from OpenGLContext.render import resources  # noqa: PLC0415 resources are made on a context
     for texture_node in (getattr(material, 'textures', None) or {}).values():
         holder = cache.getHolder(texture_node)
         if holder is None:
@@ -295,7 +295,7 @@ def _dispose_material_textures(material: Any, cache: Any) -> None:
         if not tid:
             continue
         try:
-            glDeleteTextures(1, np.array([tid], dtype=np.uint32))
+            resources.delete_textures([tid])
         except Exception:
             pass
         tex.texture = 0        # already-freed guard for any later cleanup

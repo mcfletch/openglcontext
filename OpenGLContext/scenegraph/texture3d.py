@@ -38,6 +38,9 @@ from vrml import cache, field, node
 from vrml.x3d import loadsensor, xite
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureKind
+
 from OpenGLContext.scenegraph.imagetexture import (
     ImageURLField, PILImage, URLRead, decode_picture, load_first, sfimage_pixels,
 )
@@ -157,7 +160,7 @@ class _Texture3D(node.Node):
         from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
         from OpenGLContext.passes.texturelayerpass import box_of  # noqa: PLC0415 GL module
         low, size = box_of(getattr(mode, '_texturedGeometry', None), mode)
-        GL.glBindTexture(GL.GL_TEXTURE_3D, tex.texture)
+        resources.bind_texture(TextureKind.TEXTURE_3D, tex.texture)
         GL.glEnable(GL.GL_TEXTURE_3D)
         for axis, (coordinate, switch) in enumerate(_GENERATORS):
             plane = [0.0, 0.0, 0.0, 0.0]

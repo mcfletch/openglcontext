@@ -36,6 +36,9 @@ from vrml import cache, field, node
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureKind
+
 from OpenGLContext.scenegraph.imagetexture import ImageURLField, URLRead, load_first
 from OpenGLContext.scenegraph.texture3d import image_array, with_channels
 
@@ -147,7 +150,7 @@ class CubeMapTexture(node.Node):
         if tex is None:
             return None
         from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
-        GL.glBindTexture(GL.GL_TEXTURE_CUBE_MAP, tex.texture)
+        resources.bind_texture(TextureKind.CUBE, tex.texture)
         GL.glEnable(GL.GL_TEXTURE_CUBE_MAP)
         for coordinate, switch in _GENERATORS:
             GL.glTexGeni(getattr(GL, coordinate), GL.GL_TEXTURE_GEN_MODE, GL.GL_REFLECTION_MAP)

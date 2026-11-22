@@ -5,10 +5,12 @@ from vrml.x3d import xite
 import numpy
 from OpenGL.GL import (
     GL_MODELVIEW, GL_MODULATE, GL_TEXTURE, GL_TEXTURE_2D, GL_TEXTURE_ENV,
-    GL_TEXTURE_ENV_MODE, glBindTexture, glColor3f, glDisable, glEnable, glLoadIdentity,
+    GL_TEXTURE_ENV_MODE, glColor3f, glDisable, glEnable, glLoadIdentity,
     glLoadMatrixf, glMatrixMode, glTexEnvi,
 )
 from OpenGLContext.arrays import array 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph import polygonsort
 from OpenGLContext.scenegraph.texturelayers import drawn_singly, transform_matrix
 
@@ -114,7 +116,7 @@ class Appearance(xite.Appearance):
             texture = legacy(mode) if legacy is not None else None
             if texture is not None:
                 glEnable(GL_TEXTURE_2D)
-                glBindTexture(GL_TEXTURE_2D, texture.texture)
+                resources.bind_texture(TextureKind.TEXTURE_2D, texture.texture)
                 glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
                 textured = 1
                 textureToken = _MATERIAL_TEXTURE
@@ -130,7 +132,7 @@ class Appearance(xite.Appearance):
                 self.textureTransform.renderPost(textureToken,mode=mode)
             self.texture.renderPost(mode=mode)
         elif textureToken is _MATERIAL_TEXTURE:
-            glBindTexture(GL_TEXTURE_2D, 0)
+            resources.bind_texture(TextureKind.TEXTURE_2D, 0)
             glDisable(GL_TEXTURE_2D)
 
     def sortKey( self, mode: Any, matrix: Any ) -> tuple[Any, ...]:

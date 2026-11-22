@@ -5,6 +5,7 @@ from collections.abc import Hashable
 
 from OpenGL import GLES3, dispatch
 from OpenGL.arrays import vbo
+from OpenGL.error import GLError
 
 from OpenGLContext.backends.common.resources import ResourceKit
 from OpenGLContext.backends.gles import immediate
@@ -13,7 +14,7 @@ __all__ = ['KIT', 'context_identity', 'forget_context', 'share_context']
 
 #: The resource objects over ``OpenGL.GLES3``.
 KIT = ResourceKit(GLES3, immediate.read_texture_rgba, immediate.read_buffer, fixed_function=False,
-               explicit_image_size=True, vbo_module=vbo)
+               explicit_image_size=True, vbo_module=vbo, api_error=GLError)
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:
