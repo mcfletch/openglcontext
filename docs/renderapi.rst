@@ -1583,8 +1583,8 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   vegetation, particles, Gaussian splats, volumes and a view's grid have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`,
   :ref:`webgpu-volumes`, :ref:`webgpu-view-chrome`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text in the formats of :ref:`webgpu-text`, the layers that have a
   renderer, and skips the rest.
-* The path through a real GLFW window and wgpu's surface has not been run on a display: the surface and the presenter run against real wgpu objects on an offscreen canvas, and what a display adds
-  is the native surface and the platform's present (:ref:`webgpu-window`).
+* The path through a real GLFW window and wgpu's surface has run on Linux with Wayland and a Radeon (``oglc-view --api webgpu``, 40 frames at 3839 by 2160 with a capture). What has not run is
+  anything beyond that: other platforms, X11, resizing and minimising by hand, a scaled display and input events (:ref:`webgpu-window`).
 
 
 .. _webgpu-document-lighting:
@@ -2068,6 +2068,7 @@ vsync flag the context reads when it configures, a frame arriving texel for texe
 sRGB-only surface, and closing.  The presenter is also tested against a surface made of an offscreen texture (``tests/unit/test_webgpu_present.py``), and the window system against a stand-in for the GLFW module
 (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release, a failed open).
 
-**Not run on a display**: wgpu's native surface for a real window (``wgpu.gpu.get_canvas_context`` given GLFW's X11, Wayland, Windows or macOS handles, and ``wgpuSurfaceGetCapabilities`` for it),
-the platform's texture statuses (``Suboptimal``, ``Outdated`` and ``Lost``, which wgpu-py handles by configuring again inside ``get_current_texture``), the compositor's behaviour at present, the
-refresh a ``fifo`` present waits for, and a scaled display's framebuffer size.  Nothing in this suite opens a window.
+**Run on a display**: a GLFW window on Wayland with the Radeon 8060S (hardware adapter) presents through wgpu's native surface; ``oglc-view --api webgpu`` ran 40 frames at 3839 by 2160 and the
+capture matches desktop GL (5 pixels of 8.3 million differ by more than 8 of 255).  **Not run**: X11, Windows and macOS handles, the platform's texture statuses (``Suboptimal``, ``Outdated``
+and ``Lost``, which wgpu-py handles by configuring again inside ``get_current_texture``) under a live resize or minimise, the refresh a ``fifo`` present waits for, a scaled display's framebuffer size,
+and input events through the surface.  The suite opens no window; the display run is by hand.

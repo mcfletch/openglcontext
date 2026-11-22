@@ -964,7 +964,9 @@ light or picking), so its row compares the work it does and no more.
 - An ES-only platform such as ANGLE on Windows has no `OpenGL.GL` library. The engine's ES path
   calls `OpenGL.GLES3` only (phase 11, "Status"); it has not been run on ANGLE or Android.
 - GLFW and EGL are the only window systems that make ES contexts. The GLFW path is covered by
-  tests of its hints; no ES window was opened (the benchmark protocol forbids windows here).
+  tests of its hints. On 2026-11-22, with a monitor connected, a GLFW window with an OpenGL ES 3.2
+  context on the Radeon 8060S (radeonsi, through EGL and `OpenGL.GLES3`) ran `oglc-view --api gles`
+  for 40 frames; its 3839 by 2160 capture is identical to desktop GL's (0 of 255).
 - The Mesa on-disk shader cache is keyed by source text, so an ES context can be handed a desktop
   compile of the same string and accept it. A test that checks a translation asserts what the engine
   sends the driver.
@@ -1203,7 +1205,7 @@ Increment 2026-11-21 (window, branch `wgpu-parity`): `Context(api='webgpu', wind
 the offscreen targets of `WebGPUTargets` at the framebuffer's size and presents through `webgpupresent.Presenter` into an `rhi.Surface` (`renderapi/webgpu/surface.py` over wgpu's canvas context, made from the native
 handles of the GLFW window). The Presenter chooses the format (`rgba8unorm`, `bgra8unorm`, other non-sRGB, sRGB decoded by `present.wgsl`) and the present mode (`fifo`, `mailbox`, `immediate` by `vsync`), configures
 again on a resize or a changed mode or a lost surface, and copies by pixel with one full-screen draw. 59 tests cover the choices, the copy's pixels, resize, minimise, a lost surface, vsync, the window system's hints, sizes,
-callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened: the real GLFW window and wgpu surface path has not been shown on a display.** Input events are
+callbacks, swap and release, with a stand-in for GLFW and a surface made of a texture. **No window was opened in this increment. On 2026-11-22, with a monitor connected, `oglc-view --api webgpu` opened a GLFW window on Wayland and presented through wgpu's native surface on the Radeon 8060S (hardware adapter) for 40 frames at 3839 by 2160; the capture differs from desktop GL's in 5 of 8.3 million pixels by more than 8 of 255. Resizing by hand, X11, other platforms, a scaled display and input events have not been run.** Input events are
 the GL GLFW window system's own callbacks.
 
 Increment 2026-11-21 (texture layers, projectors, specular-glossiness, branch `wgpu-parity`): `MultiTexture`, a cube map and a 3D texture in an

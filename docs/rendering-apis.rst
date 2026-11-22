@@ -254,16 +254,17 @@ Linux is the platform this has been run on.
 - ``gl`` is the established path on Linux, Windows and macOS. The tables on this
   page are from Linux with Mesa (llvmpipe and radeonsi).
 - ``gles`` has been run on Linux through EGL on Mesa, with llvmpipe and a
-  Radeon. A platform whose only GL library is OpenGL ES, such as ANGLE on
+  Radeon, offscreen and in a GLFW window on Wayland. A platform whose only GL library is OpenGL ES, such as ANGLE on
   Windows, has not been run.
 - ``webgpu`` has been run on Linux through wgpu with RADV (Vulkan on the Radeon)
   and lavapipe (Mesa's software Vulkan). The adapter is chosen from
   ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``, ``software`` or part of an
   adapter's name), and with that unset ``LIBGL_ALWAYS_SOFTWARE`` selects
   software.
-- The path through a real GLFW window and wgpu's native surface has been run
-  against wgpu's offscreen canvas and has not been run on a display. Pictures
-  written to files do not use it.
+- The path through a real GLFW window and wgpu's native surface has run on
+  Wayland with a Radeon, and against wgpu's offscreen canvas. X11, resizing by
+  hand, a scaled display and input events through it have not been run.
+  Pictures written to files do not use it.
 
 Windows and macOS follow from wgpu's own backends: Direct3D 12 or Vulkan on
 Windows and Metal on macOS. Neither has been run. A program that fails or draws

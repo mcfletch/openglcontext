@@ -160,9 +160,9 @@ carries no environment, and a publisher that names one will not match.
   Gaussian splats, volumes, text, the overlay UI and picking; the parity scenes
   match desktop OpenGL to 1 of 255 for most. A frame costs less CPU time than
   OpenGL's: 1.20 ms against 1.53 ms for 150 spheres. Run on Linux with RADV and
-  lavapipe; the GLFW window path has run against wgpu's offscreen canvas and not
-  on a display, and Windows and macOS follow from wgpu's backends and have not
-  been run. `docs/rendering-apis.rst`.
+  lavapipe; the GLFW window path has run on Wayland with a Radeon and against
+  wgpu's offscreen canvas, and Windows and macOS follow from wgpu's backends and
+  have not been run. `docs/rendering-apis.rst`.
 - `--api {gl,gles,webgpu}` on `oglc-view`, `oglc-x3d`, `oglc-terrain`,
   `oglc-mirrors` and `oglc-lod`, defaulting to `OPENGLCONTEXT_API` and then
   `gl`. `OpenGLContext.apioption` adds the option to a program of your own. The
