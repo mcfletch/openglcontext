@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
+    webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
@@ -84,7 +84,7 @@ from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
 from OpenGLContext.passes import quality
 from OpenGLContext.passes.renderstats import RenderStats
-from OpenGLContext.scenegraph import billboard, drawproperties, texturemapping
+from OpenGLContext.scenegraph import billboard, drawproperties, instancedgl, texturemapping
 from OpenGLContext.scenegraph.texturelayers import COORD_SET, COORD_VOLUME, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, texture_layers
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
@@ -371,6 +371,9 @@ class _Draw:
     reach = 0.0
     #: What its fragment stage reads of the state it carries (``webgpustate.shader_features``), which its pipeline is compiled for.
     features = 0
+    #: For a draw of a layer node (``kind`` ``node``): what records it, and whether it is a shadow map's draw.
+    node: Any = None
+    shadow_node = False
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -556,6 +559,9 @@ class _Planned:
         self.layer_draws: list[list[_Draw]] = []
         #: The draws that cast shadows, whether or not the colour pass draws them instanced.
         self.casters: list[_Draw] = []
+        #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
+        self.node_frame: Any = None
+        self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
         #: The colour passes of the frame in order, which together draw ``draws``.
@@ -689,6 +695,12 @@ class WebGPUPass:
         self._pages: Optional[webgputext.TextPages] = None
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
         self._frames = 0
+        #: The renderers of the layer nodes (terrain, vegetation, ...) by node, what they share by object, and the layer shapes of the frame being planned.
+        self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
+        self._node_shared = webgpunodes.SharedResources()
+        self._node_shapes: list[tuple[Any, Any]] = []
+        #: The layer nodes whose renderer failed, which are drawn no more.
+        self._broken: 'weakref.WeakSet[Any]' = weakref.WeakSet()
         self._projection = np.identity(4)
         #: The last walk's paths, kept so each answers its transform from the scenegraph's cache.
         self._paths: dict = {}
@@ -1144,6 +1156,8 @@ class WebGPUPass:
         self._contents = weakref.WeakValueDictionary()
         self._instances = None
         self._caster_views = None
+        self._drawers = weakref.WeakKeyDictionary()
+        self._node_shared = webgpunodes.SharedResources()
         self._skies = weakref.WeakKeyDictionary()
         self._faces = weakref.WeakKeyDictionary()
         self._panoramas = weakref.WeakKeyDictionary()
@@ -1590,7 +1604,17 @@ class WebGPUPass:
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
         opaque = self.collapse(device, opaque)
-        solid = sky_draws + opaque
+        node_frame = webgpunodes.NodeFrame(
+            device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
+            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(projection),
+            shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
+            shown.document,
+            fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
+            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom)
+        layered = self.node_draws(device, node_frame)
+        solid = sky_draws + opaque + [each for each in layered if not each.blended]
+        blended.extend(each for each in layered if each.blended)
+        blended.sort(key=lambda d: d.depth)
         planned = _Planned(solid + glass + blended, frame_block)
         planned.steps = self.plan_steps(solid, glass, blended)
         planned.part = part
@@ -1599,6 +1623,9 @@ class WebGPUPass:
         planned.projection = projection
         planned.draws_of_shapes = draws
         planned.casters = casters
+        planned.node_frame = node_frame
+        planned.node_casters = [(drawer, path) for shape, path in self._node_shapes
+                                if (drawer := self.drawer_of(device, shape.geometry)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
@@ -1614,6 +1641,54 @@ class WebGPUPass:
         if shadows:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def drawer_of(self, device: rhi.Device, geometry: Any) -> Optional[webgpunodes.NodeDrawer]:
+        """The renderer of the layer node ``geometry``, made at its first draw; None for a node that has none or whose renderer failed."""
+        found = self._drawers.get(geometry)
+        if found is None and geometry not in self._broken:
+            cls = webgpunodes.drawer_class(geometry)
+            if cls is None:
+                return None
+            try:
+                found = self._drawers[geometry] = cls(device, geometry, self._node_shared)
+            except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
+                self.broken_node(geometry)
+        return found
+
+    def broken_node(self, geometry: Any) -> None:
+        """Log a layer node's failure once, and draw it no more."""
+        log.exception('the %s could not be drawn on WebGPU', type(geometry).__name__)
+        self._drawers.pop(geometry, None)
+        self._broken.add(geometry)
+
+    def node_draws(self, device: rhi.Device, frame: webgpunodes.NodeFrame) -> list[_Draw]:
+        """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
+        made: list[_Draw] = []
+        for shape, path in self._node_shapes:
+            drawer = self.drawer_of(device, shape.geometry)
+            if drawer is None:
+                continue
+            try:
+                made.extend(self.node_draw(each, False) for each in drawer.draws(frame, path))
+            except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
+                self.broken_node(shape.geometry)
+        return made
+
+    def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
+                          view: np.ndarray, clip: np.ndarray) -> list[_Draw]:
+        """The draws of a layer node into one shadow map."""
+        try:
+            return [self.node_draw(each, True) for each in drawer.shadow_draws(frame, path, view, clip)]
+        except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
+            self.broken_node(drawer.node)
+            return []
+
+    @staticmethod
+    def node_draw(drawn: webgpunodes.NodeDraw, shadow: bool) -> _Draw:
+        """``drawn`` as an entry of a frame's list of draws, which the pass encodes by letting it record itself."""
+        draw = _Draw(None, b'', None, 'none', 'ccw', drawn.blended, drawn.depth, kind='node')
+        draw.node, draw.shadow_node, draw.may_cast = drawn, shadow, False
+        return draw
 
     def local_sources(self, walked: Any) -> Optional[tuple[Any, Any, Any, bool]]:
         """The LocalFogs, ClipPlanes, light grid and zones a part's draws are given, or None where the part has none of them."""
@@ -1768,7 +1843,7 @@ class WebGPUPass:
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
-        if not casting or not planned.casters:
+        if not casting or not (planned.casters or planned.node_casters):
             return
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
         cascades = int(renderoptions.number(
@@ -1829,6 +1904,8 @@ class WebGPUPass:
                 if streams:
                     drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                         streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
+                for drawer, path in planned.node_casters:
+                    drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip)
                 planned.layer_draws.append(drawn)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
@@ -2157,6 +2234,7 @@ class WebGPUPass:
         worlds = []
         bounded = True
         hidden = self._hidden
+        self._node_shapes = []
         for shape, path in shapes:
             matrix = path.transformMatrix()
             worlds.append(matrix)
@@ -2167,7 +2245,11 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
-            if static.kind != 'none' and not self.draws_nothing(shape):
+            if static.kind == 'node':
+                if not self.draws_nothing(shape):
+                    self._node_shapes.append((shape, path))
+                    bounded = bounded and self.has_bounds(shape)
+            elif static.kind != 'none' and not self.draws_nothing(shape):
                 entries.append((shape, static, matrix, path))
                 bounded = bounded and static.bounded
                 for node in static.generated:
@@ -2855,6 +2937,8 @@ class WebGPUPass:
         geometry = shape.geometry
         if hasattr(geometry, 'effectiveFontStyle'):
             return _Static(device, 'text')
+        if webgpunodes.drawer_class(geometry) is not None:
+            return _Static(device, 'node')
         arrays = geometry_arrays(geometry)
         if arrays is None:
             built = self.stream_static(device, shape)
@@ -3529,7 +3613,7 @@ class WebGPUPass:
         align = device.uniform_alignment
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])
-        lists = [[d for d in each if not d.instanced]
+        lists = [[d for d in each if not d.instanced and d.kind != 'node']
                  for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws)), *planned.layer_draws)]
         total = sum(len(each) for each in lists)
         needed = stride * total
@@ -3775,6 +3859,10 @@ class WebGPUPass:
         bound: Optional[_Mesh] = None    # the mesh the pass's vertex and index buffers hold
         verbs = PassDraws(encoder)
         for draw in draws:
+            if draw.kind == 'node':
+                draw.node.record(encoder, self.node_target(draw))
+                current = bound = None
+                continue
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
                     draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow')
@@ -3821,6 +3909,14 @@ class WebGPUPass:
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     instances=draw.instances, first_instance=draw.first_instance)
+
+    def node_target(self, draw: _Draw) -> webgpunodes.NodeTarget:
+        """The formats of the pass a layer node's draw is recorded into."""
+        from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
+
+        if draw.shadow_node:
+            return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)
+        return webgpunodes.NodeTarget(HDR_FORMAT if self._hdr else COLOR_FORMAT, DEPTH_FORMAT)
 
     def bind_object(self, device: rhi.Device, encoder: rhi.RenderPassEncoder, pipeline: rhi.Pipeline,
                     draw: _Draw, kind: tuple) -> None:

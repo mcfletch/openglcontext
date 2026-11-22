@@ -1159,6 +1159,57 @@ The 22 scenes of ``tests/unit/webgpu_lod_scenes.py`` (a distance and a coverage 
 of nodes, a node in a scaled group, the shadow of a far level, and cards turned about two axes, seen from below on a hemisphere and a sphere atlas, with a
 cut-out, lit, scaled, instanced, and as the last level of a chain) match desktop GL to 1 of 255.
 
+.. _webgpu-nodes:
+
+Layer nodes
+~~~~~~~~~~~
+
+Terrain, vegetation, particles and the other layers of ``scenegraph/`` draw through programs and buffers of their own
+(``GLLayer`` on GL).  On WebGPU a :class:`~OpenGLContext.passes.webgpunodes.NodeDrawer` makes those for one node on one
+device, and ``passes/webgpunodes.py`` is how the frame finds and drives it.  ``register(node_class, drawer)`` names the
+renderer of a node class by module path, the class of the node and its parents are looked up (``drawer_class``), and the
+renderer's module is imported when a node of the class is first drawn.  A shape whose geometry has a renderer is left out
+of the lit draws and handed to it.
+
+For each part of the frame (the whole frame, a layer, a view, a mirror's tile, a face of a generated cube) the pass gives the
+renderer a ``NodeFrame``: the camera, the projection and its WebGPU clip form, the display (exposure, tone curve code, encoding
+to sRGB), the fog (the scene's bound Fog, or the engine's aerial haze where there is none, as GL layers are fogged), the target's
+size and whether the part turns the winding over.  The renderer answers ``NodeDraw`` objects, each of which records itself into a
+render pass for the ``NodeTarget`` formats of that pass (the colour and depth formats, or a shadow map's depth alone).  Opaque draws
+follow the lit shapes' in the colour pass; draws that blend are ordered farthest first with the blended shapes.  A renderer that
+casts shadows answers ``shadow_draws`` for each shadow map with the light's view and clip matrices, and a node that casts takes part
+in the fitting of the maps as any caster does.  A renderer that raises is logged once and its node is drawn no more; the frame is
+drawn without it.
+
+A renderer keeps its uniform blocks in a ``UniformRing``: one buffer, a block to each ``uniform_alignment`` step, started over
+each frame and replaced by a larger one when it fills, so every draw of every part and map has a block of its own.  What nodes
+share, as terrain tiles share the textures of one ground shading, is held per object in ``SharedResources``.  The WGSL of a layer
+ends its colours with ``ld_finish`` of ``shaders/layer_display.wgsl``: the aerial haze mixed in linear light, the exposure and tone
+curve, a gamma of 2.2, and X3D's Fog mixed into the colour as displayed, in the order the GL layer shaders have them.
+
+.. _webgpu-terrain:
+
+Terrain
+^^^^^^^
+
+``SplatTerrain`` and the ``GroundPatch`` meshes of a streamed world's tiles are drawn by ``passes/webgputerrain.py`` and
+``shaders/terrain.wgsl``, which follow ``terrain_splat.frag``: up to four detail materials blended by the control map over world
+XZ, each read at a detail and a macro scale, the detail normals perturbing the surface normal, the baked sun term, the hemispheric
+ambient, and the display and fog of the frame.  The detail colours and normals are array textures with their mip levels (the box
+average of each level, the one the GL driver makes), the control map and the baked light are 2D textures.  They are made once for
+a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
+is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
+under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone.
+
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
+lavapipe): a close view of flat ground, where a texel of a detail layer is several pixels, is within 1 of 255 (mean 0.26).  Seen from
+a distance the detail layers are minified to a few texels a pixel and the two rasterisers choose the mip level of a pixel from
+slightly different derivatives, so ten scenes (one to four layers, a canopy, a placed ground, a tile of a streamed ground, exponential
+and linear fog, the hill curve, a stronger exposure, a shadow on a floor) differ by up to 6 of 255 (9 with the hill curve) with a mean
+of 1.0 to 1.9 over the ground.  On the Radeon 8060S (RADV and radeonsi, 1280 by 720, a 257 by 257 field of 300 m, four layers,
+completion waited for, three alternating runs under the bench lock): 0.79 ms on GL and 0.55 ms on WebGPU, and 1.73 ms and 1.23 ms
+with a sun shadow.
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
@@ -1168,9 +1219,10 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 ``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
 :ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
-* Layers that make GL objects of their own (vegetation, terrain, particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
-  and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader.  The octahedral impostors of the
-  vegetation layers are among them.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, and skips these.
+* Layers that make GL objects of their own (vegetation, particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
+  and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain
+  has one (:ref:`webgpu-terrain`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+  renderer, and skips the rest.
 * The overlay UI and a view's chrome (``ViewStyle.grid``, the splitters, the names): ``ui/draw.py`` is a batcher over a GL program of its own, and the
   views' chrome is drawn by it.
 * A ``LocalFog``, ``ClipPlane`` or ``FogCoordinate`` does not reach a draw of lines, points or text: those entry points read their object block alone and

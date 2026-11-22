@@ -398,8 +398,13 @@ OpenGLContext/
 │   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
-│   └── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
-│                     # lights make them, their matrices and the Shadows block
+│   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
+│   │                 # lights make them, their matrices and the Shadows block
+│   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the
+│   │                 # NodeFrame they are given, UniformRing and SharedResources
+│   │                 # -- docs/renderapi.rst#webgpu-nodes
+│   └── webgputerrain.py  # SplatTerrain and GroundPatch on WebGPU, with
+│                     # shaders/terrain.wgsl -- docs/renderapi.rst#webgpu-terrain
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,
@@ -646,7 +651,8 @@ OpenGLContext/
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # layer_display.wgsl (the display and fog the layer shaders end in),
+│                     # terrain.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
 │                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst

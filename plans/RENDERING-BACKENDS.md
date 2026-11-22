@@ -1231,3 +1231,11 @@ Left undone on WebGPU, as the gap list gives it: the layers with GL objects of t
 on lines, points and text, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
+
+Increment 2026-11-22 (layer nodes and terrain, branch `wgpu-layers`): the nodes whose GL objects are their own renderers draw on WebGPU through
+`passes/webgpunodes.py` (the registry of renderers by node class, `NodeFrame`, `NodeDraw`, `UniformRing`, `SharedResources`; `docs/renderapi.rst#webgpu-nodes`),
+which the pass drives for every part, shadow map and capture it draws. `SplatTerrain` and `GroundPatch` are the first (`passes/webgputerrain.py`,
+`shaders/terrain.wgsl`, `shaders/layer_display.wgsl`). Eleven parity scenes (`tests/unit/webgpu_layer_scenes.py`): a close view within 1 of 255, the rest up to
+6 (9 with the hill curve) with a mean of 0.6 to 1.9, a mip level chosen differently by the two rasterisers for the minified detail layers. Radeon 8060S, 1280 by 720, 257 by 257
+field, four layers, three alternating runs: GL 0.79 ms, WebGPU 0.55 ms; with a sun shadow GL 1.73 ms, WebGPU 1.23 ms. `ground.layer_images`, `ground.shading_texels` and
+`instancedgl.rgba_image` are the decoding both APIs read.
