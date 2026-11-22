@@ -448,11 +448,12 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    continues a pass on another target with no restore between, which keeps the bloom blur (twelve steps a
    tile), the shadow cascades and cube faces and the zone probe faces to one restore each.
    Cost, CPU frame time of `OnDraw` against the tip the seam was cut from (8f55c712), median of five
-   alternating runs, 1280 by 720: llvmpipe 150, 500 and 1500 spheres 12.06 and 11.58, 29.17 and 28.86,
-   66.71 and 66.33 ms; no shadows, shadows, bloom and extras (points, lines, text) 11.93 and 11.68,
-   26.21 and 26.44, 21.84 and 22.09, 13.67 and 13.73 ms (before `switch`; bloom is 21.9 ms after).
-   Radeon 8060S under the bench lock, five alternating runs: CPU 150 and 500 spheres 4.55 and 4.10,
-   15.51 and 14.41 ms; bloom 6.18 and 5.86 ms; shadows 8.15 and 8.02 ms; frame with `glFinish` bloom
+   alternating runs, 1280 by 720, base and new: llvmpipe 150, 500 and 1500 spheres 11.60 and 11.53,
+   29.70 and 28.88, 66.55 and 65.48 ms; no shadows, shadows, bloom and extras (points, lines, text)
+   12.23 and 11.99, 26.29 and 26.85, 21.59 and 22.09, 13.23 and 13.11 ms (shadows and bloom are 2 percent
+   up in the median and equal in the minimum, which is inside the spread of two runs of the unchanged tree).
+   Radeon 8060S under the bench lock, five alternating runs: CPU of 150 and 500 spheres 4.55 and 4.10,
+   15.51 and 14.41 ms; bloom 6.18 and 5.86 ms; shadows 8.15 and 8.02 ms; frame with `glFinish`, bloom
    7.45 and 7.33, shadows 9.96 and 9.97 ms. The first GPU measurement, before `switch`, showed bloom 10 to
    20 percent slower in CPU time: each pass of the blur bound and restored a framebuffer.
    The groups landed as one change: the framebuffer binding a pass restores comes from the state cache's memo,
