@@ -38,24 +38,33 @@ def look_at_matrix(eye: Vec3, forward: Vec3, up: Vec3 = (0.0, 1.0, 0.0)) -> Matr
     resulting space is right-handed with the view direction along -Z, matching
     OpenGL / gluLookAt, so it composes correctly with
     ``transformmatrix.perspectiveMatrix``.
+
+    Worked out in Python floats: three-component vectors cost a numpy call each
+    and a cascade is fitted at every frame the camera moves.
     """
-    eye = np.asarray(eye, dtype='d')[:3]
-    f = _normalize(np.asarray(forward, dtype='d')[:3])
-    up = np.asarray(up, dtype='d')[:3]
+    ex, ey, ez = (float(v) for v in tuple(eye)[:3])
+    fx, fy, fz = (float(v) for v in tuple(forward)[:3])
+    ux, uy, uz = (float(v) for v in tuple(up)[:3])
+    f_length = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if f_length > 1e-12:
+        fx, fy, fz = fx / f_length, fy / f_length, fz / f_length
+    u_length = math.sqrt(ux * ux + uy * uy + uz * uz)
+    unit_up = (ux / u_length, uy / u_length, uz / u_length) if u_length > 1e-12 else (ux, uy, uz)
     # Guard against forward parallel to up
-    if abs(float(np.dot(f, _normalize(up)))) > 0.999:
-        up = np.array([0.0, 0.0, 1.0]) if abs(f[1]) > 0.9 else np.array([0.0, 1.0, 0.0])
-    s = _normalize(np.cross(f, up))      # right
-    u = np.cross(s, f)                   # true up
-    m = np.zeros((4, 4), dtype='d')
-    m[0, 0], m[1, 0], m[2, 0] = s[0], s[1], s[2]
-    m[0, 1], m[1, 1], m[2, 1] = u[0], u[1], u[2]
-    m[0, 2], m[1, 2], m[2, 2] = -f[0], -f[1], -f[2]
-    m[3, 0] = -float(np.dot(s, eye))
-    m[3, 1] = -float(np.dot(u, eye))
-    m[3, 2] = float(np.dot(f, eye))
-    m[3, 3] = 1.0
-    return m.astype('f')
+    if abs(fx * unit_up[0] + fy * unit_up[1] + fz * unit_up[2]) > 0.999:
+        ux, uy, uz = (0.0, 0.0, 1.0) if abs(fy) > 0.9 else (0.0, 1.0, 0.0)
+    # right = normalize(forward x up), true up = right x forward
+    sx, sy, sz = fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux
+    s_length = math.sqrt(sx * sx + sy * sy + sz * sz)
+    if s_length > 1e-12:
+        sx, sy, sz = sx / s_length, sy / s_length, sz / s_length
+    tx, ty, tz = sy * fz - sz * fy, sz * fx - sx * fz, sx * fy - sy * fx
+    return np.array([
+        [sx, tx, -fx, 0.0],
+        [sy, ty, -fy, 0.0],
+        [sz, tz, -fz, 0.0],
+        [-(sx * ex + sy * ey + sz * ez), -(tx * ex + ty * ey + tz * ez), fx * ex + fy * ey + fz * ez, 1.0],
+    ], dtype='f')
 
 
 def perspective_matrix(fovy: float, aspect: float, near: float, far: float) -> Matrix4:
@@ -174,6 +183,11 @@ def ortho_matrix(left: float, right: float, bottom: float, top: float,
     return m.astype('f')
 
 
+#: The corners of the clip cube in the order :func:`frustum_corners_world` answers them: near plane then far,
+#: x from -1 to 1 and y from -1 to 1 within each. The depth column is filled in per call.
+_CLIP_CORNERS = np.array([[x, y, z, 1.0] for z in (0.0, 1.0) for x in (-1.0, 1.0) for y in (-1.0, 1.0)])
+
+
 def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
                           near_frac: float = 0.0, far_frac: float = 1.0) -> np.ndarray:
     """World-space corners of (a depth slice of) the camera frustum.
@@ -183,16 +197,11 @@ def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
     sees.
     """
     inv = np.linalg.inv((camera_view.astype('d') @ camera_projection.astype('d')))
-    z_near = near_frac * 2.0 - 1.0
-    z_far = far_frac * 2.0 - 1.0
-    corners = []
-    for z in (z_near, z_far):
-        for x in (-1.0, 1.0):
-            for y in (-1.0, 1.0):
-                clip = np.array([x, y, z, 1.0])
-                world = clip @ inv
-                corners.append(world[:3] / world[3])
-    return np.asarray(corners, dtype='d')
+    clip = _CLIP_CORNERS.copy()
+    clip[:4, 2] = near_frac * 2.0 - 1.0
+    clip[4:, 2] = far_frac * 2.0 - 1.0
+    world = clip @ inv
+    return np.asarray(world[:, :3] / world[:, 3:4], dtype='d')
 
 
 #: The share of a shadow distance, at its far end, over which shadows fade out.
@@ -311,20 +320,19 @@ def _extend_near_for_casters(caster_bounds: np.ndarray, view: Matrix4,
     boxes = np.asarray(caster_bounds, dtype='d')
     if boxes.ndim != 3 or boxes.shape[0] == 0:
         return near
-    k = boxes.shape[0]
-    flat = boxes.reshape(-1, 3)
-    h = np.concatenate([flat, np.ones((flat.shape[0], 1))], axis=1)
-    local = (h @ np.asarray(view, dtype='d'))[:, :3].reshape(k, -1, 3)
-    box_min = local[:, :, :2].min(axis=1)
-    box_max = local[:, :, :2].max(axis=1)
+    view = np.asarray(view, dtype='d')
+    # The corners as the leading axis, which numpy reduces a row at a time where a short trailing one is slow.
+    local = np.ascontiguousarray((boxes.reshape(-1, 3) @ view[:3, :3] + view[3, :3])
+                                 .reshape(boxes.shape).transpose(1, 0, 2))
+    box_min = np.minimum.reduce(local[:, :, :2])
+    box_max = np.maximum.reduce(local[:, :, :2])
     overlap = ((box_max[:, 0] >= mins[0]) & (box_min[:, 0] <= maxs[0]) &
                (box_max[:, 1] >= mins[1]) & (box_min[:, 1] <= maxs[1]))
-    if not np.any(overlap):
+    if not overlap.any():
         return near
     # near is a distance in front of the eye (-z); an up-sun caster has a smaller
     # (possibly negative) distance, so take the closest-to-light overlapping box.
-    caster_near = float(-local[overlap][:, :, 2].max())
-    return min(near, caster_near)
+    return min(near, float(-local[:, overlap, 2].max()))
 
 
 # Cube-map face directions and up vectors (standard GL cubemap conventions).

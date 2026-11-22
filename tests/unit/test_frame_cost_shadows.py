@@ -26,7 +26,7 @@ class _Room:
 
     def __init__(self, count=10):
         self.light = basenodes.DirectionalLight(direction=(-1, -1, -1))
-        self.balls = [basenodes.Transform(translation=(x - count / 2, 0, -2), children=[
+        self.balls = [basenodes.Transform(translation=(0.6 * x - 0.3 * count, 0, -2), children=[
             _lit(basenodes.Sphere(radius=0.4), (0.8, 0.3, 0.2))]) for x in range(count)]
         floor = basenodes.Transform(translation=(0, -1, 0), children=[
             _lit(basenodes.Box(size=(20, 0.2, 20)), (0.6, 0.6, 0.6))])
@@ -84,3 +84,26 @@ def test_the_picture_follows_every_input_the_cascades_are_drawn_from(room_contex
         ('the shadow distance', lambda: setattr(context.contextDefinition, 'shadowDistance', 12.0)),
         ('a caster scaled', lambda: setattr(room.balls[6], 'scale', (3, 3, 3))),
     ], fresh=fresh, same=lambda a, b: bool(np.array_equal(a, b)))
+
+
+@pytest.mark.parametrize('count', [8, 32])
+def test_a_moving_camera_over_still_casters_reads_their_boxes_made_before(scene_context, monkeypatch, count):
+    from OpenGLContext.passes import shadowmixin
+    room = _Room(count)
+    boxes = _counting(monkeypatch, shadowmixin, '_local_box')
+    entries = _counting(monkeypatch, ShadowMapMixin, '_casterEntries')
+    with scene_context(room.nodes, size=(64, 64), ibl='off', shadows=True, shadowCascades=2) as context:
+        platform = context.getViewPlatform()
+        x = 0.0
+        for _ in range(3):
+            x += 0.1
+            platform.position = (x, 0, 10)
+            context.OnDraw(force=1)
+        boxes.clear()
+        entries.clear()
+        x += 0.1
+        platform.position = (x, 0, 10)
+        context.OnDraw(force=1)
+        # The camera-visible casters' points are made again for the fit; the pool's boxes and the
+        # cascades' reach are read from what the frame before made.
+        assert not boxes and len(entries) <= 1
