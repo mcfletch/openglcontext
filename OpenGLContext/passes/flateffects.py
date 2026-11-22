@@ -25,7 +25,7 @@ from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
-from OpenGLContext.passes import localfog, shading, tonemapping
+from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
 from OpenGLContext.scenegraph import fog as fognode
 
 if TYPE_CHECKING:
@@ -297,6 +297,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if rec[0][0]:
                 continue  # already routed to the blended pass
             shape = rec[5]
+            if shapestate.has_state(shape):
+                if shapestate.state_of(shape).transmissive:
+                    out.add(i)
+                continue
             appearance = getattr(shape, 'appearance', None)
             material = getattr(appearance, 'material', None)
             if material is not None and getattr(material, 'transmission', 0.0) > 0.0:
@@ -395,6 +399,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         for record in toRender:
             if record[0][0]:
                 continue  # routed to the blended pass
+            if shapestate.has_state(record[5]):
+                if shapestate.state_of(record[5]).scatters:
+                    found.append(record)
+                continue
             appearance = getattr(record[5], 'appearance', None)
             material = getattr(appearance, 'material', None)
             if material is not None and has_volume_scatter(material):

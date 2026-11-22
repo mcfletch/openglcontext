@@ -38,6 +38,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from numpy.typing import ArrayLike
 
+from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph import coordinates
 from OpenGLContext.scenegraph.reflector import WATER, WATER_DISTORTION, PlanarReflector
 
@@ -166,6 +167,10 @@ def _mirrors_changed(*_args: Any, **_named: Any) -> None:
     _mirror_changes += 1
 
 
+def _appearance_changed(*_args: Any, **_named: Any) -> None:
+    shapestate.environment_changed()
+
+
 def _watch_mirror_fields() -> None:
     from pydispatch import dispatcher
     from OpenGLContext.scenegraph.appearance import Appearance
@@ -178,6 +183,8 @@ def _watch_mirror_fields() -> None:
         dispatcher.connect(_mirrors_changed, signal=('set', getattr(owner, name)),
                            weak=False)
     dispatcher.connect(_mirrors_changed, signal=APPEARANCE_CHANGE_SIGNAL, weak=False)
+    # A mesh's own appearance is not a field a shape's state watches.
+    dispatcher.connect(_appearance_changed, signal=APPEARANCE_CHANGE_SIGNAL, weak=False)
 
 
 _watch_mirror_fields()

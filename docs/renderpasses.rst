@@ -426,6 +426,47 @@ a cull mode, a program, a mirror's reflection) are made as one
 ``glMultiDrawElementsBaseVertex`` call. Everything else draws as before. A
 pooled mesh drawn instanced is drawn from buffers of its own.
 
+.. _shape-state:
+
+Shape State
+-----------
+
+What a frame asks of each shape does not change from frame to frame: the batch it joins, its sort key,
+whether it draws at all, the point its geometry is placed from, whether its material transmits or scatters
+light, whether it casts a shadow. :mod:`OpenGLContext.passes.shapestate` works these out once and keeps them
+in a ``ShapeState`` on the shape's holder in vrml's cache. The holder is cleared when any field of the shape,
+of its geometry, its appearance or any node those hold is set (one connection to each node, to every signal
+it sends), and the next read makes the state again. ``state_of(shape)`` is a dictionary lookup while nothing
+has been set.
+
+The answers also depend on what no node's field says: the quality and lighting choices
+(:func:`OpenGLContext.passes.quality.use`, :func:`OpenGLContext.lighting.use`), the coordinates something
+deforms and the appearance of a mesh that carries its own. Each calls ``environment_changed()`` when it
+changes, and every state is made again on its next read. A prototype instance whose file is read, and an
+image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the state asks again, on each
+read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
+may answer differently: equal values at two moments mean the states held are the same.
+
+Three things in a frame use it:
+
+- The instance grouping. ``FlatPass.classifier()`` answers a shape's batch key and whether it can be drawn
+  instanced from its state, under the class of pass that asks. ``build_instance_groups`` given a ``GroupMemo``
+  keeps the layout of the grouping, the group objects and what is worked out about a group once (its material
+  table, the optional parts of the lit program its members need), and answers the same groups again while the
+  shapes, their states, the instance minimum, the winding of each record and the scope of each record are the
+  same. A state that moved for another shape's sake finds the states of this one unchanged and keeps the
+  grouping.
+- The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
+  matrix is the object the transform cache handed over before, its state is the one it was made from and its
+  volume answers the same corners. A scene where one shape moved makes one entry again, and a scene where
+  nothing moved answers the table of the frame before.
+- The sort key. A shape that is opaque and draws no texture of its own has one key, held by its state.
+
+The WebGPU pass reads the same state for the shapes it prepares: the fields its own per-shape record (mesh,
+material block bytes, textures and the key its draws batch under) is made from are watched through the same
+``watch`` function, and whether a shape draws and casts a shadow are the state's answers. What stays the
+WebGPU pass's own is what names a device resource.
+
 .. _srgb-output:
 
 sRGB Output

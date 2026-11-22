@@ -69,7 +69,7 @@ import numpy as np
 
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
-    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
+    clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
     webgpugenerated, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
@@ -519,28 +519,6 @@ def _world_of(draw: _Draw) -> np.ndarray:
     world = draw.world
     assert world is not None
     return world
-
-
-def _depend_on_fields(holder: Any, node: Any, seen: list[Any]) -> None:
-    """Make ``holder`` clear when any field of ``node``, or of a node its fields hold, is set.
-
-    ``seen`` holds each node visited, so the walk reaches a node held twice once. A field
-    whose name starts with a space is storage a node keeps for itself (``' root'``), not
-    something a scene sets.
-    """
-    from vrml import protofunctions
-
-    if any(node is each for each in seen):
-        return
-    seen.append(node)
-    for each in protofunctions.getFields(node):
-        if each.name.startswith(' '):
-            continue
-        holder.depend(node, each.name)
-        value = getattr(node, each.name, None)
-        for held in value if isinstance(value, (list, tuple)) else (value,):
-            if hasattr(held, 'PROTO'):
-                _depend_on_fields(holder, held, seen)
 
 
 class _Step(NamedTuple):
@@ -2197,7 +2175,7 @@ class WebGPUPass:
             except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                 log.exception('the shape %r could not be prepared for WebGPU', shape)
                 continue
-            if static.kind != 'none' and not getattr(shape, 'drawsNothing', lambda: False)():
+            if static.kind != 'none' and not self.draws_nothing(shape):
                 entries.append((shape, static, matrix, path))
                 bounded = bounded and static.bounded
                 for node in static.generated:
@@ -2237,6 +2215,13 @@ class WebGPUPass:
                 each.caster = each.may_cast and each.kind in ('mesh', 'line', 'point') and static.casts
                 draws.append(each)
         return draws
+
+    @staticmethod
+    def draws_nothing(shape: Any) -> bool:
+        """Whether ``shape`` puts nothing on screen: its state's answer, or the shape's own where it decides for itself."""
+        if shapestate.stateful(shape):
+            return not shapestate.state_of(shape).drawing
+        return bool(getattr(shape, 'drawsNothing', lambda: False)())
 
     def mesh_draw(self, static: _Static, head: bytes, model_view: np.ndarray, depth: float, mirrored: bool,
                   shape: Any, path: Any, world: Optional[np.ndarray] = None) -> _Draw:
@@ -2859,9 +2844,9 @@ class WebGPUPass:
             return cast(_Static, held)
         made = self.build_static(device, shape)
         made.bounded = self.has_bounds(shape)
-        made.casts = shadowmath.casts_shadow(shape)
+        made.casts = shapestate.state_of(shape).casts
         holder = cache.holder(shape, made, _STATIC_KEY)
-        _depend_on_fields(holder, shape, [])
+        shapestate.watch(holder, shape)
         return made
 
     def has_bounds(self, shape: Any) -> bool:

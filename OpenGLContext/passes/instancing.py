@@ -14,13 +14,15 @@ nodes, and ``EXT_mesh_gpu_instancing`` all feed the same batcher.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import operator
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Optional
 import numpy as np
 import ctypes
 
 from OpenGL.GL import GL_BACK, GL_CW
 from OpenGLContext import renderoptions
+from OpenGLContext.passes import shapestate
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
 from OpenGLContext.render import state as render_state
@@ -34,6 +36,8 @@ from OpenGLContext.scenegraph.texturemapping import texture_mapping
 
 __all__ = (
     'Batchers',
+    'Classifier',
+    'GroupMemo',
     'GroupingBackoff',
     'InstanceGroup',
     'geometry_instance_key',
@@ -69,6 +73,9 @@ __all__ = (
 #: batch key of a shape (None for one that cannot batch), and whether it can be
 #: drawn instanced at all.
 Batchers = tuple[Callable[[Any], Any], Callable[[Any], bool]]
+
+#: One call that answers both: the ``(key, instanceable)`` of a shape.
+Classifier = Callable[[Any], tuple[Any, bool]]
 
 # Per-instance attribute locations, from the engine-wide table in
 # OpenGLContext.scenegraph.vertexsemantics; a mat4 occupies four consecutive
@@ -443,19 +450,30 @@ def group_material_table(group: Any) -> tuple[list, list]:
     figures. Two materials with the same packed factors *and* the same textures
     are one slot -- and the group key has already settled that a group's
     textures agree.
+
+    The table is kept on the group while no shape state has changed
+    (:func:`~OpenGLContext.passes.shapestate.generation`) and no material
+    block has been packed again, which is how a group the frames before it
+    made again from the same shapes finds its table made.
     """
-    from OpenGLContext.passes.pbrpass import drawn_material
+    from OpenGLContext.passes import pbrpass
+    stamp = (pbrpass.material_repacks(), shapestate.generation())
+    held = group.table
+    if held is not None and held[0] == stamp:
+        table: tuple[list, list] = held[1]
+        return table
     materials: list = []
     slot: dict = {}
     indices: list = []
     for rec in group.members:
-        material = drawn_material(getattr(rec[5], 'appearance', None),
-                                  getattr(rec[5], 'geometry', None))
+        material = pbrpass.drawn_material(getattr(rec[5], 'appearance', None),
+                                          getattr(rec[5], 'geometry', None))
         k = _material_content_key(material)
         if k not in slot:
             slot[k] = len(materials)
             materials.append(material)
         indices.append(slot[k])
+    group.table = (stamp, (materials, indices))
     return materials, indices
 
 
@@ -617,7 +635,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'table')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -625,6 +643,11 @@ class InstanceGroup:
         self.geometry = geometry
         self.appearance = appearance
         self.members = members
+        #: What :func:`group_material_table` answered and what it was worked out against.
+        self.table: Optional[tuple[Any, tuple[list, list]]] = None
+        #: The optional parts of the lit program its members need, and the
+        #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
+        self.needs: Optional[tuple[int, frozenset[str]]] = None
 
     def __len__(self) -> int:
         return sum(instance_counts(self.members))
@@ -785,12 +808,65 @@ def winding_signs(modelviews: list[Any]) -> list[int]:
     return signs
 
 
+class GroupMemo:
+    """A grouping of render records, kept for the frames that follow while nothing it was made from changes
+
+    A scene that is not being edited draws the same shapes in the same order
+    from frame to frame, with new matrices. The records of a frame are new
+    tuples, so what is kept is the layout: which positions of the list each
+    group takes, and the group objects themselves, which carry what is worked
+    out about a group once (:func:`group_material_table`). A grouping made again
+    is one whose shapes, the batching state they were classified under
+    (:func:`~OpenGLContext.passes.shapestate.generation`), the instance
+    minimum, the winding of each record and the scope each record has
+    (``apart``) are all as they were.
+    """
+
+    __slots__ = ('apart', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles', 'states')
+
+    def __init__(self) -> None:
+        self.shapes: Optional[list[Any]] = None
+        #: The state of each shape (:func:`~OpenGLContext.passes.shapestate.state_of`) the grouping was made from.
+        self.states: list[Any] = []
+        self.generation = -1
+        self.minimum = 0
+        self.signs: Optional[list[int]] = None
+        self.apart: Any = None
+        self.groups: list[tuple[InstanceGroup, list[int]]] = []
+        self.singles: list[int] = []
+
+    def matches(self, shapes: Sequence[Any], minimum: int, signs: list[int], apart: Any) -> bool:
+        """Whether a grouping of ``shapes`` made now is the one held"""
+        held = self.shapes
+        if not (held is not None and self.minimum == minimum and len(held) == len(shapes)
+                and all(map(operator.is_, held, shapes)) and self.signs == signs and self.apart == apart):
+            return False
+        generation = shapestate.generation()
+        if generation != self.generation:
+            # Some state moved; it matters here only if it is the state of one of these shapes.
+            state_of = shapestate.state_of
+            if not all(map(operator.is_, self.states, map(state_of, shapes))):
+                return False
+            self.generation = generation
+        return True
+
+    def groups_of(self, records: list[tuple]) -> tuple[list[InstanceGroup], list[tuple]]:
+        """The held groups and singles, over ``records``, the held shapes' records of this frame"""
+        made = []
+        for group, indices in self.groups:
+            group.members = [records[i] for i in indices]
+            made.append(group)
+        return made, [records[i] for i in self.singles]
+
+
 def build_instance_groups(
     records: list[tuple],
     min_instances: int = 2,
     key: Callable = geometry_instance_key,
     instanceable: Optional[Callable] = None,
     apart: Optional[Callable[[tuple], Any]] = None,
+    classify: Optional[Classifier] = None,
+    memo: Optional[GroupMemo] = None,
 ) -> tuple[list[InstanceGroup], list[tuple]]:
     """Partition render records into instanced groups and leftover singles.
 
@@ -809,65 +885,75 @@ def build_instance_groups(
         apart: record -> hashable, or None; records it answers differently for
             are never in one group (the lights a record is outside the scope
             of, which one draw cannot vary).
+        classify: node -> (key, instanceable) in one call, in place of ``key`` and
+            ``instanceable`` (a pass's :meth:`~OpenGLContext.passes._flat.FlatPass.classifier`).
+        memo: where the grouping is kept; a later call over the same shapes
+            and the same shape states answers it without grouping again.
 
     Returns:
         (groups, singles). Every input record appears exactly once across the two.
     """
-    buckets: "dict[Any, list[tuple]]" = {}
-    order: list[Any] = []
-    singles: list[tuple] = []
+    shapes = [record[5] for record in records]
+    signs = winding_signs([record[1] for record in records])
+    keyed = None if apart is None else [apart(record) for record in records]
+    if memo is not None and memo.matches(shapes, min_instances, signs, keyed):
+        return memo.groups_of(records)
+
+    buckets: "dict[Any, list[int]]" = {}
+    singles: list[int] = []
     # A batched scene is many records over few distinct shapes -- a baked forest
     # is one Shape placed a few dozen times per tile -- and the key and the
     # instanceable test read nothing but the shape. Ask each of them once. The
     # memo lasts only this call, so nothing here has to reason about when a
     # material changed.
     asked: "dict[int, tuple[Any, bool]]" = {}
-
-    batched: list[tuple[tuple, Any]] = []
-    for record in records:
-        shape = record[5]
-        answer = asked.get(id(shape))
-        if answer is None:
-            k = key(shape)
-            answer = (k, k is not None
-                      and (instanceable is None or bool(instanceable(shape))))
-            asked[id(shape)] = answer
-        k, batchable = answer
-        if not batchable:
-            singles.append(record)
-            continue
-        batched.append((record, k))
-
     # A batch is drawn with ONE front-face winding, so instances of opposite
     # modelview determinant (mirror / negative scale) cannot share a group --
     # the negatively-scaled ones would mis-cull and light inside-out
     # (NegativeScaleTest). Fold the winding sign into the bucket key so each
     # group is uniform, and _drawInstanceGroup's per-group _apply_draw_state
     # (from members[0]) then sets the correct winding for all of it.
-    signs = winding_signs([record[1] for record, _k in batched])
-    for (record, k), sign in zip(batched, signs):
-        k = (k, sign) if apart is None else (k, sign, apart(record))
-        if k not in buckets:
-            buckets[k] = []
-            order.append(k)
-        buckets[k].append(record)
+    for index, shape in enumerate(shapes):
+        answer = asked.get(id(shape))
+        if answer is None:
+            if classify is not None:
+                answer = classify(shape)
+            else:
+                k = key(shape)
+                answer = (k, k is not None
+                          and (instanceable is None or bool(instanceable(shape))))
+            asked[id(shape)] = answer
+        k, batchable = answer
+        if not batchable:
+            singles.append(index)
+            continue
+        k = (k, signs[index]) if keyed is None else (k, signs[index], keyed[index])
+        found = buckets.get(k)
+        if found is None:
+            buckets[k] = found = []
+        found.append(index)
 
-    groups: list[InstanceGroup] = []
-    for k in order:
-        members = buckets[k]
+    made: list[tuple[InstanceGroup, list[int]]] = []
+    for k, indices in buckets.items():
+        members = [records[i] for i in indices]
         # The threshold is about the draws, not the nodes: one node holding a
         # placement set is already a batch worth making.
         if sum(instance_counts(members)) < min_instances:
-            singles.extend(members)
+            singles.extend(indices)
             continue
-        shape = members[0][5]
-        groups.append(InstanceGroup(
+        shape = shapes[indices[0]]
+        made.append((InstanceGroup(
             key=k,
             geometry=shape.geometry,
             appearance=getattr(shape, 'appearance', None),
             members=members,
-        ))
-    return groups, singles
+        ), indices))
+    if memo is not None and all(map(shapestate.has_state, shapes)):
+        memo.shapes, memo.minimum, memo.signs, memo.apart = shapes, min_instances, signs, keyed
+        memo.states = [shapestate.state_of(shape) for shape in shapes]
+        memo.groups, memo.singles = made, singles
+        memo.generation = shapestate.generation()
+    return [group for group, _indices in made], [records[i] for i in singles]
 
 
 # --------------------------------------------------------------------------- #

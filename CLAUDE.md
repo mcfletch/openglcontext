@@ -301,6 +301,9 @@ OpenGLContext/
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
 │   ├── variantdraw.py # An opaque run drawn with a lit program for each
+│   ├── shapestate.py # What a shape is drawn with, kept on its holder until a
+│   │                 # field it was made from is set; every backend's passes
+│   │                 # read it, no GL -- docs/renderpasses.rst#shape-state
 │   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe
 │   ├── texturelayerpass.py  # A texture layer chain's units and uniforms

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes._flat import FlatPass, opaqueDrawOrder
+from OpenGLContext.passes.instancing import InstanceGroup
 from OpenGLContext.passes.variantdraw import PASS_MEMOS, SHARED_MEMOS, VariantSelection
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -136,7 +137,7 @@ class TestWhichVariantAShapeIsDrawnWith:
     def test_a_group_has_the_variant_for_every_part_any_member_needs(self):
         shader = Shader()
         selection = VariantSelection.for_pass(Owner(), shader, picking=False)
-        group = type('Group', (), {'members': [_record(_shape()), _record(_shape(clearcoat=0.7))]})()
+        group = InstanceGroup(None, None, None, [_record(_shape()), _record(_shape(clearcoat=0.7))])
         assert selection.variant_of_group(group).name == 'clearcoat'
 
 
@@ -165,7 +166,7 @@ class TestTheOrderGroupsShapesByProgram:
     def test_instanced_groups_are_grouped_by_program(self):
         selection = VariantSelection.for_pass(Owner(), Shader(), picking=False)
         lean, coated = _record(_shape()), _record(_shape(clearcoat=0.5))
-        groups = [type('Group', (), {'members': [member]})() for member in (lean, coated, lean)]
+        groups = [InstanceGroup(None, None, None, [member]) for member in (lean, coated, lean)]
         found = selection.grouped(groups)
         assert [selection.variant_of_group(group).name for group in found] == ['lean', 'lean', 'clearcoat']
 

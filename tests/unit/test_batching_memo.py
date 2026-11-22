@@ -107,20 +107,22 @@ def test_a_new_appearance_is_seen(ask):
 
 
 def test_a_shape_that_has_gone_leaves_nothing_behind(monkeypatch):
-    """The memo is kept by shape, and a collected shape's answer goes with it.
+    """The answer is kept on the shape's holder in vrml's cache, and a collected shape's goes with it.
 
     A collected shape's address is handed to the next object of its size, so
     a memo keyed on addresses would answer a new shape with the old one's key.
     """
+    from vrml import cache
     monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_COLLAPSE', raising=False)
     passing = PBRPass.__new__(PBRPass)
     key, _instanceable = passing.batchers()
     shape = _shape()
     key(shape)
-    assert len(passing._batchMemo) == 1
+    held = id(shape)
+    assert held in cache.CACHE
     del shape
     gc.collect()
-    assert len(passing._batchMemo) == 0
+    assert held not in cache.CACHE
 
 
 class TestWhatOneGroupingAsksOnce:
@@ -128,11 +130,10 @@ class TestWhatOneGroupingAsksOnce:
     instanced; the work of the first answers the second."""
 
     def _counted(self, monkeypatch):
-        from OpenGLContext.passes import pbrpass
         monkeypatch.delenv('OPENGLCONTEXT_INSTANCE_COLLAPSE', raising=False)
         asked = []
-        real = pbrpass.pbr_material
-        monkeypatch.setattr(pbrpass, 'pbr_material', lambda appearance: asked.append(1) or real(appearance))
+        real = PBRPass._keyFor
+        monkeypatch.setattr(PBRPass, '_keyFor', lambda self, shape, collapse: asked.append(1) or real(self, shape, collapse))
         return asked
 
     def test_a_shape_asked_for_its_key_and_then_its_flag_is_worked_out_once(self, monkeypatch):

@@ -65,9 +65,6 @@ from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 
-if TYPE_CHECKING:
-    from OpenGLContext.passes.instancing import Batchers
-
 log = logging.getLogger(__name__)
 
 # Sentinel distinct from any real material (including None) so the first shape of
@@ -483,6 +480,11 @@ MATERIAL_BLOCK_KEY = 'material-block'
 
 #: Moved by ``invalidate_material_ubo()`` to have every block packed again.
 _repacks = 0
+
+
+def material_repacks() -> int:
+    """A count that moves whenever every material block is to be packed again (:func:`invalidate_material_ubo`)"""
+    return _repacks
 
 
 def pack_material_block(material: Any) -> np.ndarray:
@@ -1835,66 +1837,6 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             return False
         return hasattr(geometry, 'instanceGPU')
 
-    def batchers(self) -> Batchers:
-        """The ``(key, instanceable)`` pair for one grouping, remembered per shape.
-
-        What a shape batches on is read from its geometry and its appearance,
-        and they change far less often than a frame is drawn, so the answer is
-        kept against what it was made from and asked again only when one of
-        them differs: the identities of the geometry, appearance, material and
-        texture, the material's
-        :meth:`~OpenGLContext.scenegraph.physicalmaterial.PhysicalMaterial.batchingVersion`,
-        :func:`~OpenGLContext.passes.reflection.mirror_generation`, which
-        moves when any shape may have become a mirror or stopped being one,
-        the appearance's alpha mode and cutoff, and whether it brings a program
-        of its own (lists X3D shaders). A
-        geometry that computes its own content key from its fields is asked
-        every time. Whether content collapse is on is read once for the
-        grouping.
-        """
-        collapse = instance_collapse_is_enabled()
-        mirrors = reflection.mirror_generation()
-        memo = self.__dict__.get('_batchMemo')
-        if memo is None:
-            memo = self.__dict__['_batchMemo'] = weakref.WeakKeyDictionary()
-        if len(memo) > 100000:
-            memo.clear()
-
-        def answer(shape: Any) -> tuple[Any, bool]:
-            geometry = getattr(shape, 'geometry', None)
-            appearance = getattr(shape, 'appearance', None)
-            material = getattr(appearance, 'material', None)
-            drawn_as = pbr_material(appearance)
-            version = getattr(drawn_as, 'batchingVersion', None)
-            made_from = (geometry, appearance, material,
-                         getattr(appearance, 'texture', None))
-            stamps = (version() if version is not None
-                      else getattr(drawn_as, 'factorVersion', 0), collapse, mirrors,
-                      appearance_alpha(appearance),
-                      bool(getattr(appearance, 'bringsProgram', False)))
-            held = memo.get(shape)
-            if held is not None and held[1] == stamps and all(
-                    was is now for was, now in zip(held[0], made_from, strict=True)):
-                return held[2], held[3]
-            key = self._keyFor(shape, collapse)
-            flag = key is not None and bool(self._instanceable(shape))
-            if not callable(getattr(geometry, 'instanceContentKey', None)):
-                memo[shape] = (made_from, stamps, key, flag)
-            return key, flag
-
-        # The pair serves one grouping, which asks a shape its key and then whether it can be
-        # drawn instanced: the first asking answers the second.
-        last: list[Any] = [None, None]
-
-        def answered(shape: Any) -> tuple[Any, bool]:
-            if last[0] is None or last[0]() is not shape:
-                last[1] = answer(shape)
-                last[0] = weakref.ref(shape)
-            found: tuple[Any, bool] = last[1]
-            return found
-
-        return (lambda shape: answered(shape)[0]), (lambda shape: answered(shape)[1])
-
     def _keyFor(self, shape: Any, collapse: bool) -> Any:
         from OpenGLContext.passes.instancing import (
             geometry_texture_key, geometry_content_key,
@@ -1906,12 +1848,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         share one instanced draw (each instance indexes the material array). With
         opportunistic collapse on, key geometry by CONTENT so distinct nodes with
         identical vertex data batch too."""
-        from OpenGLContext.passes.instancing import (
-            geometry_texture_key, geometry_content_key,
-        )
-        if instance_collapse_is_enabled():
-            return geometry_content_key(shape)
-        return geometry_texture_key(shape)
+        return self._keyFor(shape, instance_collapse_is_enabled())
 
     def _material_chunks(self, members: list, materials: list, indices: list,
                          max_mats: int) -> Iterator[tuple]:
