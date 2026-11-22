@@ -22,19 +22,21 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
+    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
     GL_DRAW_FRAMEBUFFER_BINDING, GL_FALSE, GL_LINEAR, GL_READ_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_RGBA8, GL_TEXTURE0, GL_TEXTURE_2D,
-    GL_TEXTURE_2D_ARRAY, GL_TEXTURE_HEIGHT, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_WIDTH, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE,
-    glActiveTexture, glBindFramebuffer, glBindTexture, glBlitFramebuffer,
-    glDeleteFramebuffers, glDeleteTextures, glFramebufferTexture2D,
-    glFramebufferTextureLayer, glGenFramebuffers, glGenTextures, glGetIntegerv,
-    glGetTexLevelParameteriv, glTexImage3D, glTexParameteri,
+    GL_READ_FRAMEBUFFER_BINDING, GL_TEXTURE_2D,
+    glBindFramebuffer, glBlitFramebuffer,
+    glDeleteFramebuffers, glFramebufferTexture2D,
+    glFramebufferTextureLayer, glGenFramebuffers, glGetIntegerv,
 )
 
 from OpenGLContext.passes import lightscope
-from OpenGLContext.render import uniforms
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage,
+    WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
 
 log = logging.getLogger(__name__)
@@ -73,7 +75,7 @@ class ProjectorImages:
 
     def __init__(self, size: int = PICTURE_SIZE) -> None:
         self.size = int(size)
-        self.texture: Optional[int] = None
+        self.texture: Optional[TextureObject] = None
         self._fbos: Optional[tuple[int, int]] = None
         #: What each layer last had copied into it: the source texture holder.
         self._held: list[Any] = [None] * MAX_PROJECTORS
@@ -81,15 +83,13 @@ class ProjectorImages:
     def _ensure(self) -> None:
         if self.texture is not None:
             return
-        texture = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D_ARRAY, texture)
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, self.size, self.size, MAX_PROJECTORS,
-                     0, GL_RGBA, GL_UNSIGNED_BYTE, None)
-        for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                            (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                            (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, name, value)
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0)
+        texture = resources.create_texture(TextureDescription(
+            self.size, self.size, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER,
+            layers=MAX_PROJECTORS))
+        texture.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        texture.unbind()
         self.texture = texture
         self._fbos = (int(glGenFramebuffers(1)), int(glGenFramebuffers(1)))
 
@@ -107,16 +107,13 @@ class ProjectorImages:
         read, draw = self._fbos
         previous = (int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING)),
                     int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)))
-        glBindTexture(GL_TEXTURE_2D, holder.texture)
-        width = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH))
-        height = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT))
-        glBindTexture(GL_TEXTURE_2D, 0)
+        width, height = resources.texture_level_size(TextureKind.TEXTURE_2D, holder.texture)
         try:
             glBindFramebuffer(GL_READ_FRAMEBUFFER, read)
             glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
                                    holder.texture, 0)
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw)
-            glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, self.texture,
+            glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, self.texture.id,
                                       0, layer)
             glBlitFramebuffer(0, 0, max(1, width), max(1, height), 0, 0, self.size, self.size,
                               GL_COLOR_BUFFER_BIT, GL_LINEAR)
@@ -131,7 +128,7 @@ class ProjectorImages:
             if self._fbos is not None:
                 glDeleteFramebuffers(2, np.array(self._fbos, dtype=np.uint32))
             if self.texture is not None:
-                glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+                self.texture.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('projector images teardown: %s', err)
         self.texture = None
@@ -227,15 +224,11 @@ class ProjectorsMixin:
             if location != -1:
                 uniforms.foreign_setter('vec4')(location, values)
         assert images is not None and images.texture is not None
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_2D_ARRAY, images.texture)
-        glActiveTexture(GL_TEXTURE0)
+        images.texture.bind(unit)
+        resources.select_texture_unit(0)
 
     @staticmethod
     def _aspect(picture: Any, holder: Any) -> float:
         """The picture's width over its height, sent as the projector's ``aspectRatio``"""
-        glBindTexture(GL_TEXTURE_2D, holder.texture)
-        width = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH))
-        height = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT))
-        glBindTexture(GL_TEXTURE_2D, 0)
+        width, height = resources.texture_level_size(TextureKind.TEXTURE_2D, holder.texture)
         return width / height if width > 0 and height > 0 else 1.0
