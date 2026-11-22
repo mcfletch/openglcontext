@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -99,6 +99,15 @@ BLOOM = REGISTRY.define('BloomBlock', LOCAL_BINDINGS, [
 #: ``passes/oit.py``: where the view's lower left corner is in the window.
 OIT_COMPOSE = REGISTRY.define('OitComposeBlock', LOCAL_BINDINGS, [
     UniformField('origin', UniformType.VEC2),
+])
+
+#: ``character/gpuskeleton.py``: what the three skeleton compute programs are given, one record a dispatch.
+SKELETON = REGISTRY.define('SkeletonBlock', LOCAL_BINDINGS, [
+    UniformField('jointsPerFigure', _I),
+    UniformField('figures', _I),
+    UniformField('maskStride', _I),
+    UniformField('targetCount', _I),
+    UniformField('jointsPerTarget', _I),
 ])
 
 #: ``scenegraph/vegetation/gpucull.py``: what a cull dispatch is given, one record a dispatch.

@@ -308,9 +308,7 @@ class GPUSkeleton:
             self._buffers[name].bind()
         program = self._programs['blend']
         glUseProgram(program)
-        _set_int(program, 'jointsPerFigure', joints)
-        _set_int(program, 'figures', count)
-        _set_int(program, 'maskStride', words)
+        _dispatch_values(jointsPerFigure=joints, figures=count, maskStride=words)
         glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
         glUseProgram(0)
@@ -346,8 +344,7 @@ class GPUSkeleton:
         for name in ('pose', 'hierarchy', 'world'):
             self._buffers[name].bind()
         glUseProgram(self._programs['world'])
-        _set_int(self._programs['world'], 'jointsPerFigure', joints)
-        _set_int(self._programs['world'], 'figures', count)
+        _dispatch_values(jointsPerFigure=joints, figures=count)
         glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
 
@@ -358,9 +355,7 @@ class GPUSkeleton:
             self._buffers[name].bind()
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, PALETTE_BINDING, palette_buffer)
         glUseProgram(self._programs['palette'])
-        _set_int(self._programs['palette'], 'jointsPerFigure', joints)
-        _set_int(self._programs['palette'], 'targetCount', len(targets))
-        _set_int(self._programs['palette'], 'jointsPerTarget', widest)
+        _dispatch_values(jointsPerFigure=joints, targetCount=len(targets), jointsPerTarget=widest)
         total = len(targets) * widest
         glDispatchCompute((total + GROUP - 1) // GROUP, 1, 1)
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
@@ -490,15 +485,19 @@ def _compile(name: str) -> int:
     """Compile and link one compute shader from the shader directory."""
     from OpenGL.GL import GL_COMPUTE_SHADER
     from OpenGLContext.render import shading as GL_shaders
-    from OpenGLContext.passes.shadersource import SHADER_DIR
-    with open(os.path.join(SHADER_DIR, name)) as source:
-        text = source.read()
-    shader = GL_shaders.compileShader(text, GL_COMPUTE_SHADER)
+    from OpenGLContext.passes.shadersource import preprocess_shader
+    shader = GL_shaders.compileShader(preprocess_shader(name), GL_COMPUTE_SHADER)
     return int(GL_shaders.compileProgram(shader, validate=False))
 
 
-def _set_int(program: int, name: str, value: int) -> None:
-    from OpenGL.GL import glGetUniformLocation, glUniform1i
-    location = glGetUniformLocation(program, name)
-    if location != -1:
-        glUniform1i(location, int(value))
+#: Dispatches a frame may make before the block's ring starts over.
+_RING_RECORDS = 16
+
+
+def _dispatch_values(**values: int) -> None:
+    """Give the next dispatch ``values`` (``SkeletonBlock`` members by name); the others are what the last gave."""
+    from OpenGLContext.render import blocks, uniforms
+    state = uniforms.shared_blocks().state(blocks.SKELETON, _RING_RECORDS)
+    for name, value in values.items():
+        state.set(name, int(value))
+    state.commit()

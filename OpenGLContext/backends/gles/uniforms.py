@@ -143,7 +143,8 @@ def set_sampler_units(program: int, units: Mapping[str, int]) -> None:
 _FOREIGN = {
     'float': GLES3.glUniform1fv, 'vec2': GLES3.glUniform2fv, 'vec3': GLES3.glUniform3fv, 'vec4': GLES3.glUniform4fv,
     'int': GLES3.glUniform1iv, 'ivec2': GLES3.glUniform2iv, 'ivec3': GLES3.glUniform3iv, 'ivec4': GLES3.glUniform4iv,
-    'uint': GLES3.glUniform1uiv,
+    'uint': GLES3.glUniform1uiv, 'uvec2': GLES3.glUniform2uiv, 'uvec3': GLES3.glUniform3uiv,
+    'uvec4': GLES3.glUniform4uiv,
 }
 _FOREIGN_MATRIX = {'mat2': GLES3.glUniformMatrix2fv, 'mat3': GLES3.glUniformMatrix3fv, 'mat4': GLES3.glUniformMatrix4fv}
 
@@ -155,7 +156,7 @@ def set_foreign(program: int, name: str, kind: str, value: Any, location: Option
     if location < 0:
         return
     dtype = np.int32 if kind.startswith('int') or kind.startswith('ivec') else (
-        np.uint32 if kind == 'uint' else np.float32)
+        np.uint32 if kind.startswith('uint') or kind.startswith('uvec') else np.float32)
     array = np.ascontiguousarray(value, dtype)
     if kind in _FOREIGN_MATRIX:
         width = {'mat2': 4, 'mat3': 9, 'mat4': 16}[kind]
