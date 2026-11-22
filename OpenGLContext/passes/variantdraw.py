@@ -83,6 +83,19 @@ class VariantSelection:
         """The variant a draw needing the parts ``needs`` is made with"""
         return self._variant_for(needs)
 
+    def order_key(self) -> tuple[Any, ...]:
+        """A value that is the same while the same shapes are given the same variants: what an order of shapes by program was made under"""
+        return (self._frame, getattr(self.shader, 'variants_version', 0))
+
+    def needs_seen(self) -> frozenset[frozenset[str]]:
+        """The parts the shapes asked about so far need, for :meth:`note` to ask again for an order that is kept"""
+        return frozenset(self._by_needs)
+
+    def note(self, needs: Iterable[frozenset[str]]) -> None:
+        """Make the variants for ``needs`` in use, as asking about the shapes that need them does"""
+        for each in needs:
+            self._variant_for(each)
+
     def variant_of(self, node: Any) -> Any:
         """The variant a draw of ``node`` is made with; None for a node that draws with a program of its own"""
         if getattr(getattr(node, 'geometry', None), 'drawsOwnProgram', False):

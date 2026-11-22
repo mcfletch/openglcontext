@@ -689,6 +689,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         #: The programs made for the parts a draw needs, by those parts; None for one
         #: that would not compile.
         self._variants: dict[frozenset[str], Optional[LitVariant]] = {}
+        #: Moves whenever a variant is made or refused, which changes the program a set of parts is drawn with.
+        self.variants_version = 0
         #: The programs being compiled on another thread, with the parts they hold.
         self._pending: dict[frozenset[str], tuple[Any, LitParts]] = {}
 
@@ -883,6 +885,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         log.error("Failed to compile the PBR program for %s: %s; drawing with the full one",
                   ', '.join(sorted(key)) or 'no optional parts', err)
         self._variants[key] = None
+        self.variants_version += 1
 
     def _install(self, key: frozenset[str], program: int, parts: LitParts) -> LitVariant:
         """Set up a compiled program for drawing: its samplers, blocks and the state it starts from"""
@@ -890,6 +893,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                              parts.planar_reflection_supported, parts.zone_probes_supported,
                              parts.layer_samplers_supported, parts.volume_scatter_supported)
         self._variants[key] = variant
+        self.variants_version += 1
         previous = self._selected
         assert previous is not None
         self._apply_variant(variant)

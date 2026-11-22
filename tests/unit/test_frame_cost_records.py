@@ -212,6 +212,38 @@ def test_the_order_from_the_walks_columns_is_the_order_opaqueDrawOrder_makes():
             assert [(i, id(rec)) for i, rec in found] == [(i, id(rec)) for i, rec in wanted]
 
 
+class _Programs:
+    """A selection that draws transmissive shapes with one program and every other shape with another"""
+
+    def variant_for_needs(self, needs):
+        return 'glass' if 'transmission' in needs else 'plain'
+
+    def program_key(self, record):
+        from OpenGLContext.passes.shaderfeatures import shape_needs  # noqa: PLC0415 kept with its use
+        return self.variant_for_needs(shape_needs(record[5]))
+
+
+def test_the_order_by_program_from_the_walks_columns_is_the_order_opaqueDrawOrder_makes():
+    from OpenGLContext.passes._flat import opaqueDrawOrder  # noqa: PLC0415 kept with its use
+    selection = _Programs()
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        looks = [basenodes.Appearance(material=PhysicalMaterial(baseColor=(index / 4, 0, 0),
+                                                                transmission=0.5 if index % 2 else 0.0))
+                 for index in range(4)]
+        children = [basenodes.Transform(translation=tuple(rng.uniform(-6, 6, 3).round(1)), children=[
+            basenodes.Shape(geometry=basenodes.Box(), appearance=looks[int(rng.integers(4))])]) for _ in range(40)]
+        passing = _pass(children)
+        passing.frustum = frustum.Frustum.fromViewingMatrix(np.diag([0.2, 0.2, 0.2, 1.0]).astype('f'), normalize=1)
+        view = np.eye(4)
+        view[3, 2] = -float(seed)
+        records = passing.renderSet(view, passing._walkPaths())  # noqa: SLF001 the walk is what is culled
+        found = passing._orderedByColumns(records, None, selection)  # noqa: SLF001 the order is what is compared
+        wanted = opaqueDrawOrder([(i, rec) for i, rec in enumerate(records) if not rec[0][0]], selection.program_key)
+        assert [(i, id(rec)) for i, rec in found] == [(i, id(rec)) for i, rec in wanted]
+        assert {selection.program_key(rec) for _i, rec in found} == {'glass', 'plain'}
+
+
 def test_a_node_that_is_not_a_shape_leaves_the_order_to_the_records():
     passing = _pass([_box(0.0), basenodes.Transform(children=[basenodes.Group()])])
     records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 the walk is what is culled
@@ -230,3 +262,25 @@ def test_a_moving_view_orders_and_classifies_from_the_walk(scene_context, monkey
             platform.position = (0.1 * step, 0, 10)
             context.OnDraw(force=1)
         assert not any(asked)
+
+
+def test_shapes_drawn_alone_are_ordered_by_program_from_the_walk_and_kept_while_the_view_is(scene_context, monkeypatch):
+    from OpenGLContext.passes import _flat  # noqa: PLC0415 kept with its use
+    asked = _counting(monkeypatch, _flat, 'opaqueDrawOrder')
+    scene = sphere_field()
+    with scene_context(scene, size=(64, 64), ibl='off', shadows=False, instancing=False) as context:
+        platform = context.getViewPlatform()
+        for step in range(5):
+            platform.position = (0.1 * step, 0, 10)
+            context.OnDraw(force=1)
+        assert not asked
+        order = _counting(monkeypatch, _flat.FlatPass, '_orderedByColumns')
+        context.OnDraw(force=1)
+        context.OnDraw(force=1)
+        assert not order            # the view did not move: the same records and the same order
+        platform.position = (1.0, 0, 10)
+        context.OnDraw(force=1)
+        assert len(order) == 1
+        scene[3].children[0].appearance.material.transmission = 0.5     # the one sphere every transform shares
+        context.OnDraw(force=1)
+        assert len(order) == 2

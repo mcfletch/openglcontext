@@ -1216,8 +1216,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         def ordering() -> tuple[list[tuple[Optional[int], Any]], list[tuple], Any]:
             # The original toRender index is kept as the stable picking object id.
             pairs = None
-            if program is None:
-                pairs = self._orderedByColumns( toRender, skip )
+            if program is None or selection is not None:
+                pairs = self._orderedByColumns( toRender, skip, None if program is None else selection )
             if pairs is None:
                 pairs = opaqueDrawOrder(
                     [(i, rec) for i, rec in enumerate(toRender) if not rec[0][0] and not (skip and i in skip)],
@@ -1231,7 +1231,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             opaque, opaque_records, prepared = shapestate.derived(
                 toRender, ('opaque', frozenset(skip) if skip else None), ordering)
         else:
-            opaque, opaque_records, prepared = ordering()
+            # What orders them is as above and the lit program each is drawn with.
+            assert selection is not None  # a program key comes from the selection
+            opaque, opaque_records, prepared, seen = shapestate.derived(
+                toRender, ('opaque-by-program', frozenset(skip) if skip else None, selection.order_key()),
+                lambda: (*ordering(), selection.needs_seen()))
+            selection.note(seen)
 
         prog = shader.program
 
@@ -1988,13 +1993,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             return None
         return float( platform().frustum[0] )
 
-    def _orderedByColumns( self, toRender: Any, skip: Optional[set] ) -> Optional[list[tuple[Optional[int], Any]]]:
+    def _orderedByColumns( self, toRender: Any, skip: Optional[set],
+                           selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
         """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where they cannot say
 
-        The walk holds each shape's appearance group and whether its appearance sets its own blend or depth
-        state; a record set holds each record's row in the walk and its depth. The order is the one
-        :func:`opaqueDrawOrder` makes: the shapes with no state of their own first, a group where its first
-        shape comes, nearest first within a group, and shapes at one depth as they arrived.
+        The walk holds each shape's appearance group, the parts of the lit program it needs and whether its
+        appearance sets its own blend or depth state; a record set holds each record's row in the walk and its
+        depth. The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
+        with a ``selection`` the shapes of one lit program together in the order their first shape comes, a
+        group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
         """
         walked = getattr( toRender, 'walked', None )
         if walked is None or not shapestate.all_shapes( toRender ):
@@ -2002,34 +2009,55 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         looks = walked.derive( 'looks', functools.partial( self._looksOf, walked ) )
         if looks is None:
             return None
-        group, moded = looks
+        group, moded, needs_id, needs_list = looks
         mask = ~toRender.blended
         if skip:
             mask[list( skip )] = False
         positions = flatnonzero( mask )
         rows = toRender.rows[positions]
-        grouped = group[rows]
-        _unique, first, inverse = numpy.unique( grouped, return_index=True, return_inverse=True )
-        rank = numpy.empty( len( first ), dtype=int )
-        rank[numpy.argsort( first, kind='stable' )] = numpy.arange( len( first ) )
-        perm = numpy.lexsort( ( -toRender.depths[positions], rank[inverse.reshape( -1 )], moded[rows] ) )
-        wanted = positions[perm].tolist()
+        keys = [-toRender.depths[positions], self._firstSeenRank( group[rows] )]
+        if selection is not None:
+            table = numpy.zeros( len( needs_list ), dtype=int )
+            variants: dict[Any, int] = {}
+            for each in numpy.unique( needs_id[rows] ).tolist():
+                needs = needs_list[each]
+                table[each] = variants.setdefault(
+                    None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
+            keys.append( self._firstSeenRank( table[needs_id[rows]] ) )
+        keys.append( moded[rows] )
+        wanted = positions[numpy.lexsort( keys )].tolist()
         return [(at, toRender[at]) for at in wanted]
 
     @staticmethod
-    def _looksOf( walked: GatheredPaths ) -> Optional[tuple[Any, Any]]:
-        """Each path's appearance group (the material and appearance it is drawn with) and whether its appearance sets its
-        own blend or depth state, or None where a path's node is not a shape"""
+    def _firstSeenRank( labels: Any ) -> Any:
+        """The rank of each of ``labels`` among the distinct ones, in the order each first appears"""
+        _unique, first, inverse = numpy.unique( labels, return_index=True, return_inverse=True )
+        rank = numpy.empty( len( first ), dtype=int )
+        rank[numpy.argsort( first, kind='stable' )] = numpy.arange( len( first ) )
+        found: Any = rank[inverse.reshape( -1 )]
+        return found
+
+    @staticmethod
+    def _looksOf( walked: GatheredPaths ) -> Optional[tuple[Any, Any, Any, list[Optional[frozenset[str]]]]]:
+        """Each path's appearance group (the material and appearance it is drawn with), whether its appearance
+        sets its own blend or depth state, and the parts of the lit program it needs (an index into the list of
+        distinct ones, which has None for a geometry drawn by a program of its own); None where a path's node is not a shape"""
+        from OpenGLContext.passes.shaderfeatures import shape_needs
         ids: dict[Any, int] = {}
+        wanted: dict[Optional[frozenset[str]], int] = {}
         group: list[int] = []
         moded: list[bool] = []
+        needs_id: list[int] = []
         for node in walked.nodes:
             if not shapestate.has_state( node ):
                 return None
             appearance = getattr( node, 'appearance', None )
             group.append( ids.setdefault( (getattr( appearance, 'material', None ), appearance), len( ids ) ) )
             moded.append( bool( rendermodes.has_modes( appearance ) ) )
-        return numpy.array( group, dtype=int ), numpy.array( moded, dtype=bool )
+            own = getattr( getattr( node, 'geometry', None ), 'drawsOwnProgram', False )
+            needs_id.append( wanted.setdefault( None if own else shape_needs( node ), len( wanted ) ) )
+        return (numpy.array( group, dtype=int ), numpy.array( moded, dtype=bool ),
+                numpy.array( needs_id, dtype=int ), list( wanted ))
 
     def renderSet( self, matrix: Any,
                    gathered: Optional[GatheredPaths] = None,
