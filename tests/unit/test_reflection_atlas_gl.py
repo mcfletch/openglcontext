@@ -33,8 +33,8 @@ def test_a_cleared_tile_holds_nothing_and_its_neighbour_is_untouched():
         atlas.clear((8, 8, 16, 16))
         atlas.end(previous, mipmap=True)
         assert atlas.mipmapped
-        gl.glBindTexture(gl.GL_TEXTURE_2D, atlas.texture)
-        texels = immediate.read_texture_rgba(atlas.texture, 64, 32)
+        atlas.texture.bind()
+        texels = atlas.texture.read(floats=True)
         assert texels[12, 12, 3] == 0.0
         assert tuple(texels[2, 40]) == pytest.approx((1.0, 0.5, 0.25, 1.0))
         levels = int(gl.glGetTexParameteriv(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_IMMUTABLE_LEVELS))
@@ -114,7 +114,7 @@ def test_clearing_a_tile_clears_its_gutter_and_nothing_past_it():
         previous = atlas.begin()
         atlas.clear((16, 8, 16, 16))
         atlas.end(previous)
-        found = _texels(atlas.texture, 64, 32)
+        found = _texels(atlas.texture.id, 64, 32)
         assert found[8 + 8, 16 - GUTTER, 3] == 0.0          # the gutter, left
         assert found[8 + 16 + GUTTER - 1, 20, 3] == 0.0     # the gutter, above
         assert found[16, 16 - GUTTER - 1, 3] == 1.0          # past it
@@ -132,7 +132,7 @@ def test_a_gutter_at_the_edge_of_the_atlas_is_clipped_to_it():
         previous = atlas.begin()
         atlas.clear((0, 0, 8, 8))
         atlas.end(previous)
-        found = _texels(atlas.texture, 32, 32)
+        found = _texels(atlas.texture.id, 32, 32)
         assert found[0, 0, 3] == 0.0 and found[31, 31, 3] == 1.0
     finally:
         atlas.release()
@@ -147,7 +147,7 @@ def test_keeping_copies_only_the_tiles_named():
         atlas.keep([(0, 0, 64, 32)])
         _fill(atlas, (0.0, 1.0, 0.0, 1.0))
         atlas.keep([(8, 8, 8, 8)])
-        kept = _texels(atlas.kept, 64, 32)
+        kept = _texels(atlas.kept.id, 64, 32)
         assert tuple(kept[10, 10]) == pytest.approx((0.0, 1.0, 0.0, 1.0))
         assert tuple(kept[30, 60]) == pytest.approx((1.0, 0.0, 0.0, 1.0))
     finally:
@@ -217,5 +217,5 @@ def test_an_atlas_the_driver_refuses_gives_back_what_it_made(monkeypatch):
     atlas = ReflectionAtlas()
     with pytest.raises(gl.GLError):
         atlas.ensure_size(64, 64)
-    assert (atlas.texture, atlas.depth, atlas.framebuffer) == (0, 0, 0)
+    assert (atlas.texture, atlas.depth, atlas.framebuffer) == (None, 0, 0)
     assert made and not gl.glIsTexture(made[0])

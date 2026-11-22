@@ -31,9 +31,16 @@ import numpy as np
 import contextlib
 import math
 from collections.abc import Iterable, Iterator
+from typing import Optional
 
 from OpenGLContext.passes.reflection import REFLECTION_UNIT, TileRect
 from OpenGLContext.passes.reflectiontiles import GUTTER
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage,
+    WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 
 __all__ = ['LEVELS', 'FILL', 'atlas_size', 'ReflectionAtlas']
 
@@ -90,12 +97,12 @@ class ReflectionAtlas:
     def __init__(self) -> None:
         self.size: tuple[int, int] = (0, 0)
         self.framebuffer = 0
-        self.texture = 0
+        self.texture: Optional[TextureObject] = None
         self.depth = 0
         #: Whether the blurred levels hold what level 0 holds.
         self.mipmapped = False
         #: The copy of the last frame's reflections, and its framebuffer.
-        self.kept = 0
+        self.kept: Optional[TextureObject] = None
         self._kept_framebuffer = 0
 
     def ensure_size(self, width: int, height: int) -> bool:
@@ -107,15 +114,13 @@ class ReflectionAtlas:
         self.release()
         # A driver refusing any step leaves nothing allocated behind it.
         try:
-            self.texture = int(gl.glGenTextures(1))
-            with self._on_unit(self.texture):
-                gl.glTexStorage2D(gl.GL_TEXTURE_2D, LEVELS, gl.GL_RGBA16F, width, height)
-                for name, value in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR_MIPMAP_LINEAR),
-                                    (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
-                                    (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
-                                    (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE),
-                                    (gl.GL_TEXTURE_MAX_LEVEL, LEVELS - 1)):
-                    gl.glTexParameteri(gl.GL_TEXTURE_2D, name, value)
+            with self._on_unit():
+                self.texture = resources.create_texture(TextureDescription(
+                    width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER,
+                    mip_levels=LEVELS))
+                self.texture.set_sampling(SamplerDescription(
+                    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
+                    WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, mip_levels=LEVELS))
             self.depth = int(gl.glGenRenderbuffers(1))
             gl.glBindRenderbuffer(gl.GL_RENDERBUFFER, self.depth)
             gl.glRenderbufferStorage(gl.GL_RENDERBUFFER, gl.GL_DEPTH_COMPONENT24,
@@ -126,7 +131,7 @@ class ReflectionAtlas:
                 self.framebuffer = int(gl.glGenFramebuffers(1))
                 gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.framebuffer)
                 gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0,
-                                          gl.GL_TEXTURE_2D, self.texture, 0)
+                                          gl.GL_TEXTURE_2D, self.texture.id, 0)
                 gl.glFramebufferRenderbuffer(gl.GL_FRAMEBUFFER, gl.GL_DEPTH_ATTACHMENT,
                                              gl.GL_RENDERBUFFER, self.depth)
                 gl.glDrawBuffers(1, [gl.GL_COLOR_ATTACHMENT0])
@@ -156,18 +161,16 @@ class ReflectionAtlas:
         width, height = self.size
         previous = _bindings()
         if not self.kept:
-            self.kept = int(gl.glGenTextures(1))
-            with self._on_unit(self.kept):
-                gl.glTexStorage2D(gl.GL_TEXTURE_2D, 1, gl.GL_RGBA16F, width, height)
-                for name, value in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR),
-                                    (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
-                                    (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
-                                    (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
-                    gl.glTexParameteri(gl.GL_TEXTURE_2D, name, value)
+            with self._on_unit():
+                self.kept = resources.create_texture(TextureDescription(
+                    width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+                self.kept.set_sampling(SamplerDescription(
+                    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+                    WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
             self._kept_framebuffer = int(gl.glGenFramebuffers(1))
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self._kept_framebuffer)
             gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0,
-                                      gl.GL_TEXTURE_2D, self.kept, 0)
+                                      gl.GL_TEXTURE_2D, self.kept.id, 0)
         gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, self.framebuffer)
         gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, self._kept_framebuffer)
         gl.glDisable(gl.GL_SCISSOR_TEST)
@@ -209,8 +212,9 @@ class ReflectionAtlas:
         from OpenGL import GL as gl
         _restore(previous)
         if mipmap:
-            with self._on_unit(self.texture):
-                gl.glGenerateMipmap(gl.GL_TEXTURE_2D)
+            if self.texture is not None:
+                with self._on_unit():
+                    self.texture.generate_mipmaps()
             self.mipmapped = True
 
     def bind(self) -> None:
@@ -223,44 +227,41 @@ class ReflectionAtlas:
         A program that could sample the texture it draws into makes a feedback
         loop, which GL leaves undefined.
         """
-        self._bind_unit(0)
+        self._bind_unit(None)
 
-    def _bind_unit(self, texture: int) -> None:
-        """Leave ``texture`` on :data:`REFLECTION_UNIT`, and unit 0 active."""
-        from OpenGL import GL as gl
-        gl.glActiveTexture(gl.GL_TEXTURE0 + self.UNIT)
-        gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
-        gl.glActiveTexture(gl.GL_TEXTURE0)
+    def _bind_unit(self, texture: Optional[TextureObject]) -> None:
+        """Leave ``texture`` (None for nothing) on :data:`REFLECTION_UNIT`, and unit 0 active."""
+        resources.bind_texture(TextureKind.TEXTURE_2D, 0 if texture is None else texture.id, self.UNIT)
+        resources.select_texture_unit(0)
 
     @contextlib.contextmanager
-    def _on_unit(self, texture: int) -> Iterator[None]:
-        """``texture`` bound on :data:`REFLECTION_UNIT` to be worked on, and
+    def _on_unit(self) -> Iterator[None]:
+        """:data:`REFLECTION_UNIT` active, for a texture to be made or worked on there, and
         what that unit held and which unit was active put back after."""
-        from OpenGL import GL as gl
-        active = int(gl.glGetIntegerv(gl.GL_ACTIVE_TEXTURE))
-        gl.glActiveTexture(gl.GL_TEXTURE0 + self.UNIT)
-        held = int(gl.glGetIntegerv(gl.GL_TEXTURE_BINDING_2D))
-        gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
+        active = resources.active_texture_unit()
+        resources.select_texture_unit(self.UNIT)
+        held = resources.bound_texture(TextureKind.TEXTURE_2D)
         try:
             yield
         finally:
-            gl.glBindTexture(gl.GL_TEXTURE_2D, held)
-            gl.glActiveTexture(active)
+            resources.bind_texture(TextureKind.TEXTURE_2D, held)
+            resources.select_texture_unit(active)
 
     def release(self) -> None:
         """Give back the atlas's GL names; the next use allocates again."""
         from OpenGL import GL as gl
         if self.framebuffer:
             gl.glDeleteFramebuffers(1, np.array([self.framebuffer], dtype=np.uint32))
-        if self.texture:
-            gl.glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+        if self.texture is not None:
+            self.texture.delete()
         if self.depth:
             gl.glDeleteRenderbuffers(1, np.array([self.depth], dtype=np.uint32))
         if self._kept_framebuffer:
             gl.glDeleteFramebuffers(1, np.array([self._kept_framebuffer], dtype=np.uint32))
-        if self.kept:
-            gl.glDeleteTextures(1, np.array([self.kept], dtype=np.uint32))
-        self.framebuffer = self.texture = self.depth = 0
-        self.kept = self._kept_framebuffer = 0
+        if self.kept is not None:
+            self.kept.delete()
+        self.framebuffer = self.depth = 0
+        self.texture = self.kept = None
+        self._kept_framebuffer = 0
         self.size = (0, 0)
         self.mipmapped = False

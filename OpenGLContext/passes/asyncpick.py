@@ -22,14 +22,17 @@ import numpy as np
 
 from OpenGL.GL import (
     GL_ALREADY_SIGNALED, GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_CONDITION_SATISFIED,
-    GL_DEPTH_COMPONENT, GL_FLOAT, GL_MAP_READ_BIT, GL_PIXEL_PACK_BUFFER,
-    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_STREAM_READ,
+    GL_DEPTH_COMPONENT, GL_FLOAT,
+    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA,
     GL_SYNC_FLUSH_COMMANDS_BIT, GL_SYNC_GPU_COMMANDS_COMPLETE, GL_TIMEOUT_EXPIRED,
     GL_UNSIGNED_BYTE,
-    glBindBuffer, glBindFramebuffer, glBufferData, glClientWaitSync, glDeleteBuffers,
-    glDeleteSync, glFenceSync, glGenBuffers, glGetIntegerv, glMapBufferRange, glReadBuffer,
-    glReadPixels, glUnmapBuffer,
+    glBindFramebuffer, glClientWaitSync,
+    glDeleteSync, glFenceSync, glGetIntegerv, glReadBuffer,
+    glReadPixels,
 )
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage
+from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.render.depthprobe import decode_depth
 from OpenGLContext.arrays import frombuffer
 from OpenGLContext.passes.disposal import PassResources
@@ -131,22 +134,22 @@ class _AsyncPickMixin(PassResources):
         """
         batches, self._async_batches = self._async_batches or [], None
         pool, self._pbo_free = self._pbo_free or [], None
-        buffers = [pid for pid, _capacity in pool]
+        buffers = [buffer for buffer, _capacity in pool]
         for batch in batches:
             buffers.extend((batch['id_pid'], batch['dz_pid']))
             try:
                 glDeleteSync(batch['fence'])
             except Exception:
                 log.debug('deleting a pick fence failed', exc_info=True)
-        if buffers:
+        for buffer in buffers:
             try:
-                glDeleteBuffers(len(buffers), buffers)
+                buffer.delete()
             except Exception:
-                log.debug('deleting the pick buffers failed', exc_info=True)
+                log.debug('deleting a pick buffer failed', exc_info=True)
         super().disposeResources()
 
-    def _acquirePBO(self, nbytes: int) -> tuple[int, int]:
-        """Get a pooled Pixel Pack Buffer of at least nbytes (id, capacity)."""
+    def _acquirePBO(self, nbytes: int) -> tuple[BufferObject, int]:
+        """Get a pooled Pixel Pack Buffer of at least nbytes (buffer, capacity)."""
         pool = self._pbo_free
         if pool is None:
             pool = self._pbo_free = []
@@ -154,14 +157,10 @@ class _AsyncPickMixin(PassResources):
             if cap >= nbytes:
                 pool.pop(i)
                 return pid, cap
-        pid = int(glGenBuffers(1))
         cap = max(nbytes, 256)
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, pid)
-        glBufferData(GL_PIXEL_PACK_BUFFER, cap, None, GL_STREAM_READ)
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
-        return pid, cap
+        return resources.create_buffer(BufferUsage.PIXEL_PACK, size=cap, hint=BufferHint.READBACK), cap
 
-    def _releasePBO(self, pid: int, cap: int) -> None:
+    def _releasePBO(self, pid: BufferObject, cap: int) -> None:
         if self._pbo_free is None:
             self._pbo_free = []
         self._pbo_free.append((pid, cap))
@@ -197,7 +196,7 @@ class _AsyncPickMixin(PassResources):
         glBindFramebuffer(GL_READ_FRAMEBUFFER, ready)
         try:
             glReadBuffer(GL_COLOR_ATTACHMENT1)
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, id_pid)
+            id_pid.bind()
             for i, (x, y) in enumerate(samples):
                 if inb[i]:
                     glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -208,17 +207,17 @@ class _AsyncPickMixin(PassResources):
                 # ES cannot read depth: one probe draw puts every sample's depth
                 # in a row of RGBA8 pixels, which is read into the PBO as colour.
                 count = sb.depth_probe().draw(
-                    depth_texture, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
+                    depth_texture.id, [s if ok else (0, 0) for s, ok in zip(samples, inb)])
+                dz_pid.bind()
                 glReadBuffer(GL_COLOR_ATTACHMENT0)
                 glReadPixels(0, 0, count, 1, GL_RGBA, GL_UNSIGNED_BYTE, ctypes.c_void_p(0))
             else:
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, dz_pid)
+                dz_pid.bind()
                 for i, (x, y) in enumerate(samples):
                     if inb[i]:
                         glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
                                      ctypes.c_void_p(i * 4))
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
+            dz_pid.unbind()
         finally:
             glBindFramebuffer(GL_READ_FRAMEBUFFER, prev)
 
@@ -295,19 +294,9 @@ class _AsyncPickMixin(PassResources):
         if remaining:
             self._askForDelivery(mode)
 
-    def _readPBO(self, pid: int, n: int) -> np.ndarray:
+    def _readPBO(self, pid: BufferObject, n: int) -> np.ndarray:
         """Copy n*4 bytes out of a Pixel Pack Buffer as a uint8 array."""
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, pid)
-        ptr = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, n * 4, GL_MAP_READ_BIT)
-        try:
-            if ptr is None:                  # the driver would not map the buffer
-                return frombuffer(bytes(n * 4), dtype='B').copy()
-            raw = (ctypes.c_ubyte * (n * 4)).from_address(int(ptr))
-            data = frombuffer(bytes(raw), dtype='B').copy()
-        finally:
-            glUnmapBuffer(GL_PIXEL_PACK_BUFFER)
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0)
-        return data
+        return frombuffer(pid.read(0, n * 4), dtype='B').copy()
 
     def _waitForFence(self, fence: Any) -> bool:
         """Whether ``fence`` signalled, waiting for it in one-second slices.

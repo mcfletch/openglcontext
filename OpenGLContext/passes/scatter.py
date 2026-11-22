@@ -23,19 +23,21 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DEPTH_ATTACHMENT,
-    GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT24, GL_FLOAT, GL_FRAMEBUFFER,
-    GL_FRAMEBUFFER_COMPLETE, GL_NEAREST, GL_RENDERBUFFER, GL_RGBA, GL_RGBA32F,
-    GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, glActiveTexture,
-    glBindRenderbuffer, glBindTexture, glCheckFramebufferStatus, glClear, glClearColor,
-    glDeleteFramebuffers, glDeleteRenderbuffers, glDeleteTextures, glDrawBuffers,
+    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DEPTH_ATTACHMENT,
+    GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT24, GL_FRAMEBUFFER,
+    GL_FRAMEBUFFER_COMPLETE, GL_RENDERBUFFER, GL_TEXTURE_2D,
+    glBindRenderbuffer, glCheckFramebufferStatus, glClear, glClearColor,
+    glDeleteFramebuffers, glDeleteRenderbuffers, glDrawBuffers,
     glFramebufferRenderbuffer, glFramebufferTexture2D, glGenFramebuffers,
-    glGenRenderbuffers, glGenTextures, glRenderbufferStorage, glTexImage2D,
-    glTexParameteri,
+    glGenRenderbuffers, glRenderbufferStorage,
 )
 
 from OpenGLContext.passes import glstate
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph import materialextensions
 
 #: The texture unit the PBR program reads the scatter buffer from: past the
@@ -108,7 +110,7 @@ class ScatterBuffer:
     UNIT = SCATTER_UNIT
 
     def __init__(self) -> None:
-        self.texture: Optional[int] = None
+        self.texture: Optional[TextureObject] = None
         self.framebuffer: Optional[int] = None
         self.depth: Optional[int] = None
         self.size = (0, 0)
@@ -120,14 +122,12 @@ class ScatterBuffer:
             return True
         self.release()
         self.size = size
-        self.texture = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, self.texture)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, size[0], size[1], 0, GL_RGBA, GL_FLOAT, None)
-        for name, value in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
-                            (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                            (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-            glTexParameteri(GL_TEXTURE_2D, name, value)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        self.texture = resources.create_texture(TextureDescription(
+            size[0], size[1], TextureFormat.RGBA32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        self.texture.set_sampling(SamplerDescription(
+            FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        self.texture.unbind()
         self.depth = int(glGenRenderbuffers(1))
         glBindRenderbuffer(GL_RENDERBUFFER, self.depth)
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size[0], size[1])
@@ -135,7 +135,7 @@ class ScatterBuffer:
         self.framebuffer = int(glGenFramebuffers(1))
         with glstate.bound_framebuffer(self.framebuffer):
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   self.texture, 0)
+                                   self.texture.id, 0)
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
                                       self.depth)
             complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
@@ -149,9 +149,11 @@ class ScatterBuffer:
 
     def bind(self) -> None:
         """Put the buffer's texture on :data:`SCATTER_UNIT`"""
-        glActiveTexture(GL_TEXTURE0 + self.UNIT)
-        glBindTexture(GL_TEXTURE_2D, self.texture or 0)
-        glActiveTexture(GL_TEXTURE0)
+        if self.texture is None:
+            resources.bind_texture(TextureKind.TEXTURE_2D, 0, self.UNIT)
+        else:
+            self.texture.bind(self.UNIT)
+        resources.select_texture_unit(0)
 
     def release(self) -> None:
         """Delete the buffer's GL objects"""
@@ -160,6 +162,6 @@ class ScatterBuffer:
         if self.depth is not None:
             glDeleteRenderbuffers(1, np.array([self.depth], np.uint32))
         if self.texture is not None:
-            glDeleteTextures(1, np.array([self.texture], np.uint32))
+            self.texture.delete()
         self.framebuffer = self.depth = self.texture = None
         self.size = (0, 0)

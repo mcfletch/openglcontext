@@ -947,7 +947,7 @@ class ZonesMixin(PassResources):
             layer = schedule.layer_of(key)
             target = self._captureTarget
             if target is not None and target.cube is not None and layer is not None \
-                    and probe.convolve(target.cube, layer):
+                    and probe.convolve(target.cube.id, layer):
                 schedule.finished(key)
                 self._probeVersion += 1
                 log.info('zone %r captured into probe layer %d (capture %d)',

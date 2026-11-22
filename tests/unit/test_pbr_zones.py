@@ -901,7 +901,9 @@ class CaptureProbe(ImageProbe):
 class CaptureTarget:
     """Where the faces go, and whether each stretch of them ended a whole cube."""
 
-    size, cube = 4, 1
+    size = 4
+    #: A cube texture object, of which the pass reads the GL name.
+    cube = type('Cube', (), {'id': 1})()
 
     def __init__(self):
         self.begun, self.ended = 0, []

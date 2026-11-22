@@ -18,6 +18,7 @@ from OpenGL.GL import (
     glReadPixels, glViewport,
 )
 
+from OpenGLContext.backends.common import resources as common_resources
 from OpenGLContext.render import immediate
 from OpenGLContext.passes import selectionbuffers
 from OpenGLContext.passes.selectionbuffers import SelectionFBO, SelectionBufferFBO
@@ -104,7 +105,7 @@ class TestSelectionFBO:
     def test_gl_error_during_creation_is_caught(self, monkeypatch):
         def boom(*_a, **_k):
             raise RuntimeError("simulated driver failure")
-        monkeypatch.setattr(selectionbuffers, 'glTexImage2D', boom)
+        monkeypatch.setattr(selectionbuffers.resources, 'new_texture', boom)
         fbo = SelectionFBO()
         assert fbo.bind(0, 0, 8, 8) is False
         assert fbo.readyFramebuffer is None
@@ -115,7 +116,7 @@ class TestSelectionFBO:
         assert fbo.bind(0, 0, 8, 8) is True
         monkeypatch.setattr(selectionbuffers, 'glDeleteFramebuffers',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
-        monkeypatch.setattr(selectionbuffers, 'glDeleteTextures',
+        monkeypatch.setattr(common_resources.Texture, 'delete',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
         monkeypatch.setattr(selectionbuffers, 'glDeleteRenderbuffers',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("x")))
@@ -277,7 +278,7 @@ class TestSelectionBufferFBO:
     def test_gl_error_during_creation_is_caught(self, monkeypatch):
         def boom(*_a, **_k):
             raise RuntimeError("simulated driver failure")
-        monkeypatch.setattr(selectionbuffers, 'glTexImage2D', boom)
+        monkeypatch.setattr(selectionbuffers.resources, 'new_texture', boom)
         sb = SelectionBufferFBO()
         assert sb.ensure_size(16, 16) is False
         assert sb.readyFramebuffer is None
@@ -290,7 +291,7 @@ class TestSelectionBufferFBO:
         def raiser(*_a):
             raise RuntimeError("x")
         monkeypatch.setattr(selectionbuffers, 'glDeleteFramebuffers', raiser)
-        monkeypatch.setattr(selectionbuffers, 'glDeleteTextures', raiser)
+        monkeypatch.setattr(common_resources.Texture, 'delete', raiser)
         monkeypatch.setattr(selectionbuffers, 'glDeleteRenderbuffers', raiser)
         sb.release()   # every delete throws; must still fully reset
         assert sb.fbo is None

@@ -41,20 +41,23 @@ from collections.abc import Callable, Hashable, Iterable
 from typing import Optional
 
 from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT,
+    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT,
     GL_DEPTH_ATTACHMENT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT24,
     GL_COLOR_CLEAR_VALUE, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER_COMPLETE,
-    GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_RENDERBUFFER, GL_RGBA16F,
-    GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
-    GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_R,
-    GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_VIEWPORT,
-    glBindFramebuffer, glBindRenderbuffer, glBindTexture,
+    GL_RENDERBUFFER, GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_VIEWPORT,
+    glBindFramebuffer, glBindRenderbuffer,
     glCheckFramebufferStatus, glClear, glClearColor, glDeleteFramebuffers,
-    glDeleteRenderbuffers, glDeleteTextures, glFramebufferRenderbuffer,
+    glDeleteRenderbuffers, glFramebufferRenderbuffer,
     glFramebufferTexture2D, glGenFramebuffers, glGenRenderbuffers,
-    glGenTextures, glGenerateMipmap, glGetFloatv, glGetIntegerv, glRenderbufferStorage,
-    glTexParameteri, glTexStorage2D, glViewport,
+    glGetFloatv, glGetIntegerv, glRenderbufferStorage,
+    glViewport,
 )
+
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 
 log = logging.getLogger(__name__)
 
@@ -260,7 +263,7 @@ class CaptureTarget:
 
     def __init__(self, size: int) -> None:
         self.size = int(size)
-        self.cube: Optional[int] = None
+        self.cube: Optional[TextureObject] = None
         self._fbo: Optional[int] = None
         self._depth: Optional[int] = None
         self._previous = 0
@@ -272,14 +275,13 @@ class CaptureTarget:
             return
         size = self.size
         levels = max(1, size.bit_length())
-        cube = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_CUBE_MAP, cube)
-        glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA16F, size, size)
-        for name in (GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R):
-            glTexParameteri(GL_TEXTURE_CUBE_MAP, name, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+        cube = resources.create_texture(TextureDescription(
+            size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER,
+            layers=6, cube=True, mip_levels=levels))
+        cube.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        cube.unbind()
         depth = int(glGenRenderbuffers(1))
         glBindRenderbuffer(GL_RENDERBUFFER, depth)
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size, size)
@@ -305,7 +307,7 @@ class CaptureTarget:
         """Point the drawing at ``face`` of the cube, cleared."""
         assert self.cube is not None, 'face() is called between begin() and end()'
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                               GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, self.cube, 0)
+                               GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, self.cube.id, 0)
         status = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
         if status != GL_FRAMEBUFFER_COMPLETE:
             raise RuntimeError('zone capture target incomplete: 0x%x' % (status,))
@@ -319,9 +321,8 @@ class CaptureTarget:
         glViewport(*self._viewport)
         glClearColor(*self._clear)
         if whole and self.cube is not None:
-            glBindTexture(GL_TEXTURE_CUBE_MAP, self.cube)
-            glGenerateMipmap(GL_TEXTURE_CUBE_MAP)
-            glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+            self.cube.generate_mipmaps()
+            self.cube.unbind()
 
     def release(self) -> None:
         """Let go of the GL objects; the next capture makes them again."""
@@ -331,7 +332,7 @@ class CaptureTarget:
             if self._depth is not None:
                 glDeleteRenderbuffers(1, np.array([self._depth], dtype=np.uint32))
             if self.cube is not None:
-                glDeleteTextures(1, np.array([self.cube], dtype=np.uint32))
+                self.cube.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('zone capture target teardown: %s', err)
         self.cube = self._fbo = self._depth = None
