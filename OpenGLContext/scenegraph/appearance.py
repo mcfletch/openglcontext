@@ -3,13 +3,10 @@ from typing import Any
 
 from vrml.x3d import xite
 import numpy
-from OpenGL.GL import (
-    GL_MODELVIEW, GL_MODULATE, GL_TEXTURE, GL_TEXTURE_2D, GL_TEXTURE_ENV,
-    GL_TEXTURE_ENV_MODE, glColor3f, glDisable, glEnable, glLoadIdentity,
-    glLoadMatrixf, glMatrixMode, glTexEnvi,
-)
 from OpenGLContext.arrays import array 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import MatrixStack, TextureFunction
 from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph import polygonsort
 from OpenGLContext.scenegraph.texturelayers import drawn_singly, transform_matrix
@@ -23,7 +20,7 @@ _MATERIAL_TEXTURE = object()
 _TEXTURE_MATRIX = object()
 
 
-def _load_texture_matrix(transform: Any) -> Any:
+def _load_texture_matrix(transform: Any, mode: Any = None) -> Any:
     """Load the fixed-function texture matrix from an X3D transform node with no
     ``render`` of its own: a MultiTextureTransform's first entry,
     TextureTransform3D, TextureTransformMatrix3D"""
@@ -32,10 +29,11 @@ def _load_texture_matrix(transform: Any) -> Any:
         transform = next((entry for entry in entries if entry), None)
     rows = numpy.identity(4, dtype='f')
     rows[:3] = transform_matrix(transform)
-    glMatrixMode(GL_TEXTURE)
+    compat = render_compat.of_mode(mode)
+    compat.matrix_mode(MatrixStack.TEXTURE)
     # GL reads the matrix a column at a time; these rows multiply a column.
-    glLoadMatrixf(numpy.ascontiguousarray(rows.T))
-    glMatrixMode(GL_MODELVIEW)
+    compat.load_matrix(numpy.ascontiguousarray(rows.T))
+    compat.matrix_mode(MatrixStack.MODELVIEW)
     return _TEXTURE_MATRIX
 
 
@@ -96,7 +94,7 @@ class Appearance(xite.Appearance):
         else:
             lit = 0
             alpha = 1
-            glColor3f( 1,1,1)
+            render_compat.of_mode(mode).set_color( 1,1,1)
         textureToken = None
         if self.texture:
             textured = 1
@@ -107,7 +105,7 @@ class Appearance(xite.Appearance):
                 # only need this if we are textured
                 render = getattr(self.textureTransform, 'render', None)
                 textureToken = (render(mode=mode) if render is not None
-                                else _load_texture_matrix(self.textureTransform))
+                                else _load_texture_matrix(self.textureTransform, mode))
         else:
             textured = 0
             # A glTF material carries its base colour map itself rather than
@@ -115,9 +113,9 @@ class Appearance(xite.Appearance):
             legacy = getattr(self.material, 'legacyTexture', None)
             texture = legacy(mode) if legacy is not None else None
             if texture is not None:
-                glEnable(GL_TEXTURE_2D)
+                resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
                 resources.bind_texture(TextureKind.TEXTURE_2D, texture.texture)
-                glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
+                render_compat.of_mode(mode).set_texture_function(TextureFunction.MODULATE)
                 textured = 1
                 textureToken = _MATERIAL_TEXTURE
         return lit, textured, alpha, textureToken
@@ -125,15 +123,16 @@ class Appearance(xite.Appearance):
         """Cleanup after rendering of this node has completed"""
         if self.texture:
             if textureToken is _TEXTURE_MATRIX:
-                glMatrixMode(GL_TEXTURE)
-                glLoadIdentity()
-                glMatrixMode(GL_MODELVIEW)
+                compat = render_compat.of_mode(mode)
+                compat.matrix_mode(MatrixStack.TEXTURE)
+                compat.load_identity()
+                compat.matrix_mode(MatrixStack.MODELVIEW)
             elif self.textureTransform:
                 self.textureTransform.renderPost(textureToken,mode=mode)
             self.texture.renderPost(mode=mode)
         elif textureToken is _MATERIAL_TEXTURE:
             resources.bind_texture(TextureKind.TEXTURE_2D, 0)
-            glDisable(GL_TEXTURE_2D)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
 
     def sortKey( self, mode: Any, matrix: Any ) -> tuple[Any, ...]:
         """Produce the sorting key for this shape's appearance/shaders/etc

@@ -1,9 +1,10 @@
 """VRML97-style TextureTransform node"""
 from typing import Any, Optional
 
-from OpenGL.GL import *
-from OpenGL.error import GLError
 from vrml.vrml97 import basenodes
+
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 
 from OpenGLContext.arrays import array, any, allclose
 from math import pi
@@ -27,20 +28,21 @@ class TextureTransform(basenodes.TextureTransform):
         The matrix is the one :func:`texturemapping.texture_transform_matrix`
         gives the shader passes.
         """
+        compat = render_compat.of_mode(mode)
         centred = (rotate or scale) and any(self.center)
         if centred:
             cx,cy = self.center
-            glTranslatef(-cx,-cy,0)
+            compat.translate(-cx,-cy,0)
         if scale and not allclose(self.scale, NULLSCALE):
             sx,sy = self.scale
-            glScalef( sx,sy,1.0 )
+            compat.scale( sx,sy,1.0 )
         if rotate and self.rotation:
-            glRotatef( self.rotation * RADTODEG, 0,0,1)
+            compat.rotate( self.rotation * RADTODEG, 0,0,1)
         if centred:
-            glTranslatef( cx,cy,0)
+            compat.translate( cx,cy,0)
         if translate and any(self.translation):
             x,y = self.translation
-            glTranslatef(x,y,0)
+            compat.translate(x,y,0)
     def render(
         self,
         mode: Any = None, # the renderpass object
@@ -50,26 +52,20 @@ class TextureTransform(basenodes.TextureTransform):
         returns None or the matrix to be restored
         after rendering
         """
-        glMatrixMode( GL_TEXTURE )
+        compat = render_compat.of_mode(mode)
+        compat.matrix_mode( MatrixStack.TEXTURE )
         try:
-            try:
-                glPushMatrix()
-            except GLError:
-                matrix = glGetDoublev( GL_TEXTURE_MATRIX )
-                self.transform()
-                return matrix
-            else:
-                self.transform()
-                return None
+            # A full stack answers the matrix to reload instead of a pop.
+            token = compat.push_matrix()
+            self.transform( mode )
+            return token
         finally:
-            glMatrixMode( GL_MODELVIEW )
+            compat.matrix_mode( MatrixStack.MODELVIEW )
     def renderPost( self, token: Any, mode: Any = None ) -> None:
         """Restore the texture-transform matrix"""
-        glMatrixMode( GL_TEXTURE )
+        compat = render_compat.of_mode(mode)
+        compat.matrix_mode( MatrixStack.TEXTURE )
         try:
-            if token is None:
-                glPopMatrix()
-            else:
-                glLoadMatrixd( token )
+            compat.pop_matrix( token )
         finally:
-            glMatrixMode( GL_MODELVIEW )
+            compat.matrix_mode( MatrixStack.MODELVIEW )

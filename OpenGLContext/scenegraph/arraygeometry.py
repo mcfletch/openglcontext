@@ -1,12 +1,13 @@
 """Vertex-array-based geometry node for faces, lines and points"""
 from typing import Any
 
-from OpenGL.GL import *
 from ..arrays import *
 from . import polygonsort
 from .. import triangleutilities
 from .winding import apply_winding_cull
+from ..render import compat as render_compat
 from ..render import resources
+from ..render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 import logging
 
 
@@ -36,10 +37,7 @@ class ArrayGeometry(object):
         colorArray: Any = None, # optional array of vertex colors
         normalArray: Any = None, # optional array of normals
         textureCoordinateArray: Any = None, # optional array of texture coordinates
-        objectType: int = GL_TRIANGLES, # type of primitive, see glDrawArrays, allowed are:
-            #GL_POINTS, GL_LINE_STRIP, GL_LINE_LOOP, GL_LINES,
-            #GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN,	GL_TRIANGLES, GL_QUAD_STRIP,
-            #GL_QUADS, and GL_POLYGON
+        objectType: int = Primitive.TRIANGLES.value, # type of primitive: a render.compat.Primitive or its number
         startIndex: int = 0, # the index from which to draw, see glDrawArrays
         count: int = -1, # by default, render the whole array (len(vertexArray)), see glDrawArrays
         ccw: int = 1, # determines winding direction
@@ -54,22 +52,18 @@ class ArrayGeometry(object):
         normalArray = None -- optional array of normals
         textureCoordinateArray = None -- optional array of
             texture coordinates
-        objectType= GL_TRIANGLES -- type of primitive, see
-            glDrawArrays.  Allowed values are:
-                GL_POINTS, GL_LINE_STRIP, GL_LINE_LOOP, GL_LINES,
-                GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN,	GL_TRIANGLES,
-                GL_QUAD_STRIP, GL_QUADS, and GL_POLYGON
-            though few of those save points, lines and triangles
-            have actually been tested.  Only triangles is currently
-            used.
-        startIndex = 0 -- the index from which to draw,
-            see glDrawArrays
+        objectType = Primitive.TRIANGLES -- type of primitive, a
+            :class:`~OpenGLContext.render.compat.Primitive` or its number
+            (glTF's mode numbers: 0 points, 1 lines, 2 line loop, 3 line
+            strip, 4 triangles, 5 triangle strip, 6 triangle fan, 7 quads,
+            8 quad strip, 9 polygon), though few of those save points,
+            lines and triangles have actually been tested.  Only triangles
+            is currently used.
+        startIndex = 0 -- the index of the first vertex to draw
         count = -1 -- by default, render the whole array
-            (len(vertexArray)), see glDrawArrays
+            (len(vertexArray))
         ccw = 1 -- determines winding direction
-            see glFrontFace
         solid = 1 -- whether backspace culling should be enabled
-            see glEnable( GL_CULL_FACE )
         tangentArray = None -- optional tangents, xyz and the bitangent's
             sign, which a material's normal map is read along; the shader
             path only
@@ -117,12 +111,9 @@ class ArrayGeometry(object):
         self.normals = normalArray
         self.textures = textureCoordinateArray
         self.tangents = tangentArray
-        self.arguments = (objectType, startIndex,count)
+        self.arguments = (objectType.value if isinstance(objectType, Primitive) else objectType, startIndex,count)
         log.debug( '  array geometry: %s, %s', self.arguments, len(self.vertices) )
-        if ccw:
-            self.ccw = GL_CCW
-        else:
-            self.ccw = GL_CW
+        self.ccw = bool(ccw)
         self.solid = solid
     def callBound( self, function: Any, array: Any ) -> Any:
         """Call ``function(array)`` with the array bound if it is a buffer object"""
@@ -157,53 +148,45 @@ class ArrayGeometry(object):
         # Legacy rendering path
         # glNormalPointer takes no size: a normal is always three components.
         vertexSize, colourSize, _normalSize, textureSize = self.componentCounts
-        glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS)
-        glPushAttrib(GL_ALL_ATTRIB_BITS)
+        compat = render_compat.of_mode(mode)
+        compat.push_client_attributes()
+        compat.push_attributes()
         try:
-            glEnableClientState( GL_VERTEX_ARRAY )
             self.callBound(
-                lambda a: glVertexPointer( vertexSize, GL_FLOAT, 0, a ),
+                lambda a: compat.set_array( ArrayKind.VERTEX, a, vertexSize ),
                 self.vertices,
             )
             if visible and self.colours is not None:
                 # make the color field alter the diffuse color, should instead be aware of current material/lighting...
-                glColorMaterial( GL_FRONT_AND_BACK, GL_DIFFUSE)
-                glEnable( GL_COLOR_MATERIAL )
-                glEnableClientState( GL_COLOR_ARRAY )
+                compat.color_material( MaterialComponent.DIFFUSE )
+                compat.enable( Feature.COLOR_MATERIAL )
                 self.callBound(
-                    lambda a: glColorPointer( colourSize, GL_FLOAT, 0, a ),
+                    lambda a: compat.set_array( ArrayKind.COLOR, a, colourSize ),
                     self.colours,
                 )
-#			else:
-#				glDisableClientState( GL_COLOR_ARRAY )
             if lit and self.normals is not None:
-                glEnableClientState( GL_NORMAL_ARRAY )
                 self.callBound(
-                    lambda a: glNormalPointer( GL_FLOAT, 0, a ),
+                    lambda a: compat.set_array( ArrayKind.NORMAL, a ),
                     self.normals,
                 )
             else:
-                glDisable( GL_LIGHTING )
-#				glDisableClientState( GL_NORMAL_ARRAY )
+                compat.disable( Feature.LIGHTING )
 
             if visible and textured and self.textures is not None:
-                glEnableClientState( GL_TEXTURE_COORD_ARRAY )
                 self.callBound(
-                    lambda a: glTexCoordPointer( textureSize, GL_FLOAT, 0, a ),
+                    lambda a: compat.set_array( ArrayKind.TEXCOORD, a, textureSize ),
                     self.textures,
                 )
-#			else:
-#				glDisableClientState( GL_TEXTURE_COORD_ARRAY )
-            apply_winding_cull( mode, self.ccw == GL_CCW, bool(self.solid) )
+            apply_winding_cull( mode, self.ccw, bool(self.solid) )
             # do the actual rendering
             if visible and transparent:
                 self.drawTransparent( mode = mode )
             else:
-                self.draw()
+                self.draw( mode )
             # cleanup the environment
         finally:
-            glPopAttrib()
-            glPopClientAttrib()
+            compat.pop_attributes()
+            compat.pop_client_attributes()
         return 1
 
     def _render_shader(self, mode: Any) -> Any:
@@ -233,16 +216,12 @@ class ArrayGeometry(object):
             tangents=self.tangents,
             colors=colours,
             named=self.named,
-        ), owner=self, where='ArrayGeometry', ccw=self.ccw == GL_CCW,
+        ), owner=self, where='ArrayGeometry', ccw=self.ccw,
             solid=bool(self.solid))
-    def draw( self ) -> None:
-        """Does the actual rendering after the arrays are set up
-
-        At the moment, is a simple call to glDrawArrays
-        """
-#		log.debug( 'Drawing array geometry: %s, %s', self.arguments, len(self.vertices) )
-        glDrawArrays( *self.arguments )
-#		log.debug( 'Finished array geometry' )
+    def draw( self, mode: Any = None ) -> None:
+        """Does the actual rendering after the arrays are set up: one draw of the arguments from the arrays"""
+        objectType, startIndex, count = self.arguments
+        render_compat.of_mode(mode).draw_arrays( Primitive.of(objectType), startIndex, count )
     def drawTransparent( self, mode: Any ) -> None:
         """Same as draw, but called when a transparent render is required
 
@@ -264,6 +243,6 @@ class ArrayGeometry(object):
             )
         ).astype( 'I' )
         objectType = self.arguments[0]
-        assert objectType == GL_TRIANGLES, """Only triangles are sortable, a non-triangle mesh was told to be transparent!"""
-        glDrawElements( objectType, indices.size, GL_UNSIGNED_INT, indices )
+        assert Primitive.of(objectType) is Primitive.TRIANGLES, """Only triangles are sortable, a non-triangle mesh was told to be transparent!"""
+        render_compat.of_mode(mode).draw_elements( Primitive.TRIANGLES, indices )
 

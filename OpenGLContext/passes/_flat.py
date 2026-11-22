@@ -14,12 +14,15 @@ a context and caches the choice across frames.
 """
 from __future__ import annotations
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Feature, MatrixStack
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace, PolygonMode
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
+import functools
 import operator
 import threading
 import weakref
@@ -34,10 +37,6 @@ from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
-from OpenGL.GL import (
-    GL_COLOR_MATERIAL, GL_LIGHTING, GL_MODELVIEW,
-    glColor4f, glColor4ubv, glDisable, glEnable, glMatrixMode,
-)
 from OpenGLContext.arrays import (
     arange, array, asarray, dot, flatnonzero, zeros,
 )
@@ -584,10 +583,11 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     fallback; the modern path is ``SelectionMixin`` (MRT).
     """
     self = pass_obj
+    compat = self.compat
     render_targets.clear(color=(0, 0, 0, 0), depth=1.0)
     if setup_fixed_function:
-        glDisable(GL_LIGHTING)
-        glEnable(GL_COLOR_MATERIAL)
+        compat.disable(Feature.LIGHTING)
+        compat.enable(Feature.COLOR_MATERIAL)
 
     self.visible = False
     self.transparent = False
@@ -620,17 +620,17 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     if not debug_selection:
         render_state.set_scissor((min_x, min_y, int(max_x) - min_x, int(max_y) - min_y))
 
-    glMatrixMode(GL_MODELVIEW)
+    compat.matrix_mode(MatrixStack.MODELVIEW)
     try:
         id_holder = array([0, 0, 0, 0], 'B')
         id_setter = id_holder.view('<I')
         for index, (_key, mvmatrix, _tmatrix, _bvolume, path, node) in enumerate(toRender):
             color_id = (index + 1) << id_shift
             id_setter[0] = color_id
-            glColor4ubv(id_holder)
+            compat.set_color_bytes(id_holder)
             self.matrix = mvmatrix
             self.renderPath = path
-            glstate.load_matrix(mvmatrix)
+            compat.load_matrix(mvmatrix)
             node.Render(mode=self)
             id_map[color_id] = path
         depth_pixel = array([[0]], 'f')
@@ -649,9 +649,9 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
                     mode, event, [paths], point[0], point[1], depth_pixel[0][0],
                     matrix, self.projection, self.viewport, layer=layer)
     finally:
-        glColor4f(1.0, 1.0, 1.0, 1.0)
-        glDisable(GL_COLOR_MATERIAL)
-        glEnable(GL_LIGHTING)
+        compat.set_color(1.0, 1.0, 1.0, 1.0)
+        compat.disable(Feature.COLOR_MATERIAL)
+        compat.enable(Feature.LIGHTING)
         render_state.set_scissor(None)
 
 
@@ -2687,7 +2687,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
 
                     self.matrix = mvmatrix
                     self.renderPath = path
-                    glstate.load_matrix( mvmatrix )
+                    self.compat.load_matrix( mvmatrix )
                     self.applyFixedClipPlanes( path, _tmatrix )
                     self.applyLegacyLights( path, _tmatrix, bvolume )
                     try:
@@ -2733,7 +2733,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             for matrix, path, shape in deferred:
                 self.matrix = matrix
                 self.renderPath = path
-                glstate.load_matrix( matrix )
+                self.compat.load_matrix( matrix )
                 try:
                     shape.RenderTransparent( mode = self )
                 except Exception as err:
@@ -2757,6 +2757,16 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             setup_fixed_function=False, require_pick_enabled=False, missed=missed)
 
     MAX_LIGHTS = -1
+
+    @functools.cached_property
+    def compat(self) -> Any:
+        """The fixed-function verbs of the context's backend, found once; see :mod:`OpenGLContext.render.compat`.
+
+        A pass with no context or a context that names no backend (a stand-in for one) answers the backend the thread draws with.
+        Raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on a backend with no fixed-function pipeline.
+        """
+        backend = getattr(getattr(self, 'context', None), 'backend', None)
+        return render_compat.current() if backend is None else render_compat.of(backend)
 
     def __call__( self, context: Any ) -> bool:
         """Draw one frame of ``context``'s scene; see :meth:`drawingFrame`."""

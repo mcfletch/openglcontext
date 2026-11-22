@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render.compat import TextureGeneration
 from OpenGLContext.scenegraph import texgen
 
 
@@ -119,15 +120,15 @@ def test_the_fixed_function_pipeline_generates_eye_coordinates(gl_context_compat
     assert image.reshape(-1, 3).max(axis=0)[:2].min() > 100
 
 
-@pytest.mark.parametrize('mode, gl_mode', [
-    ('COORD', 'GL_OBJECT_LINEAR'), ('COORD_EYE', 'GL_EYE_LINEAR'),
-    ('CAMERA_SPACE_POSITION', 'GL_EYE_LINEAR'), ('CAMERA_SPACE_NORMAL', 'GL_NORMAL_MAP'),
-    ('CAMERA_SPACE_REFLECTION_VECTOR', 'GL_REFLECTION_MAP'), ('SPHERE', 'GL_SPHERE_MAP'),
-    ('SPHERE_LOCAL', 'GL_SPHERE_MAP'),
+@pytest.mark.parametrize('mode, generation', [
+    ('COORD', 'OBJECT_LINEAR'), ('COORD_EYE', 'EYE_LINEAR'),
+    ('CAMERA_SPACE_POSITION', 'EYE_LINEAR'), ('CAMERA_SPACE_NORMAL', 'NORMAL_MAP'),
+    ('CAMERA_SPACE_REFLECTION_VECTOR', 'REFLECTION_MAP'), ('SPHERE', 'SPHERE_MAP'),
+    ('SPHERE_LOCAL', 'SPHERE_MAP'),
 ])
-def test_each_mode_the_fixed_function_pipeline_has(mode, gl_mode):
+def test_each_mode_the_fixed_function_pipeline_has(mode, generation):
     found = texgen.fixed_function(texgen.TexGen(texgen.MODES[mode], (0.0,) * 8))
-    assert found == gl_mode
+    assert found is TextureGeneration[generation]
 
 
 @pytest.mark.parametrize('mode', ['NOISE', 'NOISE_EYE', 'SPHERE_REFLECT', 'SPHERE_REFLECT_LOCAL'])

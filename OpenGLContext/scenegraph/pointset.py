@@ -1,10 +1,11 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import immediate, programs, resources, uniforms
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import BufferHint, PrimitiveTopology, TextureKind, VertexFormat
-from OpenGL.GL import *
 from typing import Any
 from vrml import field
 from vrml.vrml97 import basenodes
@@ -13,9 +14,6 @@ from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_POSITION, LOC_COLOR,
 )
 from OpenGLContext.arrays import array
-from OpenGL.extensions import alternate, available
-from OpenGL.GL.ARB.point_parameters import *
-from OpenGL.GL.EXT.point_parameters import *
 from OpenGLContext.render import draws
 import numpy as np
 import logging
@@ -25,12 +23,7 @@ _INT = uniforms.foreign_setter('int')
 
 log = logging.getLogger(__name__)
 
-glPointParameterf = alternate(
-    glPointParameterf, glPointParameterfARB, glPointParameterfEXT
-)
-glPointParameterfv = alternate(
-    glPointParameterfv, glPointParameterfvARB, glPointParameterfEXT
-)
+#: The distance attenuation that leaves a point's size as it is set.
 RESET_ATTENUATION = array([1, 0, 0], "f")
 
 # MRT draw-buffer index carrying the packed object id (mirrors _flat.py).
@@ -116,37 +109,28 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         # Legacy rendering path. The fields are MFVec3f and MFColor, so both
         # arrays are three components wide.
-        glVertexPointer(3, GL_FLOAT, 0, points)
-        glEnableClientState(GL_VERTEX_ARRAY)
+        compat = render_compat.of_mode(mode)
+        compat.set_array(ArrayKind.VERTEX, points, 3)
 
         colors = self.pointColours() if visible else None
         if colors is not None:
-            glColorMaterial(GL_FRONT_AND_BACK, GL_DIFFUSE)
-            glEnable(GL_COLOR_MATERIAL)
-            glColorPointer(3, GL_FLOAT, 0, colors)
-            glEnableClientState(GL_COLOR_ARRAY)
-        glDisable(GL_LIGHTING)
+            compat.color_material(MaterialComponent.DIFFUSE)
+            compat.enable(Feature.COLOR_MATERIAL)
+            compat.set_array(ArrayKind.COLOR, colors, 3)
+        compat.disable(Feature.LIGHTING)
         if textured:
-            # TODO: check for version/extension first!
             # point-sprites instead of regular points...
-            glEnable(GL_POINT_SPRITE)
-            glTexEnvi(GL_POINT_SPRITE, GL_COORD_REPLACE, GL_TRUE)
-        glPointSize(self.size)
-        if available(glPointParameterf):
-            glPointParameterf(GL_POINT_SIZE_MIN, self.minSize)
-            glPointParameterf(GL_POINT_SIZE_MAX, self.maxSize)
-            glPointParameterfv(GL_POINT_DISTANCE_ATTENUATION, self.attenuation)
-        glDrawArrays(GL_POINTS, 0, len(points))
-        glDisableClientState(GL_VERTEX_ARRAY)
-        glDisable(GL_COLOR_MATERIAL)
+            compat.set_point_sprite(True)
+        compat.set_point_size(self.size)
+        compat.set_point_attenuation(self.minSize, self.maxSize, self.attenuation)
+        compat.draw_arrays(Primitive.POINTS, 0, len(points))
+        compat.disable_arrays(ArrayKind.VERTEX)
+        compat.disable(Feature.COLOR_MATERIAL)
         if textured:
-            glDisable(GL_POINT_SPRITE)
-        if available(glPointParameterf):
-            glPointParameterf(GL_POINT_SIZE_MIN, 0.0)
-            glPointParameterf(GL_POINT_SIZE_MAX, 1.0)
-            glPointParameterfv(GL_POINT_DISTANCE_ATTENUATION, RESET_ATTENUATION)
-        glPointSize(1.0)
-        glDisableClientState(GL_COLOR_ARRAY)
+            compat.set_point_sprite(False)
+        compat.set_point_attenuation(0.0, 1.0, RESET_ATTENUATION)
+        compat.set_point_size(1.0)
+        compat.disable_arrays(ArrayKind.COLOR)
         return 1
 
     def _render_shader(self, mode: Any, points: Any,

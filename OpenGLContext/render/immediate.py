@@ -44,6 +44,7 @@ __all__ = [
     'set_viewport_array',
 ]
 
+
 #: What has been reported already, as ``(api, version, what)``.
 _REPORTED: set[tuple] = set()
 

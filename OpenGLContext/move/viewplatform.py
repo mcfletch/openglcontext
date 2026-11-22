@@ -31,16 +31,8 @@ from OpenGLContext import quaternion
 from OpenGLContext.quaternion import Quaternion
 from vrml.vrml97 import transformmatrix
 
-from OpenGL.GL import (
-    glMatrixMode,
-    GL_PROJECTION,
-    glLoadIdentity,
-    GL_MODELVIEW,
-    glRotate,
-    glTranslate,
-    glOrtho,
-    glMultMatrixd,
-)
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 
 
 RADTODEG = 180 / pi
@@ -247,27 +239,25 @@ class ViewPlatform(object):
         The projection is :meth:`viewMatrix`, multiplied onto the
         projection stack, while self.quaternion (Quaternion)
         takes care of the rotation, and positioning is a
-        simple call to glTranslate.
-
-        See:
-            glMultMatrix, glOrtho
+        a translation.  Both go to the fixed-function matrix stacks.
         """
+        compat = render_compat.of_mode(mode)
         # setup camera
-        glMatrixMode(GL_PROJECTION)
+        compat.matrix_mode(MatrixStack.PROJECTION)
         if identity:
-            glLoadIdentity()
+            compat.load_identity()
         if self.window is not None:
             _fov, aspect, near, far = self.frustum
             left, bottom, right, top = fitted_window(self.window, aspect)
-            glOrtho(left, right, bottom, top, near, far)
+            compat.orthographic(left, right, bottom, top, near, far)
         else:
-            glMultMatrixd(np.asarray(self.viewMatrix(), 'd'))
-        glMatrixMode(GL_MODELVIEW)
+            compat.mult_matrix(np.asarray(self.viewMatrix(), 'd'))
+        compat.matrix_mode(MatrixStack.MODELVIEW)
         if identity:
-            glLoadIdentity()
+            compat.load_identity()
         x, y, z, r = self.quaternion.XYZR()
-        glRotate(r * RADTODEG, x, y, z)
-        glTranslate(*negative(self.position)[:3])
+        compat.rotate(r * RADTODEG, x, y, z)
+        compat.translate(*negative(self.position)[:3])
 
     def viewMatrix(self, trimDepth: Optional[float] = None,
                    inverse: bool = False) -> Any:

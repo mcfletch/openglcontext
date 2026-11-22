@@ -13,10 +13,10 @@ from __future__ import annotations
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import glMultMatrixd
 from vrml import cache, protofunctions
 from vrml.vrml97 import nodetypes
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph import boundingvolume, grouping
 
 __all__ = ['Framed']
@@ -97,7 +97,7 @@ class Framed(grouping.Grouping, nodetypes.Transforming):
                   rotate: int = 1) -> None:
         """Multiply the frame into the fixed-function modelview"""
         holder = self.localMatrices(bool(translate), bool(scale), bool(rotate))
-        glMultMatrixd(np.ascontiguousarray(holder.data[0], dtype=np.float64))
+        render_compat.of_mode(mode).mult_matrix(np.ascontiguousarray(holder.data[0], dtype=np.float64))
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """The children's volumes, carried into the parent's coordinates by the frame"""

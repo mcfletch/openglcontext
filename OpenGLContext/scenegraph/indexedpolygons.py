@@ -1,6 +1,6 @@
 """Indexed data array geometry type"""
 
-from typing import Any
+from typing import Any, Optional
 
 from vrml.vrml97 import nodetypes
 from vrml import node, field, protofunctions
@@ -8,10 +8,11 @@ from OpenGLContext.scenegraph import coordinatebounded, coordinates
 from OpenGLContext import triangleutilities
 from OpenGLContext.scenegraph import polygonsort
 from OpenGLContext.scenegraph.winding import apply_winding_cull
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
+from OpenGLContext.render.device import BufferUsage, IndexFormat
 
-from OpenGL.GL import *
 from OpenGLContext.arrays import *
 import logging
 
@@ -23,7 +24,8 @@ log = logging.getLogger(__name__)
 def triangulate_index(index: Any, polygonSides: int) -> Any:
     """``index`` rewritten as triangles, for whatever ``polygonSides`` names.
 
-    ``polygonSides`` is a vertex count -- 3 or 4 -- or ``GL_QUAD_STRIP``, the
+    ``polygonSides`` is a vertex count -- 3 or 4 -- or 8, the number of a quad
+    strip (:attr:`~OpenGLContext.render.compat.Primitive.QUAD_STRIP`), the
     same three values :meth:`IndexedPolygons.render` accepts.  Quads and quad
     strips are fixed-function primitives that a core profile does not draw, and
     the geometry they describe is perfectly ordinary: a quad is two triangles
@@ -48,7 +50,7 @@ def triangulate_index(index: Any, polygonSides: int) -> Any:
     if polygonSides == 4:
         quads = index[: (len(index) // 4) * 4].reshape((-1, 4))
         triangles = quads[:, (0, 1, 2, 0, 2, 3)]
-    elif polygonSides == GL_QUAD_STRIP:
+    elif polygonSides == Primitive.QUAD_STRIP.value:
         # A quad strip's nth quad is (v[2n], v[2n+1], v[2n+3], v[2n+2]) -- the
         # far edge is given before the near one, which is why this is not simply
         # a triangle strip.
@@ -75,51 +77,46 @@ class Holder(object):
     #: Tangents a normal map is read along, made from the texture coordinates
     tangent: Any = None
 
-    def _enableColors(self, node: Any) -> int:
+    def _enableColors(self, node: Any, compat: Any) -> int:
         """Enable the colour array if possible"""
         color = self.color
         if color is not None:
             # make the color field alter the diffuse color
-            glColorMaterial(GL_FRONT_AND_BACK, GL_DIFFUSE)
-            glEnable(GL_COLOR_MATERIAL)
-            glColorPointer(3, GL_FLOAT, 0, color)
-            glEnableClientState(GL_COLOR_ARRAY)
+            compat.color_material(MaterialComponent.DIFFUSE)
+            compat.enable(Feature.COLOR_MATERIAL)
+            compat.set_array(ArrayKind.COLOR, color, 3)
             return 1
         else:
             return 0
 
-    def _enableNormals(self, node: Any) -> int:
+    def _enableNormals(self, node: Any, compat: Any) -> int:
         """Enable the normal array if possible"""
         normal = self.normal
         if normal is not None:
-            # make the color field alter the diffuse color
-            glNormalPointer(GL_FLOAT, 0, normal)
-            glEnableClientState(GL_NORMAL_ARRAY)
+            compat.set_array(ArrayKind.NORMAL, normal)
             return 1
         else:
-            glDisable(GL_LIGHTING)
+            compat.disable(Feature.LIGHTING)
             log.warning(
                 """%s does not define normals, but is being rendered as lit geometry! This is likely an error in your content""",
                 node,
             )
             return 0
 
-    def _enableTextures(self, node: Any) -> int:
-        """Enable the normal array if possible"""
+    def _enableTextures(self, node: Any, compat: Any) -> int:
+        """Enable the texture-coordinate array if possible"""
         tex = self.texCoord
         if tex is not None:
-            glTexCoordPointer(2, GL_FLOAT, 0, tex)
-            glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+            compat.set_array(ArrayKind.TEXCOORD, tex, 2)
             return 1
         else:
             return 0
 
-    def _enableCoords(self, node: Any) -> int:
+    def _enableCoords(self, node: Any, compat: Any) -> int:
         """Enable the point array if possible"""
         coord = self.coord
         if coord is not None:
-            glVertexPointer(3, GL_FLOAT, 0, coord)
-            glEnableClientState(GL_VERTEX_ARRAY)
+            compat.set_array(ArrayKind.VERTEX, coord, 3)
             return 1
         else:
             return 0
@@ -128,67 +125,55 @@ class Holder(object):
 class VBOHolder(Holder):
     """Holds the four vertex arrays as buffer objects on the card"""
 
-    def _enableColors(self, node: Any) -> int:
+    @staticmethod
+    def _point(compat: Any, kind: ArrayKind, buffer: Any, components: Optional[int] = None) -> None:
+        """Read ``kind`` from ``buffer``, bound while the array is pointed at it"""
+        buffer.bind()
+        try:
+            compat.set_array(kind, buffer, components)
+        finally:
+            buffer.unbind()
+
+    def _enableColors(self, node: Any, compat: Any) -> int:
         """Enable the colour array if possible"""
         color = self.color
         if color is not None:
             # make the color field alter the diffuse color
-            glColorMaterial(GL_FRONT_AND_BACK, GL_DIFFUSE)
-            glEnable(GL_COLOR_MATERIAL)
-            glEnableClientState(GL_COLOR_ARRAY)
-            color.bind()
-            try:
-                glColorPointer(3, GL_FLOAT, 0, color)
-            finally:
-                color.unbind()
+            compat.color_material(MaterialComponent.DIFFUSE)
+            compat.enable(Feature.COLOR_MATERIAL)
+            self._point(compat, ArrayKind.COLOR, color, 3)
             return 1
         else:
             return 0
 
-    def _enableNormals(self, node: Any) -> int:
+    def _enableNormals(self, node: Any, compat: Any) -> int:
         """Enable the normal array if possible"""
         normal = self.normal
         if normal is not None:
-            # make the color field alter the diffuse color
-            normal.bind()
-            try:
-                glNormalPointer(GL_FLOAT, 0, normal)
-            finally:
-                normal.unbind()
-            glEnableClientState(GL_NORMAL_ARRAY)
+            self._point(compat, ArrayKind.NORMAL, normal)
             return 1
         else:
-            glDisable(GL_LIGHTING)
+            compat.disable(Feature.LIGHTING)
             log.warning(
                 """%s does not define normals, but is being rendered as lit geometry! This is likely an error in your content""",
                 node,
             )
             return 0
 
-    def _enableTextures(self, node: Any) -> int:
-        """Enable the normal array if possible"""
+    def _enableTextures(self, node: Any, compat: Any) -> int:
+        """Enable the texture-coordinate array if possible"""
         tex = self.texCoord
         if tex is not None:
-            tex.bind()
-            try:
-                glTexCoordPointer(2, GL_FLOAT, 0, tex)
-            finally:
-                tex.unbind()
-            glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+            self._point(compat, ArrayKind.TEXCOORD, tex, 2)
             return 1
         else:
             return 0
 
-    def _enableCoords(self, node: Any) -> int:
+    def _enableCoords(self, node: Any, compat: Any) -> int:
         """Enable the point array if possible"""
         coord = self.coord
         if coord is not None:
-            coord.bind()
-            try:
-                glVertexPointer(3, GL_FLOAT, 0, coord)
-            finally:
-                coord.unbind()
-            glEnableClientState(GL_VERTEX_ARRAY)
+            self._point(compat, ArrayKind.VERTEX, coord, 3)
             return 1
         else:
             return 0
@@ -260,28 +245,29 @@ class IndexedPolygons(
             return self._render_shader(mode, visible=visible, lit=lit,
                                        textured=textured, transparent=transparent)
 
-        glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS)
-        glPushAttrib(GL_ALL_ATTRIB_BITS)
+        compat = render_compat.of_mode(mode)
+        compat.push_client_attributes()
+        compat.push_attributes()
         try:
             vbos = self.get_vbos(mode)
-            if not vbos._enableCoords(self):
+            if not vbos._enableCoords(self, compat):
                 return 1
             if visible:
                 # potentially enable colour and texture arrays
                 # do we have a colour-array to enable
-                vbos._enableColors(self)
+                vbos._enableColors(self, compat)
             if textured:
-                vbos._enableTextures(self)
+                vbos._enableTextures(self, compat)
             if lit:
-                vbos._enableNormals(self)
+                vbos._enableNormals(self, compat)
 
-            # calculate GL constant for # of sides
+            # the primitive for the number of sides
             if self.polygonSides == 3:
-                constant = GL_TRIANGLES
+                primitive = Primitive.TRIANGLES
             elif self.polygonSides == 4:
-                constant = GL_QUADS
-            elif self.polygonSides == GL_QUAD_STRIP:
-                constant = GL_QUAD_STRIP
+                primitive = Primitive.QUADS
+            elif self.polygonSides == Primitive.QUAD_STRIP.value:
+                primitive = Primitive.QUAD_STRIP
             else:
                 raise ValueError(
                     """%s node has unsupported polygonSides value %s (3 or 4 expected)"""
@@ -291,13 +277,13 @@ class IndexedPolygons(
 
             # do the actual rendering
             if visible and transparent:
-                self.drawTransparent(constant, mode=mode)
+                self.drawTransparent(primitive, mode=mode)
             else:
                 index = ascontiguousarray(self.index, "I")
-                glDrawElements(constant, index.size, GL_UNSIGNED_INT, index)
+                compat.draw_elements(primitive, index)
         finally:
-            glPopAttrib()
-            glPopClientAttrib()
+            compat.pop_attributes()
+            compat.pop_client_attributes()
         return 1
 
     def _triangle_index(self, mode: Any) -> Any:
@@ -355,7 +341,7 @@ class IndexedPolygons(
         render_geometry(mode, GeometryArrays.separate(
             count=len(self._triangle_index(mode)),
             indices=index_vbo,
-            index_type=GL_UNSIGNED_INT,
+            index_type=IndexFormat.UINT32.component_type,
             positions=vbos.coord,
             normals=vbos.normal if lit else None,
             texcoords=vbos.texCoord if textured else None,
@@ -364,7 +350,7 @@ class IndexedPolygons(
             solid=bool(self.solid))
         return 1
 
-    def drawTransparent(self, constant: int, mode: Any = None) -> None:
+    def drawTransparent(self, primitive: Primitive, mode: Any = None) -> None:
         """Draw the polygons back to front, which is the order blending needs
 
         The polygon centres are in the node's own coordinates, so they are
@@ -396,7 +382,7 @@ class IndexedPolygons(
         assert len(distances) == len(self.index) // self.polygonSides
         sortedIndices = ascontiguousarray(
             polygonsort.sortIndex(self.index, distances, self.polygonSides), "I")
-        glDrawElements(constant, sortedIndices.size, GL_UNSIGNED_INT, sortedIndices)
+        render_compat.of_mode(mode).draw_elements(primitive, sortedIndices)
 
     NODE_FIELDS = [
         ("coord", "point"),

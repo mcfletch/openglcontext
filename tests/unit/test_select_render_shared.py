@@ -2,12 +2,11 @@
 
 `_flat.FlatPass.selectRender` and `flatcompat.FlatPass.selectRender` were ~90
 duplicated lines with *diverging* id encodings (one packs the id <<12 and reads
-GL_RGBA, the other reads GL_RGB unshifted). They now both delegate to the shared
+an alpha byte, the other reads three unshifted bytes). They now both delegate to the shared
 `_flat._color_select_render`, passing their own packing/format so behaviour is
 preserved while the body lives in one place.
 """
 import pytest
-from OpenGL.GL import GL_RGB, GL_RGBA
 import numpy as np
 
 from OpenGLContext.passes import _flat, flatcompat
@@ -31,7 +30,7 @@ def test_core_flatpass_delegates_with_shifted_rgba(monkeypatch):
     fp.selectRender('mode', 'toRender', 'events')
     assert seen['delegated']
     assert seen['id_shift'] == 12
-    assert seen['read_format'] == GL_RGBA
+    assert seen['read_alpha'] is True
     assert seen['setup_fixed_function'] is False
 
 
@@ -41,7 +40,7 @@ def test_compat_flatpass_delegates_with_unshifted_rgb(monkeypatch):
     fp.selectRender('mode', 'toRender', 'events')
     assert seen['delegated']
     assert seen['id_shift'] == 0
-    assert seen['read_format'] == GL_RGB
+    assert seen['read_alpha'] is False
     assert seen['setup_fixed_function'] is True
 
 
@@ -98,7 +97,7 @@ class TestTheBodyItself:
 
         _flat._color_select_render(  # noqa: SLF001 the helper both passes share is private to _flat
             passing, Mode(), toRender, events,
-            id_shift=0, read_format=GL_RGB,
+            id_shift=0, read_alpha=False,
             setup_fixed_function=True, require_pick_enabled=False)
         return toRender, drawn
 

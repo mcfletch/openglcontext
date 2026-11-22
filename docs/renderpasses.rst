@@ -645,12 +645,11 @@ passes ``restore=`` to keep the query off its path. The ``OGC151`` rule of
 :doc:`openglcontext-checks <checks>` holds the engine's draw code to these
 managers, a pipeline state scope or a ``try``/``finally``.
 
-In the compatibility profile, ``glstate.load_matrix(matrix)`` and
-``glstate.multiply_matrix(matrix)`` set the fixed-function matrix through
-``glLoadMatrixd`` and ``glMultMatrixd`` for a float64 matrix, and through
-``glLoadMatrixf`` and ``glMultMatrixf`` for a float32 one. Path and modelview
-matrices are float64, so they reach GL without a copy, and a program that sets
-PyOpenGL's ``ERROR_ON_COPY`` runs.
+In the compatibility profile, ``mode.compat.load_matrix(matrix)`` and
+``mode.compat.mult_matrix(matrix)`` (:ref:`compat-verbs`) set the fixed-function matrix in the
+precision the array has: a float64 matrix by ``glLoadMatrixd`` and ``glMultMatrixd``, a float32 one
+by ``glLoadMatrixf`` and ``glMultMatrixf``. Path and modelview matrices are float64, so they reach
+GL without a copy, and a program that sets PyOpenGL's ``ERROR_ON_COPY`` runs.
 
 .. _passes:
 

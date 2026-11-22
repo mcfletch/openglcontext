@@ -14,18 +14,15 @@ from collections import OrderedDict
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_COMBINE, GL_COMBINE_ALPHA, GL_COMBINE_RGB, GL_MODELVIEW_MATRIX, GL_MODULATE,
-    GL_PREVIOUS, GL_PRIMARY_COLOR, GL_PROJECTION_MATRIX, GL_QUADS, GL_REPLACE,
-    GL_SRC0_ALPHA, GL_SRC0_RGB, GL_SRC1_ALPHA, GL_SRC1_RGB, GL_TEXTURE, GL_TEXTURE_2D,
-    GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_VIEWPORT, glBegin, glDisable,
-    glEnable, glEnd, glGetDoublev, glGetIntegerv, glNormal3f,
-    glTexCoord2f, glTexEnvi, glVertex3f,
-)
 
 from OpenGLContext import contextresources
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, WrapMode
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.compat import MatrixStack, Primitive, TextureCombine, TextureFunction, TextureSource
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, WrapMode,
+)
 from OpenGLContext.scenegraph.text import font, fontprovider, pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
@@ -43,22 +40,11 @@ PAGE_SAMPLING = SamplerDescription(
     FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 
 #: The fixed-function texture environment drawing a page: the lit colour,
-#: its alpha times the coverage. GL_MODULATE would keep the fragment's alpha,
-#: since the environment's table goes by the page's base format (red).
-COVERAGE_ENVIRONMENT = (
-    (GL_TEXTURE_ENV_MODE, GL_COMBINE),
-    (GL_COMBINE_RGB, GL_REPLACE), (GL_SRC0_RGB, GL_PRIMARY_COLOR),
-    (GL_COMBINE_ALPHA, GL_MODULATE), (GL_SRC0_ALPHA, GL_PRIMARY_COLOR),
-    (GL_SRC1_ALPHA, GL_TEXTURE),
-)
-
-#: The texture environment's initial values, put back after a page is drawn.
-INITIAL_ENVIRONMENT = (
-    (GL_TEXTURE_ENV_MODE, GL_MODULATE),
-    (GL_COMBINE_RGB, GL_MODULATE), (GL_SRC0_RGB, GL_TEXTURE), (GL_SRC1_RGB, GL_PREVIOUS),
-    (GL_COMBINE_ALPHA, GL_MODULATE), (GL_SRC0_ALPHA, GL_TEXTURE),
-    (GL_SRC1_ALPHA, GL_PREVIOUS),
-)
+#: its alpha times the coverage. A modulating environment would keep the
+#: fragment's alpha, since the environment's table goes by the page's base
+#: format (red).
+COVERAGE_COLOUR = TextureCombine(TextureFunction.REPLACE, (TextureSource.PRIMARY_COLOR,))
+COVERAGE_ALPHA = TextureCombine(TextureFunction.MODULATE, (TextureSource.PRIMARY_COLOR, TextureSource.TEXTURE))
 
 
 class _Drawn:
@@ -225,40 +211,40 @@ class PillowTextFont(font.Font):
                     visible: bool) -> None:
         """Draw `placed` lines through the fixed-function pipeline, the
         page's coverage as the lit colour's alpha"""
+        compat = render_compat.current()
         if visible:
-            glEnable(GL_TEXTURE_2D)
-            for name, value in COVERAGE_ENVIRONMENT:
-                glTexEnvi(GL_TEXTURE_ENV, name, value)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
+            compat.set_texture_combiners(COVERAGE_COLOUR, COVERAGE_ALPHA)
         try:
-            glNormal3f(0.0, 0.0, 1.0)
+            compat.set_normal(0.0, 0.0, 1.0)
             for where, (left, right, bottom, top), x, y in placed:
                 if visible:
                     atlas.page_texture(where.page).bind()
                 u0, v0, u1, v1 = where.texcoords(atlas.page_size)
-                glBegin(GL_QUADS)
-                for cx, cy, u, v in ((left, bottom, u0, v0), (right, bottom, u1, v0),
-                                     (right, top, u1, v1), (left, top, u0, v1)):
-                    glTexCoord2f(u, v)
-                    glVertex3f(x + cx * self.size, y + cy * self.size, 0.0)
-                glEnd()
+                corners = ((left, bottom, u0, v0), (right, bottom, u1, v0),
+                           (right, top, u1, v1), (left, top, u0, v1))
+                compat.draw_immediate(
+                    Primitive.QUADS,
+                    [(x + cx * self.size, y + cy * self.size, 0.0) for cx, cy, _u, _v in corners],
+                    texcoords=[(u, v) for _cx, _cy, u, v in corners])
         finally:
             if visible:
-                for name, value in INITIAL_ENVIRONMENT:
-                    glTexEnvi(GL_TEXTURE_ENV, name, value)
+                compat.reset_texture_environment()
                 if atlas.textures:
                     atlas.textures[0].unbind()
-                glDisable(GL_TEXTURE_2D)
+                resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
 
     def _on_screen(self, mode: Any) -> float:
         """Pixels per unit of the node's coordinates at its origin"""
         viewport = getattr(mode, 'getViewport', None)
-        height = float(viewport()[3]) if callable(viewport) else float(glGetIntegerv(GL_VIEWPORT)[3])
+        height = float(viewport()[3]) if callable(viewport) else float(render_state.cache().viewport()[3])
         if getattr(mode, 'shader_mode', False):
             return pillowtext.pixels_per_unit(mode.matrix, mode.getProjection(), height)
         # The fixed-function stacks; read back column by column, which is
         # the engine's row-vector order
-        return pillowtext.pixels_per_unit(glGetDoublev(GL_MODELVIEW_MATRIX),
-                                          glGetDoublev(GL_PROJECTION_MATRIX), height)
+        compat = render_compat.of_mode(mode)
+        return pillowtext.pixels_per_unit(compat.get_matrix(MatrixStack.MODELVIEW),
+                                          compat.get_matrix(MatrixStack.PROJECTION), height)
 
     def _buffers(self, atlas: TextAtlas, placed: list[tuple[Placement, Any, float, float]]
                  ) -> list[_Drawn]:

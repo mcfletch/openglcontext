@@ -15,27 +15,29 @@ from typing import Any, Optional
 from vrml import field
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import TextureFunction
 from OpenGLContext.scenegraph import texturelayers
 
 __all__ = ['MultiTexture', 'fixed_function_mode']
 
-#: Each mode the fixed-function texture environment has, as its GL name.
+#: Each mode the fixed-function texture environment has.
 _FIXED_MODES = {
-    texturelayers.MODES['MODULATE']: 'GL_MODULATE',
-    texturelayers.MODES['REPLACE']: 'GL_REPLACE',
-    texturelayers.MODES['SELECT_ARG1']: 'GL_REPLACE',
-    texturelayers.MODES['ADD']: 'GL_ADD',
-    texturelayers.MODES['ADD_SIGNED']: 'GL_ADD_SIGNED',
-    texturelayers.MODES['SUBTRACT']: 'GL_SUBTRACT',
+    texturelayers.MODES['MODULATE']: TextureFunction.MODULATE,
+    texturelayers.MODES['REPLACE']: TextureFunction.REPLACE,
+    texturelayers.MODES['SELECT_ARG1']: TextureFunction.REPLACE,
+    texturelayers.MODES['ADD']: TextureFunction.ADD,
+    texturelayers.MODES['ADD_SIGNED']: TextureFunction.ADD_SIGNED,
+    texturelayers.MODES['SUBTRACT']: TextureFunction.SUBTRACT,
 }
 
 
-def fixed_function_mode(mode: int) -> str:
-    """The fixed-function combine for a layer's colour mode, by its GL name
+def fixed_function_mode(mode: int) -> TextureFunction:
+    """The fixed-function texture function for a layer's colour mode
 
-    ``GL_MODULATE`` for a mode the texture environment cannot express.
+    ``TextureFunction.MODULATE`` for a mode the texture environment cannot express.
     """
-    return _FIXED_MODES.get(mode, 'GL_MODULATE')
+    return _FIXED_MODES.get(mode, TextureFunction.MODULATE)
 
 
 class MultiTexture(x3d.MultiTexture):
@@ -86,15 +88,7 @@ class MultiTexture(x3d.MultiTexture):
             return None
         found: Optional[int] = child.render(visible=visible, lit=lit, mode=mode)
         if not getattr(mode, 'shader_mode', False):
-            from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline asks
-            GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE,
-                         getattr(GL, fixed_function_mode(colour))
-                         if fixed_function_mode(colour) in ('GL_MODULATE', 'GL_REPLACE',
-                                                            'GL_ADD')
-                         else GL.GL_COMBINE)
-            if fixed_function_mode(colour) in ('GL_ADD_SIGNED', 'GL_SUBTRACT'):
-                GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_COMBINE_RGB,
-                             getattr(GL, fixed_function_mode(colour)))
+            render_compat.of_mode(mode).set_texture_function(fixed_function_mode(colour))
         return found
 
     def renderPost(self, mode: Any = None) -> None:
@@ -103,6 +97,5 @@ class MultiTexture(x3d.MultiTexture):
         if child is None:
             return
         if not getattr(mode, 'shader_mode', False):
-            from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline asks
-            GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
+            render_compat.of_mode(mode).set_texture_function(TextureFunction.MODULATE)
         child.renderPost(mode=mode)

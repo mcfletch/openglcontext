@@ -10,9 +10,10 @@ facing the screen, or with the fixed-function line width and stipple.
 from collections.abc import Iterator, Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import *
 from OpenGLContext import displaylist
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import Feature, Primitive
 from OpenGLContext.render.device import BufferHint, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
 from OpenGLContext.render import draws
@@ -24,6 +25,9 @@ import warnings
 import numpy as np
 from vrml import protofunctions
 from itertools import zip_longest
+
+#: The colour a polyline's first vertices take where nothing has set one.
+WHITE = (1.0, 1.0, 1.0)
 
 
 class IndexedLineSet(
@@ -109,7 +113,7 @@ class IndexedLineSet(
                 if n:
                     holder.depend( n, protofunctions.getField(n,attr) )
 
-            points = coordinates.points(self.coord)
+            points = np.asarray(coordinates.points(self.coord))
             indices = expandIndices( self.coordIndex )
             #XXX should do sanity checks here...
             if self.color and len(self.color.color):
@@ -117,48 +121,38 @@ class IndexedLineSet(
                 colorIndices: Any = polyline_color_indices(
                     indices, self.colorIndex, bool(self.colorPerVertex), len(colors))
                 # compile the color-friendly ILS
+                compat = render_compat.of_mode(mode)
                 dl.start()
                 try:
-                    glEnable( GL_COLOR_MATERIAL )
+                    compat.enable( Feature.COLOR_MATERIAL )
+                    # A colour stays current until another is set, across polylines.
+                    current: Any = None
                     for index in range(len(indices)):
                         polyline = indices[index]
                         color: Any = colorIndices[index]
                         try:
                             color = int(color)
                         except (TypeError,ValueError):
-                            glBegin( GL_LINE_STRIP )
-                            try:
-                                for i,c in zip_longest(polyline, color):
-                                    if c is not None:
-                                        # numpy treats None as retrieve all??? why?
-                                        currentColor = colors[c]
-                                        if currentColor is not None:
-                                            glColor3d( *currentColor )
-                                    glVertex3f(*points[i])
-                            finally:
-                                glEnd()
+                            vertex_colors = []
+                            for position in range(len(polyline)):
+                                # A vertex past the end of the colours keeps the current one.
+                                if position < len(color) and color[position] is not None:
+                                    current = colors[color[position]]
+                                vertex_colors.append(WHITE if current is None else current)
+                            compat.draw_immediate(
+                                Primitive.LINE_STRIP, points[polyline], colors=vertex_colors)
                         else:
-                            glColor3d( *colors[color] )
-                            glBegin( GL_LINE_STRIP )
-                            try:
-                                for i in polyline:
-                                    glVertex3f(*points[i])
-                            finally:
-                                glEnd()
-                    glDisable( GL_COLOR_MATERIAL )
+                            current = colors[color]
+                            compat.draw_immediate(Primitive.LINE_STRIP, points[polyline], colors=current)
+                    compat.disable( Feature.COLOR_MATERIAL )
                 finally:
                     dl.end()
             else:
+                compat = render_compat.of_mode(mode)
                 dl.start()
                 try:
                     for index in range(len(indices)):
-                        polyline = indices[index]
-                        glBegin( GL_LINE_STRIP )
-                        try:
-                            for i in polyline:
-                                glVertex3f(*points[i])
-                        finally:
-                            glEnd()
+                        compat.draw_immediate(Primitive.LINE_STRIP, points[indices[index]])
                 finally:
                     dl.end()
             return dl
@@ -195,15 +189,16 @@ class IndexedLineSet(
                 dl()
                 return 1
             factor, pattern = drawproperties.stipple(style)
-            glLineWidth(style.width)
+            compat = render_compat.of_mode(mode)
+            compat.set_line_width(style.width)
             if style.pattern:
-                glEnable(GL_LINE_STIPPLE)
-                glLineStipple(factor, pattern)
+                compat.enable(Feature.LINE_STIPPLE)
+                compat.set_line_stipple(factor, pattern)
             try:
                 dl()
             finally:
-                glDisable(GL_LINE_STIPPLE)
-                glLineWidth(1.0)
+                compat.disable(Feature.LINE_STIPPLE)
+                compat.set_line_width(1.0)
         return 1
 
     def _render_shader(self, mode: Any) -> int:
@@ -403,7 +398,7 @@ class _LineInstanceGPU(object):
         self.idx_vbo = None
         self.indexed = False
         self.count = len(positions)
-        self.draw_mode = GL_LINES
+        self.draw_mode = Primitive.LINES.value
         self._instance_vao = None
         self._instance_vbo = None
 

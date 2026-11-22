@@ -148,6 +148,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
 :mod:`~OpenGLContext.render.targets` (render targets, passes, read-backs, fences and timer queries),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
+:mod:`~OpenGLContext.render.compat` (the fixed-function pipeline, desktop OpenGL only),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
 ``OpenGLContext.backends`` holds the code that names an API's own calls and
@@ -192,7 +193,8 @@ graphics API, so its checks on ``os.environ``, ``urllib`` and the rest run on ev
 and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
 a module off the list imports an API or a module on it no longer does, when the OGC171
 configuration stops covering a new module, when ``render/`` or ``backends/common``
-imports an API, when a backend imports another backend, and when ``backends/gles``
+imports an API, when a backend imports another backend, when a module outside
+``backends/gl/compat`` calls a fixed-function entry point, and when ``backends/gles``
 imports a desktop binding. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
@@ -443,10 +445,10 @@ a one or two channel texture with a swizzle that makes a sample ``(L, L, L, 1)``
 ``(L, L, L, A)``. ``scenegraph.sampler.apply_sampler(texture, sampler)`` sets a sampler, as
 ``sampler_of`` reads it from a node, on any object with a ``gpu`` texture.
 
-What stays outside the interface: the fixed-function pipeline's texturing calls (``glTexEnv``,
-``glTexGen``, client arrays, ``glTexCoord``), the legacy ``ImageTexture`` node's integer
-``minFilter`` and ``magFilter`` fields, and the pixel-store calls of the read-back and
-``DrawPixels`` paths. They belong to the compatibility profile.
+What stays outside the interface: the legacy ``ImageTexture`` node's integer ``minFilter`` and
+``magFilter`` fields and the pixel-store calls of the read-back paths. The fixed-function
+pipeline's texturing (the texture environment, coordinate generation, client arrays,
+``DrawPixels``) is :ref:`render.compat <render-compat>`.
 
 Shader source
 -------------
@@ -736,6 +738,94 @@ The programs' per-draw uniforms are set one at a time through the setters of the
 ``program.setters.int``, ``.float``, ``.vec2`` to ``.vec4`` and ``.mat3``, ``.mat4``, which ``begin_frame``
 takes from the backend once; before a frame begins they find the backend at each call.
 
+.. _render-compat:
+
+The fixed-function pipeline
+---------------------------
+
+The compatibility profile exists to keep desktop OpenGL's fixed-function drawing working.
+The engine draws through shaders on every API and never asks for it; a program asks for it
+with ``profile = 'compatibility'`` (:doc:`profiles`). The legacy branch of a node (the
+one taken where ``mode.shader_mode`` is false), the compatibility render pass and the
+developer aids that draw with the matrix stack state what they want in
+:mod:`OpenGLContext.render.compat`, in terms of what it does: a matrix stack operation, a
+lit material, a polygon sent as immediate-mode vertices, arrays drawn from client memory,
+a display list, a bitmap font drawn at the raster position. No name in the module is an API
+constant. The verbs are implemented in ``OpenGLContext.backends.gl.compat``, the one place
+in the engine that calls a fixed-function entry point.
+
+Only the ``gl`` backend has them. ``backends.for_api('gl').compat`` is the object that
+holds them, and ``render.compat.of(backend)`` answers it, or raises
+:class:`~OpenGLContext.render.device.DeviceUnavailable` naming the reason for a backend that
+has none: ``gles`` raises from its own ``compat`` property, and ``webgpu`` has no such
+attribute. Nothing in ``backends/gles`` or ``backends/webgpu`` reaches the ``compat``
+package.
+
+A render pass finds its backend's verbs once: ``mode.compat`` is a property of ``FlatPass``
+that keeps them, so a legacy draw reaches them with one attribute read.
+``render.compat.of_mode(mode)`` answers ``mode.compat``, or the current backend's verbs
+where ``mode`` is None or has none, and ``render.compat.current()`` asks the backend the
+calling thread draws with. A node's shader branch never touches them.
+
+Each verb is one call on the API, except where the legacy path would have made a Python
+call for each vertex: ``draw_immediate(primitive, positions, normals=None, colors=None,
+texcoords=None)`` takes the vertices as arrays and loops inside the backend.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Group
+     - Verbs
+   * - Matrix stacks
+     - ``matrix_mode(MatrixStack)``, ``load_identity``, ``load_matrix`` and ``mult_matrix``
+       (single or double precision as the array's dtype says), ``push_matrix`` and
+       ``pop_matrix`` (a full stack answers a token that ``pop_matrix`` reloads),
+       ``get_matrix``, ``translate``, ``rotate`` (degrees), ``scale``, ``orthographic``
+   * - Attribute stacks and state
+     - ``push_attributes(StateGroup)`` and ``pop_attributes``, ``push_client_attributes``
+       and ``pop_client_attributes``, ``enable``, ``disable`` and ``is_enabled`` of a
+       ``Feature``, ``set_front_face``, ``set_cull_face``, ``set_depth_function``,
+       ``set_depth_mask``, ``set_blend_function``, ``set_polygon_mode``,
+       ``set_shade_model``, ``set_point_size``, ``set_point_attenuation``,
+       ``set_point_sprite``, ``set_line_width``, ``set_line_stipple``,
+       ``set_polygon_stipple``
+   * - Colour, materials and lights
+     - ``set_color``, ``set_color_bytes``, ``set_normal``, ``set_material`` (a ``Face`` and
+       the ambient, diffuse, specular and emission colours and the shininess that are given),
+       ``color_material``, ``light_model``, ``set_light_enabled``, ``set_light_color``,
+       ``set_light_position``, ``set_light_attenuation``, ``set_light_spot``,
+       ``set_clip_plane``, ``set_clip_plane_enabled``, ``max_clip_planes``
+   * - Texture environment
+     - ``set_texture_function(TextureFunction)``, ``set_texture_combiners``,
+       ``reset_texture_environment``, ``set_texture_generation(axis, TextureGeneration,
+       plane)`` (an eye plane is set in the eye frame whatever the model-view matrix is),
+       ``max_texture_units``. Switching the unit's texturing on is
+       ``resources.set_fixed_function_texturing(kind, enabled)``.
+   * - Vertices and arrays
+     - ``draw_immediate``, ``set_array(ArrayKind, data, components, stride, double)`` (points
+       and enables the array), ``disable_arrays``, ``draw_arrays``, ``draw_elements``,
+       ``interleaved_arrays``
+   * - Display lists
+     - ``create_list``, ``delete_list``, ``begin_list`` and ``end_list``, ``call_list``,
+       ``call_lists``
+   * - Raster text
+     - ``set_raster_position``, ``move_raster``, ``draw_bitmap``, ``draw_pixels``,
+       ``set_pixel_alignment``
+   * - Toolkit and platform
+     - ``bitmap_font_width`` and ``draw_bitmap_font_character`` (GLUT's bitmap fonts, named
+       ``'8_BY_13'`` or ``'TIMES_ROMAN_24'``), ``glut_teapot_available``,
+       ``draw_solid_teapot``, ``draw_wire_teapot``, ``extrude_contour`` (GLE),
+       ``current_device_context``, ``make_outline_glyph`` and ``make_bitmap_glyph`` (WGL)
+
+``Primitive`` names the primitives the pipeline draws, including quads, quad strips and
+polygons; its values are the numbers glTF and the ``polygonSides`` field of
+``IndexedPolygons`` use. ``Face`` is the side a material applies to, and
+``Shape`` keeps the side it culls while it draws the other in ``mode.culledFaces``, a ``CullMode``. The state verbs act on
+the context directly and are not remembered by the pipeline state cache: an attribute push
+restores state behind the cache, so the legacy paths that push set what they change
+through the verbs.
+
 Calls that differ
 -----------------
 
@@ -800,7 +890,8 @@ What differs on ES
   probe, a depth renderbuffer or the window reads as 1.0, and ``read_stencil`` raises
   ``DeviceUnavailable``.
 - The compatibility profile and everything that needs it (``glBegin``, the
-  matrix stack, display lists) are desktop GL's.
+  matrix stack, display lists) are desktop GL's: ``backend.compat`` raises
+  ``DeviceUnavailable`` on ES (:ref:`render-compat`).
 
 Testing on each API
 -------------------

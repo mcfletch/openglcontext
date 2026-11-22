@@ -4,15 +4,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from OpenGL import GLUT
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import fontprovider, font
 from OpenGLContext.arrays import *
 import logging
 log = logging.getLogger( __name__ )
 
-#: One GLUT font: the specifier GLUT identifies it by, and its pixel height.
-GLUTFontEntry = tuple[Any, int]
+#: One GLUT font: its GLUT name (``'8_BY_13'``), and its pixel height.
+GLUTFontEntry = tuple[str, int]
 
 class GLUTBitmapFont( font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font ):
     """A GLUT-provided Bitmap Font
@@ -39,23 +38,24 @@ class GLUTBitmapFont( font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font )
         """
         metrics = font.CharacterMetrics(
             char,
-            GLUT.glutBitmapWidth(self.specifier, ord(char)),
+            render_compat.of_mode(mode).bitmap_font_width(self.specifier, ord(char)),
             self.charHeight
         )
-        list = glGenLists (1)
+        compat = render_compat.of_mode(mode)
+        list = compat.create_list()
         compiled: int | None = list
-        glNewList( list, GL_COMPILE )
+        compat.begin_list( list )
         try:
             try:
                 if metrics.char != ' ':
-                    GLUT.glutBitmapCharacter( self.specifier, ord(char) )
+                    compat.draw_bitmap_font_character( self.specifier, ord(char) )
                 else:
-                    glBitmap( 0,0,0,0, metrics.width, 0, None )
+                    compat.move_raster( metrics.width, 0 )
             except Exception:
-                glDeleteLists( list, 1 )
+                compat.delete_list( list )
                 compiled = None
         finally:
-            glEndList()
+            compat.end_list()
         return compiled, metrics
     def lists( self, value: str, mode: Any = None ) -> list[int]:
         """Get a sequence of display-list integers for value
@@ -88,17 +88,17 @@ class _GLUTFontProvider (fontprovider.FontProvider):
     scale = 12
     bitmapFonts: dict[str, tuple[GLUTFontEntry, ...]] = {
         'TYPEWRITER': (
-            (GLUT.GLUT_BITMAP_8_BY_13, 13 ),
-            (GLUT.GLUT_BITMAP_9_BY_15, 15 ),
+            ('8_BY_13', 13 ),
+            ('9_BY_15', 15 ),
         ),
         'SERIF': (
-            (GLUT.GLUT_BITMAP_TIMES_ROMAN_10, 10 ),
-            (GLUT.GLUT_BITMAP_TIMES_ROMAN_24, 24 ),
+            ('TIMES_ROMAN_10', 10 ),
+            ('TIMES_ROMAN_24', 24 ),
         ),
         'SANS': (
-            (GLUT.GLUT_BITMAP_HELVETICA_10, 10 ),
-            (GLUT.GLUT_BITMAP_HELVETICA_12, 12 ),
-            (GLUT.GLUT_BITMAP_HELVETICA_18, 18 ),
+            ('HELVETICA_10', 10 ),
+            ('HELVETICA_12', 12 ),
+            ('HELVETICA_18', 18 ),
         ),
     }
     bitmapFonts['ROMAN'] = bitmapFonts['SERIF']
@@ -192,18 +192,9 @@ class _GLUTFontProvider (fontprovider.FontProvider):
         """
         return self.bitmapFonts.keys()
     @staticmethod
-    def fontHash(family: Any, size: int) -> tuple[Any, int]:
-        """Given family and size get hashable key for lookups
-
-        A GLUT font specifier is the underlying font's ``void*``, and a
-        ``c_void_p`` is not hashable, so the pointer's value stands in for it.
-        """
-        try:
-            hash( (family,size))
-        except TypeError:
-            return (family.value,size)
-        else:
-            return (family,size)
+    def fontHash(family: str, size: int) -> tuple[str, int]:
+        """Given family and size get hashable key for lookups"""
+        return (family,size)
 
 GLUTFontProvider = _GLUTFontProvider()
 GLUTFontProvider.registerProvider( GLUTFontProvider )

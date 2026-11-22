@@ -565,9 +565,9 @@ OGC151 = [
 
 # The modules that implement the sanctioned APIs do what the rules report:
 # the resolver decodes a data URI once check_size has passed it, and the GL
-# state managers change the state they restore (glstate.py's line is in the
-# OGC171 list below, which carries both codes).
+# state managers change the state they restore.
 "OpenGLContext/loaders/resolver.py" = ["OGC102"]
+"OpenGLContext/passes/glstate.py" = ["OGC151"]
 
 # OGC171: a graphics API is imported inside OpenGLContext/backends/ and nowhere
 # else. The modules below still import one, one line each and nothing else on
@@ -576,58 +576,8 @@ OGC151 = [
 # tests/unit/test_backend_boundary.py fails when they and the tree disagree.
 "OpenGLContext/backends/**" = ["OGC171"]
 # BEGIN graphics-api imports
-"OpenGLContext/atlas.py" = ["OGC171"]
-"OpenGLContext/displaylist.py" = ["OGC171"]
-"OpenGLContext/doinchildmatrix.py" = ["OGC171"]
-"OpenGLContext/drawcube.py" = ["OGC171"]
-"OpenGLContext/frustum.py" = ["OGC171"]
-"OpenGLContext/move/viewplatform.py" = ["OGC171"]
-"OpenGLContext/multiview/grid.py" = ["OGC171"]
-"OpenGLContext/passes/_flat.py" = ["OGC171"]
-"OpenGLContext/passes/clippass.py" = ["OGC171"]
-"OpenGLContext/passes/fixedprojectors.py" = ["OGC171"]
-"OpenGLContext/passes/flatcompat.py" = ["OGC171"]
-"OpenGLContext/passes/glstate.py" = ["OGC151", "OGC171"]
 "OpenGLContext/renderapi/webgpu/device.py" = ["OGC171"]
-"OpenGLContext/scenegraph/appearance.py" = ["OGC171"]
-"OpenGLContext/scenegraph/arraygeometry.py" = ["OGC171"]
-"OpenGLContext/scenegraph/billboard.py" = ["OGC171"]
-"OpenGLContext/scenegraph/boundingvolume.py" = ["OGC171"]
-"OpenGLContext/scenegraph/cubemaptexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/extrusions.py" = ["OGC171"]
-"OpenGLContext/scenegraph/framed.py" = ["OGC171"]
-"OpenGLContext/scenegraph/gear.py" = ["OGC171"]
-"OpenGLContext/scenegraph/hdrbackground.py" = ["OGC171"]
 "OpenGLContext/scenegraph/imagetexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/indexedlineset.py" = ["OGC171"]
-"OpenGLContext/scenegraph/indexedpolygons.py" = ["OGC171"]
-"OpenGLContext/scenegraph/light.py" = ["OGC171"]
-"OpenGLContext/scenegraph/material.py" = ["OGC171"]
-"OpenGLContext/scenegraph/movietexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/multitexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/nurbs.py" = ["OGC171"]
-"OpenGLContext/scenegraph/pbrmesh.py" = ["OGC171"]
-"OpenGLContext/scenegraph/physicalmaterial.py" = ["OGC171"]
-"OpenGLContext/scenegraph/pointset.py" = ["OGC171"]
-"OpenGLContext/scenegraph/polygonsort.py" = ["OGC171"]
-"OpenGLContext/scenegraph/renderedtexture.py" = ["OGC171"]
-"OpenGLContext/scenegraph/shape.py" = ["OGC171"]
-"OpenGLContext/scenegraph/specularglossiness.py" = ["OGC171"]
-"OpenGLContext/scenegraph/spherebackground.py" = ["OGC171"]
-"OpenGLContext/scenegraph/teapot.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/font.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/glutfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/pillowfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/pygamefont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/shaderfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/toolsfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/wglfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/text/wxfont.py" = ["OGC171"]
-"OpenGLContext/scenegraph/texture3d.py" = ["OGC171"]
-"OpenGLContext/scenegraph/texturetransform.py" = ["OGC171"]
-"OpenGLContext/scenegraph/transform.py" = ["OGC171"]
-"OpenGLContext/scenegraph/unlitmaterial.py" = ["OGC171"]
-"OpenGLContext/scenegraph/volumedata.py" = ["OGC171"]
 "OpenGLContext/testing/esreadback.py" = ["OGC171"]
 # END graphics-api imports
 

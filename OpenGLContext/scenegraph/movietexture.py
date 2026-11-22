@@ -42,6 +42,8 @@ from vrml import fieldtypes, protofunctions
 from vrml.x3d import loadsensor, media
 
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph.imagetexture import URLRead
 from OpenGLContext.scenegraph.sampler import sampler_of
 from OpenGLContext.scenegraph.x3druntime import EngineTimed, Polled
@@ -195,5 +197,4 @@ class MovieTexture(URLRead, Polled, EngineTimed, media.MovieTexture):
         """Switch the fixed-function texture unit off again"""
         if getattr(mode, 'shader_mode', False) or self.movie() is None:
             return
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline asks
-        GL.glDisable(GL.GL_TEXTURE_2D)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)

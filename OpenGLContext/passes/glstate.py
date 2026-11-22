@@ -1,4 +1,4 @@
-"""The program in use and the scissor box, put back however a block ends, and the fixed-function matrices.
+"""The program in use and the scissor box, put back however a block ends.
 
 A draw that uses a program of its own or narrows the scissor has to put each back whether it
 finishes or raises part way: left behind, scissoring clips the next view. Each manager here
@@ -29,47 +29,13 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from typing import Optional
 
-import numpy as np
-from OpenGL.GL import (
-    glLoadMatrixd,
-    glLoadMatrixf,
-    glMultMatrixd,
-    glMultMatrixf,
-)
-
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import state as render_state
 
 __all__ = [
-    'load_matrix',
-    'multiply_matrix',
     'program',
     'scissor',
 ]
-
-def load_matrix(matrix: object) -> None:
-    """Make `matrix` the current fixed-function matrix, in its own precision
-
-    A path's and the compatibility pass's matrices are float64 and the core
-    pass's camera-relative ones float32; each goes to the entry point of its
-    own type (glLoadMatrixd or glLoadMatrixf), so neither is copied, and
-    neither trips PyOpenGL's ERROR_ON_COPY.
-    """
-    found = np.asarray(matrix)
-    if found.dtype == np.float32:
-        glLoadMatrixf(found)
-    else:
-        glLoadMatrixd(np.asarray(found, dtype=np.float64))
-
-
-def multiply_matrix(matrix: object) -> None:
-    """Multiply the current fixed-function matrix by `matrix`, in its own precision"""
-    found = np.asarray(matrix)
-    if found.dtype == np.float32:
-        glMultMatrixf(found)
-    else:
-        glMultMatrixd(np.asarray(found, dtype=np.float64))
-
 
 @contextmanager
 def program(name: int, restore: Optional[int] = None) -> Iterator[None]:

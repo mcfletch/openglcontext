@@ -36,7 +36,9 @@ from vrml import cache, field, node
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import Feature, MatrixStack, TextureFunction, TextureGeneration
 from OpenGLContext.render.device import TextureKind
 
 from OpenGLContext.scenegraph.imagetexture import ImageURLField, URLRead, load_first
@@ -149,36 +151,36 @@ class CubeMapTexture(node.Node):
         tex = self.cached(mode)
         if tex is None:
             return None
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
+        compat = render_compat.of_mode(mode)
         resources.bind_texture(TextureKind.CUBE, tex.texture)
-        GL.glEnable(GL.GL_TEXTURE_CUBE_MAP)
-        for coordinate, switch in _GENERATORS:
-            GL.glTexGeni(getattr(GL, coordinate), GL.GL_TEXTURE_GEN_MODE, GL.GL_REFLECTION_MAP)
-            GL.glEnable(getattr(GL, switch))
-        GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
+        resources.set_fixed_function_texturing(TextureKind.CUBE, True)
+        for axis, feature in _GENERATORS:
+            compat.set_texture_generation(axis, TextureGeneration.REFLECTION_MAP)
+            compat.enable(feature)
+        compat.set_texture_function(TextureFunction.MODULATE)
         view = getattr(mode, 'modelView', None)
         if view is not None:
             turn = np.linalg.inv(np.asarray(view, np.float64))
             turn[3, :3] = 0.0
-            GL.glMatrixMode(GL.GL_TEXTURE)
-            GL.glLoadMatrixf(turn.astype(np.float32))
-            GL.glMatrixMode(GL.GL_MODELVIEW)
+            compat.matrix_mode(MatrixStack.TEXTURE)
+            compat.load_matrix(turn.astype(np.float32))
+            compat.matrix_mode(MatrixStack.MODELVIEW)
         return 0
 
     def renderPost(self, mode: Any = None) -> None:
         """Switch the fixed-function cube unit and its generators off again"""
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
-        for _coordinate, switch in _GENERATORS:
-            GL.glDisable(getattr(GL, switch))
-        GL.glDisable(GL.GL_TEXTURE_CUBE_MAP)
-        GL.glMatrixMode(GL.GL_TEXTURE)
-        GL.glLoadIdentity()
-        GL.glMatrixMode(GL.GL_MODELVIEW)
+        compat = render_compat.of_mode(mode)
+        for _axis, feature in _GENERATORS:
+            compat.disable(feature)
+        resources.set_fixed_function_texturing(TextureKind.CUBE, False)
+        compat.matrix_mode(MatrixStack.TEXTURE)
+        compat.load_identity()
+        compat.matrix_mode(MatrixStack.MODELVIEW)
 
 
 #: The fixed-function texture coordinate generators, and their switches.
-_GENERATORS = (('GL_S', 'GL_TEXTURE_GEN_S'), ('GL_T', 'GL_TEXTURE_GEN_T'),
-               ('GL_R', 'GL_TEXTURE_GEN_R'))
+_GENERATORS = (('s', Feature.TEXTURE_GEN_S), ('t', Feature.TEXTURE_GEN_T),
+               ('r', Feature.TEXTURE_GEN_R))
 
 
 class ComposedCubeMapTexture(CubeMapTexture, x3d.ComposedCubeMapTexture):

@@ -26,13 +26,14 @@ from opengl_extrusions.nurbs import NurbsError, curve_points
 from vrml.vrml97 import nurbs, nodetypes
 from vrml import field, protofunctions
 
-from OpenGL.GL import *
 from typing import Any, Optional, cast
 
 log = logging.getLogger(__name__)
 from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import ArrayKind, Feature, Primitive
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import CullMode, FrontFace, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
@@ -136,7 +137,7 @@ class _SurfaceRenderer(object):
             return 0
         if mode is not None and getattr(mode, 'shader_mode', False):
             return self._render_shader(mode, vertices, indices, count, has_colors)
-        return self._render_legacy(vertices, indices, count, has_colors, lit)
+        return self._render_legacy(mode, vertices, indices, count, has_colors, lit)
 
     # -- the tessellation, built once per LOD level and cached ---------------
     def _cached_geometry(self, mode: Any) -> Any:
@@ -271,49 +272,47 @@ class _SurfaceRenderer(object):
                     mode.matrix, mode.getProjection(), shader_program.program)
         return 1
 
-    def _render_legacy(self, vertices: Any, indices: Any, count: int,
+    def _render_legacy(self, mode: Any, vertices: Any, indices: Any, count: int,
                        has_colors: bool, lit: int = 1) -> int:
         """Draw the tessellation through the fixed-function pipeline."""
+        compat = render_compat.of_mode(mode)
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
             has_colors)
-        fill = self._fill_mode()
-        if fill != GL_FILL:
-            glPolygonMode(GL_FRONT_AND_BACK, fill)
+        outline = self._outlined()
+        if outline:
+            compat.set_polygon_mode(True)
         vertices.bind()
         indices.bind()
         try:
-            glEnableClientState(GL_VERTEX_ARRAY)
-            glVertexPointer(3, GL_FLOAT, stride, vertices + vertex_offset)
+            compat.set_array(ArrayKind.VERTEX, vertices + vertex_offset, 3, stride)
             if lit:
-                glEnableClientState(GL_NORMAL_ARRAY)
-                glNormalPointer(GL_FLOAT, stride, vertices + normal_offset)
+                compat.set_array(ArrayKind.NORMAL, vertices + normal_offset, None, stride)
             if has_colors and color_offset is not None:
-                glEnable(GL_COLOR_MATERIAL)
-                glEnableClientState(GL_COLOR_ARRAY)
-                glColorPointer(4, GL_FLOAT, stride, vertices + color_offset)
+                compat.enable(Feature.COLOR_MATERIAL)
+                compat.set_array(ArrayKind.COLOR, vertices + color_offset, 4, stride)
             self._apply_face_state()
             try:
-                glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, indices)
+                compat.draw_elements(Primitive.TRIANGLES, indices, count)
             finally:
-                glEnable(GL_CULL_FACE)
-                glFrontFace(GL_CCW)
+                compat.enable(Feature.CULL_FACE)
+                compat.set_front_face(False)
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays(ArrayKind.VERTEX)
             if lit:
-                glDisableClientState(GL_NORMAL_ARRAY)
+                compat.disable_arrays(ArrayKind.NORMAL)
             if has_colors:
-                glDisableClientState(GL_COLOR_ARRAY)
-                glDisable(GL_COLOR_MATERIAL)
+                compat.disable_arrays(ArrayKind.COLOR)
+                compat.disable(Feature.COLOR_MATERIAL)
             indices.unbind()
             vertices.unbind()
-            if fill != GL_FILL:
-                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+            if outline:
+                compat.set_polygon_mode(False)
         return 1
 
-    def _fill_mode(self) -> int:
-        """``GL_FILL`` or ``GL_LINE``, from ``geometryType``."""
+    def _outlined(self) -> bool:
+        """Whether ``geometryType`` asks for the edges of the faces rather than the faces."""
         if self.geometryType in ("edge", "patch"):
-            return GL_LINE
+            return True
         if self.geometryType != "polygon":
             log.warning(
                 """%s declares geometryType of %s -> ignoring""",
@@ -321,7 +320,7 @@ class _SurfaceRenderer(object):
                 repr(self.geometryType),
             )
             self.geometryType = "polygon"
-        return GL_FILL
+        return False
 
     def _apply_face_state(self) -> None:
         """Winding and culling, from the surface's ``ccw`` and ``solid`` fields."""
@@ -557,7 +556,7 @@ class NurbsCurve(nurbs.NurbsCurve):
             return 0
         if mode is not None and getattr(mode, 'shader_mode', False):
             return self._render_shader(mode, points, colors)
-        return self._render_legacy(points, colors)
+        return self._render_legacy(mode, points, colors)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """The box of the control points"""
@@ -611,21 +610,20 @@ class NurbsCurve(nurbs.NurbsCurve):
         return points.astype(np.float32), (
             None if colors is None else colors.astype(np.float32))
 
-    def _render_legacy(self, points: Any, colors: Any) -> int:
+    def _render_legacy(self, mode: Any, points: Any, colors: Any) -> int:
         """Draw the polyline through the fixed-function pipeline."""
-        glEnableClientState(GL_VERTEX_ARRAY)
-        glVertexPointer(3, GL_FLOAT, 0, points)
+        compat = render_compat.of_mode(mode)
+        compat.set_array(ArrayKind.VERTEX, points, 3)
         if colors is not None:
-            glEnable(GL_COLOR_MATERIAL)
-            glEnableClientState(GL_COLOR_ARRAY)
-            glColorPointer(3, GL_FLOAT, 0, colors)
+            compat.enable(Feature.COLOR_MATERIAL)
+            compat.set_array(ArrayKind.COLOR, colors, 3)
         try:
-            glDrawArrays(GL_LINE_STRIP, 0, len(points))
+            compat.draw_arrays(Primitive.LINE_STRIP, 0, len(points))
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays(ArrayKind.VERTEX)
             if colors is not None:
-                glDisableClientState(GL_COLOR_ARRAY)
-                glDisable(GL_COLOR_MATERIAL)
+                compat.disable_arrays(ArrayKind.COLOR)
+                compat.disable(Feature.COLOR_MATERIAL)
         return 1
 
     def _render_shader(self, mode: Any, points: Any, colors: Any) -> int:

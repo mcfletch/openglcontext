@@ -23,6 +23,7 @@ import ctypes
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import shapestate
 from OpenGLContext.render import draws, resources
+from OpenGLContext.render.compat import Face
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (

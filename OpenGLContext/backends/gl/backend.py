@@ -9,7 +9,8 @@ from OpenGL.error import GLError
 from OpenGLContext.backends.common.driver import read_report
 from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gl import (
-    depthprobe, dialect, draws, extensions, immediate, programs, resources, shaders, statereport, targets, uniforms,
+    compat, depthprobe, dialect, draws, extensions, immediate, programs, resources, shaders, statereport, targets,
+    uniforms,
 )
 from OpenGLContext.render.capabilities import DriverReport
 
@@ -23,6 +24,9 @@ class GLBackend:
 
     #: The exception PyOpenGL raises for an error in a call.
     api_error = GLError
+
+    #: The fixed-function verbs of the compatibility profile; see :mod:`OpenGLContext.render.compat`.
+    compat = compat.COMPAT
 
     translate_shader = staticmethod(dialect.translate)
     compile_shader = staticmethod(shaders.compile_shader)

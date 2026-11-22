@@ -61,6 +61,37 @@ def imported_modules(tree: ast.AST) -> list[str]:
 DESKTOP_BINDINGS = ('GL', 'GLU', 'GLUT', 'GLE', 'GLX', 'WGL', 'AGL', 'CGL')
 
 
+#: The entry points that exist only in the fixed-function pipeline (and the GLUT, GLE and WGL calls that
+#: draw with it).  ``backends/gl/compat`` is the one place that calls them.
+FIXED_FUNCTION = frozenset("""
+    glBegin glEnd glVertex2f glVertex2d glVertex3f glVertex3d glVertex3dv glVertex3fv glVertex glNormal3f glNormal3d
+    glNormal glColor3f glColor3d glColor4f glColor4ub glColor4ubv glColor glTexCoord2f glTexCoord2d glTexCoord3f
+    glMatrixMode glLoadIdentity glLoadMatrixf glLoadMatrixd glMultMatrixf glMultMatrixd glPushMatrix glPopMatrix
+    glTranslate glTranslatef glTranslated glRotate glRotatef glRotated glScale glScalef glScaled glOrtho glFrustum
+    glMaterialf glMaterialfv glLightf glLightfv glLightModeli glLightModelfv glColorMaterial glShadeModel
+    glTexEnvi glTexEnvf glTexEnvfv glTexGeni glTexGenfv glBitmap glDrawPixels glDrawPixelsub glRasterPos3f glRasterPos2f
+    glNewList glEndList glCallList glCallLists glGenLists glDeleteLists glListBase
+    glPushAttrib glPopAttrib glPushClientAttrib glPopClientAttrib glEnableClientState glDisableClientState
+    glVertexPointer glVertexPointerd glVertexPointerf glNormalPointer glColorPointer glColorPointerf glTexCoordPointer
+    glInterleavedArrays glLineStipple glPolygonStipple glClipPlane glFogf glFogfv glFogi glAlphaFunc
+    glutBitmapCharacter glutBitmapWidth glutSolidTeapot glutWireTeapot gleExtrusion gleSetJoinStyle
+    wglUseFontBitmapsW wglUseFontOutlinesW
+""".split())
+
+
+def fixed_function_calls(tree: ast.AST) -> list[str]:
+    """The fixed-function entry points ``tree`` calls."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            function = node.func
+            name = (function.id if isinstance(function, ast.Name)
+                    else function.attr if isinstance(function, ast.Attribute) else '')
+            if name in FIXED_FUNCTION:
+                found.append(name)
+    return found
+
+
 def _backend_of(module: str) -> str | None:
     """The backend package ``OpenGLContext.backends.<name>`` names, or None for any other module."""
     parts = module.split('.')
@@ -73,18 +104,22 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
     """What the tree imports that the layering forbids, one sentence each.
 
     ``render/`` and ``backends/common/`` import no graphics API, ``render/`` imports no
-    backend, a backend imports no other backend but ``common``, and ``backends/gles`` imports
-    no desktop binding.
+    backend, a backend imports no other backend but ``common``, ``backends/gles`` imports
+    no desktop binding, and nothing outside ``backends/gl/compat`` calls a fixed-function entry point.
     """
     problems: list[str] = []
     for path in sorted(root.rglob('*.py')):
         relative = path.relative_to(root)
         parts = relative.parts
         try:
-            modules = imported_modules(ast.parse(path.read_text(encoding='utf-8')))
+            tree = ast.parse(path.read_text(encoding='utf-8'))
         except (SyntaxError, UnicodeDecodeError):
             continue
+        modules = imported_modules(tree)
         where = str(relative)
+        if parts[:3] != ('backends', 'gl', 'compat'):
+            problems.extend('%s calls %s: only backends/gl/compat calls a fixed-function entry point' % (where, name)
+                            for name in sorted(set(fixed_function_calls(tree))))
         if parts[0] == 'render':
             problems.extend('%s imports %s: render/ names no API' % (where, m)
                             for m in modules if m.split('.')[0] in API_MODULES)

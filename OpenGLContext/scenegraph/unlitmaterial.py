@@ -12,6 +12,8 @@ import numpy as np
 from vrml import field
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Face
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial
 
 
@@ -33,16 +35,11 @@ class UnlitMaterial(ChannelMaterial, x3d.UnlitMaterial):
         The compatibility profile's pass calls this through `Appearance`, as
         it calls `Material.render`.
         """
-        from OpenGL import GL  # noqa: PLC0415 GL only when the fixed-function pass draws
         alpha = 1.0 - float(self.transparency)
         if alpha <= 0.0:
             return 0.0
         dark = np.array((0.0, 0.0, 0.0, alpha), 'f')
         emission = np.append(np.asarray(self.emissiveColor, 'f')[:3], alpha).astype('f')
-        face = GL.GL_FRONT_AND_BACK
-        GL.glMaterialfv(face, GL.GL_DIFFUSE, dark)
-        GL.glMaterialfv(face, GL.GL_AMBIENT, dark)
-        GL.glMaterialfv(face, GL.GL_SPECULAR, dark)
-        GL.glMaterialfv(face, GL.GL_EMISSION, emission)
-        GL.glMaterialf(face, GL.GL_SHININESS, 0.0)
+        render_compat.of_mode(mode).set_material(
+            Face.FRONT_AND_BACK, diffuse=dark, ambient=dark, specular=dark, emission=emission, shininess=0.0)
         return alpha

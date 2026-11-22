@@ -29,7 +29,9 @@ from typing import Any
 # collide with numpy's.
 from OpenGLContext.arrays import arange, argsort, dot, ones, reshape, take
 from numpy import where
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.compat import MatrixStack
 
 __all__ = ['project', 'distances', 'indices', 'sortIndex']
 
@@ -59,11 +61,11 @@ def project(
 ) -> Any:
     """Window coordinates for every point, as ``gluProject`` gives for one"""
     if modelView is None:
-        modelView = glGetFloatv( GL_MODELVIEW_MATRIX )
+        modelView = render_compat.current().get_matrix(MatrixStack.MODELVIEW, double=False)
     if projection is None:
-        projection = glGetFloatv( GL_PROJECTION_MATRIX )
+        projection = render_compat.current().get_matrix(MatrixStack.PROJECTION, double=False)
     if viewport is None:
-        viewport = glGetIntegerv( GL_VIEWPORT )
+        viewport = render_state.cache().viewport()
     M = dot( modelView, projection )
     if points.shape[-1] != 4:
         newpoints = ones( points.shape[:-1]+(4,), 'f')
@@ -90,11 +92,11 @@ def distances(
     doesn't need to calculate the x/y values.
     """
     if modelView is None:
-        modelView = glGetFloatv( GL_MODELVIEW_MATRIX )
+        modelView = render_compat.current().get_matrix(MatrixStack.MODELVIEW, double=False)
     if projection is None:
-        projection = glGetFloatv( GL_PROJECTION_MATRIX )
+        projection = render_compat.current().get_matrix(MatrixStack.PROJECTION, double=False)
     if viewport is None:
-        viewport = glGetIntegerv( GL_VIEWPORT )
+        viewport = render_state.cache().viewport()
     if points.shape[-1] != 4:
         newpoints = ones( points.shape[:-1]+(4,), 'f')
         newpoints[:,:3] = points

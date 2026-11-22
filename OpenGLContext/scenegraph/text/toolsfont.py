@@ -5,17 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
-# PyOpenGL generates the type-inferring entry points at import time, so they
-# need naming to be seen.
-from OpenGL.GL import glColor, glNormal, glTranslate, glVertex, glVertexPointerd
-from OpenGL.GLE import *
 from OpenGLContext.scenegraph import polygontessellator, vertex
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_NORMAL, LOC_POSITION,
 )
 from OpenGLContext import contextresources
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import ArrayKind, Feature, Primitive
 from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph.text import _toolsfont, font, fontprovider
 from OpenGLContext.render import draws
@@ -70,44 +67,40 @@ class OutlineGlyph( _toolsfont.Glyph ):
     def renderOutlines( self, scale: float = 400.0 ) -> None:
         """Simplistic rendering of the compiled outlines
         """
-        glEnableClientState(GL_VERTEX_ARRAY)
+        compat = render_compat.current()
         try:
             ## NOTE: with lighting enabled the line-loop can crash OpenGL when
             ## entered into a display-list!!! Darned if I can see how/why, but
             ## for now, no lighting is allowed!
-            glDisable( GL_LIGHTING )
+            compat.disable( Feature.LIGHTING )
             try:
                 for contour in self.outlines:
-                    glVertexPointerd( asarray(contour,'d')/scale )
-                    glDrawArrays(GL_LINE_LOOP, 0, len(contour))
+                    compat.set_array( ArrayKind.VERTEX, asarray(contour,'d')/scale, 2, double=True )
+                    compat.draw_arrays( Primitive.LINE_LOOP, 0, len(contour) )
             finally:
-                glEnable( GL_LIGHTING )
+                compat.enable( Feature.LIGHTING )
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays( ArrayKind.VERTEX )
     def renderAdvance( self, scale: float = 400.0) -> None:
         """Advance the rendering position by our advance width"""
-        glTranslate( self.width/scale, 0,0 )
+        render_compat.current().translate( self.width/scale, 0,0 )
     def renderContours(self, scale: float = 400.0) -> None:
         """Render the contour "hulls" which control the outline"""
+        positions: list[tuple[float, float, float]] = []
+        colours: list[tuple[float, float, float]] = []
         def contourPoint( record: Any ) -> None:
             ((x,y),f) = record
-            if f:
-                glColor3f( .3,.5,0)
-            else:
-                glColor3f( 1,1,0)
-            glVertex( x/scale,y/scale,0 )
-        glBegin( GL_LINES )
-        try:
-            for contour in self.contours:
-                if contour:
-                    contourPoint( contour[0] )
-                for item in contour[1:-1]:
-                    contourPoint( item )
-                    contourPoint( item )
-                if len(contour) >=2:
-                    contourPoint( contour[-1] )
-        finally:
-            glEnd()
+            colours.append( (.3,.5,0) if f else (1,1,0) )
+            positions.append( (x/scale, y/scale, 0.0) )
+        for contour in self.contours:
+            if contour:
+                contourPoint( contour[0] )
+            for item in contour[1:-1]:
+                contourPoint( item )
+                contourPoint( item )
+            if len(contour) >=2:
+                contourPoint( contour[-1] )
+        render_compat.current().draw_immediate( Primitive.LINES, positions, colors=colours )
     def renderControlPoints (self, scale: float = 400.0) -> None:
         """Render the contour control points as dots
 
@@ -115,23 +108,20 @@ class OutlineGlyph( _toolsfont.Glyph ):
         end, so the winding order is visible, and red marks the off-curve
         control points.
         """
-        glPointSize( 4)
-        glBegin( GL_POINTS )
-        try:
-            for contour in self.contours:
-                if not len(contour):
-                    continue
-                # index runs to len-1, so the ramp stays inside [0, 1)
-                delta = 1.0/len(contour)
-                for index, ((x,y),f) in enumerate( contour ):
-                    c = index*delta
-                    if f:
-                        glColor3f( 0,0,c )
-                    else:
-                        glColor3f( 1,0,c )
-                    glVertex3f( x/scale, y/scale, 0 )
-        finally:
-            glEnd()
+        positions: list[tuple[float, float, float]] = []
+        colours: list[tuple[float, float, float]] = []
+        for contour in self.contours:
+            if not len(contour):
+                continue
+            # index runs to len-1, so the ramp stays inside [0, 1)
+            delta = 1.0/len(contour)
+            for index, ((x,y),f) in enumerate( contour ):
+                c = index*delta
+                colours.append( (0,0,c) if f else (1,0,c) )
+                positions.append( (x/scale, y/scale, 0.0) )
+        compat = render_compat.current()
+        compat.set_point_size( 4 )
+        compat.draw_immediate( Primitive.POINTS, positions, colors=colours )
 
 class SolidGlyph( OutlineGlyph ):
     """Glyph composed of triangle geometry"""
@@ -147,33 +137,28 @@ class SolidGlyph( OutlineGlyph ):
         we can only specify one normal for each vertex on
         the outline.
         """
-        gleSetJoinStyle( TUBE_CONTOUR_CLOSED|TUBE_JN_RAW )
+        compat = render_compat.current()
         ## TTF defines everything in clockwise order, GLE assumes CCW,
         ## so need to reverse the rendering mode...
-        glFrontFace( GL_CW )
+        compat.set_front_face( True )
         try:
             data = self._calculateExtrusionData( scale )
             for points, normals in data:
-                gleExtrusion(
+                compat.extrude_contour(
                     points, normals,
                     array((0,1,0),'d'), # up
                     array([(0,0,1),(0,0,0),(0,0,-distance),(0,0,-distance-1.0)],'d'), # spine
-                    None,
                 )
                 if __debug__:
                     if self.DEBUG_RENDER_EXTRUSION_NORMALS:
-                        glBegin( GL_LINES )
-                        try:
-                            for ((x,y), (dx,dy)) in zip( points, normals ):
-                                glColor( 0,1,0)
-                                glVertex2d( x,y )
-                                glColor( 1,0,0)
-                                glVertex2d( x+dx,y+dy )
-                        finally:
-                            glEnd()
-                    
+                        ends = []
+                        for ((x,y), (dx,dy)) in zip( points, normals ):
+                            ends.append( (x,y) )
+                            ends.append( (x+dx,y+dy) )
+                        compat.draw_immediate(
+                            Primitive.LINES, ends, colors=[(0,1,0),(1,0,0)]*len(points) )
         finally:
-            glFrontFace( GL_CCW )
+            compat.set_front_face( False )
         return data
     def _calculateExtrusionData( self, scale: float = 400.0 ) -> list[tuple[Any, Any]]:
         """Calculate extrusion points + normals for the glyph"""
@@ -213,22 +198,22 @@ class SolidGlyph( OutlineGlyph ):
         if self.DEBUG_RENDER_CONTROL_POINTS:
             self.renderControlPoints( scale )
         contours = self._calculateCapData( scale )
+        compat = render_compat.current()
         if front:
-            glNormal( 0,0,1 )
-            glFrontFace( GL_CCW )
+            compat.set_normal( 0,0,1 )
+            compat.set_front_face( False )
         else:
-            glNormal( 0,0,-1)
-            glFrontFace( GL_CW )
+            compat.set_normal( 0,0,-1)
+            compat.set_front_face( True )
         try:
             try:
-                glEnableClientState( GL_VERTEX_ARRAY )
                 for type, vertices in contours:
-                    glVertexPointerd( vertices )
-                    glDrawArrays(type, 0, len(vertices))
+                    compat.set_array( ArrayKind.VERTEX, vertices, 3, double=True )
+                    compat.draw_arrays( Primitive.of(type), 0, len(vertices) )
             finally:
-                glDisableClientState(GL_VERTEX_ARRAY)
+                compat.disable_arrays( ArrayKind.VERTEX )
         finally:
-            glFrontFace( GL_CCW )
+            compat.set_front_face( False )
         return contours
 
     def _calculateCapData(self, scale: float = 400.0 ) -> list[tuple[int, Any]]:
@@ -471,10 +456,9 @@ class ToolsFontMixIn( _ToolsHost ):
             )
             if getattr( mode, 'shader_mode', False ):
                 return None, metrics
-            list = glGenLists (1)
-            if list == 0:
-                raise RuntimeError( """Unable to generate display list for %s"""%( self, ))
-            glNewList( list, GL_COMPILE )
+            compat = render_compat.of_mode( mode )
+            list = compat.create_list()
+            compat.begin_list( list )
             try:
                 try:
                     if glyph.outlines and glyph.contours:
@@ -482,10 +466,10 @@ class ToolsFontMixIn( _ToolsHost ):
                     else:
                         glyph.renderAdvance( self.getScale())
                 except Exception:
-                    glDeleteLists( list, 1 )
+                    compat.delete_list( list )
                     raise
             finally:
-                glEndList()
+                compat.end_list()
             return list, metrics
         else:
             # nothing in the file for this character; it takes up no room
@@ -558,6 +542,7 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
             contours
             control-points
         """
+        compat = render_compat.of_mode( mode )
         scale = self.getScale()
         renderFront, renderBack, renderSides, thickness = 1,1,1, 0.0
         if self.fontStyle and hasattr( self.fontStyle, 'renderFront') and not self.fontStyle.renderFront:
@@ -571,18 +556,18 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
         if renderFront:
             if (not thickness) and renderBack:
-                glDisable( GL_CULL_FACE )
+                compat.disable( Feature.CULL_FACE )
                 try:
                     glyph.renderCap( scale )
                 finally:
-                    glEnable( GL_CULL_FACE )
+                    compat.enable( Feature.CULL_FACE )
                 renderBack = 0
             else:
                 glyph.renderCap( scale )
         if renderBack:
-            glTranslate( 0,0, -thickness)
+            compat.translate( 0,0, -thickness)
             glyph.renderCap( scale, front = 0)
-            glTranslate( 0,0, thickness)
+            compat.translate( 0,0, thickness)
         if renderSides and thickness > 0.0:
             # Hmm :( there is something about
             # gleExtrusion that makes this call

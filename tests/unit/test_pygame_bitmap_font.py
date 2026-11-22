@@ -77,3 +77,22 @@ class TestWithoutARegistry:
                             classmethod(lambda cls: None))
         with pytest.raises(RuntimeError, match='No TrueType font registry'):
             pygamefont.PyGameFontProvider.match(None)
+
+
+class TestACharactersDisplayList:
+    @pytest.mark.usefixtures('no_registry')
+    def test_the_pixels_are_drawn_the_size_of_the_glyph(self, font_file, gl_context_compat, monkeypatch):
+        """pygame's arrays run along x first, so the glyph's width is the array's first dimension."""
+        from OpenGLContext.render import compat as render_compat  # noqa: PLC0415 needs the context the fixture makes
+
+        built = pygamefont.PyGameBitmapFont(filename=font_file, size=18)
+        pixels, metrics = built.createCharTexture('A')
+        compat = render_compat.current()
+        drawn = []
+        monkeypatch.setattr(compat, 'draw_pixels', lambda *args: drawn.append(args[:3]))
+
+        name = built.textureToList(pixels, metrics)
+
+        compat.delete_list(name)
+        assert drawn == [(metrics.width, metrics.height, 2)]
+        assert metrics.width != metrics.height
