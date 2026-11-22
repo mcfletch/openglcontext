@@ -13,14 +13,16 @@ Float16 formats take float32 arrays, converted as they are written.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.render.device import (
     BufferHint, BufferUsage, DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription,
-    TextureDescription, TextureDimension, TextureFormat, TextureKind, TextureUsage, WrapMode,
+    TextureDescription, TextureDimension, TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
 )
+from OpenGLContext.backends.webgpu.targets import WebGPUTarget
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['WebGPUBuffer', 'WebGPUResources', 'WebGPUSampler', 'WebGPUTexture']
@@ -157,6 +159,15 @@ class WebGPUResources:
             layers=description.layers, mip_levels=description.mip_levels, cube=description.cube,
             depth=description.depth if d3 else 0)
         return WebGPUTexture(self, native, description)
+
+    def create_renderbuffer(self, width: int, height: int, format: TextureFormat, samples: int = 1) -> WebGPUTexture:
+        """Storage a pass draws into: a texture of the ``RENDER`` usage alone."""
+        return self.create_texture(TextureDescription(width, height, format, TextureUsage.RENDER, samples=samples))
+
+    def create_target(self, colors: Sequence[TextureTarget] = (), depth: Optional[TextureTarget] = None,
+                      label: str = '') -> WebGPUTarget:
+        """A target of these attachments; a pass begins on it in a frame."""
+        return WebGPUTarget(self, colors, depth, label)
 
     def new_texture(self, kind: TextureKind = TextureKind.TEXTURE_2D) -> Any:
         """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: a WebGPU texture has its storage from its description."""

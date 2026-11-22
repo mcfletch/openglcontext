@@ -7,7 +7,7 @@ from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
 from OpenGLContext.backends.common.state import GLStateCache
-from OpenGLContext.backends.gl import depthprobe, dialect, immediate, programs, resources, shaders, uniforms
+from OpenGLContext.backends.gl import depthprobe, dialect, immediate, programs, resources, shaders, targets, uniforms
 from OpenGLContext.render.capabilities import DriverReport
 
 __all__ = ['GLBackend']
@@ -53,6 +53,7 @@ class GLBackend:
     texture_deleter = staticmethod(resources.KIT.texture_deleter)
     unbind_vertex_array = staticmethod(resources.KIT.unbind_vertex_array)
     finish = staticmethod(resources.KIT.finish)
+    flush = staticmethod(resources.KIT.flush)
     point_attribute = staticmethod(resources.KIT.point_attribute)
     disable_attribute = staticmethod(resources.KIT.disable_attribute)
     unbind_buffer = staticmethod(resources.KIT.unbind_buffer)
@@ -81,6 +82,19 @@ class GLBackend:
     dispatch_compute = staticmethod(programs.KIT.dispatch_compute)
     info_log = staticmethod(programs.KIT.info_log)
     memory_barrier = staticmethod(programs.KIT.memory_barrier)
+
+    #: The target calls, over this API's binding.
+    target_kit = targets.KIT
+    create_target = staticmethod(targets.KIT.create_target)
+    create_renderbuffer = staticmethod(targets.KIT.create_renderbuffer)
+    window_target = staticmethod(targets.KIT.window_target)
+    adopt_target = staticmethod(targets.KIT.adopt_target)
+    current_target = staticmethod(targets.KIT.current_target)
+    clear = staticmethod(targets.KIT.clear)
+    create_fence = staticmethod(targets.KIT.create_fence)
+    timer_queries_available = staticmethod(targets.KIT.timer_queries_available)
+    create_timer_queries = staticmethod(targets.KIT.create_timer_queries)
+    delete_timer_queries = staticmethod(targets.KIT.delete_timer_queries)
 
     make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)

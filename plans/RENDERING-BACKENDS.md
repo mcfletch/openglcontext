@@ -422,6 +422,14 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    its matrices with `webgpuscene.normal_matrix_bytes` (a LAPACK inverse, identity for a singular matrix) and
    does not read `DrawRecords` yet.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
+   Branch `backends-targets`. Core landed: `render/targets.py` (`RenderTarget`, `RenderPass`, `Fence`,
+   `TimerQuery`; `ColorOps`, `DepthOps`, `Renderbuffer` and `TargetIncomplete` in `render/device.py`),
+   `backends/common/targets.py` over each binding (a target is a framebuffer made at its first pass, attached
+   and checked only when a texture or format changes; a pass begin and end ask the driver nothing once a frame
+   has asked for the binding and viewport, which the state cache remembers; ES invalidates a discarded
+   attachment), `backends/webgpu/targets.py` on the rhi frame (`rhi.Frame.render_pass` gained per-attachment
+   clears and a depth clear value, `RenderPassEncoder` gained `set_viewport` and `set_scissor`, `Frame` gained
+   `copy_texture`), `StateCache` framebuffer, viewport, scissor-test and clear calls, and `resources.flush()`.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.

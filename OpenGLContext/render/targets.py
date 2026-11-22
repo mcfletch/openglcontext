@@ -1,0 +1,265 @@
+"""Render targets and passes: what the engine draws into, and how a draw begins and ends.
+
+A :class:`RenderTarget` is a set of attachments: colour textures or renderbuffers and one depth
+attachment, each a :class:`~OpenGLContext.render.device.TextureTarget` (a level and a layer of
+a texture).  A pass begins on a target with :class:`~OpenGLContext.render.device.ColorOps` and
+:class:`~OpenGLContext.render.device.DepthOps`: for each attachment, what happens to its
+contents at the start (clear, keep, or leave undefined) and at the end (store, or discard).
+That is WebGPU's render pass.  A GL-family backend makes the same object from a framebuffer:
+beginning a pass binds it, sets its viewport and clears it, and ending the pass puts the
+previous binding and viewport back, so a block that draws into a target leaves the context as it
+found it however it ends.
+
+The window is a target too (:func:`window_target`); its attachments are the platform's and its
+size is the viewport.
+
+Reads come from a target: :meth:`RenderTarget.read_color` and :meth:`RenderTarget.read_depth` wait
+for the GPU, :meth:`RenderTarget.read_points` copies single texels into a staging buffer and
+answers a :class:`~OpenGLContext.render.device.Readback` that the caller polls on later frames.
+
+A target makes its API objects the first time a pass begins on it and checks the attachments are
+a set the API can draw into once, at that point: :class:`~OpenGLContext.render.device.TargetIncomplete`
+names the status.  Attachments are changed with :meth:`RenderTarget.set_color` and
+:meth:`RenderTarget.set_depth`, which change a layer, a face or a level of the same texture with
+one call and make the check again only where the texture or its format changed.
+
+The module-level functions make objects on the current backend
+(:func:`OpenGLContext.render.backend.current_gl`).  This module imports no graphics API.
+"""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any, Optional, Protocol
+
+import numpy as np
+
+from OpenGLContext.render.device import (
+    ColorOps, DepthOps, FilterMode, Readback, Renderbuffer, TextureFormat, TextureTarget,
+)
+
+__all__ = [
+    'Fence',
+    'RenderPass',
+    'RenderTarget',
+    'TargetBackend',
+    'TimerQuery',
+    'adopt_target',
+    'clear',
+    'create_fence',
+    'create_renderbuffer',
+    'create_target',
+    'create_timer_queries',
+    'current_target',
+    'timer_queries_available',
+    'window_target',
+]
+
+#: ``(x, y, width, height)`` in texels, from the lower left.
+Rect = tuple[int, int, int, int]
+
+
+class RenderPass(Protocol):
+    """One pass drawing into a target; ends with the ``with`` block or :meth:`end`.
+
+    A pass ended sets the context's framebuffer binding and viewport back to what they were when it
+    began, and does nothing the second time it is ended.
+    """
+
+    target: RenderTarget
+
+    def __enter__(self) -> RenderPass: ...
+    def __exit__(self, *exc: Any) -> None: ...
+
+    def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
+        """Map clip space to this rectangle of the target, in texels, origin at the lower left."""
+
+    def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
+        """Discard fragments outside this rectangle, in texels, origin at the lower left."""
+
+    def clear_scissor(self) -> None:
+        """Draw to the whole target again."""
+
+    def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
+              stencil: Optional[int] = None) -> None:
+        """Clear the attachments named, within the scissor rectangle and as a draw's masks allow.
+
+        This is a clear in the middle of a pass, for a view's rectangle; the start of a pass is
+        cleared by its ops, whole and whatever the masks are.  ``color`` is RGBA for every colour
+        attachment.
+        """
+
+    def end(self) -> None:
+        """Finish the pass: discard what the ops say to, then put the previous binding and viewport back."""
+
+
+class RenderTarget(Protocol):
+    """The attachments of a pass; see the module's description."""
+
+    label: str
+    #: The colour attachments in the order a fragment shader writes them.
+    colors: tuple[TextureTarget, ...]
+    depth: Optional[TextureTarget]
+    #: The size of the attachments; 0 by 0 for the window, which is as large as its viewport.
+    width: int
+    height: int
+    samples: int
+
+    def set_color(self, index: int, target: TextureTarget) -> None:
+        """Make ``target`` colour attachment ``index``; ``IndexError`` where there is not an attachment ``index`` or one to add."""
+
+    def set_depth(self, target: Optional[TextureTarget]) -> None:
+        """Make ``target`` the depth attachment, or give the target none."""
+
+    def check(self) -> None:
+        """Make the target's API objects and check them now; :class:`~OpenGLContext.render.device.TargetIncomplete` names what is wrong."""
+
+    def begin(self, colors: Sequence[ColorOps] = (), depth: Optional[DepthOps] = None, *,
+              viewport: Optional[Rect] = None, frame: Any = None) -> RenderPass:
+        """Begin a pass on this target.
+
+        ``colors`` has one entry for each colour attachment, or one entry that is every attachment's,
+        or none, which keeps every attachment's contents.  ``depth`` None keeps the depth
+        attachment's contents.  ``viewport`` is where clip space lands; None is the whole target,
+        or the viewport as it was for the window.  ``frame`` is the frame a WebGPU pass is recorded
+        into, which a GL-family pass has no use for.
+        """
+
+    def read_color(self, x: int, y: int, width: int, height: int, attachment: int = 0,
+                   floats: bool = False) -> np.ndarray:
+        """A ``(height, width, 4)`` array of RGBA, bottom row first, waiting for the GPU.
+
+        8-bit attachments read as ``uint8`` and ``floats`` reads as ``float32`` (the byte over 255 where
+        the attachment is 8-bit).
+        """
+
+    def read_depth(self, x: int, y: int, width: int = 1, height: int = 1) -> np.ndarray:
+        """A ``(height, width)`` float32 array of depth in 0 to 1, bottom row first, waiting for the GPU.
+
+        An API that cannot read depth directly reads the depth attachment when it is a texture and
+        answers 1.0, the far plane, when it is not.
+        """
+
+    def read_points(self, points: Sequence[tuple[int, int]], *, color: Optional[int] = 0,
+                    depth: bool = False, frame: Any = None) -> Readback:
+        """Copy the texels at ``points``, ``(x, y)`` inside the target, without waiting for the GPU.
+
+        The :class:`~OpenGLContext.render.device.Readback` answers the reads in order: colour
+        attachment ``color`` as ``(points, 4)`` (None for no colour), then, where ``depth``, the depth
+        as ``(points, 1)`` float32.  ``ValueError`` for a point outside the target.  ``frame`` is the frame a
+        WebGPU read is recorded in, which then completes after the frame is submitted; without one it
+        reads at once.  A GL-family read ignores it.
+        """
+
+    def blit(self, destination: RenderTarget, source: Optional[Rect] = None,
+             target: Optional[Rect] = None, *, color: bool = True, depth: bool = False,
+             filter: FilterMode = FilterMode.NEAREST, attachment: int = 0, frame: Any = None) -> None:
+        """Copy ``source`` of this target to ``target`` of ``destination``, scaling between the rectangles.
+
+        Both default to the whole target.  ``color`` copies colour attachment ``attachment`` to the
+        destination's first, ``depth`` copies the depth.  The scissor test does not clip it.  WebGPU records
+        the copy in ``frame`` and copies rectangles of one size and format only.
+        """
+
+    def delete(self) -> None:
+        """Free the target's API objects, in the context that made them; the attachments are the caller's."""
+
+
+class Fence(Protocol):
+    """A mark in the command stream that the GPU reaches when it has finished what was issued before it."""
+
+    def ready(self) -> bool:
+        """Whether the GPU has reached the mark, without waiting."""
+
+    def wait(self, timeout: float = 1.0) -> bool:
+        """Wait up to ``timeout`` seconds for the mark; whether it was reached."""
+
+    def delete(self) -> None:
+        """Free the fence; calling it again does nothing."""
+
+
+class TimerQuery(Protocol):
+    """One measurement of the GPU time a stretch of commands takes."""
+
+    def begin(self) -> None:
+        """Start timing; everything issued until :meth:`end` is measured."""
+
+    def end(self) -> None: ...
+
+    def ready(self) -> bool:
+        """Whether :meth:`nanoseconds` answers without waiting for the GPU."""
+
+    def nanoseconds(self) -> int:
+        """The time the bracketed commands took on the GPU."""
+
+
+class TargetBackend(Protocol):
+    """What a GL-family backend makes targets, fences and timers with."""
+
+    def create_target(self, colors: Sequence[TextureTarget] = (), depth: Optional[TextureTarget] = None,
+                      label: str = '') -> RenderTarget: ...
+
+    def create_renderbuffer(self, width: int, height: int, format: TextureFormat, samples: int = 1) -> Renderbuffer: ...
+    def window_target(self) -> RenderTarget: ...
+    def adopt_target(self, framebuffer: int, width: int = 0, height: int = 0) -> RenderTarget: ...
+    def current_target(self) -> RenderTarget: ...
+
+    def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
+              stencil: Optional[int] = None) -> None: ...
+
+    def create_fence(self) -> Fence: ...
+    def timer_queries_available(self) -> bool: ...
+    def create_timer_queries(self, count: int) -> list[TimerQuery]: ...
+
+
+def _current() -> TargetBackend:
+    """The current backend; its module imports this one for the protocols, so it is found at the call."""
+    from OpenGLContext.render.backend import current_gl
+
+    return current_gl()
+
+
+def create_target(colors: Sequence[TextureTarget] = (), depth: Optional[TextureTarget] = None,
+                  label: str = '') -> RenderTarget:
+    """A target of these attachments on the current backend; nothing is made in the API until a pass begins on it."""
+    return _current().create_target(colors, depth, label)
+
+
+def create_renderbuffer(width: int, height: int, format: TextureFormat, samples: int = 1) -> Renderbuffer:
+    """Storage of ``format`` that a pass draws into and nothing samples, on the current backend."""
+    return _current().create_renderbuffer(width, height, format, samples)
+
+
+def window_target() -> RenderTarget:
+    """The current context's window as a target: its default framebuffer."""
+    return _current().window_target()
+
+
+def adopt_target(framebuffer: int, width: int = 0, height: int = 0) -> RenderTarget:
+    """A target for the framebuffer of GL name ``framebuffer`` that another library made; the target does not delete it."""
+    return _current().adopt_target(framebuffer, width, height)
+
+
+def current_target() -> RenderTarget:
+    """The target bound now, whoever bound it: where a pass that draws into a target of its own puts the result back."""
+    return _current().current_target()
+
+
+def clear(color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
+          stencil: Optional[int] = None) -> None:
+    """Clear the bound target's colour, depth or stencil, within the scissor rectangle and as the masks allow."""
+    _current().clear(color, depth, stencil)
+
+
+def create_fence() -> Fence:
+    """A fence at the end of the commands issued so far on the current context."""
+    return _current().create_fence()
+
+
+def timer_queries_available() -> bool:
+    """Whether the current context measures GPU time."""
+    return _current().timer_queries_available()
+
+
+def create_timer_queries(count: int) -> list[TimerQuery]:
+    """``count`` timer queries on the current context; ``DeviceUnavailable`` where it measures no time."""
+    return _current().create_timer_queries(count)

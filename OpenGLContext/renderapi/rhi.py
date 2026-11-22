@@ -300,6 +300,14 @@ class RenderPassEncoder(abc.ABC):
         """
 
     @abc.abstractmethod
+    def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
+        """Map clip space onto the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left."""
+
+    @abc.abstractmethod
+    def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
+        """Write nothing outside the rectangle ``(x, y, width, height)`` of the target, counted in pixels from its top left."""
+
+    @abc.abstractmethod
     def set_pipeline(self, pipeline: Pipeline) -> None:
         """Draw with ``pipeline`` from here."""
 
@@ -406,11 +414,22 @@ class Frame(abc.ABC):
         """
 
     @abc.abstractmethod
+    def copy_texture(self, source: Texture, destination: Texture, width: int, height: int,
+                     source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
+                     source_level: int = 0, destination_level: int = 0) -> None:
+        """Copy ``width`` by ``height`` texels of ``source`` to ``destination``, after the passes recorded so far.
+
+        Both textures have the same format and the rectangles are inside them; the source is a copy source and
+        the destination a copy destination.  Origins are in texels from the top left.
+        """
+
+    @abc.abstractmethod
     def render_pass(
         self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
-        extra_colors: Sequence[Texture] = (),
+        extra_colors: Sequence[Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
+        depth_clear: float = 1.0,
     ) -> AbstractContextManager[RenderPassEncoder]:
         """A pass drawing into ``color`` and ``depth``, cleared first.
 
@@ -421,8 +440,9 @@ class Frame(abc.ABC):
         texture of layers or mip levels is drawn into at ``color_layer`` and
         ``color_level``, and the pass is the size of that level.  With ``keep_depth`` the depth
         texture keeps what it held, as the colour does for a ``clear`` of None.  ``extra_colors``
-        are further plain 2D colour targets of the same size, drawn into beside ``color`` and
-        cleared and kept with it.  Use as
+        are further plain 2D colour targets of the same size, drawn into beside ``color``; each is
+        cleared to the entry of ``extra_clears`` at its position (None keeps it) and, where there is no
+        such entry, is cleared and kept with ``color``.  The depth starts as ``depth_clear``.  Use as
         a ``with`` block; the pass ends when it does.
         """
 

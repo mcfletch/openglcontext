@@ -102,7 +102,8 @@ OpenGLContext/
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
 │   │                 # arithmetic, the buffer, texture, sampler, vertex array
-│   │                 # and program objects and the pipeline state cache, over a
+│   │                 # and program objects, the render targets, fences and
+│   │                 # timer queries, and the pipeline state cache, over a
 │   │                 # binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe,
@@ -485,6 +486,9 @@ OpenGLContext/
 │   │                 # the current backend
 │   ├── shading.py    # compileShader, compileProgram and translate, on the
 │   │                 # current backend; ShaderDialectError
+│   ├── targets.py    # RenderTarget and RenderPass (attachments, load and store
+│   │                 # ops, read-backs, blits), Fence, TimerQuery and the
+│   │                 # create_target, window_target ... calls on the current backend
 │   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,
 │                     # UniformBuffer and make_buffer, sampler units, foreign uniforms
 ├── resources/        # Generated Python modules holding icons and shader text

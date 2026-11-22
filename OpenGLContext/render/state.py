@@ -207,6 +207,41 @@ class StateCache(Protocol):
     def set_line_width(self, width: float) -> None: ...
     def set_front_face(self, front_face: FrontFace) -> None: ...
 
+    #: The framebuffer the window is drawn into: 0 unless the toolkit gives the context one of its own.
+    default_framebuffer: int
+    #: The window's :class:`~OpenGLContext.render.targets.RenderTarget`, made the first time it is asked for.
+    window: Any
+
+    def bind_framebuffer(self, draw: int, read: Optional[int] = None) -> None:
+        """Bind framebuffer ``draw`` to draw into and ``read`` (``draw`` where None) to read from; a call only for a binding that differs."""
+
+    def bind_read_framebuffer(self, read: int) -> None:
+        """Bind framebuffer ``read`` to read from."""
+
+    def framebuffer(self) -> int:
+        """The framebuffer drawn into, from what the cache remembers and from the context where it does not."""
+
+    def read_framebuffer(self) -> int:
+        """The framebuffer read from, as :meth:`framebuffer`."""
+
+    def forget_framebuffers(self) -> None:
+        """Drop the remembered bindings and viewport, after a call of the API's own changed them."""
+
+    def framebuffer_deleted(self, name: int) -> None:
+        """Record that framebuffer ``name`` was deleted, which binds the default framebuffer in its place."""
+
+    def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
+              stencil: Optional[int] = None) -> None:
+        """Clear the bound framebuffer's colour, depth or stencil; the scissor test and the masks apply."""
+
+    def clear_buffers(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
+                      stencil: Optional[int] = None, everything: bool = False) -> None:
+        """Clear draw buffer ``index`` to RGBA for each ``(index, rgba)``, and depth and stencil, whatever the masks and the scissor test say.
+
+        ``everything`` clears every draw buffer to the first colour, as ``glClear`` does, which is how the default
+        framebuffer is cleared.
+        """
+
 
 def cache() -> StateCache:
     """The pipeline state cache of the context the calling thread draws with.

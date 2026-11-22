@@ -34,13 +34,13 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = [
     'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
-    'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'CompareFunction',
-    'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthState', 'Device', 'DeviceClosed',
+    'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
+    'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
     'MipmapMode', 'Pipeline', 'PipelineDescription', 'PrimitiveTopology', 'Program',
-    'ProgramDescription', 'Readback', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
+    'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages',
-    'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Swizzle', 'Texture', 'TextureBinding',
+    'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
     'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
     'VertexLayout', 'VertexStep', 'WrapMode',
@@ -57,6 +57,18 @@ class DeviceClosed(RuntimeError):
 
 class SurfaceLost(RuntimeError):
     """A surface could not hand out a texture: a resize outdated it, or the platform lost it."""
+
+
+class TargetIncomplete(RuntimeError):
+    """A render target's attachments are not a set the API can draw into.
+
+    ``status`` names what the API reported (``'MISSING_ATTACHMENT'``, ``'UNSUPPORTED'`` and so on),
+    and the message names the target and its attachments.
+    """
+
+    def __init__(self, message: str, status: str = '') -> None:
+        super().__init__(message)
+        self.status = status
 
 
 # -- enums ---------------------------------------------------------------------------------------
@@ -872,9 +884,9 @@ class PipelineDescription:
 
 @dataclass(frozen=True)
 class TextureTarget:
-    """One level of one layer of a texture, which a pass draws into or a read takes texels from."""
+    """One level of one layer of a texture or renderbuffer, which a pass draws into or a read takes texels from."""
 
-    texture: Texture
+    texture: Texture | Renderbuffer
     level: int = 0
     layer: int = 0
 
@@ -902,6 +914,33 @@ class DepthAttachment:
     load: LoadOp = LoadOp.CLEAR
     store: StoreOp = StoreOp.STORE
     clear: float = 1.0
+
+
+@dataclass(frozen=True)
+class ColorOps:
+    """What a pass does with one colour attachment of the target it begins: the ops of a :class:`ColorAttachment`.
+
+    ``clear`` is the RGBA a ``CLEAR`` load writes.  ``DONT_CARE`` as the load leaves the contents
+    undefined and ``DISCARD`` as the store leaves them undefined after the pass.
+    """
+
+    load: LoadOp = LoadOp.CLEAR
+    store: StoreOp = StoreOp.STORE
+    clear: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+
+
+@dataclass(frozen=True)
+class DepthOps:
+    """What a pass does with the depth attachment of the target it begins: the ops of a :class:`DepthAttachment`.
+
+    ``clear`` is the depth a ``CLEAR`` load writes, and ``stencil_clear`` is the stencil value written
+    with it where the attachment's format has stencil; None leaves the stencil as it is.
+    """
+
+    load: LoadOp = LoadOp.CLEAR
+    store: StoreOp = StoreOp.STORE
+    clear: float = 1.0
+    stencil_clear: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -998,6 +1037,26 @@ class Texture(Protocol):
 
     def delete(self) -> None:
         """Free the texture's memory; calling it again does nothing."""
+
+
+class Renderbuffer(Protocol):
+    """Storage a pass draws into that no shader samples: a depth buffer, or colour that is only read back or blitted.
+
+    It answers the shape of a :class:`Texture`, so a :class:`TextureTarget` takes either.  A backend
+    where every attachment is a texture makes a texture with the ``RENDER`` usage alone.
+    """
+
+    width: int
+    height: int
+    format: TextureFormat
+    samples: int
+    layers: int
+    mip_levels: int
+    cube: bool
+    depth: int
+
+    def delete(self) -> None:
+        """Free the storage; calling it again does nothing."""
 
 
 class Sampler(Protocol):

@@ -114,7 +114,7 @@ class _Scissor:
 
     def __enter__(self) -> None:
         api = self.cache.api
-        self.was = bool(api.glIsEnabled(api.GL_SCISSOR_TEST))
+        self.was = self.cache.scissor_test()
         self.previous = [int(v) for v in np.ravel(api.glGetIntegerv(api.GL_SCISSOR_BOX))]
         self.cache.set_scissor(self.box)
 
@@ -123,6 +123,7 @@ class _Scissor:
         self.cache._flush()
         api.glScissor(*self.previous)
         (api.glEnable if self.was else api.glDisable)(api.GL_SCISSOR_TEST)
+        self.cache._scissor_on = self.was
 
 
 class GLStateCache:
@@ -136,7 +137,10 @@ class GLStateCache:
         self._stencil_op = {name: int(getattr(api, constant)) for name, constant in _STENCIL.items()}
         #: Called before the first call a change makes, so draws held back are made in the state they were queued in.
         self.before_change: Optional[Callable[[], None]] = None
+        self.default_framebuffer = 0
+        self.window: Any = None
         self.forget()
+        self.forget_framebuffers()
 
     def forget(self) -> None:
         """Drop what is remembered; the next application issues every call."""
@@ -147,7 +151,7 @@ class GLStateCache:
         self._depth_test: Optional[bool] = None
         self._depth_write: Optional[bool] = None
         self._depth_func: Optional[CompareFunction] = None
-        self._bias: Optional[tuple[int, float]] = None
+        self._bias: Optional[tuple[float, float]] = None
         self._blend_on: Optional[bool] = None
         self._blend_function: Optional[BlendState] = None
         self._mask: Optional[ColorMask] = None
@@ -155,6 +159,13 @@ class GLStateCache:
         self._stencil_on: Optional[bool] = None
         self._stencil_state: Optional[StencilState] = None
         self._blend_color: Optional[tuple[float, float, float, float]] = None
+        self._scissor_on: Optional[bool] = None
+
+    def forget_framebuffers(self) -> None:
+        """Drop the bindings and viewport remembered; the next pass asks the context for them."""
+        self._draw_fbo: Optional[int] = None
+        self._read_fbo: Optional[int] = None
+        self._viewport: Optional[tuple[int, int, int, int]] = None
 
     def _flush(self) -> None:
         hook = self.before_change
@@ -270,7 +281,7 @@ class GLStateCache:
             self._depth_write = write
             self._applied = None
 
-    def _set_bias(self, bias: int, slope: float) -> None:
+    def _set_bias(self, bias: float, slope: float) -> None:
         api = self.api
         wanted = (bias, slope)
         if wanted == self._bias:
@@ -395,29 +406,133 @@ class GLStateCache:
     def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
         self._flush()
         self.api.glViewport(x, y, width, height)
+        self._viewport = (x, y, width, height)
 
     def viewport(self) -> tuple[int, int, int, int]:
-        x, y, width, height = (int(v) for v in np.ravel(self.api.glGetIntegerv(self.api.GL_VIEWPORT)))
-        return x, y, width, height
+        if self._viewport is None:
+            x, y, width, height = (int(v) for v in np.ravel(self.api.glGetIntegerv(self.api.GL_VIEWPORT)))
+            self._viewport = (x, y, width, height)
+        return self._viewport
 
     def set_scissor(self, box: Optional[Sequence[int]]) -> None:
         api = self.api
         if box is None:
             self._flush()
             api.glDisable(api.GL_SCISSOR_TEST)
+            self._scissor_on = False
             return
         x, y, width, height = box
         api.glScissor(int(x), int(y), max(0, int(width)), max(0, int(height)))
         self._flush()
         api.glEnable(api.GL_SCISSOR_TEST)
+        self._scissor_on = True
 
     def scissor_test(self) -> bool:
-        return bool(self.api.glIsEnabled(self.api.GL_SCISSOR_TEST))
+        if self._scissor_on is None:
+            self._scissor_on = bool(self.api.glIsEnabled(self.api.GL_SCISSOR_TEST))
+        return self._scissor_on
 
     def set_scissor_test(self, enabled: bool) -> None:
         api = self.api
         self._flush()
         (api.glEnable if enabled else api.glDisable)(api.GL_SCISSOR_TEST)
+        self._scissor_on = enabled
+
+    # -- framebuffers and clears -----------------------------------------------------------------
+    def bind_framebuffer(self, draw: int, read: Optional[int] = None) -> None:
+        read = draw if read is None else read
+        api = self.api
+        if read == draw:
+            if self._draw_fbo != draw or self._read_fbo != draw:
+                self._flush()
+                api.glBindFramebuffer(api.GL_FRAMEBUFFER, draw)
+                self._draw_fbo = self._read_fbo = draw
+            return
+        if self._draw_fbo != draw:
+            self._flush()
+            api.glBindFramebuffer(api.GL_DRAW_FRAMEBUFFER, draw)
+            self._draw_fbo = draw
+        self.bind_read_framebuffer(read)
+
+    def bind_read_framebuffer(self, read: int) -> None:
+        if self._read_fbo != read:
+            self.api.glBindFramebuffer(self.api.GL_READ_FRAMEBUFFER, read)
+            self._read_fbo = read
+
+    def framebuffer(self) -> int:
+        if self._draw_fbo is None:
+            self._draw_fbo = self._integer('GL_DRAW_FRAMEBUFFER_BINDING')
+        return self._draw_fbo
+
+    def read_framebuffer(self) -> int:
+        if self._read_fbo is None:
+            self._read_fbo = self._integer('GL_READ_FRAMEBUFFER_BINDING')
+        return self._read_fbo
+
+    def framebuffer_deleted(self, name: int) -> None:
+        if self._draw_fbo == name:
+            self._draw_fbo = 0
+        if self._read_fbo == name:
+            self._read_fbo = 0
+
+    def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
+              stencil: Optional[int] = None) -> None:
+        api = self.api
+        bits = 0
+        if color is not None:
+            api.glClearColor(*(float(v) for v in color))
+            bits |= int(api.GL_COLOR_BUFFER_BIT)
+        if depth is not None:
+            (getattr(api, 'glClearDepthf', None) or api.glClearDepth)(float(depth))
+            bits |= int(api.GL_DEPTH_BUFFER_BIT)
+        if stencil is not None:
+            api.glClearStencil(int(stencil))
+            bits |= int(api.GL_STENCIL_BUFFER_BIT)
+        if bits:
+            self._flush()
+            api.glClear(bits)
+
+    def clear_buffers(self, colors: Sequence[tuple[int, Sequence[float]]], depth: Optional[float] = None,
+                      stencil: Optional[int] = None, everything: bool = False) -> None:
+        api = self.api
+        self._flush()
+        scissored = self.scissor_test()
+        if scissored:
+            self.set_scissor_test(False)
+        mask, overrides, write = self._mask, self._overrides, self._depth_write
+        if colors and (mask is not ColorMask.ALL or overrides != {}):
+            self._set_masks(ColorMask.ALL, ())
+        if (depth is not None or stencil is not None) and write is not True:
+            self.set_depth_write(True)
+        if stencil is not None:
+            api.glStencilMask(0xFF)
+            self._stencil_state = None
+        if everything:
+            # The window's default framebuffer is cleared as its draw buffers say: a clear of one numbered
+            # draw buffer reaches nothing the driver reads back from a single-buffered surface.
+            api.glClearColor(*(float(v) for v in colors[0][1])) if colors else None
+            if depth is not None:
+                (getattr(api, 'glClearDepthf', None) or api.glClearDepth)(float(depth))
+            if stencil is not None:
+                api.glClearStencil(int(stencil))
+            api.glClear((int(api.GL_COLOR_BUFFER_BIT) if colors else 0)
+                        | (int(api.GL_DEPTH_BUFFER_BIT) if depth is not None else 0)
+                        | (int(api.GL_STENCIL_BUFFER_BIT) if stencil is not None else 0))
+        else:
+            for index, rgba in colors:
+                api.glClearBufferfv(api.GL_COLOR, index, [float(v) for v in rgba])
+            if depth is not None and stencil is not None:
+                api.glClearBufferfi(api.GL_DEPTH_STENCIL, 0, float(depth), int(stencil))
+            elif depth is not None:
+                api.glClearBufferfv(api.GL_DEPTH, 0, [float(depth)])
+            elif stencil is not None:
+                api.glClearBufferiv(api.GL_STENCIL, 0, [int(stencil)])
+        if colors and mask is not None and overrides is not None and (mask is not ColorMask.ALL or overrides != {}):
+            self._set_masks(mask, tuple(sorted(overrides.items())))
+        if write is False and (depth is not None or stencil is not None):
+            self.set_depth_write(False)
+        if scissored:
+            self.set_scissor_test(True)
 
     def scissor(self, x: int, y: int, width: int, height: int) -> _Scissor:
         return _Scissor(self, (x, y, width, height))

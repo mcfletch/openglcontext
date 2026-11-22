@@ -228,7 +228,13 @@ class _RenderPass(rhi.RenderPassEncoder):
         self._pass.set_pipeline(pipeline.wgpu)
 
     def set_area(self, x: int, y: int, width: int, height: int) -> None:
+        self.set_viewport(x, y, width, height)
+        self.set_scissor(x, y, width, height)
+
+    def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
         self._pass.set_viewport(float(x), float(y), float(width), float(height), 0.0, 1.0)
+
+    def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
         self._pass.set_scissor_rect(int(x), int(y), int(width), int(height))
 
     def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
@@ -297,8 +303,9 @@ class _Readback(rhi.Readback):
         data = bytes(buffer.read_mapped())
         found, at = [], 0
         for format, count in self._reads:
-            found.append(np.frombuffer(data, dtype=_dtype_of(format), count=count, offset=at).reshape(count, -1).copy()
-                        )
+            dtype = _dtype_of(format)
+            found.append(np.frombuffer(data, dtype=dtype, count=count * 4 // np.dtype(dtype).itemsize, offset=at)
+                         .reshape(count, -1).copy())
             at += 4 * count
         self.release()
         return found
@@ -414,12 +421,28 @@ class _Frame(rhi.Frame):
         self.readbacks.append(found)
         return found
 
+    def copy_texture(self, source: rhi.Texture, destination: rhi.Texture, width: int, height: int,
+                     source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
+                     source_level: int = 0, destination_level: int = 0) -> None:
+        assert isinstance(source, _Texture) and isinstance(destination, _Texture)
+        if source.format != destination.format:
+            raise ValueError('a copy needs the same format: %s to %s' % (source.format, destination.format))
+        for texture, (x, y), level in ((source, source_origin, source_level), (destination, destination_origin, destination_level)):
+            if x < 0 or y < 0 or x + width > max(texture.width >> level, 1) or y + height > max(texture.height >> level, 1):
+                raise ValueError('a %dx%d copy at (%d, %d) is outside the %dx%d level'
+                                 % (width, height, x, y, max(texture.width >> level, 1), max(texture.height >> level, 1)))
+        self.encoder.copy_texture_to_texture(
+            {'texture': source.wgpu, 'origin': (*source_origin, 0), 'mip_level': source_level},
+            {'texture': destination.wgpu, 'origin': (*destination_origin, 0), 'mip_level': destination_level},
+            (width, height, 1))
+
     @contextmanager
     def render_pass(
         self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
-        extra_colors: Sequence[rhi.Texture] = (),
+        extra_colors: Sequence[rhi.Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
+        depth_clear: float = 1.0,
     ) -> Iterator[rhi.RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
@@ -435,15 +458,21 @@ class _Frame(rhi.Frame):
             if clear is not None:
                 attachment['clear_value'] = tuple(float(v) for v in clear)
             attachments.append(attachment)
-            for extra in extra_colors:
+            for index, extra in enumerate(extra_colors):
                 assert isinstance(extra, _Texture)
-                attachments.append({**attachment, 'view': extra.view})
+                entry = {**attachment, 'view': extra.view}
+                if index < len(extra_clears):
+                    own = extra_clears[index]
+                    entry['load_op'] = 'load' if own is None else 'clear'
+                    if own is not None:
+                        entry['clear_value'] = tuple(float(v) for v in own)
+                attachments.append(entry)
         depth_attachment = None
         if depth is not None:
             assert isinstance(depth, _Texture)
             depth_attachment = {
                 'view': depth.layer_view(depth_layer) if depth.layers else depth.view,
-                'depth_clear_value': 1.0, 'depth_load_op': 'load' if keep_depth else 'clear',
+                'depth_clear_value': float(depth_clear), 'depth_load_op': 'load' if keep_depth else 'clear',
                 'depth_store_op': 'store',
             }
         encoder = self.encoder.begin_render_pass(

@@ -419,6 +419,10 @@ class ResourceKit:
         """Wait until the driver has finished every command issued on the current context."""
         self.api.glFinish()
 
+    def flush(self) -> None:
+        """Send every command issued on the current context to the GPU, without waiting for it to finish them."""
+        self.api.glFlush()
+
 
 class _ArrayBufferMethods:
     """What :meth:`ResourceKit.array_buffer`'s objects add to the binding's lazily made buffer."""

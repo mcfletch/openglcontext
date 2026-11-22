@@ -145,6 +145,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.shading` (the shader text step),
 :mod:`~OpenGLContext.render.programs` (programs: compile, link, introspection, use),
 :mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
+:mod:`~OpenGLContext.render.targets` (render targets, passes, read-backs, fences and timer queries),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
@@ -528,8 +529,10 @@ The depth mask, depth function, blend function and stencil function that a switc
 are put back by a scope as well.
 
 ``set_viewport``, ``set_scissor`` (a box, or None to switch the test off), ``scissor(x, y, w, h)`` (a scoped
-box) and ``set_blend_color`` are dynamic state: they are set, not remembered, because a window system
-changes the viewport on its own. ``before_change`` is a hook the cache calls before the first call of a change,
+box) and ``set_blend_color`` are dynamic state: they are issued at every call and never skipped, because a window
+system changes the viewport on its own. The cache remembers the last viewport, the scissor test and the
+framebuffer bindings to answer a read without asking the driver; ``forget_framebuffers()`` drops them, and a frame
+does at its start. ``before_change`` is a hook the cache calls before the first call of a change,
 which the shader pass points at its draw queue so that queued draws are made in the state they were queued in.
 
 A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
@@ -539,6 +542,69 @@ activation is given a cache that remembers nothing and issues every call. The ca
 upload thread, which draws through a context that shares objects, makes no state calls.
 
 The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
+
+Render targets and passes
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:mod:`OpenGLContext.render.targets` is what the engine draws into. A ``RenderTarget`` is a set of
+attachments: colour textures or renderbuffers in the order a fragment shader writes them, and one depth
+attachment. Each attachment is a ``TextureTarget`` of ``render.device``, a level and a layer (or a cube face) of
+a texture or renderbuffer. ``render.targets.create_target(colors, depth, label)`` makes one on the current backend,
+``create_renderbuffer(width, height, format, samples)`` makes storage that a pass draws into and no shader samples,
+and ``window_target()`` is the context's window.
+
+A pass begins on a target with the ops that WebGPU's render pass has:
+
+.. code-block:: python
+
+    from OpenGLContext.render import targets
+    from OpenGLContext.render.device import ColorOps, DepthOps, LoadOp, StoreOp
+
+    with target.begin([ColorOps(clear=(0, 0, 0, 1))], DepthOps(), viewport=(0, 0, 512, 512)) as render:
+        ...draw...
+
+``ColorOps`` and ``DepthOps`` say, for an attachment, what happens to its contents at the start (``LoadOp.CLEAR``
+writes the clear value, ``LOAD`` keeps them, ``DONT_CARE`` leaves them undefined) and at the end (``StoreOp.STORE``,
+or ``DISCARD``). ``colors`` has an entry for each colour attachment, one entry for all of them, or none, which keeps
+every attachment; ``depth`` None keeps the depth. A pass clears the whole attachment, whatever the colour mask,
+depth mask and scissor test are. Ending a pass, at the end of the ``with`` block or by ``end()``, puts the framebuffer
+binding and viewport that were in force back, however the block ends; passes nest. On OpenGL ES a ``DISCARD`` store
+invalidates the attachment, which saves a copy on a tiled GPU, and desktop OpenGL ignores it.
+``render.set_viewport``, ``set_scissor`` and ``clear_scissor`` on the pass set a viewport and scissor rectangle in
+texels from the lower left, and ``render.clear(color, depth, stencil)`` clears within the scissor rectangle in the
+middle of a pass, for a view's rectangle.
+
+A GL-family target makes its framebuffer the first time a pass begins on it, attaches what changed since the last
+pass and checks completeness when a texture or format changed: ``TargetIncomplete`` names the status
+(``FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT``, ``FRAMEBUFFER_UNSUPPORTED`` and so on). ``set_color(index, target)``
+and ``set_depth(target)`` retarget a layer, face or level of the same texture with one attach call and no new check,
+which is how a cube map or a shadow-map array is drawn a face or a layer at a time. A pass begin and end ask the driver
+nothing once a frame has asked for the binding and viewport it will restore, and add no work to a draw.
+``target.delete()`` frees the framebuffer in the context that made it, and the attachments are the caller's.
+
+A target reads back what a pass drew. ``read_color(x, y, width, height, attachment, floats)`` and
+``read_depth(x, y, width, height)`` wait for the GPU and answer arrays from the bottom row up.
+``read_points(points, color=1, depth=True)`` copies single texels into pooled staging buffers and answers a
+``Readback``: ``ready()`` polls a fence, ``result()`` waits and answers the texels, ``release()`` gives the buffers
+back. OpenGL ES cannot read depth, so a depth texture is read through the backend's depth probe, and a depth
+renderbuffer reads as 1.0. ``blit(destination, source, target, color=, depth=, filter=)`` copies and scales between
+rectangles of two targets, ``window_target()`` being a valid destination, and is not clipped by the scissor test.
+``render.targets.create_fence()`` answers a ``Fence`` (``ready()``, ``wait(seconds)``, ``delete()``), and
+``create_timer_queries(count)`` answers ``TimerQuery`` objects (``begin()``, ``end()``, ``ready()``,
+``nanoseconds()``) where ``timer_queries_available()`` is true, which is desktop OpenGL.
+``render.resources.flush()`` sends the issued commands to the GPU and ``finish()`` waits for them.
+
+``adopt_target(framebuffer, width, height)`` wraps a framebuffer that another library made, and
+``current_target()`` the one bound to draw to now, so a pass that draws into a target of its own can come back to
+whatever was bound. The window target draws into the default framebuffer, or into
+``render.state.cache().default_framebuffer`` where the toolkit gives the context one of its own.
+
+The WebGPU backend answers the same protocol (``backends/webgpu/targets.py``): ``begin(..., frame=frame)`` records the
+pass in a frame and the pass's ``encoder`` draws, viewports and scissors count from the lower left and are turned
+over for WebGPU, ``read_points(..., frame=frame)`` records its copies in the frame, and ``blit`` is a texture copy
+of equal rectangles. It has no clear in the middle of a pass (begin another pass with a ``CLEAR`` load), no
+read-back of a 24-bit depth format, and ignores ``DISCARD``. The GL and GLES implementation is
+``backends/common/targets.py``, over each backend's binding.
 
 Per-draw matrices
 ~~~~~~~~~~~~~~~~~

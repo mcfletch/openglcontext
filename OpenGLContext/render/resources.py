@@ -50,6 +50,7 @@ __all__ = [
     'delete_vertex_arrays',
     'disable_attribute',
     'finish',
+    'flush',
     'forget_context',
     'new_texture',
     'point_attribute',
@@ -214,6 +215,7 @@ class ResourceBackend(Protocol):
     def texture_deleter(self, name: int) -> Callable[[Any], None]: ...
     def unbind_vertex_array(self) -> None: ...
     def finish(self) -> None: ...
+    def flush(self) -> None: ...
     def supports_image_copy(self) -> bool: ...
     def bind_texture(self, kind: TextureKind, name: int, unit: Optional[int] = None) -> None: ...
     def select_texture_unit(self, unit: int) -> None: ...
@@ -306,6 +308,11 @@ def unbind_vertex_array() -> None:
 def finish() -> None:
     """Wait until the driver has finished every command issued on the current context."""
     _current().finish()
+
+
+def flush() -> None:
+    """Send every command issued on the current context to the GPU, without waiting for it to finish them."""
+    _current().flush()
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:
