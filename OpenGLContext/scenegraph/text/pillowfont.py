@@ -14,7 +14,6 @@ from collections import OrderedDict
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.arrays import vbo
 from OpenGL.GL import (
     GL_COMBINE, GL_COMBINE_ALPHA, GL_COMBINE_RGB, GL_MODELVIEW_MATRIX, GL_MODULATE,
     GL_PREVIOUS, GL_PRIMARY_COLOR, GL_PROJECTION_MATRIX, GL_QUADS, GL_REPLACE,
@@ -32,7 +31,6 @@ from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
 __all__ = ['PillowTextFont', 'PillowTextProvider', 'TextAtlas']
 
-VBO: Any = vbo.VBO
 
 #: The texels along a side of an atlas page.
 PAGE_SIZE = 2048
@@ -286,9 +284,9 @@ class PillowTextFont(font.Font):
                     positions.append((x + cx * self.size, y + cy * self.size, 0.0))
                     texcoords.append((u, v))
             count = len(positions)
-            buffers = (VBO(np.array(positions, 'f')),
-                       VBO(np.tile(np.array((0.0, 0.0, 1.0), 'f'), (count, 1))),
-                       VBO(np.array(texcoords, 'f')))
+            buffers = (resources.array_buffer(np.array(positions, 'f')),
+                       resources.array_buffer(np.tile(np.array((0.0, 0.0, 1.0), 'f'), (count, 1))),
+                       resources.array_buffer(np.array(texcoords, 'f')))
             made.append(_Drawn(page, count, buffers))
         atlas.layouts[key] = made
         while len(atlas.layouts) > KEPT_LAYOUTS:

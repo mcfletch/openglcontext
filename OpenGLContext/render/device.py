@@ -389,6 +389,7 @@ class BufferUsage(enum.Flag):
     PIXEL_PACK = enum.auto()
     PIXEL_UNPACK = enum.auto()
     TEXEL = enum.auto()
+    TRANSFORM_FEEDBACK = enum.auto()
 
 
 class BufferHint(enum.Enum):

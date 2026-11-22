@@ -108,8 +108,7 @@ class TestFinalizerNeverTouchesGL:
 
     def test_del_enqueues_instead_of_deleting(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         queue = []
         gpu = self._gpu(7, queue)
         gpu.__del__()
@@ -118,16 +117,14 @@ class TestFinalizerNeverTouchesGL:
 
     def test_del_without_queue_is_silent(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         gpu = self._gpu(9, None)
         gpu.__del__()                 # no queue attached -> nothing happens, no crash
         assert deleted == []
 
     def test_flush_deletes_queued_ids_once(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         ctx = _FakeContext()
         mode = FakeMode()
         mode.context = ctx
@@ -162,7 +159,7 @@ class TestDefensiveTeardown:
         return gpu
 
     def test_release_swallows_delete_failure(self, monkeypatch):
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("bad ctx")))
         gpu = self._bare_gpu()
         gpu.release()                       # exception is caught
@@ -187,7 +184,7 @@ class TestDefensiveTeardown:
         assert PBRMesh._pending_delete_queue(mode) == []   # can't stash -> empty list
 
     def test_flush_swallows_delete_failure(self, monkeypatch):
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("bad ctx")))
         mode = FakeMode()
         mode.context = _FakeContext()

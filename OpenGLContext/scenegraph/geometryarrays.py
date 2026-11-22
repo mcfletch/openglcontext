@@ -28,15 +28,15 @@ from collections.abc import Iterable
 from typing import Any, NamedTuple, Optional
 
 from OpenGL.GL import (
-    GL_ACTIVE_ATTRIBUTES, GL_FALSE, GL_FLOAT, GL_MAX_VERTEX_ATTRIBS, GL_TRIANGLES,
-    GL_UNSIGNED_SHORT, glGetIntegerv,
-    glBindVertexArray, glDrawArrays, glDrawElements,
-    glEnableVertexAttribArray, glGenVertexArrays, glGetActiveAttrib,
-    glGetProgramiv, glVertexAttribPointer,
+    GL_ACTIVE_ATTRIBUTES, GL_TRIANGLES, GL_UNSIGNED_SHORT,
+    glDrawArrays, glDrawElements, glGetActiveAttrib, glGetProgramiv,
 )
 
 from OpenGLContext import contextresources
 from OpenGLContext.multiview.strategy import draw_arrays, draw_elements
+from OpenGLContext.render import resources
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.scenegraph import vertexsemantics, x3dglsl
 from OpenGLContext.scenegraph.shadergeometry import (
     SHARED_LAYOUT, get_or_build_vao,
@@ -71,15 +71,13 @@ class VertexArray(NamedTuple):
     """One attribute's worth of a buffer: where it is and how to read it."""
 
     buffer: Any
-    """The ``vbo.VBO`` (or buffer name) the values come from."""
+    """The buffer (:func:`~OpenGLContext.render.resources.array_buffer`) the values come from."""
     components: int
-    """Values per vertex."""
-    gl_type: int = GL_FLOAT
+    """Floats per vertex, 1 to 4."""
     stride: int = 0
     """Bytes between consecutive records; 0 means tightly packed."""
     offset: int = 0
     """Bytes from the start of the buffer to the first record."""
-    normalized: bool = False
 
 
 class NamedArray(NamedTuple):
@@ -91,7 +89,7 @@ class NamedArray(NamedTuple):
 
     name: str
     buffer: Any
-    """The ``vbo.VBO`` holding one row of `width` floats a vertex."""
+    """The array buffer holding one row of `width` floats a vertex."""
     width: int
     """Floats a vertex: 1 to 4, 9 for a 3x3 matrix, 16 for a 4x4."""
     locations: int
@@ -102,11 +100,11 @@ _MAX_ATTRIBUTES: dict[Any, int] = {}
 
 
 def max_vertex_attributes() -> int:
-    """``GL_MAX_VERTEX_ATTRIBS`` of the current context, asked once a context"""
+    """The most vertex attributes the current context takes, asked once a context"""
     key = contextresources.context_key()
     found = _MAX_ATTRIBUTES.get(key)
     if found is None:
-        found = _MAX_ATTRIBUTES[key] = int(glGetIntegerv(GL_MAX_VERTEX_ATTRIBS))
+        found = _MAX_ATTRIBUTES[key] = int(RenderCapabilities.detect().limit('max_vertex_attribs', 16) or 16)
     return found
 
 
@@ -130,8 +128,13 @@ def named_layout(entries: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], .
     return x3dglsl.attribute_layout(widths, max_vertex_attributes())
 
 
-def bind_named(arrays: Iterable[NamedArray]) -> None:
-    """Record each named array into the bound vertex array object at its place"""
+#: The format of a row of one to four floats.
+FLOAT_ROWS = (VertexFormat.FLOAT32, VertexFormat.FLOAT32, VertexFormat.FLOAT32X2, VertexFormat.FLOAT32X3,
+           VertexFormat.FLOAT32X4)
+
+
+def bind_named(arrays: Iterable[NamedArray], vao: resources.VertexArrayObject) -> None:
+    """Record each named array into ``vao`` at its place"""
     arrays = list(arrays)
     places = dict(named_layout((entry.name, entry.locations) for entry in arrays))
     for entry in arrays:
@@ -139,11 +142,9 @@ def bind_named(arrays: Iterable[NamedArray]) -> None:
         if start is None:
             continue
         columns = entry.width // entry.locations
-        entry.buffer.bind()
         for column in range(entry.locations):
-            glEnableVertexAttribArray(start + column)
-            glVertexAttribPointer(start + column, columns, GL_FLOAT, GL_FALSE, entry.width * 4,
-                                  entry.buffer + column * columns * 4)
+            vao.attribute(start + column, entry.buffer, FLOAT_ROWS[columns], entry.width * 4,
+                          column * columns * 4)
         entry.buffer.unbind()
 
 
@@ -247,7 +248,7 @@ def bind_geometry(
     arrays: GeometryArrays,
     owner: Any = None,
     program: Optional[int] = None,
-) -> Optional[int]:
+) -> Optional[resources.VertexArrayObject]:
     """Return a vertex array object describing ``arrays``.
 
     Cached on ``owner`` when one is given, keyed by the identity of the buffers
@@ -256,17 +257,11 @@ def bind_geometry(
     every conforming one; ``program`` is here only so that a caller which has
     the program can have its inputs checked (:func:`report_missing_inputs`).
     """
-    def build() -> None:
+    def build(vao: resources.VertexArrayObject) -> None:
         for semantic, entry in arrays.arrays.items():
-            location = vertexsemantics.location(semantic)
-            entry.buffer.bind()
-            glEnableVertexAttribArray(location)
-            glVertexAttribPointer(
-                location, entry.components, entry.gl_type,
-                entry.normalized and 1 or GL_FALSE, entry.stride,
-                entry.buffer + entry.offset,
-            )
-        bind_named(arrays.named)
+            vao.attribute(vertexsemantics.location(semantic), entry.buffer, FLOAT_ROWS[entry.components],
+                          entry.stride, entry.offset)
+        bind_named(arrays.named, vao)
         if arrays.indices is not None:
             # The element-array binding is recorded in the vertex array object.
             arrays.indices.bind()
@@ -278,16 +273,16 @@ def bind_geometry(
             owner, program or 0, arrays.buffers(), build,
             layout_key=SHARED_LAYOUT)
         if cached is not None:
-            return int(cached)
+            return cached
     # No owner to cache on (or the owner refused): a transient object, which the
     # caller deletes.
-    vao = glGenVertexArrays(1)
-    glBindVertexArray(vao)
+    vao = resources.create_vertex_array()
+    vao.bind()
     try:
-        build()
+        build(vao)
     finally:
-        glBindVertexArray(0)
-    return int(vao)
+        vao.unbind()
+    return vao
 
 
 def draw_geometry(arrays: GeometryArrays, mode: Any = None) -> None:
@@ -335,11 +330,11 @@ def render_geometry(
         mode=mode, node=owner, where=where)
     from OpenGLContext.scenegraph.winding import apply_winding_cull
     apply_winding_cull(mode, ccw, solid)
-    glBindVertexArray(vao)
+    vao.bind()
     try:
         draw_geometry(arrays, mode)
     finally:
-        glBindVertexArray(0)
+        vao.unbind()
     return True
 
 

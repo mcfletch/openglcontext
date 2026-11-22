@@ -229,14 +229,15 @@ def test_free_render_data_deletes_real_objects():
     (render_data,) = bg._render_data.values()
     tex, vert_vbo, index_vbo, _program, _locations, vao = render_data
     names = [int(vert_vbo), int(index_vbo)]
-    assert glIsTexture(tex) and glIsVertexArray(vao)
+    tex_name, vao_name = tex.id, vao.id
+    assert glIsTexture(tex_name) and glIsVertexArray(vao_name)
     assert all(glIsBuffer(name) for name in names)
 
     H._free_render_data(render_data)
     bg._render_data = {}
 
-    assert not glIsTexture(tex)
-    assert not glIsVertexArray(vao)
+    assert not glIsTexture(tex_name)
+    assert not glIsVertexArray(vao_name)
     assert not any(glIsBuffer(name) for name in names)
 
 

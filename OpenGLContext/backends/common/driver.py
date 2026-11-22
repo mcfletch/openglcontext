@@ -15,6 +15,7 @@ LIMITS: tuple[tuple[str, str], ...] = (
     ('max_color_attachments', 'GL_MAX_COLOR_ATTACHMENTS'),
     ('max_draw_buffers', 'GL_MAX_DRAW_BUFFERS'),
     ('max_samples', 'GL_MAX_SAMPLES'),
+    ('max_vertex_attribs', 'GL_MAX_VERTEX_ATTRIBS'),
     ('max_texture_buffer_size', 'GL_MAX_TEXTURE_BUFFER_SIZE'),
 )
 

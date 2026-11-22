@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.gpuupload import UploadThread
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.testing.glcontext import profile_unavailable
@@ -28,9 +29,10 @@ def core():
 
 @pytest.fixture
 def counted(monkeypatch):
-    """The threads that put data in a buffer: each ``VBO`` the meshes make is counted as it copies"""
+    """The threads that put data in a buffer: each array buffer the meshes make is counted as it copies"""
     copies = []
-    base = pbrmesh.VBO
+    kit = render_backend.current_gl().resource_kit
+    base = kit.array_buffer_class
 
     class Counting(base):  # type: ignore[valid-type,misc]  # the class vbo.VBO resolved to
         def copy_data(self):
@@ -38,7 +40,7 @@ def counted(monkeypatch):
                 copies.append(threading.get_ident())
             return super().copy_data()
 
-    monkeypatch.setattr(pbrmesh, 'VBO', Counting)
+    monkeypatch.setattr(kit, 'array_buffer_class', Counting)
     return copies
 
 

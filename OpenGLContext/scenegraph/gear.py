@@ -1,7 +1,7 @@
 """Gear node for use in geometry attribute of Shapes"""
 from vrml import cache
 from OpenGLContext.arrays import *
-from OpenGL.arrays import vbo
+from OpenGLContext.render import resources
 from typing import Any
 from OpenGL.GL import *
 from OpenGL.GLUT import glutSolidTeapot, glutWireTeapot
@@ -9,10 +9,6 @@ from vrml.vrml97 import nodetypes
 from vrml import node, field, fieldtypes
 from OpenGLContext import displaylist
 
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
 
 
 class Gear( nodetypes.Geometry, node.Node ):
@@ -81,8 +77,8 @@ class Gear( nodetypes.Geometry, node.Node ):
             return None
 
         # Create VBOs
-        vertex_vbo = VBO(array(vertices, 'f'))
-        normal_vbo = VBO(array(normals, 'f'))
+        vertex_vbo = resources.array_buffer(array(vertices, 'f'))
+        normal_vbo = resources.array_buffer(array(normals, 'f'))
 
         shader_data = (vertex_vbo, normal_vbo, len(vertices))
         holder = mode.cache.holder(self, shader_data, 'shader_gear')

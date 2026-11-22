@@ -20,7 +20,6 @@ sibling modules, re-exported below so ``nurbs.X`` resolves:
 """
 
 import logging
-from ctypes import c_void_p
 
 import numpy as np
 from opengl_extrusions.nurbs import NurbsError, curve_points
@@ -28,12 +27,13 @@ from vrml.vrml97 import nurbs, nodetypes
 from vrml import field, protofunctions
 
 from OpenGL.GL import *
-from OpenGL.arrays import vbo
 from typing import Any, Optional, cast
 
 log = logging.getLogger(__name__)
 from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 from OpenGLContext.scenegraph.shadergeometry import (
@@ -60,9 +60,6 @@ from OpenGLContext.scenegraph.nurbstess import (
     report,
     tessellate_surface,
 )
-
-
-VBO = vbo.VBO
 
 
 # Distance-LOD sampling rate per level. Level 0 is None -> keep the node's own
@@ -235,18 +232,11 @@ class _SurfaceRenderer(object):
         # change makes new buffers, which rebuilds the VAO, and so does a change
         # of whether the surface carries colours, since that is what the
         # interleaved stride depends on.
-        def _bind_attributes() -> None:
-            vertices.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(vertex_offset))
-            glEnableVertexAttribArray(LOC_NORMAL)
-            glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(normal_offset))
+        def _bind_attributes(vao: resources.VertexArrayObject) -> None:
+            vao.attribute(LOC_POSITION, vertices, VertexFormat.FLOAT32X3, stride, vertex_offset)
+            vao.attribute(LOC_NORMAL, vertices, VertexFormat.FLOAT32X3, stride, normal_offset)
             if has_colors and color_offset is not None:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 4, GL_FLOAT, GL_FALSE, stride,
-                                      c_void_p(color_offset))
+                vao.attribute(LOC_COLOR, vertices, VertexFormat.FLOAT32X4, stride, color_offset)
             # The element buffer belongs to the VAO too, so it stays bound.
             indices.bind()
 
@@ -255,21 +245,21 @@ class _SurfaceRenderer(object):
                 self, program, (vertices, indices, bool(has_colors)),
                 _bind_attributes, layout_key=SHARED_LAYOUT)
             if vao is not None:
-                glBindVertexArray(vao)
+                vao.bind()
                 try:
                     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
                 finally:
-                    glBindVertexArray(0)
+                    vao.unbind()
             else:
                 # Owner can't hold a cache -> transient VAO (rare fallback).
-                transient = glGenVertexArrays(1)
-                glBindVertexArray(transient)
+                transient = resources.create_vertex_array()
+                transient.bind()
                 try:
-                    _bind_attributes()
+                    _bind_attributes(transient)
                     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
                 finally:
-                    glBindVertexArray(0)
-                    glDeleteVertexArrays(1, np.array([transient], dtype=np.uint32))
+                    transient.unbind()
+                    transient.delete()
         finally:
             if frame_lights is not None:
                 frameblocks.restore_lights(frame_lights, before=shader_program.flushDraws)
@@ -663,14 +653,10 @@ class NurbsCurve(nurbs.NurbsCurve):
             stride = 12
         curve_vbo = self._curve_vbo(interleaved)
 
-        def _bind_attributes() -> None:
-            curve_vbo.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
+        def _bind_attributes(vao: resources.VertexArrayObject) -> None:
+            vao.attribute(LOC_POSITION, curve_vbo, VertexFormat.FLOAT32X3, stride, 0)
             if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      c_void_p(12))
+                vao.attribute(LOC_COLOR, curve_vbo, VertexFormat.FLOAT32X3, stride, 12)
             curve_vbo.unbind()
 
         try:
@@ -678,20 +664,20 @@ class NurbsCurve(nurbs.NurbsCurve):
                 self, program, (curve_vbo, has_colors), _bind_attributes,
                 layout_key=SHARED_LAYOUT)
             if vao is not None:
-                glBindVertexArray(vao)
+                vao.bind()
                 try:
                     glDrawArrays(GL_LINE_STRIP, 0, len(points))
                 finally:
-                    glBindVertexArray(0)
+                    vao.unbind()
             else:
-                transient = glGenVertexArrays(1)
-                glBindVertexArray(transient)
+                transient = resources.create_vertex_array()
+                transient.bind()
                 try:
-                    _bind_attributes()
+                    _bind_attributes(transient)
                     glDrawArrays(GL_LINE_STRIP, 0, len(points))
                 finally:
-                    glBindVertexArray(0)
-                    glDeleteVertexArrays(1, np.array([transient], dtype=np.uint32))
+                    transient.unbind()
+                    transient.delete()
         finally:
             shader_program.use(lit=True)
         return 1
@@ -700,7 +686,7 @@ class NurbsCurve(nurbs.NurbsCurve):
         """The curve's vertex buffer, re-uploaded only when its points change."""
         held = getattr(self, '_curve_gpu', None)
         if held is None or held.data.shape != interleaved.shape:
-            held = VBO(interleaved)
+            held = resources.array_buffer(interleaved)
             try:
                 self._curve_gpu = held
             except (AttributeError, TypeError):

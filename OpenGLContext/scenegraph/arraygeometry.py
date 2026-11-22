@@ -6,11 +6,8 @@ from ..arrays import *
 from . import polygonsort
 from .. import triangleutilities
 from .winding import apply_winding_cull
-from OpenGL.arrays import vbo
+from ..render import resources
 import logging
-
-
-VBO = vbo.VBO
 
 
 log = logging.getLogger( __name__ )
@@ -97,21 +94,21 @@ class ArrayGeometry(object):
             (a.shape[-1] if a is not None and len(a) else 0)
             for a in (vertexArray, colorArray, normalArray, textureCoordinateArray)
         )
-        if vbo.get_implementation():
+        if resources.array_buffers_available():
             log.debug( "VBO implementation available" )
             if vertexArray is not None and len(vertexArray):
-                vertexArray = VBO( vertexArray )
+                vertexArray = resources.array_buffer( vertexArray )
             if colorArray is not None and len(colorArray):
-                colorArray = VBO( colorArray )
+                colorArray = resources.array_buffer( colorArray )
             if normalArray is not None and len(normalArray):
-                normalArray = VBO( normalArray )
+                normalArray = resources.array_buffer( normalArray )
             if textureCoordinateArray is not None and len(textureCoordinateArray):
-                textureCoordinateArray = VBO( textureCoordinateArray )
+                textureCoordinateArray = resources.array_buffer( textureCoordinateArray )
             if tangentArray is not None and len(tangentArray):
-                tangentArray = VBO( ascontiguousarray( tangentArray, 'f' ) )
+                tangentArray = resources.array_buffer( ascontiguousarray( tangentArray, 'f' ) )
         from .geometryarrays import NamedArray
         self.named = tuple(
-            NamedArray(name, VBO(ascontiguousarray(values, 'f')), values.shape[1], locations)
+            NamedArray(name, resources.array_buffer(ascontiguousarray(values, 'f')), values.shape[1], locations)
             for name, values, locations in vertexAttributes)
         if count < 0:
             count = len (vertexArray)

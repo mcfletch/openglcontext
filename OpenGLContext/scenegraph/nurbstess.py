@@ -44,14 +44,8 @@ from opengl_extrusions.nurbs import (
     NurbsError, normals_at, surface_at, surface_grid, surface_points,
 )
 
-from OpenGL.arrays import vbo
-from OpenGL.GL import GL_ELEMENT_ARRAY_BUFFER
-
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
-
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage
 
 log = logging.getLogger(__name__)
 
@@ -420,9 +414,7 @@ def build_surface_vbo(
     """
     if not tessellation.triangle_count:
         return None, None, 0, False
-    vertices = VBO(interleave(tessellation))
-    indices = VBO(
-        tessellation.indices.astype(np.uint32, copy=False).ravel(),
-        target=GL_ELEMENT_ARRAY_BUFFER,
-    )
+    vertices = resources.array_buffer(interleave(tessellation))
+    indices = resources.array_buffer(
+        tessellation.indices.astype(np.uint32, copy=False).ravel(), BufferUsage.INDEX)
     return vertices, indices, tessellation.index_count, tessellation.colors is not None

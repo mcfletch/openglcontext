@@ -8,16 +8,14 @@ from OpenGLContext.scenegraph import coordinatebounded, coordinates
 from OpenGLContext import triangleutilities
 from OpenGLContext.scenegraph import polygonsort
 from OpenGLContext.scenegraph.winding import apply_winding_cull
-from OpenGL.arrays import vbo
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage
 
 from OpenGL.GL import *
 from OpenGLContext.arrays import *
 import logging
 
 
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
 
 
 log = logging.getLogger(__name__)
@@ -320,9 +318,8 @@ class IndexedPolygons(
         """Element-array VBO of the triangle index, cached and index-versioned."""
         ivbo = mode.cache.getData(self, key="shader_index")
         if ivbo is None:
-            ivbo = VBO(
-                ascontiguousarray(self._triangle_index(mode), "I"),
-                target="GL_ELEMENT_ARRAY_BUFFER")
+            ivbo = resources.array_buffer(
+                ascontiguousarray(self._triangle_index(mode), "I"), BufferUsage.INDEX)
             holder = mode.cache.holder(self, ivbo, key="shader_index")
             for name in ("index", "polygonSides"):
                 holder.depend(self, name)
@@ -423,7 +420,7 @@ class IndexedPolygons(
         pointer calls have to be handed client memory, so the arrays go into a
         plain :class:`Holder` as they are.
         """
-        if not vbo.get_implementation():
+        if not resources.array_buffers_available():
             vbos = Holder()
             for fieldName, attr in self.NODE_FIELDS:
                 value = self._values(fieldName, attr)
@@ -439,7 +436,7 @@ class IndexedPolygons(
                 fieldNode = getattr(self, fieldName)
                 value = self._values(fieldName, attr)
                 if value is not None:
-                    setattr(vbos, fieldName, VBO(value))
+                    setattr(vbos, fieldName, resources.array_buffer(value))
                     # TODO: this is *way* too general, as it will
                     # cause the *entire* set of VBOs to be discarded
                     # and recreated whenever *anything* changes!
@@ -455,5 +452,5 @@ class IndexedPolygons(
                 self._values('coord', 'point'), getattr(self.normal, 'vector', None),
                 getattr(self.texCoord, 'point', None), self._triangle_index(mode))
             if tangents is not None:
-                vbos.tangent = VBO(tangents)
+                vbos.tangent = resources.array_buffer(tangents)
         return vbos

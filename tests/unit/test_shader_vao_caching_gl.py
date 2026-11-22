@@ -29,14 +29,14 @@ try:
     import glfw
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
-    from OpenGLContext.scenegraph import shadergeometry
+    from OpenGLContext.render import resources
 
     counter = {'gen': 0}
-    _real_gen = shadergeometry.glGenVertexArrays
+    _real_gen = resources.create_vertex_array
     def counting_gen(*a, **k):
         counter['gen'] += 1
         return _real_gen(*a, **k)
-    shadergeometry.glGenVertexArrays = counting_gen
+    resources.create_vertex_array = counting_gen
 
     class C(Base):
         def OnInit(self):

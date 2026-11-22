@@ -12,7 +12,8 @@ only sets up the VAO and issues the draw.
 """
 from __future__ import annotations
 
-from OpenGLContext.render import immediate
+from OpenGLContext.render import immediate, resources
+from OpenGLContext.render.device import BufferUsage
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
@@ -20,15 +21,11 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN, GL_POINTS, GL_FLOAT, GL_FALSE, GL_UNSIGNED_INT,
+    GL_TRIANGLES, GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN, GL_POINTS, GL_UNSIGNED_INT,
     GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP,
-    GL_ELEMENT_ARRAY_BUFFER, GL_CCW, GL_CW,
-    glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays,
-    glEnableVertexAttribArray, glVertexAttribPointer,
-    glDrawElements, glDrawArrays, glBufferSubData,
+    GL_CCW, GL_CW,
+    glDrawElements, glDrawArrays,
 )
-from OpenGL import dispatch
-from OpenGL.arrays import vbo
 from pydispatch import dispatcher
 from vrml import node, field
 from vrml.x3d import nodes as x3d
@@ -36,20 +33,15 @@ from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph import vertexsemantics
 from OpenGLContext.scenegraph.geometryarrays import (
-    GeometryArrays, NamedArray, VertexArray, bind_named, report_missing_inputs,
+    FLOAT_ROWS, GeometryArrays, NamedArray, VertexArray, bind_named, report_missing_inputs,
 )
-
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
 
 
 @dataclass(eq=False)
 class _Buffers:
     """The buffers of a mesh: its index buffer, one for each attribute it has, and those a shader reads by name
 
-    Made without GL (:func:`_make_buffers`): a ``VBO`` makes its buffer and fills it the first time it is
+    Made without GL (:func:`_make_buffers`): an array buffer makes its GL buffer and fills it the first time it is
     bound, on whichever thread binds it, so a mesh's buffers can be bound once on an upload thread and
     again, with nothing to copy, on the render thread.
     """
@@ -81,16 +73,16 @@ class _Prepared:
 def _make_buffers(mesh: Any) -> _Buffers:
     """The buffers ``mesh`` is drawn from, with none made in the GL yet"""
     indexed = mesh.indices is not None
-    buffers = _Buffers(VBO(mesh.indices, target=GL_ELEMENT_ARRAY_BUFFER) if indexed else None)
+    buffers = _Buffers(resources.array_buffer(mesh.indices, BufferUsage.INDEX) if indexed else None)
     for name, semantic, size in _MeshGPU._ATTRS:
         # Optional attributes (e.g. a second UV set) may be absent on simpler
         # mesh types such as the quadric/IFS _ArrayMesh; treat missing as None.
         data = getattr(mesh, name, None)
         if data is not None:
-            buffers.attributes.append((name, semantic, size, VBO(data)))
+            buffers.attributes.append((name, semantic, size, resources.array_buffer(data)))
     #: The vertex attributes a shader reads by name, each in a buffer of its own.
     buffers.named = tuple(
-        NamedArray(name, VBO(values), values.shape[1], locations)
+        NamedArray(name, resources.array_buffer(values), values.shape[1], locations)
         for name, values, locations in getattr(mesh, 'vertex_attributes', ()))
     return buffers
 
@@ -98,10 +90,10 @@ def _make_buffers(mesh: Any) -> _Buffers:
 class _MeshGPU(object):
     """Per-context GPU resources for a :class:`PBRMesh` (built once, reused).
 
-    Builds the VBOs and a Vertex Array Object that records the attribute
+    Builds the array buffers and a vertex array that records the attribute
     pointers and (for indexed meshes) the element-buffer binding, so drawing a
-    frame is just ``glBindVertexArray`` + a draw call. Held by the scenegraph
-    cache; the buffers are released by ``vbo.VBO`` finalisers when this object is
+    frame is just binding the vertex array and a draw call. Held by the scenegraph
+    cache; the buffers are released by their own finalisers when this object is
     collected, and the VAO id is freed in ``release``.
     """
 
@@ -132,6 +124,8 @@ class _MeshGPU(object):
         #: The VAO's name, or 0 -- which is what GL itself means by "none", and
         #: what this holds once the object has been released.
         self.vao: int = 0
+        #: The vertex array object whose name :attr:`vao` is; None for a pooled mesh and once released.
+        self.vertex_array: Optional[resources.VertexArrayObject] = None
         # Persistent instanced-draw resources, built lazily by the instancing
         # module's draw path and reused across frames (no per-frame VAO/VBO churn).
         # The instance VBO is a self-finalizing vbo.VBO; the VAO id is reclaimed
@@ -173,12 +167,12 @@ class _MeshGPU(object):
 
         self.named = buffers.named
 
-        self.vao = glGenVertexArrays(1)
-        glBindVertexArray(self.vao)
-        self._bind_attributes()
+        vertex_array = self.vertex_array = resources.create_vertex_array()
+        self.vao = vertex_array.id
+        self._bind_attributes(vertex_array)
         if self.idx_vbo is not None:
-            self.idx_vbo.bind()  # recorded in the VAO's element-buffer binding
-        glBindVertexArray(0)
+            vertex_array.set_index_buffer(self.idx_vbo)  # recorded in the VAO's element-buffer binding
+        vertex_array.unbind()
         for buf, _loc, _size in self.attr_layout:
             buf.unbind()
         if self.idx_vbo is not None:
@@ -193,7 +187,7 @@ class _MeshGPU(object):
         prepared = getattr(mesh, '_prepared', None)
         if prepared is not None:
             mesh._prepared = None
-            if prepared.identity is dispatch.context_identity():
+            if prepared.identity is resources.context_identity():
                 found: _Buffers = prepared.buffers
                 return found
         return _make_buffers(mesh)
@@ -251,12 +245,10 @@ class _MeshGPU(object):
             index_type=GL_UNSIGNED_INT,
         )
 
-    def _bind_attributes(self) -> None:
+    def _bind_attributes(self, vertex_array: resources.VertexArrayObject) -> None:
         for buf, loc, size in self.attr_layout:
-            buf.bind()
-            glEnableVertexAttribArray(loc)
-            glVertexAttribPointer(loc, size, GL_FLOAT, GL_FALSE, 0, None)
-        bind_named(self.named)
+            vertex_array.attribute(loc, buf, FLOAT_ROWS[size])
+        bind_named(self.named, vertex_array)
 
     def _draw_elements(self, mode: Any = None) -> None:
         from OpenGLContext.multiview.strategy import draw_arrays, draw_elements
@@ -277,16 +269,8 @@ class _MeshGPU(object):
             if data is None:
                 continue
             array = np.ascontiguousarray(data, dtype=np.float32)
-            if buf.copied and buf.size == array.nbytes:
-                # The same size as the store the buffer has: written into it, not made again.
-                # set_array holds the array; copied says the card has it, so bind copies nothing.
-                buf.set_array(array)
-                buf.copied = True
-                buf.bind()
-                glBufferSubData(buf.target, 0, array.nbytes, array)
-            else:
-                buf.set_array(array)
-                buf.bind()      # pushes the new data to the existing buffer id
+            # The same size as the store the buffer has is written into it, not made again.
+            buf.update(array)
             buf.unbind()
 
     def draw(self, mode: Any = None) -> None:
@@ -308,7 +292,9 @@ class _MeshGPU(object):
             return
         if queue is not None and queue.slots:
             queue.flush()
-        glBindVertexArray(self.vao)
+        vertex_array = self.vertex_array
+        assert vertex_array is not None, 'a mesh with buffers of its own has a vertex array'
+        vertex_array.bind()
         if self.draw_mode == GL_POINTS:
             # let the vertex shader's gl_PointSize take effect (core profile)
             immediate.set_program_point_size(True)
@@ -316,7 +302,7 @@ class _MeshGPU(object):
             immediate.set_program_point_size(False)
         else:
             self._draw_elements(mode)
-        glBindVertexArray(0)
+        vertex_array.unbind()
 
     def release(self) -> None:
         """Delete the VAOs now, and give back the pool ranges. Only safe when the owning context is current."""
@@ -328,10 +314,11 @@ class _MeshGPU(object):
             vao = getattr(self, attr, None)
             if vao:
                 try:
-                    glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                    resources.delete_vertex_arrays([vao])
                 except Exception:
                     pass
                 setattr(self, attr, empty)
+        self.vertex_array = None
 
     def __del__(self) -> None:
         # Never call GL from a finalizer: GC can run this with no current context
@@ -1037,7 +1024,7 @@ class PBRMesh(x3d.X3DGeometryNode):
             made = [(mesh, _make_buffers(mesh)) for mesh in todo]
             for _mesh, buffers in made:
                 buffers.upload()
-            identity = dispatch.context_identity()
+            identity = resources.context_identity()
             for mesh, buffers in made:
                 mesh._prepared = _Prepared(buffers, identity)
             return len(made)
@@ -1114,7 +1101,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         ids, q[:] = q[:], []
         for vao in ids:
             try:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                resources.delete_vertex_arrays([vao])
             except Exception:
                 pass
 
@@ -1243,8 +1230,8 @@ class PBRMesh(x3d.X3DGeometryNode):
                 positions = np.ascontiguousarray(posed, dtype=np.float32)
             if posed_normals is not None:
                 normals = np.ascontiguousarray(posed_normals, dtype=np.float32)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
-        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, 0)
+        resources.unbind_buffer(BufferUsage.VERTEX)
+        resources.unbind_buffer(BufferUsage.INDEX)
         arrays = [GL.GL_VERTEX_ARRAY]
         GL.glVertexPointer(3, GL.GL_FLOAT, 0, positions)
         if normals is not None:

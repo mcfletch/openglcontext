@@ -17,7 +17,8 @@ the frame costs far fewer triangles.  A scene that wants a particular density --
 a coarse mesh whose facets are meant to be seen, or one sized to match a
 technique's tolerances -- sets the ``steps`` field and takes distance out of it.
 """
-from OpenGLContext.render import immediate
+from OpenGLContext.render import immediate, resources
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -25,7 +26,7 @@ from OpenGL.GL import *
 from vrml.vrml97 import nodetypes
 from vrml import node, field
 import numpy as np
-import ctypes
+
 import logging
 
 from OpenGLContext import contextresources
@@ -354,41 +355,29 @@ class Teapot(nodetypes.Geometry, node.Node):
             )
             stride = FLOATS_PER_VERTEX * 4
 
-            def make(array: Any) -> tuple[Any, Any, int]:
+            def make(array: Any) -> tuple[Any, int]:
                 count = len(array) // FLOATS_PER_VERTEX
                 if count == 0:
-                    return None, None, 0
-                vao = glGenVertexArrays(1)
-                glBindVertexArray(vao)
-                buf = glGenBuffers(1)
-                glBindBuffer(GL_ARRAY_BUFFER, buf)
-                glBufferData(GL_ARRAY_BUFFER, array.nbytes, array, GL_STATIC_DRAW)
+                    return None, 0
+                vao = resources.create_vertex_array()
+                buf = resources.create_buffer(BufferUsage.VERTEX, data=array)
                 # Interleaved T2F_N3F_V3F: texcoord@0, normal@8, position@20 bytes.
-                glEnableVertexAttribArray(LOC_TEXCOORD)
-                glVertexAttribPointer(LOC_TEXCOORD, 2, GL_FLOAT, GL_FALSE, stride, None)
-                glEnableVertexAttribArray(LOC_NORMAL)
-                glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(8))
-                glEnableVertexAttribArray(LOC_POSITION)
-                glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(20))
+                vao.attribute(LOC_TEXCOORD, buf, VertexFormat.FLOAT32X2, stride, 0)
+                vao.attribute(LOC_NORMAL, buf, VertexFormat.FLOAT32X3, stride, 8)
+                vao.attribute(LOC_POSITION, buf, VertexFormat.FLOAT32X3, stride, 20)
                 # Tangents in their own VBO, for PBR normal/bump mapping; the lit
                 # shader does not declare the input and ignores it.
-                tangents = compute_tangents(array)
-                tbuf = glGenBuffers(1)
-                glBindBuffer(GL_ARRAY_BUFFER, tbuf)
-                glBufferData(GL_ARRAY_BUFFER, tangents.nbytes, tangents, GL_STATIC_DRAW)
-                glEnableVertexAttribArray(LOC_TANGENT)
-                glVertexAttribPointer(LOC_TANGENT, 4, GL_FLOAT, GL_FALSE, 0, None)
-                glBindVertexArray(0)
-                return vao, buf, count
+                tbuf = resources.create_buffer(BufferUsage.VERTEX, data=compute_tangents(array))
+                vao.attribute(LOC_TANGENT, tbuf, VertexFormat.FLOAT32X4)
+                vao.unbind()
+                buf.unbind()
+                return vao, count
 
-            base_vao, base_vbo, base_count = make(base_array)
-            lid_vao, lid_vbo, lid_count = make(lid_array)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
+            base_vao, base_count = make(base_array)
+            lid_vao, lid_count = make(lid_array)
             # One record shape from both branches: the failure record below
             # writes the same keys, so nothing reading one has to know which
-            # branch wrote it.  The VBO names are not kept -- they die with the
+            # branch wrote it.  The buffers are not kept; their names die with the
             # context, and storing a name nothing manages invites the belief
             # that something does.
             cls._buffers[key] = {
@@ -468,9 +457,9 @@ class Teapot(nodetypes.Geometry, node.Node):
     def _draw_shader_array(vao: Any, count: int) -> None:
         if vao is None or count == 0:
             return
-        glBindVertexArray(vao)
+        vao.bind()
         glDrawArrays(GL_TRIANGLES, 0, count)
-        glBindVertexArray(0)
+        vao.unbind()
 
     # -- bounding volume ---------------------------------------------------
     def _mesh_aabb(self) -> Optional[tuple[Any, Any]]:

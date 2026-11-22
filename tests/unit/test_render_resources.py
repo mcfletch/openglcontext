@@ -341,6 +341,12 @@ class TestTextures:
         backend.select_texture_unit(0)
         assert backend.active_texture_unit() == 0
 
+    def test_the_size_of_a_level_is_asked_by_name(self, backend):
+        texture = backend.create_texture(TextureDescription(8, 4, TextureFormat.RGBA8_UNORM, SAMPLED, mip_levels=3))
+        assert backend.texture_level_size(TextureKind.TEXTURE_2D, texture.id) == (8, 4)
+        assert backend.texture_level_size(TextureKind.TEXTURE_2D, texture.id, 1) == (4, 2)
+        assert backend.bound_texture(TextureKind.TEXTURE_2D) == 0
+
     def test_texels_are_copied_between_textures_on_the_gpu(self, backend):
         description = TextureDescription(4, 4, TextureFormat.RGBA8_UNORM, SAMPLED | TextureUsage.RENDER)
         source, destination = backend.create_texture(description), backend.create_texture(description)
@@ -621,3 +627,54 @@ class TestArrayBuffers:
         assert backend.array_buffers_available() is True
         assert resources.array_buffers_available() is True
         assert resources.array_buffer(b'\0\0\0\0').size == 4
+
+
+class TestVertexArraysOverArrayBuffers:
+    def test_an_attribute_and_the_indices_are_taken_from_array_buffers(self, backend, api):
+        vao = backend.create_vertex_array()
+        vertices = backend.array_buffer(np.zeros(12, dtype=np.float32))
+        indices = backend.array_buffer(np.arange(3, dtype=np.uint32), BufferUsage.INDEX)
+        vao.attribute(2, vertices, VertexFormat.FLOAT32X3, 12)
+        vao.set_index_buffer(indices)
+        vao.unbind()
+        vertices.unbind()
+        vao.bind()
+        assert int(api.glGetIntegerv(api.GL_ELEMENT_ARRAY_BUFFER_BINDING)) != 0
+        assert first(api.glGetVertexAttribiv(2, api.GL_VERTEX_ATTRIB_ARRAY_ENABLED)) == 1
+        vao.unbind()
+
+
+class TestBoundAttributes:
+    def test_an_attribute_is_pointed_at_the_bound_buffer_and_disabled(self, backend, api):
+        vao = backend.create_vertex_array()
+        buffer = backend.create_buffer(BufferUsage.VERTEX, size=96)
+        vao.bind()
+        buffer.bind()
+        backend.point_attribute(3, VertexFormat.FLOAT32X2, 8, 0, divisor=1)
+        assert first(api.glGetVertexAttribiv(3, api.GL_VERTEX_ATTRIB_ARRAY_ENABLED)) == 1
+        assert first(api.glGetVertexAttribiv(3, api.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING)) == buffer.id
+        assert first(api.glGetVertexAttribiv(3, api.GL_VERTEX_ATTRIB_ARRAY_DIVISOR)) == 1
+        backend.disable_attribute(3)
+        assert first(api.glGetVertexAttribiv(3, api.GL_VERTEX_ATTRIB_ARRAY_ENABLED)) == 0
+        vao.unbind()
+
+    def test_unbind_buffer_binds_none_to_the_usages_target(self, backend, api):
+        buffer = backend.create_buffer(BufferUsage.VERTEX, size=8)
+        buffer.bind()
+        backend.unbind_buffer(BufferUsage.VERTEX)
+        assert int(api.glGetIntegerv(api.GL_ARRAY_BUFFER_BINDING)) == 0
+        resources.unbind_buffer(BufferUsage.VERTEX)
+
+    def test_a_texel_buffer_is_attached_from_an_array_buffer(self, backend):
+        if not RenderCapabilities.detect().has('texture_buffer'):
+            pytest.skip('no texel buffers on this context')
+        buffer = backend.array_buffer(np.arange(4, dtype=np.float32), BufferUsage.TEXEL)
+        texture = backend.new_texture(TextureKind.TEXEL_BUFFER)
+        texture.attach_buffer(buffer, TextureFormat.R32_FLOAT)
+        assert texture.format is TextureFormat.R32_FLOAT
+
+    def test_a_transform_feedback_buffer_binds_its_own_target(self, backend, api):
+        buffer = backend.create_buffer(BufferUsage.TRANSFORM_FEEDBACK, size=16)
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING)) == buffer.id
+        buffer.unbind()

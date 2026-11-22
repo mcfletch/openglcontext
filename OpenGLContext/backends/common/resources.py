@@ -32,7 +32,8 @@ __all__ = ['Buffer', 'ResourceKit', 'Sampler', 'Texture', 'VertexArray']
 #: buffer binds as one wherever it is also something else.
 _TARGET_ORDER = (
     BufferUsage.INDEX, BufferUsage.INDIRECT, BufferUsage.UNIFORM, BufferUsage.STORAGE,
-    BufferUsage.PIXEL_PACK, BufferUsage.PIXEL_UNPACK, BufferUsage.TEXEL, BufferUsage.VERTEX,
+    BufferUsage.PIXEL_PACK, BufferUsage.PIXEL_UNPACK, BufferUsage.TEXEL, BufferUsage.TRANSFORM_FEEDBACK,
+    BufferUsage.VERTEX,
 )
 
 #: The usages whose buffers bind to numbered binding points, in the order ``bind_base`` picks one.
@@ -185,6 +186,7 @@ class ResourceKit:
                 (BufferUsage.UNIFORM, 'GL_UNIFORM_BUFFER'), (BufferUsage.STORAGE, 'GL_SHADER_STORAGE_BUFFER'),
                 (BufferUsage.INDIRECT, 'GL_DRAW_INDIRECT_BUFFER'), (BufferUsage.PIXEL_PACK, 'GL_PIXEL_PACK_BUFFER'),
                 (BufferUsage.PIXEL_UNPACK, 'GL_PIXEL_UNPACK_BUFFER'), (BufferUsage.TEXEL, 'GL_TEXTURE_BUFFER'),
+                (BufferUsage.TRANSFORM_FEEDBACK, 'GL_TRANSFORM_FEEDBACK_BUFFER'),
             ) if hasattr(api, name)
         }
         self.hints = {
@@ -333,6 +335,20 @@ class ResourceKit:
         """
         self.api.glBindBufferBase(self.buffer_targets[usage], index, name)
 
+    def texture_level_size(self, kind: TextureKind, name: int, level: int = 0) -> tuple[int, int]:
+        """The ``(width, height)`` of mip ``level`` of the texture of GL name ``name``, as the driver holds it.
+
+        For code that holds a GL name and no object.  The texture is left unbound.
+        """
+        api = self.api
+        target = self.texture_targets[kind]
+        api.glBindTexture(target, name)
+        try:
+            return (int(api.glGetTexLevelParameteriv(target, level, api.GL_TEXTURE_WIDTH)),
+                    int(api.glGetTexLevelParameteriv(target, level, api.GL_TEXTURE_HEIGHT)))
+        finally:
+            api.glBindTexture(target, 0)
+
     def select_texture_unit(self, unit: int) -> None:
         """Make texture unit ``unit`` the one binds and texture changes apply to."""
         self.api.glActiveTexture(self.api.GL_TEXTURE0 + unit)
@@ -362,6 +378,31 @@ class ResourceKit:
         call = {1: self.api.glVertexAttrib1f, 2: self.api.glVertexAttrib2f,
                 3: self.api.glVertexAttrib3f, 4: self.api.glVertexAttrib4f}[len(values)]
         call(location, *values)
+
+    def point_attribute(self, location: int, format: VertexFormat, stride: int = 0, offset: int = 0,
+                        divisor: int = 0) -> None:
+        """Feed shader input ``location`` of the bound vertex array from the buffer bound to the vertex target, and enable it.
+
+        For code that binds the array and the buffer itself; :meth:`VertexArray.attribute` binds both.
+        """
+        api = self.api
+        component, normalised, integer = self.vertex_types[format]
+        pointer = ctypes.c_void_p(offset)
+        if integer:
+            api.glVertexAttribIPointer(location, format.components, component, stride, pointer)
+        else:
+            api.glVertexAttribPointer(location, format.components, component, normalised, stride, pointer)
+        api.glEnableVertexAttribArray(location)
+        if divisor:
+            api.glVertexAttribDivisor(location, divisor)
+
+    def disable_attribute(self, location: int) -> None:
+        """Stop feeding shader input ``location`` of the bound vertex array from a buffer."""
+        self.api.glDisableVertexAttribArray(location)
+
+    def unbind_buffer(self, usage: BufferUsage) -> None:
+        """Bind no buffer to the target ``usage`` names."""
+        self.api.glBindBuffer(self.buffer_targets[usage], 0)
 
     def set_bound_attribute_divisor(self, location: int, divisor: int) -> None:
         """Advance input ``location`` of the bound vertex array once every ``divisor`` instances."""
@@ -647,11 +688,16 @@ class Texture:
         extra = (np.asarray(data).nbytes,) if self._kit.explicit_image_size else ()
         api.glCompressedTexImage2D(self.target, level, native_format, width, height, 0, *extra, data)
 
-    def attach_buffer(self, buffer: Buffer, format: TextureFormat) -> None:
+    def attach_buffer(self, buffer: Any, format: TextureFormat) -> None:
         """Make the texture the view of ``buffer`` that a shader reads as a texel buffer."""
         api = self._kit.api
         self.bind()
-        api.glTexBuffer(self.target, self._kit.formats[format][0], buffer.id)
+        name = getattr(buffer, 'id', None)
+        if name is None:
+            buffer.bind()       # an array buffer makes its GL buffer here if it has not been made
+            name = int(buffer)
+            buffer.unbind()
+        api.glTexBuffer(self.target, self._kit.formats[format][0], name)
         self.format = format
 
     def _pixels(self, texels: Any, channels: int) -> tuple[int, Any]:
@@ -779,21 +825,21 @@ class Texture:
 
 
 class VertexArray:
-    """A GL vertex array object: which buffers feed which shader inputs, and the index buffer."""
+    """A GL vertex array object: which buffers feed which shader inputs, and the index buffer.
 
-    __slots__ = ('_kit', 'bind', 'id')
+    ``bind()`` binds it and ``unbind()`` binds no vertex array; both are the binding's own call.
+    """
+
+    __slots__ = ('_kit', 'bind', 'id', 'unbind')
 
     def __init__(self, kit: ResourceKit) -> None:
         self._kit = kit
         self.id = int(kit.api.glGenVertexArrays(1))
-        self.bind = functools.partial(kit.api.glBindVertexArray, self.id)
+        self.bind: Callable[[], None] = functools.partial(kit.api.glBindVertexArray, self.id)
+        self.unbind: Callable[[], None] = kit.unbind_vertex_array
 
     def __repr__(self) -> str:
         return '<VertexArray %d>' % (self.id,)
-
-    def unbind(self) -> None:
-        """Bind no vertex array."""
-        self._kit.unbind_vertex_array()
 
     def attribute(self, location: int, buffer: Buffer, format: VertexFormat, stride: int = 0, offset: int = 0,
                   divisor: int = 0) -> None:
@@ -805,21 +851,13 @@ class VertexArray:
         (:meth:`ResourceKit.array_buffer`), which is made in this context if it has not been.
         """
         api = self._kit.api
-        component, normalised, integer = self._kit.vertex_types[format]
         api.glBindVertexArray(self.id)
         name = getattr(buffer, 'id', None)
         if name is None:
             buffer.bind()       # an array buffer makes and binds its own GL buffer
         else:
             api.glBindBuffer(api.GL_ARRAY_BUFFER, name)
-        pointer = ctypes.c_void_p(offset)
-        if integer:
-            api.glVertexAttribIPointer(location, format.components, component, stride, pointer)
-        else:
-            api.glVertexAttribPointer(location, format.components, component, normalised, stride, pointer)
-        api.glEnableVertexAttribArray(location)
-        if divisor or integer is None:
-            api.glVertexAttribDivisor(location, divisor)
+        self._kit.point_attribute(location, format, stride, offset, divisor)
 
     def layout(self, buffer: Buffer, layout: VertexLayout, base_offset: int = 0) -> None:
         """Feed every attribute of ``layout`` from ``buffer``, starting ``base_offset`` bytes in."""
@@ -841,10 +879,18 @@ class VertexArray:
         api.glDisableVertexAttribArray(location)
 
     def set_index_buffer(self, buffer: Buffer) -> None:
-        """Take indices from ``buffer`` in draws through this array."""
+        """Take indices from ``buffer`` in draws through this array.
+
+        ``buffer`` is a buffer, or an index array buffer (:meth:`ResourceKit.array_buffer`), which is
+        made in this context if it has not been.
+        """
         api = self._kit.api
         api.glBindVertexArray(self.id)
-        api.glBindBuffer(api.GL_ELEMENT_ARRAY_BUFFER, buffer.id)
+        name = getattr(buffer, 'id', None)
+        if name is None:
+            buffer.bind()
+        else:
+            api.glBindBuffer(api.GL_ELEMENT_ARRAY_BUFFER, name)
 
     def delete(self) -> None:
         """Delete the GL vertex array; calling it again does nothing."""

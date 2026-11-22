@@ -10,7 +10,6 @@ from OpenGL.GL import *
 # need naming to be seen.
 from OpenGL.GL import glColor, glNormal, glTranslate, glVertex, glVertexPointerd
 from OpenGL.GLE import *
-from OpenGL.arrays import vbo
 from OpenGLContext.scenegraph import polygontessellator, vertex
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_NORMAL, LOC_POSITION,
@@ -289,7 +288,7 @@ class SolidGlyph( OutlineGlyph ):
 
         # Convert to numpy array: each vertex is [nx, ny, nz, px, py, pz]
         vertex_array = np.array(all_vertices, dtype='f')
-        vertex_vbo = vbo.VBO(vertex_array)
+        vertex_vbo = resources.array_buffer(vertex_array)
 
         return {
             'vertices': vertex_vbo,

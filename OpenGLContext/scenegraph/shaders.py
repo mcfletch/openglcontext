@@ -13,8 +13,9 @@ from OpenGLContext.render import uniforms
 from OpenGLContext.render import shading as GL_shaders
 from OpenGL._bytes import as_str, as_8_bit
 from OpenGL import error
-from OpenGL.arrays import vbo
 from OpenGLContext.arrays import array, reshape
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext import context
 from OpenGLContext.loaders import background
 from vrml.vrml97 import shaders
@@ -30,10 +31,10 @@ LOCAL_ORIGIN = array([[0, 0, 0, 1.0]], "f")
 import logging
 
 
-VBO = vbo.VBO
-
-
 log = logging.getLogger(__name__)
+
+#: The format of a row of 1 to 4 floats.
+_FLOAT_ROWS = {1: VertexFormat.FLOAT32, 2: VertexFormat.FLOAT32X2, 3: VertexFormat.FLOAT32X3, 4: VertexFormat.FLOAT32X4}
 
 def glsl_version() -> list[int]:
     """``GL_SHADING_LANGUAGE_VERSION`` as ``[major, minor]``
@@ -92,40 +93,42 @@ class _Buffer(object):
         type: Any
         usage: Any
 
-    GL_USAGE_MAPPING = {
-        "STREAM_DRAW": GL_STREAM_DRAW,
-        "STREAM_READ": GL_STREAM_READ,
-        "STREAM_COPY": GL_STREAM_COPY,
-        "STATIC_DRAW": GL_STATIC_DRAW,
-        "STATIC_READ": GL_STATIC_READ,
-        "STATIC_COPY": GL_STATIC_COPY,
-        "DYNAMIC_DRAW": GL_DYNAMIC_DRAW,
-        "DYNAMIC_READ": GL_DYNAMIC_READ,
-        "DYNAMIC_COPY": GL_DYNAMIC_COPY,
+    #: How often the contents change, by the field's name for it: the read and copy forms
+    #: are hints about who reads the buffer, which a driver is free to ignore.
+    USAGE_MAPPING = {
+        "STREAM_DRAW": BufferHint.STREAM,
+        "STREAM_READ": BufferHint.STREAM,
+        "STREAM_COPY": BufferHint.STREAM,
+        "STATIC_DRAW": BufferHint.STATIC,
+        "STATIC_READ": BufferHint.STATIC,
+        "STATIC_COPY": BufferHint.STATIC,
+        "DYNAMIC_DRAW": BufferHint.DYNAMIC,
+        "DYNAMIC_READ": BufferHint.DYNAMIC,
+        "DYNAMIC_COPY": BufferHint.DYNAMIC,
     }
-    GL_TYPE_MAPPING = {
-        "ARRAY": GL_ARRAY_BUFFER,
-        "ELEMENT": GL_ELEMENT_ARRAY_BUFFER,
-        "UNIFORM": GL_UNIFORM_BUFFER,
-        "TEXTURE": GL_TEXTURE_BUFFER,
-        "TRANSFORM_FEEDBACK": GL_TRANSFORM_FEEDBACK_BUFFER,
+    #: What the buffer is bound as, by the field's name for it.
+    TYPE_MAPPING = {
+        "ARRAY": BufferUsage.VERTEX,
+        "ELEMENT": BufferUsage.INDEX,
+        "UNIFORM": BufferUsage.UNIFORM,
+        "TEXTURE": BufferUsage.TEXEL,
+        "TRANSFORM_FEEDBACK": BufferUsage.TRANSFORM_FEEDBACK,
     }
 
-    def gl_usage(self) -> int:
-        return self.GL_USAGE_MAPPING[as_str(self.usage)]
+    def buffer_hint(self) -> BufferHint:
+        """How often the buffer's contents change"""
+        return self.USAGE_MAPPING[as_str(self.usage)]
 
-    def gl_target(self) -> int:
-        return self.GL_TYPE_MAPPING[as_str(self.type)]
+    def buffer_usage(self) -> BufferUsage:
+        """What the buffer is bound as"""
+        return self.TYPE_MAPPING[as_str(self.type)]
 
     def vbo(self, mode: Any) -> Any:
         """Render this buffer on the mode"""
         uploaded = mode.cache.getData(self, "buffer")
         if uploaded is None:
-            uploaded = VBO(
-                self.buffer,
-                usage=self.gl_usage(),
-                target=self.gl_target(),
-            )  # TODO: stream type
+            uploaded = resources.array_buffer(
+                self.buffer, self.buffer_usage(), self.buffer_hint())
             holder = mode.cache.holder(self, uploaded, "buffer")
             holder.depend(self, "buffer")
         return uploaded
@@ -162,10 +165,7 @@ class ShaderAttribute(shaders.ShaderAttribute):
         location = shader.getLocation(mode, self.name, uniform=False)
         if location is not None and location != -1:
             vbo = self.buffer.bind(mode)
-            glVertexAttribPointer(
-                location, self.size, GL_FLOAT, False, self.stride, vbo + self.offset
-            )
-            glEnableVertexAttribArray(location)
+            resources.point_attribute(location, _FLOAT_ROWS[self.size], self.stride, self.offset)
             return (vbo, location)
         return None
 
@@ -181,7 +181,7 @@ class ShaderAttribute(shaders.ShaderAttribute):
         if token:
             vbo, location = token
             vbo.unbind()
-            glDisableVertexAttribArray(location)
+            resources.disable_attribute(location)
 
     def bufferView(self) -> Any:
         """Retrieve a view of our buffer that is just this attribute's values"""
@@ -349,14 +349,23 @@ class TextureBufferUniform(_TextureUniform, shaders.TextureBufferUniform):
 
     baseFunction = staticmethod(_set_sampler)
 
-    def get_format(self) -> Any:
-        return globals().get("GL_%s" % (self.format))
+    #: What each of the field's format names stores.
+    FORMATS = {
+        "R8": TextureFormat.R8_UNORM, "RG8": TextureFormat.RG8_UNORM, "RGBA8": TextureFormat.RGBA8_UNORM,
+        "R16F": TextureFormat.R16_FLOAT, "RG16F": TextureFormat.RG16_FLOAT, "RGBA16F": TextureFormat.RGBA16_FLOAT,
+        "R32F": TextureFormat.R32_FLOAT, "RG32F": TextureFormat.RG32_FLOAT, "RGBA32F": TextureFormat.RGBA32_FLOAT,
+        "R32UI": TextureFormat.R32_UINT,
+    }
+
+    def get_format(self) -> TextureFormat:
+        """The format the texels are read as"""
+        return self.FORMATS[as_str(self.format)]
 
     def texture(self, mode: Any) -> Any:
-        """Render this buffer on the mode"""
+        """The texture that views this buffer, made once on the mode"""
         texture = mode.cache.getData(self, "texture")
         if texture is None:
-            texture = glGenTextures(1)
+            texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
             mode.cache.holder(self, texture, "texture")
         return texture
 
@@ -367,14 +376,9 @@ class TextureBufferUniform(_TextureUniform, shaders.TextureBufferUniform):
             value = self.currentValue(shader, mode)
             if value:
                 self.baseFunction(location, index)
-                glActiveTexture(GL_TEXTURE0 + index)
-                glBindTexture(GL_TEXTURE_BUFFER, self.texture(mode))
-                vbo = value.vbo(mode)
-                vbo.bind()
-                try:
-                    glTexBuffer(GL_TEXTURE_BUFFER, self.get_format(), int(vbo))
-                finally:
-                    vbo.unbind()
+                texture = self.texture(mode)
+                texture.bind(index)
+                texture.attach_buffer(value.vbo(mode), self.get_format())
                 return True
         return False
 
@@ -889,7 +893,7 @@ class ShaderGeometry(shaders.ShaderGeometry):
                 self._renderAttributes(current, mode)
             finally:
                 self.appearance.renderPost(token, mode)
-                glBindBuffer(GL_ARRAY_BUFFER, 0)
+                resources.unbind_buffer(BufferUsage.VERTEX)
                 if previous:
                     glUseProgram(previous)
 
@@ -906,7 +910,7 @@ class ShaderGeometry(shaders.ShaderGeometry):
         if not program:
             return False
 
-        def build() -> None:
+        def build(_vao: Any) -> None:
             for attribute in self.attributes:
                 attribute.render(current, mode)
 
@@ -918,12 +922,12 @@ class ShaderGeometry(shaders.ShaderGeometry):
         if cached is None:
             # Nowhere to keep one, so this VAO lives for this draw and is
             # deleted below; the attributes have to be specified again.
-            vao = int(glGenVertexArrays(1))
-            glBindVertexArray(vao)
-            build()
+            vao = resources.create_vertex_array()
+            vao.bind()
+            build(vao)
         else:
             vao = cached
-            glBindVertexArray(vao)
+            vao.bind()
         try:
             if self.uniforms:
                 for uniform in self.uniforms:
@@ -939,9 +943,9 @@ class ShaderGeometry(shaders.ShaderGeometry):
                 # the proper dimension for the arrays...
                 glDrawArrays(GL_TRIANGLES, 0, len(self.indices))
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
             if transient:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                vao.delete()
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
         """Produce the sorting key for this shape's appearance/shaders/etc"""

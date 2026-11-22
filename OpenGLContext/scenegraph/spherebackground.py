@@ -17,7 +17,6 @@ from OpenGL.GL import *
 # they need naming to be seen.
 from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
 from OpenGLContext.render import shading as GL_shaders
-from OpenGL.arrays import vbo
 
 from vrml import cache
 from vrml import field, protofunctions, node
@@ -26,7 +25,8 @@ from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, tonemapping
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
 import bisect
 
@@ -37,7 +37,7 @@ import bisect
 _shaders: dict[Optional[contextresources.ContextKey], Any] = {}
 #: The vertex array every gradient sphere is drawn through, per GL context;
 #: each draw points it at that sphere's buffers.
-_vertex_arrays: dict[Optional[contextresources.ContextKey], int] = {}
+_vertex_arrays: dict[Optional[contextresources.ContextKey], resources.VertexArrayObject] = {}
 
 
 @contextresources.on_context_lost
@@ -54,12 +54,12 @@ def _drop_context_resources() -> None:
     _vertex_arrays.pop(key, None)
 
 
-def _vertex_array() -> int:
+def _vertex_array() -> resources.VertexArrayObject:
     """The gradient spheres' vertex array, for the current context"""
     key = contextresources.context_key()
     found = _vertex_arrays.get(key)
     if found is None:
-        found = _vertex_arrays[key] = int(glGenVertexArrays(1))
+        found = _vertex_arrays[key] = resources.create_vertex_array()
     return found
 
 def sky_alpha(node: Any) -> float:
@@ -451,8 +451,8 @@ class _SphereBackground( object ):
         every_vertex = concatenate(all_vertices, axis=0)
         every_colour = concatenate(all_colors, axis=0)
 
-        vertices_vbo = vbo.VBO(every_vertex.astype('f'))
-        colors_vbo = vbo.VBO(every_colour.astype('f'))
+        vertices_vbo = resources.array_buffer(every_vertex.astype('f'))
+        colors_vbo = resources.array_buffer(every_colour.astype('f'))
 
         return (vertices_vbo, colors_vbo, len(every_vertex))
 
@@ -494,7 +494,8 @@ class _SphereBackground( object ):
         depth_test_enabled = glIsEnabled(GL_DEPTH_TEST)
         cull_face_enabled = glIsEnabled(GL_CULL_FACE)
 
-        glBindVertexArray(_vertex_array())
+        vertex_array = _vertex_array()
+        vertex_array.bind()
 
         try:
             glDisable(GL_DEPTH_TEST)
@@ -518,20 +519,12 @@ class _SphereBackground( object ):
             matrices.commit()
 
             # Bind vertex data
-            vertices_vbo.bind()
             if locations['aPosition'] != -1:
-                glEnableVertexAttribArray(locations['aPosition'])
-                glVertexAttribPointer(
-                    locations['aPosition'], 3, GL_FLOAT, GL_FALSE, 0, None
-                )
+                vertex_array.attribute(locations['aPosition'], vertices_vbo, VertexFormat.FLOAT32X3)
             vertices_vbo.unbind()
 
-            colors_vbo.bind()
             if locations['aColor'] != -1:
-                glEnableVertexAttribArray(locations['aColor'])
-                glVertexAttribPointer(
-                    locations['aColor'], 3, GL_FLOAT, GL_FALSE, 0, None
-                )
+                vertex_array.attribute(locations['aColor'], colors_vbo, VertexFormat.FLOAT32X3)
             colors_vbo.unbind()
 
             # Render as triangle strips - each segment's worth
@@ -540,12 +533,6 @@ class _SphereBackground( object ):
                 for i in range(int(SEGMENTS)):
                     glDrawArrays(GL_TRIANGLE_STRIP, i * segment_size, segment_size)
 
-            # Cleanup
-            if locations['aPosition'] != -1:
-                glDisableVertexAttribArray(locations['aPosition'])
-            if locations['aColor'] != -1:
-                glDisableVertexAttribArray(locations['aColor'])
-
             glUseProgram(0)
 
             # Clear depth buffer so background appears behind everything
@@ -553,7 +540,7 @@ class _SphereBackground( object ):
 
         finally:
             # Restore state
-            glBindVertexArray(0)
+            vertex_array.unbind()
             if depth_test_enabled:
                 glEnable(GL_DEPTH_TEST)
             if cull_face_enabled:

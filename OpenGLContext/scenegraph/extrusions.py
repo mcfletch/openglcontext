@@ -156,27 +156,25 @@ class SweptGeometry(nodetypes.Geometry, node.Node):
         frame.
         """
         from OpenGL.GL import (
-            GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER, GL_FLOAT, GL_NORMAL_ARRAY,
+            GL_FLOAT, GL_NORMAL_ARRAY,
             GL_TEXTURE_COORD_ARRAY, GL_TRIANGLES, GL_UNSIGNED_INT,
             GL_VERTEX_ARRAY, glDisableClientState, glDrawElements,
             glEnableClientState, glNormalPointer, glTexCoordPointer,
             glVertexPointer,
         )
-        from OpenGL.arrays import vbo
-        #: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to
-        #: whichever of the accelerated and the pure-Python class it loaded.
-        VBO: Any = vbo.VBO
+        from OpenGLContext.render import resources
+        from OpenGLContext.render.device import BufferUsage
 
         buffers = getattr(built, '_legacy_buffers', None)
         if buffers is None:
             buffers = {
-                'positions': VBO(built.positions, target=GL_ARRAY_BUFFER),
-                'indices': VBO(built.indices, target=GL_ELEMENT_ARRAY_BUFFER),
+                'positions': resources.array_buffer(built.positions),
+                'indices': resources.array_buffer(built.indices, BufferUsage.INDEX),
             }
             for name in ('normals', 'texcoords'):
                 array = getattr(built, name, None)
                 if array is not None and len(array):
-                    buffers[name] = VBO(array, target=GL_ARRAY_BUFFER)
+                    buffers[name] = resources.array_buffer(array)
             built._legacy_buffers = buffers
 
         normals = buffers.get('normals') if lit else None

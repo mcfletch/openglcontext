@@ -30,8 +30,8 @@ __all__ = [
     'set_constant_attribute',
     'adopt_texture', 'array_buffer', 'array_buffers_available', 'ArrayBufferObject', 'BufferObject', 'ResourceBackend', 'SamplerObject', 'TextureObject', 'VertexArrayObject',
     'create_buffer', 'create_sampler', 'create_texture', 'create_vertex_array', 'delete_buffers',
-    'delete_textures', 'delete_vertex_arrays', 'finish', 'forget_context', 'new_texture', 'share_context',
-    'bind_buffer_base', 'active_texture_unit', 'bind_texture', 'bound_texture', 'select_texture_unit', 'set_bound_attribute_divisor', 'supports_image_copy', 'set_fixed_function_texturing', 'texture_deleter', 'unbind_vertex_array',
+    'context_identity', 'disable_attribute', 'point_attribute', 'unbind_buffer', 'delete_textures', 'delete_vertex_arrays', 'finish', 'forget_context', 'new_texture', 'share_context',
+    'bind_buffer_base', 'active_texture_unit', 'bind_texture', 'texture_level_size', 'bound_texture', 'select_texture_unit', 'set_bound_attribute_divisor', 'supports_image_copy', 'set_fixed_function_texturing', 'texture_deleter', 'unbind_vertex_array',
 ]
 
 
@@ -150,14 +150,14 @@ class VertexArrayObject(Protocol):
     def bind(self) -> None: ...
     def unbind(self) -> None: ...
 
-    def attribute(self, location: int, buffer: BufferObject, format: VertexFormat, stride: int = 0,
+    def attribute(self, location: int, buffer: BufferObject | ArrayBufferObject, format: VertexFormat, stride: int = 0,
                   offset: int = 0, divisor: int = 0) -> None:
         """Feed shader input ``location`` from ``buffer`` and enable it."""
 
     def layout(self, buffer: BufferObject, layout: VertexLayout, base_offset: int = 0) -> None: ...
     def set_divisor(self, location: int, divisor: int) -> None: ...
     def disable(self, location: int) -> None: ...
-    def set_index_buffer(self, buffer: BufferObject) -> None: ...
+    def set_index_buffer(self, buffer: BufferObject | ArrayBufferObject) -> None: ...
     def delete(self) -> None: ...
 
 
@@ -185,13 +185,20 @@ class ResourceBackend(Protocol):
     def supports_image_copy(self) -> bool: ...
     def bind_texture(self, kind: TextureKind, name: int, unit: Optional[int] = None) -> None: ...
     def select_texture_unit(self, unit: int) -> None: ...
+    def texture_level_size(self, kind: TextureKind, name: int, level: int = 0) -> tuple[int, int]: ...
     def active_texture_unit(self) -> int: ...
     def bound_texture(self, kind: TextureKind) -> int: ...
     def bind_buffer_base(self, usage: BufferUsage, index: int, name: int) -> None: ...
     def set_bound_attribute_divisor(self, location: int, divisor: int) -> None: ...
     def set_constant_attribute(self, location: int, values: Sequence[float]) -> None: ...
     def set_fixed_function_texturing(self, kind: TextureKind, enabled: bool) -> None: ...
+    def point_attribute(self, location: int, format: VertexFormat, stride: int = 0, offset: int = 0,
+                        divisor: int = 0) -> None: ...
+
+    def disable_attribute(self, location: int) -> None: ...
+    def unbind_buffer(self, usage: BufferUsage) -> None: ...
     def share_context(self, handle: Hashable, with_handle: Hashable) -> None: ...
+    def context_identity(self) -> Hashable: ...
     def forget_context(self, handle: Hashable) -> None: ...
 
 
@@ -274,6 +281,27 @@ def share_context(handle: Hashable, with_handle: Hashable) -> None:
     _current().share_context(handle, with_handle)
 
 
+def point_attribute(location: int, format: VertexFormat, stride: int = 0, offset: int = 0,
+                    divisor: int = 0) -> None:
+    """Feed shader input ``location`` of the bound vertex array from the buffer bound to the vertex target, and enable it."""
+    _current().point_attribute(location, format, stride, offset, divisor)
+
+
+def disable_attribute(location: int) -> None:
+    """Stop feeding shader input ``location`` of the bound vertex array from a buffer."""
+    _current().disable_attribute(location)
+
+
+def unbind_buffer(usage: BufferUsage) -> None:
+    """Bind no buffer to the target ``usage`` names."""
+    _current().unbind_buffer(usage)
+
+
+def context_identity() -> Hashable:
+    """What names the group of contexts that share objects with the current one: equal for contexts that share."""
+    return _current().context_identity()
+
+
 def forget_context(handle: Hashable) -> None:
     """Drop what the binding holds for the context ``handle``, which is being destroyed."""
     _current().forget_context(handle)
@@ -327,3 +355,8 @@ def active_texture_unit() -> int:
 def bound_texture(kind: TextureKind) -> int:
     """The GL name of the texture of ``kind`` bound to the active unit, 0 for none."""
     return _current().bound_texture(kind)
+
+
+def texture_level_size(kind: TextureKind, name: int, level: int = 0) -> tuple[int, int]:
+    """The ``(width, height)`` of mip ``level`` of the texture of GL name ``name``; the texture is left unbound."""
+    return _current().texture_level_size(kind, name, level)
