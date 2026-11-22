@@ -16,17 +16,7 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Optional, TYPE_CHECKING
 
-from OpenGL.GL import (
-    GL_CLIP_DISTANCE0, GL_FALSE, GL_TRUE,
-    GL_INVALID_INDEX,
-    GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP,
-    GL_TEXTURE_CUBE_MAP_ARRAY,
-    GL_CURRENT_PROGRAM, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
-    glGetIntegerv,
-    glDisable, glEnable,
-)
-from OpenGLContext.render import programs
+from OpenGLContext.render import immediate, programs
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
@@ -875,7 +865,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._bind_program(0)
         self._enable_clip_distances(0)
 
-    #: How many of GL_CLIP_DISTANCE0... are enabled; see set_clip_planes.
+    #: How many clip distances, from the first, are enabled; see set_clip_planes.
     _clip_enabled = 0
 
     def set_clip_planes(self, planes: Any) -> None:
@@ -890,16 +880,15 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._enable_clip_distances(count)
 
     def enable_clip_distances(self, count: int) -> None:
-        """Enable GL_CLIP_DISTANCE0 to count-1 and disable those after, for a
+        """Enable clip distance 0 to count-1 and disable those after, for a
         layer drawing with a program of its own that writes them"""
         self._enable_clip_distances(count)
 
     def _enable_clip_distances(self, count: int) -> None:
-        """Enable GL_CLIP_DISTANCE0 to count-1 and disable those after"""
+        """Enable clip distance 0 to count-1 and disable those after"""
         if count == self._clip_enabled:
             return
-        for index in range(max(count, self._clip_enabled)):
-            (glEnable if index < count else glDisable)(GL_CLIP_DISTANCE0 + index)
+        immediate.set_clip_distances(count, self._clip_enabled)
         self._clip_enabled = count
 
     def _get_location(self, name: str, program: Optional[int] = None) -> int:

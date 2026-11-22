@@ -90,88 +90,22 @@ class TestNoPhantomTiers:
             assert hasattr(caps, kept)
 
 
-class TestVersionParsing:
-    @pytest.mark.parametrize("raw,expected", [
-        (b"3.3.0 NVIDIA 535.0", (3, 3)),
-        (b"4.6 (Core Profile) Mesa 23.0", (4, 6)),
-        ("3.0 Mesa", (3, 0)),
-        (b"garbage", (3, 3)),
-    ])
-    def test_parse_version(self, raw, expected):
-        assert ShadowCapabilities._parse_version(raw) == expected  # noqa: SLF001 replaces a driver query, or tests its parse
+class TestVramReading:
+    """The video memory a driver reports becomes ``total_vram_mb``, and none is zero."""
 
+    @staticmethod
+    def detect_with(monkeypatch, limits):
+        from OpenGLContext.render.capabilities import RenderCapabilities
 
-class TestVramQuery:
-    """_query_vram_mb reads the vendor meminfo extension when present."""
+        device = RenderCapabilities.from_strings('4.6', limits=limits, detected=True)
+        monkeypatch.setattr(RenderCapabilities, 'detect', classmethod(lambda cls, *a, **k: device))
+        return ShadowCapabilities._detect()  # noqa: SLF001 replaces a driver query, or tests its parse
 
-    def test_nvidia_nvx_reports_total_vram(self, monkeypatch):
-        monkeypatch.setattr(GL, 'glGetIntegerv', lambda _enum: 8 * 1024 * 1024)
-        mb = ShadowCapabilities._query_vram_mb({'GL_NVX_gpu_memory_info'})  # noqa: SLF001 replaces a driver query, or tests its parse
-        assert mb == 8 * 1024   # KB -> MB
+    def test_kilobytes_become_megabytes(self, monkeypatch):
+        assert self.detect_with(monkeypatch, {'video_memory_kb': 8 * 1024 * 1024}).total_vram_mb == 8 * 1024
 
-    def test_amd_ati_meminfo_list_first_element(self, monkeypatch):
-        monkeypatch.setattr(GL, 'glGetIntegerv',
-                            lambda _enum: [4 * 1024 * 1024, 0, 0, 0])
-        mb = ShadowCapabilities._query_vram_mb({'GL_ATI_meminfo'})  # noqa: SLF001 replaces a driver query, or tests its parse
-        assert mb == 4 * 1024
-
-    def test_amd_ati_meminfo_scalar(self, monkeypatch):
-        monkeypatch.setattr(GL, 'glGetIntegerv', lambda _enum: 2 * 1024 * 1024)
-        mb = ShadowCapabilities._query_vram_mb({'GL_ATI_meminfo'})  # noqa: SLF001 replaces a driver query, or tests its parse
-        assert mb == 2 * 1024
-
-    def test_no_meminfo_extension_returns_zero(self, monkeypatch):
-        monkeypatch.setattr(GL, 'glGetIntegerv',
-                            lambda _enum: pytest.fail("must not query"))
-        assert ShadowCapabilities._query_vram_mb(set()) == 0  # noqa: SLF001 replaces a driver query, or tests its parse
-
-    def test_query_exception_returns_zero(self, monkeypatch):
-        def boom(_enum):
-            raise RuntimeError("no GL")
-
-        monkeypatch.setattr(GL, 'glGetIntegerv', boom)
-        assert ShadowCapabilities._query_vram_mb({'GL_NVX_gpu_memory_info'}) == 0  # noqa: SLF001 replaces a driver query, or tests its parse
-
-
-class TestListExtensions:
-    def test_context_extension_manager_decodes_names(self):
-        """A context ExtensionManager supplies the names directly; bytes are
-        decoded and str names pass through."""
-        class _Exts:
-            def listGL(self):
-                return [b'GL_ARB_texture_gather', 'GL_ARB_depth_clamp']
-
-        class _Ctx:
-            extensions = _Exts()
-
-        result = ShadowCapabilities._list_extensions(_Ctx())  # noqa: SLF001 replaces a driver query, or tests its parse
-        assert result == {'GL_ARB_texture_gather', 'GL_ARB_depth_clamp'}
-
-    def test_context_extension_manager_failure_falls_through(self, monkeypatch):
-        """A context whose ExtensionManager.listGL() raises must not crash;
-        detection falls back to the core-profile enumeration."""
-
-        class _Exts:
-            def listGL(self):
-                raise RuntimeError("broken extension manager")
-
-        class _Ctx:
-            extensions = _Exts()
-
-        # Force the glGetStringi fallback to also fail so we get a clean set().
-        def boom(*_a, **_k):
-            raise RuntimeError("no GL")
-
-        monkeypatch.setattr(GL, 'glGetIntegerv', boom)
-        result = ShadowCapabilities._list_extensions(_Ctx())  # noqa: SLF001 replaces a driver query, or tests its parse
-        assert result == set()
-
-    def test_fallback_enumeration_failure_returns_empty(self, monkeypatch):
-        def boom(*_a, **_k):
-            raise RuntimeError("no GL")
-
-        monkeypatch.setattr(GL, 'glGetIntegerv', boom)
-        assert ShadowCapabilities._list_extensions(None) == set()  # noqa: SLF001 replaces a driver query, or tests its parse
+    def test_no_report_is_unknown(self, monkeypatch):
+        assert self.detect_with(monkeypatch, {}).total_vram_mb == 0
 
 
 class TestDetectErrorPaths:

@@ -83,6 +83,84 @@ class TestDriverStrings:
         assert 'max_texture_units' in names
 
 
+class FakeBinding:
+    """A binding module that answers what a driver of the given strings and integers would."""
+
+    GL_VERSION, GL_VENDOR, GL_RENDERER, GL_EXTENSIONS, GL_NUM_EXTENSIONS = 1, 2, 3, 4, 5
+    GL_SHADING_LANGUAGE_VERSION = 6
+    GL_MAX_TEXTURE_SIZE = 7
+
+    def __init__(self, version=b'4.6 Mesa', extensions=(), integers=None, viewports=True):
+        if viewports:
+            self.GL_MAX_VIEWPORTS = 8
+        self.strings = {1: version, 2: b'Vendor', 3: b'Renderer', 6: b'4.60'}
+        self.extensions = list(extensions)
+        self.integers = {5: len(self.extensions), 7: 4096, 8: 16, **(integers or {})}
+
+    def glGetString(self, name):
+        if name == self.GL_EXTENSIONS:
+            return ' '.join(self.extensions).encode()
+        return self.strings.get(name)
+
+    def glGetStringi(self, name, index):
+        return self.extensions[index].encode()
+
+    def glGetIntegerv(self, name):
+        if name not in self.integers:
+            raise RuntimeError('no such limit')
+        return self.integers[name]
+
+
+class TestReadReport:
+    def test_the_report_carries_strings_extensions_and_limits(self):
+        report = driver.read_report(FakeBinding(extensions=['GL_ARB_a', 'GL_ARB_b']), 'GL')
+        assert report.version == b'4.6 Mesa'
+        assert (report.vendor, report.renderer) == ('Vendor', 'Renderer')
+        assert report.extensions == ('GL_ARB_a', 'GL_ARB_b')
+        assert report.limits['max_texture_size'] == 4096
+
+    def test_no_context_is_a_value_error_naming_the_api(self):
+        binding = FakeBinding(version=None)
+        with pytest.raises(ValueError, match='no ES context'):
+            driver.read_report(binding, 'ES')
+
+    def test_extensions_come_from_one_string_where_the_indexed_query_fails(self):
+        binding = FakeBinding(extensions=['GL_A', 'GL_B'])
+        del binding.integers[5]
+        assert driver.extension_names(binding) == ['GL_A', 'GL_B']
+
+    def test_viewports_are_reported_from_4_1_or_with_the_extension(self):
+        assert driver.read_report(FakeBinding(b'4.1 x'), 'GL').limits['max_viewports'] == 16
+        assert 'max_viewports' not in driver.read_report(FakeBinding(b'3.3 x'), 'GL').limits
+        assert driver.read_report(
+            FakeBinding(b'3.3 x', ['GL_ARB_viewport_array']), 'GL').limits['max_viewports'] == 16
+
+    def test_a_binding_without_viewport_arrays_reports_none(self):
+        binding = FakeBinding(b'4.6 x', viewports=False)
+        assert 'max_viewports' not in driver.read_report(binding, 'ES').limits
+
+
+class TestVideoMemory:
+    def test_nvidia_reports_total_kilobytes(self):
+        binding = FakeBinding(integers={0x9048: 8 * 1024 * 1024})
+        assert driver.video_memory_kb(binding, {'GL_NVX_gpu_memory_info'}) == 8 * 1024 * 1024
+
+    def test_amd_reports_the_first_of_a_list(self):
+        binding = FakeBinding(integers={0x87FC: [4096, 0, 0, 0]})
+        assert driver.video_memory_kb(binding, {'GL_ATI_meminfo'}) == 4096
+
+    def test_amd_reports_a_scalar(self):
+        assert driver.video_memory_kb(FakeBinding(integers={0x87FC: 2048}), {'GL_ATI_meminfo'}) == 2048
+
+    def test_no_extension_asks_nothing(self):
+        binding = FakeBinding()
+        binding.glGetIntegerv = lambda name: pytest.fail('must not query')
+        assert driver.video_memory_kb(binding, set()) == 0
+
+    def test_a_failing_query_is_zero(self):
+        assert driver.video_memory_kb(FakeBinding(), {'GL_NVX_gpu_memory_info'}) == 0
+
+
 class TestAttachmentBuffers:
     NONE, COLOR0 = 0, 0x8CE0
 

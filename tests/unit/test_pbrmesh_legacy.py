@@ -20,7 +20,7 @@ from OpenGLContext.texturecache import TextureCache
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from tests.unit.glrender import base_env, frames_of
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CullMode
+from OpenGLContext.render.device import CullMode, FrontFace
 from OpenGLContext.passes.instancing import set_cull_state
 
 SIZE = 64
@@ -132,7 +132,7 @@ def test_a_double_sided_mesh_leaves_culling_as_the_pass_records_it():
     change; a mesh that turns culling on behind it leaves the next
     double-sided mesh culled."""
     mode = types.SimpleNamespace(matrix=np.eye(4), shader_mode=False)
-    set_cull_state(mode, False, GL.GL_CCW)            # a double-sided mesh before
+    set_cull_state(mode, False, FrontFace.CCW)            # a double-sided mesh before
     _square(solid=False)._render_legacy(mode)  # noqa: SLF001 the fixed-function draw is this test's subject
     remembered = render_state.cache().snapshot().cull is not CullMode.NONE
     assert bool(GL.glIsEnabled(GL.GL_CULL_FACE)) is remembered

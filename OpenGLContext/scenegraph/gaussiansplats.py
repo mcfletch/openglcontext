@@ -55,7 +55,7 @@ from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendFactor, BlendState, PrimitiveTopology
+from OpenGLContext.render.device import BlendFactor, BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
@@ -399,7 +399,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         textures['harmonics'].bind(1)
         textures['geometry'].bind(0)
         from OpenGLContext.passes.instancing import set_cull_state  # noqa: PLC0415 passes import scenegraph
-        set_cull_state(mode, False, GL_CCW)
+        set_cull_state(mode, False, FrontFace.CCW)
         vao.bind()
         try:
             if shadow:

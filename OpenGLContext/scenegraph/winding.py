@@ -8,7 +8,7 @@ centralises that decision so all geometry types share the mirror-aware logic.
 """
 from typing import Any
 
-from OpenGL.GL import GL_CCW, GL_CW
+from OpenGLContext.render.device import FrontFace
 
 
 def _det3(mv: Any) -> float:
@@ -22,24 +22,21 @@ def _det3(mv: Any) -> float:
                  + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
 
 
-def front_face(ccw: bool, mv: Any = None, mirrored: bool = False) -> int:
-    """GL front-face enum for CCW/CW geometry under modelview ``mv``.
+def front_face(ccw: bool, mv: Any = None, mirrored: bool = False) -> FrontFace:
+    """The winding that is front for CCW/CW geometry under modelview ``mv``.
 
     ``ccw`` is the geometry's own winding (True => CCW). A negative-determinant
     ``mv`` flips it so culling stays correct under mirrored transforms, and so
     does ``mirrored``: a draw made in an unmirrored camera's space for views
     that are mirrored, which the modelview does not show.
     """
-    base = GL_CCW if ccw else GL_CW
     flip = bool(mirrored)
     if mv is not None:
         try:
             flip ^= _det3(mv) < 0
         except Exception:
             pass
-    if flip:
-        return int(GL_CW if base == GL_CCW else GL_CCW)
-    return int(base)
+    return FrontFace.CW if bool(ccw) == flip else FrontFace.CCW
 
 
 def apply_winding_cull(mode: Any, ccw: bool, solid: bool) -> None:

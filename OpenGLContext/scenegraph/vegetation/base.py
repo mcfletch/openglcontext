@@ -14,10 +14,10 @@ handoff never shows a seam or a double-draw.
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
-from OpenGL.GL import GL_CCW
 from vrml.vrml97 import basenodes as vnodes
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, uniforms
+from OpenGLContext.render.device import FrontFace
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
     GLLayer, ViewPrograms, frame_fog, upload_fog, view_copies)
@@ -164,7 +164,7 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
         # the pass re-issues its own winding on its next mesh, instead of this node
         # snapshotting live GL with glGet and restoring it. The pass restores the
         # program the node borrowed via current_program().
-        set_cull_state(mode, False, GL_CCW)
+        set_cull_state(mode, False, FrontFace.CCW)
         self._draw(mode)
         programs.use_program(prev)
         return 1

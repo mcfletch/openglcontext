@@ -6,8 +6,8 @@ from typing import Any, Optional
 
 from OpenGL import GL
 from OpenGL.GL import *
-from OpenGL.GL import GL_BACK, GL_FRONT
 from OpenGLContext.render import programs
+from OpenGLContext.render.device import CullMode
 from vrml.vrml97 import basenodes
 from vrml import field, node, protofunctions
 from OpenGLContext import lighting
@@ -320,12 +320,12 @@ class Shape(basenodes.Shape):
                 # The front faces with the material, then the back faces with
                 # the back material, each side culling the other.
                 try:
-                    mode.drawnFaces = GL_FRONT
+                    mode.culledFaces = CullMode.BACK
                     self._render_pbr(mode, shader_program, back=False)
-                    mode.drawnFaces = GL_BACK
+                    mode.culledFaces = CullMode.FRONT
                     self._render_pbr(mode, shader_program, back=True)
                 finally:
-                    mode.drawnFaces = None
+                    mode.culledFaces = None
                 return
             self._render_pbr(mode, shader_program, back=False)
             return

@@ -20,7 +20,7 @@ import importlib
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Optional, Protocol, Union
 
 import numpy as np
 
@@ -28,7 +28,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
 from OpenGLContext.render.draws import DrawBackend
-from OpenGLContext.render.device import DeviceUnavailable, UniformBlockLayout
+from OpenGLContext.render.device import DeviceUnavailable, PolygonMode, UniformBlockLayout
 from OpenGLContext.render.programs import ProgramBackend
 from OpenGLContext.render.resources import ResourceBackend
 from OpenGLContext.render.targets import TargetBackend
@@ -58,6 +58,9 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
     these, or raises where it is not.
     """
 
+    #: The exception class the API's binding raises for an error in a call (PyOpenGL's ``GLError``).
+    api_error: type[Exception]
+
     # -- shader text and compiling: see OpenGLContext.render.shading
 
     def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
@@ -83,11 +86,15 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
         target: Optional[int] = None, layer: Optional[int] = None, floats: bool = True,
     ) -> np.ndarray: ...
 
-    def polygon_mode(self, mode: int) -> bool: ...
+    def polygon_mode(self, mode: Union[PolygonMode, int]) -> bool: ...
+    def disable_attachment_blend(self, attachment: int) -> bool: ...
+    def set_viewport_array(self, rectangles: np.ndarray) -> None: ...
+    def set_clip_distances(self, count: int, previous: int = 0) -> None: ...
     def set_depth_clamp(self, enabled: bool) -> bool: ...
     def set_patch_vertices(self, count: int) -> bool: ...
     def set_program_point_size(self, enabled: bool) -> bool: ...
     def set_seamless_cube_maps(self, enabled: bool) -> bool: ...
+    def set_srgb_framebuffer(self, enabled: bool) -> bool: ...
 
     # -- uniform blocks and loose uniforms: see OpenGLContext.render.uniforms
 

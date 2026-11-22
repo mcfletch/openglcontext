@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
 
 log = logging.getLogger(__name__)
@@ -35,8 +36,7 @@ def _current_gl_context() -> Any:
     to offer, only the knowledge that a context is current.
     """
     try:
-        from OpenGL import platform
-        return platform.GetCurrentContext() or None
+        return render_backend.current().context_key()
     except Exception:
         return None
 
@@ -166,7 +166,7 @@ class ShadowCapabilities:
         caps = cls.from_render_capabilities(device)
         if not device.detected:
             return caps
-        caps.total_vram_mb = cls._query_vram_mb(set(device.extensions))
+        caps.total_vram_mb = int(device.limit('video_memory_kb', 0) or 0) // 1024
         caps.detected = True
         log.info(
             "Shadow capabilities: %s %s, gather=%s cube=%s cube_array=%s "
@@ -175,62 +175,3 @@ class ShadowCapabilities:
             caps.has_cube_array, caps.has_depth_clamp, caps.max_texture_units,
         )
         return caps
-
-    @staticmethod
-    def _query_vram_mb(extensions: set[str]) -> int:
-        """Total dedicated VRAM in MB, or 0 if the GPU exposes no meminfo query.
-
-        Uses GL_NVX_gpu_memory_info (NVIDIA) or GL_ATI_meminfo (AMD). Intel/mesa
-        typically report neither, leaving 0 (treated as "unknown -> conservative").
-        """
-        try:
-            from OpenGL.GL import glGetIntegerv
-            if 'GL_NVX_gpu_memory_info' in extensions:
-                # 0x9048 = TOTAL_AVAILABLE_MEMORY, in KB
-                kb = int(glGetIntegerv(0x9048))
-                if kb > 0:
-                    return kb // 1024
-            if 'GL_ATI_meminfo' in extensions:
-                # 0x87FC = TEXTURE_FREE_MEMORY_ATI: [total, ...] in KB
-                vals = glGetIntegerv(0x87FC)
-                kb = int(vals[0]) if hasattr(vals, '__len__') else int(vals)
-                if kb > 0:
-                    return kb // 1024
-        except Exception:
-            pass
-        return 0
-
-    @staticmethod
-    def _parse_version(raw: Any) -> tuple[int, int]:
-        try:
-            if isinstance(raw, bytes):
-                raw = raw.decode('ascii', 'replace')
-            # e.g. "3.3.0 NVIDIA ..." or "4.6 (Core Profile) ..."
-            head = raw.strip().split(' ')[0]
-            parts = head.split('.')
-            return (int(parts[0]), int(parts[1]))
-        except Exception:
-            return (3, 3)
-
-    @staticmethod
-    def _list_extensions(context: Optional[object]) -> set[str]:
-        # Prefer the context's ExtensionManager if available
-        if context is not None and hasattr(context, 'extensions'):
-            try:
-                names = context.extensions.listGL()
-                return {n.decode() if isinstance(n, bytes) else n for n in names}
-            except Exception:
-                pass
-        # Fall back to core-profile glGetStringi enumeration
-        try:
-            from OpenGL.GL import (
-                glGetIntegerv, glGetStringi, GL_NUM_EXTENSIONS, GL_EXTENSIONS,
-            )
-            count = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-            out: set[str] = set()
-            for i in range(count):
-                name = glGetStringi(GL_EXTENSIONS, i)
-                out.add(name.decode() if isinstance(name, bytes) else name)
-            return out
-        except Exception:
-            return set()

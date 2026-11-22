@@ -1,0 +1,158 @@
+"""What the engine asks a context outside a draw: its driver strings, limits, errors and immediate state.
+
+Each case runs on desktop GL and on OpenGL ES against a real offscreen context.  The values the
+interface answers are compared with what the binding the backend was given reports directly
+(``backend.resource_kit.api``).
+"""
+import numpy as np
+import pytest
+
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import capabilities, immediate
+from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
+from OpenGLContext.testing.glcontext import api_unavailable, hidden_window
+
+
+@pytest.fixture(params=['gl', 'gles'])
+def backend(request):
+    reason = api_unavailable(request.param)
+    if reason:
+        pytest.skip(reason)
+    with hidden_window('queries', size=(32, 32), api=request.param):
+        capabilities.reset_detected()
+        yield render_backend.current_gl()
+
+
+@pytest.fixture
+def api(backend):
+    return backend.resource_kit.api
+
+
+def text(raw):
+    return raw.decode('latin-1') if isinstance(raw, bytes) else str(raw)
+
+
+class TestDriverStrings:
+    def test_the_vendor_and_renderer_are_the_drivers(self, backend, api):
+        caps = capabilities.RenderCapabilities.detect(force=True)
+        assert caps.vendor == text(api.glGetString(api.GL_VENDOR))
+        assert caps.renderer == text(api.glGetString(api.GL_RENDERER))
+        assert caps.renderer
+
+    def test_a_device_made_from_strings_names_its_driver(self):
+        caps = capabilities.RenderCapabilities.from_strings('3.3', vendor='Mesa', renderer='llvmpipe')
+        assert (caps.vendor, caps.renderer) == ('Mesa', 'llvmpipe')
+        assert capabilities.RenderCapabilities.from_strings('3.3').renderer == ''
+
+    def test_the_names_are_not_part_of_equality(self):
+        one = capabilities.RenderCapabilities.from_strings('3.3', renderer='a')
+        two = capabilities.RenderCapabilities.from_strings('3.3', renderer='b')
+        assert one == two
+
+    def test_the_report_names_the_driver(self, backend):
+        report = backend.read_driver()
+        assert report.renderer and report.vendor
+
+
+class TestViewportLimit:
+    def test_desktop_reports_the_viewport_count_and_es_none(self, backend, api):
+        caps = capabilities.RenderCapabilities.detect(force=True)
+        if backend.api == 'gles':
+            assert caps.limit('max_viewports') is None
+        else:
+            assert caps.limit('max_viewports') == int(api.glGetIntegerv(api.GL_MAX_VIEWPORTS))
+
+
+class TestVideoMemory:
+    def test_the_memory_is_reported_only_where_the_driver_has_a_query(self, backend):
+        caps = capabilities.RenderCapabilities.detect(force=True)
+        has_query = caps.has_extension('GL_NVX_gpu_memory_info') or caps.has_extension('GL_ATI_meminfo')
+        assert (caps.limit('video_memory_kb') is not None) or not has_query
+
+
+class TestPolygonModeEnum:
+    def test_desktop_draws_lines_for_the_neutral_name(self, backend, api):
+        if backend.api != 'gl':
+            pytest.skip('desktop only')
+        assert immediate.polygon_mode(PolygonMode.LINE) is True
+        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_LINE)] * 2
+        assert immediate.polygon_mode(PolygonMode.POINT) is True
+        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_POINT)] * 2
+        assert immediate.polygon_mode(PolygonMode.FILL) is True
+        assert [int(v) for v in api.glGetIntegerv(api.GL_POLYGON_MODE)] == [int(api.GL_FILL)] * 2
+
+    def test_es_fills_quietly_and_refuses_lines(self, backend):
+        if backend.api != 'gles':
+            pytest.skip('ES only')
+        immediate.reset_warnings()
+        assert immediate.polygon_mode(PolygonMode.FILL) is True
+        assert immediate.polygon_mode(PolygonMode.LINE) is False
+
+    def test_the_binding_values_still_work(self, backend, api):
+        if backend.api != 'gl':
+            pytest.skip('desktop only')
+        assert immediate.polygon_mode(api.GL_LINE) is True
+        immediate.polygon_mode(PolygonMode.FILL)
+
+
+class TestAttachmentBlend:
+    def test_blending_is_switched_off_for_one_attachment_alone(self, backend, api):
+        api.glEnable(api.GL_BLEND)
+        assert immediate.disable_attachment_blend(1) is True
+        assert bool(api.glIsEnabledi(api.GL_BLEND, 0))
+        assert not bool(api.glIsEnabledi(api.GL_BLEND, 1))
+        api.glDisable(api.GL_BLEND)
+        assert api.glGetError() == api.GL_NO_ERROR
+
+
+class TestViewportArray:
+    def test_the_rectangles_are_viewports_and_scissors(self, backend, api):
+        if backend.api == 'gles':
+            with pytest.raises(DeviceUnavailable):
+                immediate.set_viewport_array(np.array([[0, 0, 8, 8]], 'f'))
+            return
+        rectangles = np.array([[0, 0, 8, 8], [8, 0, 8, 8]], 'f')
+        immediate.set_viewport_array(rectangles)
+        got = np.zeros((2, 4), 'f')
+        api.glGetFloati_v(api.GL_VIEWPORT, 1, got[1])
+        assert got[1].tolist() == [8, 0, 8, 8]
+        scissor = np.zeros(4, 'i')
+        api.glGetIntegeri_v(api.GL_SCISSOR_BOX, 1, scissor)
+        assert scissor.tolist() == [8, 0, 8, 8]
+        immediate.set_viewport_array(np.array([[0, 0, 32, 32]], 'f'))
+        assert api.glGetError() == api.GL_NO_ERROR
+
+
+class TestApiError:
+    def test_the_backend_names_the_error_its_binding_raises(self, backend, api):
+        assert issubclass(backend.api_error, Exception)
+        with pytest.raises(backend.api_error):
+            api.glBindTexture(0xFFFF, 0)
+
+
+class TestSrgbFramebuffer:
+    def test_the_switch_is_made_where_the_context_has_it(self, backend, api):
+        has_it = capabilities.RenderCapabilities.detect().has('srgb_framebuffer_toggle')
+        assert immediate.set_srgb_framebuffer(True) is has_it
+        if has_it and backend.api == 'gl':
+            assert bool(api.glIsEnabled(api.GL_FRAMEBUFFER_SRGB))
+        assert immediate.set_srgb_framebuffer(False) is has_it
+        if has_it and backend.api == 'gl':
+            assert not bool(api.glIsEnabled(api.GL_FRAMEBUFFER_SRGB))
+        assert api.glGetError() == api.GL_NO_ERROR
+
+
+class TestClipDistances:
+    def test_the_first_distances_are_enabled_and_the_rest_disabled(self, backend, api):
+        if not capabilities.RenderCapabilities.detect().has('clip_distance'):
+            immediate.set_clip_distances(2)
+            assert api.glGetError() == api.GL_NO_ERROR
+            return
+        first = int(api.GL_CLIP_DISTANCE0) if hasattr(api, 'GL_CLIP_DISTANCE0') else 0x3000
+        immediate.set_clip_distances(3)
+        assert [bool(api.glIsEnabled(first + i)) for i in range(4)] == [True, True, True, False]
+        immediate.set_clip_distances(1, 3)
+        assert [bool(api.glIsEnabled(first + i)) for i in range(4)] == [True, False, False, False]
+        immediate.set_clip_distances(0, 1)
+        assert not bool(api.glIsEnabled(first))
+        assert api.glGetError() == api.GL_NO_ERROR

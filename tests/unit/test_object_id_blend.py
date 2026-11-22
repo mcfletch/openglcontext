@@ -10,22 +10,23 @@ import logging
 import pytest
 
 from OpenGLContext.passes import _flat
+from OpenGLContext.render import immediate
 
 
 class TestDisableObjectIdBlendHelper:
     def test_targets_attachment_one(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(_flat, 'glDisablei', lambda cap, i: calls.append((cap, i)))
+        monkeypatch.setattr(immediate, 'disable_attachment_blend', calls.append)
         _flat.disable_object_id_blend()
-        assert calls == [(_flat.GL_BLEND, _flat.OBJECT_ID_ATTACHMENT)]
+        assert calls == [_flat.OBJECT_ID_ATTACHMENT]
         assert _flat.OBJECT_ID_ATTACHMENT == 1
 
     def test_swallows_driver_error(self, monkeypatch, caplog):
         """A driver without indexed enables keeps its blend state; the
         failure is logged rather than raised into the pass."""
-        def boom(_cap, _i):
+        def boom(_attachment):
             raise RuntimeError("no indexed blend")
-        monkeypatch.setattr(_flat, 'glDisablei', boom)
+        monkeypatch.setattr(immediate, 'disable_attachment_blend', boom)
         caplog.set_level(logging.DEBUG, logger=_flat.log.name)
         assert _flat.disable_object_id_blend() is None
         assert [r.getMessage() for r in caplog.records] == [

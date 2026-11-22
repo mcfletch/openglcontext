@@ -26,7 +26,6 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from OpenGL import GL
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, PrimitiveTopology
 from OpenGLContext.render.state import ColorMask

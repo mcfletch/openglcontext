@@ -46,7 +46,7 @@ from OpenGL.GL import (
     GL_CCW, GL_LINES, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_TRIANGLE_STRIP, glDrawArraysInstanced,
 )
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendState, PrimitiveTopology
+from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from vrml import field, node
 from vrml.vrml97 import nodetypes
@@ -272,7 +272,7 @@ class ParticleRenderer:
             pipeline.set_depth_write(True)
         # Only the cull disable is ours, so it goes through the pass's cull memo
         # (a particle quad is seen from both sides) rather than a glGet snapshot.
-        set_cull_state(mode, False, GL_CCW)
+        set_cull_state(mode, False, FrontFace.CCW)
         primitive, first, vertices = _WIDE_LINE if wide else _DRAWS[shape]
         if shape == 3:
             immediate.set_program_point_size(True)

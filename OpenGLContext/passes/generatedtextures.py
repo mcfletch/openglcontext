@@ -27,11 +27,11 @@ from collections.abc import Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
-from OpenGL.GL import GL_TEXTURE_2D, GL_TEXTURE_CUBE_MAP
 
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureTarget, WrapMode,
+    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, TextureTarget,
+    WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
@@ -49,7 +49,7 @@ class GLTexture(NamedTuple):
     """A texture the pass draws, as a texture node's ``cached`` answers one"""
 
     texture: int
-    target: int
+    kind: TextureKind
     #: Channels, as a texture holder gives them.
     components: int = 4
 
@@ -253,8 +253,8 @@ class GeneratedTexturesMixin:
             return None
         if isinstance(target, PictureTarget):
             picture = target.depth if bool(getattr(node, 'depthMap', False)) else target.colour
-            return None if picture is None else GLTexture(picture.id, GL_TEXTURE_2D)
-        return None if target.cube is None else GLTexture(target.cube.id, GL_TEXTURE_CUBE_MAP)
+            return None if picture is None else GLTexture(picture.id, TextureKind.TEXTURE_2D)
+        return None if target.cube is None else GLTexture(target.cube.id, TextureKind.CUBE)
 
     def requestGenerated(self, node: Any, path: Any) -> Optional[GLTexture]:
         """Ask for ``node`` to be drawn from where ``path`` places it, as a
@@ -268,7 +268,7 @@ class GeneratedTexturesMixin:
         if target is None or not self.generatedSchedule().drawn(node) or isinstance(
                 target, PictureTarget) or target.cube is None:
             return None
-        return GLTexture(target.cube.id, GL_TEXTURE_CUBE_MAP)
+        return GLTexture(target.cube.id, TextureKind.CUBE)
 
     def disposeResources(self) -> None:
         """Release the generated textures' targets"""

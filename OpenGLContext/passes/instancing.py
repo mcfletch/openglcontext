@@ -20,7 +20,6 @@ from typing import Any, Optional
 import numpy as np
 import ctypes
 
-from OpenGL.GL import GL_BACK, GL_CW
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import shapestate
 from OpenGLContext.render import draws, resources
@@ -396,22 +395,21 @@ def pipeline_cache(mode: Any) -> Any:
     return held if held is not None else render_state.cache()
 
 
-def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
+def set_cull_state(mode: Any, enabled: bool, front_face: FrontFace) -> None:
     """Set face culling and winding for the next draw, if they are not already.
 
     The cache of what the context has belongs to the context (:mod:`OpenGLContext.render.state`),
     and a geometry node that wants a particular winding or culling reaches it through this.  An
     assembly draws hundreds of same-state shapes in a row, and a state already in force makes no call.
     """
-    # A shape drawing one side of a two-sided surface at a time
-    # (``mode.drawnFaces``, GL_FRONT or GL_BACK) culls the other side.
-    drawn = getattr(mode, 'drawnFaces', None)
-    culled = CullMode.BACK
-    if drawn is not None:
+    # A shape drawing one side of a two-sided surface at a time names the side
+    # it culls in ``mode.culledFaces``.
+    culled = getattr(mode, 'culledFaces', None)
+    if culled is None:
+        culled = CullMode.BACK
+    else:
         enabled = True
-        culled = CullMode.FRONT if drawn == GL_BACK else CullMode.BACK
-    pipeline_cache(mode).set_cull(
-        culled if enabled else CullMode.NONE, FrontFace.CW if front_face == GL_CW else FrontFace.CCW)
+    pipeline_cache(mode).set_cull(culled if enabled else CullMode.NONE, front_face)
 
 
 def forget_cull_state(mode: Any) -> None:

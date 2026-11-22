@@ -12,17 +12,19 @@ without it.  :func:`polygon_mode` is the case: OpenGL ES draws filled triangles 
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 
 from OpenGLContext.render import backend as _backend
+from OpenGLContext.render.device import PolygonMode
 from OpenGLContext.render.capabilities import RenderCapabilities
 
 log = logging.getLogger(__name__)
 
 __all__ = [
     'depth_range',
+    'disable_attachment_blend',
     'draw_to_attachments',
     'polygon_mode',
     'read_buffer',
@@ -32,10 +34,13 @@ __all__ = [
     'report_once',
     'reset_warnings',
     'select_no_colour',
+    'set_clip_distances',
     'set_depth_clamp',
     'set_patch_vertices',
     'set_program_point_size',
     'set_seamless_cube_maps',
+    'set_srgb_framebuffer',
+    'set_viewport_array',
 ]
 
 #: What has been reported already, as ``(api, version, what)``.
@@ -110,9 +115,52 @@ def read_texture_rgba(
         texture, width, height, level=level, target=target, layer=layer, floats=floats)
 
 
-def polygon_mode(mode: int) -> bool:
-    """Draw front and back faces as ``mode`` (``GL_FILL``, ``GL_LINE`` or ``GL_POINT``); answers whether it was done."""
+def polygon_mode(mode: Union[PolygonMode, int]) -> bool:
+    """Draw front and back faces as ``mode``; answers whether it was done.
+
+    ``mode`` is a :class:`~OpenGLContext.render.device.PolygonMode`, or the binding's own
+    ``GL_FILL``, ``GL_LINE`` or ``GL_POINT`` for a caller written for desktop OpenGL.
+    """
     return _backend.current_gl().polygon_mode(mode)
+
+
+def disable_attachment_blend(attachment: int) -> bool:
+    """Stop blending into colour attachment ``attachment`` and leave the others as they are.
+
+    Switching blending on again, by pipeline state or by the API's own call, switches it on for
+    every attachment.  Answers ``False`` where the device has no per-attachment blend enable, and
+    blending then stays as it was.
+    """
+    return _backend.current_gl().disable_attachment_blend(attachment)
+
+
+def set_srgb_framebuffer(enabled: bool) -> bool:
+    """Switch the conversion of written colour to sRGB for sRGB framebuffers on or off; answers whether the device has the switch.
+
+    A context that hands the engine an sRGB-capable default framebuffer with the conversion on
+    would encode colour a second time, so a frame turns it off.
+    """
+    return _backend.current_gl().set_srgb_framebuffer(enabled)
+
+
+def set_viewport_array(rectangles: np.ndarray) -> None:
+    """Make viewport ``i`` and scissor rectangle ``i`` the row ``i`` of ``rectangles``, ``(x, y, width, height)`` each.
+
+    ``rectangles`` is an ``(n, 4)`` array; the rows are the views a geometry stage routes
+    primitives to.  :class:`~OpenGLContext.render.device.DeviceUnavailable` where the device has
+    no viewport arrays (its ``max_viewports`` limit is absent).
+    """
+    _backend.current_gl().set_viewport_array(rectangles)
+
+
+def set_clip_distances(count: int, previous: int = 0) -> None:
+    """Enable clip distances 0 to ``count - 1`` and disable those from ``count`` to ``previous - 1``.
+
+    The vertex stage's ``gl_ClipDistance[i]`` clips a primitive only while distance ``i`` is
+    enabled.  ``previous`` is how many the caller had enabled.  A device without clip distances
+    does nothing.
+    """
+    _backend.current_gl().set_clip_distances(count, previous)
 
 
 def set_depth_clamp(enabled: bool) -> bool:

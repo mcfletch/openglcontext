@@ -2,24 +2,32 @@
 from __future__ import annotations
 
 import ctypes
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 from OpenGL import GLES3
 
 from OpenGLContext.backends.common import immediate as common
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
 from OpenGLContext.render.immediate import report_once
 
 #: ``GL_FILL``, which ``OpenGL.GLES3`` has no name for: ES has no polygon mode and this is the value a
 #: caller written for desktop OpenGL passes for filled surfaces.
 _FILL = 0x1B02
 
+#: ``GL_CLIP_DISTANCE0_EXT``, the first enable of ``EXT_clip_cull_distance``, which ``OpenGL.GLES3`` does not export.
+_CLIP_DISTANCE0 = 0x3000
+
 #: ``GL_DEPTH_CLAMP_EXT``, the enable of ``EXT_depth_clamp``, which ``OpenGL.GLES3`` does not export.
 _DEPTH_CLAMP = 0x864F
 
+#: ``GL_FRAMEBUFFER_SRGB_EXT``, the enable of ``EXT_sRGB_write_control``, which ``OpenGL.GLES3`` does not export.
+_FRAMEBUFFER_SRGB = 0x8DB9
+
 __all__ = [
     'depth_range',
+    'disable_attachment_blend',
     'draw_to_attachments',
     'polygon_mode',
     'read_buffer',
@@ -27,10 +35,13 @@ __all__ = [
     'read_pixels_rgb',
     'read_texture_rgba',
     'select_no_colour',
+    'set_clip_distances',
     'set_depth_clamp',
     'set_patch_vertices',
     'set_program_point_size',
     'set_seamless_cube_maps',
+    'set_srgb_framebuffer',
+    'set_viewport_array',
 ]
 
 
@@ -126,16 +137,24 @@ def read_texture_rgba(
         GLES3.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
 
 
-def polygon_mode(mode: int) -> bool:
+def polygon_mode(mode: Union[PolygonMode, int]) -> bool:
     """Draw front and back faces as ``mode``; ES draws filled surfaces only.
 
     Answers ``True`` for fill, which is all ES draws, and ``False`` for line and point after
     saying once that surfaces stay filled.
     """
-    if int(mode) == _FILL:
+    if mode is PolygonMode.FILL or mode == _FILL:
         return True
     report_once(RenderCapabilities.detect(), 'wireframe and point polygon mode')
     return False
+
+
+def set_clip_distances(count: int, previous: int = 0) -> None:
+    """Enable clip distance 0 to ``count - 1`` and disable those up to ``previous - 1`` through ``EXT_clip_cull_distance``; nothing where the device lacks it."""
+    if not RenderCapabilities.detect().has('clip_distance'):
+        return
+    for index in range(max(count, previous)):
+        (GLES3.glEnable if index < count else GLES3.glDisable)(_CLIP_DISTANCE0 + index)
 
 
 def set_depth_clamp(enabled: bool) -> bool:
@@ -162,3 +181,24 @@ def set_program_point_size(enabled: bool) -> bool:
 def set_seamless_cube_maps(enabled: bool) -> bool:
     """Always ``True``: ES filters across cube map edges and has no switch for it."""
     return True
+
+
+def disable_attachment_blend(attachment: int) -> bool:
+    """Switch blending off for colour attachment ``attachment``; ``False`` below ES 3.2, which has no indexed enables."""
+    if RenderCapabilities.detect().version < (3, 2):
+        return False
+    GLES3.glDisablei(GLES3.GL_BLEND, attachment)
+    return True
+
+
+def set_srgb_framebuffer(enabled: bool) -> bool:
+    """Switch the sRGB conversion of framebuffer writes on or off; ``False`` where the context has no switch."""
+    if not RenderCapabilities.detect().has('srgb_framebuffer_toggle'):
+        return False
+    (GLES3.glEnable if enabled else GLES3.glDisable)(_FRAMEBUFFER_SRGB)
+    return True
+
+
+def set_viewport_array(rectangles: np.ndarray) -> None:
+    """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: the ES binding has no viewport arrays."""
+    raise DeviceUnavailable('OpenGL ES has no viewport arrays')

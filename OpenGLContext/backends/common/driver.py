@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ['LIMITS', 'text']
+from OpenGLContext.render.capabilities import DriverReport, parse_version
+
+__all__ = ['LIMITS', 'extension_names', 'read_report', 'text', 'video_memory_kb']
 
 #: The limits a context is asked for, each with the name of the constant that asks for it.
 LIMITS: tuple[tuple[str, str], ...] = (
@@ -25,3 +27,73 @@ def text(raw: Any) -> str:
     if isinstance(raw, bytes):
         return raw.decode('latin-1')
     return '' if raw is None else str(raw)
+
+
+def extension_names(api: Any) -> list[str]:
+    """Every extension the current context lists, by the indexed query where it exists and the single string otherwise."""
+    try:
+        count = int(api.glGetIntegerv(api.GL_NUM_EXTENSIONS))
+        listed = [text(api.glGetStringi(api.GL_EXTENSIONS, i)) for i in range(count)]
+    except Exception:  # noqa: BLE001 a context without indexed extension names lists them in one string
+        listed = text(api.glGetString(api.GL_EXTENSIONS)).split()
+    return [name for name in listed if name]
+
+
+def video_memory_kb(api: Any, extensions: Any) -> int:
+    """The driver's total video memory in kilobytes, or 0 where it offers no memory query.
+
+    ``GL_NVX_gpu_memory_info`` (NVIDIA) and ``GL_ATI_meminfo`` (AMD) answer it; Mesa's drivers
+    report neither.
+    """
+    try:
+        if 'GL_NVX_gpu_memory_info' in extensions:
+            kilobytes = int(api.glGetIntegerv(0x9048))  # GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+            if kilobytes > 0:
+                return kilobytes
+        if 'GL_ATI_meminfo' in extensions:
+            values = api.glGetIntegerv(0x87FC)  # TEXTURE_FREE_MEMORY_ATI: total first
+            kilobytes = int(values[0]) if hasattr(values, '__len__') else int(values)
+            if kilobytes > 0:
+                return kilobytes
+    except Exception:  # noqa: BLE001 a driver that lists the extension and fails the query reports no memory
+        pass
+    return 0
+
+
+def read_report(api: Any, label: str) -> DriverReport:
+    """What the current context of the binding ``api`` reports about itself.
+
+    ``label`` names the API in the error raised where no context is current.  The numeric limits
+    are those of :data:`LIMITS`, with ``max_viewports`` where the context has viewport arrays and
+    ``video_memory_kb`` where the driver reports its memory.
+    """
+    version = api.glGetString(api.GL_VERSION)
+    if not version:
+        raise ValueError('no %s context is current' % (label,))
+    limits: dict[str, int] = {}
+    for name, constant in LIMITS:
+        try:
+            limits[name] = int(api.glGetIntegerv(getattr(api, constant)))
+        except Exception:  # noqa: BLE001 a limit the API does not define stays unreported
+            continue
+    try:
+        glsl = api.glGetString(api.GL_SHADING_LANGUAGE_VERSION)
+    except Exception:  # noqa: BLE001 older contexts do not answer; the version implies it
+        glsl = None
+    names = extension_names(api)
+    memory = video_memory_kb(api, names)
+    if memory:
+        limits['video_memory_kb'] = memory
+    if hasattr(api, 'GL_MAX_VIEWPORTS') and (
+            parse_version(version)[1] >= (4, 1) or 'GL_ARB_viewport_array' in names):
+        limits['max_viewports'] = int(api.glGetIntegerv(api.GL_MAX_VIEWPORTS))
+    return DriverReport(
+        version, tuple(names), glsl, limits,
+        _string(api, 'GL_VENDOR'), _string(api, 'GL_RENDERER'))
+
+
+def _string(api: Any, name: str) -> str:
+    try:
+        return text(api.glGetString(getattr(api, name)))
+    except Exception:  # noqa: BLE001 a context that cannot name its driver reports an empty string
+        return ''

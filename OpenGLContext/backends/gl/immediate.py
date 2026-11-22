@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import ctypes
-from typing import Optional
+from typing import Optional, Union
 
 import numpy as np
 from OpenGL import GL
 
 from OpenGLContext.backends.common import immediate as common
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
 
 __all__ = [
     'depth_range',
+    'disable_attachment_blend',
     'draw_to_attachments',
     'polygon_mode',
     'read_buffer',
@@ -19,11 +21,18 @@ __all__ = [
     'read_pixels_rgb',
     'read_texture_rgba',
     'select_no_colour',
+    'set_clip_distances',
     'set_depth_clamp',
     'set_patch_vertices',
     'set_program_point_size',
     'set_seamless_cube_maps',
+    'set_srgb_framebuffer',
+    'set_viewport_array',
 ]
+
+_POLYGON_MODES = {
+    PolygonMode.FILL: GL.GL_FILL, PolygonMode.LINE: GL.GL_LINE, PolygonMode.POINT: GL.GL_POINT,
+}
 
 
 def depth_range(near: float, far: float) -> None:
@@ -114,10 +123,39 @@ def read_texture_rgba(
         GL.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
 
 
-def polygon_mode(mode: int) -> bool:
-    """Draw front and back faces as ``mode`` (``GL_FILL``, ``GL_LINE`` or ``GL_POINT``); always done."""
-    GL.glPolygonMode(GL.GL_FRONT_AND_BACK, mode)
+def polygon_mode(mode: Union[PolygonMode, int]) -> bool:
+    """Draw front and back faces as ``mode``, a :class:`PolygonMode` or ``GL_FILL``, ``GL_LINE`` or ``GL_POINT``; always done."""
+    GL.glPolygonMode(GL.GL_FRONT_AND_BACK, _POLYGON_MODES.get(mode, mode))  # type: ignore[arg-type]  # an int falls through to the binding
     return True
+
+
+def disable_attachment_blend(attachment: int) -> bool:
+    """Switch blending off for colour attachment ``attachment`` (``glDisablei``, GL 3.0 and later)."""
+    GL.glDisablei(GL.GL_BLEND, attachment)
+    return True
+
+
+def set_srgb_framebuffer(enabled: bool) -> bool:
+    """Switch the sRGB conversion of framebuffer writes on or off; ``False`` where the context has no switch."""
+    if not RenderCapabilities.detect().has('srgb_framebuffer_toggle'):
+        return False
+    (GL.glEnable if enabled else GL.glDisable)(GL.GL_FRAMEBUFFER_SRGB)
+    return True
+
+
+def set_viewport_array(rectangles: np.ndarray) -> None:
+    """Set viewports and scissor rectangles 0 to ``n - 1`` to the rows of ``rectangles`` (``glViewportArrayv``, GL 4.1)."""
+    if RenderCapabilities.detect().limit('max_viewports') is None:
+        raise DeviceUnavailable('this context has no viewport arrays')
+    rows = np.ascontiguousarray(rectangles, dtype=np.float32)
+    GL.glViewportArrayv(0, len(rows), rows)
+    GL.glScissorArrayv(0, len(rows), rows.astype(np.int32))
+
+
+def set_clip_distances(count: int, previous: int = 0) -> None:
+    """Enable ``GL_CLIP_DISTANCE0`` to ``count - 1`` and disable those up to ``previous - 1``."""
+    for index in range(max(count, previous)):
+        (GL.glEnable if index < count else GL.glDisable)(GL.GL_CLIP_DISTANCE0 + index)
 
 
 def set_depth_clamp(enabled: bool) -> bool:

@@ -9,6 +9,7 @@ import pytest
 from OpenGLContext import contextdefinition, renderoptions
 from OpenGLContext.passes import shading
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import PolygonMode
 
 
 @pytest.mark.parametrize('chosen, document, expected', [
@@ -31,9 +32,8 @@ def test_x_ites_pointset_spelling_is_points():
 
 
 def test_points_and_wireframe_are_polygon_modes():
-    from OpenGL.GL import GL_LINE, GL_POINT  # noqa: PLC0415 kept with its use
-    assert shading.polygon_mode('point') == GL_POINT
-    assert shading.polygon_mode('wireframe') == GL_LINE
+    assert shading.polygon_mode('point') is PolygonMode.POINT
+    assert shading.polygon_mode('wireframe') is PolygonMode.LINE
     assert shading.polygon_mode('gouraud') is None
 
 

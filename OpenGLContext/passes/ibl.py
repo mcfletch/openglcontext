@@ -33,12 +33,6 @@ from typing import Any, NamedTuple, Optional, Protocol
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_TEXTURE_2D,
-    GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND,
-    glEnable, glDisable, glIsEnabled,
-    glGetString, GL_VERSION,
-)
 from OpenGLContext.render import blocks, programs, resources, targets, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (
@@ -258,14 +252,14 @@ _FLOAT_RENDER_CAP: dict[str, bool] = {'checked': False, 'ok': False}
 
 
 def _gl_context_present() -> bool:
-    """True if a current GL context can answer queries.
+    """True if a current context can answer queries.
 
-    ``glGetString(GL_VERSION)`` returns None with no current context, letting the
+    The device report is not ``detected`` with no current context, letting the
     probe tell 'no context to test yet' (assume capable, don't cache) apart from
     'a context that fails the test' (degrade).
     """
     try:
-        return bool(glGetString(GL_VERSION))
+        return RenderCapabilities.detect().detected
     except Exception:
         return False
 

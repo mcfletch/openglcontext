@@ -21,14 +21,14 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Optional, cast
 
 import numpy as np
-from OpenGL import GL
 
 from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CompareFunction, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import CompareFunction, DepthState, FrontFace, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
@@ -290,7 +290,7 @@ class VolumePassMixin(PassResources):
         copy = self._opaque_depths.for_view(width, height, sizes)
         try:
             copy.capture(x, y)
-        except GL.GLError as err:
+        except render_backend.current_gl().api_error as err:
             if not self._opaque_depth_failed:
                 self._opaque_depth_failed = True
                 log.warning('The depth buffer could not be copied (%s); volumes are drawn'
@@ -447,7 +447,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         resources.select_texture_unit(0)
         # The back faces, depth test off: the march finds the box and the
         # opaque surfaces itself, and the camera may be inside the box.
-        set_cull_state(mode, True, GL.GL_CW)
+        set_cull_state(mode, True, FrontFace.CW)
         pipeline.set_depth(None)
         pipeline.set_blend(BLEND_ALPHA)
         programs.box().bind()
@@ -459,7 +459,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
     finally:
         resources.unbind_vertex_array()
         pipeline.apply(pipeline.snapshot().but(depth=before.depth or DepthState(), blend=before.blend))
-        set_cull_state(mode, False, GL.GL_CCW)
+        set_cull_state(mode, False, FrontFace.CCW)
         for unit in range(FIRST_STYLE_UNIT + len(textures) - 1, -1, -1):
             resources.bind_texture(TextureKind.TEXTURE_2D if unit == DEPTH_UNIT else TextureKind.TEXTURE_3D, 0, unit)
         render_programs.use_program(previous)

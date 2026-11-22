@@ -218,6 +218,9 @@ class RenderCapabilities:
     detected: bool = field(default=False, compare=False)
     #: The names of the features this device has.
     features: frozenset[str] = field(default=frozenset(), compare=False)
+    #: The driver's vendor and renderer strings (``GL_VENDOR`` and ``GL_RENDERER``), empty where the context reports none.
+    vendor: str = field(default='', compare=False)
+    renderer: str = field(default='', compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -240,6 +243,8 @@ class RenderCapabilities:
         glsl: Union[str, bytes, None] = None,
         limits: Optional[Mapping[str, int]] = None,
         detected: bool = False,
+        vendor: str = '',
+        renderer: str = '',
     ) -> 'RenderCapabilities':
         """A device from what the driver would report, with no GL involved."""
         api, parsed = parse_version(version)
@@ -255,6 +260,8 @@ class RenderCapabilities:
             extensions=frozenset(_text(name) for name in extensions),
             limit_items=tuple(sorted((limits or {}).items())),
             detected=detected,
+            vendor=vendor,
+            renderer=renderer,
         )
 
     @classmethod
@@ -322,13 +329,17 @@ class DriverReport:
     """What a context says about itself: the strings and numbers a backend reads from its driver.
 
     ``version`` is the ``GL_VERSION`` string, ``glsl`` the shading-language string where
-    the context answers one, and ``limits`` the numeric limits by name (``max_texture_units``, ``max_texture_size`` and the rest ``limit()`` answers).
+    the context answers one, and ``limits`` the numeric limits by name (``max_texture_units``,
+    ``max_texture_size`` and the rest ``limit()`` answers, and ``video_memory_kb`` where the
+    driver reports its memory).  ``vendor`` and ``renderer`` are the driver's identifying strings.
     """
 
     version: Union[str, bytes]
     extensions: tuple[str, ...] = ()
     glsl: Union[str, bytes, None] = None
     limits: Mapping[str, int] = field(default_factory=dict)
+    vendor: Union[str, bytes] = ''
+    renderer: Union[str, bytes] = ''
 
 
 _current_backend: Any = None
@@ -350,7 +361,8 @@ def _query_driver(active: Any) -> RenderCapabilities:
         report = active.read_driver()
         caps = RenderCapabilities.from_strings(
             report.version, report.extensions, glsl=report.glsl,
-            limits=report.limits, detected=True
+            limits=report.limits, detected=True,
+            vendor=_text(report.vendor), renderer=_text(report.renderer),
         )
         log.info(
             'Render capabilities: %s %s.%s, GLSL %s, %d extensions, %d features',

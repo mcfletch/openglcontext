@@ -13,7 +13,7 @@ only sets up the VAO and issues the draw.
 from __future__ import annotations
 
 from OpenGLContext.render import immediate, resources
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BufferUsage, FrontFace
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
@@ -1399,13 +1399,13 @@ class PBRMesh(x3d.X3DGeometryNode):
         from OpenGLContext.passes.instancing import reset_cull_state
         reset_cull_state(mode)
 
-    def _front_face(self, mv: Any, mirrored: bool = False) -> int:
+    def _front_face(self, mv: Any, mirrored: bool = False) -> FrontFace:
         """The front face for this mesh's counter-clockwise triangles under ``mv``.
 
         See :func:`OpenGLContext.scenegraph.winding.front_face`.
         """
         from OpenGLContext.scenegraph.winding import front_face
-        return int(front_face(True, mv, mirrored))
+        return front_face(True, mv, mirrored)
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
         # Report transparency from the mesh's own appearance so a mesh placed

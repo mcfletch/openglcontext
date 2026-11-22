@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace, PolygonMode
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
 import operator
@@ -33,13 +34,9 @@ from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, shapestate
 from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
-from OpenGL.GL import *
 from OpenGL.GL import (
-    glEnable, glDisable, glDisablei, glBlendFunc, glDepthMask, glDepthFunc,
-    glPolygonMode,
-    GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_LEQUAL, GL_DEPTH_TEST,
-    GL_FILL, GL_FRONT_AND_BACK,
-    GL_LINE, GL_SCISSOR_TEST,
+    GL_COLOR_MATERIAL, GL_LIGHTING, GL_MODELVIEW,
+    glColor4f, glColor4ubv, glDisable, glEnable, glMatrixMode,
 )
 from OpenGLContext.arrays import (
     arange, array, asarray, dot, flatnonzero, zeros,
@@ -136,7 +133,7 @@ def disable_object_id_blend() -> None:
     simply keep the prior (harmless in the single-attachment case) behaviour.
     """
     try:
-        glDisablei(GL_BLEND, OBJECT_ID_ATTACHMENT)
+        immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
     except Exception as err:
         log.debug("indexed blend disable unavailable: %s", err)
 
@@ -1597,7 +1594,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         from OpenGLContext.passes import shading  # noqa: PLC0415 contextdefinition imports it first
         return shading.frame_shading( self, getattr( self, 'scene', None ) )
 
-    def polygonMode( self, frame: 'ViewFrame' ) -> Optional[int]:
+    def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]:
         """``GL_POINT`` or ``GL_LINE`` where ``frame``'s geometry is drawn as points or lines
 
         A view styled wireframe (:class:`OpenGLContext.multiview.views.ViewStyle`)
@@ -1606,7 +1603,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         from OpenGLContext.passes import shading  # noqa: PLC0415 contextdefinition imports it first
         if frame.view.style.wireframe:
-            return GL_LINE
+            return PolygonMode.LINE
         return shading.polygon_mode( self.frameShading() )
 
     def x3dLighting( self ) -> bool:
@@ -2179,14 +2176,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # misconfigured container) -- warn loudly, since it silently caps
             # performance ~100x below the real GPU.
             try:
-                from OpenGL.GL import (
-                    glGetString, GL_VENDOR, GL_RENDERER, GL_VERSION,
-                )
-                vendor = (glGetString(GL_VENDOR) or b'?').decode('latin-1')
-                renderer = (glGetString(GL_RENDERER) or b'?').decode('latin-1')
-                version = (glGetString(GL_VERSION) or b'?').decode('latin-1')
+                device = RenderCapabilities.detect()
+                renderer = device.renderer or '?'
                 self._gl_renderer = renderer
-                log.info("GL vendor=%s renderer=%s version=%s", vendor, renderer, version)
+                log.info("GL vendor=%s renderer=%s version=%s", device.vendor or '?', renderer,
+                         '%d.%d' % device.version)
                 if any(s in renderer.lower() for s in ('llvmpipe', 'softpipe', 'swrast', 'software')):
                     log.warning(
                         "GL is running on a SOFTWARE rasteriser (%s) -- the GPU "
@@ -2204,9 +2198,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # the context current is enough; a pass that turns it on owns
             # restoring it.
             try:
-                glDisable(GL_FRAMEBUFFER_SRGB)
+                immediate.set_srgb_framebuffer(False)
             except Exception as err:
-                log.debug("GL_FRAMEBUFFER_SRGB not available to disable: %s", err)
+                log.debug("sRGB framebuffer conversion not available to disable: %s", err)
 
         # Reset per-frame caches
         self.stats.reset()
@@ -2474,7 +2468,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def _endView( self, frame: 'ViewFrame' ) -> None:
         """Undo what :meth:`_beginView` set that the next view must not inherit."""
         if self.polygonMode( frame ) is not None:
-            immediate.polygon_mode( GL_FILL )
+            immediate.polygon_mode( PolygonMode.FILL )
 
     def setupViewLighting( self, matrix: Any, lighting: Optional['Lighting'],
                            fitted: bool = False ) -> None:

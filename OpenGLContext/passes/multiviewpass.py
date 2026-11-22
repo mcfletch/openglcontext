@@ -18,14 +18,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy
-from OpenGL.GL import (
-    GL_CCW, GL_CW, GL_SCISSOR_TEST,
-    glDisable, glEnable, glFrontFace,
-    glScissor, )
 
+from OpenGLContext.render import immediate
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render import targets as render_targets
-from OpenGLContext.render.device import FrontFace
+from OpenGLContext.render.device import FrontFace, PolygonMode
 from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
 
@@ -75,7 +72,7 @@ class MultiviewPassMixin( PassResources ):
         _zoneHidden: Any
 
         def setViewPlatform( self, vp: Any ) -> None: ...
-        def polygonMode( self, frame: 'ViewFrame' ) -> Optional[int]: ...
+        def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]: ...
         def calculateFrustum( self ) -> Any: ...
         def chooseLevels( self, viewers: Sequence['lod.Viewer'] ) -> None: ...
         def faceBillboards( self, modelview: Any ) -> None: ...
@@ -235,7 +232,6 @@ class MultiviewPassMixin( PassResources ):
         for a caller whose count of views changes from frame to frame and
         would otherwise meet a compile at each new count.
         """
-        from OpenGL import GL
         shader = self.shader_program
         assert shader is not None, 'a shared draw is made with the pass program'
         reference = self.activeFrame if self.activeFrame is not None else frames[0]
@@ -250,8 +246,7 @@ class MultiviewPassMixin( PassResources ):
         try:
             self.applyViewFrame( reference, gl=False )
             rects = array( [ frame.rect for frame in frames ], 'f' )
-            GL.glViewportArrayv( 0, len( frames ), rects )
-            GL.glScissorArrayv( 0, len( frames ), rects.astype( 'i' ) )
+            immediate.set_viewport_array( rects )
             render_state.cache().set_scissor_test( True )
             records = self.uploadViewTable( frames, reference, shader.program_set )
             matrix = reference.modelView

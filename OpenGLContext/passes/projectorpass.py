@@ -21,7 +21,6 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import GL_FALSE, GL_TEXTURE_2D
 
 from OpenGLContext.passes import lightscope
 from OpenGLContext.render import resources, targets, uniforms
@@ -172,8 +171,8 @@ class ProjectorsMixin:
             node = path[-1]
             picture = picture_of(node.texture)
             holder = picture.cached(owner) if picture is not None else None
-            if holder is None or not getattr(holder, 'texture', None) or int(
-                    getattr(holder, 'target', GL_TEXTURE_2D)) != GL_TEXTURE_2D:
+            if holder is None or not getattr(holder, 'texture', None) or getattr(
+                    holder, 'kind', TextureKind.TEXTURE_2D) is not TextureKind.TEXTURE_2D:
                 continue
             aspect = self._aspect(picture, holder)
             if node.__dict__.get('_sentAspect') != aspect:

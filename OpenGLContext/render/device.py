@@ -37,7 +37,7 @@ __all__ = [
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
-    'MipmapMode', 'Pipeline', 'PipelineDescription', 'PrimitiveTopology', 'Program',
+    'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
@@ -388,6 +388,18 @@ class FrontFace(enum.Enum):
 
     CCW = 'ccw'
     CW = 'cw'
+
+
+class PolygonMode(enum.Enum):
+    """How the faces of triangles are rasterised: filled, as their edges, or as their vertices.
+
+    A GL-family API sets it as state; ES draws filled faces only and WebGPU takes it from the
+    pipeline's topology.
+    """
+
+    FILL = 'fill'
+    LINE = 'line'
+    POINT = 'point'
 
 
 class LoadOp(enum.Enum):

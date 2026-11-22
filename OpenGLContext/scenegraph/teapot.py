@@ -18,7 +18,7 @@ a coarse mesh whose facets are meant to be seen, or one sized to match a
 technique's tolerances -- sets the ``steps`` field and takes distance out of it.
 """
 from OpenGLContext.render import immediate, resources
-from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
+from OpenGLContext.render.device import BufferUsage, FrontFace, PrimitiveTopology, VertexFormat
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -238,7 +238,7 @@ class Teapot(nodetypes.Geometry, node.Node):
         state is asked for explicitly rather than assumed.
         """
         from OpenGLContext.passes.instancing import set_cull_state
-        set_cull_state(mode, True, GL_CCW)
+        set_cull_state(mode, True, FrontFace.CCW)
 
     # -- render dispatch ---------------------------------------------------
     def render(self, visible: int = 1, lit: int = 1, textured: int = 1,
