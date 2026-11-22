@@ -214,7 +214,9 @@ simulation packages update.
        API imported (``render``); and the code that names an API's own calls
        and constants, one package each for desktop OpenGL, OpenGL ES and the
        pure Python they share (``backends``). The engine's programs read their uniforms from
-       std140 blocks that ``render.uniforms`` packs and the backends upload.
+       std140 blocks that ``render.uniforms`` packs and the backends upload, and
+       make their buffers, textures, samplers and vertex arrays through
+       ``render.resources``.
      - :doc:`Rendering APIs <renderapi>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's
