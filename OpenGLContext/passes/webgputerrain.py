@@ -205,7 +205,7 @@ class TerrainDrawer(NodeDrawer):
 
         return [NodeDraw(record, depth)]
 
-    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray) -> list[NodeDraw]:
+    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         patch = self.patch()
         if patch is None:
             return []

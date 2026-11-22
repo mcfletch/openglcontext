@@ -40,6 +40,8 @@ TOLERANCE.update({name: PARTICLES for name in scenes.PARTICLES})
 WIRES = {'streaks', 'x3d lines'}
 #: Translucent panels over a world, a glow and text, the blends of which the two rasterisers round to different 8-bit values.
 TOLERANCE.update({name: Tolerance(2, 0.5, 0.001) for name in scenes.OVERLAY})
+#: Splats are blended premultiplied over each other, so the 8-bit rounding of each blend adds up.
+TOLERANCE.update({name: Tolerance(5, 1.3, 0.25) for name in scenes.SPLATS})
 TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
 #: A tree's foliage is many small cutouts, so there are more edge pixels.
 TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})

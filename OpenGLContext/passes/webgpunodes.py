@@ -171,8 +171,8 @@ class NodeDrawer:
         """The draws of the node, reached by ``path``, in the part ``frame`` describes; none where it is not drawn."""
         return []
 
-    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray) -> list[NodeDraw]:
-        """The draws of the node into one shadow map: ``view`` is world to light, ``clip`` the map's projection in WebGPU's clip space."""
+    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
+        """The draws of the node into one shadow map of ``size`` texels a side: ``view`` is world to light, ``clip`` the map's projection in WebGPU's clip space."""
         return []
 
     def release(self) -> None:
@@ -255,3 +255,4 @@ register('OpenGLContext.scenegraph.vegetation.clumps.InstancedClumps', 'OpenGLCo
 register('OpenGLContext.scenegraph.vegetation.nearmesh.InstancedMeshLOD', 'OpenGLContext.passes.webgpuvegetation:MeshDrawer')
 register('OpenGLContext.scenegraph.particles.ParticleEmitter', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
+register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')

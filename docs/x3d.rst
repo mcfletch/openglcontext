@@ -1504,6 +1504,8 @@ ball. Its keys: ``d`` takes the vase's harmonics above degree 0 away and
 gives them back, ``s`` switches both sets' ``castShadow``, ``g`` writes the
 vase as a glTF and ``w`` writes the scene back as X3D in each encoding.
 
+The splats are drawn on GL and on WebGPU (:ref:`webgpu-splats`).
+
 A ``GaussianSplats`` node is a set of 3D Gaussians, one per value of
 ``positions``: each is spread along its own axes by ``scales`` (metres, one
 deviation), turned by ``orientations`` (unit quaternions, x y z w), and

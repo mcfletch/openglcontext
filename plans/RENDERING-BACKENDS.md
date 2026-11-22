@@ -1260,3 +1260,7 @@ Increment 2026-11-22 (the overlay UI, branch `wgpu-layers`): the HUD layers, the
 same calls; the batches are recorded into one render pass over the frame's colour target. Three parity scenes (a HUD over a lit world and over nothing, a panel with a focused button,
 a toggle, a slider and a scrim): within 2 of 255, mean 0.02 to 0.4. Radeon 8060S, 1280 by 720, HUD and 42-widget panel: GL 3.15 ms, WebGPU 3.09 ms. Not drawn: a view's chrome, the polygon,
 solid, outline and bitmap fonts of a `Text` node.
+
+Increment 2026-11-22 (Gaussian splats, branch `wgpu-layers`): `GaussianSplats` draw through `passes/webgpusplats.py` and `shaders/splats.wgsl` (storage buffers of geometry and harmonics, a sorted
+instance order for each draw of a frame, premultiplied blending, cores into the shadow maps). `NodeDrawer.shadow_draws` is given the map's size, and a layer node that casts is among the casters the maps are fitted to.
+Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7. Not done: bloom on the splats' colour, the id draw of a pick.

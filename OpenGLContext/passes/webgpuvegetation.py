@@ -314,7 +314,7 @@ class _Layer(NodeDrawer):
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         return self.planned(frame, path, frame.model_view, frame.clip, False)
 
-    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray) -> list[NodeDraw]:
+    def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         return self.planned(frame, path, view, clip, True)
 
 

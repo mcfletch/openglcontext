@@ -126,7 +126,7 @@ def caster_records(shapes: Sequence[tuple[Any, Any]], mode: Any) -> list[tuple]:
     for shape, path in shapes:
         if shadowmath.casts_shadow(shape):
             volume = shape.boundingVolume(mode)
-            reach = webgpustate.wave_reach(shape.geometry)
+            reach = webgpustate.wave_reach(getattr(shape, 'geometry', None))
             records.append((None, None, np.asarray(path.transformMatrix(), dtype='d'),
                             _Raised(volume, reach) if reach else volume, path, shape))
     return records

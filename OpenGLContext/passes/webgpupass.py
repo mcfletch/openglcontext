@@ -562,6 +562,7 @@ class _Planned:
         #: The part's frame as the layer nodes are given it, and the renderers and paths of those that cast shadows.
         self.node_frame: Any = None
         self.node_casters: list[tuple[webgpunodes.NodeDrawer, Any]] = []
+        self.layer_casters: list[tuple[Any, Any]] = []
         #: The colour the target starts as: transparent black under a Background that is not opaque.
         self.clear = (0.0, 0.0, 0.0, 1.0)
         #: The colour passes of the frame in order, which together draw ``draws``.
@@ -1635,6 +1636,9 @@ class WebGPUPass:
         planned.node_frame = node_frame
         planned.node_casters = [(drawer, path) for shape, path, node in self._node_shapes
                                 if (drawer := self.drawer_of(device, node)) is not None and drawer.casts and shadowmath.casts_shadow(shape)]
+        #: The layer nodes among them that are not the geometry of a shape: the shapes' casters are in the walk's own list.
+        planned.layer_casters = [(node, path) for shape, path, node in self._node_shapes
+                                 if shape is node and any(drawer.node is node for drawer, _path in planned.node_casters)]
         bound = binding.current_path([p for _n, p in walked.backgrounds])
         if bound is not None and self.background_opacity(bound[-1]) < 1.0:
             planned.clear = (0.0, 0.0, 0.0, 0.0)
@@ -1684,10 +1688,10 @@ class WebGPUPass:
         return made
 
     def node_shadow_draws(self, drawer: webgpunodes.NodeDrawer, path: Any, frame: webgpunodes.NodeFrame,
-                          view: np.ndarray, clip: np.ndarray) -> list[_Draw]:
-        """The draws of a layer node into one shadow map."""
+                          view: np.ndarray, clip: np.ndarray, size: int) -> list[_Draw]:
+        """The draws of a layer node into one shadow map of ``size`` texels a side."""
         try:
-            return [self.node_draw(each, True) for each in drawer.shadow_draws(frame, path, view, clip)]
+            return [self.node_draw(each, True) for each in drawer.shadow_draws(frame, path, view, clip, size)]
         except Exception:  # noqa: BLE001 one layer's failure must not take the frame with it
             self.broken_node(drawer.node)
             return []
@@ -1858,7 +1862,7 @@ class WebGPUPass:
         cascades = int(renderoptions.number(
             context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
         plan = webgpushadow.plan_shadows(
-            lamps, webgpushadow.caster_records(walked.shapes, _TextMode(context)), model_view, projection,
+            lamps, webgpushadow.caster_records([*walked.shapes, *planned.layer_casters], _TextMode(context)), model_view, projection,
             resolution=resolution, cascades=cascades or webgpushadow.DEFAULT_CASCADES,
             soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
                 'OPENGLCONTEXT_SHADOWS_SOFT', False)),
@@ -1914,7 +1918,7 @@ class WebGPUPass:
                     drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
                         streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
                 for drawer, path in planned.node_casters:
-                    drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip)
+                    drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip, plan.cube_resolution if faces else plan.resolution)
                 planned.layer_draws.append(drawn)
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any

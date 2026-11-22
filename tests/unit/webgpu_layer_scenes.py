@@ -519,6 +519,76 @@ CONTEXTS = {
 SIZES = {name: (256, 192) for name in OVERLAY}
 
 
+# -- Gaussian splats ------------------------------------------------------------------------------------
+
+IDENTITY = (0.0, 0.0, 0.0, 1.0)
+
+
+def splat_cloud(count=300, seed=21, spread=2.0, degree=0, harmonics=None, **named):
+    from OpenGLContext.scenegraph.gaussiansplats import from_arrays
+
+    rng = np.random.default_rng(seed)
+    positions = rng.uniform(-spread, spread, (count, 3)).astype(np.float32)
+    quaternions = rng.normal(size=(count, 4)).astype(np.float32)
+    quaternions /= np.linalg.norm(quaternions, axis=1, keepdims=True)
+    scales = rng.uniform(0.05, 0.4, (count, 3)).astype(np.float32)
+    opacities = rng.uniform(0.3, 1.0, count).astype(np.float32)
+    colours = rng.uniform(-1.0, 1.5, (count, 3)).astype(np.float32)
+    coefficients = [colours] + (harmonics(count, rng) if harmonics else [])
+    return from_arrays(positions, quaternions, scales, opacities, coefficients, **named)
+
+
+def view_dependent(count, rng):
+    return [rng.normal(scale=0.4, size=(count, 3)).astype(np.float32) for _ in range(3)]
+
+
+def splat_view(distance=7.0):
+    return basenodes.Viewpoint(position=(0, 0.5, distance), fieldOfView=0.9)
+
+
+def a_cloud():
+    return [splat_view(), splat_cloud()]
+
+
+def a_cloud_with_harmonics():
+    return [splat_view(), splat_cloud(harmonics=view_dependent)]
+
+
+def a_cloud_in_linear_light():
+    return [splat_view(), splat_cloud(color_space='LIN_REC709_DISPLAY')]
+
+
+def a_cloud_placed():
+    return [splat_view(), basenodes.Transform(translation=(0.5, -0.5, 0.0), rotation=(0, 1, 0, 0.8), scale=(1.2, 0.8, 1.0), children=[splat_cloud(count=150)])]
+
+
+def a_cloud_behind_a_box():
+    box = lit(basenodes.Box(size=(1.5, 1.5, 1.5)), (0.6, 0.6, 0.3))
+    return [splat_view(), sun(), box, splat_cloud(spread=2.5)]
+
+
+def a_cloud_seen_by_an_orthographic_view():
+    return [basenodes.OrthoViewpoint(position=(0, 0, 7), fieldOfView=(-3.0, -3.0, 3.0, 3.0)), splat_cloud()]
+
+
+def a_cloud_casting_shadows():
+    floor = basenodes.Transform(translation=(0, -2.2, 0), children=[lit(basenodes.Box(size=(12, 0.2, 12)))])
+    light = basenodes.DirectionalLight(direction=(-0.3, -1, -0.2), intensity=1.0, shadows=True)
+    cloud = splat_cloud(count=200)
+    return [seen_from(position=(0, 4.0, 8.0), pitch=-0.4), light, floor, cloud]
+
+
+SPLATS = {
+    'splats': a_cloud,
+    'splats with view-dependent colour': a_cloud_with_harmonics,
+    'splats in linear light': a_cloud_in_linear_light,
+    'splats in a transform': a_cloud_placed,
+    'splats behind a box': a_cloud_behind_a_box,
+    'splats of an orthographic view': a_cloud_seen_by_an_orthographic_view,
+    'splats casting shadows': a_cloud_casting_shadows,
+}
+
+
 SCENES = {
     'terrain of one layer': one_layer,
     'terrain of two layers': two_layers,
@@ -534,6 +604,7 @@ SCENES = {
 
 SCENES.update(VEGETATION)
 SCENES.update(OVERLAY)
+SCENES.update(SPLATS)
 SCENES.update(PARTICLES)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}
