@@ -957,8 +957,10 @@ The calls cost 0.02 to 0.05 ms a frame in this binding.
 | 500 | 4.72, 0.93 to 1.59, 0.52 (1.43, 0.15) | 5.30, 0.94 to 2.44, 0.94 | 32.40, 0.62 to 30.60, 0.58 (3.80, 0.68) | 33.28, 0.61 to 30.63, 0.65 |
 | 1500 | 14.32, 1.76 to 3.75, 1.80 (3.93, 1.01) | 14.83, 1.95 to 5.06, 1.72 | 104.11, 0.50 to 91.89, 0.45 (13.81, 0.89) | 105.79, 0.49 to 92.24, 0.58 |
 
-The terrain, vegetation, particle and crowd scenes of the earlier layers were not run again: no code they draw through changed except
-`instance_matrices` (a faster path for records standing for no placement set) and the walk.
+Crowd of skinned figures on GL (57 joints, 4096 vertices, 640 by 360, `tests/helpers/_crowd_api_perf_harness.py`, `Crowd.update` plus the draw to the end of the
+GPU's work, median of three alternating runs of 60 frames), update + draw in ms, before to now: 100 figures posed on the processor 10.3 to 6.0, on the GPU 6.6 to 2.3;
+1000 figures posed on the processor 51.9 to 30.9, on the GPU 26.6 to 12.1. The terrain, vegetation and particle scenes were not run again; the code they draw through that
+changed is the walk, the record set and `instance_matrices`.
 
 ## Spikes (phase 0)
 
