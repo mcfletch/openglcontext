@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     'MAX_ZONE_LAYERS', 'SCENE_PROBE', 'NO_ENVIRONMENT', 'ZonePack', 'ZoneTable',
     'spatial_order',
-    'ObjectBoxes', 'world_reach',
+    'ObjectBoxes', 'world_reach', 'largest_scale', 'measure_objects', 'world_box',
     'Reach', 'reach', 'classified', 'stacked', 'chosen', 'probe_layers', 'pack_reach',
     'environment_layers', 'lights_off', 'light_decision', 'light_mask',
     'controlled_lights', 'point_weights', 'camera_shares',
@@ -52,6 +52,9 @@ __all__ = [
 #: and the rest are zones it crosses; a draw crossing more than that keeps the
 #: ones nearest the camera.
 MAX_ZONE_LAYERS = 4
+
+#: The half-size of the box an object with no bounds is taken to fill: large enough to cross every zone.
+UNBOUNDED = 1.0e7
 
 #: A layer's probe index where it reads the scene's environment.
 SCENE_PROBE = -1.0
@@ -82,6 +85,69 @@ class ZonePack:
     #: Whether more zones crossed the object than there are layers, so which
     #: were kept depends on where the camera is.
     limited: bool = False
+
+
+def largest_scale(matrix: Any) -> float:
+    """The largest scale a row-vector matrix applies along any of its axes."""
+    return float(np.linalg.norm(np.asarray(matrix, dtype='d')[:3, :3], axis=1).max())
+
+
+def world_box(matrix: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The box in the world round an object's ``bounds`` placed by the row-vector ``matrix``; a vast one for an object with none."""
+    try:
+        points = bounds.getPoints() if bounds is not None else ()
+    except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+        points = ()
+    if points is None or not len(points):
+        big = np.full(3, UNBOUNDED)
+        return -big, big
+    local = np.asarray(points, dtype='d')
+    if local.shape[-1] == 3:
+        local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
+    placed = (local @ np.asarray(matrix, dtype='d'))[:, :3]
+    return placed.min(axis=0), placed.max(axis=0)
+
+
+def measure_objects(items: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The world boxes and bounding spheres of many ``(matrix, bounds)``.
+
+    Returns ``(lows, highs, scales, radii, centres)``: each object's world box as :func:`world_box` gives it, the largest scale of its
+    matrix, and the sphere about its origin that holds its bounds however it turns, whose radius is NaN for an object with no bounds.  The
+    sphere is centred on the origin rather than on the bounds, so telling whether the object has moved out of it takes the origin alone.
+    Bounds of eight corners, which are most, are measured together in one product.
+    """
+    count = len(items)
+    lows, highs = np.empty((count, 3)), np.empty((count, 3))
+    scales, radii = np.zeros(count), np.full(count, np.nan)
+    centres = np.zeros((count, 3))
+    corners, matrices, where = [], [], []
+    for index, (matrix, bounds) in enumerate(items):
+        try:
+            points = bounds.getPoints() if bounds is not None else ()
+        except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+            points = ()
+        if points is not None and len(points) == 8 and np.shape(points)[-1] == 4:
+            corners.append(points)
+            matrices.append(matrix)
+            where.append(index)
+            continue
+        lows[index], highs[index] = world_box(matrix, bounds)
+        m = np.asarray(matrix, dtype='d')
+        scales[index] = largest_scale(m)
+        centres[index] = m[3, :3]
+        if points is not None and len(points):
+            local = np.asarray(points, dtype='d')[:, :3]
+            radii[index] = float(np.linalg.norm(local, axis=1).max()) * scales[index]
+    if where:
+        local = np.asarray(corners, dtype='d')
+        placed = np.asarray(matrices, dtype='d')
+        world = np.einsum('mci,mij->mcj', local, placed)[..., :3]
+        lows[where], highs[where] = world.min(axis=1), world.max(axis=1)
+        scale = np.linalg.norm(placed[:, :3, :3], axis=2).max(axis=1)
+        scales[where] = scale
+        radii[where] = np.linalg.norm(local[:, :, :3], axis=2).max(axis=1) * scale
+        centres[where] = placed[:, 3, :3]
+    return lows, highs, scales, radii, centres
 
 
 def _params(placed: zones.PlacedShape) -> tuple[float, float, float, float]:

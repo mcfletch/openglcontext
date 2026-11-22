@@ -1063,9 +1063,12 @@ Zones
 ~~~~~
 
 A ``Zone`` (:doc:`zones`) is placed once a frame by ``placed_zones``, and the arithmetic that says what each draw, the camera and the lights get of
-it is :mod:`OpenGLContext.passes.zonelayers`, the GL pass's own (``webgpuzones``).  A draw is asked once, and again when its object moves
-or has new bounds, a zone is placed again or edited, a probe layer changes or the lights are bound to other slots; an unmoved draw in an
-unchanged scene is a dictionary lookup.  A scene with no zone pays nothing a frame beyond one test.
+it is :mod:`OpenGLContext.passes.zonelayers`, the GL pass's own (``webgpuzones``).  A draw is asked once, and again when its object has new bounds,
+a zone is placed again or edited, a probe layer changes or the lights are bound to other slots, or when the object has moved further than its slack (the
+distance its bounding sphere had to the nearest edge of a zone's reach when it was classified, ``zonelayers.ZoneTable.sphere_slack``) or has been scaled up; an
+object that has not moved, has turned in place or has moved within its slack is a dictionary lookup.  The objects of a frame that are stale are measured
+and classified against every zone together (``FrameZones.refresh``, ``zonelayers.measure_objects`` and ``ZoneTable.classify_many``) before the draws ask, as the GL pass's ``refreshZones`` does:
+500 objects moving near the edges of eight zones cost 9.1 ms a frame classified one at a time and 2.7 ms together (CPU, Python).  A scene with no zone pays nothing a frame beyond one test.
 
 * The environment layers that reach a draw (at most 4, ``zonelayers.MAX_ZONE_LAYERS``) are a ``ZoneState`` of the table of zone states (a storage
   buffer, binding 32 of group 1, 416 bytes a state, equal states one entry); the draw's state names it in the last float of ``grid_direction``
@@ -1093,9 +1096,7 @@ unchanged scene is a dictionary lookup.  A scene with no zone pays nothing a fra
   node out as well.
 
 ``ZoneMirrors`` decides which mirrors draw a reflection for the camera (:ref:`webgpu-mirrors`).  A probe layer is not read in a frame drawn without the prefiltered probe.  An object that
-crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; GL's
-batched classification of every moved object at once and its slack (the room an object has before a zone could see it differently) are not ported, so
-a moved object is classified when it is next drawn.  The audio, reverb and gravity settings are not render settings.
+crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; The audio, reverb and gravity settings are not render settings.
 
 The 14 scenes of ``tests/unit/webgpu_zone_scenes.py`` (a zone dimming the environment of a rough and of a metal surface, a blended edge, a zone not
 enabled, sphere, capsule, cylinder and ellipsoid zones, two zones layered by priority, a zone that names a light, one that switches the lights off,
@@ -1410,8 +1411,6 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain,
   vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
-* ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
-  asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
 * The Billboards of a generated texture's drawing in a scene with a ``LayerSet`` face the cameras of the previous frame: the drawings are planned before the layers' cameras are
   bound, and a layer's Billboards are turned for its first part's camera (:ref:`webgpu-generated`).
 * GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is

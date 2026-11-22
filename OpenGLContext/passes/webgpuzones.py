@@ -31,10 +31,6 @@ __all__ = ['FrameZones', 'ZONE_BYTES', 'pack_zone_state', 'world_box']
 #: matrices, their dimensions, and their intensity, blend and probe layer.
 ZONE_BYTES = 16 + 16 + zonelayers.MAX_ZONE_LAYERS * (64 + 16 + 16)
 
-#: The half-size of the box an object with no bounds is taken to fill: large enough to cross every zone.
-_UNBOUNDED = 1.0e7
-
-
 def pack_zone_state(pack: ZonePack) -> bytes:
     """``pack``, the zones reaching a draw, as the bytes of a ``ZoneState``."""
     layers = zonelayers.MAX_ZONE_LAYERS
@@ -46,26 +42,14 @@ def pack_zone_state(pack: ZonePack) -> bytes:
             + np.ascontiguousarray(pack.light, dtype=np.float32).tobytes())
 
 
-def world_box(world: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
-    """The box in the world round an object's ``bounds`` placed by the row-vector matrix ``world``; a vast one for an object with none."""
-    try:
-        points = bounds.getPoints() if bounds is not None else ()
-    except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
-        points = ()
-    if points is None or not len(points):
-        big = np.full(3, _UNBOUNDED)
-        return -big, big
-    local = np.asarray(points, dtype='d')
-    if local.shape[-1] == 3:
-        local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
-    placed = (local @ np.asarray(world, dtype='d'))[:, :3]
-    return placed.min(axis=0), placed.max(axis=0)
+world_box = zonelayers.world_box
 
 
 class _Answer:
     """What one draw was last worked out to get: held with the objects it was made for, so none is collected and its id given to another."""
 
-    __slots__ = ('path', 'world', 'bounds', 'epoch', 'cell', 'version', 'slots', 'kept', 'reach', 'layers', 'pack', 'mask', 'lights')
+    __slots__ = ('path', 'world', 'bounds', 'epoch', 'cell', 'version', 'slots', 'kept', 'reach', 'layers', 'pack', 'mask', 'lights',
+                 'centre', 'scale', 'slack')
 
     def __init__(self, path: Any, world: Any, bounds: Any, epoch: int, cell: tuple[int, ...]) -> None:
         self.path = path
@@ -82,6 +66,10 @@ class _Answer:
         self.pack: Optional[ZonePack] = None
         self.mask = 0
         self.lights: tuple[frozenset[Any], bool] = (frozenset(), False)
+        #: Where the object's origin was, the largest scale of its matrix and how far it may move before a zone could see it differently (0 for no bounds).
+        self.centre: Optional[tuple[float, float, float]] = None
+        self.scale = 0.0
+        self.slack = 0.0
 
 
 class FrameZones:
@@ -101,6 +89,7 @@ class FrameZones:
         self._environment_table: Optional[zonelayers.ZoneTable] = None
         self._light_table: Optional[zonelayers.ZoneTable] = None
         self._all_table: Optional[zonelayers.ZoneTable] = None
+        self._slack_table: Optional[zonelayers.ZoneTable] = None
         self._answers: dict[int, _Answer] = {}
         #: Moved when the zones change, which lets go of every answer.
         self.epoch = 0
@@ -142,6 +131,7 @@ class FrameZones:
         self._environment_table = zonelayers.ZoneTable(self.environment)
         self._light_table = zonelayers.ZoneTable(self.lit)
         self._all_table = zonelayers.ZoneTable(placed)
+        self._slack_table = zonelayers.ZoneTable([zone for zone in placed if zone.setting(ENVIRONMENT) is not None or zone.setting(LIGHTS) is not None])
         self._weights = None
         self._answers.clear()
         self.epoch += 1
@@ -164,8 +154,8 @@ class FrameZones:
     def answer(self, path: Any, world: Any, bounds: Any, probe_layer: Callable[[PlacedZone], float]) -> _Answer:
         """What the zones give the object at the end of ``path``, placed by ``world``: its environment layers and its light mask."""
         held = self._answers.get(id(path))
-        if held is None or held.path is not path or held.world is not world or held.bounds is not bounds or held.epoch != self.epoch:
-            held = self._classify(path, world, bounds)
+        if held is None or held.path is not path or not self._current(held, world, bounds):
+            held = self._classify([(path, world, bounds)])[0]
         if held.slots != self.slot_version:
             held.slots = self.slot_version
             held.mask = zonelayers.light_mask(held.lights, self._slots, self.controlled) if self.controlled or self.lit else 0
@@ -181,20 +171,75 @@ class FrameZones:
             held.version = self.probe_version
         return held
 
-    def _classify(self, path: Any, world: Any, bounds: Any) -> _Answer:
-        low, high = world_box(world, bounds)
-        held = _Answer(path, world, bounds, self.epoch, self._cell)
+    def _current(self, held: _Answer, world: Any, bounds: Any) -> bool:
+        """Whether ``held`` still answers for the object placed by ``world``: nothing it was made from has changed, or the object has moved less than its slack.
+
+        The slack is the distance the object's bounding sphere had to the nearest edge of a zone's reach when it was classified, so an object that
+        has moved less than that, turned however it likes and not scaled up, is where it was as far as every zone can tell.  Other bounds are another
+        answer, since a node's bounds are a new object whenever they change.
+        """
+        if held.epoch != self.epoch or held.bounds is not bounds:
+            return False
+        if held.world is world:
+            return True
+        centre = held.centre
+        if centre is None or held.slack <= 0.0:
+            return False
+        row = np.asarray(world)[3]
+        dx, dy, dz = float(row[0]) - centre[0], float(row[1]) - centre[1], float(row[2]) - centre[2]
+        if dx * dx + dy * dy + dz * dz > held.slack * held.slack:
+            return False
+        if zonelayers.largest_scale(world) > held.scale * (1.0 + 1e-9):
+            return False
+        held.world = world
+        return True
+
+    def refresh(self, items: Sequence[tuple[Any, Any, Any]]) -> None:
+        """Classify, together, the objects among ``(path, world, bounds)`` whose answers are stale.
+
+        A still object keeps its answer and so does one that has moved less than its slack; what is left is the objects that moved near a zone's edge,
+        and they are measured and classified against every zone in one call (:meth:`~OpenGLContext.passes.zonelayers.ZoneTable.classify_many`) in place of
+        a call to the zones for each.  Called once for the frame's shapes, before each draw asks for its answer.
+        """
+        if not self.active:
+            return
+        answers = self._answers
+        stale = []
+        for path, world, bounds in items:
+            held = answers.get(id(path))
+            if held is not None and held.path is path and held.world is world and held.bounds is bounds and held.epoch == self.epoch:
+                continue
+            if held is None or held.path is not path or not self._current(held, world, bounds):
+                stale.append((path, world, bounds))
+        if stale:
+            self._classify(stale)
+
+    def _classify(self, items: Sequence[tuple[Any, Any, Any]]) -> list[_Answer]:
+        """Classify ``(path, world, bounds)`` items against the zones all at once; the answers in the order of ``items``."""
+        lows, highs, scales, radii, centres = zonelayers.measure_objects([(world, bounds) for _path, world, bounds in items])
         table = self._environment_table
-        reaching = table.classify(low, high) if table is not None and self.environment else []
-        held.kept = zonelayers.stacked(reaching)
-        held.reach = zonelayers.chosen(held.kept, self._camera, self._warn, table, None)
-        if self.controlled or self.lit:
-            lighting = self._light_table.classify(low, high) if self._light_table is not None else []
-            held.lights = zonelayers.light_decision(lighting)
-        if len(self._answers) >= self.KEPT_LIMIT:
+        reached = table.classify_many(lows, highs) if table is not None and self.environment else [[] for _ in items]
+        lit = bool(self.controlled or self.lit)
+        lighting = self._light_table.classify_many(lows, highs) if lit and self._light_table is not None else [[] for _ in items]
+        bounded = ~np.isnan(radii)
+        slack = np.zeros(len(items))
+        if bounded.any() and self._slack_table is not None:
+            slack[bounded] = self._slack_table.sphere_slack(centres[bounded], radii[bounded])
+        if len(self._answers) + len(items) >= self.KEPT_LIMIT:
             self._answers.clear()
-        self._answers[id(path)] = held  # noqa: OGC131 the answer holds the path, so its id is not reused while it is kept
-        return held
+        found = []
+        for index, ((path, world, bounds), reaching) in enumerate(zip(items, reached, strict=True)):
+            held = _Answer(path, world, bounds, self.epoch, self._cell)
+            held.kept = zonelayers.stacked(reaching)
+            held.reach = zonelayers.chosen(held.kept, self._camera, self._warn, table, None)
+            if lit:
+                held.lights = zonelayers.light_decision(lighting[index])
+            if bounded[index]:
+                x, y, z = centres[index].tolist()
+                held.centre, held.scale, held.slack = (x, y, z), float(scales[index]), float(slack[index])
+            self._answers[id(path)] = held  # noqa: OGC131 the answer holds the path, so its id is not reused while it is kept
+            found.append(held)
+        return found
 
     def _warn(self, message: str) -> None:
         if not self._warned:

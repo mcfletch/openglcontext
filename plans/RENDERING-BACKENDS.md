@@ -1253,7 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): GL's batched zone classification, a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and the native surface of a GLFW window, which needs a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and the native surface of a GLFW window, which needs a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1325,3 +1325,6 @@ item is not a difference. Two parity scenes (a picture and a cube of a shadowed 
 Increment 2026-11-22 (the window's surface, branch `wgpu-final`): `WgpuSurface` takes a `context` and `tests/unit/test_webgpu_surface.py` runs it and the `Presenter` over `rendercanvas.offscreen`'s wgpu context (19 tests: capabilities, configure,
 acquire, present, resize both ways, minimised, lost, occluded, vsync, sRGB, close). Review against wgpu-py 0.33 found one defect: a hidden or covered window raises `DrawCancelled` from `get_current_texture`, which the surface took for a lost surface and the presenter
 answered by configuring again; it is `rhi.SurfaceOccluded` now and the frame is skipped. Unshown: the native surface of a real window and the platform's present.
+
+Increment 2026-11-22 (zones, branch `wgpu-final`): the objects that moved are classified against the zones together and keep their answer within a slack, as `zonepass.refreshZones` does (`FrameZones.refresh`, `_current`; `zonelayers.measure_objects`, `world_box` and
+`largest_scale` hoisted out of `zonepass` for both passes). 500 objects moving near the edges of eight zones: 9.1 ms a frame one at a time, 2.7 ms together.

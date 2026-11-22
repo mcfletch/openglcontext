@@ -2333,6 +2333,9 @@ class WebGPUPass:
         self._bounded = bounded
         if not entries:
             return []
+        if self._sources is not None and self._sources[3]:
+            # The objects that moved are classified against the zones together, before each draw asks for its answer.
+            self._zones.refresh([(path, np.asarray(matrix, dtype=np.float64), self.bounds_of(shape)) for shape, _static, matrix, path in entries])
         stack = np.matmul(np.asarray([e[2] for e in entries], dtype=np.float64), camera)
         heads = webgpuscene.object_heads(stack)
         depths = stack[:, 3, 2]     # the eye-space z of each shape's origin, which the GL pass orders blended shapes by
