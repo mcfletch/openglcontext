@@ -355,6 +355,38 @@ def sprites_of_a_local_system():
     return [particle_view(), basenodes.Transform(translation=(1.0, -1.0, 0.5), rotation=(0, 0, 1, 0.5), children=[node])]
 
 
+def sprites_cut_by_a_plane():
+    """Half the particles are on each side of x = 0.5: a ClipPlane clips a particle whole, by its centre."""
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, -0.5)), emitter(blending='additive')])]
+
+
+def sprites_cut_by_a_turned_plane():
+    node = basenodes.Transform(rotation=(0, 0, 1, 0.6), children=[basenodes.ClipPlane(plane=(0.0, 1.0, 0.0, 0.2)), emitter(blending='alpha', alpha=0.8, endAlpha=0.5)])
+    return [particle_view(), node]
+
+
+def sprites_beside_a_clipped_group():
+    """The system outside the group is not clipped."""
+    clipped = basenodes.Transform(translation=(0, 1.5, 0), children=[basenodes.ClipPlane(plane=(-1.0, 0.0, 0.0, 0.0)), emitter(blending='additive')])
+    free = basenodes.Transform(translation=(0, -1.5, 0), children=[emitter(blending='additive', seed=3)])
+    return [particle_view(), clipped, free]
+
+
+def streaks_cut_by_a_plane():
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, 0.0)),
+                                                     emitter(shape='line', blending='alpha', size=1.2, endSize=1.2, speed=0.5)])]
+
+
+def sprites_of_a_local_system_cut_by_a_plane():
+    node = emitter(worldSpace=False, burst=30)
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, 0.0)), basenodes.Transform(
+        translation=(1.0, -1.0, 0.5), rotation=(0, 0, 1, 0.5), children=[node])])]
+
+
+def x3d_quads_cut_by_a_plane():
+    return x3d_document('<Group><ClipPlane plane="1 0 0 0"/>' + SYSTEM % ('QUAD', '3 3', RED % ('0', '')) + '</Group>', LIGHT)
+
+
 def x3d_document(system, scene=''):
     from OpenGLContext.loaders.loader import Loader
 
@@ -439,6 +471,12 @@ PARTICLES = {
     'x3d points': x3d_points,
     'x3d wide lines': x3d_wide_lines,
     'x3d lines': x3d_thin_lines,
+    'sprites cut by a plane': sprites_cut_by_a_plane,
+    'sprites cut by a turned plane': sprites_cut_by_a_turned_plane,
+    'sprites beside a clipped group': sprites_beside_a_clipped_group,
+    'streaks cut by a plane': streaks_cut_by_a_plane,
+    'sprites of a system in a transform cut by a plane': sprites_of_a_local_system_cut_by_a_plane,
+    'x3d quads cut by a plane': x3d_quads_cut_by_a_plane,
 }
 
 

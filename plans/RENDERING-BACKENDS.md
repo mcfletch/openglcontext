@@ -1254,7 +1254,7 @@ Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, 
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
 Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
-and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+and bitmap fonts of a `Text` node, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1278,8 +1278,7 @@ ms, WebGPU 1.04; 20,000 clumps 0.90 and 0.85; 3,000 trees 0.92 and 0.86; the tre
 Increment 2026-11-22 (particles, branch `wgpu-layers`): `ParticleEmitter` and X3D's `ParticleSystem` draw through `passes/webgpuparticles.py` and `shaders/particles.wgsl`
 (sprites, quads, lines, points as quads of their pixels, wide lines, texture frames and transform, X3D's Phong lighting under `NodeFrame.lights`). A layer node that is not
 the geometry of a shape is found by the walk (`Walked.layers`). Fifteen parity scenes: within 6 of 255 (a mean under 0.2), nine within 1, one pixel lines compared as coverage.
-Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. Not done: `ClipPlane` on a system.
-`particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
+Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. `particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
 
 Increment 2026-11-22 (the overlay UI, branch `wgpu-layers`): the HUD layers, the developer overlay and the overlay stack's panels are drawn over a WebGPU frame
 (`passes/webgpuoverlay.py`, `shaders/overlay.wgsl`; `OverlayRenderer.createFor` picks the renderer, `overlayMetrics` and `renderShaderOverlay` ask it). The widgets paint through the
@@ -1307,3 +1306,5 @@ isosurface 1.27 and 1.07; maximum projection 2.42 and 1.36.
 
 Increment 2026-11-22 (splats, branch `wgpu-final`): bloom reaches a splat's colour (`ld_untoned`; the splat block carries the display) and a node with `pointerEvents` is picked on its cores through `NodeDraw.pick`.
 Three parity scenes in bloom within 1 of 255 (mean 0.2); three pick scenes agree with GL in node and depth (1e-4).
+
+Increment 2026-11-22 (particles, branch `wgpu-final`): the ClipPlanes that reach a particle system clip it on WebGPU (`NodeFrame.clips`, nine rows of the block, `clip_low`/`clip_high` varyings of `particles.wgsl`). Six parity scenes within 7 of 255.

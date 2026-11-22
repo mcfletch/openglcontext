@@ -1289,7 +1289,9 @@ farthest first with the blended shapes; an opaque system writes depth.  A system
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
 within 6 of 255 (a mean under 0.2), and nine are within 1.  Lines one pixel wide, which the two rasterisers light differently along a diagonal, are compared as coverage.  On the Radeon 8060S (1280 by 720, 20,000 additive
-sprites, five alternating runs under the bench lock, median of the run medians): 3.00 ms on GL and 2.88 ms on WebGPU.
+sprites, five alternating runs under the bench lock, median of the run medians): 3.00 ms on GL and 2.88 ms on WebGPU.  The ``ClipPlane`` nodes that reach a system (up to 8, ``NodeFrame.clips``) clip it as they do on GL: the block holds them in eye space, the vertex stage gives each vertex its distance from each plane,
+and the fragment stage discards where an interpolated distance is negative, so a quad or a line is cut where the plane crosses it.  Six scenes (a plane through the sprites, a turned plane, a system beside a clipped group, streaks, a local system,
+an X3D quad system) match GL within 7 of 255 (the lines as coverage).
 
 .. _webgpu-overlay:
 
@@ -1373,7 +1375,7 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 
 * Layers that make GL objects of their own draw through programs, buffers
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain,
-  vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  A particle system is not clipped by ``ClipPlane`` nodes.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+  vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
 * A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
   but the views' chrome itself is not drawn on a WebGPU window.

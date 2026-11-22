@@ -37,7 +37,7 @@ TOLERANCE['terrain close to the ground'] = Tolerance(3, 0.3, 0.02)
 #: lit by the diamond-exit rule on GL and by Vulkan's own on WebGPU, so its pixels are compared as coverage (``WIRES``).
 PARTICLES = Tolerance(6, 0.2, 0.05)
 TOLERANCE.update({name: PARTICLES for name in scenes.PARTICLES})
-WIRES = {'streaks', 'x3d lines', 'lines in a local fog', 'lines cut by a plane', 'lines beside a group with a state'}
+WIRES = {'streaks', 'streaks cut by a plane', 'x3d lines', 'lines in a local fog', 'lines cut by a plane', 'lines beside a group with a state'}
 #: Translucent panels over a world, a glow and text, the blends of which the two rasterisers round to different 8-bit values.
 TOLERANCE.update({name: Tolerance(2, 0.5, 0.001) for name in scenes.OVERLAY})
 #: Splats are blended premultiplied over each other, so the 8-bit rounding of each blend adds up.

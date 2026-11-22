@@ -1640,7 +1640,7 @@ class WebGPUPass:
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
             size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1],
-            origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes)
+            origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips)
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)

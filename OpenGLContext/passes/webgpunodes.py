@@ -94,7 +94,8 @@ class NodeFrame:
     of :mod:`~OpenGLContext.passes.tonemapping`; ``fog`` is ``(mode, density, colour)`` as the lit surfaces are fogged.
     ``mirrored`` is whether the part turns the winding of what it draws.  ``serial`` counts the frames drawn, so a
     drawer's :class:`UniformRing` starts over once a frame.  ``origin`` is the lower left corner of the part in the window
-    (``size`` is its width and height) and ``scopes`` the masks of the lights each path is outside of.
+    (``size`` is its width and height), ``scopes`` the masks of the lights each path is outside of and ``clips`` the frame's
+    :class:`~OpenGLContext.passes.clipscope.ClipPlanes`.
     """
 
     device: rhi.Device
@@ -117,6 +118,7 @@ class NodeFrame:
     window_height: int = 0
     origin: tuple[int, int] = (0, 0)
     scopes: Optional[Any] = None
+    clips: Optional[Any] = None
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:
