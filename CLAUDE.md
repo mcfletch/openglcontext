@@ -301,10 +301,10 @@ OpenGLContext/
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
-│   ├── variantdraw.py # An opaque run drawn with a lit program for each
 │   ├── shapestate.py # What a shape is drawn with, kept on its holder until a
 │   │                 # field it was made from is set; every backend's passes
 │   │                 # read it, no GL -- docs/renderpasses.rst#shape-state
+│   ├── variantdraw.py # An opaque run drawn with a lit program for each
 │   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe
 │   ├── texturelayerpass.py  # A texture layer chain's units and uniforms
@@ -798,19 +798,18 @@ def _render_shader(self, mode):
     # Set matrices
     shader_program.set_matrices(mode.matrix, mode.projection)
 
-    # Create VAO/VBO, set up vertex attributes at the locations
-    # scenegraph/vertexsemantics.py declares
-    vao = glGenVertexArrays(1)
-    glBindVertexArray(vao)
-    glEnableVertexAttribArray(LOC_POSITION)
-    glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
-
-    glDrawArrays(GL_TRIANGLES, 0, vertex_count)
+    # A mesh: vertex buffers with their layouts, at the locations
+    # scenegraph/vertexsemantics.py declares, and the topology that draws them
+    mesh = draws.create_mesh(
+        PrimitiveTopology.TRIANGLE_LIST, [(vertex_buffer, layout)], vertex_count)
+    mesh.draw()           # binds the vertex array, draws, binds none
 
     # Cleanup
-    glBindVertexArray(0)
-    glDeleteVertexArrays(1, [vao])
+    mesh.delete()
 ```
+
+`render.draws` is the only way geometry draws; it names no graphics API, and the
+GL, GLES and WebGPU backends each answer it (docs/renderapi.rst#draws).
 
 ### Shader Programs
 
@@ -1332,7 +1331,7 @@ each. There are two distinct instancing paths, and **neither goes through
 **1. Pass-level automatic batching (the common case).** The pass groups opaque
 records that share geometry + a compatible appearance
 (`passes/instancing.build_instance_groups`) and draws each group with one
-`glDrawElementsInstanced` (`draw_instanced_mesh`) — see `_drawInstanceGroup` in
+one instanced draw (`draw_instanced_mesh`) — see `_drawInstanceGroup` in
 `passes/pbrpass.py` and `passes/flatcore.py`. A geometry node opts in by exposing
 two methods; it does **not** touch its own `render()`:
 
@@ -1361,7 +1360,7 @@ and `indexedfaceset.py` answer their mesh's `instanceGPU`
 **2. Node-driven raw-GL instancing (vegetation / terrain).** Nodes under
 `scenegraph/vegetation/` and `scenegraph/terrain/` drive core-profile GL directly
 inside their own `render()` — their own program, VAO, per-instance buffer and
-`glDraw*Instanced` — bypassing the VRML97/Shape path entirely. They restream
+`draws.draw_*` with instances — bypassing the VRML97/Shape path entirely. They restream
 per-frame instance data (camera-following fields) via the shared helpers in
 `scenegraph/instancedgl.py`: `InstanceBuffer` (grow-or-`glBufferSubData`, no
 per-frame realloc), `setup_instance_attribs`, and the `GLLayer` base, whose

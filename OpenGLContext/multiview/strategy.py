@@ -50,12 +50,12 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_PATCHES, GL_TRIANGLES, glDrawArrays, glDrawArraysInstanced, glDrawElements, glDrawElementsInstanced,
-)
+from OpenGL.GL import GL_PATCHES, GL_TRIANGLES
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.multiview.views import MAX_VIEWS, Rect, View
+from OpenGLContext.render import draws
+from OpenGLContext.render.device import IndexFormat, PrimitiveTopology
 
 log = logging.getLogger(__name__)
 
@@ -403,6 +403,11 @@ def view_list(mask: int) -> tuple[int, list[int]]:
     return len(indices), indices + [0] * (MAX_VIEWS - len(indices))
 
 
+#: The topology of each primitive mode and the format of each index type a geometry carries, found by one lookup.
+_TOPOLOGIES = {int(number): PrimitiveTopology.from_mode(number) for number in (0, 1, 2, 3, 4, 5, 6, 14)}
+_INDEX_FORMATS = {5123: IndexFormat.UINT16, 5125: IndexFormat.UINT32}
+
+
 def drawn_primitive(mode: Any, primitive: int) -> int:
     """`primitive`, or patches where the bound program tessellates triangles
 
@@ -416,26 +421,33 @@ def drawn_primitive(mode: Any, primitive: int) -> int:
 
 
 def draw_arrays(mode: Any, primitive: int, first: int, count: int) -> None:
-    """``glDrawArrays``, once for every view the draw in progress serves.
+    """Draw ``count`` vertices from ``first``, once for every view the draw in progress serves.
 
-    ``mode.viewCopies`` is how many views a shared draw of the ``vertex``
-    strategy reaches; the draw is then instanced that many times and the
-    vertex stage routes each copy to its view. Otherwise it is one draw.
+    ``primitive`` is a primitive mode as glTF numbers them. ``mode.viewCopies`` is how many views a
+    shared draw of the ``vertex`` strategy reaches; the draw is then instanced that many times and
+    the vertex stage routes each copy to its view. Otherwise it is one draw.
     """
     primitive = drawn_primitive(mode, primitive)
+    topology = _TOPOLOGIES.get(primitive) or PrimitiveTopology.from_mode(primitive)
     copies = int(getattr(mode, 'viewCopies', 0) or 0)
-    if copies:
-        glDrawArraysInstanced(primitive, first, count, copies)
-    else:
-        glDrawArrays(primitive, first, count)
+    backend = getattr(getattr(mode, 'shader_program', None), 'draw_backend', None)
+    (draws if backend is None else backend).draw_arrays(topology, count, first, copies or 1)
 
 
 def draw_elements(mode: Any, primitive: int, count: int, index_type: int,
                   indices: Any) -> None:
-    """``glDrawElements``, once for every view; see :func:`draw_arrays`."""
+    """Draw ``count`` indices of the bound index buffer, once for every view; see :func:`draw_arrays`.
+
+    ``index_type`` is a component type as glTF numbers them. ``indices`` is None to read the index
+    buffer from its start, or an array in client memory (the compatibility profile's form).
+    """
     primitive = drawn_primitive(mode, primitive)
+    topology = _TOPOLOGIES.get(primitive) or PrimitiveTopology.from_mode(primitive)
     copies = int(getattr(mode, 'viewCopies', 0) or 0)
-    if copies:
-        glDrawElementsInstanced(primitive, count, index_type, indices, copies)
+    backend = getattr(getattr(mode, 'shader_program', None), 'draw_backend', None)
+    drawn = draws if backend is None else backend
+    if indices is not None:
+        drawn.draw_elements_from(topology, indices, copies or 1)
     else:
-        glDrawElements(primitive, count, index_type, indices)
+        drawn.draw_elements(topology, count, _INDEX_FORMATS.get(index_type) or IndexFormat.from_component_type(index_type),
+                            0, copies or 1)

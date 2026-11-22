@@ -554,6 +554,11 @@ made with. Base vertex and first instance are core WebGPU, and an indirect draw 
 
 The GL and GLES backends share one implementation, ``backends/common/draws.py``, over their own binding.
 
+A geometry's draw during a frame (``OpenGLContext.multiview.strategy.draw_arrays`` and ``draw_elements``,
+which draw once for every view a shared draw serves) calls the verbs of the frame's backend, which the
+shader program holds as ``draw_backend`` from ``begin_frame``. Outside a frame the module functions find the
+current backend at each call.
+
 .. _pipeline-state:
 
 Pipeline state

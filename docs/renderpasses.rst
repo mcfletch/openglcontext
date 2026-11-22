@@ -308,7 +308,8 @@ Drawing Through the Core Pass
 -----------------------------
 
 A geometry node checks ``mode.shader_mode``. When it is true, the node draws
-with VAOs and VBOs instead of fixed-function calls:
+with vertex arrays and buffers instead of fixed-function calls, through
+:mod:`OpenGLContext.render.draws` (see :ref:`draws`):
 
 .. code-block:: python
 
@@ -321,8 +322,8 @@ with VAOs and VBOs instead of fixed-function calls:
        program = mode.shader_program
        program.use(lit=True)                 # or use_point(), use(lit=False), ...
        program.set_matrices(mode.matrix, mode.projection)
-       # bind a VAO with attributes at the fixed locations above, then:
-       glDrawArrays(GL_TRIANGLES, 0, count)
+       # bind a vertex array with attributes at the fixed locations above, then:
+       draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, count)
 
 The ``Shape`` node sets up the material and texture before it calls the
 geometry's ``render()``, so the geometry only supplies vertex data and issues
@@ -423,7 +424,7 @@ in and given back when the mesh is released. While a pass is drawing a loop of
 shapes (the opaque pass and the depth pre-pass), a pooled mesh's draw is held,
 and the draws held when the state they share changes (a matrix, a material,
 a cull mode, a program, a mirror's reflection) are made as one
-``glMultiDrawElementsBaseVertex`` call. Everything else draws as before. A
+multi-draw call (:func:`OpenGLContext.render.draws.multi_draw_elements`, one range and base vertex for each mesh): one call on desktop GL and a loop of draws on ES 3. A pool needs the ``base_vertex`` capability. Everything else draws as before. A
 pooled mesh drawn instanced is drawn from buffers of its own.
 
 .. _shape-state:

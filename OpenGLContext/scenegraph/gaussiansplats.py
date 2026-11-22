@@ -45,7 +45,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_CCW, GL_TRIANGLE_STRIP, GL_VIEWPORT, glDrawArraysInstanced, glGetIntegerv,
+    GL_CCW, GL_TRIANGLE_STRIP, GL_VIEWPORT, glGetIntegerv,
 )
 from pydispatch import dispatcher
 from vrml.vrml97 import nodetypes
@@ -55,12 +55,13 @@ from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendFactor, BlendState
+from OpenGLContext.render.device import BlendFactor, BlendState, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume, splatmath
 from OpenGLContext.scenegraph.instancedgl import load_program
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -404,7 +405,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             if shadow:
                 block.set('uShadeColour', 0)
                 block.commit()
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
             else:
                 self._drawBlended(mode, block, count)
         finally:
@@ -432,14 +433,14 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         try:
             block.set('uShadeColour', 1)
             block.commit()
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
             if picking:
                 pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
                 pipeline.set_color_mask(ColorMask.NONE, 0)
                 pipeline.set_depth_write(True)
                 block.set('uShadeColour', 0)
                 block.commit()
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
         finally:
             if picking:
                 pipeline.set_color_mask(ColorMask.ALL, 0)

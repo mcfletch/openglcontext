@@ -46,7 +46,7 @@ from OpenGL.GL import (
     GL_CCW, GL_LINES, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_TRIANGLE_STRIP, glDrawArraysInstanced,
 )
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendState
+from OpenGLContext.render.device import BlendState, PrimitiveTopology
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from vrml import field, node
 from vrml.vrml97 import nodetypes
@@ -56,6 +56,7 @@ from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.instancedgl import (
     GLLayer, InstanceBuffer, delete_gl, load_program, texture_rgba,
 )
@@ -108,12 +109,12 @@ BLENDED_CUTOFF = 0.002
 _CORNERS = np.array([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
                      [0.0, -0.5], [0.0, 0.5], [0.0, 0.0]], dtype=np.float32)
 #: (primitive, first vertex, vertex count) for each shape.
-_DRAWS: dict[int, tuple[int, int, int]] = {
-    0: (GL_TRIANGLE_STRIP, 0, 4), 1: (GL_TRIANGLE_STRIP, 0, 4),
-    2: (GL_LINES, 4, 2), 3: (GL_POINTS, 6, 1),
+_DRAWS: dict[int, tuple[PrimitiveTopology, int, int]] = {
+    0: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4), 1: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4),
+    2: (PrimitiveTopology.LINE_LIST, 4, 2), 3: (PrimitiveTopology.POINT_LIST, 6, 1),
 }
 #: A line wider than a pixel: the quad's corners, as a strip across it.
-_WIDE_LINE = (GL_TRIANGLE_STRIP, 0, 4)
+_WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
 
 #: Systems a frame may draw before the block's ring starts over.
 _RING_RECORDS = 32
@@ -276,7 +277,7 @@ class ParticleRenderer:
         if shape == 3:
             immediate.set_program_point_size(True)
         try:
-            glDrawArraysInstanced(primitive, first, vertices, self.instances.count)
+            draws.draw_arrays(primitive, vertices, first, self.instances.count)
         finally:
             if shape == 3:
                 immediate.set_program_point_size(False)

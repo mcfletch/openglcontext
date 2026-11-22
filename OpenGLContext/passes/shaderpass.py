@@ -369,6 +369,10 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     pipeline: Any = None
     #: The loose-uniform setters of the frame's backend; ones that look it up at each call before a frame begins.
     setters: Setters = _LAZY_SETTERS
+    #: The backend of the frame in progress, whose draw verbs a geometry's draw calls
+    #: (:mod:`OpenGLContext.multiview.strategy`); None before a frame begins, when they find it themselves.
+    draw_backend: Any = None
+
     def _use_program(self, program: int) -> None:
         """Use the program named ``program`` through the current backend.
 
@@ -393,6 +397,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         # The backend's own call, kept in the instance so a bind is that call with nothing added.
         self.__dict__['_use_program'] = backend.use_program
         self.setters = setters_of(backend)
+        self.draw_backend = backend
 
     def _bind_program(self, program: Optional[int]) -> None:
         """Use the program and record it for the default-arg lookups.

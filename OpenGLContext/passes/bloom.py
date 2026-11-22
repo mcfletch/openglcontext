@@ -35,10 +35,10 @@ from OpenGL.GL import (
     glGenRenderbuffers, glBindRenderbuffer, glRenderbufferStorage,
     glFramebufferRenderbuffer, glDeleteRenderbuffers,
     glClear, glClearColor,
-    glDrawArrays, glEnable, glDisable, glGetIntegerv,
+    glEnable, glDisable, glGetIntegerv,
 )
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import DepthState
+from OpenGLContext.render.device import DepthState, PrimitiveTopology
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
@@ -47,6 +47,7 @@ from OpenGLContext.render.resources import TextureObject, VertexArrayObject
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -334,7 +335,7 @@ class BloomPass(object):
             programs.use_program(chain.bright)
             self._bind_tex(chain.bright, 'scene', targets.scene_tex, 0)
             self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
             # 2. separable Gaussian blur, ping-ponging between the two half-res
             # targets. Every tile takes the same number of steps, so every
@@ -349,7 +350,7 @@ class BloomPass(object):
                 dx = (1.0 / bw) if horizontal else 0.0
                 dy = 0.0 if horizontal else (1.0 / bh)
                 self._draw_values(region, half_bounds, direction=(dx, dy))
-                glDrawArrays(GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
                 src, dst = dst, src
             blurred = src
 
@@ -371,7 +372,7 @@ class BloomPass(object):
                 scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
             render_state.set_viewport(*tile)
             self._draw_values(region, half_bounds, strength=self.STRENGTH)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
         render_state.set_viewport(0, 0, w, h)
 
         resources.unbind_vertex_array()

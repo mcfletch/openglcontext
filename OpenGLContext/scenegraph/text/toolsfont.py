@@ -16,8 +16,9 @@ from OpenGLContext.scenegraph.vertexsemantics import (
 )
 from OpenGLContext import contextresources
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferUsage, VertexFormat
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph.text import _toolsfont, font, fontprovider
+from OpenGLContext.render import draws
 import logging
 log = logging.getLogger( __name__ )
 
@@ -715,7 +716,7 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
                         shader_program.program
                     )
 
-                    glDrawArrays(GL_TRIANGLES, glyph_info['start'], glyph_info['count'])
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, glyph_info['count'], glyph_info['start'])
 
                 x_offset += glyph_info['advance']
 

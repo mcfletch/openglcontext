@@ -124,12 +124,12 @@ def test_a_flush_of_nothing_makes_no_call():
     assert made == []
 
 
-def test_the_arguments_of_a_multi_draw_are_each_slots_counts_offsets_and_bases():
+def test_the_arguments_of_a_multi_draw_are_each_slots_counts_first_indices_and_bases():
     pool = object.__new__(MeshPool)
-    counts, offsets, bases = multi_draw_arguments([_slot(pool, base=0, first=0, count=6), _slot(pool, base=4, first=6, count=12)])
-    assert counts.tolist() == [6, 12]
-    assert bases.tolist() == [0, 4]
-    assert [v or 0 for v in offsets] == [0, 24]
+    counts, firsts, bases = multi_draw_arguments([_slot(pool, base=0, first=0, count=6), _slot(pool, base=4, first=6, count=12)])
+    assert counts == [6, 12]
+    assert bases == [0, 4]
+    assert firsts == [0, 6]
 
 
 # --- in the pass ---------------------------------------------------------------

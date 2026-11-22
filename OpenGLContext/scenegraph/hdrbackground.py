@@ -22,7 +22,7 @@ from OpenGL.GL import (
     GL_COLOR_BUFFER_BIT, GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FALSE,
     GL_LIGHTING, GL_STENCIL_BUFFER_BIT, GL_TRIANGLES, GL_TRUE,
     GL_UNSIGNED_SHORT, glClear, glDepthMask, glDisable,
-    glDrawElements, glEnable, glIsEnabled,
+    glEnable, glIsEnabled,
 )
 
 from vrml import field, fieldtypes, node
@@ -33,12 +33,13 @@ from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CullMode
+from OpenGLContext.render.device import CullMode, IndexFormat, PrimitiveTopology
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.loaders import background
+from OpenGLContext.render import draws
 
 
 #: How the panorama is sampled: smooth, wrapping around the horizon and clamped at the poles.
@@ -375,7 +376,7 @@ class _HDRBackground(object):
         vao.attribute(locations['aPosition'], vert_vbo, VertexFormat.FLOAT32X3)
         vao.set_index_buffer(index_vbo)
         try:
-            glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_SHORT, None)
+            draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 36, IndexFormat.UINT16)
         finally:
             vert_vbo.unbind()
             index_vbo.unbind()

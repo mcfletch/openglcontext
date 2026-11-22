@@ -14,9 +14,10 @@ from OpenGL._bytes import as_str, as_8_bit
 from OpenGL import error
 from OpenGLContext.arrays import array, reshape
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import BufferHint, BufferUsage, ShaderStage, TextureFormat, TextureKind, VertexFormat
+from OpenGLContext.render.device import BufferHint, BufferUsage, PrimitiveTopology, ShaderStage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext import context
 from OpenGLContext.loaders import background
+from OpenGLContext.render import draws
 from vrml.vrml97 import shaders
 import operator
 from vrml import field, node, fieldtypes, protofunctions
@@ -937,11 +938,11 @@ class ShaderGeometry(shaders.ShaderGeometry):
                 for slice in self.slices:
                     for uniform in slice.uniforms:
                         uniform.render(current, mode)
-                    glDrawArrays(GL_TRIANGLES, slice.offset, slice.count)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, slice.count, slice.offset)
             else:
                 # TODO: don't currently have a good way to get
                 # the proper dimension for the arrays...
-                glDrawArrays(GL_TRIANGLES, 0, len(self.indices))
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self.indices))
         finally:
             vao.unbind()
             if transient:

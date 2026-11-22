@@ -34,7 +34,7 @@ from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
 from OpenGLContext.render import resources
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import CullMode, FrontFace, VertexFormat
+from OpenGLContext.render.device import CullMode, FrontFace, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 from OpenGLContext.scenegraph.shadergeometry import (
@@ -53,6 +53,7 @@ from OpenGLContext.scenegraph.nurbssampling import (
     defaultSampling,
 )
 from OpenGLContext.scenegraph.nurbstrim import Polyline2D, NurbsCurve2D, Contour2D
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.nurbstess import (
     COLOR_NORMAL_POSITION_STRIDE,
     NORMAL_POSITION_STRIDE,
@@ -248,7 +249,7 @@ class _SurfaceRenderer(object):
             if vao is not None:
                 vao.bind()
                 try:
-                    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
+                    draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, count)
                 finally:
                     vao.unbind()
             else:
@@ -257,7 +258,7 @@ class _SurfaceRenderer(object):
                 transient.bind()
                 try:
                     _bind_attributes(transient)
-                    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
+                    draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, count)
                 finally:
                     transient.unbind()
                     transient.delete()
@@ -664,7 +665,7 @@ class NurbsCurve(nurbs.NurbsCurve):
             if vao is not None:
                 vao.bind()
                 try:
-                    glDrawArrays(GL_LINE_STRIP, 0, len(points))
+                    draws.draw_arrays(PrimitiveTopology.LINE_STRIP, len(points))
                 finally:
                     vao.unbind()
             else:
@@ -672,7 +673,7 @@ class NurbsCurve(nurbs.NurbsCurve):
                 transient.bind()
                 try:
                     _bind_attributes(transient)
-                    glDrawArrays(GL_LINE_STRIP, 0, len(points))
+                    draws.draw_arrays(PrimitiveTopology.LINE_STRIP, len(points))
                 finally:
                     transient.unbind()
                     transient.delete()

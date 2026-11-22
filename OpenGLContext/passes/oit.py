@@ -29,13 +29,14 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL import GL
 from OpenGLContext.render import state as render_state
-from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, PrimitiveTopology
 from OpenGLContext.render.state import ColorMask
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -190,7 +191,7 @@ class OITTargets:
         composing = before.but(depth=None, blend=COMPOSE, attachment_masks=tuple(sorted(masks.items())))
         try:
             with pipeline.scoped(composing):
-                GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
         finally:
             resources.unbind_vertex_array()
             for unit in (1, 0):

@@ -3,7 +3,7 @@
 from OpenGLContext.render import immediate, programs, resources, uniforms
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
-from OpenGLContext.render.device import BufferHint, TextureKind, VertexFormat
+from OpenGLContext.render.device import BufferHint, PrimitiveTopology, TextureKind, VertexFormat
 from OpenGL.GL import *
 from typing import Any
 from vrml import field
@@ -16,6 +16,7 @@ from OpenGLContext.arrays import array
 from OpenGL.extensions import alternate, available
 from OpenGL.GL.ARB.point_parameters import *
 from OpenGL.GL.EXT.point_parameters import *
+from OpenGLContext.render import draws
 import numpy as np
 import logging
 
@@ -230,7 +231,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         vao.bind()
         try:
-            glDrawArrays(GL_POINTS, 0, len(points))
+            draws.draw_arrays(PrimitiveTopology.POINT_LIST, len(points))
         finally:
             vao.unbind()
 

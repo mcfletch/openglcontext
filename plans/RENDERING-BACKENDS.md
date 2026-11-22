@@ -424,6 +424,59 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.
+   Landed on branch `backends-draws`, in two groups.
+   Per-shape state: `passes/shapestate.py` (`ShapeState`, `state_of`, `watch`, `generation`,
+   `environment_changed`) keeps on a shape's holder in vrml's cache the sort key of an opaque shape,
+   whether it draws, the point its geometry is drawn from, whether its material transmits or scatters,
+   whether it casts a shadow and the batch each class of pass puts it in. The holder is cleared by any
+   field of the shape, its geometry, appearance and the nodes those hold (one dispatcher connection a node,
+   to every signal, where `holder.depend` made three a field: 171 connections a sphere shape against 4);
+   quality, lighting, deformers and mesh appearances move a process-wide environment count instead.
+   `build_instance_groups(memo=GroupMemo())` keeps the layout of a grouping, its group objects, each
+   group's material table and the program parts its members need, and answers the same groups while the
+   shapes, their states, the instance minimum, each record's winding and each record's scope are the
+   same; `FlatPass._walkPaths` keeps an entry for each path while its matrix, state, bounding volume and
+   corners are the ones it had, and a scene where nothing moved answers the table of the frame before.
+   A frame of the 150-sphere scene makes 54,852 Python calls before and 14,335 after (cProfile, 20 frames:
+   `build_instance_groups` 0.130 s to 0.001 s, the walk 0.062 s to 0.024 s, `group_material_table` 0.027 s
+   to 0.000 s). CPU frame time on llvmpipe (median of five alternating runs, 1280 by 720, no shadows),
+   instanced: 150 spheres 11.16 to 7.93 ms, 500 mixed 27.34 to 16.21 ms, 1500 spheres 63.13 to 42.75 ms;
+   instancing off: 150 spheres 15.00 to 14.08 ms, 1500 spheres 81.63 to 74.32 ms, 150 boxes 10.69 to 10.83 ms,
+   500 boxes 36.15 to 34.17 ms, 1500 boxes 63.33 to 58.54 ms. On the Radeon 8060S through EGL under the bench
+   lock (median of three, `OnDraw` return and with `glFinish`): 150 spheres 4.35 to 1.53 ms and 4.93 to 1.88 ms,
+   500 mixed 15.72 to 5.34 ms and 16.62 to 6.18 ms, 1500 spheres 34.46 to 10.70 ms and 36.07 to 12.43 ms;
+   instancing off, 150 spheres 11.35 to 10.48 ms and 500 boxes 31.99 to 30.18 ms. The WebGPU pass watches its
+   shapes through `shapestate.watch` and reads whether a shape draws and casts a shadow from the state;
+   its uniform block bytes, mesh, textures and draw key name device resources and stay its own.
+   Draws: `render/draws.py` (`draw_arrays`, `draw_elements`, `draw_elements_from`, `multi_draw_arrays`,
+   `multi_draw_elements`, `draw_indirect`, `create_mesh`, `MeshObject`) over `backends/common/draws.py`
+   (`DrawKit`, `Mesh`), which `gl` and `gles` instantiate on their binding. The verbs are those of
+   `RenderPassEncoder`; `PrimitiveTopology` gained `LINE_LOOP`, `TRIANGLE_FAN` and `PATCH_LIST` (GL family
+   only) and `from_mode`, `IndexFormat` gained `size` and `from_component_type`, both reading glTF's numbers,
+   which the geometry nodes carry. A multi-draw is one call where the API has it and a loop on ES 3; a base
+   vertex needs the `base_vertex` capability, except through a `Mesh`, which moves its per-vertex inputs;
+   an indirect draw needs `indirect_draw` and a first instance needs desktop GL 4.2. WebGPU:
+   `backends/webgpu/draws.py` (`PassDraws`, `Mesh`) records the same verbs into a render pass, and
+   `rhi.RenderPassEncoder` gained `first_vertex`, `first_index`, `base_vertex`, `draw_indirect`, uint16
+   index buffers and the `INDIRECT` buffer usage. Every `glDraw*` call outside `backends/` that is not a
+   compatibility-profile client-array draw goes through it: the multi-view strategy (and so
+   `geometryarrays`, `PBRMesh`, terrain ground), instanced groups (`draw_instanced_mesh` builds its vertex
+   array and instance buffer as a `Mesh`), the mesh pool (a multi-draw with a base vertex per mesh), NURBS,
+   lines, points, particles, Gaussian splats, vegetation (near meshes, view-culled and GPU-culled draws, the
+   last two indirect), the skies, text, the overlay, the grid, bloom, IBL, OIT and volumes.
+   `tools/gl_surface.py` went from 1,001 calls in 131 modules to 958 in 126 (`glDrawArrays` 33 to 10,
+   `glDrawElements` 11 to 6, the instanced, indirect and multi-draw calls to none; what is left of the total is state,
+   framebuffers and the compatibility profile). The banned-import list lost `ui/draw.py`, `meshpool.py`, `viewcull.py`,
+   `nearmesh.py` and `gpucull.py`. What stays raw: `glDrawArrays` and
+   `glDrawElements` with client arrays beside `glVertexPointer` (the nodes' compatibility paths), seam 8's.
+   Cost of the draw interface against the tree after the per-shape state (CPU frame time on llvmpipe,
+   median of five alternating runs, instancing off, which makes a draw call for every shape): 150 spheres 14.61
+   and 14.76 ms, 500 mixed 39.73 and 39.99 ms, 150 boxes 11.44 and 11.30 ms (nine runs), 500 boxes 35.05 and
+   34.89 ms; instanced, 150, 500 and 1500 spheres 8.02 and 7.95 ms, 17.63 and 17.45 ms, 41.91 and 42.80 ms. A geometry's draw reaches the frame's backend through the program of the frame
+   (`shader_program.draw_backend`, set where `begin_frame` finds the setters) and not through the current-backend lookup, which
+   cost 2.5 microseconds a draw.
+   The `test_ibl_layers` case of the caller's state set pipeline state behind the cache's memo and now says so
+   with `forget()`.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.
 8. Compatibility profile into `backends/gl/compat/`.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
