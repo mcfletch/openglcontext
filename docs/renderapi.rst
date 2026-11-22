@@ -1034,10 +1034,11 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   are clipped by the same planes: a draw of lines or points has the vertex's position in the shape's own space (``LineOutput.local``) and its fragment stage discards by
   the state of its block as the lit one does, and a text's quads carry the state of the text's path through the lit stage.  A shape whose appearance brings its own program or whose geometry draws with one of its own is not clipped, as on GL
   (``clipscope.clipped_by_pass``).
-* ``FogCoordinate`` gives each vertex of its geometry a fog depth, the share of the fog colour in place of the one the distance gives, where
+* ``FogCoordinate`` on a geometry the lit program draws gives each vertex a fog depth, the share of the fog colour in place of the one the distance gives, where
   the draw is fogged by the scene's Fog or a LocalFog.  The depths are the last float of each vertex of the second vertex buffer
   (``EXTRAS_LAYOUT`` is 44 bytes), which a geometry with a FogCoordinate always binds; the mesh is not shared with another that has the
-  same triangles.  A depth list shorter than the coordinates gives its last to the rest, as on GL (``fogcoordinate.vertex_depths``).
+  same triangles.  A depth list shorter than the coordinates gives its last to the rest, as on GL (``fogcoordinate.vertex_depths``).  Lines and points are fogged by distance on both APIs (``docs/x3d.rst``): a FogCoordinate on a line set or point set changes neither picture
+  (``test_a_fog_coordinate_does_not_change_lines_or_points``), and two scenes of them match GL.
 * ``LightGrid`` lights a shape that has no lightmap of its own from the grid's sample at the middle of its bounds in the world
   (``LightGrid.sample``, once a frame for each shape): the ambient term and the directional term shaded by the normal join the environment
   terms of the PBR branch as a lightmap does.  A shape with a lightmap is left to it, whether or not the lightmap's picture has loaded, and a document's Phong and unlit draws take no grid
@@ -1048,7 +1049,7 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   several views turns them toward the first view's.  The shadow maps and the pick pass see the turned shape.
 
 Not the same as GL: an instanced draw of shapes that share a mesh keeps a state for each instance, so none of these keeps shapes out of
-an instanced group, where GL draws a clipped shape alone; a FogCoordinate does not reach a draw of lines or points; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
+an instanced group, where GL draws a clipped shape alone; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
 for the previous frame's camera in a scene with a ``LayerSet``.
 
 The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES`` (7: a group, a moved and scaled group, nested planes, a
@@ -1379,7 +1380,6 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   renderer, and skips the rest.
 * A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
   but the views' chrome itself is not drawn on a WebGPU window.
-* A ``FogCoordinate`` does not reach a draw of lines or points: their vertices have no second vertex buffer to hold the depths (:ref:`webgpu-local-state`).
 * ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
   asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
 * A generated texture is drawn without shadows, a depth picture of a texture whose ``update`` is ``NONE`` is not made after ``depthMap`` is set, the

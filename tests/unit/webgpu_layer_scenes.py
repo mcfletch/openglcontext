@@ -683,6 +683,20 @@ def lines_beside_a_group_with_a_state():
     return local_state_document(b"<Group>" + FOG + PLANE + LINES + b"</Group><Transform translation='0 -3 0'>" + LINES + b"</Transform>")
 
 
+SCENE_FOG = b"<Fog color='0 0 1' visibilityRange='14'/>"
+
+
+def lines_with_a_fog_coordinate():
+    """Neither API reads a FogCoordinate on lines: the Fog fogs them by distance, whatever depths the geometry gives."""
+    fogged = LINES.replace(b"</IndexedLineSet>", b"<FogCoordinate depth='0 1 1 0 0 0 1 1'/></IndexedLineSet>")
+    return local_state_document(SCENE_FOG + fogged)
+
+
+def points_with_a_fog_coordinate():
+    fogged = POINTS.replace(b"</PointSet>", b"<FogCoordinate depth='1 0 1 0 0 1 0'/></PointSet>")
+    return local_state_document(SCENE_FOG + fogged)
+
+
 LOCAL_STATE = {
     'lines in a local fog': lines_in_a_local_fog,
     'points in a local fog': points_in_a_local_fog,
@@ -691,6 +705,8 @@ LOCAL_STATE = {
     'points cut by a plane': points_cut_by_a_plane,
     'text cut by a plane': text_cut_by_a_plane,
     'lines beside a group with a state': lines_beside_a_group_with_a_state,
+    'lines with a fog coordinate': lines_with_a_fog_coordinate,
+    'points with a fog coordinate': points_with_a_fog_coordinate,
 }
 
 

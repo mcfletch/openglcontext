@@ -1253,7 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, the polygon, solid, outline
 and bitmap fonts of a `Text` node, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
@@ -1308,3 +1308,6 @@ Increment 2026-11-22 (splats, branch `wgpu-final`): bloom reaches a splat's colo
 Three parity scenes in bloom within 1 of 255 (mean 0.2); three pick scenes agree with GL in node and depth (1e-4).
 
 Increment 2026-11-22 (particles, branch `wgpu-final`): the ClipPlanes that reach a particle system clip it on WebGPU (`NodeFrame.clips`, nine rows of the block, `clip_low`/`clip_high` varyings of `particles.wgsl`). Six parity scenes within 7 of 255.
+
+Note 2026-11-22 (FogCoordinate on lines and points, branch `wgpu-final`): desktop GL fogs lines and points by distance and ignores a FogCoordinate on them (`docs/x3d.rst`); WebGPU does the same, a test holds that on both APIs and two scenes
+match. No gap remains there.
