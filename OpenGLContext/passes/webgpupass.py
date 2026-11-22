@@ -700,6 +700,8 @@ class WebGPUPass:
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
         self._node_shared = webgpunodes.SharedResources()
         self._node_shapes: list[tuple[Any, Any, Any]] = []
+        #: Whether the frame being planned has draws of layer nodes, which are the only ones that record compute work.
+        self._layered = False
         #: The frame and colour target the overlay is drawn into, set while the pass asks the context to draw it.
         self.overlay_frame: Optional[rhi.Frame] = None
         self.overlay_target: Optional[rhi.Texture] = None
@@ -834,6 +836,7 @@ class WebGPUPass:
         device = system.device
         if device is not self._device:
             self._forget(device)
+        self._layered = False
         planned = self.prepare(context)
         self.upload(device, planned)
         self._used_groups = {}
@@ -844,7 +847,8 @@ class WebGPUPass:
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         stack = planned.stack or [planned]
         every = planned.generated_plans + stack
-        self.compute_nodes(frame, [*planned.layer_draws, *(plan.draws for plan in every)])
+        if self._layered:
+            self.compute_nodes(frame, [*planned.layer_draws, *(plan.draws for plan in every)])
         for index, layer_draws in enumerate(planned.layer_draws):
             drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
             with begin_pass(frame, None, drawn_into, depth_layer=layer) as rendering:
@@ -1614,14 +1618,14 @@ class WebGPUPass:
         glass.sort(key=_origin_depth)
         blended.sort(key=lambda d: d.depth)
         opaque = self.collapse(device, opaque)
-        node_frame = webgpunodes.NodeFrame(
+        node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(projection),
             shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
             size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1])
-        layered = self.node_draws(device, node_frame)
+        layered = self.node_draws(device, node_frame) if node_frame is not None else []
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)
         blended.sort(key=lambda d: d.depth)
@@ -1677,6 +1681,7 @@ class WebGPUPass:
     def node_draws(self, device: rhi.Device, frame: webgpunodes.NodeFrame) -> list[_Draw]:
         """The draws of the frame's layer nodes (terrain, vegetation, ...), each made by its renderer."""
         made: list[_Draw] = []
+        self._layered = True
         for _shape, path, node in self._node_shapes:
             drawer = self.drawer_of(device, node)
             if drawer is None:
