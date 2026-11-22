@@ -3353,6 +3353,37 @@ STACK_SCENES = {
 SCENES.update(STACK_SCENES)
 
 
+#: What a layer set adds to a scene that draws generated textures: a second layer with a shape of its own.
+ANOTHER_LAYER = (b"<LayerSet order='0 1'><Layer><Viewpoint position='0 0 6'/><Transform translation='-3 -2.4 0'>"
+                 + glowing_layer_shape(LAYER_RED, b"<Box size='0.6 0.6 0.6'/>") + b"</Transform></Layer></LayerSet>")
+EYE = b"<Viewpoint position='0 1 6'/>"
+#: Where the camera of the scenes below is moved to (position, orientation, set on the context's view platform), turning the Billboards toward it.
+EYE_MOVED = ((3.5, 1.0, 4.8), (0.0, 1.0, 0.0, 0.63))
+
+
+def a_billboard_in_a_picture_in_a_layer_set():
+    """A card that turns toward the camera, in the picture a sheet shows of the camera's view, in a scene with a layer set."""
+    sheet = b"<Transform translation='1.8 0 0'><Transform scale='1.5 1.5 1'>" + picture_sheet() + b"</Transform></Transform>"
+    card_ = b"<Billboard axisOfRotation='0 1 0'>" + card(b'1 1 0', b'-1.6 0 0') + b"</Billboard>"
+    return generated_document(ANOTHER_LAYER + card_ + sheet + backdrop_wall(b'0.1 0.2 0.5', b'-4'), camera=EYE)
+
+
+def billboards_in_a_generated_cube_in_a_layer_set():
+    """Cards that turn toward the camera, in the cube a sphere reflects, in a scene with a layer set."""
+    sphere = (b"<Shape><Appearance><UnlitMaterial emissiveColor='1 1 1'/><GeneratedCubeMapTexture size='96' update='ALWAYS'/></Appearance>"
+              b"<Sphere radius='1.0'/></Shape>")
+    cards = b''.join(b"<Billboard axisOfRotation='0 1 0'>" + card(colour, place) + b"</Billboard>" for colour, place in (
+        (b'1 1 0', b'0 0 3'), (b'0 1 1', b'3 0 0'), (b'1 0 1', b'-3 0 0'), (b'0.3 1 0.3', b'0 0 -3')))
+    return generated_document(ANOTHER_LAYER + sphere + cards, camera=EYE)
+
+
+LAYERED_DRAWINGS = {
+    'a billboard in a picture in a layer set': a_billboard_in_a_picture_in_a_layer_set,
+    'billboards in a generated cube in a layer set': billboards_in_a_generated_cube_in_a_layer_set,
+}
+SCENES.update(LAYERED_DRAWINGS)
+
+
 def pick_past_a_clipped_ball():
     """A ball with its left half clipped away in front of a wall: the points over the clipped half find the wall."""
     from vrml.x3d import nodes as x3dnodes

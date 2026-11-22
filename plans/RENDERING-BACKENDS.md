@@ -1292,7 +1292,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): a frame-order detail of generated textures in a LayerSet scene, and the native surface of a GLFW window, which needs a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the native surface of a GLFW window, which needs a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1380,3 +1380,9 @@ GL 100 figures: skeleton on the processor 3.9 + 8.1 = 11.9, on the GPU 1.1 + 7.3
 WebGPU 100 figures: 4.1 + 109.2 = 113.2 and 1.3 + 25.6 = 26.9; WebGPU 1000 figures: 27.8 + 1032.6 = 1061 and 10.5 + 243.5 = 254.
 The WebGPU draw is Python time in the pass. Profiled at 100 figures under cProfile, the pass's own Python time is 60 ms a frame, 32 ms of it the scene walk (`webgpuscene.walk`, over the 57 joint Transforms of every figure).
 The processor path adds 87 ms of draw at 100 figures over the GPU skeleton, where each mesh's matrices change every frame; the GPU skeleton leaves them to the compute pass and refreshes the processor-side joints every sixth frame. Open: a walk that skips subtrees no draw reads.
+
+Increment 2026-11-22 (generated textures in a stack of layers, branch `wgpu-skeleton`): a frame of parts (a `LayerSet`, several views) binds its cameras and turns its Billboards (`WebGPUPass.stage_stack`) before the generated textures
+are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the drawings had been planned first and showed the Billboards turned for the previous frame's camera, 229 of 255 off GL in the frame that moves the camera.
+GL has no such lag (its moved frame equals the settled one). The frame's scene in a drawing is also drawn in the layer navigation drives alone, as `layerMask` does on GL; the drawing had included the shapes of every layer.
+Three parity scenes (`a billboard in a picture in a layer set` within 1 of 255, `billboards in a generated cube in a layer set` as the other cube scenes, 27 pixels over 2 along the face seams, mean 0.05) and a test of each in the frame that moves the camera.
+`WebGPUPass.prepare_stack` takes the walk and NavigationInfo `stage_stack` answers. The gap list of `docs/renderapi.rst#webgpu-gaps` is now the native surface of a GLFW window.
