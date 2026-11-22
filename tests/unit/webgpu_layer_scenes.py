@@ -442,6 +442,83 @@ PARTICLES = {
 }
 
 
+# -- the overlay ----------------------------------------------------------------------------------------
+
+def hud_context(build=None, panel=None):
+    """A context class that puts the HUD layer ``build()`` makes over its scene, and opens the panel ``panel()`` makes."""
+    from OpenGLContext import testingcontext
+
+    Base = testingcontext.getInteractive()
+
+    class WithHUD(Base):
+        def __init__(self, *arguments, **named):
+            super().__init__(*arguments, **named)
+            if build is not None:
+                self.addHUDLayer(build())
+            if panel is not None:
+                self.pushOverlay(panel())
+
+    return WithHUD
+
+
+def hud_readouts():
+    from OpenGLContext.ui.hudwidgets import BarMeter, HUDLayer, Readout, TextBlock
+
+    return HUDLayer(children=[
+        Readout(label='AMMO', value='24 / 90', anchor='bottom-right'),
+        Readout(label='SCORE', value='001250', anchor='top-left', critical=True),
+        BarMeter(value=65, maximum=100, barWidth=90, barHeight=10, anchor='bottom-left'),
+        TextBlock(lines=['Hello overlay', 'second line'], anchor='top-right')])
+
+
+def a_panel_of_widgets():
+    """A panel over the HUD: a column of a label, a button, a toggle and a slider."""
+    from OpenGLContext.ui.layout import Column
+    from OpenGLContext.ui.panel import Panel
+    from OpenGLContext.ui.widgets import Button, Label, Slider, Toggle
+
+    panel = Panel(children=[Column(children=[Label(text='Settings'), Button(text='Apply'), Toggle(text='Shadows'), Slider()])])
+    return panel
+
+
+def world_behind_the_overlay():
+    return [seen_from(position=(0, 1.5, 8.0), pitch=-0.1), sun(), floor(10.0, -1.0),
+            basenodes.Transform(translation=(0, 0, 0), children=[lit(basenodes.Sphere(radius=1.0), (0.9, 0.3, 0.2))])]
+
+
+def a_hud():
+    return world_behind_the_overlay()
+
+
+def a_hud_over_nothing():
+    return [basenodes.Viewpoint(position=(0, 0, 8))]
+
+
+def a_focused_panel():
+    """A panel whose button has the focus, so that the glow is drawn, over a modal scrim."""
+    from OpenGLContext.ui.layout import Column
+    from OpenGLContext.ui.panel import Panel
+    from OpenGLContext.ui.widgets import Button, Label, Slider, Toggle
+
+    button = Button(text='Apply', name='apply')
+    panel = Panel(children=[Column(children=[Label(text='Settings'), button, Toggle(text='Shadows', value=True), Slider(value=0.4)])])
+    panel.focus(button)
+    return panel
+
+
+OVERLAY = {
+    'overlay of a hud over a lit world': a_hud,
+    'overlay of a hud over nothing': a_hud_over_nothing,
+    'overlay of a panel of widgets': a_hud,
+}
+CONTEXTS = {
+    'overlay of a hud over a lit world': lambda: hud_context(hud_readouts),
+    'overlay of a hud over nothing': lambda: hud_context(hud_readouts),
+    'overlay of a panel of widgets': lambda: hud_context(panel=a_focused_panel),
+}
+SIZES = {name: (256, 192) for name in OVERLAY}
+
+
 SCENES = {
     'terrain of one layer': one_layer,
     'terrain of two layers': two_layers,
@@ -456,6 +533,7 @@ SCENES = {
 }
 
 SCENES.update(VEGETATION)
+SCENES.update(OVERLAY)
 SCENES.update(PARTICLES)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}

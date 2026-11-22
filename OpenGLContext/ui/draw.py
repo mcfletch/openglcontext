@@ -47,12 +47,12 @@ from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['OverlayRenderer']
+__all__ = ['DISC_SIZE', 'STRIDE', 'OverlayRenderer', 'disc_coverage']
 
 #: Floats per vertex: x, y, u, v, r, g, b, a, mask.
-_STRIDE = 9
+STRIDE = 9
 #: The batch's vertex buffer: position, texture coordinate, colour and mask, at the shader's locations.
-_LAYOUT = VertexLayout(_STRIDE * 4, (
+_LAYOUT = VertexLayout(STRIDE * 4, (
     VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
     VertexAttribute(VertexFormat.FLOAT32X2, 8, 1),
     VertexAttribute(VertexFormat.FLOAT32X4, 16, 2),
@@ -64,7 +64,7 @@ _PICTURE_SAMPLING = SamplerDescription(
     FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 #: Side of the generated disc texture.  Large enough that a knob drawn at any
 #: interface scale samples it up rather than down, small enough to be free.
-_DISC_SIZE = 64
+DISC_SIZE = 64
 
 _VERTEX = """#version 330 core
 layout(location = 0) in vec2 aPosition;   // pixels, bottom-left origin
@@ -116,7 +116,7 @@ def _rgba(colour: Any) -> tuple[float, float, float, float]:
     return (values[0], values[1], values[2], values[3])
 
 
-def _disc_coverage(size: int) -> bytes:
+def disc_coverage(size: int) -> bytes:
     """A white RGBA square whose alpha is the coverage of an inscribed circle.
 
     The edge is softened over a couple of texels so the shape stays clean when
@@ -138,6 +138,8 @@ def _disc_coverage(size: int) -> bytes:
 class OverlayRenderer:
     """Draws an overlay stack with one program and one vertex buffer."""
 
+    #: The rendering API this renderer draws with.
+    api = 'gl'
     #: Blend modes a quad can be drawn in.
     BLEND, ADD = 'blend', 'add'
 
@@ -183,7 +185,7 @@ class OverlayRenderer:
         """
         renderer = getattr(context, '_overlayRenderer', None)
         if renderer is None:
-            renderer = cls(font_size)
+            renderer = cls.createFor(context, font_size)
             # A picture finishing on a worker thread is news: a context that
             # only draws when something asks it to would otherwise show it
             # whenever the next unrelated event happened to cause a frame.
@@ -196,6 +198,15 @@ class OverlayRenderer:
         if not renderer.initialize():
             return None
         return renderer
+
+    @classmethod
+    def createFor(cls, context: Any, font_size: int) -> 'OverlayRenderer':
+        """The renderer of the API ``context`` draws with: this one for GL, the WebGPU one (:mod:`OpenGLContext.passes.webgpuoverlay`) for a context with no GL."""
+        if getattr(getattr(context, 'windowsystem', None), 'drawsWithGL', True):
+            return cls(font_size)
+        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+
+        return WebGPUOverlayRenderer(font_size, context.windowsystem.device)
 
     def useFontSize(self, font_size: int) -> None:
         """Draw with another atlas from here on.
@@ -229,8 +240,8 @@ class OverlayRenderer:
             self._vao.layout(self._vbo, _LAYOUT)
             self._vao.unbind()
             self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
-            self._disc = self._uploadTexture(_DISC_SIZE, _DISC_SIZE,
-                                             _disc_coverage(_DISC_SIZE))
+            self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE,
+                                             disc_coverage(DISC_SIZE))
         except Exception:                       # pragma: no cover - driver
             log.warning("overlay renderer unavailable", exc_info=True)
             self._program = None
@@ -353,7 +364,7 @@ class OverlayRenderer:
         self._vbo.replace(data)
         self._bind_texture(TextureKind.TEXTURE_2D, self._white if self._texture is None else self._texture, 0)
         self._pipeline.set_blend(BLEND_ADDITIVE if self._mode == self.ADD else BLEND_ALPHA)
-        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self._vertices) // _STRIDE)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self._vertices) // STRIDE)
         self._vertices = []
 
     # -- primitives the widgets use ---------------------------------------

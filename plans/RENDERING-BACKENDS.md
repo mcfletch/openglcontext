@@ -1254,3 +1254,9 @@ Increment 2026-11-22 (particles, branch `wgpu-layers`): `ParticleEmitter` and X3
 the geometry of a shape is found by the walk (`Walked.layers`). Fifteen parity scenes: within 6 of 255 (a mean under 0.2), nine within 1, one pixel lines compared as coverage.
 Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. Not done: `ClipPlane` on a system.
 `particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
+
+Increment 2026-11-22 (the overlay UI, branch `wgpu-layers`): the HUD layers, the developer overlay and the overlay stack's panels are drawn over a WebGPU frame
+(`passes/webgpuoverlay.py`, `shaders/overlay.wgsl`; `OverlayRenderer.createFor` picks the renderer, `overlayMetrics` and `renderShaderOverlay` ask it). The widgets paint through the
+same calls; the batches are recorded into one render pass over the frame's colour target. Three parity scenes (a HUD over a lit world and over nothing, a panel with a focused button,
+a toggle, a slider and a scrim): within 2 of 255, mean 0.02 to 0.4. Radeon 8060S, 1280 by 720, HUD and 42-widget panel: GL 3.15 ms, WebGPU 3.09 ms. Not drawn: a view's chrome, the polygon,
+solid, outline and bitmap fonts of a `Text` node.

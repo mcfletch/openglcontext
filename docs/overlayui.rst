@@ -16,6 +16,8 @@ Screen elements that must not take input, such as a reticule, a health bar
 or the developer overlay, are HUD layers rather than panels. They are drawn
 under the panels; see :doc:`HUD & developer overlay <hud>`.
 
+The overlay is drawn on GL, and on WebGPU by the same widgets through the same renderer calls (:ref:`webgpu-overlay`).
+
 .. _overlayui-quickstart:
 
 The overlay stack

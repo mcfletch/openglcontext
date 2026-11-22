@@ -12,6 +12,8 @@ extruded into solid letters, or as screen-aligned bitmap text.
 
 Text on a HUD or an overlay panel is drawn by the overlay renderer rather
 than by a ``Text`` node; see :doc:`hud` and :doc:`overlayui`.
+On ``api='webgpu'`` a ``Text`` node is drawn in the ``texture`` font, the default;
+the overlay is drawn on both (:ref:`webgpu-overlay`).
 
 A first example
 ---------------

@@ -1257,10 +1257,29 @@ texture's frames and transform, and a fragment at or below the alpha cutoff is d
 frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
 farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.
 
-Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): thirteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): fifteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
 system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
 within 6 of 255 (a mean under 0.2), and nine are within 1.  Lines one pixel wide, which the two rasterisers light differently along a diagonal, are compared as coverage.  On the Radeon 8060S (1280 by 720, 20,000 additive
 sprites, five alternating runs under the bench lock, median of the run medians): 3.00 ms on GL and 2.88 ms on WebGPU.
+
+.. _webgpu-overlay:
+
+The overlay UI
+^^^^^^^^^^^^^^
+
+The HUD layers, the developer overlay and the panels of the overlay stack are drawn over the finished frame by ``passes/webgpuoverlay.py``.  Every widget paints
+through the calls of :class:`~OpenGLContext.ui.draw.OverlayRenderer` (``rect``, ``frame``, ``ninepatch``, ``disc``, ``pill``, ``segment``, ``glow``, ``text``,
+``pushScissor``), and ``WebGPUOverlayRenderer`` keeps that batching and records the batches where the GL renderer draws them: the frame's vertices go to one buffer, and one
+render pass over the frame's colour target (its colour kept) draws each batch from its range with its texture, its blend (alpha, or additive for the focus glow) and its scissor
+rectangle, which counts from the lower left as the GL box does.  ``shaders/overlay.wgsl`` is the GL program: a glyph carries its coverage in alpha, artwork modulates in full colour.  The
+font is the shader font's atlas read as a device texture (``WebGPUFont``), the pictures of nine-slice skins come through the same ``PictureCache`` and are device textures, and a context with
+no GL makes its renderer through ``OverlayRenderer.createFor``.  The pass gives the renderer the frame and the target (``WebGPUPass.overlay_frame``, ``overlay_target``) while it asks the context to draw
+the overlay, after the bloom composite.  A renderer that fails to build leaves the frame without an overlay.
+
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 256 by 192): a HUD of read-outs, a meter and a text block over a lit world, the same over an empty one, and a panel of a label, a focused
+button, a toggle and a slider over a modal scrim are within 2 of 255 (a mean of 0.02 to 0.4).  On the Radeon 8060S (1280 by 720, a HUD and a panel of 42 widgets, five alternating runs under the bench lock, median of
+the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of processor time.  A ``Text`` node of the ``texture`` font is drawn as before (:ref:`webgpu-window-system`);
+the polygon, solid, outline and bitmap fonts of a ``Text`` node are not drawn on WebGPU.
 
 .. _webgpu-gaps:
 
@@ -1275,8 +1294,8 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain
   vegetation and particles have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`).  A particle system is not clipped by ``ClipPlane`` nodes.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
-* The overlay UI and a view's chrome (``ViewStyle.grid``, the splitters, the names): ``ui/draw.py`` is a batcher over a GL program of its own, and the
-  views' chrome is drawn by it.
+* A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
+  but the views' chrome itself is not drawn on a WebGPU window.
 * A ``LocalFog``, ``ClipPlane`` or ``FogCoordinate`` does not reach a draw of lines, points or text: those entry points read their object block alone and
   not the table of states (:ref:`webgpu-local-state`).
 * ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it

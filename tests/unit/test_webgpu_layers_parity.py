@@ -38,6 +38,8 @@ TOLERANCE['terrain close to the ground'] = Tolerance(3, 0.3, 0.02)
 PARTICLES = Tolerance(6, 0.2, 0.05)
 TOLERANCE.update({name: PARTICLES for name in scenes.PARTICLES})
 WIRES = {'streaks', 'x3d lines'}
+#: Translucent panels over a world, a glow and text, the blends of which the two rasterisers round to different 8-bit values.
+TOLERANCE.update({name: Tolerance(2, 0.5, 0.001) for name in scenes.OVERLAY})
 TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
 #: A tree's foliage is many small cutouts, so there are more edge pixels.
 TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})
@@ -54,9 +56,11 @@ def both_apis_are_available():
 @pytest.mark.parametrize('name', sorted(scenes.SCENES))
 def test_the_picture_matches_desktop_gl(name):
     definition = scenes.DEFINITIONS.get(name, {})
-    size = getattr(scenes, 'SIZES', {}).get(name, scenes.SIZE)
-    desktop, desktop_errors = render('gl', scenes.SCENES[name](), size=size, **definition)
-    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), size=size, **definition)
+    size = scenes.SIZES.get(name, scenes.SIZE)
+    made = scenes.CONTEXTS.get(name)
+    where = {'size': size, 'base': made() if made is not None else None}
+    desktop, desktop_errors = render('gl', scenes.SCENES[name](), **where, **definition)
+    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), **where, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert desktop.any(), 'the desktop picture is empty'

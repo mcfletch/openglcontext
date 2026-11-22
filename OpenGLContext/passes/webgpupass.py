@@ -699,6 +699,9 @@ class WebGPUPass:
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
         self._node_shared = webgpunodes.SharedResources()
         self._node_shapes: list[tuple[Any, Any, Any]] = []
+        #: The frame and colour target the overlay is drawn into, set while the pass asks the context to draw it.
+        self.overlay_frame: Optional[rhi.Frame] = None
+        self.overlay_target: Optional[rhi.Texture] = None
         #: The layer nodes whose renderer failed, which are drawn no more.
         self._broken: 'weakref.WeakSet[Any]' = weakref.WeakSet()
         self._projection = np.identity(4)
@@ -949,6 +952,7 @@ class WebGPUPass:
             reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
             self.encode_bloom(device, frame, chain, system.color, planned)
+        self.encode_overlay(context, frame, system.color)
         self._groups = self._used_groups
         device.submit(frame)
         if reading is not None and picks is not None:
@@ -3914,6 +3918,19 @@ class WebGPUPass:
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     instances=draw.instances, first_instance=draw.first_instance)
+
+    def encode_overlay(self, context: Any, frame: rhi.Frame, color: rhi.Texture) -> None:
+        """The HUD and the screens that are open, drawn over the finished frame (:mod:`~OpenGLContext.passes.webgpuoverlay`)."""
+        overlay = getattr(context, 'renderShaderOverlay', None)
+        if overlay is None:
+            return
+        self.overlay_frame, self.overlay_target = frame, color
+        try:
+            overlay(self)
+        except Exception:  # noqa: BLE001 the overlay failing must not take the frame with it
+            log.exception('the overlay could not be drawn on WebGPU')
+        finally:
+            self.overlay_frame = self.overlay_target = None
 
     @staticmethod
     def compute_nodes(frame: rhi.Frame, lists: list[list[_Draw]]) -> None:

@@ -407,8 +407,11 @@ OpenGLContext/
 │   │                 # shaders/terrain.wgsl -- docs/renderapi.rst#webgpu-terrain
 │   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
 │   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
-│   └── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
-│                     # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
+│   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
+│   │                 # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
+│   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
+│                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
+│                     # -- docs/renderapi.rst#webgpu-overlay
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,
@@ -656,7 +659,7 @@ OpenGLContext/
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
 │                     # layer_display.wgsl (the display and fog the layer shaders end in),
-│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
 │                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
