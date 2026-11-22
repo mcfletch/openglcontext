@@ -339,6 +339,7 @@ OpenGLContext/
 │   │                 # bindings and the styles -- no GL, no wgpu
 │   ├── webgpuvolume.py  # Volumes on WebGPU: textures, blocks, the draw and
 │   │                 # the pick -- docs/renderapi.rst#webgpu-volumes
+│   ├── webgpugrid.py # A view's Grid node on WebGPU -- docs/renderapi.rst#webgpu-view-chrome
 │   ├── gputimer.py   # GPU time of a stretch of a frame, read without waiting
 │   ├── renderstats.py # What a frame cost in shapes and draws, for the
 │   │                 # developer overlay -- docs/hud.rst

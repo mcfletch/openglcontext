@@ -1385,6 +1385,18 @@ APIs: ``texture`` (the default), ``solid`` and ``bitmap``.  An ``outline`` or ``
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 192 by 128): nine scenes (solid text, extruded and turned, in two lines, in a mirrored group, in the screen style; bitmap text, behind a box, of a larger size; an outline font)
 match: the solid and outline scenes within 1 of 255 (a mean under 0.02) and the bitmap scenes identical but for the box edge.
 
+.. _webgpu-view-chrome:
+
+The furniture of several views
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A window of several views (``MultiViewContext.startViews``) puts its furniture on the overlay stack: each view's name, axes and expand button and the splitters between them
+(``ui/viewchrome.py``).  The overlay draws on WebGPU (:ref:`webgpu-overlay`), so a window's furniture is drawn as any panel is; the scene of four views with its furniture matches GL within 1 of 255.  The grid of
+a view (``ViewStyle.grid`` with a ``Grid`` node in the scene, ``multiview/grid.py``) is the scene's: ``passes/webgpugrid.py`` draws the node's own lines (``Grid.linesFor`` and ``vertices``, ruled to the view of each part,
+``NodeFrame.view``) as one list of lines under the part's camera, depth tested, with ``shaders/grid.wgsl`` fogging each colour by the scene's Fog (none where the scene binds none) and displaying it as the GL line program does.  A
+window of one view draws no grid, as on GL.  Four scenes (the furniture alone, a grid by each view's scale, a pinned grid in its own colours, a grid in fog; 256 by 256) match GL within 2 of 255
+except along a grid line that lies on a view's lower edge, which Vulkan puts on the view's last row and GL's diamond-exit rule leaves out (42 pixels).
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
@@ -1398,8 +1410,6 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain,
   vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
-* A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
-  but the views' chrome itself is not drawn on a WebGPU window.
 * ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
   asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
 * A generated texture is drawn without shadows, a depth picture of a texture whose ``update`` is ``NONE`` is not made after ``depthMap`` is set, the

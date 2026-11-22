@@ -28,7 +28,7 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.renderapi import rhi
 
 __all__ = [
-    'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'clip_of',
+    'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
     'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register',
 ]
 
@@ -95,7 +95,8 @@ class NodeFrame:
     ``mirrored`` is whether the part turns the winding of what it draws.  ``serial`` counts the frames drawn, so a
     drawer's :class:`UniformRing` starts over once a frame.  ``origin`` is the lower left corner of the part in the window
     (``size`` is its width and height), ``scopes`` the masks of the lights each path is outside of and ``clips`` the frame's
-    :class:`~OpenGLContext.passes.clipscope.ClipPlanes`.
+    :class:`~OpenGLContext.passes.clipscope.ClipPlanes`, ``view`` the :class:`~OpenGLContext.multiview.views.View` of a part drawn for one (None for the
+    frame's whole window) and ``fog_bound`` whether the scene binds a Fog, which ``fog`` is where it is and the engine's haze where it is not.
     """
 
     device: rhi.Device
@@ -119,6 +120,8 @@ class NodeFrame:
     origin: tuple[int, int] = (0, 0)
     scopes: Optional[Any] = None
     clips: Optional[Any] = None
+    view: Optional[Any] = None
+    fog_bound: bool = False
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:
@@ -235,6 +238,35 @@ class UniformRing:
         return self.buffer, offset
 
 
+class VertexRing:
+    """The vertices of a frame's draws of one kind, in one buffer: each draw is a range of vertices, drawn with ``first_vertex``.
+
+    :meth:`add` writes ``(n, floats)`` rows for the frame ``serial`` and answers the buffer and the vertex the rows start at.  A buffer that
+    fills is replaced by a larger one, and the draws already staged keep the one they were written to.  A new frame starts over.
+    """
+
+    def __init__(self, device: rhi.Device) -> None:
+        self.device = device
+        self._buffer: Optional[rhi.Buffer] = None
+        self._capacity = 0
+        self._used = 0
+        self._serial = -1
+
+    def add(self, serial: int, rows: np.ndarray) -> tuple[rhi.Buffer, int]:
+        if serial != self._serial:
+            self._serial, self._used = serial, 0
+        rows = np.ascontiguousarray(rows, np.float32)
+        stride = rows.shape[1] * 4
+        if self._buffer is None or self._used + len(rows) > self._capacity:
+            self._capacity = max(2 * self._capacity, self._used + len(rows), 512)
+            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
+            self._used = 0
+        first = self._used
+        self._buffer.write(rows, first * stride)
+        self._used += len(rows)
+        return self._buffer, first
+
+
 #: The bytes of :func:`display_block`.
 DISPLAY_BYTES = 48
 
@@ -275,3 +307,4 @@ register('OpenGLContext.scenegraph.particles.ParticleEmitter', 'OpenGLContext.pa
 register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')
 register('OpenGLContext.scenegraph.volumedata._VolumeData', 'OpenGLContext.passes.webgpuvolume:VolumeDrawer')
+register('OpenGLContext.multiview.grid.Grid', 'OpenGLContext.passes.webgpugrid:GridDrawer')

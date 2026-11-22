@@ -178,7 +178,7 @@ def bitmap_vertices(font: Any, text: str, x: float, y: float) -> np.ndarray:
 class BitmapText:
     """The bitmap font's text as draws of a frame: one font atlas for each cell size, the overlay's program and a vertex buffer the frame's texts share.
 
-    :meth:`draw` stages a text's quads and answers the :class:`~OpenGLContext.passes.webgpunodes.NodeDraw` that records them, depth test off and
+    Each text's quads are staged in a :class:`~OpenGLContext.passes.webgpunodes.VertexRing`, and :meth:`draw` answers the :class:`~OpenGLContext.passes.webgpunodes.NodeDraw` that records them, depth test off and
     alpha blended, in the part's viewport.
     """
 
@@ -189,10 +189,7 @@ class BitmapText:
         self._sampler = device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._groups: dict[tuple, rhi.BindGroup] = {}
-        self._buffer: Optional[rhi.Buffer] = None
-        self._capacity = 0
-        self._used = 0
-        self._serial = -1
+        self.vertices = webgpunodes.VertexRing(device)
 
     def font(self, height: int) -> Optional[Any]:
         """The atlas font (a :class:`~OpenGLContext.passes.webgpuoverlay.WebGPUFont`) for cells ``height`` pixels tall, None where the atlas is not available."""
@@ -205,23 +202,6 @@ class BitmapText:
                 return None
             found = self.fonts[height] = made
         return found
-
-    def stage(self, serial: int, data: np.ndarray) -> tuple[rhi.Buffer, int]:
-        """Write ``data`` (``(n, 9)`` floats) into the frame's vertex buffer: the buffer and the vertex it starts at.
-
-        A buffer that is too small is replaced by a larger one, and the draws already staged keep the one they were written to.
-        """
-        if serial != self._serial:
-            self._serial, self._used = serial, 0
-        stride = data.shape[1] * 4
-        if self._buffer is None or self._used + len(data) > self._capacity:
-            self._capacity = max(2 * self._capacity, self._used + len(data), 512)
-            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
-            self._used = 0
-        first = self._used
-        self._buffer.write(np.ascontiguousarray(data, np.float32), first * stride)
-        self._used += len(data)
-        return self._buffer, first
 
     def pipeline(self, target: webgpunodes.NodeTarget) -> rhi.Pipeline:
         key = (target.color_format, target.depth_format)
@@ -255,7 +235,7 @@ class BitmapText:
         data = bitmap_vertices(atlas, text, anchor[0], anchor[1])
         if not len(data):
             return None
-        buffer, first = self.stage(serial, data)
+        buffer, first = self.vertices.add(serial, data)
         self.ring.begin(serial)
         block, offset = self.ring.add(np.array([viewport[0], viewport[1], 0, 0], np.float32).tobytes())
         count = len(data)

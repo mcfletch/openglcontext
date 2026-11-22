@@ -683,6 +683,61 @@ def lines_beside_a_group_with_a_state():
     return local_state_document(b"<Group>" + FOG + PLANE + LINES + b"</Group><Transform translation='0 -3 0'>" + LINES + b"</Transform>")
 
 
+# -- the furniture of several views -------------------------------------------------------------------------
+
+def views_context(chrome=True, grid=False, arrangement='quad'):
+    """A context class whose window is four views, with the editor's furniture (names, axes, buttons and splitters) where ``chrome``, and a grid in each view's plane where ``grid``."""
+    import dataclasses
+
+    from OpenGLContext.context import MultiViewContext
+
+    class Views(MultiViewContext):
+        def setupViews(self):
+            for view in self.startViews(arrangement=arrangement, chrome=chrome).views:
+                if grid:
+                    view.style = dataclasses.replace(view.style, grid=True)
+
+    return Views
+
+
+def a_scene_of_views(*extra):
+    return [basenodes.DirectionalLight(direction=(-0.4, -0.5, -1.0), intensity=1.0),
+            basenodes.Transform(translation=(-1.2, 0, 0), children=[lit(basenodes.Box(size=(1.6, 1.6, 1.6)))]),
+            basenodes.Transform(translation=(1.2, 0.4, 0), children=[lit(basenodes.Sphere(radius=0.9), (0.2, 0.6, 0.9))]),
+            basenodes.Viewpoint(position=(0, 0, 8), fieldOfView=0.9), *extra]
+
+
+def views_with_their_chrome():
+    return a_scene_of_views()
+
+
+def views_ruled_by_a_grid():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid())
+
+
+def views_ruled_by_a_pinned_grid():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid(spacing=0.5, colour=(0.9, 0.2, 0.2), heavyColour=(1.0, 1.0, 0.2)))
+
+
+def views_ruled_by_a_grid_in_fog():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid(), basenodes.Fog(color=(0.2, 0.3, 0.8), fogType='LINEAR', visibilityRange=30))
+
+
+VIEWS = {
+    'views with their chrome': views_with_their_chrome,
+    'views ruled by a grid': views_ruled_by_a_grid,
+    'views ruled by a pinned grid': views_ruled_by_a_pinned_grid,
+    'views ruled by a grid in fog': views_ruled_by_a_grid_in_fog,
+}
+VIEWS_SIZE = (256, 256)
+
+
 # -- the fonts of a Text node ---------------------------------------------------------------------------
 
 def words(string, style, colour=(0.9, 0.6, 0.2), **named):
@@ -802,6 +857,7 @@ SCENES.update(SPLATS)
 SCENES.update(LOCAL_STATE)
 SCENES.update(PARTICLES)
 SCENES.update(TEXT)
+SCENES.update(VIEWS)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['splats in bloom'] = {'ibl': 'off', 'bloom': True}
 DEFINITIONS['splats in bloom with the hill curve'] = {'ibl': 'off', 'bloom': True, 'toneMapping': 'aces_hill'}
@@ -811,3 +867,10 @@ SCENES['terrain with the hill curve'] = two_layers
 DEFINITIONS['terrain at a stronger exposure'] = {'ibl': 'off', 'exposure': 2.0}
 SCENES['terrain at a stronger exposure'] = two_layers
 SIZES.update({name: TEXT_SIZE for name in TEXT})
+SIZES.update({name: VIEWS_SIZE for name in VIEWS})
+CONTEXTS.update({
+    'views with their chrome': lambda: views_context(),
+    'views ruled by a grid': lambda: views_context(chrome=False, grid=True),
+    'views ruled by a pinned grid': lambda: views_context(grid=True),
+    'views ruled by a grid in fog': lambda: views_context(chrome=False, grid=True),
+})
