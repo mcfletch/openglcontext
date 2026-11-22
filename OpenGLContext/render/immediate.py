@@ -23,6 +23,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 log = logging.getLogger(__name__)
 
 __all__ = [
+    'compatibility_context',
     'depth_range',
     'disable_attachment_blend',
     'draw_to_attachments',
@@ -61,6 +62,11 @@ def report_once(device: RenderCapabilities, what: str) -> None:
     log.warning(
         '%s is not available on OpenGL ES %d.%d; drawing without it',
         what, device.version[0], device.version[1])
+
+
+def compatibility_context() -> bool:
+    """Whether the current context has the fixed-function pipeline: a desktop compatibility profile."""
+    return _backend.current_gl().compatibility_context()
 
 
 def depth_range(near: float, far: float) -> None:

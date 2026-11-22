@@ -26,6 +26,7 @@ _DEPTH_CLAMP = 0x864F
 _FRAMEBUFFER_SRGB = 0x8DB9
 
 __all__ = [
+    'compatibility_context',
     'depth_range',
     'disable_attachment_blend',
     'draw_to_attachments',
@@ -43,6 +44,11 @@ __all__ = [
     'set_srgb_framebuffer',
     'set_viewport_array',
 ]
+
+
+def compatibility_context() -> bool:
+    """Always ``False``: OpenGL ES has no fixed-function pipeline."""
+    return False
 
 
 def depth_range(near: float, far: float) -> None:

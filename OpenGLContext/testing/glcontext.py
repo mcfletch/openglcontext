@@ -54,6 +54,7 @@ from typing import Any, NoReturn, Optional, cast
 
 from OpenGLContext import backends, contextresources, renderoptions
 from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 
 def _gl_backend() -> render_backend.GLFamilyBackend:
@@ -376,14 +377,11 @@ def _check_compatibility(glfw: Any, window: Any) -> None:
     surfaces much later as an unrelated GL error. ``GL_LIGHTING`` is the cheapest
     thing to ask about, so ask.
     """
-    gl = _gl()
-    try:
-        gl.glIsEnabled(gl.GL_LIGHTING)
-    except Exception as err:
+    if not _gl_backend().compatibility_context():
         glfw.destroy_window(window)
         raise GLUnavailable(
             'the driver gave a core-only context where compatibility was '
-            'asked for; GL_LIGHTING is unavailable: %s' % (err,)) from err
+            'asked for; GL_LIGHTING is unavailable')
 
 
 #: Which GLFW hint names a buffer CGL also takes, and what CGL calls it.
@@ -889,26 +887,14 @@ def describe_gl() -> GLDescription | None:
     if _DESCRIPTION is None:
         try:
             with hidden_window('probe', profile='any'):
-                gl = _gl()
+                device = RenderCapabilities.detect(force=True)
                 _DESCRIPTION = GLDescription(
-                    vendor=_string(gl.glGetString(gl.GL_VENDOR)),
-                    renderer=_string(gl.glGetString(gl.GL_RENDERER)),
-                    version=_string(gl.glGetString(gl.GL_VERSION)),
-                )
+                    vendor=device.vendor, renderer=device.renderer, version=device.version_text)
         except GLUnavailable:
             _DESCRIPTION = False
         except Exception:                          # pragma: no cover - driver-specific
             _DESCRIPTION = False
     return _DESCRIPTION if isinstance(_DESCRIPTION, GLDescription) else None
-
-
-def _string(value: Any) -> str:
-    """One ``glGetString`` answer as text, however the binding returned it."""
-    if value is None:
-        return ''
-    if isinstance(value, bytes):
-        return value.decode('utf-8', 'replace')
-    return str(value)
 
 
 def gl_available() -> bool:

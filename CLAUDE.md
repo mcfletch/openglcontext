@@ -107,9 +107,13 @@ OpenGLContext/
 │   │                 # cache, over a binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe,
-│   │                 # uniform buffers and block binding
+│   │                 # uniform buffers and block binding, extension lists and
+│   │                 # the fixed-function state tables of debug/state.py
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
+│   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
+│   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
+│   │                 # swapcontrol import them here and name no OpenGL package
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
 │                     # and wraps it in the shared resource protocols; its
 │                     # draws record into a render pass
@@ -697,6 +701,8 @@ OpenGLContext/
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
 │                     # a full collection is not in a frame -- docs/viewer.rst#viewer-walk-route
 ├── hud.py            # Screen-space layout GUINode/GUIBox use (see ui/)
+├── textconv.py       # as_str and as_bytes: text and bytes converted for callers
+│                     # that accept either
 ├── noise.py          # Value noise over the ground plane (fbm, ridged): the
 │                     # grain landscapes and what is added to them are made
 │                     # of -- numpy only

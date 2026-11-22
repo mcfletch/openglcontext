@@ -221,6 +221,8 @@ class RenderCapabilities:
     #: The driver's vendor and renderer strings (``GL_VENDOR`` and ``GL_RENDERER``), empty where the context reports none.
     vendor: str = field(default='', compare=False)
     renderer: str = field(default='', compare=False)
+    #: The ``GL_VERSION`` string as the driver gave it, which names the profile and the driver's own build.
+    version_text: str = field(default='', compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -262,6 +264,7 @@ class RenderCapabilities:
             detected=detected,
             vendor=vendor,
             renderer=renderer,
+            version_text=_text(version),
         )
 
     @classmethod

@@ -155,13 +155,39 @@ constants, one package for each API: ``gl`` imports ``OpenGL.GL``, ``gles``
 imports ``OpenGL.GLES3`` and loads no desktop binding, ``webgpu`` makes the WebGPU
 device, and ``common`` is pure Python that the OpenGL backends use. A backend imports its own binding and ``common`` and never
 another backend, so the two OpenGL backends share logic only through ``common``.
+``backends.windowing`` holds the windowing libraries PyOpenGL binds (EGL, GLX, WGL, CGL,
+GLUT and Tk), one module each: the window systems and the swap control import them from
+there and name no ``OpenGL`` package of their own. GLFW, pygame, wxPython and Qt are
+imported by their window systems directly.
+
+What a context reports and does outside a draw goes through the backend as well.
+:class:`~OpenGLContext.render.capabilities.RenderCapabilities` carries ``vendor``,
+``renderer`` and ``version_text`` (the driver's strings), and the limits ``max_viewports``
+(desktop GL 4.1 or ``ARB_viewport_array``) and ``video_memory_kb`` (where the driver
+reports its memory). :mod:`~OpenGLContext.render.immediate` adds ``disable_attachment_blend``,
+``set_viewport_array``, ``set_clip_distances``, ``set_srgb_framebuffer`` and
+``compatibility_context``; ``polygon_mode`` takes a
+:class:`~OpenGLContext.render.device.PolygonMode`. A backend names its binding's exception as
+``api_error``, lists extensions as ``list_extensions``, reads its debug state tables as
+``read_state`` (desktop GL only), and binds, releases and forgets contexts with
+``bind_context``, ``release_current_context`` and ``forget_context``.
+:func:`~OpenGLContext.render.programs.attribute_names` and
+:func:`~OpenGLContext.render.programs.uniform_offsets` answer what a linked program reads.
+``PrimitiveTopology.mode`` and ``IndexFormat.component_type`` are the numbers a geometry
+names its primitive and index width by (glTF's, which the GL family shares), and the
+winding and cull state a geometry sets is a ``FrontFace`` and a ``CullMode``.
 
 The ``oglc-check`` rule OGC171 (openglcontext-checks) refuses ``OpenGL`` and ``wgpu``
 imports in ``OpenGLContext/`` outside ``backends/``. ``pyproject.toml`` puts the engine
 in the rule's ``boundary`` scope, exempts ``backends/**``, and lists the modules that
 still import one as ``per-file-ignores`` lines between the ``graphics-api imports``
-markers, one path to a line. Ruff's banned-api list names no graphics API, so its
-checks on ``os.environ``, ``urllib`` and the rest run on every module.
+markers, one path to a line. The list holds the modules that draw with the compatibility
+profile's fixed-function pipeline (the matrix stack, client arrays, lights and materials,
+texture environments and generation, display lists, bitmap and pixel fonts, the clip
+planes, the legacy ``ImageTexture`` fields), which move into ``backends/gl/compat``,
+and ``testing/esreadback.py``, the test helper that makes ``glReadPixels`` answer RGB reads
+for the suite's desktop-GL tests on an OpenGL ES run. Ruff's banned-api list names no
+graphics API, so its checks on ``os.environ``, ``urllib`` and the rest run on every module.
 ``python tools/gl_surface.py`` reports the calls those modules still make, by package,
 and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
 a module off the list imports an API or a module on it no longer does, when the OGC171

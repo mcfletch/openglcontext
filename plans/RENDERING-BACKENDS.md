@@ -515,6 +515,32 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    The `test_ibl_layers` case of the caller's state set pipeline state behind the cache's memo and now says so
    with `forget()`.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.
+   Branch `backends-rest`. `ui/`, `character/` and `renderapi/` (but its WebGPU device) were clean after seam 6.
+   Everything outside `backends/` that names a graphics API and is not fixed-function client code goes through the
+   interface or a backend verb. Context description: `RenderCapabilities` gained `vendor`, `renderer`, `version_text`
+   and the limits `max_viewports` and `video_memory_kb`, read once with the rest of the driver report
+   (`backends/common/driver.read_report`, which `gl` and `gles` share). `render.immediate` gained
+   `disable_attachment_blend`, `set_viewport_array`, `set_clip_distances`, `set_srgb_framebuffer` and
+   `compatibility_context`, with `PolygonMode` for `polygon_mode`. A backend has `api_error` (the exception its binding
+   raises), `list_extensions`, `read_state` (the debug state tables, desktop GL only), `bind_context`,
+   `release_current_context` and `forget_context` (the context calls `Context` made on PyOpenGL), and programs answer
+   `attribute_names` and `uniform_offsets`. `PrimitiveTopology.mode` and `IndexFormat.component_type` are the numbers
+   geometries carry; `winding.front_face` answers a `FrontFace`, `set_cull_state` takes one, and `mode.culledFaces`
+   (a `CullMode`) replaces `mode.drawnFaces`. A generated texture's holder carries a `TextureKind`.
+   Window systems: `backends/windowing/` has a module for each windowing library PyOpenGL binds (EGL, GLX, WGL, CGL,
+   GLUT, Tk); `windowsystem/`, `swapcontrol`, `events/glutevents` and the test context helpers import them there.
+   `OpenGLContext.plugins` has its own `Plugin`, `importByName` and `registered_modules`, and `textconv` replaces
+   `OpenGL._bytes`. `backends.binding(api)` and `backends.bindings()` name the binding module of a GL-family backend
+   for the test helpers that count or probe calls. `MultiviewCapabilities` reads `RenderCapabilities`.
+   `tools/gl_surface.py` went from 648 calls in 109 modules to 606 in 54 (it no longer counts `glX` and `glHandle`,
+   which are a windowing library's and an engine method's). What remains outside `backends/` is the fixed-function
+   client code of seam 8 and `testing/esreadback.py` (the helper that makes `glReadPixels` answer RGB reads for the
+   desktop-GL tests of an ES run), and the WebGPU device's `wgpu` import (`renderapi/webgpu/device.py`).
+   Cost, CPU frame time of `OnDraw` on llvmpipe at 1280 by 720 against the tip the branch was cut from (1644a724),
+   median of five alternating runs, base and new: 150, 500 and 1500 spheres instanced 7.64 and 7.83 ms, 16.94 and
+   16.09 ms, 42.73 and 41.51 ms; instancing off, 500 shapes 38.93 and 35.79 ms; median of nine runs, instancing off,
+   150 spheres 12.22 and 12.20 ms, and 150 boxes 1.92 and 1.84 ms. The minima agree to 0.2 ms, which is inside the
+   spread of two runs of one tree on this machine.
 8. Compatibility profile into `backends/gl/compat/`.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
 

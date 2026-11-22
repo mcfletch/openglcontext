@@ -213,7 +213,8 @@ simulation packages update.
        step and the calls the APIs spell differently, with no graphics
        API imported (``render``); and the code that names an API's own calls
        and constants, one package each for desktop OpenGL, OpenGL ES and the
-       pure Python they share (``backends``). The engine's programs read their uniforms from
+       pure Python they share, and the windowing libraries PyOpenGL binds
+       (``backends``). The engine's programs read their uniforms from
        std140 blocks that ``render.uniforms`` packs and the backends upload, make their
        buffers, textures, samplers and vertex arrays through ``render.resources``,
        are compiled, linked and introspected through ``render.programs``, are drawn with

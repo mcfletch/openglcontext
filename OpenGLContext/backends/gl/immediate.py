@@ -12,6 +12,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
 
 __all__ = [
+    'compatibility_context',
     'depth_range',
     'disable_attachment_blend',
     'draw_to_attachments',
@@ -33,6 +34,15 @@ __all__ = [
 _POLYGON_MODES = {
     PolygonMode.FILL: GL.GL_FILL, PolygonMode.LINE: GL.GL_LINE, PolygonMode.POINT: GL.GL_POINT,
 }
+
+
+def compatibility_context() -> bool:
+    """Whether the context answers a fixed-function query: a core profile refuses ``GL_LIGHTING``."""
+    try:
+        GL.glIsEnabled(GL.GL_LIGHTING)
+    except Exception:  # noqa: BLE001 any refusal of the query, whatever the binding raises, says there is no fixed-function pipeline
+        return False
+    return GL.glGetError() == GL.GL_NO_ERROR
 
 
 def depth_range(near: float, far: float) -> None:

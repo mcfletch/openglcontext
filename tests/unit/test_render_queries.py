@@ -244,3 +244,19 @@ class TestStateReport:
         with hidden_window('state', size=(16, 16), profile='compatibility', api='gl'):
             found = render_backend.current_gl().read_state()
         assert 'GL_VENDOR' in found and 'GL_COLOR_CLEAR_VALUE' in found and 'GL_LIGHTING' in found
+
+
+class TestContextKind:
+    def test_a_core_context_has_no_fixed_function_pipeline(self, backend):
+        assert immediate.compatibility_context() is False
+
+    def test_a_compatibility_context_has_it(self):
+        reason = api_unavailable('gl')
+        if reason:
+            pytest.skip(reason)
+        with hidden_window('compat', size=(16, 16), profile='compatibility', api='gl'):
+            assert immediate.compatibility_context() is True
+
+    def test_the_version_text_is_what_the_driver_reports(self, backend, api):
+        caps = capabilities.RenderCapabilities.detect(force=True)
+        assert caps.version_text == text(api.glGetString(api.GL_VERSION))

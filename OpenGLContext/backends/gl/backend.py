@@ -28,6 +28,7 @@ class GLBackend:
     compile_shader = staticmethod(shaders.compile_shader)
     compile_program = staticmethod(shaders.compile_program)
 
+    compatibility_context = staticmethod(immediate.compatibility_context)
     depth_range = staticmethod(immediate.depth_range)
     select_no_colour = staticmethod(immediate.select_no_colour)
     draw_to_attachments = staticmethod(immediate.draw_to_attachments)
