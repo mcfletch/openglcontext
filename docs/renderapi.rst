@@ -1409,13 +1409,16 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 
 * Layers that make GL objects of their own draw through programs, buffers
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain,
-  vegetation, particles, Gaussian splats and volumes have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`, :ref:`webgpu-volumes`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+  vegetation, particles, Gaussian splats, volumes and a view's grid have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`,
+  :ref:`webgpu-volumes`, :ref:`webgpu-view-chrome`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text in the formats of :ref:`webgpu-text`, the layers that have a
   renderer, and skips the rest.
-* The Billboards of a generated texture's drawing in a scene with a ``LayerSet`` face the cameras of the previous frame: the drawings are planned before the layers' cameras are
-  bound, and a layer's Billboards are turned for its first part's camera (:ref:`webgpu-generated`).
-* GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is
-  the same pose (:ref:`webgpu-skinning`).
-* The path through a real GLFW window and wgpu's surface has not been run on a display (:ref:`webgpu-window`).
+* The Billboards of a generated texture's drawing in a scene with a ``LayerSet`` face the cameras of the previous frame (one frame behind while the camera moves): the drawings are
+  planned before the layers' cameras are bound, and a layer's Billboards are turned for its first part's camera (:ref:`webgpu-generated`).  A scene without a ``LayerSet`` turns them for the camera of the frame.
+* GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a crowd's figures are posed from the matrices the mixer computes on the CPU, which are the same
+  pose to single precision (:ref:`webgpu-skinning`).  The compute skeleton is an offload of that arithmetic that GL switches on where the driver has compute and that the CPU path is the reference for
+  (``OPENGLCONTEXT_GPU_SKELETON``); the crowd hands its poses to GL's joint buffer, and the device's palette has no such hand-off.
+* The path through a real GLFW window and wgpu's surface has not been run on a display: the surface and the presenter run against real wgpu objects on an offscreen canvas, and what a display adds
+  is the native surface and the platform's present (:ref:`webgpu-window`).
 
 
 .. _webgpu-document-lighting:
@@ -1599,7 +1602,7 @@ by the analytic sky.  With ``ibl`` ``auto`` on an adapter that would choose ``fu
 ``analytic`` while the median frame rate of the last frames stays under 45 for 30 frames and climbs back
 after 45 frames over 75 and a cooldown of 60 frames (:class:`OpenGLContext.passes.ibl.IBLController`, which the GL pass
 uses); a named mode, and every frame of a capture (``renderingForCapture``), are drawn as they are.  A
-zone's own probe is not drawn on WebGPU.
+zone's own probe is the zone's (:ref:`webgpu-zones`).
 
 A draw binds the probe as group 3: two cube-array textures, the table and a sampler, or
 one-texel stand-ins where the frame has no probe, and the glass backdrop beside them.
@@ -1754,7 +1757,7 @@ cleared to it, depth included, in place of the scene's background (``fill_fragme
 ``wireframe`` shading); ``layers`` false draws the layer navigation drives alone.  Lights are placed in each view's eye space, and the
 directional shadow cascades are fitted to the active view and read by every view through a ``Shadows`` block of its own, which holds the
 eye-to-light matrices of that view's camera (a dynamic offset into one buffer).  A pick is drawn into the id target view by view and resolved
-through the view that contains the pointer.  ``ViewStyle.grid`` and the views' chrome are not drawn.  Desktop GL draws no blended shape in a
+through the view that contains the pointer.  ``ViewStyle.grid`` and the views' chrome are drawn (:ref:`webgpu-view-chrome`).  Desktop GL draws no blended shape in a
 window of several views; WebGPU blends them (``test_webgpu_parts.py``), so the parity scenes leave blending out of the views.
 
 The scenes of ``LAYER_SCENES`` (17: stack order,
