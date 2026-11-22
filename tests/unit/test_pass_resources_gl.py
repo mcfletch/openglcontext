@@ -16,6 +16,7 @@ from OpenGLContext.scenegraph import basenodes
 from tests.unit.glrender import base_env
 from tests.unit.test_planar_mirror_gl import _room
 from OpenGLContext.passes import renderpass
+from OpenGLContext.render import targets
 
 SIZE = (160, 120)
 
@@ -114,8 +115,12 @@ def test_a_scene_swap_releases_the_outgoing_passs_gl_objects(render_scene):
     held = _names(outgoing)
     kinds = {kind for kind, _name in held}
     # The scene exercised what the pass allocates: a mirror, the probe, bloom,
-    # shadows and the programs.
-    assert {'texture', 'framebuffer', 'program', 'query'} <= kinds, held
+    # shadows and the programs, and the mirrors' timer where the context has
+    # timer queries.
+    expected = {'texture', 'framebuffer', 'program'}
+    if targets.timer_queries_available():
+        expected.add('query')
+    assert expected <= kinds, held
     assert len(_alive(held)) == len(held)
 
     _swap(context)
