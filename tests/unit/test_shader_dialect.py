@@ -343,15 +343,26 @@ class TestEveryShaderCompilesOnEs:
         from OpenGLContext.passes import shadersource
         from OpenGLContext.render import capabilities
 
-        # volume.frag is a template: the volume pass defines its modes and splices
-        # in the style function of the plan, so it is built with a stand-in.
+        # The volume shaders are templates: the volume pass declares the block of the plan's values,
+        # defines its modes and splices in the style function of the plan, so they are built with a
+        # stand-in.
         capabilities.reset_detected()
+        from types import SimpleNamespace
+
+        from OpenGLContext.passes import volumepass
+        from OpenGLContext.render import uniforms
+        from OpenGLContext.render.device import UniformBlockLayout
+        declaration = uniforms.glsl_block('VolumeBlock', UniformBlockLayout.std140(
+            volumepass.block_fields(SimpleNamespace(uniforms={}))))
         if name == 'volume.frag':
             source = shadersource.preprocess_shader(name, [
                 '#define MAX_LIGHTS 4', '#define VOLUME_MODE 0', '#define VOLUME_GRADIENT 1',
                 '#define VOLUME_SEGMENTED 0', '#define VOLUME_SKIP_CLEAR 0',
                 '#define VOLUME_GRADIENT_TEXTURE 0',
-            ]).replace('// @VOLUME_STYLES@', 'vec4 volumeStyle(VSample s) { return vec4(1.0); }')
+            ]).replace('// @VOLUME_STYLES@', 'vec4 volumeStyle(VSample s) { return vec4(1.0); }').replace(
+                '// @VOLUME_BLOCK@', declaration)
+        elif name == 'volume.vert':
+            source = shadersource.preprocess_shader(name).replace('// @VOLUME_BLOCK@', declaration)
         else:
             source = shadersource.preprocess_shader(name)
         caps = RenderCapabilities.detect()

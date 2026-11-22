@@ -263,3 +263,20 @@ class TestTheGlslBlock:
         layout = UniformBlockLayout.std140([UniformField('light', LIGHT)])
         with pytest.raises(ValueError, match='struct'):
             uniforms.glsl_block('Probe', layout)
+
+
+class TestTheEnginesBlocksAgreeWithTheirPrograms:
+    def test_the_material_block_is_as_big_as_the_pbr_shaders_array(self):
+        from OpenGLContext.passes import pbrpass
+        from OpenGLContext.render import blocks
+        assert blocks.MATERIAL_WORDS == pbrpass.MATERIAL_BLOCK_WORDS
+        assert blocks.MATERIAL.layout.size == blocks.MAX_INSTANCE_MATERIALS * pbrpass.MATERIAL_BLOCK_WORDS * 4
+        assert blocks.MATERIAL.binding == pbrpass.MATERIAL_UBO_BINDING
+
+    def test_the_view_block_binding_is_the_multiview_strategys(self):
+        from OpenGLContext.multiview import strategy
+        from OpenGLContext.render import blocks
+        assert blocks.VIEW_BINDING == strategy.VIEW_BLOCK_BINDING
+        registry = blocks.view_block_registry(4)
+        assert registry.get('ViewBlock').layout.size == 4 * strategy.VIEW_RECORD_BYTES
+        assert blocks.view_block_registry(4) is registry

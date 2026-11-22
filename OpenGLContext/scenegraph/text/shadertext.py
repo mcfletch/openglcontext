@@ -13,6 +13,7 @@ from typing import Any, Optional
 from OpenGL.GL import *
 from OpenGL.arrays import vbo
 from OpenGLContext import contextresources
+from OpenGLContext.render import uniforms
 from OpenGLContext.arrays import array
 import numpy as np
 import ctypes
@@ -348,9 +349,7 @@ class ShaderTextRenderer:
         glBindTexture(GL_TEXTURE_2D, texture)
 
         # Set the texture sampler uniform to texture unit 0
-        tex_uniform_loc = glGetUniformLocation(shader_program.unlit_program, 'diffuseTexture')
-        if tex_uniform_loc >= 0:
-            glUniform1i(tex_uniform_loc, 0)
+        uniforms.set_sampler_units(shader_program.unlit_program, {'diffuseTexture': 0})
 
         # Determine if we're using solid background or transparent
         solid_bg = background_color is not None

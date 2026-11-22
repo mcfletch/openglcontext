@@ -30,11 +30,11 @@ from OpenGL.GL import (
     glActiveTexture, glBindFramebuffer, glBindTexture, glBlitFramebuffer,
     glDeleteFramebuffers, glDeleteTextures, glFramebufferTexture2D,
     glFramebufferTextureLayer, glGenFramebuffers, glGenTextures, glGetIntegerv,
-    glGetTexLevelParameteriv, glTexImage3D, glTexParameteri, glUniformMatrix4fv,
-    glUniform4fv,
+    glGetTexLevelParameteriv, glTexImage3D, glTexParameteri,
 )
 
 from OpenGLContext.passes import lightscope
+from OpenGLContext.render import uniforms
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
 
 log = logging.getLogger(__name__)
@@ -220,12 +220,12 @@ class ProjectorsMixin:
         if location != -1:
             # Row vectors, as the engine's matrices are, which GL reads as the
             # column-vector matrix the shader multiplies by.
-            glUniformMatrix4fv(location, MAX_PROJECTORS, GL_FALSE, matrices)
+            uniforms.foreign_setter('mat4')(location, matrices)
         for name, values in (('projectorColor', colours), ('projectorPlace', places),
                              ('projectorAim', aims)):
             location = shader._get_location(name, program)
             if location != -1:
-                glUniform4fv(location, MAX_PROJECTORS, values)
+                uniforms.foreign_setter('vec4')(location, values)
         assert images is not None and images.texture is not None
         glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(GL_TEXTURE_2D_ARRAY, images.texture)

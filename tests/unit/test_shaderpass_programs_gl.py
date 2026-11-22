@@ -78,17 +78,11 @@ def test_each_shadow_receiver_has_its_samplers_on_distinct_units(compiled):
         )
 
 
-def test_the_fog_reaches_every_program_and_binds_none_when_unchanged(compiled, monkeypatch):
-    """A LocalFog sets the frame's fog before each of its draws: a value the
-    programs already hold binds nothing"""
-    from OpenGL.GL import glGetUniformfv  # noqa: PLC0415 kept with its use
+def test_the_fog_is_one_block_every_program_reads_and_binds_no_program(compiled, monkeypatch):
+    """A LocalFog sets the frame's fog before each of its draws: the values go to the shared
+    block, and no program is bound to carry them"""
     from OpenGLContext.passes import shaderpass  # noqa: PLC0415 kept with its use
-    compiled.set_fog(0.05, (1.0, 0.5, 0.25), 2)
-    for attribute in FOGGED:
-        handle = getattr(compiled, attribute)
-        value = (ctypes.c_float * 3)()
-        glGetUniformfv(handle, glGetUniformLocation(handle, 'fogColor'), value)
-        assert list(value) == [1.0, 0.5, 0.25], attribute
+    from OpenGLContext.render import blocks, uniforms  # noqa: PLC0415 kept with its use
     bound = []
     real = shaderpass.glstate.program
 
@@ -98,9 +92,13 @@ def test_the_fog_reaches_every_program_and_binds_none_when_unchanged(compiled, m
 
     monkeypatch.setattr(shaderpass.glstate, 'program', counting)
     compiled.set_fog(0.05, (1.0, 0.5, 0.25), 2)
-    assert bound == []
+    held = uniforms.shared_blocks().state(blocks.FOG).values
+    assert held.get('fogColor').tolist() == [1.0, 0.5, 0.25]
+    assert float(held.get('fogDensity')[0]) == pytest.approx(0.05)
+    assert int(held.get('fogMode')[0]) == 2
     compiled.set_fog(0.05, (1.0, 1.0, 1.0), 2)
-    assert len(bound) == len({getattr(compiled, name) for name in FOGGED})
+    assert held.get('fogColor').tolist() == [1.0, 1.0, 1.0]
+    assert bound == []
 
 
 def test_release_frees_every_program_after_a_geometry_stage_was_bound(compiled):

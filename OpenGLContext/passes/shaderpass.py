@@ -24,12 +24,8 @@ from OpenGL.GL import (
     GL_CURRENT_PROGRAM, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
     glUseProgram, glGetUniformLocation, glGetIntegerv,
-    glUniform1i, glUniform1f, glUniform1fv, glUniform1ui,
-    glUniform2fv, glUniform3fv, glUniform4fv, glUniform4iv,
-    glUniformMatrix3fv, glUniformMatrix4fv,
     glActiveTexture, glBindTexture, glGenSamplers, glSamplerParameteri, glBindSampler,
     glDisable, glEnable,
-    glGetUniformBlockIndex, glUniformBlockBinding,
 )
 from OpenGLContext.render import shading as GL_shaders
 from OpenGLContext import contextresources
@@ -55,7 +51,7 @@ Matrix3 = npt.NDArray[np.float32]
 # lives in shadersource; SHADER_DIR / preprocess_shader are re-exported here
 # because tests and sibling passes import them from shaderpass.
 from OpenGLContext.passes import frameblocks, glstate
-from OpenGLContext.render import blocks
+from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.passes.shadersource import (
     SHADER_DIR,
     SHADOW_INCLUDE_MARKER,
@@ -119,9 +115,7 @@ def link_program(vert_source: str, frag_source: str, validate: bool = True,
     if geometry_source is not None and not views:
         shaders.append(GL_shaders.compileShader(geometry_source, GL_GEOMETRY_SHADER))
     if views:
-        from OpenGLContext.multiview.strategy import (
-            MultiviewCapabilities, VIEW_BLOCK_BINDING,
-        )
+        from OpenGLContext.multiview.strategy import MultiviewCapabilities
         capabilities = MultiviewCapabilities.detect()
         if strategy == 'vertex':
             vert_source = vertex_routing_source(
@@ -140,9 +134,7 @@ def link_program(vert_source: str, frag_source: str, validate: bool = True,
     if views or geometry_source is not None:
         GEOMETRY_STAGE_PROGRAMS.add(int(program))
     if views:
-        index = glGetUniformBlockIndex(program, 'ViewBlock')
-        if index != GL_INVALID_INDEX:
-            glUniformBlockBinding(program, index, VIEW_BLOCK_BINDING)
+        uniforms.bind_blocks(program, blocks.view_block_registry(views))
     return int(program)
 
 
@@ -182,21 +174,25 @@ def _as_floats(value: Iterable[float]) -> tuple[float, ...]:
 Upload = Callable[[int, Any], None]
 
 
-def _vec_uploader(gl_fn: Callable[..., Any]) -> Upload:
-    """Wrap a glUniform{2,3,4}fv into the (loc, value) upload signature."""
-    def upload(loc: int, value: Any) -> None:
-        gl_fn(loc, 1, array(value, 'f'))
-    return upload
+#: Loose uniforms by GLSL type: a value is one element or an array of them.
+_INT = uniforms.foreign_setter('int')
+_UINT = uniforms.foreign_setter('uint')
+_FLOAT = uniforms.foreign_setter('float')
+_VEC2 = uniforms.foreign_setter('vec2')
+_VEC3 = uniforms.foreign_setter('vec3')
+_VEC4 = uniforms.foreign_setter('vec4')
+_UPLOAD_2FV = _VEC2
+_UPLOAD_3FV = _VEC3
+_UPLOAD_4FV = _VEC4
 
 
-def _upload_mat4_bytes(location: int, raw: bytes) -> None:
-    """Upload one 4x4 matrix given as the bytes of its float32 elements"""
-    glUniformMatrix4fv(location, 1, GL_FALSE, np.frombuffer(raw, np.float32))
+_MAT3 = uniforms.foreign_setter('mat3')
+_MAT4 = uniforms.foreign_setter('mat4')
 
 
-_UPLOAD_2FV = _vec_uploader(glUniform2fv)
-_UPLOAD_3FV = _vec_uploader(glUniform3fv)
-_UPLOAD_4FV = _vec_uploader(glUniform4fv)
+def _mat4_bytes(location: int, raw: bytes) -> None:
+    """Set one 4x4 matrix given as the bytes of its float32 elements."""
+    _MAT4(location, np.frombuffer(raw, np.float32))
 
 
 def _ignore(*args: Any, **named: Any) -> None:
@@ -908,13 +904,13 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         # Skip the modelview upload -- and, crucially, the normal-matrix solve --
         # when the matrix is unchanged from the last draw. Merged static scenes
         # render many shapes under one shared transform, so this collapses a
-        # per-shape glUniform + cofactor solve into once-per-transform.
+        # per-shape upload + cofactor solve into once-per-transform.
         mv = np.ascontiguousarray(modelview, dtype='f')
         mv_changed = not self._uniform_unchanged(program, 'modelViewMatrix', mv.tobytes())
         if mv_changed:
             mv_loc = self._get_location('modelViewMatrix', program)
             if mv_loc != -1:
-                glUniformMatrix4fv(mv_loc, 1, GL_FALSE, mv)
+                _MAT4(mv_loc, mv)
         # The projection is constant across every object in a frame; only upload
         # it when it actually changes (camera/frustum), not once per shape.
         self._set_matrix_cached('projectionMatrix', projection, program)
@@ -926,7 +922,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             if normal_loc != -1:
                 # Inverse-transpose of the upper-left 3x3 (handles non-uniform
                 # scale); a direct cofactor solve, not a per-shape LAPACK inv().
-                glUniformMatrix3fv(normal_loc, 1, GL_FALSE, normal_matrix(mv))
+                _MAT3(normal_loc, normal_matrix(mv))
 
     def set_material(
         self,
@@ -1008,9 +1004,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         """Draw the next polygons in `style`, a
         :class:`~OpenGLContext.scenegraph.drawproperties.FillStyle`
         (``_fill_inc.glsl``)"""
-        values = (('hatchStyle', int(style.hatch), glUniform1i),
+        values = (('hatchStyle', int(style.hatch), _INT),
                   ('hatchColor', _as_floats(style.color), _UPLOAD_3FV),
-                  ('unfilled', int(not style.filled), glUniform1i))
+                  ('unfilled', int(not style.filled), _INT))
         self._set_on_programs((self.program, self.vertex_color_program), values)
 
     def _set_on_programs(self, programs: Iterable[Optional[int]],
@@ -1095,7 +1091,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         shape of the scene, which the frame's fog is over"""
         loc = self._get_location('solidColor', self.unlit_program)
         if loc != -1:
-            glUniform4fv(loc, 1, array(color, 'f'))
+            _VEC4(loc, color)
         self._set_uniform1i('fogSolid', int(fogged), self.unlit_program)
 
     def set_point_size(self, size: Any, program: int) -> None:
@@ -1121,7 +1117,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
 
         loc = self._get_location('objectId', program)
         if loc != -1:
-            glUniform1ui(loc, object_id)
+            _UINT(loc, object_id)
 
     #: The light slots zones switch off for the draw; see set_lights_off.
     _lights_off = 0
@@ -1146,7 +1142,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             program = self.program
         loc = self._get_location('instancingEnabled', program)
         if loc != -1:
-            glUniform1i(loc, 1 if enabled else 0)
+            _INT(loc, 1 if enabled else 0)
 
     def _apply_object_id(self, program: Optional[int]) -> None:
         """Set the current object id on ``program`` (assumed just bound).
@@ -1159,7 +1155,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             return
         loc = self._get_location('objectId', program)
         if loc != -1:
-            glUniform1ui(loc, self._current_object_id)
+            _UINT(loc, self._current_object_id)
 
     def set_text_mode(
         self,
@@ -1179,28 +1175,28 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         # Set text mode flag
         loc = self._get_location('textMode', self.unlit_program)
         if loc != -1:
-            glUniform1i(loc, 1 if enabled else 0)
+            _INT(loc, 1 if enabled else 0)
 
         # Set text color
         loc = self._get_location('textColor', self.unlit_program)
         if loc != -1:
-            glUniform4fv(loc, 1, array(text_color, 'f'))
+            _VEC4(loc, text_color)
 
         # Set background color
         loc = self._get_location('backgroundColor', self.unlit_program)
         if loc != -1:
-            glUniform4fv(loc, 1, array(background_color, 'f'))
+            _VEC4(loc, background_color)
 
         # Set solid background flag
         loc = self._get_location('textSolidBg', self.unlit_program)
         if loc != -1:
-            glUniform1i(loc, 1 if solid_background else 0)
+            _INT(loc, 1 if solid_background else 0)
 
         # Also set useTexture for text mode (text always uses texture)
         if enabled:
             loc = self._get_location('useTexture', self.unlit_program)
             if loc != -1:
-                glUniform1i(loc, 1)
+                _INT(loc, 1)
 
     def bind_texture(self, texture_obj: Optional[Texture], texture_unit: int = 0) -> None:
         """Bind a texture for shader use.
@@ -1251,20 +1247,19 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         """
         loc = self._get_location('textureMatrix')
         if loc != -1:
-            glUniformMatrix3fv(loc, 1, GL_TRUE, texture_transform_matrix(transform_node))
+            _MAT3(loc, texture_transform_matrix(transform_node), transpose=True)
 
     def set_default_texture_transform(self) -> None:
         """Set identity texture transform."""
         self.set_texture_transform(None)
 
     def _set_matrix_cached(self, name: str, matrix: Any, program: Optional[int] = None) -> None:
-        """Upload a mat4 uniform, skipping the call when its bytes are unchanged.
+        """Set a mat4 uniform, skipping the call when its bytes are unchanged.
 
-        For matrices that repeat across many draws in a frame (projection, an
-        identity texture transform) this removes a per-draw glUniformMatrix call.
+        For matrices that repeat across many draws in a frame this removes a per-draw call.
         """
         key = np.ascontiguousarray(matrix, dtype='f').tobytes()
-        self._set_uniform(name, key, program, _upload_mat4_bytes)
+        self._set_uniform(name, key, program, _mat4_bytes)
 
     #: Draws held until the next change of state (:mod:`OpenGLContext.scenegraph.meshpool`); None unless a loop of draws is queueing them.
     drawQueue: Any = None
@@ -1341,10 +1336,10 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 self._set_uniform(name, value, target, upload)
 
     def _set_uniform1i(self, name: str, value: int, program: Optional[int] = None) -> None:
-        self._set_uniform(name, int(value), program, glUniform1i)
+        self._set_uniform(name, int(value), program, _INT)
 
     def _set_uniform1f(self, name: str, value: float, program: Optional[int] = None) -> None:
-        self._set_uniform(name, float(value), program, glUniform1f)
+        self._set_uniform(name, float(value), program, _FLOAT)
 
     def _set_uniform2f(self, name: str, value: Vec2,
                        program: Optional[int] = None) -> None:
@@ -1364,8 +1359,7 @@ MAX_DASHES = 8
 MAX_CLIP_PLANES = blocks.MAX_CLIP_PLANES
 
 
-def _UPLOAD_DASHES(location: int, value: Any) -> None:
-    glUniform1fv(location, len(value), np.asarray(value, dtype=np.float32))
+_UPLOAD_DASHES = _FLOAT
 
 
 class ShaderRenderMode:

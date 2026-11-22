@@ -39,6 +39,8 @@ class GLESBackend:
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)
     set_sampler_units = staticmethod(uniforms.set_sampler_units)
     set_foreign = staticmethod(uniforms.set_foreign)
+    foreign_setter = staticmethod(uniforms.foreign_setter)
+    set_loose = staticmethod(uniforms.set_loose)
 
     def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
         """``source`` as an ES compiler takes it, for the current context's version and extensions."""

@@ -33,7 +33,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'BlockRegistry', 'BlockState', 'BlockStore', 'LOCAL_BINDINGS', 'MAX_BINDINGS', 'UniformBlock', 'UniformBuffer', 'UniformSlot', 'UniformValues',
-    'bind_blocks', 'glsl_block', 'make_buffer', 'set_foreign', 'set_sampler_units', 'shared_blocks',
+    'bind_blocks', 'foreign_setter', 'glsl_block', 'make_buffer', 'set_foreign', 'set_sampler_units', 'shared_blocks',
 ]
 
 #: The binding points every API has (OpenGL ES 3.0's floor; desktop OpenGL has 36 or more).
@@ -250,9 +250,10 @@ class BlockState:
     def commit(self, before: Optional[Callable[[], None]] = None) -> bool:
         """Bind a buffer holding the values at the block's binding point; answers whether it wrote.
 
-        ``before`` is called ahead of a write to the buffer, so a caller that holds draws made
-        with the old values can issue them first.  A state of one record that already holds the
-        values writes and calls nothing.
+        ``before`` is called ahead of a change to what the draws that follow read, so a caller
+        that holds draws made with the old values can issue them first: a write to a buffer of
+        one record, a different record of a ring bound, and a ring starting over.  A commit that
+        changes nothing calls nothing.
         """
         buffer = self.buffer
         if buffer is None:
@@ -407,6 +408,20 @@ def set_sampler_units(program: int, units: Mapping[str, int]) -> None:
     are skipped.  The program is left in use.
     """
     _backend.current_gl().set_sampler_units(program, units)
+
+
+def foreign_setter(kind: str) -> Callable[..., None]:
+    """A function ``set(location, value)`` that sets a loose uniform of the GLSL type ``kind``.
+
+    For the uniforms that cannot be block members: a sampler's unit, and a program someone else
+    wrote.  The program is in use and ``location`` is its own.  A matrix type's function takes
+    ``transpose=True`` to read the matrix by rows.  The function sets the uniform through the
+    backend of the context current when it is called, so it can be made once.
+    """
+    def set_uniform(location: int, value: Any, transpose: bool = False) -> None:
+        _backend.current_gl().set_loose(kind, location, value, transpose)
+
+    return set_uniform
 
 
 def set_foreign(program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None:

@@ -259,6 +259,15 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
      - 6
      - Every program that includes ``_oit_inc.glsl``: whether the draw writes the
        order-independent transparency targets. ``frameblocks.commit_oit`` writes it.
+   * - ``MaterialBlock``
+     - 1
+     - The PBR program's per-material factors (``pbr.frag``): 73 structs of 224 bytes. The pass fills
+       and binds the buffers; the backend points each program at the binding when it links it and
+       checks the block's size.
+   * - ``ViewBlock``
+     - 2
+     - The table of views a shared draw reaches. A program compiled for a number of views has a block of
+       that length (``render.blocks.view_block_registry``).
    * - ``LightBlock``
      - 8
      - Every program that includes ``_lights_inc.glsl``: the frame's eight light slots, the
@@ -317,6 +326,15 @@ A block from binding 16 up is local to its owner, who commits it before each dra
 so local blocks of different owners share the point. A block below 16 is shared: its binding point
 is its own, one buffer per context serves every program, and
 ``render.uniforms.shared_blocks().state(block)`` is where the owners write it.
+
+The scene programs (lit, vertex-colour, unlit, point, line, wide-line, depth and the PBR variants)
+read their display, fog, clip planes, lights, multiview route and material factors from blocks.
+Their other uniforms (the per-draw matrices, the per-draw material of the VRML97 lit program, shadows, texture
+layers, projectors, zones, wave, skinning, texture generation, fill style, point size, dashes and the
+sampler units) are set one at a time through ``render.uniforms.foreign_setter``, which calls the
+current backend, so no pass calls ``glUniform*``. ``VRML97ShaderProgram._set_uniform`` caches each
+value and flushes the draw queue before a change; the blocks move these into buffers when there is
+a place before each draw to write a record once.
 
 A sampler is not a member of a block, and the ``layout(binding = n)`` qualifier is not in
 desktop GL 3.3 or ES 3.0. ``render.uniforms.set_sampler_units(program, {'name': unit})`` gives a

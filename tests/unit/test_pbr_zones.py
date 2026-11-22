@@ -99,10 +99,9 @@ class TestTheProgramAPI:
         program._set_uniform1i = lambda name, value, prog=None: calls.append((name, int(value)))  # noqa: ARG005 the signature of ShaderProgram._set_uniform1i
         program._get_location = lambda name, prog=None: {'zoneKind': 1, 'zoneToLocal': 2,  # noqa: ARG005 the signature of ShaderProgram._get_location
                                                          'zoneShape': 3, 'zoneLight': 4}[name]
-        monkeypatch.setattr(pbrpass, 'glUniform1iv', lambda loc, n, _v: calls.append(('1iv', loc, n)))
-        monkeypatch.setattr(pbrpass, 'glUniform4fv', lambda loc, n, _v: calls.append(('4fv', loc, n)))
-        monkeypatch.setattr(pbrpass, 'glUniformMatrix4fv',
-                            lambda loc, n, t, _v: calls.append(('m4', loc, n, t)))
+        monkeypatch.setattr(pbrpass, '_INT', lambda loc, value: calls.append(('1iv', loc, len(value))))
+        monkeypatch.setattr(pbrpass, '_VEC4', lambda loc, value: calls.append(('4fv', loc, len(value))))
+        monkeypatch.setattr(pbrpass, '_MAT4', lambda loc, value: calls.append(('m4', loc, len(value), False)))
         return program, calls
 
     def test_no_zones_uploads_one_integer(self, monkeypatch):

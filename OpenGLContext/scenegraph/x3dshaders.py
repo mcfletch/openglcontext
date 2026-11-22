@@ -295,7 +295,7 @@ class LinkedProgram:
             for element in elements:
                 location = self.location(element)
                 if location != -1:
-                    GL.glUniform1i(location, unit)
+                    uniforms.set_foreign(self.program, element, 'int', unit, location)
                     self.samplers[element] = (unit, target)
                     unit += 1
 

@@ -8,10 +8,10 @@ program that declares the block.
 """
 from __future__ import annotations
 
-from OpenGLContext.render.device import UniformField, UniformType
+from OpenGLContext.render.device import UniformField, UniformStruct, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -20,6 +20,15 @@ REGISTRY = BlockRegistry()
 
 _F = UniformType.FLOAT
 _I = UniformType.INT
+
+#: The per-material factor block of the PBR program (``pbr.frag``): ``MAX_INSTANCE_MATERIALS``
+#: structs of ``MATERIAL_WORDS`` 4-byte words each.  The struct is the shader's, so the layout
+#: holds the same bytes as an array of vec4 and the backend checks the block's size at the link.
+MATERIAL_WORDS = 56
+MAX_INSTANCE_MATERIALS = 73
+MATERIAL = REGISTRY.define('MaterialBlock', 1, [
+    UniformField('materials', UniformType.VEC4, count=MAX_INSTANCE_MATERIALS * MATERIAL_WORDS // 4),
+])
 
 #: The frame's display, read by every program that includes ``_tonemap_inc.glsl``:
 #: ``passes.tonemapping.commit_display`` writes it.
@@ -232,3 +241,30 @@ SKY = REGISTRY.define('SkyBlock', LOCAL_BINDINGS, [
     UniformField('skyExposure', _F),
     UniformField('hdrOutput', _I),
 ])
+
+
+# -- the multiview table ------------------------------------------------------------------------
+
+#: The binding point of ``ViewBlock``, the table of views a shared draw reaches.
+VIEW_BINDING = 2
+
+_VIEW_DATA = UniformStruct((
+    UniformField('refToClip', UniformType.MAT4),
+    UniformField('eye', UniformType.VEC4),
+    UniformField('flags', UniformType.IVEC4),
+))
+
+_VIEW_REGISTRIES: dict[int, BlockRegistry] = {}
+
+
+def view_block_registry(views: int) -> BlockRegistry:
+    """A registry holding ``ViewBlock`` for programs compiled for ``views`` views.
+
+    The block's length is the program's ``MULTIVIEW_VIEWS``, so each count has a registry of
+    its own; the backend checks the block's size against the driver's with it.
+    """
+    registry = _VIEW_REGISTRIES.get(views)
+    if registry is None:
+        registry = _VIEW_REGISTRIES[views] = BlockRegistry()
+        registry.define('ViewBlock', VIEW_BINDING, [UniformField('views', _VIEW_DATA, count=views)])
+    return registry

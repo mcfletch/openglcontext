@@ -14,9 +14,9 @@ from OpenGL import GLES3
 
 from OpenGLContext.backends.common import uniforms as common
 from OpenGLContext.render.device import UniformBlockLayout
-from OpenGLContext.render.uniforms import BlockRegistry, UniformValues
+from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry, UniformValues
 
-__all__ = ['UniformBuffer', 'bind_blocks', 'set_foreign', 'set_sampler_units']
+__all__ = ['UniformBuffer', 'bind_blocks', 'foreign_setter', 'set_foreign', 'set_loose', 'set_sampler_units']
 
 #: ``GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`` of the context that asked first.
 _alignment: Optional[int] = None
@@ -41,6 +41,8 @@ class UniformBuffer:
         self._records: dict[bytes, int] = {}
         #: Writes made to the buffer, for a caller that asks whether a push wrote.
         self.writes = 0
+        #: The record :meth:`push` bound last, or -1.
+        self._bound = -1
         self._held: Optional[np.ndarray] = None
         self.name = int(GLES3.glGenBuffers(1))
         GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
@@ -72,24 +74,29 @@ class UniformBuffer:
         key = values.data.tobytes()
         index = self._records.get(key)
         if index is None:
-            if before is not None:
-                before()
             index, wrapped = self._ring.take()
             if wrapped:
-                # A new storage for the buffer: draws already issued keep reading the old one.
+                # A new storage for the buffer: draws already issued keep reading the old one,
+                # and draws not yet issued are issued first.
+                if before is not None:
+                    before()
                 GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
                 GLES3.glBufferData(
                     GLES3.GL_UNIFORM_BUFFER, self.stride * self.records, None, GLES3.GL_DYNAMIC_DRAW)
                 self._records.clear()
-            GLES3.glBindBufferRange(
-                GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
+                self._bound = -1
+            GLES3.glBindBuffer(GLES3.GL_UNIFORM_BUFFER, self.name)
             GLES3.glBufferSubData(
                 GLES3.GL_UNIFORM_BUFFER, index * self.stride, self.layout.size, values.pointer)
             self._records[key] = index
             self.writes += 1
-        else:
+        # A shared binding point is this ring's alone, so a record bound already stays bound.
+        if index != self._bound or binding >= LOCAL_BINDINGS:
+            if before is not None:
+                before()
             GLES3.glBindBufferRange(
                 GLES3.GL_UNIFORM_BUFFER, binding, self.name, index * self.stride, self.layout.size)
+            self._bound = index
         return index
 
     def delete(self) -> None:
@@ -146,7 +153,57 @@ _FOREIGN = {
     'uint': GLES3.glUniform1uiv, 'uvec2': GLES3.glUniform2uiv, 'uvec3': GLES3.glUniform3uiv,
     'uvec4': GLES3.glUniform4uiv,
 }
-_FOREIGN_MATRIX = {'mat2': GLES3.glUniformMatrix2fv, 'mat3': GLES3.glUniformMatrix3fv, 'mat4': GLES3.glUniformMatrix4fv}
+_FOREIGN_MATRIX = {
+    'mat2': GLES3.glUniformMatrix2fv, 'mat3': GLES3.glUniformMatrix3fv, 'mat4': GLES3.glUniformMatrix4fv,
+    'mat2x3': GLES3.glUniformMatrix2x3fv, 'mat3x2': GLES3.glUniformMatrix3x2fv,
+    'mat2x4': GLES3.glUniformMatrix2x4fv, 'mat4x2': GLES3.glUniformMatrix4x2fv,
+    'mat3x4': GLES3.glUniformMatrix3x4fv, 'mat4x3': GLES3.glUniformMatrix4x3fv,
+}
+
+#: The floats in one element of each matrix type.
+_MATRIX_WIDTH = {
+    'mat2': 4, 'mat3': 9, 'mat4': 16, 'mat2x3': 6, 'mat3x2': 6, 'mat2x4': 8, 'mat4x2': 8,
+    'mat3x4': 12, 'mat4x3': 12,
+}
+
+
+def foreign_setter(kind: str) -> Callable[..., None]:
+    """A function ``set(location, value)`` that sets a loose uniform of the GLSL type ``kind`` in the program in use.
+
+    ``value`` holds one element or an array of them; a matrix is column by column, or row by
+    row where the function is called with ``transpose=True``.
+    """
+    if kind in _FOREIGN_MATRIX:
+        upload = _FOREIGN_MATRIX[kind]
+        width = _MATRIX_WIDTH[kind]
+
+        def set_matrix(location: int, value: Any, transpose: bool = False) -> None:
+            array = np.ascontiguousarray(value, np.float32)
+            upload(location, array.size // width, GLES3.GL_TRUE if transpose else GLES3.GL_FALSE, array)
+        return set_matrix
+    vector = _FOREIGN[kind]
+    dtype = np.int32 if kind.startswith('int') or kind.startswith('ivec') else (
+        np.uint32 if kind.startswith('uint') or kind.startswith('uvec') else np.float32)
+    width = {'float': 1, 'int': 1, 'uint': 1}.get(kind) or int(kind[-1])
+
+    def set_vector(location: int, value: Any) -> None:
+        array = np.ascontiguousarray(value, dtype)
+        vector(location, array.size // width, array)
+    return set_vector
+
+
+_SETTERS: dict[str, Callable[..., None]] = {}
+
+
+def set_loose(kind: str, location: int, value: Any, transpose: bool = False) -> None:
+    """Set the loose uniform at ``location`` of the program in use, of the GLSL type ``kind``."""
+    setter = _SETTERS.get(kind)
+    if setter is None:
+        setter = _SETTERS[kind] = foreign_setter(kind)
+    if transpose:
+        setter(location, value, True)
+    else:
+        setter(location, value)
 
 
 def set_foreign(program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None:
@@ -155,12 +212,4 @@ def set_foreign(program: int, name: str, kind: str, value: Any, location: Option
         location = GLES3.glGetUniformLocation(program, name)
     if location < 0:
         return
-    dtype = np.int32 if kind.startswith('int') or kind.startswith('ivec') else (
-        np.uint32 if kind.startswith('uint') or kind.startswith('uvec') else np.float32)
-    array = np.ascontiguousarray(value, dtype)
-    if kind in _FOREIGN_MATRIX:
-        width = {'mat2': 4, 'mat3': 9, 'mat4': 16}[kind]
-        _FOREIGN_MATRIX[kind](location, array.size // width, GLES3.GL_FALSE, array)
-        return
-    width = {'float': 1, 'int': 1, 'uint': 1}.get(kind) or int(kind[-1])
-    _FOREIGN[kind](location, array.size // width, array)
+    foreign_setter(kind)(location, value)

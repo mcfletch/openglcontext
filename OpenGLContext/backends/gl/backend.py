@@ -39,6 +39,8 @@ class GLBackend:
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)
     set_sampler_units = staticmethod(uniforms.set_sampler_units)
     set_foreign = staticmethod(uniforms.set_foreign)
+    foreign_setter = staticmethod(uniforms.foreign_setter)
+    set_loose = staticmethod(uniforms.set_loose)
 
     def context_key(self) -> Any:
         """The handle of the GL context current on this thread, or None."""

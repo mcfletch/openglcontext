@@ -321,20 +321,23 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    148 modules.
 2. Uniform blocks: the 197 loose `glUniform*` calls in 29 files become blocks (also a GL win).
    Landed on branch `backends-uniforms`: `render/uniforms.py` (std140 packing with structs and
-   arrays, `UniformValues`, `BlockRegistry`, `BlockState`, the per-context `BlockStore`),
-   `render/blocks.py` (each block's GLSL name, binding point and layout), the GL and GLES uniform
-   buffers (a ring that writes each distinct content once and starts over with fresh storage),
-   block binding and a size check against the driver at link, `set_sampler_units` and
-   `set_foreign`. Converted: display, fog, clip planes, OIT flag, lights, multiview route (shared
-   blocks 3 to 8); the UI overlay, sky, bloom, OIT composite, IBL convolutions, terrain ground,
-   vegetation, Gaussian splats, particles, volumes, the vegetation cull compute program and the
-   backgrounds (local blocks at binding 16). Open: the uniforms of the lit, vertex-colour, unlit,
-   point, line, wide-line, depth and PBR programs that are not in a block yet (per-draw matrices and
-   material, shadows, texture layers, projectors, zones, wave, skinning, texture generation, fill,
-   point size, dashes), the text and point-set programs, the skeleton compute programs and X3D
-   shader fields. Their setters run through `VRML97ShaderProgram._set_uniform`, with no point
-   just before a draw at which a block could be committed once, so each needs a batch around the
-   appearance set-up that commits once.
+   arrays, `UniformValues`, `BlockRegistry`, `BlockState`, the per-context `BlockStore`,
+   `set_sampler_units`, `foreign_setter`), `render/blocks.py` (each block's GLSL name, binding
+   point and layout), the GL and GLES uniform buffers (a ring that writes each distinct content
+   once and starts over with fresh storage), and block binding with a size check against the
+   driver at link. Blocks: display, fog, clip planes, OIT flag, lights, multiview route and the
+   material and view tables (shared, bindings 1 to 8); the UI overlay, sky, bloom, OIT composite,
+   IBL convolutions, terrain ground, vegetation and its cull compute program, Gaussian splats,
+   particles, volumes, the skeleton compute programs and the backgrounds (local, binding 16).
+   No module outside `backends/` calls `glUniform*`: the uniforms that are not in a block (samplers
+   and what the scene programs set one at a time) go through `render.uniforms.foreign_setter`.
+   Open: the scene programs' per-draw uniforms (matrices, the lit program's material, shadows,
+   texture layers, projectors, zones, wave, skinning, texture generation, fill, point size,
+   dashes, object id). A per-draw record of the matrices was built and measured: on llvmpipe the
+   CPU frame time rose 5 to 6 percent at 150 and 500 shapes (0 at 1500) and on the GPU
+   0.6 to 1.8 percent, because each draw rebinds a uniform buffer range where it used to make
+   one or two uniform calls. It is not landed. A block per draw needs a form that does not
+   rebind per draw (records indexed by an instance attribute) before it is a win.
 3. Resources: buffers, textures, samplers, vertex layouts. `texture.py`, `gpuupload.py`,
    `scenegraph/instancedgl.py`, `scenegraph/meshpool.py`.
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.

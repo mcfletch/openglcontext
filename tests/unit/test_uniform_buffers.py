@@ -246,7 +246,7 @@ class TestCommit:
         assert calls == ['first', 'changed']
 
     def test_a_ring_writes_a_new_content_and_binds_one_it_holds(self, api_context):
-        _registry, block = make_registry('State', 17, [UniformField('v', V4)])
+        _registry, block = make_registry('State', 10, [UniformField('v', V4)])
         state = uniforms.BlockState(block, records=4)
         calls = []
         try:
@@ -256,9 +256,10 @@ class TestCommit:
             assert state.commit(before=lambda: calls.append(2)) is True
             state.set('v', (1, 0, 0, 0))
             assert state.commit(before=lambda: calls.append(3)) is False
+            assert state.commit(before=lambda: calls.append(4)) is False
         finally:
             state.release()
-        assert calls == [1, 2]
+        assert calls == [1, 2, 3]
 
     def test_a_shared_block_is_bound_once(self, api_context):
         registry, block = make_registry('Shared', 3, [UniformField('v', V4)])
@@ -352,6 +353,51 @@ class TestSamplersAndForeignUniforms:
             assert read_floats(program, 'tint', 3) == [1, 2, 3]
             assert read_floats(program, 'spin', 9) == list(range(9))
             assert read_int(program, GL.glGetUniformLocation(program, 'count[1]')) == 5
+        finally:
+            GL.glUseProgram(0)
+            GL.glDeleteProgram(program)
+
+
+class TestLooseSetters:
+    PROGRAM = (
+        '#version 330 core\nuniform mat2x3 wide;\nuniform mat3 spin;\nuniform uvec2 pair;\n'
+        'uniform ivec3 triple;\nout vec4 colour;\nvoid main() {\n'
+        '    colour = vec4(wide[1], 0.0) + vec4(spin[2], 0.0) + vec4(vec2(pair), 0.0, 0.0)\n'
+        '        + vec4(vec3(triple), 0.0);\n}\n')
+
+    def made(self):
+        program = shading.compileProgram(
+            shading.compileShader(VERTEX, GL.GL_VERTEX_SHADER),
+            shading.compileShader(self.PROGRAM, GL.GL_FRAGMENT_SHADER), validate=False)
+        GL.glUseProgram(program)
+        return program
+
+    def test_a_matrix_is_set_by_columns_or_by_rows(self, api_context):
+        program = self.made()
+        try:
+            spin = uniforms.foreign_setter('mat3')
+            location = GL.glGetUniformLocation(program, 'spin')
+            spin(location, np.arange(9))
+            assert read_floats(program, 'spin', 9) == list(range(9))
+            spin(location, np.arange(9), transpose=True)
+            assert read_floats(program, 'spin', 9) == [0, 3, 6, 1, 4, 7, 2, 5, 8]
+        finally:
+            GL.glUseProgram(0)
+            GL.glDeleteProgram(program)
+
+    def test_a_matrix_that_is_not_square_and_unsigned_and_signed_vectors_are_set(self, api_context):
+        program = self.made()
+        try:
+            uniforms.foreign_setter('mat2x3')(GL.glGetUniformLocation(program, 'wide'), np.arange(6))
+            uniforms.foreign_setter('uvec2')(GL.glGetUniformLocation(program, 'pair'), (7, 8))
+            uniforms.foreign_setter('ivec3')(GL.glGetUniformLocation(program, 'triple'), (-1, 2, -3))
+            assert read_floats(program, 'wide', 6) == list(range(6))
+            pair = np.zeros(2, np.uint32)
+            GL.glGetUniformuiv(program, GL.glGetUniformLocation(program, 'pair'), pair)
+            assert pair.tolist() == [7, 8]
+            triple = np.zeros(3, np.int32)
+            GL.glGetUniformiv(program, GL.glGetUniformLocation(program, 'triple'), triple)
+            assert triple.tolist() == [-1, 2, -3]
         finally:
             GL.glUseProgram(0)
             GL.glDeleteProgram(program)
