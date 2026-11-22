@@ -26,8 +26,12 @@ from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go
-from OpenGLContext.render import uniforms
-from OpenGLContext.render.device import UniformBlockLayout, UniformField, UniformType
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.device import (
+    BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
+    TextureUsage, UniformBlockLayout, UniformField, UniformType, VertexFormat, WrapMode,
+)
+from OpenGLContext.render.resources import BufferObject, TextureObject, VertexArrayObject
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
 
 __all__ = ['MAX_STEPS', 'box_corners', 'box_size', 'OpaqueDepth', 'OpaqueDepths', 'VolumePassMixin', 'VolumePrograms',
@@ -89,31 +93,32 @@ class OpaqueDepth:
 
     def __init__(self, width: int, height: int) -> None:
         self.width, self.height = max(1, int(width)), max(1, int(height))
-        self.texture = int(GL.glGenTextures(1))
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
-        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_DEPTH_COMPONENT24, self.width, self.height,
-                        0, GL.GL_DEPTH_COMPONENT, GL.GL_UNSIGNED_INT, None)
-        for parameter, value in ((GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST),
-                                 (GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST),
-                                 (GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE),
-                                 (GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE),
-                                 (GL.GL_TEXTURE_COMPARE_MODE, GL.GL_NONE)):
-            GL.glTexParameteri(GL.GL_TEXTURE_2D, parameter, value)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+        self.texture: Optional[TextureObject] = resources.create_texture(TextureDescription(
+            self.width, self.height, TextureFormat.DEPTH24,
+            TextureUsage.SAMPLED | TextureUsage.RENDER | TextureUsage.COPY_DST))
+        self.texture.set_sampling(SamplerDescription(
+            FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        self.texture.unbind()
 
     def capture(self, x: int, y: int) -> None:
         """Copy the read framebuffer's depth, the texture's size from ``(x, y)``"""
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
+        if self.texture is None:
+            return
         try:
-            GL.glCopyTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, int(x), int(y),
-                                   self.width, self.height)
+            self.texture.copy_from_framebuffer(int(x), int(y), self.width, self.height)
         finally:
-            GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+            self.texture.unbind()
+
+    @property
+    def name(self) -> int:
+        """The GL name of the depth texture, 0 once it is released"""
+        return 0 if self.texture is None else self.texture.id
 
     def release(self) -> None:
-        if self.texture:
-            texture, self.texture = self.texture, 0
-            GL.glDeleteTextures(1, np.array([texture], np.uint32))
+        if self.texture is not None:
+            texture, self.texture = self.texture, None
+            texture.delete()
 
 
 class OpaqueDepths:
@@ -197,8 +202,8 @@ class VolumePrograms:
 
     def __init__(self) -> None:
         self.programs: dict[tuple[Any, ...], Optional[Program]] = {}
-        self.vao = 0
-        self.buffer = 0
+        self.vao: Optional[VertexArrayObject] = None
+        self.buffer: Optional[BufferObject] = None
 
     def program(self, plan: Any) -> Optional[Program]:
         """The program for ``plan``, linked the first time; None where it will not link"""
@@ -226,18 +231,13 @@ class VolumePrograms:
         self.programs[key] = found
         return found
 
-    def box(self) -> int:
+    def box(self) -> VertexArrayObject:
         """The vertex array of the unit cube, made the first time"""
-        if not self.vao:
-            self.vao = int(GL.glGenVertexArrays(1))
-            GL.glBindVertexArray(self.vao)
-            self.buffer = int(GL.glGenBuffers(1))
-            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.buffer)
-            GL.glBufferData(GL.GL_ARRAY_BUFFER, _CUBE.nbytes, _CUBE, GL.GL_STATIC_DRAW)
-            GL.glVertexAttribPointer(LOC_POSITION, 3, GL.GL_FLOAT, GL.GL_FALSE, 12,
-                                     ctypes.c_void_p(0))
-            GL.glEnableVertexAttribArray(LOC_POSITION)
-            GL.glBindVertexArray(0)
+        if self.vao is None:
+            self.buffer = resources.create_buffer(BufferUsage.VERTEX, data=_CUBE)
+            self.vao = resources.create_vertex_array()
+            self.vao.attribute(LOC_POSITION, self.buffer, VertexFormat.FLOAT32X3, 12)
+            resources.unbind_vertex_array()
         return self.vao
 
     def release(self) -> None:
@@ -247,10 +247,10 @@ class VolumePrograms:
         for found in programs.values():
             if found is not None:
                 found[1].release()
-        delete_gl(vaos=[self.vao] if self.vao else [],
-                  buffers=[self.buffer] if self.buffer else [],
+        delete_gl(vaos=[self.vao] if self.vao is not None else [],
+                  buffers=[self.buffer] if self.buffer is not None else [],
                   programs=[found[0] for found in programs.values() if found is not None])
-        self.vao = self.buffer = 0
+        self.vao = self.buffer = None
 
 
 class VolumePassMixin(PassResources):
@@ -295,7 +295,7 @@ class VolumePassMixin(PassResources):
                             ' over the opaque geometry inside them', err)
             self._opaque_depth = 0
         else:
-            self._opaque_depth = copy.texture
+            self._opaque_depth = copy.name
         return self._opaque_depth
 
     def volumePrograms(self) -> VolumePrograms:
@@ -438,14 +438,11 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         for name, value in plan.values().items():
             block.set(name, value)
         block.commit()
-        GL.glActiveTexture(GL.GL_TEXTURE0 + VOLUME_UNIT)
-        GL.glBindTexture(GL.GL_TEXTURE_3D, voxels.texture)
-        GL.glActiveTexture(GL.GL_TEXTURE0 + DEPTH_UNIT)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, depth)
+        resources.bind_texture(TextureKind.TEXTURE_3D, voxels.texture, VOLUME_UNIT)
+        resources.bind_texture(TextureKind.TEXTURE_2D, depth, DEPTH_UNIT)
         for unit, texture in enumerate(textures, FIRST_STYLE_UNIT):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(GL.GL_TEXTURE_3D, texture.texture)
-        GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.bind_texture(TextureKind.TEXTURE_3D, texture.texture, unit)
+        resources.select_texture_unit(0)
         # The back faces, depth test off: the march finds the box and the
         # opaque surfaces itself, and the camera may be inside the box.
         set_cull_state(mode, True, GL.GL_CW)
@@ -453,21 +450,20 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         GL.glEnable(GL.GL_BLEND)
         GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glDepthMask(GL.GL_FALSE)
-        GL.glBindVertexArray(programs.box())
+        programs.box().bind()
         picking = bool(getattr(shader, '_pick_active', False)) and pickable
         if picking:
             _draw_picked(block)
         else:
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
     finally:
-        GL.glBindVertexArray(0)
+        resources.unbind_vertex_array()
         GL.glEnable(GL.GL_DEPTH_TEST)
         set_cull_state(mode, False, GL.GL_CCW)
         if not getattr(mode, 'transparent', False):
             GL.glDisable(GL.GL_BLEND)
             GL.glDepthMask(GL.GL_TRUE)
         for unit in range(FIRST_STYLE_UNIT + len(textures) - 1, -1, -1):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(GL.GL_TEXTURE_2D if unit == DEPTH_UNIT else GL.GL_TEXTURE_3D, 0)
+            resources.bind_texture(TextureKind.TEXTURE_2D if unit == DEPTH_UNIT else TextureKind.TEXTURE_3D, 0, unit)
         GL.glUseProgram(previous)
     return True
