@@ -21,14 +21,15 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_TEXTURE0, GL_TEXTURE_2D, glActiveTexture, glBindTexture,
-)
-
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import uniforms
+from OpenGLContext.render.device import TextureKind
 from OpenGLContext.scenegraph.texturelayers import (
     COORD_GENERATED, KIND_2D, KIND_3D, KIND_CUBE, MAX_LAYERS, LayerTable,
 )
+
+#: The kind of texture each layer kind reads.
+_LAYER_KINDS = {KIND_2D: TextureKind.TEXTURE_2D, KIND_3D: TextureKind.TEXTURE_3D, KIND_CUBE: TextureKind.CUBE}
 
 __all__ = ['LayerUnits', 'PackedLayers', 'TextureLayersMixin', 'pack_layers', 'box_of']
 
@@ -66,8 +67,8 @@ class PackedLayers(NamedTuple):
     rows: np.ndarray        # (3 * MAX_LAYERS, 4) float32
     parameters: np.ndarray  # (2 * MAX_LAYERS, 4) float32
     factor: tuple[float, float, float, float]
-    #: (unit, GL target, texture name) for each layer that reads a texture.
-    binds: tuple[tuple[int, int, int], ...]
+    #: (unit, kind, texture name) for each layer that reads a texture.
+    binds: tuple[tuple[int, TextureKind, int], ...]
     #: Whether a layer reads a generator, which needs the camera in the shape's space.
     generated: bool
 
@@ -112,8 +113,7 @@ def pack_layers(table: LayerTable, units: LayerUnits, mode: Any) -> PackedLayers
                                                       and getattr(tex, 'texture', None))):
             kind = layer.kind
             if tex is not None and layer.source == 0:
-                binds.append((unit, int(getattr(tex, 'target', GL_TEXTURE_2D)),
-                              int(tex.texture)))
+                binds.append((unit, _LAYER_KINDS[layer.kind], int(tex.texture)))
         elif layer.source != 0:
             kind = layer.kind
         generated = generated or bool(kind and layer.coordinate == COORD_GENERATED)
@@ -210,10 +210,10 @@ class TextureLayersMixin:
                     eye = np.zeros(3)
                 self._set_uniform3f('texGenLocalEye',
                                     (float(eye[0]), float(eye[1]), float(eye[2])), target)
-        for unit, texture_target, name in packed.binds:
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(texture_target, name)
-        glActiveTexture(GL_TEXTURE0)
+        backend = render_backend.current_gl()
+        for unit, texture_kind, name in packed.binds:
+            backend.bind_texture(texture_kind, name, unit)
+        backend.select_texture_unit(0)
         self._set_uniform1i('textureLayerCount', packed.layers, target)
         return tuple(unit for unit, _target, _name in packed.binds)
 
