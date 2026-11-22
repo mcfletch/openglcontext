@@ -308,6 +308,12 @@ class TestLighting:
         compat.set_light_enabled(2, False)
         assert not GL.glIsEnabled(GL.GL_LIGHT2)
 
+    def test_a_desktop_programs_light_constant_names_the_same_light(self, compat):
+        compat.set_light_enabled(GL.GL_LIGHT0 + 3, True)
+        assert GL.glIsEnabled(GL.GL_LIGHT3)
+        compat.set_light_enabled(3, False)
+        assert not GL.glIsEnabled(GL.GL_LIGHT3)
+
     def test_light_colors_position_attenuation_and_spot(self, compat):
         compat.load_identity()
         compat.set_light_color(1, Light.AMBIENT, (0.1, 0.2, 0.3, 1.0))

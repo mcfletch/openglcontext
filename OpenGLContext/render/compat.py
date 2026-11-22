@@ -300,7 +300,9 @@ class Compat(Protocol):
 
     def light_model(self, *, two_sided: Optional[bool] = None, local_viewer: Optional[bool] = None) -> None: ...
 
-    def set_light_enabled(self, index: int, enabled: bool) -> None: ...
+    def set_light_enabled(self, index: int, enabled: bool) -> None:
+        """Switch light ``index`` on or off: 0 is the first light, and a desktop program's ``GL_LIGHT0 + n`` is read as light ``n``."""
+
     def set_light_color(self, index: int, which: Light, rgba: Any) -> None: ...
 
     def set_light_position(self, index: int, position: Any) -> None:

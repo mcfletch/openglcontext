@@ -64,6 +64,9 @@ class Light(_LightHost):#nodetypes.Light, nodetypes.Children, node.Node ):
     def Light( self, lightID: int, mode: Any = None ) -> int:
         """Render light as fixed-function light number ``lightID`` for the given mode
 
+        ``lightID`` is 0 for the first light; a desktop program's ``GL_LIGHT0 + n``
+        is read as light ``n``.
+
         This will check for:
             mode.lighting
             mode.lightingAmbient

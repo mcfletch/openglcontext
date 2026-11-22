@@ -37,6 +37,11 @@ _MATERIAL_VECTORS = (
     ('ambient', GL.GL_AMBIENT), ('diffuse', GL.GL_DIFFUSE),
     ('specular', GL.GL_SPECULAR), ('emission', GL.GL_EMISSION),
 )
+def _light(index: int) -> int:
+    """The API's number for light ``index``: 0 is the first light, and ``GL_LIGHT0 + n`` is read as light ``n``"""
+    return index if index >= GL.GL_LIGHT0 else GL.GL_LIGHT0 + index
+
+
 _COLOR: dict[int, Callable[..., None]] = {3: GL.glColor3f, 4: GL.glColor4f}
 
 
@@ -78,26 +83,26 @@ def light_model(*, two_sided: Optional[bool] = None, local_viewer: Optional[bool
 
 
 def set_light_enabled(index: int, enabled: bool) -> None:
-    (GL.glEnable if enabled else GL.glDisable)(GL.GL_LIGHT0 + index)
+    (GL.glEnable if enabled else GL.glDisable)(_light(index))
 
 
 def set_light_color(index: int, which: Light, rgba: Any) -> None:
-    GL.glLightfv(GL.GL_LIGHT0 + index, _LIGHT_COLORS[which], np.asarray(rgba, dtype='f'))
+    GL.glLightfv(_light(index), _LIGHT_COLORS[which], np.asarray(rgba, dtype='f'))
 
 
 def set_light_position(index: int, position: Any) -> None:
-    GL.glLightfv(GL.GL_LIGHT0 + index, GL.GL_POSITION, np.asarray(position, dtype='f'))
+    GL.glLightfv(_light(index), GL.GL_POSITION, np.asarray(position, dtype='f'))
 
 
 def set_light_attenuation(index: int, constant: float, linear: float, quadratic: float) -> None:
-    light = GL.GL_LIGHT0 + index
+    light = _light(index)
     GL.glLightf(light, GL.GL_CONSTANT_ATTENUATION, constant)
     GL.glLightf(light, GL.GL_LINEAR_ATTENUATION, linear)
     GL.glLightf(light, GL.GL_QUADRATIC_ATTENUATION, quadratic)
 
 
 def set_light_spot(index: int, direction: Any, cutoff_degrees: float, exponent: Optional[float] = None) -> None:
-    light = GL.GL_LIGHT0 + index
+    light = _light(index)
     GL.glLightfv(light, GL.GL_SPOT_DIRECTION, np.asarray(direction, dtype='f'))
     GL.glLightf(light, GL.GL_SPOT_CUTOFF, cutoff_degrees)
     if exponent is not None:

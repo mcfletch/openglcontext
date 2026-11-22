@@ -78,7 +78,8 @@ class PyGameBitmapFont( font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font
             try:
                 if metrics.char != ' ':
                     compat.set_pixel_alignment( 1 )
-                    height, width, channels = shape(array)
+                    # pygame's arrays run along x first
+                    width, height, channels = shape(array)
                     compat.draw_pixels( width, height, channels, array )
                 compat.move_raster( metrics.width, 0 )
             except Exception:
