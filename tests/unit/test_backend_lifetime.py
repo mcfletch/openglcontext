@@ -116,7 +116,7 @@ class TestAWebGPUContextAsksItsOwnPass:
         monkeypatch.setitem(renderpass._passes, None, stranger)
         with scene_context(scenes.pick_row(), size=(32, 32), api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
-            assert context.renderPass() is context._webgpuPass
+            assert context.drawingPass() is context._webgpuPass
             assert context.flushPendingPicks() == 0
             stranger.flushAsyncPicks.assert_not_called()
 

@@ -2074,7 +2074,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             self.windowsystem.settingsChanged(self.contextDefinition)
         self.triggerRedraw(1)
 
-    def renderPass(self) -> Optional[Any]:
+    def drawingPass(self) -> Optional[Any]:
         """The pass that draws this context, or None before its first frame.
 
         A WebGPU context keeps its pass on itself.  A GL-family context's is the one cached under the
@@ -2104,7 +2104,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         context is drawing goes on the event cascade queue rather than to its
         handler, and this empties that queue as a frame would.
         """
-        pass_ = self.renderPass()
+        pass_ = self.drawingPass()
         flush = getattr(pass_, 'flushAsyncPicks', None)
         delivered: int = flush() if flush is not None else 0
         self.DoEventCascade()
