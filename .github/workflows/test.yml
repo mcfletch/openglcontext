@@ -101,3 +101,135 @@ jobs:
           -m "not serial and not visual and not performance"
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+
+  # The same engine drawn through OpenGL ES, on Mesa's EGL with llvmpipe: no X
+  # server, no window, a surfaceless EGL context per test. The files are the ones
+  # that make or exercise an ES context, the render package, the backends and
+  # the per-shape draw state; the whole suite is run on ES by the maintainer's
+  # integration runs. A glob that matches nothing is dropped (nullglob), so a
+  # file named here by pattern may not exist yet.
+  gles:
+    name: Linux / OpenGL ES (EGL, llvmpipe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The workflow's glfw default needs a display. Empty is the same as unset
+      # to the engine, and the suite's contexts are then the windowless ones
+      # OPENGLCONTEXT_TEST_WINDOWING asks for.
+      OPENGLCONTEXT_BACKEND: ''
+      OPENGLCONTEXT_TEST_WINDOWING: offscreen
+      OPENGLCONTEXT_API: gles
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      PYOPENGL_PLATFORM: egl
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Mesa's EGL and OpenGL ES libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgbm1 libdrm2
+
+      - name: Install OpenGLContext and its test dependencies
+        # See the llvmpipe job for why --pre, setuptools, wheel and the
+        # pyjoltphysics requirement.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" -e .[dev]
+          python -m pip install 'setuptools>=77' wheel
+
+      - name: Report the OpenGL ES context under test
+        # A suite with no ES context skips its way to green, so refuse to go on
+        # without one.
+        run: |
+          python -c "
+          from OpenGLContext.testing.glcontext import es_unavailable
+          reason = es_unavailable()
+          if reason:
+              raise SystemExit(reason)
+          from OpenGLContext.testing.glcontext import hidden_window
+          from OpenGLContext.render.capabilities import RenderCapabilities
+          with hidden_window(api='gles'):
+              found = RenderCapabilities.detect()
+              print(found.version_text, '|', found.renderer)
+          "
+
+      - name: Run the OpenGL ES tests
+        run: |
+          shopt -s nullglob
+          files=(
+            tests/unit/test_es_*.py
+            tests/unit/test_render_*.py
+            tests/unit/test_glcompat*.py
+            tests/unit/test_backend_*.py
+            tests/unit/test_uniform_*.py
+            tests/unit/test_draw_records.py
+            tests/unit/test_shape_state.py
+            tests/unit/test_gles_*.py
+            tests/unit/test_capture_apis.py
+          )
+          python -m pytest -v -m "not serial and not visual and not performance" "${files[@]}"
+
+  # WebGPU through wgpu on lavapipe, Mesa's CPU Vulkan device: no GPU, and the
+  # same adapter on every run. The parity suites draw each scene on desktop
+  # OpenGL (llvmpipe through surfaceless EGL) and on WebGPU and compare the
+  # pictures, so both stacks are installed. The window path through GLFW needs a
+  # display and is not run here.
+  webgpu:
+    name: Linux / WebGPU (wgpu, lavapipe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OPENGLCONTEXT_BACKEND: ''
+      OPENGLCONTEXT_TEST_WINDOWING: offscreen
+      EGL_PLATFORM: surfaceless
+      # llvmpipe for the desktop GL the parity suites compare against, and
+      # lavapipe, the software adapter, for WebGPU.
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      OPENGLCONTEXT_WEBGPU_ADAPTER: software
+      PYOPENGL_PLATFORM: egl
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Mesa, its Vulkan drivers and the Vulkan loader
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libgbm1 libdrm2 \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools
+
+      - name: Install OpenGLContext with the webgpu extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" -e ".[dev,webgpu]"
+          python -m pip install 'setuptools>=77' wheel
+
+      - name: Report the WebGPU adapter under test
+        # With no adapter every WebGPU test skips, so refuse to go on without one.
+        run: |
+          vulkaninfo --summary || true
+          python -c "
+          from OpenGLContext.testing.glcontext import webgpu_unavailable
+          reason = webgpu_unavailable()
+          if reason:
+              raise SystemExit(reason)
+          from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+          device = WebGPUDevice.create()
+          print(device.adapter.info)
+          device.close()
+          "
+
+      - name: Run the WebGPU tests
+        run: >
+          python -m pytest -v
+          -m "not serial and not visual and not performance"
+          tests/unit/test_rhi_webgpu.py tests/unit/test_webgpu_*.py
