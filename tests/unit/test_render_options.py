@@ -399,6 +399,11 @@ class TestACleanRenderingEnvironment:
             # Which tests are collected, not what any of them draws.  Nothing
             # in a render pass reads it.
             'OPENGLCONTEXT_PERFORMANCE_TESTS',
+            # Whether a pytest run refuses desktop OpenGL imports.  Only the
+            # plugin of a pytest process reads it, and a child process that is
+            # not pytest draws the same pixels whatever it says.  See
+            # OpenGLContext.testing.desktopgl.
+            'OPENGLCONTEXT_FORBID_DESKTOP_GL',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run

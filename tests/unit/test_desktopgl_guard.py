@@ -146,31 +146,41 @@ class TestTheFixtureAndTheMarker:
 
 
 class TestAWholeRun:
-    """``--forbid-desktop-gl`` refuses desktop imports from the first test module on."""
+    """``--forbid-desktop-gl`` refuses desktop imports from the first test module on.
+
+    A test that imports desktop OpenGL itself is about desktop OpenGL and is skipped; one that
+    reaches it through a library fails.
+    """
 
     def _run(self, tmp_path, *arguments, environment=None):
         (tmp_path / 'none.ini').write_text('[pytest]\n')
         (tmp_path / 'test_module_level.py').write_text('import OpenGL.GLU\n\ndef test_never_reached():\n    pass\n')
         (tmp_path / 'test_at_a_call.py').write_text('def test_imports_when_called():\n    import OpenGL.GLU\n')
         (tmp_path / 'test_es_only.py').write_text('def test_imports_only_es():\n    import OpenGL.GLES3\n')
+        (tmp_path / 'lib').mkdir(exist_ok=True)
+        (tmp_path / 'lib' / '__init__.py').write_text('')
+        (tmp_path / 'lib' / 'engine_part.py').write_text('def reach():\n    import OpenGL.GLU\n')
+        (tmp_path / 'test_through_a_library.py').write_text(
+            'from lib import engine_part\n\ndef test_reaches_it_through_a_library():\n    engine_part.reach()\n')
         env = dict(os.environ, **(environment or {}))
         return subprocess.run(
             [sys.executable, '-m', 'pytest', '-p', 'OpenGLContext.testing.plugin', '-p', 'no:cacheprovider',
-             '-c', str(tmp_path / 'none.ini'), '--rootdir', str(tmp_path), '-q', '-rs', str(tmp_path), *arguments],
+             '-c', str(tmp_path / 'none.ini'), '--rootdir', str(tmp_path), '-q', '-rsf', str(tmp_path), *arguments],
             capture_output=True, text=True, cwd=str(tmp_path), env=env, timeout=300, check=False)
 
-    def test_a_module_that_imports_it_is_skipped_and_a_test_that_imports_it_fails(self, tmp_path):
+    def test_a_test_about_desktop_gl_is_skipped_and_one_that_reaches_it_through_a_library_fails(self, tmp_path):
         done = self._run(tmp_path, '--forbid-desktop-gl')
-        assert '1 failed, 1 passed, 1 skipped' in done.stdout, done.stdout
+        assert '1 failed, 1 passed, 2 skipped' in done.stdout, done.stdout
         assert 'imports desktop OpenGL' in done.stdout
+        assert 'FAILED test_through_a_library.py' in done.stdout, done.stdout
 
     def test_the_environment_asks_for_the_same(self, tmp_path):
         done = self._run(tmp_path, environment={'OPENGLCONTEXT_FORBID_DESKTOP_GL': '1'})
-        assert '1 failed, 1 passed, 1 skipped' in done.stdout, done.stdout
+        assert '1 failed, 1 passed, 2 skipped' in done.stdout, done.stdout
 
     def test_a_run_that_does_not_ask_imports_what_it_likes(self, tmp_path):
         done = self._run(tmp_path)
-        assert '3 passed' in done.stdout, done.stdout
+        assert '4 passed' in done.stdout, done.stdout
 
 
 class TestAnEsOnlyChildProcess:

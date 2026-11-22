@@ -897,6 +897,14 @@ def describe_gl() -> GLDescription | None:
     return _DESCRIPTION if isinstance(_DESCRIPTION, GLDescription) else None
 
 
+def current_binding() -> Any:
+    """The binding module the current context's API draws through: ``OpenGL.GL`` on desktop GL, ``OpenGL.GLES3`` on ES.
+
+    A test that reads GL state back asks for it by this, so it runs on either API.
+    """
+    return backends.binding(RenderCapabilities.detect().api)
+
+
 def gl_available() -> bool:
     """Whether a GL context can be created in this process at all."""
     return describe_gl() is not None

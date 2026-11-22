@@ -85,7 +85,7 @@ def _importer(depth: int = 5) -> str:
     frame: Optional[FrameType] = sys._getframe(1)
     while frame is not None and len(places) < depth:
         name = frame.f_globals.get('__name__', '')
-        if not name.startswith(('importlib.', '_frozen_importlib', __name__)):
+        if name != 'importlib' and not name.startswith(('importlib.', '_frozen_importlib', __name__)):
             places.append('%s:%d' % (frame.f_globals.get('__file__', name), frame.f_lineno))
         frame = frame.f_back
     return ' <- '.join(places) or '<unknown>'

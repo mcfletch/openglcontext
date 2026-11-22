@@ -490,14 +490,20 @@ test sees imports made at a call and not those made at module level.
 
 A whole run refuses them with ``--forbid-desktop-gl`` (or
 ``OPENGLCONTEXT_FORBID_DESKTOP_GL=1``), installed before any test module is
-imported. A test module that imports desktop OpenGL at module level is skipped
-with that reason, and a test that imports it while it runs fails. Pair it with
-``OPENGLCONTEXT_API=gles`` to run the tests that are about the ES path and leave
-those about desktop OpenGL out:
+imported. A test that is about desktop OpenGL is skipped with the import's
+place as the reason: a module that imports it at module level, a test that
+imports it in its body, and a test whose fixture makes the desktop backend. A
+test that reaches it through the engine or PyOpenGL fails, and that failure is
+what the run looks for. Pair it with ``OPENGLCONTEXT_API=gles`` to run the tests
+that are about the ES path and leave those about desktop OpenGL out:
 
 .. code-block:: console
 
    OPENGLCONTEXT_API=gles python -m pytest tests/unit --forbid-desktop-gl -m "not serial"
+
+A test that reads GL state back asks ``OpenGLContext.testing.glcontext.current_binding()``
+for the module its context's API draws through (``OpenGL.GL`` or ``OpenGL.GLES3``),
+so that it runs on either API.
 
 The legacy tests and tutorials about desktop OpenGL import ``OpenGL.GL``
 themselves and are not subject to the guard.

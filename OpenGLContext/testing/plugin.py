@@ -253,9 +253,10 @@ def pytest_addoption(parser: Any) -> None:
     parser.addoption(
         '--forbid-desktop-gl', action='store_true', default=False,
         help='refuse every import of desktop OpenGL for the whole run, for a '
-             'run on OpenGL ES (OPENGLCONTEXT_API=gles); a test module that '
-             'imports it at module level is skipped, one that imports it '
-             'while it runs fails. %s=1 does the same' % FORBID_DESKTOP_GL)
+             'run on OpenGL ES (OPENGLCONTEXT_API=gles); a test that imports '
+             'it itself or makes the desktop backend is skipped, one that '
+             'reaches it through the engine or PyOpenGL fails. %s=1 does the '
+             'same' % FORBID_DESKTOP_GL)
     parser.addoption(
         '--numpy-errors', choices=NUMPY_ERROR_ACTIONS, default=None,
         help='what a floating-point error in NumPy does during each test; '
@@ -427,12 +428,70 @@ def pytest_runtest_call(item: Any) -> Iterator[None]:
     The fixtures already turn it into a skip where they make the context; a
     test that makes its own (a scene, a window, a probe) raises it from inside
     the body, and the machine's inability to give the context asked for is not
-    a failure of the test.
+    a failure of the test.  In a run that refuses desktop OpenGL, a test that
+    fails after importing it for its own reasons is skipped.
     """
+    before = _refusals(item)
     try:
         return (yield)
     except GLUnavailable as err:
         pytest.skip(str(err))
+    except Exception:
+        _skip_a_desktop_test(item, before)
+        raise
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item: Any) -> Iterator[None]:
+    """In a run that refuses desktop OpenGL, a fixture that makes a desktop backend skips its test."""
+    before = _refusals(item)
+    try:
+        return (yield)
+    except Exception:
+        _skip_a_desktop_test(item, before)
+        raise
+
+
+#: The window-system modules that make desktop GL contexts.
+_DESKTOP_WINDOWING = ('tk', 'glut', 'glx', 'wgl', 'cgl')
+
+
+def _refusals(item: Any) -> int:
+    """How many imports the run's guard has refused so far; 0 where the run has no guard."""
+    guard = getattr(item.config, '_desktop_gl_guard', None)
+    return 0 if guard is None else len(guard.refused)
+
+
+def _is_desktop_import(chain: str, tests: str) -> bool:
+    """Whether an import refused at ``chain`` (the places that led to it, nearest first) was a test's or the desktop backend's.
+
+    A test's own import statement, the desktop backend being made, and the
+    desktop window systems are about desktop OpenGL.  The nearest place that is
+    not pytest's own decides the first.
+    """
+    places = [place.rpartition(':')[0].replace(os.sep, '/') for place in chain.split(' <- ')]
+    if any('/backends/gl/' in place
+           or any(place.endswith('/backends/windowing/%s.py' % name) for name in _DESKTOP_WINDOWING)
+           for place in places):
+        return True
+    own = [place for place in places if '/_pytest/' not in place and '/pluggy/' not in place]
+    return bool(own) and os.path.dirname(own[0]) == tests.replace(os.sep, '/')
+
+
+def _skip_a_desktop_test(item: Any, before: int) -> None:
+    """Skip ``item`` where every import the guard refused since ``before`` was made for desktop OpenGL's own sake.
+
+    Such a test is about desktop OpenGL and a run that refuses it has nothing to
+    say about it. An import made from the engine or from PyOpenGL is the defect
+    the run is looking for, and the test stays a failure.
+    """
+    guard = getattr(item.config, '_desktop_gl_guard', None)
+    if guard is None or len(guard.refused) <= before:
+        return
+    new = guard.refused[before:]
+    tests = str(item.path.parent)
+    if all(_is_desktop_import(chain, tests) for _, chain in new):
+        pytest.skip('imports desktop OpenGL, which this run refuses (%s)' % new[0][1].split(' <- ')[0])
 
 
 def glfw_teardown() -> str:

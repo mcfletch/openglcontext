@@ -95,16 +95,17 @@ def test_the_local_modes_are_given_the_camera_in_the_shapes_space(gl_context):
     origin taken back into the shape's own space"""
     import ctypes  # noqa: PLC0415 kept with its use
 
-    from OpenGL.GL import glGetUniformfv, glGetUniformLocation, glUseProgram  # noqa: PLC0415 GL
     from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 GL
+    from OpenGLContext.testing.glcontext import current_binding  # noqa: PLC0415 GL
+    GL = current_binding()
     shader = PBRShaderProgram()
     assert shader.compile()
-    glUseProgram(shader.program)
+    GL.glUseProgram(shader.program)
     modelview = np.identity(4)
     modelview[3, :3] = (1.0, -2.0, -5.0)          # the shape 5 ahead, 1 right, 2 down
     shader.set_texgen(texgen.TexGen(texgen.MODES['SPHERE_LOCAL'], (0.0,) * 8), modelview)
     value = (ctypes.c_float * 3)()
-    glGetUniformfv(shader.program, glGetUniformLocation(shader.program, 'texGenLocalEye'), value)
+    GL.glGetUniformfv(shader.program, GL.glGetUniformLocation(shader.program, 'texGenLocalEye'), value)
     assert list(value) == pytest.approx([-1.0, 2.0, 5.0])
 
 
