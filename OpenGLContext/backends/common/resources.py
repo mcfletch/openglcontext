@@ -590,11 +590,13 @@ class Texture:
     """
 
     __slots__ = ('_kit', 'cube', 'depth', 'format', 'id', 'kind', 'layers', 'mip_levels', 'samples',
-                 'size', 'target', 'width', 'height')
+                 'sampling', 'size', 'target', 'width', 'height')
 
     def __init__(self, kit: ResourceKit, kind: TextureKind, name: Optional[int] = None) -> None:
         self._kit = kit
         self.kind = kind
+        #: The description :meth:`set_sampling` last applied; None for a texture it has not set.
+        self.sampling: Optional[SamplerDescription] = None
         self.target = kit.texture_targets[kind]
         self.id = int(kit.api.glGenTextures(1)) if name is None else int(name)
         self.width = self.height = 0
@@ -810,6 +812,7 @@ class Texture:
     def set_sampling(self, description: SamplerDescription) -> None:
         """Set the texture's own filtering, wrapping and comparison; a bound sampler object overrides them."""
         api = self._kit.api
+        self.sampling = description
         self.bind()
         for parameter, value in _sampling_values(self._kit, description):
             api.glTexParameteri(self.target, parameter, value)

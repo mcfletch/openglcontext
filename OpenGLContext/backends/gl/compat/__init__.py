@@ -69,6 +69,7 @@ class GLCompat:
     reset_texture_environment = staticmethod(texturing.reset_texture_environment)
     set_texture_generation = staticmethod(texturing.set_texture_generation)
     max_texture_units = staticmethod(texturing.max_texture_units)
+    set_texture_clamp = staticmethod(texturing.set_texture_clamp)
 
     draw_immediate = staticmethod(immediate.draw_immediate)
     set_array = staticmethod(immediate.set_array)

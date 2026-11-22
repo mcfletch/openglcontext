@@ -13,6 +13,7 @@ X_ITE's choice too. Any other filters a texture leaves to the browser
 (`DEFAULT`, `FASTEST`, `NICEST`) are the texture quality's
 (:mod:`OpenGLContext.passes.quality`).
 """
+import enum
 from typing import Any, Optional
 
 from vrml.x3d import nodes as x3d
@@ -56,6 +57,39 @@ _WRAP_ENUMS = {
     'GL_REPEAT': WrapMode.REPEAT, 'GL_MIRRORED_REPEAT': WrapMode.MIRROR_REPEAT,
     'GL_CLAMP_TO_EDGE': WrapMode.CLAMP_TO_EDGE, 'GL_CLAMP_TO_BORDER': WrapMode.CLAMP_TO_BORDER,
 }
+
+class LegacyFilter(enum.IntEnum):
+    """The values of an image texture's ``minFilter`` and ``magFilter`` fields.
+
+    The numbers are those graphics headers give ``GL_NEAREST`` and the rest, so a value written
+    against those constants is one of these. :meth:`sampling` translates one to the interface's
+    filter and mip level mode, so the node touches no GL name.
+    """
+
+    NEAREST = 0x2600
+    LINEAR = 0x2601
+    NEAREST_MIPMAP_NEAREST = 0x2700
+    LINEAR_MIPMAP_NEAREST = 0x2701
+    NEAREST_MIPMAP_LINEAR = 0x2702
+    LINEAR_MIPMAP_LINEAR = 0x2703
+
+    def sampling(self) -> tuple[FilterMode, MipmapMode]:
+        """How a texel is read within a level, and how the levels are read."""
+        return _MINIFICATION_MODES['GL_' + self.name]
+
+
+def legacy_description(min_filter: int, mag_filter: int, repeat_s: bool, repeat_t: bool) -> SamplerDescription:
+    """The sampler of an image texture's legacy fields: filters as :class:`LegacyFilter` values, clamped axes clamped to the edge.
+
+    Raises ``ValueError`` for a filter value that is none of them.
+    """
+    pixel, mipmap = LegacyFilter(int(min_filter)).sampling()
+    magnification = LegacyFilter(int(mag_filter)).sampling()[0]
+    return SamplerDescription(
+        magnification, pixel, mipmap,
+        WrapMode.REPEAT if repeat_s else WrapMode.CLAMP_TO_EDGE,
+        WrapMode.REPEAT if repeat_t else WrapMode.CLAMP_TO_EDGE)
+
 
 #: Texels on the longer side below which a document's image with no
 #: TextureProperties is sampled from its nearest texel.

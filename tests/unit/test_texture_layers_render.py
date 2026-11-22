@@ -173,19 +173,19 @@ def drawn_fixed(body, size=32):
         return drawn_image(context).astype(int)
 
 
-def test_the_compatibility_profile_draws_a_multitextures_first_layer(gl_context):
+def test_the_compatibility_profile_draws_a_multitextures_first_layer(desktop_gl, gl_context):
     texture = (b'<MultiTexture mode=\'"REPLACE" "MODULATE"\'>' + pixel(b'0x00FF00')
                + pixel(b'0xFF0000') + b'</MultiTexture>')
     found = centre(drawn_fixed(square(texture, material=b'')))
     assert close(found, (0, 255, 0)), found
 
 
-def test_the_compatibility_profile_reflects_a_cube_map(gl_context):
+def test_the_compatibility_profile_reflects_a_cube_map(desktop_gl, gl_context):
     found = centre(drawn_fixed(square(cube(), material=b'')))
     assert close(found, (255, 0, 0)), found
 
 
-def test_the_compatibility_profile_spans_a_3d_texture_across_the_bounds(gl_context):
+def test_the_compatibility_profile_spans_a_3d_texture_across_the_bounds(desktop_gl, gl_context):
     found = centre(drawn_fixed(square(VOLUME, material=b'')))
     assert close(found, (255, 0, 0)), found
 
@@ -210,7 +210,7 @@ def test_a_face_set_with_a_multitexture_coordinate_draws(gl_context, renderer):
     b'<TextureTransform3D translation="0.5 0 0"/>',
     b'<TextureTransformMatrix3D matrix="1 0 0 0.5 0 1 0 0 0 0 1 0 0 0 0 1"/>',
 ])
-def test_the_compatibility_profile_reads_x3ds_transform_nodes(gl_context, transform):
+def test_the_compatibility_profile_reads_x3ds_transform_nodes(desktop_gl, gl_context, transform):
     two = b'<PixelTexture repeatS="true" image="2 1 3 0xFF0000 0x00FF00"/>'
     coordinates = b'<TextureCoordinate point="0 0 1 0 1 1 0 1"/>'
     image = drawn_fixed(square(two, coordinates, material=b'', transform=transform), size=64)

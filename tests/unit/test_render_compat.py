@@ -385,6 +385,20 @@ class TestLighting:
         assert pixel(3, 8) == (0, 0, 0)
 
 
+class TestTextureClamp:
+    def _wraps(self):
+        return tuple(int(GL.glGetTexParameteriv(GL.GL_TEXTURE_2D, name))
+                     for name in (GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T))
+
+    def test_the_legacy_clamp_is_set_on_the_axes_asked_and_only_those(self, compat):
+        GL.glBindTexture(GL.GL_TEXTURE_2D, GL.glGenTextures(1))
+        compat.set_texture_clamp(True, False)
+        assert self._wraps() == (GL.GL_CLAMP, GL.GL_REPEAT)
+        compat.set_texture_clamp(False, True)
+        assert self._wraps() == (GL.GL_CLAMP, GL.GL_CLAMP)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+
+
 class TestTextureEnvironment:
     def _env(self, name):
         return int(GL.glGetTexEnviv(GL.GL_TEXTURE_ENV, name))

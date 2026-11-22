@@ -147,6 +147,8 @@ class TextureObject(Protocol):
     layers: int
     mip_levels: int
     format: Optional[TextureFormat]
+    #: The description ``set_sampling`` last applied, which a caller compares to skip a call that would change nothing.
+    sampling: Optional[SamplerDescription]
 
     def bind(self, unit: Optional[int] = None) -> None: ...
     def unbind(self, unit: Optional[int] = None) -> None: ...
