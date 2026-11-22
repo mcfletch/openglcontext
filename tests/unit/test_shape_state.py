@@ -10,8 +10,10 @@ frame made. None of it needs GL.
 import numpy as np
 import pytest
 from PIL import Image
+from vrml import protofunctions
 
 from OpenGLContext import frustum, lighting
+from OpenGLContext.loaders.loader import Loader
 from OpenGLContext.passes import quality, shapestate
 from OpenGLContext.passes._flat import FlatPass
 from OpenGLContext.passes.instancing import GroupMemo, build_instance_groups
@@ -74,6 +76,26 @@ def test_the_state_follows_every_input_it_is_made_from():
     ], fresh=lambda: _summary(shapestate.ShapeState(shape)))
 
 
+def test_the_state_of_a_shape_with_a_prototype_appearance_follows_its_body():
+    """A prototype instance stands for the first node of its body, whose fields the state is made from"""
+    scene = Loader.loads(b'''#X3D V4.0 utf8
+PROFILE Full
+PROTO Paint [ inputOutput SFColor tint 1 0 0 ] {
+  Appearance { material PhysicalMaterial { baseColor IS tint } } }
+Shape { appearance Paint { tint 0 0 1 } geometry Box { } }
+''', 'paint.x3dv')
+    shape = scene.children[0]
+    body = protofunctions.stands_for(shape.appearance)
+    assert body is not shape.appearance
+    assert shapestate.state_of(shape).sort_fixed is not None
+    texture = _texture()
+    check_memo_inputs(lambda: _summary(shapestate.state_of(shape)), [
+        ('body.alphaMode', lambda: setattr(body, 'alphaMode', 'BLEND')),
+        ('body.alphaMode, cleared', lambda: setattr(body, 'alphaMode', 'OPAQUE')),
+        ('body.texture', lambda: setattr(body, 'texture', texture)),
+    ], fresh=lambda: _summary(shapestate.ShapeState(shape)))
+
+
 def test_a_node_the_shapes_fields_hold_is_watched():
     """The material is two nodes below the shape, and setting one of its fields reaches the shape's state"""
     shape = _sphere()
@@ -107,6 +129,22 @@ def test_a_shape_that_has_gone_leaves_nothing_behind():
     assert held in cache.CACHE
     del shape
     gc.collect()
+    assert held not in cache.CACHE
+
+
+def test_a_state_does_not_keep_the_scene_its_shape_is_in():
+    import gc
+    import weakref
+
+    from vrml import cache
+    scene = basenodes.sceneGraph(children=[_sphere()])
+    shape = scene.children[0]
+    shapestate.state_of(shape)
+    held = id(shape)
+    gone = weakref.ref(scene)
+    del scene, shape
+    gc.collect()
+    assert gone() is None
     assert held not in cache.CACHE
 
 

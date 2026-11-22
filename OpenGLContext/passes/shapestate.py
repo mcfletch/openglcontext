@@ -108,7 +108,7 @@ class ShapeState:
     shape is drawn into the shadow maps.
     """
 
-    __slots__ = ('batch', 'casts', 'drawing', 'environment', 'origin', 'probes', 'root', 'scatters', 'sort_fixed',
+    __slots__ = ('batch', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
                  'transmissive')
 
     def __init__(self, shape: Any) -> None:
@@ -116,7 +116,6 @@ class ShapeState:
         self.batch: dict[Hashable, tuple[Any, bool]] = {}
         #: ``(ask, answer)`` pairs asked on every read: what a field does not say (an image loading).
         self.probes: list[tuple[Callable[[], Any], Any]] = []
-        self.root = protofunctions.root(shape)
         geometry = shape.geometry
         appearance = shape.appearance
         self.drawing = bool(_standing(geometry))
@@ -219,6 +218,7 @@ def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]
 
     appearance = _standing(appearance)
     if appearance:
+        appearance = protofunctions.stands_for(appearance)
         if type(appearance).sortKey is not Appearance.sortKey:
             return None
         if _alpha_mode(appearance) == 'BLEND' or appearance.blendMode:

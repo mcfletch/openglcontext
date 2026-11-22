@@ -111,3 +111,18 @@ class TestNodesOutsideTheScene:
         elsewhere = Group(children=[])
         watcher.onChildRemove(elsewhere, Shape(geometry=Box()))
         assert watcher.nodePaths == before
+
+    def test_a_node_elsewhere_is_not_asked_for_its_rendered_children(self, watched) -> None:
+        """A node of a scene still being read may not be ready to answer"""
+        watcher, scene, subtrees = watched
+        asked = []
+
+        class Elsewhere(Group):
+            def renderedChildren(self, *args, **named):
+                asked.append(self)
+                return super().renderedChildren(*args, **named)
+
+        elsewhere = Elsewhere(children=[Shape(geometry=Box())])
+        watcher.onChildAdd(elsewhere, elsewhere.children[0])
+        watcher.onChildRemove(elsewhere, elsewhere.children[0])
+        assert asked == []

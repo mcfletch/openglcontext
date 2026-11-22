@@ -480,15 +480,24 @@ class SGObserver( object ):
         if pending:
             self.purge()
     def onChildAdd( self, sender: Any, value: Any ) -> None:
-        """Sender has a new child named value"""
-        if hasattr( sender, 'renderedChildren' ):
-            children = sender.renderedChildren()
-            if value in children:
-                for path in list( self.nodePaths.get( sender, () ) ):
+        """Sender has a new child named value
+
+        Every pass is told of every node's new children, whichever scene the
+        node is in; one that holds no path to `sender` leaves it alone, since
+        asking it for its rendered children can build what a node of another
+        scene, still being read, is not ready to answer.
+        """
+        paths = list( self.nodePaths.get( sender, () ) )
+        if paths and hasattr( sender, 'renderedChildren' ):
+            if value in sender.renderedChildren():
+                for path in paths:
                     self.integrate( value, path )
     def onChildRemove( self, sender: Any, value: Any ) -> None:
-        """Invalidate all paths where sender has value as its child IFF child no longer in renderedChildren"""
-        if hasattr( sender, 'renderedChildren' ):
+        """Invalidate all paths where sender has value as its child IFF child no longer in renderedChildren
+
+        A sender this pass holds no path to is left alone, as in :meth:`onChildAdd`.
+        """
+        if self.nodePaths.get( sender ) and hasattr( sender, 'renderedChildren' ):
             children = sender.renderedChildren()
             if value not in children:
                 for path in self.nodePaths.get( sender, () ):

@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 from OpenGLContext import frustum
-from OpenGLContext.passes import _flat, flatcore, multiviewpass, pbrpass, renderpass, tonemapping
+from OpenGLContext.passes import _flat, flatcore, pbrpass, renderpass, tonemapping
+from OpenGLContext.render import state as render_state
 from OpenGLContext.scenegraph.instancedgl import DEFAULT_FOG, frame_fog
 from OpenGLContext.scenegraph import basenodes
 
@@ -22,6 +23,7 @@ def _pass(count=3):
     passing = flatcore.FlatPass.__new__(flatcore.FlatPass)
     _flat.SGObserver.__init__(passing, basenodes.sceneGraph(children=moves), [])
     passing.frustum = frustum.Frustum(planes=np.zeros((0, 4), 'f'))
+    passing.moves = moves
     return passing
 
 
@@ -38,7 +40,10 @@ class TestTheFramesWalk:
         with passing.drawingFrame():
             walked = passing.gatherPaths()
         assert passing.frameState is None
-        assert passing.frameGather() is not walked
+        passing.moves[0].translation = (9.0, 0, 0)
+        found = passing.frameGather()
+        assert found is not walked
+        assert found.matrices[0][3][0] == 9.0
 
     def test_a_frame_that_raises_lets_it_go_as_well(self):
         passing = _pass()
@@ -50,16 +55,26 @@ class TestTheFramesWalk:
 
     def test_outside_a_frame_every_asking_walks_the_scene(self):
         passing = _pass()
-        assert passing.frameGather() is not passing.frameGather()
+        before = passing.frameGather()
+        passing.moves[0].translation = (9.0, 0, 0)
+        after = passing.frameGather()
+        assert after is not before
+        assert after.matrices[0][3][0] == 9.0
 
     def test_giving_the_views_back_leaves_the_walk_for_the_rest_of_the_frame(self, monkeypatch):
         """What the legacy pick path does part-way through a frame."""
         passing = _pass()
-        # Patched where the calls are made: `finishViews` reads the names in
-        # its own module, and a real `glDisable` with no context is a no-op on
-        # one platform's GL and an invalid operation on another's.
-        monkeypatch.setattr(multiviewpass, 'glDisable', lambda *_args: None)
-        monkeypatch.setattr(multiviewpass, 'glViewport', lambda *_args: None)
+        # Recorded in place of the context's pipeline state: with no context a
+        # real call is a no-op on one platform's GL and an invalid operation
+        # on another's.
+        issued = []
+
+        class _Cache:
+            def set_scissor_test(self, enabled):
+                issued.append(('scissor', enabled))
+
+        monkeypatch.setattr(render_state, 'cache', _Cache)
+        monkeypatch.setattr(render_state, 'set_viewport', lambda *rect: issued.append(('viewport', rect)))
 
         class _Context:
             def getViewPort(self):
@@ -69,6 +84,7 @@ class TestTheFramesWalk:
         with passing.drawingFrame():
             walked = passing.gatherPaths()
             passing.finishViews()
+            assert issued == [('scissor', False), ('viewport', (0, 0, 64, 48))]
             assert passing.frameGather() is walked
 
 

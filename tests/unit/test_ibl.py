@@ -167,10 +167,10 @@ class TestLoadEquirectHDR:
 
 class TestGLContextPresent:
     def test_absent_context_when_query_raises(self, monkeypatch):
-        def boom(_enum):
+        def boom(cls, *_args, **_named):
             raise RuntimeError("no current context")
 
-        monkeypatch.setattr(ibl, 'glGetString', boom)
+        monkeypatch.setattr(RenderCapabilities, 'detect', classmethod(boom))
         assert ibl._gl_context_present() is False  # noqa: SLF001 the context check the capability probe defers on
 
 

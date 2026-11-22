@@ -55,6 +55,12 @@ MESH_KEY = 'hanim-deformed-mesh'
 CHANNELS_KEY = 'hanim-channels'
 
 
+#: The fields of a humanoid its rig is read from.
+RIG_FIELDS = ('skeleton', 'joints', 'skinCoord', 'skinNormal', 'skinBindingCoords',
+              'skinBindingNormals', 'jointBindingPositions', 'jointBindingRotations',
+              'jointBindingScales', 'displacers', 'motions', 'motionsEnabled', 'children')
+
+
 #: What a joint draws of its children (ISO/IEC 19775-1, 26.3.3).
 _JOINT_CHILDREN = (x3d.HAnimJoint, x3d.HAnimSegment, x3d.HAnimSite)
 
@@ -188,12 +194,10 @@ class Rig:
     def __init__(self, humanoid: HAnimHumanoid) -> None:
         self.chain: list[tuple[Any, int]] = []
         self.placed: set[Any] = set()
-        #: (node, field name) the rig is read from.
-        self.structure: list[tuple[Any, str]] = [
-            (humanoid, name) for name in (
-                'skeleton', 'joints', 'skinCoord', 'skinNormal', 'skinBindingCoords',
-                'skinBindingNormals', 'jointBindingPositions', 'jointBindingRotations',
-                'jointBindingScales', 'displacers', 'motions', 'motionsEnabled', 'children')]
+        #: (node, field name) the rig is read from, apart from the humanoid's own
+        #: fields (:data:`RIG_FIELDS`): the humanoid keeps this rig in vrml's cache,
+        #: and a rig holding the humanoid would keep it, and the cache entry, for good.
+        self.structure: list[tuple[Any, str]] = []
         #: (node, field name) the pose is read from.
         self.posing: list[tuple[Any, str]] = []
         for root in humanoid.skeleton:
@@ -302,7 +306,20 @@ class Deformer:
     mesh is built once for a rig and posed when the pose changes.
     """
 
-    coord: Any = None
+    _coord: Optional['weakref.ref[Any]'] = None
+
+    @property
+    def coord(self) -> Any:
+        """The coordinates this deforms; None once they have gone
+
+        Held weakly: the registry of deformers is keyed on the coordinates, and
+        a deformer holding them would keep its own entry, and them, for good.
+        """
+        return None if self._coord is None else self._coord()
+
+    @coord.setter
+    def coord(self, value: Any) -> None:
+        self._coord = None if value is None else weakref.ref(value)
 
     def structure(self) -> Any:
         """What the meshes are built from; another object once that changes"""
@@ -563,6 +580,8 @@ class HAnimHumanoid(Placed, x3d.HAnimHumanoid):
             return found
         found = Rig(self)
         holder = cache.CACHE.holder(self, found, RIG_KEY)
+        for name in RIG_FIELDS:
+            holder.depend(self, name)
         for item, name in found.structure:
             holder.depend(item, name)
         stale = cache.CACHE.getHolder(self, POSE_KEY)
