@@ -1243,6 +1243,25 @@ within 4 of 255 except at the texels of a cutout's edge, where a pixel is in on 
 lock, median of the run medians, GL then WebGPU): 60,000 cards 0.97 and 1.04 ms, 20,000 clumps 0.90 and 0.85 ms, 3,000 trees 0.92 and 0.86 ms, and the trees with a sun
 shadow 2.55 and 1.73 ms.
 
+.. _webgpu-particles:
+
+Particles
+^^^^^^^^^
+
+``ParticleEmitter`` and X3D's ``ParticleSystem`` (every ``geometryType`` but GEOMETRY, whose copies of the geometry are drawn as shapes) are drawn by
+``passes/webgpuparticles.py`` with ``shaders/particles.wgsl``, which follows ``particle.vert`` and ``particle.frag``.  The node simulates as it does on
+GL, from its draw, and the living particles are the rows of its pool: one instanced draw of a quad strip for a sprite or a quad, of two vertices for a line, or of a
+quad of ``size`` pixels for a point (WebGPU has no point size; the attenuation and the least and most size of ``PointProperties`` apply as they do on GL), and a strip
+across a line wider than a pixel.  The particle is its texture, a soft round dot or its flat colour, times its colour between the two ends of its life, with the
+texture's frames and transform, and a fragment at or below the alpha cutoff is discarded.  A system whose Material is lit by X3D's rules is shaded by X3D's Phong equation under the
+frame's lights (``NodeFrame.lights``), a quad along its +z and a sprite facing the viewer.  An additive or alpha-blended system is depth tested and writes no depth and is ordered
+farthest first with the blended shapes; an opaque system writes depth.  A system's rows are written once a frame however many parts the frame draws.
+
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96 on llvmpipe and lavapipe): thirteen engine and X3D scenes (additive, alpha-blended and ramped sprites, a
+system in a transform, textured sprites, sprites before a box, quads, translucent sprites, quads under a point light, a texture and a moved texture, points, wide lines) are
+within 6 of 255 (a mean under 0.2), and nine are within 1.  Lines one pixel wide, which the two rasterisers light differently along a diagonal, are compared as coverage.  On the Radeon 8060S (1280 by 720, 20,000 additive
+sprites, five alternating runs under the bench lock, median of the run medians): 3.00 ms on GL and 2.88 ms on WebGPU.
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
@@ -1252,9 +1271,9 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
 ``LightGrid``, planar reflections, water, impostors, levels of detail and the material extensions (:ref:`webgpu-skinning`, :ref:`webgpu-local-state`,
 :ref:`webgpu-mirrors`, :ref:`webgpu-water`, :ref:`webgpu-lod`).  What a WebGPU frame leaves out, and why:
 
-* Layers that make GL objects of their own (particles, volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
+* Layers that make GL objects of their own (volumes, splats: the nodes with ``ensure_gl``) draw through programs, buffers
   and instancing of their own, so a draw of one is a renderer of its own in WGSL and not a change to the lit shader (:ref:`webgpu-nodes`).  Terrain
-  and vegetation have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
+  vegetation and particles have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`).  A particle system is not clipped by ``ClipPlane`` nodes.  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text, the layers that have a
   renderer, and skips the rest.
 * The overlay UI and a view's chrome (``ViewStyle.grid``, the splitters, the names): ``ui/draw.py`` is a batcher over a GL program of its own, and the
   views' chrome is drawn by it.

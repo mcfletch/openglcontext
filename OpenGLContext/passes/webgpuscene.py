@@ -926,6 +926,8 @@ class Walked:
     zones: list[Any] = field(default_factory=list)
     #: The paths of the scene's LOD nodes, whose levels a frame chooses before it gathers what to draw.
     levelled: list[Any] = field(default_factory=list)
+    #: The layer nodes that are not geometry of a shape (a particle emitter) and have a WebGPU renderer, with their paths.
+    layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -948,7 +950,7 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Ite
 _KINDS: dict[type, Optional[str]] = {}
 
 #: The lists of :class:`Walked` whose entries are ``(node, path)`` and not the path alone.
-_WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights'})
+_WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights', 'layers'})
 
 
 def _kind_of(cls: type) -> Optional[str]:
@@ -965,7 +967,9 @@ def _kind_of(cls: type) -> Optional[str]:
             ('lights', nodetypes.Light)):
         if issubclass(cls, kind):
             return name
-    return None
+    from OpenGLContext.passes import webgpunodes
+
+    return 'layers' if webgpunodes.drawer_class_of(cls) is not None else None
 
 
 def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:

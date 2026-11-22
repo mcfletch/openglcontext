@@ -1573,6 +1573,10 @@ class WebGPUPass:
         if not self._capturing:
             self._hidden = self._zones.hidden_at(self._zones.camera_point()) if self._zones else frozenset()
         draws = self.shape_draws(device, walked.shapes, model_view)
+        for layer, path in walked.layers:
+            if not getattr(layer, 'drawsNothing', lambda: False)():
+                self._node_shapes.append((layer, path, layer))
+                self._bounded = self._bounded and self.has_bounds(layer)
         self._sources = None
         self._flip_winding = False
         if self._bounded:
@@ -1611,7 +1615,7 @@ class WebGPUPass:
             shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, window_height=window[1])
+            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1])
         layered = self.node_draws(device, node_frame)
         solid = sky_draws + opaque + [each for each in layered if not each.blended]
         blended.extend(each for each in layered if each.blended)

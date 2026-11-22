@@ -104,6 +104,8 @@ class NodeFrame:
     serial: int = 0
     #: Whether the frame is drawn as linear HDR for the bloom composite to tone-map.
     hdr: bool = False
+    #: The frame's lights in eye space (``webgpuscene.LightRecord``), the headlight last, for a layer that is lit by X3D's rules.
+    lights: Sequence[Any] = ()
     #: The height of the window the frame is drawn into, which a fragment's position is counted from the bottom of.
     window_height: int = 0
     _planes: Optional[np.ndarray] = None
@@ -251,3 +253,5 @@ register('OpenGLContext.scenegraph.terrain.ground.GroundPatch', 'OpenGLContext.p
 register('OpenGLContext.scenegraph.vegetation.billboards.InstancedBillboards', 'OpenGLContext.passes.webgpuvegetation:BillboardDrawer')
 register('OpenGLContext.scenegraph.vegetation.clumps.InstancedClumps', 'OpenGLContext.passes.webgpuvegetation:ClumpDrawer')
 register('OpenGLContext.scenegraph.vegetation.nearmesh.InstancedMeshLOD', 'OpenGLContext.passes.webgpuvegetation:MeshDrawer')
+register('OpenGLContext.scenegraph.particles.ParticleEmitter', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
+register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')

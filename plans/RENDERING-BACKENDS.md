@@ -1248,3 +1248,9 @@ every slot (`NodeDraw.compute`), and the render pass draws indirect. The cull is
 parity scenes: within 4 of 255 except up to 120 pixels (250 for trees) at the edge of a cutout. Radeon 8060S, 1280 by 720, three alternating runs: 60,000 cards GL 0.97
 ms, WebGPU 1.04; 20,000 clumps 0.90 and 0.85; 3,000 trees 0.92 and 0.86; the trees with a sun shadow 2.55 and 1.73.
 `InstancedMeshLOD.species_parts` reads a species' arrays for both APIs.
+
+Increment 2026-11-22 (particles, branch `wgpu-layers`): `ParticleEmitter` and X3D's `ParticleSystem` draw through `passes/webgpuparticles.py` and `shaders/particles.wgsl`
+(sprites, quads, lines, points as quads of their pixels, wide lines, texture frames and transform, X3D's Phong lighting under `NodeFrame.lights`). A layer node that is not
+the geometry of a shape is found by the walk (`Walked.layers`). Fifteen parity scenes: within 6 of 255 (a mean under 0.2), nine within 1, one pixel lines compared as coverage.
+Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. Not done: `ClipPlane` on a system.
+`particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.

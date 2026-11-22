@@ -10,6 +10,8 @@ particles it has. The simulation (``OpenGLContext.scenegraph.particlesim``)
 is numpy arrays stepped as whole arrays and uses no OpenGL, so it can be
 driven and tested without a window. X3D's ParticleSystems component is drawn
 by the same simulation and renderer (:ref:`x3d-particles`).
+The draw is the GL renderer's, or on ``api='webgpu'`` the WebGPU one
+(:ref:`webgpu-particles`); both read the same pool.
 
 .. figure:: images/demos/particles_effects.jpg
    :alt: Fire, smoke, sparks and an explosion burning side by side in the dark

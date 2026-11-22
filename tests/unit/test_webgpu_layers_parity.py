@@ -11,7 +11,7 @@ import pytest
 
 from OpenGLContext.testing.glcontext import api_unavailable
 from tests.unit import webgpu_layer_scenes as scenes
-from tests.unit.test_webgpu_parity import MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE, render
+from tests.unit.test_webgpu_parity import MAX_DIFFERENCE, MAX_MEAN, MAX_SHARE_OVER_ONE, assert_the_wires_match, render
 
 #: Scenes whose pictures differ more than the default allows, as (largest difference, mean, share of pixels over 1).
 class Tolerance(NamedTuple):
@@ -33,6 +33,11 @@ MINIFIED = Tolerance(10, 2.5, 0.75)
 CUTOUTS = Tolerance(4, 1.2, 0.25, 100)
 TOLERANCE: dict[str, Tolerance] = {name: MINIFIED for name in scenes.SCENES if name.startswith('terrain')}
 TOLERANCE['terrain close to the ground'] = Tolerance(3, 0.3, 0.02)
+#: Blended particles are summed over a few overlapping quads whose edges the two rasterisers cover alike, so they match to 6.  A line one pixel wide is
+#: lit by the diamond-exit rule on GL and by Vulkan's own on WebGPU, so its pixels are compared as coverage (``WIRES``).
+PARTICLES = Tolerance(6, 0.2, 0.05)
+TOLERANCE.update({name: PARTICLES for name in scenes.PARTICLES})
+WIRES = {'streaks', 'x3d lines'}
 TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
 #: A tree's foliage is many small cutouts, so there are more edge pixels.
 TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})
@@ -56,6 +61,8 @@ def test_the_picture_matches_desktop_gl(name):
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert desktop.any(), 'the desktop picture is empty'
     assert webgpu.any(), 'the WebGPU picture is empty: the scene draws nothing on WebGPU'
+    if name in WIRES:
+        return assert_the_wires_match(name, desktop, webgpu)
     tolerance = TOLERANCE.get(name, Tolerance())
     difference = np.abs(desktop - webgpu).max(axis=2)
     over = int((difference > tolerance.largest).sum())

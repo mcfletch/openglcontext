@@ -295,6 +295,153 @@ VEGETATION = {
 }
 
 
+# -- particles ----------------------------------------------------------------------------------------
+
+class FrozenClock:
+    """A particle system's clock that never advances, so both APIs draw the particles the burst made."""
+
+    def step(self, now):
+        return 0.0
+
+
+def emitter(**named):
+    """A burst of particles over a square, frozen where it started: the emitter's source is a point and the speed throws them apart."""
+    from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+    settings = dict(rate=0.0, burst=80, lifetime=100.0, lifetimeVariation=0.0, speed=0.0, spread=3.1, gravity=(0, 0, 0),
+                    size=0.6, endSize=0.6, sizeVariation=0.4, seed=11, spin=1.0, spinVariation=1.0)
+    settings.update(named)
+    node = ParticleEmitter(**settings)
+    node._clock = FrozenClock()
+    # A burst at a few places, so that the particles are spread about the view.
+    for x, y in ((-2.0, 1.0), (1.5, -0.5), (0.0, 2.0)):
+        node.burst_at((x, y, 0.0), count=settings['burst'] // 3)
+    pool = node.pool
+    pool.age[:pool.live] = np.linspace(0.0, 90.0, pool.live)
+    return node
+
+
+def particle_view(distance=9.0):
+    return basenodes.Viewpoint(position=(0, 0.5, distance), fieldOfView=0.9)
+
+
+def additive_sprites():
+    return [particle_view(), emitter(blending='additive')]
+
+
+def alpha_sprites():
+    return [particle_view(), lit(basenodes.Box(size=(5, 1, 1)), (0.3, 0.3, 0.9)), emitter(blending='alpha', alpha=0.8, endAlpha=0.2)]
+
+
+def ramped_sprites():
+    return [particle_view(), emitter(blending='alpha', colorKey=[0, 1], colorRamp=basenodes.Color(color=[(0, 1, 0), (1, 0, 0)]), size=0.5, endSize=1.1)]
+
+
+def streaks():
+    return [particle_view(), emitter(shape='line', blending='alpha', size=1.2, endSize=1.2, speed=0.5)]
+
+
+def textured_sprites():
+    path = leaf_texture('sprite')
+    return [particle_view(), emitter(blending='alpha', texture=path, size=1.0, endSize=1.0)]
+
+
+def sprites_in_front_of_a_box():
+    return [particle_view(), lit(basenodes.Box(size=(2, 2, 2)), (0.6, 0.3, 0.2)), sun(), emitter(blending='additive')]
+
+
+def sprites_of_a_local_system():
+    node = emitter(worldSpace=False, burst=30)
+    return [particle_view(), basenodes.Transform(translation=(1.0, -1.0, 0.5), rotation=(0, 0, 1, 0.5), children=[node])]
+
+
+def x3d_document(system, scene=''):
+    from OpenGLContext.loaders.loader import Loader
+
+    text = '<X3D version="4.0"><Scene><NavigationInfo headlight="false"/><Viewpoint position="0 0 9" fieldOfView="0.9"/>%s%s</Scene></X3D>' % (scene, system)
+    return Loader.loads(text.encode('utf-8'), 'scene.x3d')
+
+
+SYSTEM = ('<ParticleSystem geometryType="%s" particleSize="%s" maxParticles="6" particleLifetime="100" lifetimeVariation="0">%s'
+          '<ExplosionEmitter containerField="emitter" speed="0"/></ParticleSystem>')
+RED = '<Appearance><Material diffuseColor="1 0 0" transparency="%s"/>%s</Appearance>'
+
+
+LIGHT = '<DirectionalLight direction="0 0 -1"/>'
+
+
+def x3d_quads():
+    return x3d_document(SYSTEM % ('QUAD', '3 3', RED % ('0', '')), LIGHT)
+
+
+def x3d_translucent_sprites():
+    return x3d_document(SYSTEM % ('SPRITE', '3 3', RED % ('0.5', '')), LIGHT)
+
+
+def x3d_quads_under_a_point_light():
+    material = '<Appearance><Material diffuseColor="0.8 0.8 0.2" specularColor="1 1 1" shininess="0.5"/></Appearance>'
+    return x3d_document(SYSTEM % ('QUAD', '5 5', material), '<PointLight location="2 2 3" color="0.4 0.7 1"/><DirectionalLight direction="0 -1 -1" intensity="0.4"/>')
+
+
+def x3d_textured_quads():
+    texture = '<PixelTexture image="2 2 3 0xFF0000 0x00FF00 0x0000FF 0xFFFF00"/>'
+    return x3d_document(SYSTEM % ('QUAD', '4 4', '<Appearance>%s</Appearance>' % texture))
+
+
+def x3d_moved_texture():
+    texture = '<PixelTexture image="2 1 3 0xFF0000 0x00FF00"/><TextureTransform translation="0.5 0"/>'
+    return x3d_document(SYSTEM % ('QUAD', '4 4', '<Appearance>%s</Appearance>' % texture))
+
+
+def x3d_points():
+    return x3d_document(SYSTEM % ('POINT', '1 1', '<Appearance><Material emissiveColor="0 1 0" diffuseColor="0 1 0"/>'
+                                  '<PointProperties pointSizeScaleFactor="12" pointSizeMinValue="1" pointSizeMaxValue="30" '
+                                  'attenuation="1 0 0"/></Appearance>'))
+
+
+def streaks_of_a_system(width):
+    """Six particles of a LINE system, placed by hand with velocities that point their lines, and a system that does not step them."""
+    from OpenGLContext.scenegraph.x3dparticles import ParticleSystem
+
+    properties = basenodes.LineProperties(linewidthScaleFactor=width, applied=True) if width > 1 else None
+    appearance = basenodes.Appearance(material=basenodes.Material(emissiveColor=(1, 1, 0), diffuseColor=(1, 1, 0)), lineProperties=properties)
+    system = ParticleSystem(geometryType='LINE', particleSize=(4.0, 4.0), maxParticles=6, particleLifetime=100.0, appearance=appearance)
+    positions = np.array([(-2.5, 1.5, 0), (-1.0, -1.5, 0), (0.5, 1.0, 0), (2.0, -1.0, 0), (3.0, 2.0, 0), (-3.0, -2.0, 0)], np.float32)
+    # A line of one pixel is axis-aligned, where the two rasterisers' rules for a line's pixels agree.
+    velocities = np.array([(1, 0, 0), (0, 1, 0), (0, 1, 0), (1, 0, 0), (1, 0, 0), (0, 1, 0)] if width <= 1
+                          else [(1, 1, 0), (1, -1, 0), (0, 1, 0), (1, 0.2, 0.5), (-1, 1, 0), (1, 0, 0)], np.float32)
+    system.pool.spawn(positions, velocities, lifetime=100.0)
+    system.advance = lambda now: True
+    return [particle_view(), system]
+
+
+def x3d_wide_lines():
+    return streaks_of_a_system(6)
+
+
+def x3d_thin_lines():
+    return streaks_of_a_system(1)
+
+
+PARTICLES = {
+    'additive sprites': additive_sprites,
+    'alpha sprites over a box': alpha_sprites,
+    'sprites by a colour ramp': ramped_sprites,
+    'streaks': streaks,
+    'textured sprites': textured_sprites,
+    'sprites in front of a box': sprites_in_front_of_a_box,
+    'sprites of a system in a transform': sprites_of_a_local_system,
+    'x3d quads': x3d_quads,
+    'x3d translucent sprites': x3d_translucent_sprites,
+    'x3d quads under a point light': x3d_quads_under_a_point_light,
+    'x3d textured quads': x3d_textured_quads,
+    'x3d quads with a moved texture': x3d_moved_texture,
+    'x3d points': x3d_points,
+    'x3d wide lines': x3d_wide_lines,
+    'x3d lines': x3d_thin_lines,
+}
+
+
 SCENES = {
     'terrain of one layer': one_layer,
     'terrain of two layers': two_layers,
@@ -309,6 +456,7 @@ SCENES = {
 }
 
 SCENES.update(VEGETATION)
+SCENES.update(PARTICLES)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}
 SCENES['terrain with the hill curve'] = two_layers
