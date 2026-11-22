@@ -516,6 +516,42 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    with `forget()`.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.
 8. Compatibility profile into `backends/gl/compat/`.
+   Landed on branch `backends-compat`. `render/compat.py` is the protocol (`Compat`, 77 verbs) and the enums that
+   name what a verb acts on (`Face`, `MatrixStack`, `Primitive`, `ArrayKind`, `Feature`, `StateGroup`,
+   `MaterialComponent`, `Light`, `TextureGeneration`, `TextureFunction`, `TextureSource`, `TextureCombine`), with no
+   API constant in it; `backends/gl/compat/` implements it in six modules (`matrices`, `state`, `lighting`,
+   `texturing`, `immediate`, `lists`) and `GLBackend.compat` holds the one object. `GLESBackend.compat` raises
+   `DeviceUnavailable` naming the missing pipeline; the WebGPU backend has no `compat`, and `render.compat.of(backend)`
+   raises the same for it. `FlatPass.compat` (a cached property) finds the context backend's verbs once, and a node
+   reads `render.compat.of_mode(mode)`, which answers `mode.compat` or the current backend's verbs for a call with no
+   pass. The groups: matrix stacks (transform, texture transform, billboard, framed, node path, view platform, atlas,
+   `doInChildMatrix`, frustum, polygon sort, screen-space text), lights and materials (`Light.Light` takes a light
+   number, and reads `GL_LIGHT0 + n` as `n`; four materials use `set_material`), display lists (`DisplayList` holds
+   the verbs of its context), client-array geometry (`ArrayGeometry`, `IndexedPolygons`, `Extrusion`, NURBS surface
+   and curve, `PBRMesh`'s legacy draw, `PointSet`, `Teapot`, `SphereBackground`, `drawCube`), immediate mode (`Gear`,
+   `IndexedLineSet`, the bounding-box debug draw, the view grid, the volume pick box, polygonal text, `Text` quads,
+   `PillowTextFont`'s fixed path and `ShaderBitmapFont`'s), the font families (GLUT bitmap fonts named without their
+   prefix, GLUT's teapot, GLE contours, WGL glyphs, the wx and pygame pixel lists), and the texture environment
+   (appearance, image, multi, cube map, 3D and rendered textures, texture projectors, `TextureGeneration` for
+   `texgen.fixed_function`), clip planes, `Shape`'s lighting, hatch and generated coordinates. A loop that made a Python
+   call for each vertex is one `draw_immediate(primitive, positions, normals, colors, texcoords)` that loops in the
+   backend. `PolygonMode`, `FrontFace` (for `set_cull_state`) and `IndexFormat.component_type` name constants three
+   shader-path callers took from `OpenGL.GL`. `tools/gl_surface.py` went from 648 calls in 109 modules to 51 in 63; every
+   call left is not fixed-function (`glGetString`, `glGetIntegerv`, `glTexParameteri`, `glDisablei`, the window
+   systems' `glHandle`) and is seam 7's. The banned-import list lost 46 modules, and `boundary_violations` reports a
+   fixed-function call (`FIXED_FUNCTION` names them) anywhere but `backends/gl/compat`. Not moved, because each also
+   holds shader-path constants or calls: `scenegraph/{imagetexture,pbrmesh,pointset,winding}.py`,
+   `multiview/grid.py` and `passes/{_flat,instancing}.py`.
+   Cost, CPU frame time of `OnDraw` on llvmpipe at 1280 by 720 (median of five alternating runs against `1644a724`),
+   150, 500 and 1500 spheres, base and new: 7.15 and 8.16 ms (eight more alternating runs of the 150 scene read 8.05
+   and 8.20, inside the 7.3 to 9.1 spread of either tree), 17.17 and 17.18 ms, 42.36 and 42.35 ms. The core and ES
+   paths make no compat call. Compatibility profile, 640 by 480, median of three: 30 gears (display lists) 1.28 and
+   1.27 ms, 20 teapots 27.22 and 26.56 ms, 60 indexed face sets 1.37 and 1.49 ms, 3000 points, 200 lines and five
+   texts 1.02 and 1.09 ms. 203 scripts of `tests/` and `tests/tutorials` run under `OPENGLCONTEXT_PROFILE=compatibility`
+   on offscreen EGL: 162 captures, each pixel-identical to the tree before the seam (two scripts that read
+   `GL_LIGHT0` and the pygame font pixel list drew wrong until the light number and the pixel dimensions were
+   corrected); the GLUT, wx and WGL scripts cannot run here, so those font verbs are checked against the calls
+   they replace and not by a picture.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
 
 The WebGPU gaps that remain (vegetation, terrain, particles, volumes, Gaussian splats, the

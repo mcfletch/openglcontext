@@ -68,6 +68,33 @@ class TestBackendsThatHaveNoFixedFunction:
         with pytest.raises(DeviceUnavailable, match='bare backend'):
             render_compat.of(Bare())
 
+    def test_a_pass_holds_the_verbs_of_its_contexts_backend(self):
+        from types import SimpleNamespace  # noqa: PLC0415 kept with its use
+
+        from OpenGLContext.passes import _flat  # noqa: PLC0415 kept with its use
+
+        fake = _flat.FlatPass.__new__(_flat.FlatPass)
+        fake.context = SimpleNamespace(backend=for_api('gl'))
+        assert fake.compat is for_api('gl').compat
+        assert fake.compat is fake.compat
+        assert render_compat.of_mode(fake) is fake.compat
+
+    def test_a_pass_on_a_backend_without_the_pipeline_refuses(self):
+        from types import SimpleNamespace  # noqa: PLC0415 kept with its use
+
+        from OpenGLContext.passes import _flat  # noqa: PLC0415 kept with its use
+
+        fake = _flat.FlatPass.__new__(_flat.FlatPass)
+        fake.context = SimpleNamespace(backend=for_api('gles'))
+        with pytest.raises(DeviceUnavailable, match='fixed-function'):
+            fake.compat  # noqa: B018 the property raises
+        with pytest.raises(DeviceUnavailable, match='fixed-function'):
+            render_compat.of_mode(fake)
+
+    def test_a_call_with_no_pass_asks_the_current_backend(self, compat):
+        assert render_compat.of_mode(None) is compat
+        assert render_compat.current() is compat
+
     def test_primitive_reads_numbers_the_polygon_sides_field_uses(self):
         assert render_compat.Primitive.of(8) is Primitive.QUAD_STRIP
         assert render_compat.Primitive.of(Primitive.QUADS) is Primitive.QUADS
