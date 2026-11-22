@@ -252,9 +252,9 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
 
     def _drawShader(self, mode: Any, rows: np.ndarray) -> None:
         """The lines through the pass's per-vertex-colour line program."""
-        import ctypes
-
         from OpenGL import GL as gl
+        from OpenGLContext.render import resources
+        from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
         from OpenGLContext.scenegraph.vertexsemantics import LOC_COLOR, LOC_POSITION
         shader = getattr(mode, 'shader_program', None)
         if shader is None or not shader.use_line():
@@ -264,28 +264,22 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
                                 program=shader.line_program)
             buffers = mode.cache.getData(self, key='grid_gpu')
             if buffers is None:
-                vao, vbo = int(gl.glGenVertexArrays(1)), int(gl.glGenBuffers(1))
-                gl.glBindVertexArray(vao)
-                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, vbo)
+                vao = resources.create_vertex_array()
+                vbo = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.STREAM)
                 stride = rows.strides[0]
-                gl.glEnableVertexAttribArray(LOC_POSITION)
-                gl.glVertexAttribPointer(LOC_POSITION, 3, gl.GL_FLOAT, gl.GL_FALSE,
-                                         stride, None)
-                gl.glEnableVertexAttribArray(LOC_COLOR)
-                gl.glVertexAttribPointer(LOC_COLOR, 3, gl.GL_FLOAT, gl.GL_FALSE,
-                                         stride, ctypes.c_void_p(12))
-                gl.glBindVertexArray(0)
+                vao.attribute(LOC_POSITION, vbo, VertexFormat.FLOAT32X3, stride, 0)
+                vao.attribute(LOC_COLOR, vbo, VertexFormat.FLOAT32X3, stride, 12)
+                vao.unbind()
                 buffers = (vao, vbo)
                 mode.cache.holder(self, buffers, key='grid_gpu')
             vao, vbo = buffers
-            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, vbo)
-            gl.glBufferData(gl.GL_ARRAY_BUFFER, rows.nbytes, rows, gl.GL_STREAM_DRAW)
-            gl.glBindVertexArray(vao)
+            vbo.replace(rows)
+            vao.bind()
             try:
                 gl.glDrawArrays(gl.GL_LINES, 0, len(rows))
             finally:
-                gl.glBindVertexArray(0)
-                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+                vao.unbind()
+                vbo.unbind()
         finally:
             shader.use(lit=True)
 
