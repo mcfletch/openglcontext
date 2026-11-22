@@ -39,7 +39,10 @@ def _names(pass_):
     atlas = pass_._reflection_atlas
     if atlas is not None:
         add('texture', atlas.texture)
-        add('framebuffer', atlas.framebuffer)
+        add('renderbuffer', atlas.depth)
+        add('texture', atlas.kept)
+        for target in (atlas.target, atlas._kept_target):    # noqa: SLF001 the atlas's own GL names are what a release must give back
+            add('framebuffer', getattr(target, 'framebuffer', None))
     timer = pass_._reflection_timer
     if timer is not None:
         for query in timer._queries:
@@ -50,8 +53,13 @@ def _names(pass_):
             add('texture', getattr(probe, attribute, None))
     bloom = pass_._bloom_pass
     if bloom is not None and bloom._targets is not None:
-        add('texture', bloom._targets.scene_tex)
-        add('framebuffer', bloom._targets.scene_fbo)
+        held_targets = bloom._targets
+        add('texture', held_targets.scene_tex)
+        add('renderbuffer', held_targets.depth_rb)
+        for texture in held_targets.ping_tex:
+            add('texture', texture)
+        for target in (held_targets.scene, *held_targets.ping):
+            add('framebuffer', target.framebuffer)
     if bloom is not None and bloom._chain is not None:
         add('program', bloom._chain.composite)
     add('buffer', pass_._viewTable)

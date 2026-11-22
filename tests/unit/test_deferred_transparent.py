@@ -6,28 +6,37 @@ method was a silent no-op, so the shape simply vanished for the frame. It now
 records the shape (with its modelview matrix and path) and the transparent pass
 replays it via `RenderTransparent`.
 
-The drain issues GL state calls, which are monkeypatched to no-ops here so the
-bookkeeping (record → replay → clear) can be checked without a GL context.
+The drain sets blend and depth state through the pass's pipeline cache and loads
+each shape's matrix through its backend's fixed-function verbs.  Both are
+replaced here by recorders, so the bookkeeping (record, replay, clear) is
+checked without a GL context.
 """
-import pytest
+from types import SimpleNamespace
 
-from OpenGLContext.passes import _flat
 from OpenGLContext.passes._flat import FlatPass
 
-_GL_NOOPS = ('glEnable', 'glDisable', 'glBlendFunc', 'glDepthMask',
-             'glDepthFunc')
 
+class _RecordingPipeline:
+    """Stands in for the pass's pipeline state cache"""
 
-def _no_gl(monkeypatch):
-    """The drain's GL calls made no-ops, the matrix load among them"""
-    for name in _GL_NOOPS:
-        monkeypatch.setattr(_flat, name, lambda *_args, **_named: None, raising=False)
-    monkeypatch.setattr(_flat.glstate, 'load_matrix', lambda _matrix: None)
+    def __init__(self):
+        self.blend = []
+        self.depth = []
+
+    def set_blend(self, state):
+        self.blend.append(state)
+
+    def set_depth(self, state):
+        self.depth.append(state)
 
 
 def _bare_pass():
+    """A pass with no context: recorders in place of its pipeline and its matrix verbs"""
     fp = FlatPass.__new__(FlatPass)
     fp._deferredTransparent = []
+    fp.pipeline = _RecordingPipeline()
+    fp.loaded = []
+    fp.__dict__['compat'] = SimpleNamespace(load_matrix=fp.loaded.append)
     return fp
 
 
@@ -49,9 +58,7 @@ class TestAddTransparent:
 
 
 class TestDrain:
-    def test_replays_each_deferred_shape_then_clears(self, monkeypatch):
-        _no_gl(monkeypatch)
-
+    def test_replays_each_deferred_shape_then_clears(self):
         calls = []
 
         class Shape:
@@ -66,17 +73,16 @@ class TestDrain:
         fp._renderDeferredTransparent()
 
         assert calls == ['a', 'b']
+        assert fp.loaded == ['M1', 'M2'], "each shape is drawn with the matrix it was recorded with"
+        assert fp.pipeline.blend[-1] is None, "blending is switched off again after the drain"
         assert fp._deferredTransparent == [], "deferred list must be cleared after draining"
 
-    def test_empty_drain_is_noop(self, monkeypatch):
-        _no_gl(monkeypatch)
+    def test_empty_drain_is_noop(self):
         fp = _bare_pass()
         fp._renderDeferredTransparent()   # must not raise
         assert fp._deferredTransparent == []
 
-    def test_one_failing_shape_does_not_abort_the_rest(self, monkeypatch):
-        _no_gl(monkeypatch)
-
+    def test_one_failing_shape_does_not_abort_the_rest(self):
         drawn = []
 
         class Boom:
