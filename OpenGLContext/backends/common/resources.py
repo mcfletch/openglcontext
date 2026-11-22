@@ -21,7 +21,7 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, CompareFunction, FilterMode, MipmapMode, SamplerDescription, Swizzle,
+    BufferHint, BufferUsage, CompareFunction, DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription, Swizzle,
     TextureDescription, TextureDimension, TextureFormat, TextureKind, VertexFormat, VertexLayout,
     VertexStep, WrapMode,
 )
@@ -147,12 +147,18 @@ class ResourceKit:
 
     ``api`` is the binding module.  ``read_rgba`` and ``read_buffer`` are the backend's
     ``read_texture_rgba`` and ``read_buffer``, which :meth:`Texture.read` and :meth:`Buffer.read`
-    call.  The name tables are resolved against ``api`` once, here.
+    call.  ``fixed_function`` says whether the API has the fixed-function pipeline and
+    ``explicit_image_size`` whether its compressed-upload calls take the byte count of the data
+    as an argument (OpenGL ES's do; PyOpenGL's desktop calls work it out).  The name tables are
+    resolved against ``api`` once, here.
     """
 
     def __init__(self, api: Any, read_rgba: Callable[..., np.ndarray],
-                 read_buffer: Callable[[int, int, int], bytes]) -> None:
+                 read_buffer: Callable[[int, int, int], bytes], fixed_function: bool = True,
+                 explicit_image_size: bool = False) -> None:
         self.api = api
+        self.explicit_image_size = explicit_image_size
+        self.fixed_function = fixed_function
         self.read_rgba = read_rgba
         self.read_buffer = read_buffer
         self.buffer_targets = {
@@ -261,6 +267,16 @@ class ResourceKit:
                 api.glDeleteTextures(1, np.array([name], dtype=np.uint32))
 
         return cleanup
+
+    def set_fixed_function_texturing(self, kind: TextureKind, enabled: bool) -> None:
+        """Switch the fixed-function texture unit's sampling of a texture of ``kind`` on or off.
+
+        Only a compatibility context has the unit; ``DeviceUnavailable`` where the API has no
+        fixed-function pipeline.
+        """
+        if not self.fixed_function:
+            raise DeviceUnavailable('this API has no fixed-function texturing')
+        (self.api.glEnable if enabled else self.api.glDisable)(self.texture_targets[kind])
 
     def finish(self) -> None:
         """Wait until the driver has finished every command issued on the current context."""
@@ -503,7 +519,8 @@ class Texture:
             self.width, self.height = width, height
         self.mip_levels = max(self.mip_levels, level + 1)
         api.glPixelStorei(api.GL_UNPACK_ALIGNMENT, 1)
-        api.glCompressedTexImage2D(self.target, level, native_format, width, height, 0, data)
+        extra = (np.asarray(data).nbytes,) if self._kit.explicit_image_size else ()
+        api.glCompressedTexImage2D(self.target, level, native_format, width, height, 0, *extra, data)
 
     def attach_buffer(self, buffer: Buffer, format: TextureFormat) -> None:
         """Make the texture the view of ``buffer`` that a shader reads as a texel buffer."""
@@ -557,7 +574,8 @@ class Texture:
         """Replace a region of mip ``level`` with block-compressed bytes of the same format."""
         api = self._kit.api
         self.bind()
-        api.glCompressedTexSubImage2D(self.target, level, x, y, width, height, native_format, data)
+        extra = (np.asarray(data).nbytes,) if self._kit.explicit_image_size else ()
+        api.glCompressedTexSubImage2D(self.target, level, x, y, width, height, native_format, *extra, data)
 
     def generate_mipmaps(self) -> None:
         """Fill every level below the base from the base level."""

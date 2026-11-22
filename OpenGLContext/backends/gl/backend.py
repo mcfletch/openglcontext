@@ -48,6 +48,9 @@ class GLBackend:
     texture_deleter = staticmethod(resources.KIT.texture_deleter)
     unbind_vertex_array = staticmethod(resources.KIT.unbind_vertex_array)
     finish = staticmethod(resources.KIT.finish)
+    set_fixed_function_texturing = staticmethod(resources.KIT.set_fixed_function_texturing)
+    share_context = staticmethod(resources.share_context)
+    forget_context = staticmethod(resources.forget_context)
 
     make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)

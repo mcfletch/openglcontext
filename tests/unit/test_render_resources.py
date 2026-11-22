@@ -301,6 +301,14 @@ class TestTextures:
         read = texture.read(floats=False)
         assert read[..., 0].min() == 255 and read[..., 1].max() == 0
 
+    def test_a_compressed_level_is_specified_and_written(self, backend, api):
+        etc2_rgb8 = 0x9274
+        texture = backend.new_texture()
+        texture.specify_compressed(8, 4, etc2_rgb8, np.zeros(16, dtype=np.uint8))
+        texture.write_compressed(4, 4, etc2_rgb8, np.zeros(8, dtype=np.uint8), x=4)
+        assert int(api.glGetTexLevelParameteriv(api.GL_TEXTURE_2D, 0, api.GL_TEXTURE_INTERNAL_FORMAT)) == etc2_rgb8
+        assert (texture.width, texture.mip_levels) == (8, 1)
+
     def test_a_buffer_is_viewed_as_a_texel_buffer(self, backend):
         if not RenderCapabilities.detect().has('texture_buffer'):
             pytest.skip('no texel buffers on this context')

@@ -22,9 +22,8 @@ from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from typing import Any, Optional, TypeVar
 
-from OpenGL import dispatch
-
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
 from OpenGLContext.render.backend import Activation
 from OpenGLContext.windowsystem.base import SharedContext
 
@@ -108,7 +107,7 @@ class UploadThread:
                 self._activation.enter()
             handle = contextresources.current_handle()
             if self._parent is not None and handle is not None:
-                dispatch.share_context(handle, with_handle=self._parent)
+                resources.share_context(handle, self._parent)
         except BaseException as error:
             started.set_exception(error)
             self._shared.release_current()
@@ -123,7 +122,7 @@ class UploadThread:
                 item = None     # its future holds the job's answer, which is the caller's
         finally:
             if handle is not None:
-                dispatch.forget_context(handle)
+                resources.forget_context(handle)
             self._shared.release_current()
 
     @staticmethod
@@ -134,12 +133,11 @@ class UploadThread:
         alone: held in the loop's locals, a buffer would outlive its last
         reference until the next job arrived.
         """
-        from OpenGL.GL import glFinish
         if not future.set_running_or_notify_cancel():
             return
         try:
             result = job()
-            glFinish()
+            resources.finish()
         except BaseException as error:
             future.set_exception(error)
         else:

@@ -11,6 +11,7 @@ import pytest
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.scenegraph import texture3d
+from OpenGLContext.render.device import TextureKind
 
 
 def test_a_pixel_texture_3d_unpacks_its_pixels_s_then_t_then_r():
@@ -146,7 +147,7 @@ def test_a_volume_uploads_as_a_3d_texture(gl_context):
     found = [int(GL.glGetTexLevelParameteriv(GL.GL_TEXTURE_3D, 0, name)) for name in
              (GL.GL_TEXTURE_WIDTH, GL.GL_TEXTURE_HEIGHT, GL.GL_TEXTURE_DEPTH)]
     assert found == [4, 3, 2]
-    assert texture.target == GL.GL_TEXTURE_3D and texture.components == 1
+    assert texture.kind is TextureKind.TEXTURE_3D and texture.components == 1
 
 
 def volume_triangle(coordinate):

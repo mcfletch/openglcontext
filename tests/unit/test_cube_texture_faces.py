@@ -17,7 +17,7 @@ FACES = ('-x', '+x', '-y', '+y', '-z', '+z')
 def face_size(tex, face):
     GL.glBindTexture(GL.GL_TEXTURE_CUBE_MAP, tex.texture)
     try:
-        target = CubeTexture.CUBE_NAME_MAP[face]
+        target = GL.GL_TEXTURE_CUBE_MAP_POSITIVE_X + CubeTexture.CUBE_NAME_MAP[face]
         return (int(GL.glGetTexLevelParameteriv(target, 0, GL.GL_TEXTURE_WIDTH)),
                 int(GL.glGetTexLevelParameteriv(target, 0, GL.GL_TEXTURE_HEIGHT)))
     finally:

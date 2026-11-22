@@ -16,7 +16,7 @@ This module imports no graphics API.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Hashable, Iterable
 from typing import Any, Callable, Optional, Protocol
 
 import numpy as np
@@ -29,8 +29,8 @@ from OpenGLContext.render.device import (
 __all__ = [
     'BufferObject', 'ResourceBackend', 'SamplerObject', 'TextureObject', 'VertexArrayObject',
     'create_buffer', 'create_sampler', 'create_texture', 'create_vertex_array', 'delete_buffers',
-    'delete_textures', 'delete_vertex_arrays', 'finish', 'new_texture', 'texture_deleter',
-    'unbind_vertex_array',
+    'delete_textures', 'delete_vertex_arrays', 'finish', 'forget_context', 'new_texture', 'share_context',
+    'set_fixed_function_texturing', 'texture_deleter', 'unbind_vertex_array',
 ]
 
 
@@ -146,6 +146,9 @@ class ResourceBackend(Protocol):
     def texture_deleter(self, name: int) -> Callable[[Any], None]: ...
     def unbind_vertex_array(self) -> None: ...
     def finish(self) -> None: ...
+    def set_fixed_function_texturing(self, kind: TextureKind, enabled: bool) -> None: ...
+    def share_context(self, handle: Hashable, with_handle: Hashable) -> None: ...
+    def forget_context(self, handle: Hashable) -> None: ...
 
 
 def _current() -> ResourceBackend:
@@ -209,3 +212,18 @@ def unbind_vertex_array() -> None:
 def finish() -> None:
     """Wait until the driver has finished every command issued on the current context."""
     _current().finish()
+
+
+def share_context(handle: Hashable, with_handle: Hashable) -> None:
+    """Tell the binding that the context ``handle`` shares its objects with the context ``with_handle``."""
+    _current().share_context(handle, with_handle)
+
+
+def forget_context(handle: Hashable) -> None:
+    """Drop what the binding holds for the context ``handle``, which is being destroyed."""
+    _current().forget_context(handle)
+
+
+def set_fixed_function_texturing(kind: TextureKind, enabled: bool) -> None:
+    """Switch fixed-function texturing of a texture of ``kind`` on or off; ``DeviceUnavailable`` on an API without that pipeline."""
+    _current().set_fixed_function_texturing(kind, enabled)
