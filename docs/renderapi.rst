@@ -1132,8 +1132,8 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
   nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
 
-Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  Not drawn: a mirror in a texture a capture draws (a generated texture and a zone probe see
-their mirrors reflect the probe).
+Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  A mirror seen in a drawing a capture makes (a generated texture, a zone probe) reflects the probe, as on GL, where the drawing is made with no planar reflection lookups
+(``generatedtextures``).
 
 The scenes of ``tests/unit/webgpu_mirror_scenes.py`` (a wall mirror, from the side, replacing its surface, dim, rough, too rough to reflect, a polished floor, a mirror at a quarter
 of the pixels, distortion, two mirrors in one plane, two facing each other, two in a corner, a ball before a mirror, shadows, fog, and a mirror a zone switches off or names) match desktop
@@ -1412,9 +1412,8 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   renderer, and skips the rest.
 * ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
   asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
-* A generated texture is drawn without shadows, a depth picture of a texture whose ``update`` is ``NONE`` is not made after ``depthMap`` is set, the
-  Billboards of a drawing in a scene with a ``LayerSet`` are turned for the previous frame's camera, and the mirrors in a drawing and in a zone's capture
-  reflect the probe (:ref:`webgpu-generated`, :ref:`webgpu-mirrors`).
+* The Billboards of a generated texture's drawing in a scene with a ``LayerSet`` face the cameras of the previous frame: the drawings are planned before the layers' cameras are
+  bound, and a layer's Billboards are turned for its first part's camera (:ref:`webgpu-generated`).
 * GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is
   the same pose (:ref:`webgpu-skinning`).
 * The path through a real GLFW window and wgpu's surface has not been run on a display (:ref:`webgpu-window`).
@@ -1781,7 +1780,7 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   ``ALWAYS`` every frame.  The first drawing therefore shows a frame after the shape does, and the pass asks the context for that frame.
 * Each drawing is the plan of a part (:ref:`webgpu-parts`) through a fixed camera, without the shapes that wear the texture.  A cube
   face is drawn with the GL face views and a picture through the camera of its viewpoint, both with the rows of the target in GL's order
-  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  A drawing has no shadows.  Its blended
+  (the projection's y negated and the winding turned), so that a texture reads as it does on GL.  A drawing of the frame's own scene reads the shadow maps of the frame through its own camera, as the GL pass's drawings and its mirror views do (``shade_mirror_views``); a ``RenderedTexture`` with a ``scene`` of its own has none.  Its blended
   draws go through the targets of order-independent transparency, of the drawing's own size, where the definition has
   ``orderIndependentTransparency`` on, and are blended in order where it is off, as the frame's are.  A surface that transmits light is
   drawn as an opaque one whatever the ``transmission`` mode, as GL draws it: the draw is the shape's static made with no transmission
@@ -1795,8 +1794,8 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   as GL's does.  A ``RenderedTexture`` with ``depthMap`` true is read as the depth buffer as a grey picture (``depth_fragment`` writes the
   depth in every colour channel with an alpha of 1 into a 16-bit float picture the size of the target, made when the node's ``depthMap``
   is true), filtered linearly with no mip levels and its edge texels held, as GL's depth texture is; near is dark and far is white, and a
-  depth is a window depth, 0 to 1, as the pick pass's.  Setting ``depthMap`` makes the shape that wears the picture again, and a picture
-  that is not drawn again (``update`` of ``NONE``) has no grey copy until it is.
+  depth is a window depth, 0 to 1, as the pick pass's.  Setting ``depthMap`` makes the shape that wears the picture again; a picture that is not drawn again (``update`` of ``NONE``) keeps its depth buffer,
+  and the grey picture is made from it in the next frame (``PictureTarget.refresh``).
 * A cube read through a ``MultiTexture`` layer or an appearance's ``texture`` reflects the world as a cube map layer does
   (:ref:`webgpu-texture-layers`).  WebGPU filters across the edges of a cube's faces, which GL does not, so the pixels along each
   seam of a reflection on a sphere differ (about 4% of the pixels of the parity scene).

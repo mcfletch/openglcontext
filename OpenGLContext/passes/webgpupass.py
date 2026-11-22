@@ -592,6 +592,8 @@ class _Planned:
         self.projection: np.ndarray = np.identity(4)
         self.frame_slot = 0
         self.shadow_slot = 0
+        #: Whether a generated texture's drawing is of the frame's own scene, so that the frame's shadow maps fall on it.
+        self.of_frame = False
         self.draws_of_shapes: list[_Draw] = []
         self.reads_shadows = True
         self.stack: list[_Planned] = []
@@ -885,6 +887,7 @@ class WebGPUPass:
                 continue
             _node, held, face = plan.capture
             self._hdr = plan.hdr
+            self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
             first = True
             for step in plan.steps:
                 if step.kind == 'weighted':
@@ -903,6 +906,9 @@ class WebGPUPass:
             if plan.convolve is not None and self._probe is not None:
                 webgpuibl.convolve_cube(device, self._probe, held.color, plan.convolve, frame)
             self._hdr = False
+        for target in list(self._generated.values()):
+            if isinstance(target, webgpugenerated.PictureTarget):
+                target.refresh(frame)
         if timed and timer is not None:
             frame.stamp(timer, 1)
             frame.resolve(timer, self._mirror_tag)
@@ -1297,7 +1303,8 @@ class WebGPUPass:
         if not walked.layer_sets:
             self.face_billboards(walked, None, window)
         self.upload_waiting_lights()
-        captures = self.plan_zone_captures(context, scene, walked) + self.plan_generated(context, scene, walked)
+        generated = self.plan_generated(context, scene, walked)
+        captures = self.plan_zone_captures(context, scene, walked) + generated
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
@@ -1308,10 +1315,12 @@ class WebGPUPass:
             self._part_view = None
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
             self.shade_mirror_views(planned, mirror_views)
+            self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
             captures = captures + mirror_views
         else:
             planned = self.prepare_stack(context, scene, walked, parts, window)
             self.shade_mirror_views(planned, self._stack_mirrors)
+            self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
             captures = captures + self._stack_mirrors
         planned.generated_plans = captures
         planned.pick_events = self.pick_events(context)
@@ -1383,6 +1392,7 @@ class WebGPUPass:
                 self._capturing = False
             plan.steps = self.capture_steps(plan.steps)
             plan.capture = (node, target, capture.face)
+            plan.of_frame = not (isinstance(node, x3dnodes.RenderedTexture) and own)
             plans.append(plan)
         return plans
 
@@ -2613,7 +2623,7 @@ class WebGPUPass:
 
     @staticmethod
     def shade_mirror_views(primary: '_Planned', views: list['_Planned']) -> None:
-        """Let the mirror views read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's mirror views do."""
+        """Let the mirror views, and the drawings of generated textures of the frame's own scene, read the shadow maps the frame's ``primary`` plan made, through their own cameras, as the GL pass's do."""
         if primary.shadows is None:
             return
         for view in views:

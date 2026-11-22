@@ -230,6 +230,28 @@ class TestTheDepthOfAPicture:
         before, after = frames(scene, edit=lambda each: setattr(each.getDEF('Depth'), 'depthMap', False), then=5)
         assert before != after
 
+    @staticmethod
+    def still_depth_scene(depth_map):
+        """The depth picture of a scene, drawn once (``update`` of ``NONE``), with ``depthMap`` as given."""
+        body = scenes.depth_world() + scenes.depth_sheet().replace(b"update='ALWAYS'", b"update='NONE'").replace(
+            b"depthMap='true'", b"depthMap='%s'" % (b'true' if depth_map else b'false'))
+        return scenes.generated_document(body)
+
+    def test_a_depth_map_set_after_a_picture_was_drawn_for_the_last_time_is_the_depth_it_drew(self):
+        """The grey picture is made from the picture's depth buffer when the field is set, with no drawing of the scene."""
+        scene = self.still_depth_scene(False)
+        with scene_context(scene, size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(6):
+                colour = drawn_image(context).astype(int)
+            scene.getDEF('Depth').depthMap = True
+            for _ in range(4):
+                late = drawn_image(context).astype(int)
+        with scene_context(self.still_depth_scene(True), size=SIZE, api='webgpu', ibl='off') as context:
+            for _ in range(10):
+                early = drawn_image(context).astype(int)
+        assert np.abs(colour - late).max() > 40, 'the sheet changed to the grey picture'
+        assert np.abs(late - early).max() <= 2, 'and it is the one a picture with the field set from the start has'
+
     def test_a_picture_of_its_depth_is_clamped_at_its_edges(self):
         sampler = webgpupass.WebGPUPass.depth_sampler(webgpuscene.sampler_state(None))
         assert (sampler.wrap_s, sampler.wrap_t, sampler.mips) == ('clamp', 'clamp', False)

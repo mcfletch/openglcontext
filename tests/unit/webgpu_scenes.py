@@ -3474,7 +3474,32 @@ def weighted_veils_in_a_generated_cube():
     return generated_document(sphere + three_veils([5, 6, 7], b'4 4 0.1') + backdrop_wall(b'0.9 0.9 0.2', b'9'), camera=b"<Viewpoint position='0 0 3'/>")
 
 
+def shadows_in_a_rendered_texture():
+    """A sheet that shows the camera's view: the shadow of the ball on the floor is in its picture, as the frame's maps give it."""
+    light = basenodes.DirectionalLight(direction=(-0.4, -1, -0.3), intensity=1.5, shadows=True)
+    floor_ = basenodes.Transform(translation=(0, -1.0, 0), children=[lit(basenodes.Box(size=(14, 0.2, 14)), (0.7, 0.7, 0.7))])
+    ball_ = basenodes.Transform(translation=(0, 0.2, -2), children=[lit(basenodes.Sphere(radius=1.0), (0.9, 0.3, 0.2))])
+    texture = basenodes.RenderedTexture(width=96, height=96, update='ALWAYS')
+    sheet = basenodes.Transform(translation=(2.6, 1.5, 1.0), children=[basenodes.Shape(
+        appearance=basenodes.Appearance(material=basenodes.UnlitMaterial(emissiveColor=(1, 1, 1)), texture=texture),
+        geometry=basenodes.Box(size=(2.2, 2.2, 0.05)))])
+    return [basenodes.Viewpoint(position=(0, 2.5, 8), orientation=(1, 0, 0, -0.3), fieldOfView=0.9), light, floor_, ball_, sheet]
+
+
+def shadows_in_a_generated_cube():
+    """A mirror ball that reflects the room with the shadow of a box on its floor."""
+    light = basenodes.DirectionalLight(direction=(-0.3, -1, -0.2), intensity=1.5, shadows=True)
+    floor_ = basenodes.Transform(translation=(0, -1.5, 0), children=[lit(basenodes.Box(size=(14, 0.2, 14)), (0.7, 0.7, 0.7))])
+    block = basenodes.Transform(translation=(2.0, -0.4, 0.5), children=[lit(basenodes.Box(size=(1.6, 2.0, 1.6)), (0.3, 0.7, 0.3))])
+    texture = basenodes.GeneratedCubeMapTexture(size=96, update='ALWAYS')
+    mirror = basenodes.Shape(appearance=basenodes.Appearance(material=basenodes.UnlitMaterial(emissiveColor=(1, 1, 1)), texture=texture),
+                             geometry=basenodes.Sphere(radius=0.9))
+    return [basenodes.Viewpoint(position=(0, 1.5, 5), orientation=(1, 0, 0, -0.2), fieldOfView=0.9), light, floor_, block, mirror]
+
+
 REMAINING_GENERATED_SCENES = {
+    'shadows in a rendered texture': shadows_in_a_rendered_texture,
+    'shadows in a generated cube': shadows_in_a_generated_cube,
     'a rendered texture of its depth': a_rendered_texture_of_its_depth,
     'a minified depth picture': a_rendered_texture_of_its_depth_minified,
     'a generated cube read from far away': a_generated_cube_read_from_far_away,

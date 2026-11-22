@@ -1253,7 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): GL's batched zone classification, a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1317,3 +1317,7 @@ identical but for a box edge.
 
 Increment 2026-11-22 (views' furniture, branch `wgpu-final`): the names, axes, buttons and splitters of a window of several views were already drawn through the overlay (four views with their furniture match GL within 1 of 255); the `Grid` node is the part that was
 missing and draws through `passes/webgpugrid.py` and `shaders/grid.wgsl` (`NodeFrame.view`, `NodeFrame.fog_bound`, `webgpunodes.VertexRing`). Four parity scenes within 2 of 255 but for one view-edge row of 42 pixels.
+
+Increment 2026-11-22 (generated textures, branch `wgpu-final`): the drawing of a generated texture of the frame's own scene reads the frame's shadow maps through its own camera (`shade_mirror_views`, `_Planned.of_frame`), as GL's drawings do; a picture
+whose `depthMap` is set after its last drawing makes its grey picture from the depth buffer it kept (`PictureTarget.refresh`). A mirror seen in a drawing reflects the probe on GL too (`_reflection_lookups` is empty while a drawing is made), so that
+item is not a difference. Two parity scenes (a picture and a cube of a shadowed scene) and a test of the late `depthMap`.
