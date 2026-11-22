@@ -435,6 +435,7 @@ class TestDrawing:
 
     def test_an_empty_immediate_draw_makes_no_error(self, canvas):
         canvas.draw_immediate(Primitive.TRIANGLES, np.zeros((0, 3), dtype=np.float32))
+        canvas.draw_immediate(Primitive.POINTS, [], colors=[], normals=[], texcoords=[])
         assert pixel(8, 8) == (0, 0, 0)
 
     def test_client_arrays_draw_with_arrays(self, canvas):
@@ -491,6 +492,23 @@ class TestDrawing:
         assert GL.glIsEnabled(GL.GL_NORMAL_ARRAY)
         assert GL.glIsEnabled(GL.GL_TEXTURE_COORD_ARRAY)
         canvas.disable_arrays(ArrayKind.NORMAL, ArrayKind.TEXCOORD)
+
+    def test_two_component_positions_draw_in_the_plane(self, canvas):
+        canvas.set_color(1.0, 0.5, 0.0)
+        canvas.draw_immediate(Primitive.QUADS, ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+        assert pixel(8, 8) == (255, 128, 0)
+
+    def test_a_display_list_can_draw_as_it_is_compiled(self, canvas):
+        name = canvas.create_list()
+        canvas.begin_list(name, execute=True)
+        canvas.set_color(1.0, 0.0, 1.0)
+        canvas.draw_immediate(Primitive.QUADS, ((-1, -1), (1, -1), (1, 1), (-1, 1)))
+        canvas.end_list()
+        assert pixel(8, 8) == (255, 0, 255)
+        canvas.delete_list(name)
+
+    def test_glut_teapot_availability_is_a_bool(self, compat):
+        assert compat.glut_teapot_available() in (True, False)
 
     def test_a_display_list_replays_what_was_compiled(self, canvas):
         name = canvas.create_list()

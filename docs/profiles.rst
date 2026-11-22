@@ -40,6 +40,14 @@ raises ``GLError(1282)``. The render pass catches it for that node and draws
 the rest of the frame, so a program run in the wrong profile keeps running and
 shows nothing where that node should be.
 
+The fixed-function calls are the ``gl`` backend's: a node's legacy branch and the
+compatibility pass reach them through :mod:`OpenGLContext.render.compat`
+(``mode.compat``), implemented by ``OpenGLContext.backends.gl.compat``, and no other
+backend has them (:ref:`render-compat`). A program that asks for ``api='gles'`` or
+``api='webgpu'`` with a legacy node in its scene gets a
+:class:`~OpenGLContext.render.device.DeviceUnavailable` that names the missing pipeline.
+The engine's own geometry and render passes do not use them.
+
 A glTF model loaded into a compatibility-profile context is drawn with
 ``glMaterial`` lighting from its material factors; :doc:`Loading glTF <gltf>`
 lists what that keeps and what it leaves out.

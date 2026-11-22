@@ -145,6 +145,29 @@ class TestTheLayering:
         write(tmp_path, 'backends/common/x.py', 'from OpenGL import GL\n')
         assert 'backends/common names no API' in surface.boundary_violations(tmp_path)[0]
 
+    @pytest.mark.parametrize('relative', ['scenegraph/x.py', 'render/x.py', 'backends/gl/x.py', 'backends/gles/x.py'])
+    def test_a_fixed_function_call_outside_compat_is_found(self, surface, tmp_path, relative):
+        write(tmp_path, relative, 'def f(gl):\n    gl.glBegin(1)\n    glMatrixMode(2)\n')
+        problems = surface.boundary_violations(tmp_path)
+        assert [p.split(' ')[2].rstrip(':') for p in problems if 'fixed-function' in p] == ['glBegin', 'glMatrixMode']
+
+    def test_the_compat_package_may_call_them(self, surface, tmp_path):
+        write(tmp_path, 'backends/gl/compat/x.py', 'from OpenGL import GL\nGL.glBegin(1)\nGL.glMatrixMode(2)\n')
+        assert surface.boundary_violations(tmp_path) == []
+
+    @pytest.mark.parametrize('source', [
+        'from OpenGLContext.backends.gl import compat\n',
+        'from OpenGLContext.backends.gl.compat import COMPAT\n',
+    ])
+    def test_the_other_backends_do_not_reach_compat(self, surface, tmp_path, source):
+        write(tmp_path, 'backends/gles/x.py', source)
+        write(tmp_path, 'backends/webgpu/x.py', source)
+        write(tmp_path, 'backends/common/x.py', source)
+        write(tmp_path, 'render/x.py', source)
+        problems = surface.boundary_violations(tmp_path)
+        assert sorted({p.split(' ')[0] for p in problems}) == [
+            'backends/common/x.py', 'backends/gles/x.py', 'backends/webgpu/x.py', 'render/x.py']
+
     def test_a_backend_imports_no_other_backend(self, surface, tmp_path):
         write(tmp_path, 'backends/gl/x.py', 'from OpenGLContext.backends.gles import shaders\n')
         write(tmp_path, 'backends/gles/y.py', 'import OpenGLContext.backends.gl.dialect\n')

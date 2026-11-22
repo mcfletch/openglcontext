@@ -218,8 +218,10 @@ simulation packages update.
        buffers, textures, samplers and vertex arrays through ``render.resources``,
        are compiled, linked and introspected through ``render.programs``, are drawn with
        ``render.draws``, and draw into render targets that a pass begins and ends through
-       ``render.targets``.
-     - :doc:`Rendering APIs <renderapi>`
+       ``render.targets``. The fixed-function pipeline the nodes' legacy branches draw
+       with is ``render.compat``, implemented by the ``compat`` package of the desktop
+       backend and by no other.
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Core vs. Compatibility Contexts <profiles>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's
        contexts, and the WebGPU device (``rhi.py`` and ``webgpu/``).

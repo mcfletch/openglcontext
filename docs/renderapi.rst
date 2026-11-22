@@ -148,6 +148,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
 :mod:`~OpenGLContext.render.targets` (render targets, passes, read-backs, fences and timer queries),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
+:mod:`~OpenGLContext.render.compat` (the fixed-function pipeline, desktop OpenGL only),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
 ``OpenGLContext.backends`` holds the code that names an API's own calls and
@@ -417,10 +418,10 @@ a one or two channel texture with a swizzle that makes a sample ``(L, L, L, 1)``
 ``(L, L, L, A)``. ``scenegraph.sampler.apply_sampler(texture, sampler)`` sets a sampler, as
 ``sampler_of`` reads it from a node, on any object with a ``gpu`` texture.
 
-What stays outside the interface: the fixed-function pipeline's texturing calls (``glTexEnv``,
-``glTexGen``, client arrays, ``glTexCoord``), the legacy ``ImageTexture`` node's integer
-``minFilter`` and ``magFilter`` fields, and the pixel-store calls of the read-back and
-``DrawPixels`` paths. They belong to the compatibility profile.
+What stays outside the interface: the legacy ``ImageTexture`` node's integer ``minFilter`` and
+``magFilter`` fields and the pixel-store calls of the read-back paths. The fixed-function
+pipeline's texturing (the texture environment, coordinate generation, client arrays,
+``DrawPixels``) is :ref:`render.compat <render-compat>`.
 
 Shader source
 -------------

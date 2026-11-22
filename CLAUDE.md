@@ -106,8 +106,14 @@ OpenGLContext/
 │   │                 # targets, fences and timer queries, and the pipeline state
 │   │                 # cache, over a binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
-│   │                 # text step, compile, immediate calls, depth probe,
-│   │                 # uniform buffers and block binding
+│   │   │             # text step, compile, immediate calls, depth probe,
+│   │   │             # uniform buffers and block binding
+│   │   └── compat/   # The fixed-function pipeline (the compatibility profile):
+│   │                 # the verbs of render/compat.py over matrix stacks, state,
+│   │                 # lights, texture environment, immediate mode, client
+│   │                 # arrays, display lists and raster text. The only place
+│   │                 # that calls a fixed-function entry point; no other
+│   │                 # backend has it -- docs/renderapi.rst#render-compat
 │   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
@@ -476,6 +482,10 @@ OpenGLContext/
 │   │                 # language, extensions, limits and named features, from the
 │   │                 # driver's strings; detect() reads through the backend
 │   ├── blocks.py     # The engine's uniform blocks: GLSL name, binding point, layout
+│   ├── compat.py     # The fixed-function verbs the nodes' legacy branches and the
+│   │                 # compatibility pass call (mode.compat), and the enums that
+│   │                 # name what they act on; the gl backend alone has them
+│   │                 # -- docs/renderapi.rst#render-compat
 │   ├── depthprobe.py # Depth read where the API cannot read it: the byte
 │   │                 # encoding and the probe's interface
 │   ├── device.py     # The device interface: enums, descriptions, protocols

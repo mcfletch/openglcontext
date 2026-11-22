@@ -52,7 +52,9 @@ def draw_immediate(
     primitive: Primitive, positions: Any, normals: Any = None, colors: Any = None, texcoords: Any = None,
 ) -> None:
     rows = np.asarray(positions).tolist()
-    vertex = _VERTEX[len(rows[0])] if rows else GL.glVertex3f
+    if not rows:
+        return
+    vertex = _VERTEX[len(rows[0])]
     # Per-vertex attributes are read in step with the positions; a single row is set once.
     normal = _attribute(normals, GL.glNormal3f)
     colour = _attribute(colors, _COLOR.get(_width(colors)) if colors is not None else None)
