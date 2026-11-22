@@ -78,8 +78,16 @@ def test_the_key_follows_the_appearance_between_frames():
 
 # --- records kept while the walk, the view and the frustum are --------------------------
 
+def _eye_at(z):
+    """A view matrix that puts the origin ``z`` along the view"""
+    matrix = np.eye(4)
+    matrix[3, 2] = z
+    return matrix
+
+
 def _described(records):
-    return tuple((id(record[5]), tuple(np.round(np.asarray(record[1]).ravel(), 5)), record[0][0]) for record in records)
+    return tuple((id(record[5]), tuple(np.round(np.asarray(record[1]).ravel(), 5)), record[0][0],
+                 round(float(record[0][2]), 5)) for record in records)
 
 
 def _fresh(passing, matrix, walk=None, among=None):
@@ -94,6 +102,14 @@ def test_the_same_records_are_answered_while_the_walk_view_and_frustum_are_the_s
     assert passing.renderSet(np.eye(4), walk) is first
     assert passing.renderSet(np.eye(4, dtype='f'), walk) is first
     assert passing.renderSet(np.eye(4) * 2, walk) is not first
+
+
+def test_blended_shapes_are_held_with_the_records_while_the_view_is():
+    passing = _pass([_box(index * 3.0, transparency=0.5 if index % 2 else 0.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    first = passing.renderSet(np.eye(4), walk)
+    assert [bool(record[0][0]) for record in first] == [False] * 3 + [True] * 3
+    assert passing.renderSet(np.eye(4), walk) is first
 
 
 def test_the_records_follow_every_input_they_are_made_from():
@@ -117,10 +133,22 @@ def test_the_records_follow_every_input_they_are_made_from():
             np.diag([0.05, 1.0, 1.0, 1.0]).astype('f'), normalize=1))),
         ('a shape moved', lambda: setattr(boxes[1], 'translation', (40, 0, 0))),
         ('a shape blended', lambda: setattr(boxes[2].children[0].appearance.material, 'transparency', 0.5)),
+        ('a blended shape moved', lambda: setattr(boxes[2], 'translation', (6, 0, -2))),
         ('a mask', lambda: view.append(np.array([True, True, True, False, False, False]))),
         ('a shape removed', lambda: setattr(boxes[0].children[0], 'geometry', None)),
         ('nothing', lambda: view.__setitem__(slice(1, None), [nowhere])),
     ], fresh=fresh)
+
+
+def test_the_key_of_a_blended_shape_follows_the_projection():
+    boxes = [_box(0.0, transparency=0.5), _box(3.0)]
+    boxes[0].translation = (0, 0, -3)
+    passing = _pass(boxes)
+    keys = lambda: [round(float(record[0][2]), 5) for record in passing.renderSet(np.eye(4), passing._walkPaths())]  # noqa: E731, SLF001 the walk is what is culled
+    check_memo_inputs(keys, [
+        ('the projection', lambda: setattr(passing, 'projection', np.diag([1.0, 1.0, 2.0, 1.0]).astype('f'))),
+        ('the projection again', lambda: setattr(passing, 'projection', np.diag([1.0, 1.0, 3.0, 1.0]).astype('f'))),
+    ], fresh=lambda: (setattr(passing, '_recordMemo', None), keys())[1])
 
 
 def test_a_records_derived_answers_are_made_once_and_last_with_the_records():

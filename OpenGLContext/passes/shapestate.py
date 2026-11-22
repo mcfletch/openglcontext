@@ -26,7 +26,7 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'environment_changed', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -121,6 +121,9 @@ def watch(holder: cache.CacheHolder, node: Any) -> None:
 class ShapeState:
     """The answers about one shape that hold until a field it was made from is set
 
+    ``by_view`` says whether, where there is no ``sort_fixed``, the sort key is made from the
+    shape's fields and the view alone, with no texture a pass has uploaded in it.
+
     ``batch`` holds a pass's answer to which instanced group the shape joins
     (:meth:`batched`); ``sort_fixed`` is the shape's whole sort key when
     nothing about the frame enters it, else None; ``drawing`` says whether the
@@ -132,7 +135,7 @@ class ShapeState:
     shape is drawn into the shadow maps.
     """
 
-    __slots__ = ('batch', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
                  'transmissive')
 
     def __init__(self, shape: Any) -> None:
@@ -150,6 +153,7 @@ class ShapeState:
             self.origin = placing() if placing is not None else None
         self._probe(geometry, appearance)
         self.sort_fixed = _fixed_sort_key(geometry, appearance)
+        self.by_view = self.sort_fixed is None and _sorts_by_view(appearance)
         material = getattr(appearance, 'material', None)
         self.transmissive = material is not None and getattr(material, 'transmission', 0.0) > 0.0
         self.scatters = material is not None and _scatters(material)
@@ -253,6 +257,29 @@ def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]
         return None
     return PLAIN_SORT_KEY
 
+
+def _sorts_by_view(appearance: Any) -> bool:
+    """Whether the sort key of a shape with ``appearance`` is its fields' and the view's alone
+
+    The conditions of :func:`_fixed_sort_key` that read a texture a pass has uploaded, or an appearance that
+    makes the key itself, are the ones that leave it to the frame.
+    """
+    from OpenGLContext.scenegraph.appearance import Appearance  # noqa: PLC0415 the scenegraph imports the passes' modules
+    from OpenGLContext.scenegraph.texturelayers import drawn_singly  # noqa: PLC0415 as above
+
+    appearance = _standing(appearance)
+    if appearance:
+        appearance = protofunctions.stands_for(appearance)
+        if type(appearance).sortKey is not Appearance.sortKey:
+            return False
+        if appearance.texture and not drawn_singly(appearance.texture):
+            return False
+    return True
+
+
+#: What a walk holds for a shape whose sort key is made from its fields and the view alone: a record set
+#: of such shapes is the same one while the view is.
+BY_VIEW: Any = object()
 
 #: The sort key of every opaque shape that draws no texture of its own: the one object, so a run of
 #: records is known to be in order by a comparison of identities.

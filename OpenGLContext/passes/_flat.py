@@ -231,7 +231,8 @@ class WalkedPath( NamedTuple ):
     corners: Any
     #: The node's state (:mod:`OpenGLContext.passes.shapestate`) the entry was made from.
     state: Any
-    #: The sort key a state holds for the node, where its sort key is that and it has no set of placements; else None.
+    #: The sort key a state holds for the node, where its sort key is that and it has no set of placements;
+    #: :data:`shapestate.BY_VIEW` where the key is made from the node's fields and the view alone; else None.
     fixed: Any = None
 
     def unchanged( self ) -> bool:
@@ -1972,8 +1973,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         hidden = self._zoneHidden
         inputs = None
         if not hidden:
+            projection, viewport = getattr( self, 'projection', None ), getattr( self, 'viewport', None )
             inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
-                      None if among is None else asarray( among ).tobytes())
+                      None if among is None else asarray( among ).tobytes(),
+                      None if projection is None else asarray( projection, 'd' ).tobytes(),
+                      None if viewport is None else tuple( viewport ))
             held = self._recordMemo
             if held is not None and held[0] is gathered and held[1] == inputs:
                 self.visiblePlacements = held[3]
@@ -1996,6 +2000,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         fixed = gathered.fixed
         nodes = gathered.nodes
         plain = shapestate.PLAIN_SORT_KEY
+        byView = shapestate.BY_VIEW
         ordered = True
         dynamic = False
         for at, index in enumerate( keep.tolist() ):
@@ -2005,8 +2010,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             tmatrix = own[index]
             node = nodes[index]
             key = fixed[index]
-            if key is None:
-                dynamic = True
+            if key is None or key is byView:
+                if key is None:
+                    dynamic = True
                 # A declared set is one object to the test above, so its whole box
                 # survived if any of it did. Ask it which of its copies this frustum
                 # actually keeps, and drop the record if the answer is none.
@@ -2191,7 +2197,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if origin is not None:
             matrix = self.placedMatrix( path, matrix, origin )
         matrices[index] = matrix
-        fixed = state.sort_fixed if state is not None and shapestate.sorts_by_state( node ) else None
+        fixed = None
+        if state is not None and shapestate.sorts_by_state( node ):
+            fixed = state.sort_fixed if state.sort_fixed is not None else (
+                shapestate.BY_VIEW if state.by_view else None )
         if nothing:
             return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
         if origin is not None:
