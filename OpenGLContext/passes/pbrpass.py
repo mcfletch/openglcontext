@@ -24,7 +24,7 @@ from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, frameblocks, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, shapestate, tonemapping
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -1234,6 +1234,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
     def invalidate_material_ubo(self, material: Any = None) -> None:
         """Have ``material``'s block packed again at its next draw; every block's where None"""
         global _repacks
+        shapestate.touched()
         if material is None:
             _repacks += 1
             return
@@ -1878,22 +1879,34 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if cm:
             yield cm, cmat, cidx
 
-    def _bind_material_array(self, materials: list) -> BufferObject:
+    def _bind_material_array(self, materials: list, group: Any = None) -> BufferObject:
         """Pack N materials into one std140 array UBO and bind it at the material
         binding. Reuses one persistent buffer on the pass, filled (orphaning the
         previous storage) only when the packed materials differ from what it
         holds, so a still frame of one group fills nothing. The array element
         layout matches the single-material block, so the shader indexes
-        ``materials[i]`` for instance material i. Returns the buffer."""
-        blocks = [pack_material_block(m) for m in materials]
-        data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
+        ``materials[i]`` for instance material i. Returns the buffer.
+
+        ``group`` is the group whose whole material table ``materials`` is: the
+        packed array is kept on it while the table is (``group.table``), and a
+        frame that finds the buffer holding that array compares nothing.
+        """
+        data = None
+        stamp = group.table[0] if group is not None and group.table is not None else None
+        if stamp is not None and group.packed is not None and group.packed[0] == stamp:
+            data = group.packed[1]
+        if data is None:
+            blocks = [pack_material_block(m) for m in materials]
+            data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
+            if stamp is not None:
+                group.packed = (stamp, data)
         buf = self._instance_material_ubo
         if buf is None:
             buf = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
             self._instance_material_ubo = buf
             self._instance_material_data = None
         held = self._instance_material_data
-        if held is None or held.shape != data.shape or not np.array_equal(held, data):
+        if held is not data and (held is None or held.shape != data.shape or not np.array_equal(held, data)):
             # New storage, not a sub-upload, orphans the previous: a still-in-
             # flight draw from an earlier chunk this frame keeps its own data.
             buf.replace(data)
@@ -1964,7 +1977,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                             else 0 for rec in members]
                 else:
                     oids = [0] * len(members)
-                self._bind_material_array(chunk_mats)
+                self._bind_material_array(chunk_mats, group if chunk_mats is materials else None)
                 member_bases = (member_joint_bases(bases, members, counts)
                                 if bases is not None else None)
                 draw_instanced_mesh(gpu, modelviews,

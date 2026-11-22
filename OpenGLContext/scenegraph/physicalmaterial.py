@@ -30,6 +30,7 @@ from vrml.x3d import nodes as x3d
 from vrml.x3d import xite
 
 from OpenGLContext import lighting
+from OpenGLContext.passes import shapestate
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render.compat import Face
 from OpenGLContext.scenegraph import materialextensions
@@ -177,6 +178,7 @@ class ChannelMaterial:
         A component written into a colour field's array, say.
         """
         self.__dict__['_version'] = int(self.__dict__.get('_version', 0)) + 1
+        shapestate.touched()
 
     def batchingVersion(self) -> int:
         """A value that changes whenever something deciding how this batches does"""
