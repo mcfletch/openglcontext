@@ -1227,8 +1227,9 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it: the layers with GL objects of their own (vegetation, terrain, particles, volumes, splats), the overlay UI and the views' chrome, `LocalFog`, `ClipPlane` and `FogCoordinate`
-on lines, points and text, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): volume rendering (`VolumeData`, `SegmentedVolumeData`, `IsoSurfaceVolumeData`: it needs the opaque scene's depth
+as a texture, which the pass's `depth24plus` buffer cannot be copied into, and the WGSL of the ten render styles beside the GLSL `volumestyles.Plan` generates), the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
+and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, bloom on a splat's colour, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1264,3 +1265,8 @@ solid, outline and bitmap fonts of a `Text` node.
 Increment 2026-11-22 (Gaussian splats, branch `wgpu-layers`): `GaussianSplats` draw through `passes/webgpusplats.py` and `shaders/splats.wgsl` (storage buffers of geometry and harmonics, a sorted
 instance order for each draw of a frame, premultiplied blending, cores into the shadow maps). `NodeDrawer.shadow_draws` is given the map's size, and a layer node that casts is among the casters the maps are fitted to.
 Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7. Not done: bloom on the splats' colour, the id draw of a pick.
+
+Increment 2026-11-22 (local state on lines, points and text, branch `wgpu-parity`/`wgpu-layers`): `line_fragment` of `pbr_lit.wgsl` reads the state of its draw (`object.scope.y`) as `shade` does: a LocalFog
+fogs lines and points, and the planes of a ClipPlane discard their fragments (`LineOutput.local` is the vertex in the shape's own space). The pipelines of lines and points declare the table of states
+(binding 31 is statically used, so the layout has it whatever `FEATURES` says) and are compiled with the draw's `FEATURES`. A text's quads carry the state of the text's path (`text_draws` takes the static, the path and the world matrix).
+Seven parity scenes (lines, points and text in a LocalFog or cut by a ClipPlane): points and text within 1 of 255, lines as coverage. Not done: `FogCoordinate` on lines and points.

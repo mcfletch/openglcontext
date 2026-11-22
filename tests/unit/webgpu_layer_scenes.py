@@ -589,6 +589,64 @@ SPLATS = {
 }
 
 
+# -- the local state of lines, points and text ------------------------------------------------------------
+
+def local_state_document(body):
+    from tests.unit import webgpu_scenes
+
+    return webgpu_scenes.generated_document(body, camera=b"<Viewpoint position='0 0 8' fieldOfView='0.9'/>")
+
+
+LINES = (b"<Shape><Appearance><Material emissiveColor='1 1 0' diffuseColor='1 1 0'/></Appearance><IndexedLineSet coordIndex='0 1 -1 2 3 -1 4 5 -1 6 7 -1'>"
+         b"<Coordinate point='-3 -2 0, 3 -2 0, -3 0 0, 3 0 0, -2 -2.5 0, -2 2.5 0, 2.5 -2.5 -5, 2.5 2.5 -5'/></IndexedLineSet></Shape>")
+POINTS = (b"<Shape><Appearance><Material emissiveColor='0 1 1' diffuseColor='0 1 1'/><PointProperties pointSizeScaleFactor='9' pointSizeMinValue='1' "
+          b"pointSizeMaxValue='20' attenuation='1 0 0'/></Appearance><PointSet><Coordinate point='-3 -2 0, -1 2 -3, 1 -2 -6, 3 2 -9, -3 1 0, 0 -1 0, 3 1 0'/></PointSet></Shape>")
+WORDS = (b"<Transform translation='-3 0 -3'><Shape><Appearance><Material diffuseColor='1 1 1' emissiveColor='1 1 1'/></Appearance>"
+         b"<Text string='\"Hello WebGPU\"'><FontStyle size='1.2'/></Text></Shape></Transform>")
+FOG = b"<LocalFog color='1 0 0' visibilityRange='9'/>"
+PLANE = b"<ClipPlane plane='1 0 0 0'/>"
+
+
+def lines_in_a_local_fog():
+    return local_state_document(b"<Group>" + FOG + LINES + b"</Group>")
+
+
+def points_in_a_local_fog():
+    return local_state_document(b"<Group>" + FOG + POINTS + b"</Group>")
+
+
+def text_in_a_local_fog():
+    return local_state_document(b"<Group>" + FOG + WORDS + b"</Group>")
+
+
+def lines_cut_by_a_plane():
+    return local_state_document(b"<Group>" + PLANE + LINES + b"</Group>")
+
+
+def points_cut_by_a_plane():
+    return local_state_document(b"<Group>" + PLANE + POINTS + b"</Group>")
+
+
+def text_cut_by_a_plane():
+    return local_state_document(b"<Group><ClipPlane plane='1 0 0 -1'/>" + WORDS + b"</Group>")
+
+
+def lines_beside_a_group_with_a_state():
+    """A local fog and a plane over one group, and the same lines outside it, unaffected."""
+    return local_state_document(b"<Group>" + FOG + PLANE + LINES + b"</Group><Transform translation='0 -3 0'>" + LINES + b"</Transform>")
+
+
+LOCAL_STATE = {
+    'lines in a local fog': lines_in_a_local_fog,
+    'points in a local fog': points_in_a_local_fog,
+    'text in a local fog': text_in_a_local_fog,
+    'lines cut by a plane': lines_cut_by_a_plane,
+    'points cut by a plane': points_cut_by_a_plane,
+    'text cut by a plane': text_cut_by_a_plane,
+    'lines beside a group with a state': lines_beside_a_group_with_a_state,
+}
+
+
 SCENES = {
     'terrain of one layer': one_layer,
     'terrain of two layers': two_layers,
@@ -605,6 +663,7 @@ SCENES = {
 SCENES.update(VEGETATION)
 SCENES.update(OVERLAY)
 SCENES.update(SPLATS)
+SCENES.update(LOCAL_STATE)
 SCENES.update(PARTICLES)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}

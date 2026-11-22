@@ -994,7 +994,8 @@ carry (``PipelineDescription.constants``).  A draw with no state is drawn by a p
 a fragment about 0.15 ms of a 4K frame of 24 large spheres on a Radeon 8060S (0.85 ms with none, 1.2 ms with the first four): a state read in
 a branch of a uniform value is not removed by the driver's compiler, a constant is.
 
-* ``LocalFog`` fogs the siblings in its parent group and their descendants in place of the scene's ``Fog``, the deepest group's where
+* ``LocalFog`` fogs the siblings in its parent group and their descendants (lines, points and text included: ``line_fragment`` reads the state of its draw as ``shade`` does, and the
+  pipelines of lines and points declare the table of states, which a draw with no state reads as index 0) in place of the scene's ``Fog``, the deepest group's where
   they nest, with the fog's own mode, density (the reciprocal of ``visibilityRange`` scaled by the group's matrix) and colour
   (``localfog.fog_for``).  A LocalFog of no range gives its group no fog.  The fragment stage reads the draw's fog in place of the frame's
   (``fog_mode``, ``fog_colour_density`` in the shader).
@@ -1004,7 +1005,8 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   interpolates, so a pixel is kept where GL keeps it, except for a pixel centre exactly on a plane, which either picture may keep.  A
   shadow caster that is clipped is drawn into each shadow map alone, by a depth pass with a fragment stage of its own that discards the same
   way (``shadow_clipped_vertex``, ``shadow_clipped_fragment``), and the pick pass discards where the lit draw does.  Lines, points and text
-  are not clipped.  A shape whose appearance brings its own program or whose geometry draws with one of its own is not clipped, as on GL
+  are clipped by the same planes: a draw of lines or points has the vertex's position in the shape's own space (``LineOutput.local``) and its fragment stage discards by
+  the state of its block as the lit one does, and a text's quads carry the state of the text's path through the lit stage.  A shape whose appearance brings its own program or whose geometry draws with one of its own is not clipped, as on GL
   (``clipscope.clipped_by_pass``).
 * ``FogCoordinate`` gives each vertex of its geometry a fog depth, the share of the fog colour in place of the one the distance gives, where
   the draw is fogged by the scene's Fog or a LocalFog.  The depths are the last float of each vertex of the second vertex buffer
@@ -1020,13 +1022,13 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   several views turns them toward the first view's.  The shadow maps and the pick pass see the turned shape.
 
 Not the same as GL: an instanced draw of shapes that share a mesh keeps a state for each instance, so none of these keeps shapes out of
-an instanced group, where GL draws a clipped shape alone; a LocalFog, ClipPlane or FogCoordinate does not reach a draw of lines or points
-or a text; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
+an instanced group, where GL draws a clipped shape alone; a FogCoordinate does not reach a draw of lines or points; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
 for the previous frame's camera in a scene with a ``LayerSet``.
 
 The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES`` (7: a group, a moved and scaled group, nested planes, a
 disabled plane, a metal, glass, a shadow), ``GRID_SCENES`` (5), ``BILLBOARD_SCENES`` (4) and ``STACK_SCENES`` (2) match desktop GL to 1 of
-255; a pick past a clipped ball finds the shape and depth GL does.
+255; a pick past a clipped ball finds the shape and depth GL does.  Seven scenes of lines, points and text in a LocalFog or cut by a ClipPlane
+(``tests/unit/webgpu_layer_scenes.py``) match: the points and the text to 1 of 255, the lines as coverage.
 
 .. _webgpu-zones:
 
@@ -1315,8 +1317,7 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   renderer, and skips the rest.
 * A view's chrome (``ViewStyle.grid``, the splitters, the names) is drawn by the overlay renderer, which draws on WebGPU (:ref:`webgpu-overlay`) as a HUD or a panel does,
   but the views' chrome itself is not drawn on a WebGPU window.
-* A ``LocalFog``, ``ClipPlane`` or ``FogCoordinate`` does not reach a draw of lines, points or text: those entry points read their object block alone and
-  not the table of states (:ref:`webgpu-local-state`).
+* A ``FogCoordinate`` does not reach a draw of lines or points: their vertices have no second vertex buffer to hold the depths (:ref:`webgpu-local-state`).
 * ``Zone`` classification is made for each draw as it is drawn, where GL classifies every moved object at once and lets it move by a slack before it
   asks again; the zones a draw is in are the same, and the cost of asking is the pass's CPU time (:ref:`webgpu-zones`).
 * A generated texture is drawn without shadows, a depth picture of a texture whose ``update`` is ``NONE`` is not made after ``depthMap`` is set, the

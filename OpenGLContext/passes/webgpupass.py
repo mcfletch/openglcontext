@@ -2283,7 +2283,7 @@ class WebGPUPass:
             world = np.asarray(matrix, dtype=np.float64)
             if static.kind == 'text':
                 try:
-                    made = self.text_draws(device, shape, stack[index], heads[index])
+                    made = self.text_draws(device, shape, stack[index], heads[index], static, path, world)
                 except Exception:  # noqa: BLE001 one shape's failure must not take the frame with it
                     log.exception('the shape %r could not be prepared for WebGPU', shape)
                     continue
@@ -3374,10 +3374,12 @@ class WebGPUPass:
             static.tail = webgpuscene.point_tail(size)
         return static
 
-    def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray, head: Optional[bytes] = None) -> list[_Draw]:
+    def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray, head: Optional[bytes] = None,
+                   static: Optional[_Static] = None, path: Any = None, world: Optional[np.ndarray] = None) -> list[_Draw]:
         """A Text node's draws, one for each atlas page its lines are on; none where it has no ink.
 
         ``head`` is the matrices of ``model_view`` as the frame's batch made them, which a screen-space text replaces with its own.
+        The draws carry the state of the frame's LocalFog and ClipPlanes that reach ``path``, as a lit shape's do.
         """
         from OpenGLContext.passes import pbrpass
         from OpenGLContext.scenegraph import layout
@@ -3425,6 +3427,9 @@ class WebGPUPass:
         factors = pbrpass._material_factors(pbrpass.drawn_material(appearance, geometry))
         opacity = self.opacity(appearance)
         tail = webgpuscene.object_tail(factors, opacity, webgpuscene.MAP_BITS['baseColor'], False)
+        features = 0
+        if self._sources and path is not None and static is not None:
+            tail, _planes, features = self.stated_tail(tail, static, shape, path, world)
         block = (webgpuscene.matrix_bytes(model_view) + webgpuscene.normal_matrix_bytes(model_view) if head is None else head) + tail
         assert len(block) == webgpuscene.OBJECT_BYTES
         depth = float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2])
@@ -3436,6 +3441,7 @@ class WebGPUPass:
                  for page, mesh in quads]
         for each in draws:
             each.may_cast = False
+            each.features = features
         return draws
 
     @staticmethod
@@ -3520,9 +3526,12 @@ class WebGPUPass:
                 entries = ('line_vertex', 'line_fragment')
                 layouts = (webgpuscene.BACKGROUND_LAYOUT,)
                 topology = PrimitiveTopology.LINE_LIST
+                # The fragment stage reads the table of states, which every pipeline that has it declares whether or not its draws carry a state.
+                groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'point':
                 entries = ('point_vertex', 'line_fragment')
                 layouts = (webgpuscene.POINT_LAYOUT,)
+                groups = (FRAME_GROUP, CLIPPED_PLAIN_GROUP)
             elif draw.kind == 'shadow':
                 entries = ('shadow_instanced_vertex' if draw.instanced else 'shadow_vertex', None)
                 layouts = (webgpuscene.VERTEX_LAYOUT,)
@@ -3585,6 +3594,7 @@ class WebGPUPass:
                            else 'vertex_pick_mapped' if draw.extras else 'vertex_pick', 'fragment_pick')
                 if draw.kind in ('line', 'point'):
                     entries = ('pick_%s_vertex' % draw.kind, 'fragment_pick_stream')
+                    groups = (FRAME_GROUP, PLAIN_GROUP)
                 blend, color, depth_format = None, webgpupick.ID_FORMAT, webgpupick.Z_FORMAT
                 extra = (webgpupick.DEPTH_FORMAT,)
                 depth = DepthState(write=True, compare=CompareFunction.LESS)
@@ -3599,7 +3609,7 @@ class WebGPUPass:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, shader=shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=groups, color_format=color, depth_format=depth_format,
-                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit else {}))
+                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,
@@ -3976,7 +3986,8 @@ class WebGPUPass:
         assert objects is not None
         palette = None if draw.skin is None else self.skin_palette().buffer
         if resources is None:
-            states = self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow' else None
+            states = (self._state_buffer if (draw.clipped or draw.waved) and draw.kind == 'shadow'
+                      or draw.kind in ('line', 'point') and not draw.pick else None)
             encoder.set_bind_group(1, self.group_for(
                 device, pipeline, 1, ('object', kind, palette, states),
                 lambda: self.skin_bindings([rhi.BufferBinding(0, objects, size=webgpuscene.OBJECT_BYTES)], palette, states), used),
