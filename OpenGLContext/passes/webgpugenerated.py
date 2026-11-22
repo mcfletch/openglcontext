@@ -117,6 +117,9 @@ class PictureTarget:
         self.copy = webgpuglass.Backdrop(device, width, height)
         #: Whether the picture that is read is the depth's, which the node's ``depthMap`` says.
         self.depth_map = False
+        #: Whether the picture has been drawn, so that its depth buffer holds a drawing's depth, and whether the grey picture is made from it.
+        self.drawn = False
+        self._grey_made = False
         self._grey: Optional[rhi.Texture] = None
         self._pipeline: Optional[rhi.Pipeline] = None
         self._group: Any = None
@@ -142,8 +145,19 @@ class PictureTarget:
     def record(self, frame: rhi.Frame) -> None:
         """Make the readable copy and its levels from the picture, and the depth's picture where it is read, after the picture has been drawn."""
         self.copy.record(frame, self.color)
-        if not self.depth_map:
+        self.drawn = True
+        self._grey_made = False
+        self.refresh(frame)
+
+    def refresh(self, frame: rhi.Frame) -> None:
+        """Make the depth's grey picture from the depth buffer, where the picture is read as the depth and the picture has not got it.
+
+        A picture that is not drawn again (``update`` of ``NONE``) keeps its depth buffer, so a ``depthMap`` set after its last drawing is
+        read as the depth that drawing made.
+        """
+        if not self.depth_map or not self.drawn or self._grey_made:
             return
+        self._grey_made = True
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
                 PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',

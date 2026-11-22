@@ -214,7 +214,8 @@ class WebGPUTarget:
             keep_depth=depth is None or depth.load is not LoadOp.CLEAR,
             extra_colors=[_native(target) for target in self.colors[1:]],
             extra_clears=clears[1:],
-            depth_clear=1.0 if depth is None else depth.clear)
+            depth_clear=1.0 if depth is None else depth.clear,
+            depth_read_only=depth is not None and depth.read_only)
         encoder = manager.__enter__()
         rendering = WebGPURenderPass(self, manager, encoder, frame)
         if viewport is not None:
@@ -316,15 +317,17 @@ def target_of(color: Optional[Any], depth: Optional[Any] = None, *, extra_colors
 def begin_pass(frame: Any, color: Optional[Any], depth: Optional[Any] = None, *,
                clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), keep_depth: bool = False,
                extra_colors: Sequence[Any] = (), color_layer: int = 0, color_level: int = 0, depth_layer: int = 0,
-               rect: Optional[Rect] = None) -> WebGPURenderPass:
+               rect: Optional[Rect] = None, depth_read_only: bool = False) -> WebGPURenderPass:
     """Begin a pass in ``frame`` on device textures; the pass is :class:`WebGPURenderPass`.
 
     ``clear`` None keeps the colour (every colour attachment starts as ``clear`` says), ``keep_depth`` keeps the depth, and
-    ``rect`` is the viewport and scissor in texels from the lower left.
+    ``rect`` is the viewport and scissor in texels from the lower left.  With ``depth_read_only`` the depth is kept, tested
+    against and not written, and the draws of the pass may sample it.
     """
     target = target_of(color, depth, extra_colors=extra_colors, color_layer=color_layer, color_level=color_level,
                        depth_layer=depth_layer)
     ops = ColorOps(LoadOp.LOAD) if clear is None else ColorOps(LoadOp.CLEAR, clear=cast(Any, tuple(float(v) for v in clear)))
     return target.begin(
-        (ops,) if target.colors else (), None if depth is None else DepthOps(LoadOp.LOAD if keep_depth else LoadOp.CLEAR),
+        (ops,) if target.colors else (),
+        None if depth is None else DepthOps(LoadOp.LOAD if keep_depth or depth_read_only else LoadOp.CLEAR, read_only=depth_read_only),
         viewport=rect, frame=frame)

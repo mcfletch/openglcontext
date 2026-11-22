@@ -75,7 +75,7 @@ class TestWhatReachesADraw:
         first = frame.answer(path, world, bounds, lambda each: zonelayers.SCENE_PROBE)
         assert frame.answer(path, world, bounds, lambda each: zonelayers.SCENE_PROBE) is first
         moved = np.identity(4)
-        moved[3, :3] = (1, 0, 0)
+        moved[3, :3] = (5, 0, 0)
         assert frame.answer(path, moved, bounds, lambda each: zonelayers.SCENE_PROBE) is not first
 
     def test_the_zones_are_placed_again_when_one_is_edited_and_the_answers_are_let_go_of(self):
@@ -109,6 +109,121 @@ class TestWhatReachesADraw:
         assert frame.hidden_at((0, 0, 0)) == frozenset(), 'a camera inside sees what the zone shows'
         assert frame.hidden_at((50, 0, 0)) == frozenset([statue]), 'one outside does not'
         assert frame.hidden_at(None) == frozenset()
+
+
+class TestObjectsThatMove:
+    """A moved object keeps its answer while it is within its slack, and the objects that are stale are classified together."""
+
+    PROBE = staticmethod(lambda each: zonelayers.SCENE_PROBE)
+
+    def scene(self, count=1, size=(4, 4, 4)):
+        frame = webgpuzones.FrameZones()
+        frame.place([nodepath.NodePath([box_zone(size=size)])])
+        shapes = [basenodes.Shape(geometry=basenodes.Box(size=(1, 1, 1))) for _ in range(count)]
+        paths = [nodepath.NodePath([shape]) for shape in shapes]
+        bounds = [shape.boundingVolume(None) for shape in shapes]
+        return frame, paths, bounds
+
+    @staticmethod
+    def at(x, y=0.0, z=0.0, scale=1.0):
+        world = np.identity(4)
+        world[3, :3] = (x, y, z)
+        world[0, 0] = world[1, 1] = world[2, 2] = scale
+        return world
+
+    @pytest.fixture
+    def calls(self, monkeypatch):
+        counted = {'one': 0, 'many': 0}
+        one, many = zonelayers.ZoneTable.classify, zonelayers.ZoneTable.classify_many
+
+        def counting_one(table, *arguments):
+            counted['one'] += 1
+            return one(table, *arguments)
+
+        def counting_many(table, *arguments):
+            counted['many'] += 1
+            return many(table, *arguments)
+
+        monkeypatch.setattr(zonelayers.ZoneTable, 'classify', counting_one)
+        monkeypatch.setattr(zonelayers.ZoneTable, 'classify_many', counting_many)
+        return counted
+
+    def test_an_object_far_from_the_zone_keeps_its_answer_as_it_moves_a_little(self, calls):
+        frame, (path,), (bounds,) = self.scene()
+        first = frame.answer(path, self.at(60.0), bounds, self.PROBE)
+        for step in range(1, 6):
+            assert frame.answer(path, self.at(60.0 + step), bounds, self.PROBE) is first
+        assert first.pack is None and calls['one'] + calls['many'] == 1
+
+    def test_an_object_that_moves_past_its_slack_is_classified_again(self):
+        frame, (path,), (bounds,) = self.scene()
+        first = frame.answer(path, self.at(60.0), bounds, self.PROBE)
+        assert first.slack > 50.0
+        into = frame.answer(path, self.at(0.0), bounds, self.PROBE)
+        assert into is not first and into.pack is not None
+
+    def test_an_object_next_to_the_zone_has_little_room_and_is_classified_again_at_a_small_move(self):
+        frame, (path,), (bounds,) = self.scene()
+        near = frame.answer(path, self.at(3.5), bounds, self.PROBE)
+        assert near.slack == pytest.approx(1.5 - 3 ** 0.5 / 2, abs=1e-6), "the distance to the zone, less the radius of the box"
+        assert frame.answer(path, self.at(2.0), bounds, self.PROBE) is not near
+
+    def test_an_object_that_is_scaled_up_is_classified_again(self):
+        frame, (path,), (bounds,) = self.scene()
+        first = frame.answer(path, self.at(60.0), bounds, self.PROBE)
+        assert frame.answer(path, self.at(60.0, scale=3.0), bounds, self.PROBE) is not first
+
+    def test_an_object_that_turns_in_place_keeps_its_answer(self):
+        frame, (path,), (bounds,) = self.scene()
+        first = frame.answer(path, self.at(60.0), bounds, self.PROBE)
+        turned = self.at(60.0)
+        turned[:2, :2] = [[0.0, 1.0], [-1.0, 0.0]]
+        assert frame.answer(path, turned, bounds, self.PROBE) is first
+
+    def test_an_object_with_no_bounds_is_classified_again_each_time_it_moves(self):
+        frame, (path,), _bounds = self.scene()
+        first = frame.answer(path, self.at(60.0), None, self.PROBE)
+        assert first.slack == 0.0
+        assert frame.answer(path, self.at(61.0), None, self.PROBE) is not first
+
+    def test_a_zone_that_changes_lets_go_of_every_answer(self):
+        frame, (path,), (bounds,) = self.scene()
+        first = frame.answer(path, self.at(60.0), bounds, self.PROBE)
+        frame.place([nodepath.NodePath([box_zone(size=(200, 4, 4))])])
+        assert frame.answer(path, self.at(60.0), bounds, self.PROBE) is not first
+
+    def test_the_objects_that_moved_are_classified_in_one_call(self, calls):
+        frame, paths, bounds = self.scene(count=40)
+        frame.refresh([(path, self.at(float(index)), box) for index, (path, box) in enumerate(zip(paths, bounds))])
+        assert calls['many'] == 1 and calls['one'] == 0
+        moved = [(path, self.at(float(index) + 0.25), box) for index, (path, box) in enumerate(zip(paths, bounds))]
+        calls['many'] = 0
+        frame.refresh(moved)
+        assert calls['many'] == 1, 'the objects next to the zone, which have no room, are classified together again'
+        calls['many'] = 0
+        frame.refresh([(path, world, box) for (path, world, box) in moved])
+        assert calls['many'] == 0 and calls['one'] == 0, 'objects that have not moved are not asked about'
+
+    def test_an_answer_after_a_refresh_is_the_one_a_single_classification_gives(self):
+        frame, paths, bounds = self.scene(count=3)
+        worlds = [self.at(0.0), self.at(3.5), self.at(60.0)]
+        frame.refresh(list(zip(paths, worlds, bounds)))
+        alone = webgpuzones.FrameZones()
+        alone.place([nodepath.NodePath([box_zone()])])
+        for path, world, box in zip(paths, worlds, bounds):
+            batched = frame.answer(path, world, box, self.PROBE)
+            single = alone.answer(path, world, box, self.PROBE)
+            assert (batched.pack is None) == (single.pack is None)
+            if batched.pack is not None:
+                assert np.allclose(batched.pack.to_local, single.pack.to_local) and batched.pack.count == single.pack.count
+            assert batched.slack == pytest.approx(single.slack)
+
+    def test_a_scene_of_a_moving_crowd_asks_the_table_once_a_frame(self, calls, webgpu_is_available):
+        scene = zone_scenes.SCENES['a zone dims the environment']()
+        with scene_context(scene, size=(48, 48), api='webgpu', ibl='off') as context:
+            for _ in range(3):
+                drawn_image(context)
+        assert calls['one'] == 0
 
 
 class TestTheLayersOfTheProbe:

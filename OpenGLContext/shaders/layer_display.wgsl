@@ -84,3 +84,68 @@ fn ld_finish(color_in: vec3<f32>, eye_distance: f32, display: LayerDisplay) -> v
     if (mode > 1) { shown = ld_fogged(shown, eye_distance, display); }
     return shown;
 }
+
+fn ld_srgb_to_linear(value: vec3<f32>) -> vec3<f32> {
+    let c = clamp(value, vec3<f32>(0.0), vec3<f32>(1.0));
+    let low = c / 12.92;
+    let high = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+const LD_ACES_INPUT_INVERSE = mat3x3<f32>(
+    vec3<f32>(1.764740972, -0.147027852, -0.036336830),
+    vec3<f32>(-0.675777678, 1.160251512, -0.162436437),
+    vec3<f32>(-0.088963294, -0.013223660, 1.198773267));
+const LD_ACES_OUTPUT_INVERSE = mat3x3<f32>(
+    vec3<f32>(0.643038249, 0.059268690, 0.005961901),
+    vec3<f32>(0.311186752, 0.931436487, 0.063929016),
+    vec3<f32>(0.045775457, 0.009294916, 0.930118384));
+
+// The colour ld_tone_curve takes to `shown`, for shown in [0, 1]: _tonemap_inc.glsl's untoneCurve.
+fn ld_untone_curve(shown: vec3<f32>, display: LayerDisplay) -> vec3<f32> {
+    var y = clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0));
+    let code = i32(display.display.y + 0.5);
+    if (code == 1) {
+        let a = 2.51; let b = 0.03; let c = 2.43; let d = 0.59; let e = 0.14;
+        y = min(y, vec3<f32>(1.0 - 1e-6));
+        let qa = c * y - vec3<f32>(a);
+        let qb = d * y - vec3<f32>(b);
+        let qc = e * y;
+        return (-qb - sqrt(max(qb * qb - 4.0 * qa * qc, vec3<f32>(0.0)))) / (2.0 * qa);
+    }
+    if (code == 2 || code == 3) {
+        let f = clamp(LD_ACES_OUTPUT_INVERSE * y, vec3<f32>(0.0), vec3<f32>(1.0));
+        let qa = vec3<f32>(1.0) - 0.983729 * f;
+        let qb = vec3<f32>(0.0245786) - 0.4329510 * f;
+        let qc = -(vec3<f32>(0.000090537) + 0.238081 * f);
+        let v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, vec3<f32>(0.0)))) / (2.0 * qa);
+        let x = LD_ACES_INPUT_INVERSE * v;
+        if (code == 3) { return x * 0.6; }
+        return x;
+    }
+    if (code == 4) {
+        y = min(y, vec3<f32>(1.0 - 1e-6));
+        let start = 0.8 - 0.04;
+        let new_peak = max(y.r, max(y.g, y.b));
+        var color = y;
+        if (new_peak >= start) {
+            let d = 1.0 - start;
+            let peak = d * d / (1.0 - new_peak) - d + start;
+            let g = 1.0 - 1.0 / (0.15 * (peak - new_peak) + 1.0);
+            color = (y - g * new_peak) / (1.0 - g) * (peak / new_peak);
+        }
+        let low = max(min(color.r, min(color.g, color.b)), 0.0);
+        var original = low + 0.04;
+        if (low < 0.04) { original = sqrt(low / 6.25); }
+        return color + vec3<f32>(original - low);
+    }
+    return y;
+}
+
+// The linear HDR colour the bloom composite (the tone curve, then the sRGB encoding where the frame is encoded) turns into
+// `shown`, a display colour in [0, 1]: what a colour X3D gives as displayed is written as where bloom is on.
+fn ld_untoned(shown: vec3<f32>, display: LayerDisplay) -> vec3<f32> {
+    var y = clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (display.display.z > 0.5) { y = ld_srgb_to_linear(y); }
+    return ld_untone_curve(y, display);
+}

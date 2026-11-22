@@ -37,12 +37,15 @@ TOLERANCE['terrain close to the ground'] = Tolerance(3, 0.3, 0.02)
 #: lit by the diamond-exit rule on GL and by Vulkan's own on WebGPU, so its pixels are compared as coverage (``WIRES``).
 PARTICLES = Tolerance(6, 0.2, 0.05)
 TOLERANCE.update({name: PARTICLES for name in scenes.PARTICLES})
-WIRES = {'streaks', 'x3d lines', 'lines in a local fog', 'lines cut by a plane', 'lines beside a group with a state'}
+WIRES = {'streaks', 'streaks cut by a plane', 'x3d lines', 'lines in a local fog', 'lines cut by a plane', 'lines beside a group with a state', 'lines with a fog coordinate'}
 #: Translucent panels over a world, a glow and text, the blends of which the two rasterisers round to different 8-bit values.
 TOLERANCE.update({name: Tolerance(2, 0.5, 0.001) for name in scenes.OVERLAY})
 #: Splats are blended premultiplied over each other, so the 8-bit rounding of each blend adds up.
 TOLERANCE.update({name: Tolerance(5, 1.3, 0.25) for name in scenes.SPLATS})
 TOLERANCE.update({name: CUTOUTS for name in scenes.VEGETATION})
+#: A grid line that lies on the lower edge of a view is on the last row of the view for Vulkan and not for GL's diamond-exit rule, so one row of the picture
+#: (42 pixels) differs; the lines in the rest of the views, which are axis aligned in the orthographic views, are the same pixels.
+TOLERANCE.update({name: Tolerance(2, 0.2, 0.001, 64) for name in scenes.VIEWS if 'grid' in name})
 #: A tree's foliage is many small cutouts, so there are more edge pixels.
 TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATION if name.startswith('tree')})
 
@@ -75,3 +78,40 @@ def test_the_picture_matches_desktop_gl(name):
     assert over <= tolerance.edges, '%s: %d pixels differ by more than %d, the largest by %d' % (name, over, tolerance.largest, difference.max())
     assert float(difference.mean()) <= tolerance.mean, '%s: the mean difference is %.3f' % (name, difference.mean())
     assert float((difference > 1).mean()) <= tolerance.share, '%s: %.3f%% of the pixels differ by more than 1' % (name, 100 * (difference > 1).mean())
+
+
+@pytest.mark.parametrize('name', ('lines', 'points'))
+@pytest.mark.parametrize('api', ('gl', 'webgpu'))
+def test_a_fog_coordinate_does_not_change_lines_or_points(api, name):
+    """Lines and points are fogged by distance on both APIs (docs/x3d.rst): the depths of a FogCoordinate on them change nothing."""
+    from tests.unit.test_webgpu_parity import render
+
+    plain = scenes.local_state_document(scenes.SCENE_FOG + (scenes.LINES if name == 'lines' else scenes.POINTS))
+    with_depths = scenes.SCENES['%s with a fog coordinate' % name]()
+    without, _errors = render(api, plain, size=scenes.SIZE, ibl='off')
+    fogged, _errors = render(api, with_depths, size=scenes.SIZE, ibl='off')
+    assert without.any() and (without == fogged).all()
+
+
+@pytest.mark.parametrize('name', ('views ruled by a grid', 'views ruled by a pinned grid', 'views ruled by a grid in fog'))
+def test_a_grid_rules_the_views_that_ask_for_one(name):
+    """The grid is drawn on WebGPU: the picture is not the one of the same views with no grid, in the pixels of the lines."""
+    from tests.unit.test_webgpu_parity import render
+
+    made = scenes.CONTEXTS[name]
+    ruled, errors = render('webgpu', scenes.SCENES[name](), size=scenes.VIEWS_SIZE, base=made())
+    assert not errors
+    bare = scenes.a_scene_of_views()
+    unruled, errors = render('webgpu', bare, size=scenes.VIEWS_SIZE, base=scenes.views_context(chrome=name == 'views ruled by a pinned grid'))
+    assert not errors
+    assert int((np.abs(ruled - unruled).max(axis=2) > 8).sum()) > 400
+
+
+def test_a_grid_in_a_window_of_one_view_draws_nothing():
+    from OpenGLContext.multiview.grid import Grid
+    from tests.unit.test_webgpu_parity import render
+
+    with_grid, errors = render('webgpu', scenes.a_scene_of_views(Grid()), size=scenes.VIEWS_SIZE)
+    assert not errors
+    without, _errors = render('webgpu', scenes.a_scene_of_views(), size=scenes.VIEWS_SIZE)
+    assert with_grid.any() and (with_grid == without).all()

@@ -355,6 +355,38 @@ def sprites_of_a_local_system():
     return [particle_view(), basenodes.Transform(translation=(1.0, -1.0, 0.5), rotation=(0, 0, 1, 0.5), children=[node])]
 
 
+def sprites_cut_by_a_plane():
+    """Half the particles are on each side of x = 0.5: a ClipPlane clips a particle whole, by its centre."""
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, -0.5)), emitter(blending='additive')])]
+
+
+def sprites_cut_by_a_turned_plane():
+    node = basenodes.Transform(rotation=(0, 0, 1, 0.6), children=[basenodes.ClipPlane(plane=(0.0, 1.0, 0.0, 0.2)), emitter(blending='alpha', alpha=0.8, endAlpha=0.5)])
+    return [particle_view(), node]
+
+
+def sprites_beside_a_clipped_group():
+    """The system outside the group is not clipped."""
+    clipped = basenodes.Transform(translation=(0, 1.5, 0), children=[basenodes.ClipPlane(plane=(-1.0, 0.0, 0.0, 0.0)), emitter(blending='additive')])
+    free = basenodes.Transform(translation=(0, -1.5, 0), children=[emitter(blending='additive', seed=3)])
+    return [particle_view(), clipped, free]
+
+
+def streaks_cut_by_a_plane():
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, 0.0)),
+                                                     emitter(shape='line', blending='alpha', size=1.2, endSize=1.2, speed=0.5)])]
+
+
+def sprites_of_a_local_system_cut_by_a_plane():
+    node = emitter(worldSpace=False, burst=30)
+    return [particle_view(), basenodes.Group(children=[basenodes.ClipPlane(plane=(1.0, 0.0, 0.0, 0.0)), basenodes.Transform(
+        translation=(1.0, -1.0, 0.5), rotation=(0, 0, 1, 0.5), children=[node])])]
+
+
+def x3d_quads_cut_by_a_plane():
+    return x3d_document('<Group><ClipPlane plane="1 0 0 0"/>' + SYSTEM % ('QUAD', '3 3', RED % ('0', '')) + '</Group>', LIGHT)
+
+
 def x3d_document(system, scene=''):
     from OpenGLContext.loaders.loader import Loader
 
@@ -439,6 +471,12 @@ PARTICLES = {
     'x3d points': x3d_points,
     'x3d wide lines': x3d_wide_lines,
     'x3d lines': x3d_thin_lines,
+    'sprites cut by a plane': sprites_cut_by_a_plane,
+    'sprites cut by a turned plane': sprites_cut_by_a_turned_plane,
+    'sprites beside a clipped group': sprites_beside_a_clipped_group,
+    'streaks cut by a plane': streaks_cut_by_a_plane,
+    'sprites of a system in a transform cut by a plane': sprites_of_a_local_system_cut_by_a_plane,
+    'x3d quads cut by a plane': x3d_quads_cut_by_a_plane,
 }
 
 
@@ -578,6 +616,12 @@ def a_cloud_casting_shadows():
     return [seen_from(position=(0, 4.0, 8.0), pitch=-0.4), light, floor, cloud]
 
 
+def a_bright_cloud():
+    """Splats whose colours are lit up to above 1, so that the bloom has a glow to spread."""
+    cloud = splat_cloud(count=250, seed=5)
+    return [splat_view(), cloud]
+
+
 SPLATS = {
     'splats': a_cloud,
     'splats with view-dependent colour': a_cloud_with_harmonics,
@@ -586,6 +630,9 @@ SPLATS = {
     'splats behind a box': a_cloud_behind_a_box,
     'splats of an orthographic view': a_cloud_seen_by_an_orthographic_view,
     'splats casting shadows': a_cloud_casting_shadows,
+    'splats in bloom': a_bright_cloud,
+    'splats in bloom with the hill curve': a_bright_cloud,
+    'splats in linear light in bloom': a_cloud_in_linear_light,
 }
 
 
@@ -636,6 +683,148 @@ def lines_beside_a_group_with_a_state():
     return local_state_document(b"<Group>" + FOG + PLANE + LINES + b"</Group><Transform translation='0 -3 0'>" + LINES + b"</Transform>")
 
 
+# -- the furniture of several views -------------------------------------------------------------------------
+
+def views_context(chrome=True, grid=False, arrangement='quad'):
+    """A context class whose window is four views, with the editor's furniture (names, axes, buttons and splitters) where ``chrome``, and a grid in each view's plane where ``grid``."""
+    import dataclasses
+
+    from OpenGLContext.context import MultiViewContext
+
+    class Views(MultiViewContext):
+        def setupViews(self):
+            for view in self.startViews(arrangement=arrangement, chrome=chrome).views:
+                if grid:
+                    view.style = dataclasses.replace(view.style, grid=True)
+
+    return Views
+
+
+def a_scene_of_views(*extra):
+    return [basenodes.DirectionalLight(direction=(-0.4, -0.5, -1.0), intensity=1.0),
+            basenodes.Transform(translation=(-1.2, 0, 0), children=[lit(basenodes.Box(size=(1.6, 1.6, 1.6)))]),
+            basenodes.Transform(translation=(1.2, 0.4, 0), children=[lit(basenodes.Sphere(radius=0.9), (0.2, 0.6, 0.9))]),
+            basenodes.Viewpoint(position=(0, 0, 8), fieldOfView=0.9), *extra]
+
+
+def views_with_their_chrome():
+    return a_scene_of_views()
+
+
+def views_ruled_by_a_grid():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid())
+
+
+def views_ruled_by_a_pinned_grid():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid(spacing=0.5, colour=(0.9, 0.2, 0.2), heavyColour=(1.0, 1.0, 0.2)))
+
+
+def views_ruled_by_a_grid_in_fog():
+    from OpenGLContext.multiview.grid import Grid
+
+    return a_scene_of_views(Grid(), basenodes.Fog(color=(0.2, 0.3, 0.8), fogType='LINEAR', visibilityRange=30))
+
+
+VIEWS = {
+    'views with their chrome': views_with_their_chrome,
+    'views ruled by a grid': views_ruled_by_a_grid,
+    'views ruled by a pinned grid': views_ruled_by_a_pinned_grid,
+    'views ruled by a grid in fog': views_ruled_by_a_grid_in_fog,
+}
+VIEWS_SIZE = (256, 256)
+
+
+# -- the fonts of a Text node ---------------------------------------------------------------------------
+
+def words(string, style, colour=(0.9, 0.6, 0.2), **named):
+    from OpenGLContext.scenegraph.text.text import Text
+
+    material = basenodes.Material(diffuseColor=colour, emissiveColor=tuple(0.15 * each for each in colour), specularColor=(0.5, 0.5, 0.5), shininess=0.4)
+    return basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=Text(string=string, fontStyle=style, **named))
+
+
+def text_view():
+    return basenodes.Viewpoint(position=(0, 0, 7), fieldOfView=0.8)
+
+
+def text_light():
+    return basenodes.DirectionalLight(direction=(-0.3, -0.5, -1.0), intensity=1.2)
+
+
+def solid_text():
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.6, -0.5, 0), children=[words(['Hello'], basenodes.FontStyle3D(size=1.6))])]
+
+
+def extruded_text():
+    style = basenodes.FontStyle3D(size=1.6, thickness=0.5, renderSides=1, renderBack=1)
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.6, -0.5, 0), rotation=(0, 1, 0, 0.5), children=[words(['Wgpu'], style)])]
+
+
+def solid_text_in_lines():
+    style = basenodes.FontStyle3D(size=1.0, justify=['MIDDLE', 'MIDDLE'], spacing=1.3)
+    return [text_view(), text_light(), words(['two', 'lines'], style, colour=(0.3, 0.7, 0.9))]
+
+
+def solid_text_in_a_mirrored_group():
+    return [text_view(), text_light(), basenodes.Transform(translation=(2.4, -0.5, 0), scale=(-1, 1, 1), children=[words(['Flip'], basenodes.FontStyle3D(size=1.6))])]
+
+
+def solid_text_with_the_screen_style():
+    style = basenodes.ScreenFontStyle(pointSize=48, format='solid')
+    return [text_view(), text_light(), basenodes.Transform(translation=(-1.5, 0, 0), children=[words(['Screen'], style)])]
+
+
+def bitmap_text():
+    return [text_view(), basenodes.Transform(translation=(-1.0, 0.5, 0), children=[words(['Bitmap 123', 'second line'], basenodes.FontStyle(format='bitmap', size=1.0))])]
+
+
+def bitmap_text_behind_a_box():
+    """A bitmap font draws with no depth test, so it shows through the box in front of it."""
+    box = basenodes.Transform(translation=(0, 0, 2.0), children=[lit(basenodes.Box(size=(3.0, 2.0, 0.5)), (0.3, 0.5, 0.7))])
+    return [text_view(), text_light(), box, basenodes.Transform(translation=(-1.2, 0, -1.0), children=[words(['hidden?'], basenodes.FontStyle(format='bitmap', size=1.0))])]
+
+
+def bitmap_text_of_a_larger_size():
+    return [text_view(), basenodes.Transform(translation=(-2.0, -0.3, 0), children=[words(['Big'], basenodes.FontStyle(format='bitmap', size=3.0))])]
+
+
+def outline_text():
+    """GL's core profile has no outline font; the text is drawn in the texture font, as it is on WebGPU."""
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.2, -0.4, 0), children=[words(['Outline'], basenodes.FontStyle(format='outline', size=1.2))])]
+
+
+TEXT = {
+    'solid text': solid_text,
+    'extruded solid text': extruded_text,
+    'solid text in two lines': solid_text_in_lines,
+    'solid text in a mirrored group': solid_text_in_a_mirrored_group,
+    'solid text of the screen style': solid_text_with_the_screen_style,
+    'bitmap text': bitmap_text,
+    'bitmap text behind a box': bitmap_text_behind_a_box,
+    'bitmap text of a larger size': bitmap_text_of_a_larger_size,
+    'outline text': outline_text,
+}
+TEXT_SIZE = (192, 128)
+
+
+SCENE_FOG = b"<Fog color='0 0 1' visibilityRange='14'/>"
+
+
+def lines_with_a_fog_coordinate():
+    """Neither API reads a FogCoordinate on lines: the Fog fogs them by distance, whatever depths the geometry gives."""
+    fogged = LINES.replace(b"</IndexedLineSet>", b"<FogCoordinate depth='0 1 1 0 0 0 1 1'/></IndexedLineSet>")
+    return local_state_document(SCENE_FOG + fogged)
+
+
+def points_with_a_fog_coordinate():
+    fogged = POINTS.replace(b"</PointSet>", b"<FogCoordinate depth='1 0 1 0 0 1 0'/></PointSet>")
+    return local_state_document(SCENE_FOG + fogged)
+
+
 LOCAL_STATE = {
     'lines in a local fog': lines_in_a_local_fog,
     'points in a local fog': points_in_a_local_fog,
@@ -644,6 +833,8 @@ LOCAL_STATE = {
     'points cut by a plane': points_cut_by_a_plane,
     'text cut by a plane': text_cut_by_a_plane,
     'lines beside a group with a state': lines_beside_a_group_with_a_state,
+    'lines with a fog coordinate': lines_with_a_fog_coordinate,
+    'points with a fog coordinate': points_with_a_fog_coordinate,
 }
 
 
@@ -665,8 +856,21 @@ SCENES.update(OVERLAY)
 SCENES.update(SPLATS)
 SCENES.update(LOCAL_STATE)
 SCENES.update(PARTICLES)
+SCENES.update(TEXT)
+SCENES.update(VIEWS)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
+DEFINITIONS['splats in bloom'] = {'ibl': 'off', 'bloom': True}
+DEFINITIONS['splats in bloom with the hill curve'] = {'ibl': 'off', 'bloom': True, 'toneMapping': 'aces_hill'}
+DEFINITIONS['splats in linear light in bloom'] = {'ibl': 'off', 'bloom': True}
 DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces_hill'}
 SCENES['terrain with the hill curve'] = two_layers
 DEFINITIONS['terrain at a stronger exposure'] = {'ibl': 'off', 'exposure': 2.0}
 SCENES['terrain at a stronger exposure'] = two_layers
+SIZES.update({name: TEXT_SIZE for name in TEXT})
+SIZES.update({name: VIEWS_SIZE for name in VIEWS})
+CONTEXTS.update({
+    'views with their chrome': lambda: views_context(),
+    'views ruled by a grid': lambda: views_context(chrome=False, grid=True),
+    'views ruled by a pinned grid': lambda: views_context(grid=True),
+    'views ruled by a grid in fog': lambda: views_context(chrome=False, grid=True),
+})

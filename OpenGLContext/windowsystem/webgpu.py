@@ -50,7 +50,7 @@ class WebGPUTargets:
         self.color = device.create_texture(
             width, height, COLOR_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
         self.depth = device.create_texture(
-            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER)
+            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
         self.size = (width, height)
 
     def readFrame(self) -> np.ndarray:

@@ -55,8 +55,8 @@ if TYPE_CHECKING:
 else:
     _ToolsHost = object
 
-#: What ``buildShaderGeometry`` hands back: the vertex buffer, how many
-#: vertices are in it, and how far the pen moves after the glyph.
+#: What ``buildShaderGeometry`` hands back: the vertex rows, how many
+#: vertices are in them, and how far the pen moves after the glyph.
 ShaderGeometry = dict[str, Any]
 
 ### Now the OpenGL-specific stuff...
@@ -234,10 +234,10 @@ class SolidGlyph( OutlineGlyph ):
     def buildShaderGeometry(self, scale: float = 400.0, thickness: float = 0.0,
                             renderFront: bool = True, renderBack: bool = True,
                             renderSides: bool = True) -> ShaderGeometry:
-        """Build VBO-compatible geometry for shader rendering.
+        """Build the triangles of the glyph for shader rendering, with no GL object.
 
         Returns a dict with:
-            'vertices': VBO of interleaved normal(3) + position(3) data
+            'vertices': an array of rows of a normal(3) and a position(3), or None
             'vertex_count': number of vertices
             'advance': x advance for this glyph
         """
@@ -273,11 +273,8 @@ class SolidGlyph( OutlineGlyph ):
             }
 
         # Convert to numpy array: each vertex is [nx, ny, nz, px, py, pz]
-        vertex_array = np.array(all_vertices, dtype='f')
-        vertex_vbo = resources.array_buffer(vertex_array)
-
         return {
-            'vertices': vertex_vbo,
+            'vertices': np.array(all_vertices, dtype='f'),
             'vertex_count': len(all_vertices),
             'advance': self.width / scale
         }
@@ -623,8 +620,8 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
                 if geom['vertices'] is not None and geom['vertex_count'] > 0:
                     start_index = len(all_vertices)
-                    # Extract raw array from VBO for combining
-                    all_vertices.extend(geom['vertices'].data.tolist())
+                    # Rows to join with the other glyphs
+                    all_vertices.extend(geom['vertices'].tolist())
                     glyph_index[char] = {
                         'start': start_index,
                         'count': geom['vertex_count'],
@@ -651,6 +648,41 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
         self._shader_glyph_index = glyph_index
         self._shader_vbo_chars = all_chars
+
+    def prepare(self, lines: Any) -> int:
+        """Build the geometry of every character of ``lines`` the font has not built, and answer the geometry's version
+
+        The version changes whenever a character is added, so what was made from the geometry is made again.
+        """
+        text = ''.join(line.base for line in lines)
+        self.font.ensureGlyphs(text.replace('\n', '').replace('\t', ''))
+        self._ensureShaderVBO(text)
+        return self._shader_version
+
+    def placed_vertices(self, lines: Any, fontStyle: Any = None, mode: Any = None) -> np.ndarray:
+        """The triangles of ``lines`` where the font lays them out, as rows of a normal and a position, ``(n, 6)``
+
+        Each line starts at the place its justification gives (:meth:`layout`), and each glyph follows the
+        last by its advance, as :meth:`renderShader` draws them.  A character with no outline
+        takes up its advance and adds no triangle; one the font has no glyph for takes nothing.
+        """
+        self.prepare(lines)
+        vertices = self._shader_vertices
+        placed: list[np.ndarray] = []
+        if vertices is not None:
+            for line, x, y in self.layout(lines, fontStyle if fontStyle is not None else self.fontStyle, mode=mode):
+                cursor = x
+                for char in line.base:
+                    found = self._shader_glyph_index.get(char)
+                    if char in '\n\t' or found is None:
+                        continue
+                    if found['count'] > 0:
+                        rows = vertices[found['start']:found['start'] + found['count']].copy()
+                        rows[:, 3] += cursor
+                        rows[:, 4] += y
+                        placed.append(rows)
+                    cursor += found['advance']
+        return np.concatenate(placed) if placed else np.zeros((0, 6), np.float32)
 
     def renderShader(self, text: str, mode: Any) -> None:
         """Render text using shader pipeline.

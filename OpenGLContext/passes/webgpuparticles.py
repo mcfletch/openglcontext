@@ -8,8 +8,9 @@ colour, frames of a texture, a texture transform, and the alpha cutoff.  An addi
 no depth, and is ordered farthest first with the blended shapes; an opaque one writes depth.  A GEOMETRY system is drawn by its copies of
 the geometry and not here.
 
-A system whose material is lit by X3D's rules is shaded by X3D's Phong equation under the frame's lights, as ``_phong_inc.glsl`` does.  The clip planes
-of a system are not applied (``docs/renderapi.rst#webgpu-gaps``).
+A system whose material is lit by X3D's rules is shaded by X3D's Phong equation under the frame's lights, as ``_phong_inc.glsl`` does.  The ClipPlanes that reach
+the system (``NodeFrame.clips``, up to 8) are in the block in eye space, and the vertex stage gives each vertex its distance from each, which the fragment stage discards by where it is
+negative, as GL's clip distances do.
 """
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import webgpunodes, webgpuscene
+from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
@@ -33,8 +34,8 @@ from OpenGLContext.scenegraph.particlesim import INSTANCE_FLOATS
 
 __all__ = ['ParticleDrawer']
 
-#: The bytes of ``Particles`` in ``particles.wgsl``: three matrices, twelve vectors, the frames and the lights.
-PARTICLE_BYTES = 3 * 64 + 12 * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.MAX_LIGHTS * 96
+#: The bytes of ``Particles`` in ``particles.wgsl``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
+PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.MAX_LIGHTS * 96
 _GROUP = (
     rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
     rhi.BindingLayout(1, 'texture', 'fragment'),
@@ -136,7 +137,17 @@ class ParticleDrawer(NodeDrawer):
         return self._picture
 
     # -- the block and the pipeline --------------------------------------------------------
-    def block(self, frame: NodeFrame, look: ParticleLook, view: np.ndarray, textured: bool) -> bytes:
+    @staticmethod
+    def clip_rows(frame: NodeFrame, path: Any) -> np.ndarray:
+        """The count of ClipPlanes that reach ``path`` and the planes in eye space, as 9 rows of 4: the pass's planes placed by the inverse of the camera, as the GL system's are."""
+        rows = np.zeros((1 + clipscope.MAX_PLANES, 4), np.float32)
+        if frame.clips and path is not None:
+            planes = frame.clips.object_planes(path, np.linalg.inv(np.asarray(frame.model_view, np.float64)))
+            rows[0, 0] = len(planes)
+            rows[1:1 + len(planes)] = planes
+        return rows
+
+    def block(self, frame: NodeFrame, look: ParticleLook, view: np.ndarray, textured: bool, path: Any = None) -> bytes:
         shape = SHAPES.get(look.shape, 0)
         frames = look.frames if shape in (0, 1) else None
         count = 0 if frames is None else min(len(frames), MAX_FRAMES)
@@ -163,7 +174,7 @@ class ParticleDrawer(NodeDrawer):
         lit[2] = (look.material[6], look.material[7], 1.0 if look.lit else 0.0, len(records))
         lights = b''.join(record.pack() for record in records).ljust(webgpuscene.MAX_LIGHTS * 96, b'\0')
         return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes()
-                + webgpuscene.matrix_bytes(normal) + lit.tobytes() + held.tobytes() + lights)
+                + webgpuscene.matrix_bytes(normal) + lit.tobytes() + self.clip_rows(frame, path).tobytes() + held.tobytes() + lights)
 
     def pipeline(self, target: NodeTarget, shape: int, wide: bool, blend_name: str) -> rhi.Pipeline:
         factors = blend_factors(blend_name)
@@ -215,7 +226,7 @@ class ParticleDrawer(NodeDrawer):
         picture = self.picture(source)
         textured = source is not None and picture is not self._blank
         self.ring.begin(frame.serial)
-        buffer, offset = self.ring.add(self.block(frame, look, view, textured))
+        buffer, offset = self.ring.add(self.block(frame, look, view, textured, path))
         shape = SHAPES.get(look.shape, 0)
         wide = shape == 2 and look.line_width > 1.0
         if shape == 3:

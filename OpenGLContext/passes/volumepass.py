@@ -15,7 +15,6 @@ blended geometry by marching rays through its voxels in its own program
 """
 from __future__ import annotations
 
-import ctypes
 import logging
 from collections.abc import Iterable, Sequence
 from typing import Any, Optional, cast
@@ -23,6 +22,8 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.passes import frameblocks, tonemapping
+from OpenGLContext.passes.volumemath import (
+    CUBE as _CUBE, MAX_LIGHTS, MAX_STEPS, STEP, block_fields, box_corners, box_size)
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs as render_programs
@@ -32,7 +33,7 @@ from OpenGLContext.render.device import CompareFunction, DepthState, FrontFace, 
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
-    TextureUsage, UniformBlockLayout, UniformField, UniformType, VertexFormat, WrapMode,
+    TextureUsage, UniformBlockLayout, VertexFormat, WrapMode,
 )
 from OpenGLContext.render.resources import BufferObject, TextureObject, VertexArrayObject
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION
@@ -44,52 +45,12 @@ __all__ = ['MAX_STEPS', 'box_corners', 'box_size', 'OpaqueDepth', 'OpaqueDepths'
 
 log = logging.getLogger(__name__)
 
-#: The lights a volume program has slots for.
-MAX_LIGHTS = 8
-#: The most samples one ray takes.
-MAX_STEPS = 2048
-#: Voxels between samples along a ray.
-STEP = 0.5
-#: The size a zero dimension is drawn at, as a share of the largest: a volume
-#: with one zero dimension is drawn as a plane (19775-1, 41.3.2).
-FLAT = 1e-4
 #: The texture units: the voxels, the opaque depth, then the plan's textures.
 VOLUME_UNIT = 0
 DEPTH_UNIT = 1
 FIRST_STYLE_UNIT = 2
-
-#: The unit cube's twelve triangles, wound counter-clockwise seen from outside.
-_CUBE = np.array([
-    # -x, +x
-    (-1, -1, -1), (-1, -1, 1), (-1, 1, 1), (-1, -1, -1), (-1, 1, 1), (-1, 1, -1),
-    (1, -1, -1), (1, 1, 1), (1, -1, 1), (1, -1, -1), (1, 1, -1), (1, 1, 1),
-    # -y, +y
-    (-1, -1, -1), (1, -1, 1), (-1, -1, 1), (-1, -1, -1), (1, -1, -1), (1, -1, 1),
-    (-1, 1, -1), (-1, 1, 1), (1, 1, 1), (-1, 1, -1), (1, 1, 1), (1, 1, -1),
-    # -z, +z
-    (-1, -1, -1), (-1, 1, -1), (1, 1, -1), (-1, -1, -1), (1, 1, -1), (1, -1, -1),
-    (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, -1, 1), (1, 1, 1), (-1, 1, 1),
-], np.float32) * 0.5
-
-
-def box_size(dimensions: Sequence[float]) -> Optional[np.ndarray]:
-    """The size a volume's box is drawn at: a zero dimension made :data:`FLAT`
-    of the largest; None where every dimension is zero"""
-    size = np.abs(np.asarray([float(value) for value in dimensions], np.float64))
-    largest = float(size.max()) if size.size else 0.0
-    if not largest > 0.0 or not np.isfinite(largest):
-        return None
-    found: np.ndarray = np.where(size > 0.0, size, largest * FLAT)
-    return found
-
-
-def box_corners(dimensions: Sequence[float]) -> np.ndarray:
-    """The box's triangles' corners, ``(36, 3)``, ``dimensions`` across"""
-    size = box_size(dimensions)
-    if size is None:
-        return np.zeros((0, 3), np.float32)
-    corners: np.ndarray = (_CUBE * size).astype(np.float32)
-    return corners
+#: Volumes a frame may draw before the block's ring starts over.
+_RING_RECORDS = 16
 
 
 class OpaqueDepth:
@@ -152,31 +113,6 @@ class OpaqueDepths:
 
 #: A linked program and the block of values it reads.
 Program = tuple[int, uniforms.BlockState]
-
-#: The members every volume program's block has, in order, with their types.
-_COMMON: tuple[tuple[str, UniformType], ...] = (
-    ('uModelView', UniformType.MAT4), ('uProjection', UniformType.MAT4),
-    ('uInverseModelView', UniformType.MAT4), ('uInverseProjection', UniformType.MAT4),
-    ('uDimensions', UniformType.VEC3), ('uVoxels', UniformType.VEC3),
-    ('uViewport', UniformType.VEC4), ('uHasSceneDepth', UniformType.BOOL),
-    ('uStep', UniformType.FLOAT), ('uMaxSteps', UniformType.INT),
-    ('hdrOutput', UniformType.BOOL), ('objectId', UniformType.UINT),
-    ('uPickPass', UniformType.BOOL))
-
-#: The styles' uniform types.
-_STYLE_TYPES = {'float': UniformType.FLOAT, 'int': UniformType.INT, 'uint': UniformType.UINT,
-                'vec3': UniformType.VEC3, 'vec4': UniformType.VEC4}
-
-#: Volumes a frame may draw before the block's ring starts over.
-_RING_RECORDS = 16
-
-
-def block_fields(plan: Any) -> list[UniformField]:
-    """The members of a plan's block: those every volume has, then the styles' values."""
-    fields = [UniformField(name, kind) for name, kind in _COMMON]
-    fields += [UniformField(name, _STYLE_TYPES[kind], max(1, length))
-               for name, (kind, length) in plan.uniforms.items()]
-    return fields
 
 
 def _source(plan: Any) -> tuple[str, str]:

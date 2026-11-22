@@ -28,7 +28,7 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.renderapi import rhi
 
 __all__ = [
-    'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'clip_of',
+    'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
     'display_block', 'drawer_class', 'drawer_class_of', 'front_face_of', 'register',
 ]
 
@@ -76,6 +76,12 @@ class NodeTarget:
     color_format: Optional[str]
     depth_format: str
     shadow: bool = False
+    #: The pass's depth texture where the pass binds it read-only (:attr:`NodeDraw.reads_depth`), else None.
+    depth: Optional[rhi.Texture] = None
+    #: Whether the pass is the pick's, which draws an id into ``color_format`` and a window depth into ``extra_formats``, tested
+    #: against ``depth_format``; its ``depth`` is then the colour pass's depth buffer, sampled.
+    pick: bool = False
+    extra_formats: tuple[str, ...] = ()
 
 
 @dataclass
@@ -87,7 +93,10 @@ class NodeFrame:
     ``exposure``, ``tone`` (the tone curve's code), ``linear`` (colours are written encoded to sRGB) and ``document`` are the display
     of :mod:`~OpenGLContext.passes.tonemapping`; ``fog`` is ``(mode, density, colour)`` as the lit surfaces are fogged.
     ``mirrored`` is whether the part turns the winding of what it draws.  ``serial`` counts the frames drawn, so a
-    drawer's :class:`UniformRing` starts over once a frame.
+    drawer's :class:`UniformRing` starts over once a frame.  ``origin`` is the lower left corner of the part in the window
+    (``size`` is its width and height), ``scopes`` the masks of the lights each path is outside of and ``clips`` the frame's
+    :class:`~OpenGLContext.passes.clipscope.ClipPlanes`, ``view`` the :class:`~OpenGLContext.multiview.views.View` of a part drawn for one (None for the
+    frame's whole window) and ``fog_bound`` whether the scene binds a Fog, which ``fog`` is where it is and the engine's haze where it is not.
     """
 
     device: rhi.Device
@@ -108,6 +117,11 @@ class NodeFrame:
     lights: Sequence[Any] = ()
     #: The height of the window the frame is drawn into, which a fragment's position is counted from the bottom of.
     window_height: int = 0
+    origin: tuple[int, int] = (0, 0)
+    scopes: Optional[Any] = None
+    clips: Optional[Any] = None
+    view: Optional[Any] = None
+    fog_bound: bool = False
     _planes: Optional[np.ndarray] = None
 
     def frustum_planes(self) -> np.ndarray:
@@ -124,14 +138,21 @@ class NodeDraw:
     """One draw of a node: ``record(encoder, target)`` puts it in a render pass.
 
     ``depth`` is the eye-space z of the node's origin, which orders ``blended`` draws farthest first.  The frame calls
-    ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.
+    ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.  A draw with
+    ``reads_depth`` samples the frame's depth buffer: it is recorded into a pass that holds the depth read-only and
+    :attr:`NodeTarget.depth` is that texture; it is blended and writes no depth.  ``pick``, where a draw can be picked, records
+    it into the pick pass (``pick(encoder, target, ident)``), writing the id ``ident`` where the node is hit.
     """
 
     def __init__(self, record: Callable[[rhi.RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
-                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None) -> None:
+                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None,
+                 reads_depth: bool = False,
+                 pick: Optional[Callable[[rhi.RenderPassEncoder, NodeTarget, int], None]] = None) -> None:
         self.record = record
+        self.pick = pick
         self.depth = depth
         self.blended = blended
+        self.reads_depth = reads_depth
         #: Work that has to be recorded before the frame's render passes, in a compute pass: a cull that writes what ``record`` draws from.
         self.compute = compute
 
@@ -217,17 +238,47 @@ class UniformRing:
         return self.buffer, offset
 
 
+class VertexRing:
+    """The vertices of a frame's draws of one kind, in one buffer: each draw is a range of vertices, drawn with ``first_vertex``.
+
+    :meth:`add` writes ``(n, floats)`` rows for the frame ``serial`` and answers the buffer and the vertex the rows start at.  A buffer that
+    fills is replaced by a larger one, and the draws already staged keep the one they were written to.  A new frame starts over.
+    """
+
+    def __init__(self, device: rhi.Device) -> None:
+        self.device = device
+        self._buffer: Optional[rhi.Buffer] = None
+        self._capacity = 0
+        self._used = 0
+        self._serial = -1
+
+    def add(self, serial: int, rows: np.ndarray) -> tuple[rhi.Buffer, int]:
+        if serial != self._serial:
+            self._serial, self._used = serial, 0
+        rows = np.ascontiguousarray(rows, np.float32)
+        stride = rows.shape[1] * 4
+        if self._buffer is None or self._used + len(rows) > self._capacity:
+            self._capacity = max(2 * self._capacity, self._used + len(rows), 512)
+            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
+            self._used = 0
+        first = self._used
+        self._buffer.write(rows, first * stride)
+        self._used += len(rows)
+        return self._buffer, first
+
+
 #: The bytes of :func:`display_block`.
 DISPLAY_BYTES = 48
 
 
-def display_block(frame: NodeFrame) -> bytes:
+def display_block(frame: NodeFrame, scene_fog_only: bool = False) -> bytes:
     """The display and fog of ``frame`` as the three ``vec4`` of ``layer_display.wgsl``'s ``LayerDisplay``.
 
     The rows are ``(exposure, tone curve code, 1 where colours are written encoded to sRGB, 1 for a document)``,
-    the fog colour with its density, and the fog mode in x.
+    the fog colour with its density, and the fog mode in x.  With ``scene_fog_only`` the fog is the scene's own Fog and none where the scene binds
+    none, which is how a volume and a grid are fogged; a layer is fogged by the engine's haze where there is no Fog.
     """
-    mode, density, colour = frame.fog
+    mode, density, colour = frame.fog if frame.fog_bound or not scene_fog_only else (0, 0.0, (0.0, 0.0, 0.0))
     return np.array([
         frame.exposure, frame.tone, 1.0 if frame.linear else 0.0, 1.0 if frame.document else 0.0,
         colour[0], colour[1], colour[2], density,
@@ -256,3 +307,5 @@ register('OpenGLContext.scenegraph.vegetation.nearmesh.InstancedMeshLOD', 'OpenG
 register('OpenGLContext.scenegraph.particles.ParticleEmitter', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.x3dparticles.ParticleSystem', 'OpenGLContext.passes.webgpuparticles:ParticleDrawer')
 register('OpenGLContext.scenegraph.gaussiansplats.GaussianSplats', 'OpenGLContext.passes.webgpusplats:SplatDrawer')
+register('OpenGLContext.scenegraph.volumedata._VolumeData', 'OpenGLContext.passes.webgpuvolume:VolumeDrawer')
+register('OpenGLContext.multiview.grid.Grid', 'OpenGLContext.passes.webgpugrid:GridDrawer')

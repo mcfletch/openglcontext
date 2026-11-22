@@ -476,7 +476,7 @@ class _Frame(rhi.Frame):
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
         extra_colors: Sequence[rhi.Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
-        depth_clear: float = 1.0,
+        depth_clear: float = 1.0, depth_read_only: bool = False,
     ) -> Iterator[rhi.RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
@@ -504,11 +504,14 @@ class _Frame(rhi.Frame):
         depth_attachment = None
         if depth is not None:
             assert isinstance(depth, _Texture)
-            depth_attachment = {
-                'view': depth.layer_view(depth_layer) if depth.layers else depth.view,
-                'depth_clear_value': float(depth_clear), 'depth_load_op': 'load' if keep_depth else 'clear',
-                'depth_store_op': 'store',
-            }
+            view = depth.layer_view(depth_layer) if depth.layers else depth.view
+            if depth_read_only:
+                depth_attachment = {'view': view, 'depth_read_only': True}
+            else:
+                depth_attachment = {
+                    'view': view, 'depth_clear_value': float(depth_clear),
+                    'depth_load_op': 'load' if keep_depth else 'clear', 'depth_store_op': 'store',
+                }
         encoder = self.encoder.begin_render_pass(
             color_attachments=attachments, depth_stencil_attachment=depth_attachment)
         try:

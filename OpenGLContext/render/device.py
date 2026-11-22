@@ -1009,13 +1009,16 @@ class DepthOps:
     """What a pass does with the depth attachment of the target it begins: the ops of a :class:`DepthAttachment`.
 
     ``clear`` is the depth a ``CLEAR`` load writes, and ``stencil_clear`` is the stencil value written
-    with it where the attachment's format has stencil; None leaves the stencil as it is.
+    with it where the attachment's format has stencil; None leaves the stencil as it is.  With ``read_only`` the
+    pass tests against the depth it holds and writes none, and may sample the same texture; only the WebGPU
+    backend has the mode, where it takes the place of a copy of the depth.
     """
 
     load: LoadOp = LoadOp.CLEAR
     store: StoreOp = StoreOp.STORE
     clear: float = 1.0
     stencil_clear: Optional[int] = None
+    read_only: bool = False
 
 
 @dataclass(frozen=True)

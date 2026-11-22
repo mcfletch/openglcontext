@@ -121,3 +121,41 @@ class TestAnUnusualSet:
             hidden = drawn_image(context)
         with scene_context([scenes.splat_view(), scenes.sun(), front], size=SIZE, api='webgpu', ibl='off') as context:
             assert (hidden == drawn_image(context)).all()
+
+
+class TestPicking:
+    """A cloud with ``pointerEvents`` is picked on its cores, as GL picks it."""
+
+    POINTS = [(x, y) for y in (30, 40, 48, 56, 66) for x in (30, 40, 48, 56, 66)]
+
+    def scene(self, **named):
+        return [scenes.splat_view(), scenes.splat_cloud(count=400, **named)]
+
+    def test_the_picks_match_desktop_gl(self):
+        from OpenGLContext.testing.glcontext import api_unavailable as unavailable
+        from tests.unit.webgpu_picks import picked
+
+        if unavailable('gl'):
+            pytest.skip('no desktop GL')
+        desktop = picked('gl', self.scene(pointerEvents=True), self.POINTS)
+        webgpu = picked('webgpu', self.scene(pointerEvents=True), self.POINTS)
+        assert any(index is not None for index, _depth in desktop.values()), 'the cloud has cores to pick'
+        for point in self.POINTS:
+            assert webgpu[point][0] == desktop[point][0], 'the node at %s' % (point,)
+            assert webgpu[point][1] == pytest.approx(desktop[point][1], abs=1e-4), 'the depth at %s' % (point,)
+
+    def test_a_cloud_without_pointer_events_is_passed_through(self):
+        from tests.unit.webgpu_picks import picked
+
+        found = picked('webgpu', self.scene(pointerEvents=False), self.POINTS)
+        assert all(index is None for index, _depth in found.values())
+
+    def test_a_box_in_front_of_the_cloud_is_picked(self):
+        from OpenGLContext.scenegraph import basenodes
+        from tests.unit.webgpu_picks import picked
+
+        box = scenes.lit(basenodes.Box(size=(8.0, 8.0, 0.2)), (0.6, 0.6, 0.3))
+        front = basenodes.Transform(translation=(0, 0, 4.0), children=[box])
+        children = [scenes.splat_view(), scenes.sun(), scenes.splat_cloud(count=400, pointerEvents=True), front]
+        found = picked('webgpu', children, [(48, 48)])
+        assert found[(48, 48)][0] is not None and found[(48, 48)][0] != 2

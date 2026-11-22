@@ -964,7 +964,7 @@ Pillow (`passes/webgputext.py`; the packing and the drawing are the GL font's ow
 device textures). Fog and the display step are applied in the GL line and point shaders' order. The RHI texture
 `write` takes a region. Parity over the 31 scenes: 21 identical, text in all 5 scenes identical, points within 1
 of 255, line scenes differ at 1 or 2 end pixels (up to 255 there; the diamond-exit rule of GL and Vulkan's end
-rule disagree), the rest as before. Not drawn: line width and dashes, point textures, text in the other fonts,
+rule disagree), the rest as before. Not drawn: line width and dashes, point textures,
 X3D's `LineSet`, `Polyline2D`, `Arc2D` and the other line and point nodes.
 
 Increment 2026-11-21 (shadows): spot and directional lights cast shadows (`passes/webgpushadow.py`, the `Shadows`
@@ -1292,9 +1292,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): volume rendering (`VolumeData`, `SegmentedVolumeData`, `IsoSurfaceVolumeData`: it needs the opaque scene's depth
-as a texture, which the pass's `depth24plus` buffer cannot be copied into, and the WGSL of the ten render styles beside the GLSL `volumestyles.Plan` generates), the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
-and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, bloom on a splat's colour, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and the native surface of a GLFW window, which needs a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1318,8 +1316,7 @@ ms, WebGPU 1.04; 20,000 clumps 0.90 and 0.85; 3,000 trees 0.92 and 0.86; the tre
 Increment 2026-11-22 (particles, branch `wgpu-layers`): `ParticleEmitter` and X3D's `ParticleSystem` draw through `passes/webgpuparticles.py` and `shaders/particles.wgsl`
 (sprites, quads, lines, points as quads of their pixels, wide lines, texture frames and transform, X3D's Phong lighting under `NodeFrame.lights`). A layer node that is not
 the geometry of a shape is found by the walk (`Walked.layers`). Fifteen parity scenes: within 6 of 255 (a mean under 0.2), nine within 1, one pixel lines compared as coverage.
-Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. Not done: `ClipPlane` on a system.
-`particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
+Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. `particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
 
 Increment 2026-11-22 (the overlay UI, branch `wgpu-layers`): the HUD layers, the developer overlay and the overlay stack's panels are drawn over a WebGPU frame
 (`passes/webgpuoverlay.py`, `shaders/overlay.wgsl`; `OverlayRenderer.createFor` picks the renderer, `overlayMetrics` and `renderShaderOverlay` ask it). The widgets paint through the
@@ -1329,9 +1326,44 @@ solid, outline and bitmap fonts of a `Text` node.
 
 Increment 2026-11-22 (Gaussian splats, branch `wgpu-layers`): `GaussianSplats` draw through `passes/webgpusplats.py` and `shaders/splats.wgsl` (storage buffers of geometry and harmonics, a sorted
 instance order for each draw of a frame, premultiplied blending, cores into the shadow maps). `NodeDrawer.shadow_draws` is given the map's size, and a layer node that casts is among the casters the maps are fitted to.
-Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7. Not done: bloom on the splats' colour, the id draw of a pick.
+Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7.
 
 Increment 2026-11-22 (local state on lines, points and text, branch `wgpu-parity`/`wgpu-layers`): `line_fragment` of `pbr_lit.wgsl` reads the state of its draw (`object.scope.y`) as `shade` does: a LocalFog
 fogs lines and points, and the planes of a ClipPlane discard their fragments (`LineOutput.local` is the vertex in the shape's own space). The pipelines of lines and points declare the table of states
 (binding 31 is statically used, so the layout has it whatever `FEATURES` says) and are compiled with the draw's `FEATURES`. A text's quads carry the state of the text's path (`text_draws` takes the static, the path and the world matrix).
 Seven parity scenes (lines, points and text in a LocalFog or cut by a ClipPlane): points and text within 1 of 255, lines as coverage. Not done: `FogCoordinate` on lines and points.
+
+Increment 2026-11-22 (volumes, branch `wgpu-final`): `VolumeData`, `SegmentedVolumeData` and `IsoSurfaceVolumeData` draw through `passes/webgpuvolume.py` and `shaders/volume.wgsl`, with
+the styles generated from `volumestyles.Plan` by `passes/volumewgsl.py` (the block, the texture bindings, a function for each of the ten styles) and the march and lights hand-written beside `volume.frag`.
+`passes/volumemath.py` holds the box and the block's members both passes read. The scene depth is the frame's own `depth24plus` buffer held read-only in the volume's pass (`Frame.render_pass(depth_read_only=True)`,
+`DepthOps.read_only`, `NodeDraw.reads_depth`, the `sampled` step of `plan_steps`) and bound as a `texture_depth_2d`: no copy, no extra target, one more pass begin for each run of volumes; a depth-as-colour
+pre-pass or a second colour target would write the whole view's depth again, and `copy_texture_to_texture` of a depth texture needs `depth32float` for every frame. A pick draws the march into the pick targets
+(`NodeDraw.pick`). `PartState.restrict` had dropped the walk's layer nodes and levelled nodes from each layer and each generated texture's drawing; it keeps them. Fifty-one parity scenes within 2 of 255 (mean under 0.45; the bloom
+of a tone-mapped volume within 4), eight pick scenes agree with GL within 1e-4 in depth. Radeon 8060S, 1280 by 720, 128 voxels a side, three alternating runs: default style GL 1.47 ms, WebGPU 1.04; tone mapped 1.86 and 1.17; shaded 1.62 and 1.17;
+isosurface 1.27 and 1.07; maximum projection 2.42 and 1.36.
+
+Increment 2026-11-22 (splats, branch `wgpu-final`): bloom reaches a splat's colour (`ld_untoned`; the splat block carries the display) and a node with `pointerEvents` is picked on its cores through `NodeDraw.pick`.
+Three parity scenes in bloom within 1 of 255 (mean 0.2); three pick scenes agree with GL in node and depth (1e-4).
+
+Increment 2026-11-22 (particles, branch `wgpu-final`): the ClipPlanes that reach a particle system clip it on WebGPU (`NodeFrame.clips`, nine rows of the block, `clip_low`/`clip_high` varyings of `particles.wgsl`). Six parity scenes within 7 of 255.
+
+Note 2026-11-22 (FogCoordinate on lines and points, branch `wgpu-final`): desktop GL fogs lines and points by distance and ignores a FogCoordinate on them (`docs/x3d.rst`); WebGPU does the same, a test holds that on both APIs and two scenes
+match. No gap remains there.
+
+Increment 2026-11-22 (the fonts of a Text node, branch `wgpu-final`): the solid font draws as one lit mesh of its glyph triangles (`ToolsSolidFont.placed_vertices`, `prepare`; `buildShaderGeometry` answers arrays and makes no GL buffer) and the bitmap font as
+white glyph quads over the shader font's atlas with no depth test (`webgputext.BitmapText`, the overlay's program); an outline format is the texture font on both APIs, as no core-profile provider runs it. Nine parity scenes: solid and outline within 1 of 255, bitmap
+identical but for a box edge.
+
+Increment 2026-11-22 (views' furniture, branch `wgpu-final`): the names, axes, buttons and splitters of a window of several views were already drawn through the overlay (four views with their furniture match GL within 1 of 255); the `Grid` node is the part that was
+missing and draws through `passes/webgpugrid.py` and `shaders/grid.wgsl` (`NodeFrame.view`, `NodeFrame.fog_bound`, `webgpunodes.VertexRing`). Four parity scenes within 2 of 255 but for one view-edge row of 42 pixels.
+
+Increment 2026-11-22 (generated textures, branch `wgpu-final`): the drawing of a generated texture of the frame's own scene reads the frame's shadow maps through its own camera (`shade_mirror_views`, `_Planned.of_frame`), as GL's drawings do; a picture
+whose `depthMap` is set after its last drawing makes its grey picture from the depth buffer it kept (`PictureTarget.refresh`). A mirror seen in a drawing reflects the probe on GL too (`_reflection_lookups` is empty while a drawing is made), so that
+item is not a difference. Two parity scenes (a picture and a cube of a shadowed scene) and a test of the late `depthMap`.
+
+Increment 2026-11-22 (the window's surface, branch `wgpu-final`): `WgpuSurface` takes a `context` and `tests/unit/test_webgpu_surface.py` runs it and the `Presenter` over `rendercanvas.offscreen`'s wgpu context (19 tests: capabilities, configure,
+acquire, present, resize both ways, minimised, lost, occluded, vsync, sRGB, close). Review against wgpu-py 0.33 found one defect: a hidden or covered window raises `DrawCancelled` from `get_current_texture`, which the surface took for a lost surface and the presenter
+answered by configuring again; it is `rhi.SurfaceOccluded` now and the frame is skipped. Unshown: the native surface of a real window and the platform's present.
+
+Increment 2026-11-22 (zones, branch `wgpu-final`): the objects that moved are classified against the zones together and keep their answer within a slack, as `zonepass.refreshZones` does (`FrameZones.refresh`, `_current`; `zonelayers.measure_objects`, `world_box` and
+`largest_scale` hoisted out of `zonepass` for both passes). 500 objects moving near the edges of eight zones: 9.1 ms a frame one at a time, 2.7 ms together.

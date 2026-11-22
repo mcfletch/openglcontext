@@ -49,10 +49,6 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 #: EnvironmentLight's group (``ENVIRONMENT_SCOPE_BIT`` in pbr.frag).
 ENVIRONMENT_SCOPE_BIT = 24
 
-#: The half-size of the box an object with no bounds is taken to fill: large
-#: enough to cross every zone, so it is weighted per fragment.
-_UNBOUNDED = 1.0e7
-
 
 class _ObjectZones:
     """What one object was last worked out to get from the zones.
@@ -98,9 +94,7 @@ class _ObjectZones:
         self.row: Optional[int] = None
 
 
-def _largest_scale(matrix: Any) -> float:
-    """The largest scale a row-vector matrix applies along any of its axes."""
-    return float(np.linalg.norm(np.asarray(matrix, dtype='d')[:3, :3], axis=1).max())
+_largest_scale = zonelayers.largest_scale
 
 
 def _same(these: Sequence[Any], those: Sequence[Any]) -> bool:
@@ -483,49 +477,8 @@ class ZonesMixin(PassResources):
 
     def _measure(self, items: Sequence[tuple[Any, Any]]
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The world boxes and bounding spheres of many ``(matrix, bounds)``.
-
-        Returns ``(lows, highs, scales, radii, centres)``: each object's world
-        box as :meth:`worldBox` gives it, the largest scale of its matrix, and
-        the sphere about its origin that holds its bounds however it turns,
-        whose radius is NaN for an object with no bounds. The sphere is
-        centred on the origin rather than on the bounds, so telling whether
-        the object has moved out of it takes the origin alone
-        (:meth:`_current`). Bounds of eight corners, which are most, are
-        measured together in one product.
-        """
-        count = len(items)
-        lows, highs = np.empty((count, 3)), np.empty((count, 3))
-        scales, radii = np.zeros(count), np.full(count, np.nan)
-        centres = np.zeros((count, 3))
-        corners, matrices, where = [], [], []
-        for index, (matrix, bounds) in enumerate(items):
-            try:
-                points = bounds.getPoints() if bounds is not None else ()
-            except Exception:
-                points = ()
-            if points is not None and len(points) == 8 and np.shape(points)[-1] == 4:
-                corners.append(points)
-                matrices.append(matrix)
-                where.append(index)
-                continue
-            lows[index], highs[index] = self.worldBox(matrix, bounds)
-            m = np.asarray(matrix, dtype='d')
-            scales[index] = _largest_scale(m)
-            centres[index] = m[3, :3]
-            if points is not None and len(points):
-                local = np.asarray(points, dtype='d')[:, :3]
-                radii[index] = float(np.linalg.norm(local, axis=1).max()) * scales[index]
-        if where:
-            local = np.asarray(corners, dtype='d')
-            placed = np.asarray(matrices, dtype='d')
-            world = np.einsum('mci,mij->mcj', local, placed)[..., :3]
-            lows[where], highs[where] = world.min(axis=1), world.max(axis=1)
-            scale = np.linalg.norm(placed[:, :3, :3], axis=2).max(axis=1)
-            scales[where] = scale
-            radii[where] = np.linalg.norm(local[:, :, :3], axis=2).max(axis=1) * scale
-            centres[where] = placed[:, 3, :3]
-        return lows, highs, scales, radii, centres
+        """The world boxes and bounding spheres of many ``(matrix, bounds)``: :func:`~OpenGLContext.passes.zonelayers.measure_objects`."""
+        return zonelayers.measure_objects(items)
 
     def _forgetObject(self, path: Any) -> None:
         """Let go of what ``path`` was worked out to get."""
@@ -678,18 +631,7 @@ class ZonesMixin(PassResources):
     @staticmethod
     def worldBox(tmatrix: Any, bvolume: Any) -> tuple[np.ndarray, np.ndarray]:
         """The world-space box around an object's bounds, or a vast one without."""
-        try:
-            points = bvolume.getPoints() if bvolume is not None else ()
-        except Exception:
-            points = ()
-        if points is None or not len(points):
-            big = np.full(3, _UNBOUNDED)
-            return -big, big
-        local = np.asarray(points, dtype='d')
-        if local.shape[-1] == 3:
-            local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
-        world = (local @ np.asarray(tmatrix, dtype='d'))[:, :3]
-        return world.min(axis=0), world.max(axis=0)
+        return zonelayers.world_box(tmatrix, bvolume)
 
     def _zoneWarn(self, message: str) -> None:
         """Say once, for the pass, that an object crosses more zones than it can take."""

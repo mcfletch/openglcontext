@@ -14,6 +14,8 @@ struct Splats {
     viewport: vec4<f32>,
     // x: the degree 0 to 3, y: the harmonic texels a splat has, z: 1 where the colour is written encoded to sRGB, w: 1 where bloom composites the frame
     shading: vec4<f32>,
+    // the frame's display, which bloom inverts the tone curve of (layer_display.wgsl)
+    display: LayerDisplay,
 }
 
 @group(0) @binding(0) var<uniform> splats: Splats;
@@ -154,6 +156,7 @@ fn splat_quad(vertex: u32, splat: u32, shaded: bool) -> SplatOutput {
         if (distance > 0.0) { dir = (splats.turn * vec4<f32>(to_splat / distance, 0.0)).xyz; }
         color = harmonic_color(splat, dir);
         if (splats.shading.z > 0.5) { color = linear_to_srgb(color); }
+        if (splats.shading.w > 0.5) { color = ld_untoned(color, splats.display); }
     }
     out.color = vec4<f32>(color, opacity);
     return out;
@@ -185,4 +188,22 @@ fn splat_depth_fragment(input: SplatOutput) {
     let r2 = dot(input.corner, input.corner);
     if (r2 > 1.0) { discard; }
     if (min(0.99, input.color.a * exp(-4.5 * r2)) < 0.5) { discard; }
+}
+
+struct SplatPick {
+    @location(0) id: u32,
+    @location(1) depth: f32,
+}
+
+// A pick's draw keeps the splat's core, where its opacity reaches one half, and writes the node's id (viewport.z) and the window depth of the
+// fragment, which the pick's depth buffer keeps the nearest of.
+@fragment
+fn splat_pick_fragment(input: SplatOutput) -> SplatPick {
+    let r2 = dot(input.corner, input.corner);
+    if (r2 > 1.0) { discard; }
+    if (min(0.99, input.color.a * exp(-4.5 * r2)) < 0.5) { discard; }
+    var out: SplatPick;
+    out.id = u32(splats.viewport.z + 0.5);
+    out.depth = input.clip.z;
+    return out;
 }

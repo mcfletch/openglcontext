@@ -44,6 +44,9 @@ struct Particles {
     emissive: vec4<f32>,
     specular: vec4<f32>,
     material: vec4<f32>,
+    // x: how many of the planes clip the system, then up to 8 ClipPlanes in eye space (a*x + b*y + c*z + d is the distance, kept where it is not negative)
+    clip_count: vec4<f32>,
+    clip_planes: array<vec4<f32>, 8>,
     // lower left, lower right, upper right, upper left of each frame, in xy
     frames: array<vec4<f32>, 64>,
     lights: array<Light, 8>,
@@ -60,6 +63,14 @@ struct ParticleOutput {
     @location(2) color: vec4<f32>,
     @location(3) eye: vec3<f32>,
     @location(4) eye_normal: vec3<f32>,
+    // the distance of the vertex from each of the clip planes, 1 for a plane the system has not got; GL interpolates them as clip distances
+    @location(5) clip_low: vec4<f32>,
+    @location(6) clip_high: vec4<f32>,
+}
+
+fn clip_distance(index: i32, point: vec4<f32>) -> f32 {
+    if (index < i32(particles.clip_count.x + 0.5)) { return dot(particles.clip_planes[index], point); }
+    return 1.0;
 }
 
 // Which of the four frame corners each vertex of the strip is: 0, 1, 3, 2.
@@ -120,6 +131,9 @@ fn particle_vertex(@builtin(vertex_index) vertex: u32,
         position = vec4<f32>(position.xy + side * (corner.x * width * 2.0) / particles.view.xy * position.w, position.zw);
     }
     out.clip = position;
+    let at = vec4<f32>(centre.xyz, 1.0);
+    out.clip_low = vec4<f32>(clip_distance(0, at), clip_distance(1, at), clip_distance(2, at), clip_distance(3, at));
+    out.clip_high = vec4<f32>(clip_distance(4, at), clip_distance(5, at), clip_distance(6, at), clip_distance(7, at));
     out.eye = centre.xyz;
     out.eye_normal = vec3<f32>(0.0, 0.0, 1.0);
     if (shape == 1) { out.eye_normal = normalize((particles.normal_matrix * vec4<f32>(0.0, 0.0, 1.0, 0.0)).xyz); }
@@ -178,6 +192,7 @@ fn phong_light(light: Light, normal: vec3<f32>, view: vec3<f32>, eye: vec3<f32>,
 
 @fragment
 fn particle_fragment(input: ParticleOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if (any(input.clip_low < vec4<f32>(0.0)) || any(input.clip_high < vec4<f32>(0.0))) { discard; }
     let sampled = textureSample(sprite_texture, sprite_sampler, input.tex_coord);
     var sprite = vec4<f32>(1.0);
     if (particles.kind.z > 0.5) {

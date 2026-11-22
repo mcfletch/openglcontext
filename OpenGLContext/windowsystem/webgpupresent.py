@@ -143,8 +143,8 @@ class Presenter:
     def present(self, frame: rhi.Texture) -> bool:
         """Copy ``frame``, a colour target of the surface's size, into the surface and present it.
 
-        False where there was nothing to present to: a surface of no size, or one the platform has lost,
-        which is configured again for the next frame.
+        False where there was nothing to present to: a surface of no size, a window with nothing to show (the frame is skipped), or a
+        surface the platform has lost, which is configured again for the next frame.
         """
         if min(self.size) < 1:
             return False
@@ -153,6 +153,8 @@ class Presenter:
                              % (frame.width, frame.height, *self.size))
         try:
             target = self.surface.acquire()
+        except rhi.SurfaceOccluded:
+            return False
         except rhi.SurfaceLost:
             log.debug('the surface was lost; configuring it again')
             self.configure(self.size)
