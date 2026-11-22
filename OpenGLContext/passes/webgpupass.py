@@ -1298,14 +1298,18 @@ class WebGPUPass:
         self._reading_lookups = {}
         self._picking = bool(context.getPickEvents())
         window = context.windowsystem.drawableSize()
-        # The generated textures are drawn before the camera of the frame is bound, from the one the last frame left; the
-        # layers of a stack each turn their own from their own cameras.
-        if not walked.layer_sets:
-            self.face_billboards(walked, None, window)
-        self.upload_waiting_lights()
-        generated = self.plan_generated(context, scene, walked)
-        captures = self.plan_zone_captures(context, scene, walked) + generated
         parts = webgpuparts.frame_parts(context, walked, self._part_state, window)
+        bound = None
+        if parts is None:
+            # A frame of one part draws the generated textures before its camera is bound, from the one the last frame left.
+            self.face_billboards(walked, None, window)
+        else:
+            # The cameras of a stack's layers are bound and its Billboards turned toward them before anything is drawn,
+            # as the GL pass turns them before the generated textures.
+            walked, bound = self.stage_stack(context, scene, walked, parts, window)
+        self.upload_waiting_lights()
+        generated = self.plan_generated(context, scene, walked, parts)
+        captures = self.plan_zone_captures(context, scene, walked) + generated
         if parts is None:
             navigation = self.bind_cameras(context, scene, walked)
             walked = self.level_walk(walked, None, window)
@@ -1318,7 +1322,7 @@ class WebGPUPass:
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
             captures = captures + mirror_views
         else:
-            planned = self.prepare_stack(context, scene, walked, parts, window)
+            planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
             captures = captures + self._stack_mirrors
@@ -1333,7 +1337,7 @@ class WebGPUPass:
             planned.pick_paths = paths
         return planned
 
-    def plan_generated(self, context: Any, scene: Any, walked: Any) -> list['_Planned']:
+    def plan_generated(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]] = None) -> list['_Planned']:
         """The plans of the generated textures the last frame asked for: six faces of a cube, or a picture, each.
 
         A texture is drawn when its shape asked for it a frame ago and its ``update`` makes it due
@@ -1345,14 +1349,18 @@ class WebGPUPass:
         plans: list[_Planned] = []
         for node, paths in schedule.take():
             try:
-                plans.extend(self.plan_capture(context, scene, walked, node, paths))
+                plans.extend(self.plan_capture(context, scene, walked, node, paths, parts))
             except Exception:  # noqa: BLE001 one texture's failure must not take the frame with it
                 log.exception('the generated texture %r could not be drawn', node)
             schedule.finished(node)
         return plans
 
-    def plan_capture(self, context: Any, scene: Any, walked: Any, node: Any, paths: list[Any]) -> list['_Planned']:
-        """The plans that draw ``node``: its own scene (a ``RenderedTexture``'s) or the frame's, without the shapes in ``paths``."""
+    def plan_capture(self, context: Any, scene: Any, walked: Any, node: Any, paths: list[Any],
+                     parts: Optional[list[webgpuparts.Part]] = None) -> list['_Planned']:
+        """The plans that draw ``node``: its own scene (a ``RenderedTexture``'s) or the frame's, without the shapes in ``paths``.
+
+        The frame's scene in a stack of layers is drawn in the layer navigation drives, as the GL pass draws it.
+        """
         from OpenGLContext.multiview.viewpoints import camera_at  # noqa: PLC0415 kept with its use
         from OpenGLContext.multiview.views import View  # noqa: PLC0415 kept with its use
         from OpenGLContext.scenegraph import nodepath  # noqa: PLC0415 kept with its use
@@ -1374,6 +1382,10 @@ class WebGPUPass:
         for capture in webgpugenerated.capture_cameras(node, paths, platform, found):
             part = webgpuparts.Part(View(), capture.camera, (0, 0) + capture.size)
             part.shape_mask = [not any(path is held for held in paths) for _shape, path in seen.shapes]
+            if parts and walked.layer_sets and seen is walked:
+                table = webgpuparts.layers.PathLayers([path for _shape, path in seen.shapes])
+                drawn = table.layer_mask(next((each for each in parts if each.navigated), parts[0]).node)
+                part.shape_mask = [kept and bool(in_layer) for kept, in_layer in zip(part.shape_mask, drawn, strict=True)]
             part.clip = 'flipped'
             visible = self._part_state.restrict(seen, part)
             if isinstance(node, x3dnodes.RenderedTexture):
@@ -1414,25 +1426,33 @@ class WebGPUPass:
                 kept.append(_Step(step.kind, list(step.draws)))
         return kept
 
-    def prepare_stack(self, context: Any, scene: Any, walked: Any, parts: list[webgpuparts.Part],
-                      window: tuple[int, int]) -> '_Planned':
-        """The plans of the parts of a frame, bottom first, and the one navigation drives with ``stack`` set.
+    def stage_stack(self, context: Any, scene: Any, walked: Any, parts: list[webgpuparts.Part],
+                    window: tuple[int, int]) -> tuple[Any, Any]:
+        """Bind the cameras of a stack's parts and turn its Billboards toward them; ``(walked, the bound NavigationInfo)``.
 
         The viewpoint and navigation the context's camera binds are the navigated layer's.  A layer navigation does not drive is
-        seen from the viewpoint it binds, or from X3D's default.  The layout nodes are placed for the cameras of the parts
-        that draw them, before any part is planned.
+        seen from the viewpoint it binds, or from X3D's default.  ``walked`` is the walk again where choosing the levels of the
+        LOD nodes for these cameras changed one.
         """
         navigated = next((part for part in parts if part.navigated), parts[0])
-        active = self._part_state.restrict(walked, navigated)
-        bound = self.bind_cameras(context, scene, active)
+        bound = self.bind_cameras(context, scene, self._part_state.restrict(walked, navigated))
         walked = self.level_walk(walked, parts, window)
-        active = self._part_state.restrict(walked, navigated)
-        shadows_for = next((part for part in parts if part.fitted and part.navigated), navigated)
         for part in parts:
             if not part.driven:
                 part.camera = self._part_state.cameras.camera(
                     part.node, [p for p in walked.viewpoints if webgpuparts.layers.layer_of(p) is part.node])
         self.face_billboards(walked, parts, window)
+        return walked, bound
+
+    def prepare_stack(self, context: Any, scene: Any, walked: Any, parts: list[webgpuparts.Part],
+                      window: tuple[int, int], bound: Any) -> '_Planned':
+        """The plans of the parts of a frame, bottom first, and the one navigation drives with ``stack`` set.
+
+        ``walked`` and ``bound`` are what :meth:`stage_stack` answered.  The layout nodes are placed for the cameras of the parts
+        that draw them, before any part is planned.
+        """
+        navigated = next((part for part in parts if part.navigated), parts[0])
+        shadows_for = next((part for part in parts if part.fitted and part.navigated), navigated)
         self._stack_mirrors = self.plan_mirror_views(context, scene, walked, parts, window)
         plans = []
         placed_for = None
@@ -2909,12 +2929,20 @@ class WebGPUPass:
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
         if self._skin is None:
+            if self._device is None:
+                # Asked for before the first frame, as a crowd does; the window system's device is the frame's.
+                self._device = self.context.windowsystem.device
             assert self._device is not None
             self._skin = webgpuskin.SkinPalette(self._device)
         return self._skin
 
     def joint_base(self, geometry: Any) -> Optional[int]:
-        """The first joint of ``geometry``'s range of the palette, its pose written there; None for a mesh not yet posed."""
+        """The first joint of ``geometry``'s range of the palette, its pose written there; None for a mesh not yet posed.
+
+        The range of a mesh whose pose a compute pass writes (``Crowd``) is not written here.
+        """
+        if geometry.skin_is_computed:
+            return self.skin_palette().reserved_base(geometry)
         matrices = geometry.skin_matrices
         if matrices is None:
             return None

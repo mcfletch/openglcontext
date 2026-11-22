@@ -76,7 +76,8 @@ RESAMPLED = {'extension maps of two sizes': (16, 0.3)}
 CUBE_SEAMS = {'a generated cube map on a sphere': (450, 2.0), 'a generated cube map on a lit sphere': (300, 0.5),
               'a minified rendered texture': (500, 1.5), 'a generated environment of a metal': (400, 0.5),
               'a generated cube read from far away': (200, 1.5), 'weighted veils in a generated cube': (600, 1.5),
-              'veils in a generated cube blended in order': (600, 1.5), 'shadows in a generated cube': (200, 1.0)}
+              'veils in a generated cube blended in order': (600, 1.5), 'shadows in a generated cube': (200, 1.0),
+              'billboards in a generated cube in a layer set': (40, 0.2)}
 #: Scenes whose polygons are drawn as edges.  GL rasterises a line by the diamond-exit rule and Vulkan as a
 #: one pixel wide rectangle, which lights the pixels of a diagonal line differently, so the edges are
 #: compared as coverage: each lit pixel has a lit pixel of the other picture within one pixel, the counts of lit

@@ -1344,7 +1344,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): a frame-order detail of generated textures in a LayerSet scene, GL's compute skeleton, and the native surface of a GLFW window, which needs a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the native surface of a GLFW window, which needs a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1419,3 +1419,22 @@ answered by configuring again; it is `rhi.SurfaceOccluded` now and the frame is 
 
 Increment 2026-11-22 (zones, branch `wgpu-final`): the objects that moved are classified against the zones together and keep their answer within a slack, as `zonepass.refreshZones` does (`FrameZones.refresh`, `_current`; `zonelayers.measure_objects`, `world_box` and
 `largest_scale` hoisted out of `zonepass` for both passes). 500 objects moving near the edges of eight zones: 9.1 ms a frame one at a time, 2.7 ms together.
+
+Increment 2026-11-22 (compute skeleton, branch `wgpu-skeleton`): a `Crowd` on a WebGPU context composes its skeletons, blends its clips and writes the joint palettes in WGSL compute passes
+(`character/webgpuskeleton.py`, `skeleton_world.wgsl`, `skeleton_palette.wgsl`, `pose_blend.wgsl`, `_skeleton_inc.wgsl`), the same three dispatches over the same tables as `gpuskeleton.GPUSkeleton`.
+`gpuskeleton.SkeletonCompute` is the interface a crowd talks to and holds the packing both share; `skeleton_for(mode, ...)` chooses by the context's API and answers the skeleton with the joint palette it writes
+(`skinning.ranges_for`: `JointPalette` on GL, the device's `SkinPalette` on WebGPU, which gained `reserve`, `reserved_base` and a copy of the filled ranges on the device when it grows, `Frame.copy_buffer`).
+`PBRMesh.skin_is_computed` makes `WebGPUPass.joint_base` read a filled range and not write it. The blend binds ten storage buffers, so a device whose `storage_stage_limit` is under ten keeps it on the processor.
+Compute dispatch on WebGPU is the RHI's compute pass, as the vegetation cull uses it; `render/programs.py` is the GL family's. Palettes and poses against numpy: 6e-8 over 57 joints and 5e-7 over a shallow rig, 1.3e-7 for blended rotations
+(two clips, linear and cubic spline, a masked layer), and a mesh node inside the rig (a rotation, a non-uniform scale) within 1e-4 of float64 (`tests/unit/test_webgpu_skeleton.py`, 27 tests); the picture of a posed crowd matches the processor path within 2 of 255.
+Crowd of skinned figures (57 joints, 4096 vertices, 640 by 360, Radeon 8060S, `tests/helpers/_crowd_api_perf_harness.py`, median of three alternating runs of 60 frames, `Crowd.update` plus the draw to the end of the GPU's work), update and draw in ms:
+GL 100 figures: skeleton on the processor 3.9 + 8.1 = 11.9, on the GPU 1.1 + 7.3 = 8.5; GL 1000 figures: 24.4 + 41.5 = 66.4 and 9.3 + 35.7 = 44.9.
+WebGPU 100 figures: 4.1 + 109.2 = 113.2 and 1.3 + 25.6 = 26.9; WebGPU 1000 figures: 27.8 + 1032.6 = 1061 and 10.5 + 243.5 = 254.
+The WebGPU draw is Python time in the pass. Profiled at 100 figures under cProfile, the pass's own Python time is 60 ms a frame, 32 ms of it the scene walk (`webgpuscene.walk`, over the 57 joint Transforms of every figure).
+The processor path adds 87 ms of draw at 100 figures over the GPU skeleton, where each mesh's matrices change every frame; the GPU skeleton leaves them to the compute pass and refreshes the processor-side joints every sixth frame. Open: a walk that skips subtrees no draw reads.
+
+Increment 2026-11-22 (generated textures in a stack of layers, branch `wgpu-skeleton`): a frame of parts (a `LayerSet`, several views) binds its cameras and turns its Billboards (`WebGPUPass.stage_stack`) before the generated textures
+are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the drawings had been planned first and showed the Billboards turned for the previous frame's camera, 229 of 255 off GL in the frame that moves the camera.
+GL has no such lag (its moved frame equals the settled one). The frame's scene in a drawing is also drawn in the layer navigation drives alone, as `layerMask` does on GL; the drawing had included the shapes of every layer.
+Three parity scenes (`a billboard in a picture in a layer set` within 1 of 255, `billboards in a generated cube in a layer set` as the other cube scenes, 27 pixels over 2 along the face seams, mean 0.05) and a test of each in the frame that moves the camera.
+`WebGPUPass.prepare_stack` takes the walk and NavigationInfo `stage_stack` answers. The gap list of `docs/renderapi.rst#webgpu-gaps` is now the native surface of a GLFW window.

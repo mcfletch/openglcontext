@@ -69,12 +69,14 @@ def posed_corners(geometry: Any) -> np.ndarray:
 class _Range:
     """Where a mesh's joints are in the palette and which pose they were written from."""
 
-    __slots__ = ('base', 'count', 'live', 'version')
+    __slots__ = ('base', 'computed', 'count', 'live', 'version')
 
     def __init__(self, base: int, count: int) -> None:
         self.base = base
         self.count = count
         self.version = -1
+        #: True while a compute pass fills the range: its matrices are in the buffer alone.
+        self.computed = False
         #: False once the range has been given back.
         self.live = True
 
@@ -91,20 +93,49 @@ class SkinPalette:
 
     A mesh is given a range of ``joints`` matrices the first time it is posed, and keeps it while it
     lives.  A range whose mesh has been collected is given to the next mesh that needs that many
-    joints.  :meth:`place` is the whole of the interface a frame uses.  A copy of the matrices is
-    kept on the CPU, which is what fills the new buffer where the palette outgrows its first.
+    joints.  :meth:`place` is the interface a frame uses for a pose the CPU holds, and :meth:`reserve` the one
+    for a range a compute pass fills (``character/webgpuskeleton.py``).  A copy of the matrices written from
+    the CPU is kept, and fills the new buffer where the palette outgrows its first; the ranges a compute
+    pass fills are copied from the old buffer on the device.
     """
 
     def __init__(self, device: rhi.Device, capacity: int = INITIAL_JOINTS) -> None:
         self._device = device
         self.capacity = max(1, int(capacity))
         self.used = 0
-        self.buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=self.capacity * MATRIX_BYTES)
+        self.buffer = device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         #: Counts the times the buffer was made again: a bind group that holds the old one is stale.
         self.generation = 0
         self._copy = np.zeros((self.capacity, 16), dtype=np.float32)
         self._ranges: 'weakref.WeakKeyDictionary[Any, _Range]' = weakref.WeakKeyDictionary()
         self._free: list[tuple[int, int]] = []
+
+    _USAGE = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+
+    @property
+    def device(self) -> rhi.Device:
+        """The device the buffer is on."""
+        return self._device
+
+    def reserve(self, owner: Any, joints: int) -> int:
+        """The first joint of ``owner``'s range of ``joints``, for a compute pass to fill; made on the first ask.
+
+        What :meth:`place` wrote to the range is no longer in the buffer once a pass fills it, and a pose
+        placed afterwards is written again.
+        """
+        held = self._ranges.get(owner)
+        if held is None or held.count < joints:
+            if held is not None:
+                self.release(held)
+            held = self._reserve(owner, joints)
+        held.computed = True
+        held.version = -1
+        return held.base
+
+    def reserved_base(self, owner: Any) -> Optional[int]:
+        """The first joint of the range ``owner`` holds, or None if it holds none."""
+        held = self._ranges.get(owner)
+        return None if held is None else held.base
 
     def place(self, owner: Any, matrices: Any, version: int) -> int:
         """The first joint of ``owner``'s range, with ``matrices`` (joints, 4, 4) written there when ``version`` is new.
@@ -121,6 +152,7 @@ class SkinPalette:
             self._copy[held.base:held.base + len(data)] = data
             self.buffer.write(np.ascontiguousarray(data).tobytes(), held.base * MATRIX_BYTES)
             held.version = version
+            held.computed = False
         return held.base
 
     def release(self, held: _Range) -> None:
@@ -148,12 +180,20 @@ class SkinPalette:
         return _Range(base, joints)
 
     def _grow(self, wanted: int) -> None:
-        """Make the buffer hold ``wanted`` joints, doubling, and fill it from the CPU copy."""
+        """Make the buffer hold ``wanted`` joints, doubling, and fill it from the CPU copy and from the ranges a compute pass fills."""
         while self.capacity < wanted:
             self.capacity *= 2
         grown = np.zeros((self.capacity, 16), dtype=np.float32)
         grown[:len(self._copy)] = self._copy
         self._copy = grown
-        self.buffer = self._device.create_buffer(rhi.BufferUsage.STORAGE, size=self.capacity * MATRIX_BYTES)
+        previous = self.buffer
+        self.buffer = self._device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         self.buffer.write(grown.tobytes())
         self.generation += 1
+        computed = [held for held in self._ranges.values() if held.live and held.computed]
+        if computed:
+            frame = self._device.begin_frame()
+            for held in computed:
+                frame.copy_buffer(previous, self.buffer, held.count * MATRIX_BYTES, held.base * MATRIX_BYTES,
+                                  held.base * MATRIX_BYTES)
+            self._device.submit(frame)

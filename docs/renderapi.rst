@@ -1137,7 +1137,14 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
   other node types are given estimated tangents, as GL's are.
 
-GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a figure is posed from the matrices the mixer computes on the CPU, which is the same pose.
+A ``Crowd`` composes its figures' skeletons and palettes in WGSL compute passes (``character/webgpuskeleton.py``, ``skeleton_world.wgsl``, ``skeleton_palette.wgsl``,
+``pose_blend.wgsl``, each after ``_skeleton_inc.wgsl``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
+joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the
+device's ``SkinPalette``: ``reserve`` gives a mesh a range for a pass to fill (``PBRMesh.skin_from_gpu``), the draw reads the range without writing it (``joint_base``), and a palette that outgrows its buffer
+copies the filled ranges to the new buffer on the device (``Frame.copy_buffer``).  The inverse of the mesh node's world is the affine inverse of the 3 by 3 block, since a world matrix is built from translations, rotations and scales.
+Each call that dispatches submits a frame of its own, so the queue runs it before the frame that draws.  The blend binds ten storage buffers to a stage; a device with a lower ``storage_stage_limit`` blends in numpy.
+``OPENGLCONTEXT_GPU_SKELETON=0`` and ``OPENGLCONTEXT_GPU_BLEND=0`` apply as on GL.  The palettes and the blended pose match the numpy ones within 1e-5 for a 57-joint rig, a shallow rig,
+masked layers, two clips at unequal weights, linear and cubic-spline clips and a figure carrying something (``tests/unit/test_webgpu_skeleton.py``).
 
 The ten scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
 a normal map, a texture, glass, the shadow on a floor) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
@@ -1186,13 +1193,13 @@ a branch of a uniform value is not removed by the driver's compiler, a constant 
   terms of the PBR branch as a lightmap does.  A shape with a lightmap is left to it, whether or not the lightmap's picture has loaded, and a document's Phong and unlit draws take no grid
   light, as on GL; desktop GL clears the grid light of the draw before from the program at a shape with a lightmap.
 * ``Billboard`` turns toward the camera once a frame (``billboard.Facing``, the GL pass's own): about its ``axisOfRotation``, or with the
-  viewer's up where that is zero.  The frame's Billboards are turned for the context's camera before the generated textures are drawn and for
-  the bound camera again once it is known.  Each layer of a ``LayerSet`` turns its own toward the camera of its first part, and a window of
-  several views turns them toward the first view's.  The shadow maps and the pick pass see the turned shape.
+  viewer's up where that is zero.  A frame of one part turns them for the context's camera before the generated textures are drawn and for
+  the bound camera again once it is known.  A frame of parts binds the cameras of its layers and views first (``stage_stack``) and turns the
+  Billboards before the generated textures are planned: each layer of a ``LayerSet`` turns its own toward the camera of its first part, and a window of
+  several views turns them toward the first view's, so a generated texture's drawing shows them turned for the frame that draws it, as on GL.  The shadow maps and the pick pass see the turned shape.
 
 Not the same as GL: an instanced draw of shapes that share a mesh keeps a state for each instance, so none of these keeps shapes out of
-an instanced group, where GL draws a clipped shape alone; and the generated textures of a frame (``GeneratedCubeMapTexture``, ``RenderedTexture``) are drawn with the Billboards turned
-for the previous frame's camera in a scene with a ``LayerSet``.
+an instanced group, where GL draws a clipped shape alone.
 
 The scenes of ``FOG_SCENES`` (6), ``FOG_COORDINATE_SCENES`` (6), ``CLIP_SCENES`` (7: a group, a moved and scaled group, nested planes, a
 disabled plane, a metal, glass, a shadow), ``GRID_SCENES`` (5), ``BILLBOARD_SCENES`` (4) and ``STACK_SCENES`` (2) match desktop GL to 1 of
@@ -1554,11 +1561,6 @@ The lit programs of GL (``pbr.frag``, ``pbr.vert``) are drawn by ``pbr_lit.wgsl`
   vegetation, particles, Gaussian splats, volumes and a view's grid have one (:ref:`webgpu-terrain`, :ref:`webgpu-vegetation`, :ref:`webgpu-particles`, :ref:`webgpu-splats`,
   :ref:`webgpu-volumes`, :ref:`webgpu-view-chrome`).  The pass draws the shapes whose geometry answers ``meshArrays()``, lines, points and text in the formats of :ref:`webgpu-text`, the layers that have a
   renderer, and skips the rest.
-* The Billboards of a generated texture's drawing in a scene with a ``LayerSet`` face the cameras of the previous frame (one frame behind while the camera moves): the drawings are
-  planned before the layers' cameras are bound, and a layer's Billboards are turned for its first part's camera (:ref:`webgpu-generated`).  A scene without a ``LayerSet`` turns them for the camera of the frame.
-* GL's compute skeleton (``gpuskeleton``, ``skin_from_gpu``) does not run: a crowd's figures are posed from the matrices the mixer computes on the CPU, which are the same
-  pose to single precision (:ref:`webgpu-skinning`).  The compute skeleton is an offload of that arithmetic that GL switches on where the driver has compute and that the CPU path is the reference for
-  (``OPENGLCONTEXT_GPU_SKELETON``); the crowd hands its poses to GL's joint buffer, and the device's palette has no such hand-off.
 * The path through a real GLFW window and wgpu's surface has not been run on a display: the surface and the presenter run against real wgpu objects on an offscreen canvas, and what a display adds
   is the native surface and the platform's present (:ref:`webgpu-window`).
 
@@ -1930,7 +1932,7 @@ A ``GeneratedCubeMapTexture`` is the scene drawn into the six faces of a cube fr
   drawn as an opaque one whatever the ``transmission`` mode, as GL draws it: the draw is the shape's static made with no transmission
   (``_Static.captured``), so no copy of the picture is made for glass and a glass ball is its lit base colour.  Lights are those of the
   scene that is drawn and its headlight the one its NavigationInfo says (a ``scene`` of a ``RenderedTexture`` with none has the default
-  headlight).
+  headlight).  In a scene with a ``LayerSet`` the frame's own scene is drawn in the layer navigation drives, and its Billboards are turned for the cameras of the frame that draws it.
 * A ``RenderedTexture`` is read through a copy with a mip chain, each level the bilinear read of the one above
   (``webgpuglass.Backdrop``).  A ``GeneratedCubeMapTexture`` has a mip chain down to one texel, made after its six faces are drawn: each level of
   a face is the bilinear read of the one above (``face_downsample_fragment`` in ``shaders/generated.wgsl``, one pass for each level and

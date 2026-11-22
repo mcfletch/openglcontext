@@ -147,6 +147,11 @@ OpenGLContext/
 │   │                 # -- docs/characters.rst#characters-facing
 │   ├── wander.py     # Crowds that walk about on their own: headings, strides,
 │   │                 # run_share between the walk and the run -- no GL
+│   ├── gpuskeleton.py   # SkeletonCompute (what a crowd asks of the GPU's skeleton
+│   │                 # arithmetic), GPUSkeleton (GLSL compute) and skeleton_for
+│   │                 # -- docs/characters.rst
+│   ├── webgpuskeleton.py  # WebGPUSkeleton: the same on a WebGPU device, in WGSL
+│   │                 # compute passes -- docs/renderapi.rst#webgpu-skinning
 │   ├── crowdbodies.py  # A crowd's figures as bodies in the physics world: held
 │   │                 # apart, and the one that walked into another turns away
 │   │                 # -- no GL -- docs/characters.rst#characters-crowd-contacts

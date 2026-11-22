@@ -132,3 +132,23 @@ def test_a_device_without_compute_says_so():
 
     with pytest.raises(rhi.DeviceUnavailable):
         Bare().compute_pass()
+
+
+def test_a_frame_copies_a_range_of_one_buffer_to_another(device):
+    usage = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+    source = device.create_buffer(usage, data=np.arange(8, dtype=np.uint32))
+    destination = device.create_buffer(usage, data=np.zeros(8, dtype=np.uint32))
+    frame = device.begin_frame()
+    frame.copy_buffer(source, destination, 8, 8, 16)
+    device.submit(frame)
+    assert read(device, destination, 8).tolist() == [0, 0, 0, 0, 2, 3, 0, 0]
+
+
+@pytest.mark.parametrize('size, source_offset, destination_offset', [(6, 0, 0), (8, 2, 0), (8, 0, 28), (64, 0, 0)])
+def test_a_buffer_copy_outside_the_buffers_or_off_a_word_is_refused(device, size, source_offset, destination_offset):
+    usage = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+    source = device.create_buffer(usage, size=32)
+    destination = device.create_buffer(usage, size=32)
+    frame = device.begin_frame()
+    with pytest.raises(ValueError):
+        frame.copy_buffer(source, destination, size, source_offset, destination_offset)

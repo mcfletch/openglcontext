@@ -455,6 +455,17 @@ class _Frame(rhi.Frame):
         self.readbacks.append(found)
         return found
 
+    def copy_buffer(self, source: rhi.Buffer, destination: rhi.Buffer, size: int, source_offset: int = 0,
+                    destination_offset: int = 0) -> None:
+        assert isinstance(source, _Buffer) and isinstance(destination, _Buffer)
+        for buffer, offset in ((source, source_offset), (destination, destination_offset)):
+            if offset < 0 or offset % 4 or offset + size > buffer.size:
+                raise ValueError('a %d byte copy at %d is outside the %d byte buffer or off a multiple of 4'
+                                 % (size, offset, buffer.size))
+        if size % 4:
+            raise ValueError('a buffer copy is a multiple of 4 bytes, not %d' % (size,))
+        self.encoder.copy_buffer_to_buffer(source.wgpu, source_offset, destination.wgpu, destination_offset, size)
+
     def copy_texture(self, source: rhi.Texture, destination: rhi.Texture, width: int, height: int,
                      source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
                      source_level: int = 0, destination_level: int = 0) -> None:
@@ -539,6 +550,7 @@ class WebGPUDevice(rhi.Device):
         self._timestamp_period: Optional[float] = None
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
+        self.storage_stage_limit = int(self.wgpu.limits['max-storage-buffers-per-shader-stage'])
         self._open = True
         self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)

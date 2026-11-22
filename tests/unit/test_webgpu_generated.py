@@ -295,3 +295,53 @@ class TestWhatIsDrawnInOne:
         dark = frames_of(scenes.lit_shapes_in_a_rendered_texture(), ibl='off')
         lit = frames_of(scenes.lit_shapes_in_a_rendered_texture_with_a_headlight(), ibl='off')
         assert np.abs(dark - lit).max() > 60
+
+
+class TestBillboardsInADrawingInALayerSet:
+    """A Billboard in a generated texture's drawing faces the camera of the frame that draws it, as it does on GL.
+
+    The picture is the one drawn in the frame the camera moves: a Billboard still turned toward the camera of the frame before
+    is skewed in it.
+    """
+
+    NAMES = ('a billboard in a picture in a layer set', 'billboards in a generated cube in a layer set')
+
+    @staticmethod
+    def moved(api, name):
+        """``(the last settled picture, the picture of the frame that moves the camera)`` of the scene on ``api``."""
+        scene = scenes.SCENES[name]()
+        with scene_context(scene, size=scenes.SIZE, api=api, ibl='off') as context:
+            for _ in range(4):
+                settled = drawn_image(context)
+            context.platform.setPosition(scenes.EYE_MOVED[0])
+            context.platform.setOrientation(scenes.EYE_MOVED[1])
+            return settled.astype(int), drawn_image(context).astype(int)
+
+    @pytest.mark.parametrize('name', NAMES)
+    def test_the_frame_that_moves_the_camera_draws_the_billboards_turned_toward_it(self, name):
+        from tests.unit.test_webgpu_parity import assert_the_pictures_match
+
+        reason = api_unavailable('gl')
+        if reason:
+            pytest.skip(reason)
+        _, desktop = self.moved('gl', name)
+        before, webgpu = self.moved('webgpu', name)
+        assert np.abs(webgpu - before).max() > 40, 'moving the camera changes the picture'
+        assert_the_pictures_match(name, desktop, webgpu)
+
+    @pytest.mark.parametrize('name', NAMES)
+    def test_desktop_gl_draws_the_moved_frame_as_the_frame_after_it(self, name):
+        """GL turns the Billboards for the frame's camera before the generated textures are drawn, so it has no frame of lag to match."""
+        reason = api_unavailable('gl')
+        if reason:
+            pytest.skip(reason)
+        scene = scenes.SCENES[name]()
+        with scene_context(scene, size=scenes.SIZE, api='gl', ibl='off') as context:
+            for _ in range(4):
+                drawn_image(context)
+            context.platform.setPosition(scenes.EYE_MOVED[0])
+            context.platform.setOrientation(scenes.EYE_MOVED[1])
+            moving = drawn_image(context).astype(int)
+            for _ in range(3):
+                settled = drawn_image(context).astype(int)
+        assert np.abs(moving - settled).max() <= 2
