@@ -6,6 +6,7 @@ from typing import Any, Optional
 from OpenGL import GLES3, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
+from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gles import depthprobe, immediate, programs, resources, shaders, uniforms
 from OpenGLContext.backends.gles.dialect import ShaderDialect
 from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
@@ -90,6 +91,10 @@ class GLESBackend:
     def translate_shader(self, source: str, stage: Optional[str] = None) -> str:
         """``source`` as an ES compiler takes it, for the current context's version and extensions."""
         return ShaderDialect.for_device(RenderCapabilities.detect()).translate(source, stage)
+
+    def make_state_cache(self) -> GLStateCache:
+        """A pipeline state cache for one ES context."""
+        return GLStateCache(GLES3)
 
     def context_key(self) -> Any:
         """The handle of the ES context current on this thread, or None."""

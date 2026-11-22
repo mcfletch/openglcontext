@@ -13,6 +13,8 @@ from typing import Any, Optional
 from OpenGL.GL import *
 from OpenGLContext import contextresources
 from OpenGLContext.render import programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import (
     BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
@@ -372,15 +374,10 @@ class ShaderTextRenderer:
             vao.attribute(tex_loc, buffer, VertexFormat.FLOAT32X2, stride, 12)
 
         # Set up blending based on mode
-        if solid_bg:
-            # Solid background - no blending needed, just overwrite
-            glDisable(GL_BLEND)
-        else:
-            # Transparent background - need alpha blending
-            glEnable(GL_BLEND)
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-
-        glDisable(GL_DEPTH_TEST)
+        pipeline = render_state.cache()
+        # A solid background needs no blending, just overwrite; a transparent one needs alpha blending
+        pipeline.set_blend(None if solid_bg else BLEND_ALPHA)
+        pipeline.set_depth_test(False)
 
         # Draw all character quads
         num_vertices = len(vertices) // 5
@@ -393,8 +390,8 @@ class ShaderTextRenderer:
         buffer.unbind()
         vao.unbind()
 
-        glEnable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
+        pipeline.set_depth_test(True)
+        pipeline.set_blend(None)
 
         # Restore lit shader
         shader_program.use(lit=True)

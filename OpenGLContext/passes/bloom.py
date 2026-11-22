@@ -34,9 +34,11 @@ from OpenGL.GL import (
     glGenFramebuffers, glBindFramebuffer, glFramebufferTexture2D, glDeleteFramebuffers,
     glGenRenderbuffers, glBindRenderbuffer, glRenderbufferStorage,
     glFramebufferRenderbuffer, glDeleteRenderbuffers,
-    glViewport, glClear, glClearColor,
+    glClear, glClearColor,
     glDrawArrays, glEnable, glDisable, glGetIntegerv,
 )
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import DepthState
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
@@ -288,7 +290,7 @@ class BloomPass(object):
         _chain, targets = self._ensure(w, h)
         self._prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
         glBindFramebuffer(GL_FRAMEBUFFER, targets.scene_fbo)
-        glViewport(0, 0, w, h)
+        render_state.set_viewport(0, 0, w, h)
         glClearColor(0.0, 0.0, 0.0, 1.0)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         return True
@@ -315,8 +317,9 @@ class BloomPass(object):
         w, h = targets.size
         bw, bh = targets.bloom_size
         tiles = list(rects) if rects else [(0, 0, w, h)]
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, blend=None))
         chain.vao.bind()
 
         blurred = 0
@@ -327,7 +330,7 @@ class BloomPass(object):
 
             # 1. bright pass -> ping[0] (half res)
             glBindFramebuffer(GL_FRAMEBUFFER, targets.ping_fbo[0])
-            glViewport(*half)
+            render_state.set_viewport(*half)
             programs.use_program(chain.bright)
             self._bind_tex(chain.bright, 'scene', targets.scene_tex, 0)
             self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
@@ -341,7 +344,7 @@ class BloomPass(object):
             for i in range(self.BLUR_ITERATIONS * 2):
                 horizontal = (i % 2 == 0)
                 glBindFramebuffer(GL_FRAMEBUFFER, targets.ping_fbo[dst])
-                glViewport(*half)
+                render_state.set_viewport(*half)
                 self._bind_tex(chain.blur, 'image', targets.ping_tex[src], 0)
                 dx = (1.0 / bw) if horizontal else 0.0
                 dy = 0.0 if horizontal else (1.0 / bh)
@@ -353,8 +356,8 @@ class BloomPass(object):
         # 3. composite scene + bloom -> the target that was bound before begin()
         glBindFramebuffer(GL_FRAMEBUFFER, self._prev_fbo)
         if clear:
-            glDisable(GL_SCISSOR_TEST)
-            glViewport(0, 0, w, h)
+            pipeline.set_scissor_test(False)
+            render_state.set_viewport(0, 0, w, h)
             glClearColor(0.0, 0.0, 0.0, 1.0)
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         programs.use_program(chain.composite)
@@ -366,15 +369,15 @@ class BloomPass(object):
             region, _full = tile_uniforms(tile, (w, h))
             _half_region, half_bounds = tile_uniforms(
                 scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
-            glViewport(*tile)
+            render_state.set_viewport(*tile)
             self._draw_values(region, half_bounds, strength=self.STRENGTH)
             glDrawArrays(GL_TRIANGLES, 0, 3)
-        glViewport(0, 0, w, h)
+        render_state.set_viewport(0, 0, w, h)
 
         resources.unbind_vertex_array()
         programs.use_program(0)
         resources.select_texture_unit(0)
-        glEnable(GL_DEPTH_TEST)
+        pipeline.apply(before.but(depth=before.depth or DepthState()))
 
     def _draw_values(self, region: Sequence[float], bounds: Sequence[float],
                      direction: Sequence[float] = (0.0, 0.0), threshold: float = 0.0,

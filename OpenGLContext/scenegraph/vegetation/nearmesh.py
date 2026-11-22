@@ -16,10 +16,10 @@ from typing import Any, Optional
 import numpy as np
 from vrml import field
 from OpenGL.GL import (
-    GL_BLEND, GL_DEPTH_TEST, GL_TRIANGLES, GL_TRUE, GL_UNSIGNED_INT, glDepthMask, glDisable,
-    glDrawElementsInstanced, glEnable,
+    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawElementsInstanced,
 )
 from OpenGLContext.render import programs, resources, uniforms
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
@@ -267,9 +267,10 @@ class InstancedMeshLOD(InstancedVegBase):
 
     def _draw(self, mode: Any) -> None:
         # single alpha-cutout pass, depth-write on, no blend -> depth-correct, no bleed
-        glEnable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
-        glDepthMask(GL_TRUE)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
+        pipeline.set_blend(None)
+        pipeline.set_depth_write(True)
         for s in self._sp:
             n = s["buf"].count
             if not n:

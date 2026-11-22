@@ -18,10 +18,10 @@ from typing import Any, Optional
 import numpy as np
 from PIL import Image
 from OpenGL.GL import (
-    GL_BLEND, GL_DEPTH_TEST, GL_TRIANGLES, GL_TRUE, GL_UNSIGNED_INT, glDepthMask, glDisable,
-    glDrawElementsInstanced, glEnable,
+    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawElementsInstanced,
 )
 from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.loaders.resolver import contained_source
 from OpenGLContext.loaders.documentvalues import (
@@ -332,9 +332,10 @@ class InstancedClumps(InstancedVegBase):
 
     def _draw(self, mode: Any) -> None:
         self._tex.bind(0)
-        glEnable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
-        glDepthMask(GL_TRUE)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
+        pipeline.set_blend(None)
+        pipeline.set_depth_write(True)
         self._vao.bind()
         with self._instanced(mode) as copies:
             self._visible.draw_elements(copies)

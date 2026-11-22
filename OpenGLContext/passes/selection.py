@@ -18,8 +18,8 @@ import numpy as np
 from OpenGL.GL import (
     GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_FLOAT,
     GL_FRAMEBUFFER, GL_RGBA, GL_SCISSOR_TEST, GL_UNSIGNED_BYTE, glBindFramebuffer,
-    glClear, glClearColor, glDisable, glEnable, glReadPixels, glScissor, glViewport,
-)
+    glClear, glClearColor, glDisable, glEnable, glReadPixels, glScissor, )
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render import immediate
 from OpenGLContext.arrays import array, asarray, dot, concatenate, ones
 import logging
@@ -329,8 +329,7 @@ class SelectionMixin(_AsyncPickMixin):
                 else:
                     pick_projection = self.projection
                     if not debugSelection:
-                        glScissor(region_x, region_y, region_w, region_h)
-                        glEnable(GL_SCISSOR_TEST)
+                        render_state.set_scissor((region_x, region_y, region_w, region_h))
                     glClearColor(0, 0, 0, 0)
                     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
 
@@ -384,12 +383,12 @@ class SelectionMixin(_AsyncPickMixin):
                 if use_fbo:
                     selection_fbo.unbind()
                 else:
-                    glDisable(GL_SCISSOR_TEST)
+                    render_state.set_scissor(None)
 
         finally:
             shader.unuse()
             # Restore viewport
-            glViewport(*[int(v) for v in vp])
+            render_state.set_viewport(*[int(v) for v in vp])
             # Never leak the pick FBO binding or the scissor enable into the next
             # frame: an exception mid-pick-loop skips a point's own
             # cleanup, so restore both defensively here (idempotent).
@@ -397,7 +396,7 @@ class SelectionMixin(_AsyncPickMixin):
                 glBindFramebuffer(GL_FRAMEBUFFER, 0)
             except Exception as err:
                 log.debug("pick-loop FBO restore failed: %s", err)
-            glDisable(GL_SCISSOR_TEST)
+            render_state.set_scissor(None)
 
     def _computeScreenSpaceBBoxes(self, toRender: list, vp_w: float, vp_h: float) -> list:
         """Pre-compute screen-space bounding boxes for all objects.

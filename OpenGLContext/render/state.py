@@ -1,0 +1,239 @@
+"""Pipeline state: what a draw fixes besides its program, and the cache that applies it.
+
+A :class:`PipelineState` is an immutable description of depth testing, blending, culling, colour
+writes and stencil, in the enums of :mod:`OpenGLContext.render.device`.  Two states with the same
+fields are equal and hash alike, so a state is a dictionary key and a pass compares them with ``==``.
+It is the set of fields a WebGPU pipeline fixes, and :meth:`PipelineState.pipeline` makes the
+:class:`~OpenGLContext.render.device.PipelineDescription` of a state for an API that has pipeline
+objects.
+
+A GL-family API keeps this state in the context, set by separate calls.  Its backend makes a
+:class:`StateCache` for each context, which remembers what the context has and issues a call only
+for a field that differs, so applying a state already in force is a comparison and no call.
+:func:`cache` answers the calling thread's context's cache.  The viewport and scissor box are
+dynamic state in every API, set at a pass and not fixed by a pipeline; the cache sets and scopes them
+without remembering them, since a window system changes the viewport on its own.
+
+A cache describes the context as the engine left it.  Code that changes pipeline state by calls of
+its own (a compatibility-profile draw, an application's raw GL) calls :meth:`StateCache.forget`
+afterwards, and the next application issues every call.  This module imports no graphics API.
+"""
+from __future__ import annotations
+
+import dataclasses
+import enum
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Any, Optional, Protocol, cast
+
+from OpenGLContext.render.device import (
+    BlendFactor, BlendState, CompareFunction, CullMode, DepthState, FrontFace, PipelineDescription, PrimitiveTopology,
+    Program, TextureFormat, VertexLayout, BindingLayout,
+)
+
+__all__ = [
+    'BLEND_ADDITIVE',
+    'BLEND_ALPHA',
+    'BLEND_ONE',
+    'ColorMask',
+    'PipelineState',
+    'StateCache',
+    'StencilOperation',
+    'StencilState',
+    'cache',
+    'scissor',
+    'set_scissor',
+    'set_viewport',
+    'viewport',
+]
+
+
+class ColorMask(enum.Flag):
+    """The colour channels a draw writes."""
+
+    NONE = 0
+    RED = 1
+    GREEN = 2
+    BLUE = 4
+    ALPHA = 8
+    ALL = 15
+
+
+class StencilOperation(enum.Enum):
+    """What a stencil test does to the stored value."""
+
+    KEEP = 'keep'
+    ZERO = 'zero'
+    REPLACE = 'replace'
+    INVERT = 'invert'
+    INCREMENT_CLAMP = 'increment-clamp'
+    DECREMENT_CLAMP = 'decrement-clamp'
+    INCREMENT_WRAP = 'increment-wrap'
+    DECREMENT_WRAP = 'decrement-wrap'
+
+
+@dataclass(frozen=True, slots=True)
+class StencilState:
+    """Stencil testing, the same for front and back faces: the comparison, its reference and masks, and the three operations."""
+
+    compare: CompareFunction = CompareFunction.ALWAYS
+    reference: int = 0
+    read_mask: int = 0xFF
+    write_mask: int = 0xFF
+    fail_operation: StencilOperation = StencilOperation.KEEP
+    depth_fail_operation: StencilOperation = StencilOperation.KEEP
+    pass_operation: StencilOperation = StencilOperation.KEEP
+
+
+#: Straight alpha over what is there, in the colour and in the alpha channel (``glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)``).
+BLEND_ALPHA = BlendState.same(BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA)
+#: The source scaled by its alpha, added to what is there.
+BLEND_ADDITIVE = BlendState.same(BlendFactor.SRC_ALPHA, BlendFactor.ONE)
+#: The source added to what is there.
+BLEND_ONE = BlendState.same(BlendFactor.ONE, BlendFactor.ONE)
+
+#: The changed copies :meth:`PipelineState.but` has made, by state and changes, and how many it keeps.
+_BUTS: dict[tuple[Any, ...], PipelineState] = {}
+_MAX_BUTS = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineState:
+    """Everything a draw fixes besides its program, vertex inputs and targets.
+
+    ``depth`` None switches depth testing off, and with it depth writes and the depth bias.  ``blend``
+    None switches blending off.  ``color_mask`` is the channels written on every attachment and
+    ``attachment_masks`` is ``(attachment, mask)`` for each attachment that differs, sorted by
+    attachment.  ``stencil`` None switches stencil testing off.  ``topology`` is the primitive a
+    pipeline object draws; a GL-family API takes the primitive at each draw and ignores it.
+    """
+
+    topology: PrimitiveTopology = PrimitiveTopology.TRIANGLE_LIST
+    cull: CullMode = CullMode.NONE
+    front_face: FrontFace = FrontFace.CCW
+    depth: Optional[DepthState] = None
+    blend: Optional[BlendState] = None
+    color_mask: ColorMask = ColorMask.ALL
+    attachment_masks: tuple[tuple[int, ColorMask], ...] = ()
+    stencil: Optional[StencilState] = None
+
+    def __post_init__(self) -> None:
+        attachments = [attachment for attachment, _mask in self.attachment_masks]
+        if attachments != sorted(set(attachments)):
+            raise ValueError('attachment_masks name each attachment once, in order: %r' % (self.attachment_masks,))
+
+    def but(self, **changes: Any) -> PipelineState:
+        """This state with ``changes`` (field names and values); the same call gives the same object.
+
+        ``TypeError`` for a name that is not a field.
+        """
+        try:
+            key = (self, *sorted(changes.items()))
+            found = _BUTS.get(key)
+        except TypeError:
+            key, found = None, None
+        if found is None:
+            found = dataclasses.replace(self, **changes)
+            if key is not None:
+                if len(_BUTS) >= _MAX_BUTS:
+                    _BUTS.clear()
+                _BUTS[key] = found
+        return found
+
+    def pipeline(
+        self, program: Program, vertex_layouts: Sequence[VertexLayout] = (),
+        bind_groups: Sequence[Sequence[BindingLayout]] = (),
+        color_formats: tuple[TextureFormat, ...] = (TextureFormat.RGBA8_UNORM,),
+        depth_format: Optional[TextureFormat] = None, samples: int = 1,
+    ) -> PipelineDescription:
+        """The :class:`~OpenGLContext.render.device.PipelineDescription` that draws with this state and ``program`` into the formats given."""
+        return PipelineDescription(
+            program, vertex_layouts, bind_groups, self.topology, self.cull, self.front_face, self.blend,
+            self.depth, color_formats, depth_format, samples)
+
+
+class StateCache(Protocol):
+    """One context's pipeline state, remembered, and applied by the calls that differ.
+
+    ``before_change`` is called before the first call a change makes, so a pass that holds draws
+    back (the mesh pool's queue) makes them in the state they were queued in.  A pass sets it for the
+    frame and clears it after.
+    """
+
+    before_change: Optional[Callable[[], None]]
+
+    def apply(self, state: PipelineState) -> None:
+        """Make ``state`` the context's: a call for each field that differs from what the cache remembers."""
+
+    def snapshot(self) -> PipelineState:
+        """The state the context has; a field the cache does not know is read from the context."""
+
+    def scoped(self, state: PipelineState) -> AbstractContextManager[None]:
+        """``state`` applied for the block, and the state that was in force applied again after it, however it ends."""
+
+    def forget(self) -> None:
+        """Drop what the cache remembers, after something else changed the context's state."""
+
+    def set_cull(self, cull: CullMode, front_face: Optional[FrontFace] = None) -> None:
+        """Cull ``cull``, and wind ``front_face`` front where one is given."""
+    def set_depth(self, depth: Optional[DepthState]) -> None: ...
+    def set_depth_test(self, enabled: bool) -> None:
+        """Switch depth testing on or off, leaving the depth mask, function and bias as they are."""
+
+    def set_depth_write(self, write: bool) -> None: ...
+    def set_blend(self, blend: Optional[BlendState]) -> None: ...
+    def set_color_mask(self, mask: ColorMask, attachment: Optional[int] = None) -> None:
+        """Write ``mask`` on every attachment, or on ``attachment`` alone."""
+
+    def set_stencil(self, stencil: Optional[StencilState]) -> None: ...
+
+    def set_viewport(self, x: int, y: int, width: int, height: int) -> None: ...
+    def viewport(self) -> tuple[int, int, int, int]: ...
+    def set_scissor(self, box: Optional[Sequence[int]]) -> None:
+        """Clip draws to ``(x, y, width, height)``, or switch the scissor test off for None."""
+
+    def scissor_test(self) -> bool:
+        """Whether the scissor test is on."""
+
+    def set_scissor_test(self, enabled: bool) -> None:
+        """Switch the scissor test on or off, leaving the box as it is."""
+
+    def scissor(self, x: int, y: int, width: int, height: int) -> AbstractContextManager[None]:
+        """Draws clipped to the rectangle for the block; the test and box put back after it."""
+
+    def set_blend_color(self, red: float, green: float, blue: float, alpha: float) -> None: ...
+    def blend_color(self) -> tuple[float, float, float, float]: ...
+    def set_line_width(self, width: float) -> None: ...
+    def set_front_face(self, front_face: FrontFace) -> None: ...
+
+
+def cache() -> StateCache:
+    """The pipeline state cache of the context the calling thread draws with.
+
+    A thread with no open activation (see :mod:`OpenGLContext.render.backend`) is given a cache that
+    remembers nothing, so it issues every call it is asked for.
+    """
+    from OpenGLContext.render.backend import current_state
+    return cast(StateCache, current_state())
+
+
+
+def set_viewport(x: int, y: int, width: int, height: int) -> None:
+    """Set the viewport of the current context to the rectangle, in pixels from the lower left."""
+    cache().set_viewport(x, y, width, height)
+
+
+def viewport() -> tuple[int, int, int, int]:
+    """The current context's viewport, ``(x, y, width, height)``."""
+    return cache().viewport()
+
+
+def set_scissor(box: Optional[Sequence[int]]) -> None:
+    """Clip draws to ``(x, y, width, height)``, or switch the scissor test off for None."""
+    cache().set_scissor(box)
+
+
+def scissor(x: int, y: int, width: int, height: int) -> AbstractContextManager[None]:
+    """Draws clipped to the rectangle for the block; the test and box are put back after it."""
+    return cache().scissor(x, y, width, height)

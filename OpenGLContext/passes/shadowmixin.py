@@ -13,6 +13,7 @@ during the pass via the ``mode.shadow_pass`` flag.
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
@@ -20,18 +21,17 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 
 from OpenGL.GL import (
-    glEnable, glDisable, glIsEnabled, glPolygonOffset, glCullFace,
-    glGetIntegerv, glBindFramebuffer, glViewport,
-    GL_POLYGON_OFFSET_FILL, GL_CULL_FACE, GL_CULL_FACE_MODE,
-    GL_DEPTH_CLAMP, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_VIEWPORT,
+    glGetIntegerv, glBindFramebuffer, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_VIEWPORT,
 )
+from OpenGLContext.render import immediate
+from OpenGLContext.render.device import CullMode, DepthState
+from OpenGLContext.render import state as render_state
 from OpenGLContext.arrays import dot  # numpy re-export via vrml.arrays star import
 from OpenGLContext import frustum as frustum_module
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.passes import shadowmath
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN
-from OpenGLContext.passes.instancing import forget_cull_state
 from OpenGLContext.passes.shadowmath import (
     SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
     per_light_shadow_resolution, shadow_intensity,
@@ -86,6 +86,9 @@ def _local_box(volume: Any, box_visible: Any) -> Optional[tuple[Any, Any]]:
 
 class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     """Adds shadow-map depth pre-pass + uniform binding to a FlatPass."""
+
+    if TYPE_CHECKING:
+        pipeline: Any
 
     def instanceMinimum(self) -> int:
         """Smallest caster group worth one instanced depth draw.
@@ -259,7 +262,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                     slot += 1
         finally:
             glBindFramebuffer(GL_FRAMEBUFFER, saved_fbo)
-            glViewport(*saved_viewport)
+            render_state.set_viewport(*saved_viewport)
 
     def bindShadowUniforms(self, fitted: bool = True) -> None:
         """Bind rendered shadow maps onto every shadow-receiving program.
@@ -1140,71 +1143,64 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
         caps = self._shadow_caps
         depth_clamp = bool(caps and caps.has_depth_clamp)
-        if depth_clamp:
-            glEnable(GL_DEPTH_CLAMP)
-        glEnable(GL_POLYGON_OFFSET_FILL)
-        glPolygonOffset(SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS)
         # Don't force front-face culling here: it dropped
         # shadows from open / single-sided casters (a ground quad, a leaf card)
         # and over-stacked with the polygon + normal offsets into peter-panning.
         # Disable culling so every caster writes depth; the geometry nodes still
-        # honour their own ``solid`` flag. Save and restore the caller's exact
-        # cull state instead of hardcoding GL_BACK.
-        saved_cull_enabled = bool(glIsEnabled(GL_CULL_FACE))
-        saved_cull_mode = int(glGetIntegerv(GL_CULL_FACE_MODE))
-        glDisable(GL_CULL_FACE)
+        # honour their own ``solid`` flag. The caller's state is put back by the scope.
+        pipeline = self.pipeline
+        before = pipeline.snapshot()
+        casting = before.but(
+            cull=CullMode.NONE,
+            depth=dataclasses.replace(
+                before.depth or DepthState(), bias=int(SHADOW_POLYGON_OFFSET_UNITS),
+                slope_bias=SHADOW_POLYGON_OFFSET_FACTOR))
+        if depth_clamp:
+            immediate.set_depth_clamp(True)
         try:
-            # Instance the depth pass too: without this an instanced scene draws
-            # its color pass in one call but re-draws every caster per-shape into
-            # each shadow map (N casters * cascades), which dominates the frame.
-            # The group/single partition is caster-set-only, so callers that render
-            # the same set into several layers (directional cascades) pass a
-            # precomputed grouping; otherwise build it here.
-            if grouping is None:
-                grouping = self._depthGrouping(toRender)
-            groups, casters = grouping
-            clip = getattr(self, 'applyClipPlanes', None)
-            for group in groups:
-                try:
+            with pipeline.scoped(casting):
+                # Instance the depth pass too: without this an instanced scene draws
+                # its color pass in one call but re-draws every caster per-shape into
+                # each shadow map (N casters * cascades), which dominates the frame.
+                # The group/single partition is caster-set-only, so callers that render
+                # the same set into several layers (directional cascades) pass a
+                # precomputed grouping; otherwise build it here.
+                if grouping is None:
+                    grouping = self._depthGrouping(toRender)
+                groups, casters = grouping
+                clip = getattr(self, 'applyClipPlanes', None)
+                for group in groups:
+                    try:
+                        shader.use_depth()
+                        if clip is not None:
+                            clip(shader, None, None)
+                        self._renderDepthGroup(group, shader, depth_prog, light_view)
+                    except Exception as err:
+                        self.renderFailed('instanced shadow depth', group, err)
+                # Every caster's light-space modelview in one product of the
+                # stacked world matrices.
+                modelviews = (np.asarray([record[2] for record in casters], dtype='f')
+                              .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
+                for record, modelview in zip(casters, modelviews):
+                    self.matrix = modelview
+                    # A caster binds whatever program it draws through -- a line set
+                    # draws through the unlit one and leaves it bound -- so the depth
+                    # program is bound here rather than assumed to have survived the
+                    # caster before. A uniform location resolved against one program
+                    # and uploaded into another writes into whatever sits at that
+                    # location, and raises where nothing does.
                     shader.use_depth()
+                    shader.set_matrices(self.matrix, self.projection, program=depth_prog)
                     if clip is not None:
-                        clip(shader, None, None)
-                    self._renderDepthGroup(group, shader, depth_prog, light_view)
-                except Exception as err:
-                    self.renderFailed('instanced shadow depth', group, err)
-            # Every caster's light-space modelview in one product of the
-            # stacked world matrices.
-            modelviews = (np.asarray([record[2] for record in casters], dtype='f')
-                          .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
-            for record, modelview in zip(casters, modelviews):
-                self.matrix = modelview
-                # A caster binds whatever program it draws through -- a line set
-                # draws through the unlit one and leaves it bound -- so the depth
-                # program is bound here rather than assumed to have survived the
-                # caster before. A uniform location resolved against one program
-                # and uploaded into another writes into whatever sits at that
-                # location, and raises where nothing does.
-                shader.use_depth()
-                shader.set_matrices(self.matrix, self.projection, program=depth_prog)
-                if clip is not None:
-                    clip(shader, record[4], record[2])
-                try:
-                    record[5].Render(mode=self)
-                except Exception as err:
-                    self.renderFailed('shadow depth', record[5], err)
+                        clip(shader, record[4], record[2])
+                    try:
+                        record[5].Render(mode=self)
+                    except Exception as err:
+                        self.renderFailed('shadow depth', record[5], err)
         finally:
             end_clip = getattr(self, 'endClipPlanes', None)
             if end_clip is not None:
                 end_clip(shader)
-            glCullFace(saved_cull_mode)
-            if saved_cull_enabled:
-                glEnable(GL_CULL_FACE)
-            else:
-                glDisable(GL_CULL_FACE)
-            # The draws above went through set_cull_state, whose memo now
-            # describes the depth pass rather than the state just restored.
-            forget_cull_state(self)
-            glDisable(GL_POLYGON_OFFSET_FILL)
             if depth_clamp:
-                glDisable(GL_DEPTH_CLAMP)
+                immediate.set_depth_clamp(False)
             self.matrix, self.projection, self.shadow_pass = saved

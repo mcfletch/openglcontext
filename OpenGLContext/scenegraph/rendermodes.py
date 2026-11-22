@@ -15,6 +15,7 @@ back what the pass had.
 from __future__ import annotations
 
 from OpenGLContext.render import immediate
+from OpenGLContext.render import state as render_state
 import contextlib
 from collections.abc import Iterator
 from typing import Any, NamedTuple
@@ -180,3 +181,5 @@ def applied(appearance: Any) -> Iterator[None]:
             glDepthFunc(comparison)
             immediate.depth_range(0.0, 1.0)
             glDepthMask(write)
+        # This block set state by calls of its own, not through the cache.
+        render_state.cache().forget()

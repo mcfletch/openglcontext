@@ -32,6 +32,8 @@ from vrml.x3d import binding
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
@@ -354,11 +356,9 @@ class _HDRBackground(object):
         # naming GL_LIGHTING at all is an invalid enumerant in a core profile.
         if not shader_mode:
             glDisable(GL_LIGHTING)
-        depth_test = glIsEnabled(GL_DEPTH_TEST)
-        cull = glIsEnabled(GL_CULL_FACE)
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDepthMask(GL_FALSE)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE))
 
         mvp = np.dot(mode.matrix, mode.projection).astype('f')
         programs.use_program(program)
@@ -382,13 +382,10 @@ class _HDRBackground(object):
             vao.unbind()
             programs.use_program(0)
             tex.unbind()
-            glDepthMask(GL_TRUE)
-            # Clear depth so the skybox sits behind the scene geometry.
+            # Clear depth so the skybox sits behind the scene geometry; the mask is on for the clear.
+            pipeline.set_depth_write(True)
             glClear(GL_DEPTH_BUFFER_BIT)
-            if depth_test:
-                glEnable(GL_DEPTH_TEST)
-            if cull:
-                glEnable(GL_CULL_FACE)
+            pipeline.apply(before)
             if not shader_mode:
                 glEnable(GL_LIGHTING)
         return 1

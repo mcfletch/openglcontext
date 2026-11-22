@@ -14,6 +14,9 @@ import pytest
 from OpenGL.GL import *
 from PIL import Image
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, FrontFace
+
 from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards
 from OpenGLContext.scenegraph.vegetation.clumps import InstancedClumps
 from OpenGLContext.scenegraph.vegetation.nearmesh import InstancedMeshLOD
@@ -92,8 +95,9 @@ def test_billboards_render_composes_with_cull_memo_and_disposes(tmp_path):
     # pass's cull memo, so the pass re-issues its own winding on its next mesh
     # (and resets to the GL default once per frame) -- no glGet snapshot/restore.
     assert not glIsEnabled(GL_CULL_FACE)
-    assert mode._cull_enabled is False
-    assert int(mode._cull_front_face) == GL_CCW
+    snapshot = render_state.cache().snapshot()
+    assert snapshot.cull is CullMode.NONE
+    assert snapshot.front_face is FrontFace.CCW
     # State it never touches is left exactly as it found it.
     mask = glGetBooleanv(GL_DEPTH_WRITEMASK)
     assert not bool(mask[0] if hasattr(mask, '__len__') else mask)

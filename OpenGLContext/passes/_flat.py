@@ -15,6 +15,9 @@ a context and caches the choice across frames.
 from __future__ import annotations
 
 from OpenGLContext.render import immediate, resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
 import threading
 import weakref
@@ -170,6 +173,14 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
                                                 -item[1][1][3][2]))
     return sorted(opaque, key=lambda item: (moded(item[1]), programs[program(item[1])],
                                             rank[material(item[1])], -item[1][1][3][2]))
+
+
+#: The state a frame's opaque shapes are drawn in.
+FRAME_STATE = PipelineState(
+    cull=CullMode.BACK, front_face=FrontFace.CCW, depth=DepthState(True, CompareFunction.LESS))
+#: Transparent shapes write no depth and pass at equal depth; the opaque state after them keeps the equal-depth function.
+TRANSPARENT_DEPTH = DepthState(False, CompareFunction.LESS_EQUAL)
+OPAQUE_DEPTH = DepthState(True, CompareFunction.LESS_EQUAL)
 
 
 class GatheredPaths( NamedTuple ):
@@ -664,6 +675,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     #: What could not draw, for the life of this pass rather than of a frame.
     #: See OpenGLContext.passes.renderfailures.
     _failures: Optional['RenderFailureLog'] = None
+
+    _pipeline: Any = None
+
+    @property
+    def pipeline(self) -> Any:
+        """The pipeline state cache of the context this pass draws in; see :mod:`OpenGLContext.render.state`."""
+        held = self._pipeline
+        return held if held is not None else render_state.cache()
+
+    @pipeline.setter
+    def pipeline(self, cache: Any) -> None:
+        self._pipeline = cache
 
     @property
     def stats(self) -> 'RenderStats':
@@ -1179,7 +1202,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         assert shader is not None  # shader passes only run with a program bound
         shader._pick_active = id_map is not None
         shader.use(lit=True)
-        glEnable(GL_BLEND)
+        pipeline = self.pipeline
+        pipeline.set_blend(BLEND_ALPHA)
         if id_map is not None:
             disable_object_id_blend()   # don't blend the picking id
         # Straight (non-premultiplied) alpha src-over: src*srcA + dst*(1-srcA).
@@ -1187,9 +1211,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # PBR fragment shaders emit alpha as opacity, as the fixed-function
         # Material does (renderTransparent below uses the same factors).
         # tests/unit/test_transparent_blend.py holds both profiles to it.
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDepthMask(0)
-        glDepthFunc(GL_LEQUAL)
+        pipeline.set_depth(TRANSPARENT_DEPTH)
         prog = shader.program
 
         self.refreshZones([record for _obj_index, record in transparent])
@@ -1226,12 +1248,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 if targets is None:
                     # The colours alone: the ids are drawn below, nearest first
                     if id_map is not None:
-                        glColorMaski( OBJECT_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE )
+                        pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
                     try:
                         draw_all(records, None)
                     finally:
                         if id_map is not None:
-                            glColorMaski( OBJECT_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE )
+                            pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
                 else:
                     try:
                         draw_all(records, None)
@@ -1242,20 +1264,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 # which a pick reads its shape and its point from: drawn again
                 # with the colour attachment masked and depth written.
                 disable_object_id_blend()
-                glColorMaski(0, False, False, False, False)
-                glDepthMask(1)
+                pipeline.set_color_mask(ColorMask.NONE, 0)
+                pipeline.set_depth_write(True)
                 try:
                     draw_all(transparent, id_map)
                 finally:
-                    glColorMaski(0, True, True, True, True)
-                    glDepthMask(0)
+                    pipeline.set_color_mask(ColorMask.ALL, 0)
+                    pipeline.set_depth_write(False)
         finally:
             self.transparent = False
             shader.unuse()
-            glDisable(GL_BLEND)
-            glDepthMask(1)
-            glDepthFunc(GL_LEQUAL)
-            glEnable(GL_DEPTH_TEST)
+            pipeline.set_blend(None)
+            pipeline.set_depth(OPAQUE_DEPTH)
 
     INTERESTING_TYPES = [
         nodetypes.Rendering,
@@ -1481,8 +1501,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         shader.set_oit(False)
         targets.compose()
         shader.use(lit=True)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        self.pipeline.set_blend(BLEND_ALPHA)
 
     def frameShading( self ) -> str:
         """The shading this pass draws its scene with
@@ -1590,13 +1609,13 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if self._shapePickable( node ):
             shader.set_object_id( self._objectIdFor( path ), program=prog )
             return False
-        glColorMaski( OBJECT_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE )
+        self.pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
         return True
 
     def _restoreShapeId( self, masked: bool ) -> None:
         """Re-enable writes to the id attachment after a masked (non-pickable) draw."""
         if masked:
-            glColorMaski( OBJECT_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE )
+            self.pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
 
     def _objectIdFor( self, path: Any ) -> int:
         """Return this path's stable object-id, allocating on first sight.
@@ -2107,6 +2126,13 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         else:
             self.shader_mode = False
             self.shader_program = None
+        #: The state cache of the context this frame draws in.
+        self.pipeline = render_state.cache()
+        if self.shader_program is not None:
+            self.shader_program.pipeline = self.pipeline
+            self.pipeline.before_change = self.shader_program.flushDraws
+        else:
+            self.pipeline.before_change = None
 
         frames = self.prepareViews()
         self.clearUncovered( context, frames )
@@ -2162,11 +2188,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self.textured = True
 
             # Set up generic "geometric" rendering parameters
-            glFrontFace( GL_CCW )
-            glEnable(GL_DEPTH_TEST)
-            glDepthFunc( GL_LESS )
-            glEnable(GL_CULL_FACE)
-            glCullFace(GL_BACK)
+            self.pipeline.forget()
+            self.pipeline.apply(FRAME_STATE)
 
             if self.use_shaders:
                 shader_program = self.shader_program
@@ -2553,10 +2576,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 if key[0]:
                     if not setup:
                         setup = True
-                        glEnable(GL_BLEND)
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-                        glDepthMask( 0 )
-                        glDepthFunc( GL_LEQUAL )
+                        self.pipeline.set_blend(BLEND_ALPHA)
+                        self.pipeline.set_depth(TRANSPARENT_DEPTH)
 
                     self.matrix = mvmatrix
                     self.renderPath = path
@@ -2573,10 +2594,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self.transparent = False
             self.endFixedClipPlanes()
             if setup:
-                glDisable( GL_BLEND )
-                glDepthMask( 1 )
-                glDepthFunc( GL_LEQUAL )
-                glEnable( GL_DEPTH_TEST )
+                self.pipeline.set_blend(None)
+                self.pipeline.set_depth(OPAQUE_DEPTH)
         # Draw shapes deferred from the opaque pass.
         self._renderDeferredTransparent()
     def addTransparent( self, other: Any ) -> None:
@@ -2602,10 +2621,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if not deferred:
             return
         self.transparent = True
-        glEnable( GL_BLEND )
-        glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA )
-        glDepthMask( 0 )
-        glDepthFunc( GL_LEQUAL )
+        self.pipeline.set_blend(BLEND_ALPHA)
+        self.pipeline.set_depth(TRANSPARENT_DEPTH)
         try:
             for matrix, path, shape in deferred:
                 self.matrix = matrix
@@ -2617,10 +2634,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.renderFailed( 'deferred transparent', shape, err )
         finally:
             self._deferredTransparent = []
-            glDisable( GL_BLEND )
-            glDepthMask( 1 )
-            glDepthFunc( GL_LEQUAL )
-            glEnable( GL_DEPTH_TEST )
+            self.pipeline.set_blend(None)
+            self.pipeline.set_depth(OPAQUE_DEPTH)
             self.transparent = False
 
     def selectRender( self, mode: Any, toRender: Sequence[Any],

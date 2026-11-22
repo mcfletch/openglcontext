@@ -386,6 +386,24 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    overlay and the skeleton compute programs. CPU frame time on llvmpipe against the branch it was cut
    from, 150, 500 and 1500 shapes, median of five alternating runs: 11.38 and 11.43 ms, 27.42 and
    27.75 ms, 62.50 and 62.62 ms.
+   Pipeline state landed: `render/state.py` (`PipelineState`: cull, front face, depth with bias,
+   blend, colour mask with per-attachment overrides, stencil, topology; frozen, hashable, `but()`
+   for a changed copy, `pipeline()` for a `PipelineDescription`) and the `StateCache` each context's
+   activation owns, made by the backend (`backends/common/state.py` over `OpenGL.GL` or `OpenGL.GLES3`):
+   `apply` makes a call only for a field that differs, `scoped` puts the previous state back from the
+   memo with no query, `forget` drops the memo after raw calls, and `before_change` flushes the mesh
+   pool's queue first. Viewport and scissor are set and scoped without a memo. A frame starts with
+   `forget()` and `apply(FRAME_STATE)`. Every blend, depth, cull, front-face, colour-mask, polygon-offset,
+   viewport and scissor call outside `backends/` that is not fixed-function goes through it: the flat
+   pass's opaque and transparent phases, transmission, instancing and mesh culling, shadow and depth
+   pre-pass, OIT, bloom, IBL, reflection atlas, multiview, volumes, vegetation, terrain, particles,
+   splats, the overlay, backgrounds and text. `passes/glstate.py` keeps the framebuffer, program and scissor
+   managers. What stays raw: the fixed-function calls of the compatibility profile, the X_ITE blend and
+   depth modes (`scenegraph/rendermodes.py`, which forgets the memo after it), the legacy text paths and
+   `glClear`/`glClearColor` (seam 5). `tools/gl_surface.py` went from 1,402 calls in 139 modules to
+   1,021 in 132 (programs and state together). CPU frame time on llvmpipe, median of five alternating
+   runs against the seam 3 tip, 150, 500 and 1500 spheres: 10.01 and 10.08 ms, 25.37 and 26.49 ms (26.30 and
+   26.37 ms in eight runs), 60.20 and 60.30 ms.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.

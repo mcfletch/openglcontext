@@ -23,6 +23,8 @@ rasteriser fallback and the degraded tier, and is a correct fix in its own right
 """
 from __future__ import annotations
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, DepthState
 from OpenGLContext.render import immediate
 import os
 import logging
@@ -39,7 +41,7 @@ from OpenGL.GL import (
     GL_VIEWPORT, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND,
     glGenFramebuffers, glDeleteFramebuffers, glBindFramebuffer,
     glFramebufferTexture2D, glFramebufferTextureLayer, glCheckFramebufferStatus,
-    glDrawArrays, glViewport, glEnable, glDisable, glIsEnabled,
+    glDrawArrays, glEnable, glDisable, glIsEnabled,
     glGetIntegerv,
     glGetString, GL_VERSION,
 )
@@ -639,7 +641,7 @@ class IBLProbe(object):
                 if st != GL_FRAMEBUFFER_COMPLETE:
                     raise RuntimeError("cube FBO incomplete 0x%x (size %d level %d)"
                                        % (st, size, level))
-            glViewport(0, 0, size, size)
+            render_state.set_viewport(0, 0, size, size)
             programs.use_program(prog)
             if setup is not None:
                 setup(prog)
@@ -740,7 +742,7 @@ class IBLProbe(object):
             WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                GL_TEXTURE_2D, brdf.id, 0)
-        glViewport(0, 0, self.LUT_SIZE, self.LUT_SIZE)
+        render_state.set_viewport(0, 0, self.LUT_SIZE, self.LUT_SIZE)
         programs.use_program(brdf_prog)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         return int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
@@ -759,9 +761,9 @@ class IBLProbe(object):
         fbo = None
         progs = []
         status = None
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_BLEND)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE, blend=None))
         immediate.set_seamless_cube_maps(True)
         try:
             vao = resources.create_vertex_array()
@@ -798,9 +800,10 @@ class IBLProbe(object):
                 except Exception as err:
                     log.debug("IBL build program teardown: %s", err)
             resources.select_texture_unit(0)
-            glViewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
-            glEnable(GL_DEPTH_TEST)
-            glEnable(GL_CULL_FACE)
+            render_state.set_viewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
+            pipeline.apply(before.but(
+                depth=before.depth or DepthState(), blend=None,
+                cull=CullMode.BACK if before.cull is CullMode.NONE else before.cull))
 
         if status != GL_FRAMEBUFFER_COMPLETE:
             raise RuntimeError("IBL framebuffer incomplete: 0x%x" % status)
@@ -874,13 +877,11 @@ class IBLProbe(object):
         prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
         prev_vp = glGetIntegerv(GL_VIEWPORT)
         prev_program = programs.current_program()
-        switches = {cap: bool(glIsEnabled(cap))
-                    for cap in (GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND)}
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
         vao: Any = None
         fbo = None
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_BLEND)
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE, blend=None))
         try:
             vao = resources.create_vertex_array()
             vao.bind()
@@ -900,9 +901,8 @@ class IBLProbe(object):
             if fbo is not None:
                 glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
             resources.select_texture_unit(0)
-            glViewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
-            for cap, enabled in switches.items():
-                (glEnable if enabled else glDisable)(cap)
+            render_state.set_viewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
+            pipeline.apply(before)
 
     def upload_light(self, light: Any, layer: int = 0) -> bool:
         """Fill ``layer`` from an image-based light.

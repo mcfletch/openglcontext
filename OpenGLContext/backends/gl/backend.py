@@ -6,6 +6,7 @@ from typing import Any
 from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
+from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gl import depthprobe, dialect, immediate, programs, resources, shaders, uniforms
 from OpenGLContext.render.capabilities import DriverReport
 
@@ -86,6 +87,10 @@ class GLBackend:
     set_sampler_units = staticmethod(uniforms.set_sampler_units)
     set_foreign = staticmethod(uniforms.set_foreign)
     foreign_setter = staticmethod(uniforms.foreign_setter)
+
+    def make_state_cache(self) -> GLStateCache:
+        """A pipeline state cache for one desktop context."""
+        return GLStateCache(GL)
 
     def context_key(self) -> Any:
         """The handle of the GL context current on this thread, or None."""

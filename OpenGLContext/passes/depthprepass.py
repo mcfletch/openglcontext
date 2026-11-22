@@ -32,14 +32,15 @@ it; docs/renderpasses.rst describes when it is used.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import GL_POLYGON_OFFSET_FILL, glColorMask, glPolygonOffset
 from vrml import cache
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import glstate
+from OpenGLContext.render.device import DepthState
+from OpenGLContext.render.state import ColorMask
 from OpenGLContext.passes.shaderfeatures import depend_on_appearance
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import (
@@ -136,6 +137,7 @@ class DepthPrepassMixin:
     """The pass's side of the depth pre-pass: which shapes, drawn how, and when it is worth it"""
 
     if TYPE_CHECKING:
+        pipeline: Any
         shader_program: Optional[VRML97ShaderProgram]
         projection: Any
         matrix: Any
@@ -189,29 +191,30 @@ class DepthPrepassMixin:
         shader = self.shader_program
         assert shader is not None, 'a pre-pass is made with the pass program'
         depth_program = shader.use_depth()
-        glColorMask(False, False, False, False)
+        pipeline = self.pipeline
+        before = pipeline.snapshot()
+        writing = before.but(
+            color_mask=ColorMask.NONE,
+            depth=dataclasses.replace(
+                before.depth or DepthState(), bias=int(OFFSET_UNITS), slope_bias=OFFSET_FACTOR))
         begin = getattr(shader, 'beginDrawQueue', None)
         if begin is not None:
             begin()
-        try:
-            with glstate.enabled(GL_POLYGON_OFFSET_FILL):
-                glPolygonOffset(OFFSET_FACTOR, OFFSET_UNITS)
-                try:
-                    for record, geometry in chosen:
-                        self.matrix = record[1]
-                        shader.set_matrices(record[1], self.projection, program=depth_program)
-                        try:
-                            geometry.depthDraw(self)
-                        except Exception as err:
-                            self.renderFailed('depth pre-pass', geometry, err)
-                            self.recoverFromFailedDraw(shader)
-                            shader.use_depth()
-                finally:
-                    # Made while the offset is still on: what the queue holds is the pre-pass's
-                    end_queue = getattr(shader, 'endDrawQueue', None)
-                    if end_queue is not None:
-                        end_queue()
-        finally:
-            glColorMask(True, True, True, True)
+        with pipeline.scoped(writing):
+            try:
+                for record, geometry in chosen:
+                    self.matrix = record[1]
+                    shader.set_matrices(record[1], self.projection, program=depth_program)
+                    try:
+                        geometry.depthDraw(self)
+                    except Exception as err:
+                        self.renderFailed('depth pre-pass', geometry, err)
+                        self.recoverFromFailedDraw(shader)
+                        shader.use_depth()
+            finally:
+                # Made while the offset is still on: what the queue holds is the pre-pass's
+                end_queue = getattr(shader, 'endDrawQueue', None)
+                if end_queue is not None:
+                    end_queue()
         self.stats.prepass += len(chosen)
         return len(chosen)

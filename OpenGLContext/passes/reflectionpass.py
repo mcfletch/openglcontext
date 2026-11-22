@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import FrontFace
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
@@ -49,6 +51,7 @@ class ReflectionsMixin(PassResources):
     """A frame's planar reflections, drawn before its views and read by its mirrors."""
 
     if TYPE_CHECKING:
+        pipeline: Any
         shader_program: Any
         context: Any
         frustum: Any
@@ -492,10 +495,6 @@ class ReflectionsMixin(PassResources):
     def _drawMirrorViews(self, plan: Any, lighting: Optional[Lighting], gathered: Any,
                          atlas: "ReflectionAtlas") -> None:
         """Draw every mirror view of ``plan`` into its tile of ``atlas``."""
-        from OpenGL.GL import (
-            glDisable, glFrontFace, glScissor, glViewport,
-            GL_CCW, GL_CW, GL_SCISSOR_TEST,
-        )
         from OpenGLContext.multiview.strategy import MultiviewCapabilities
         from OpenGLContext.scenegraph.pbrmesh import PBRMesh
         from OpenGLContext.passes.reflection import is_reflector
@@ -548,8 +547,8 @@ class ReflectionsMixin(PassResources):
                 if not records:
                     continue
                 self.applyViewFrame(frame, gl=False)
-                glViewport(*frame.rect)
-                glScissor(*frame.rect)
+                render_state.set_viewport(*frame.rect)
+                render_state.set_scissor(tuple(frame.rect))
                 self.setupViewLighting(frame.modelView, lighting, fitted=False)
                 # Uniforms go to the bound program, and lighting setup can
                 # leave another one bound.
@@ -558,18 +557,18 @@ class ReflectionsMixin(PassResources):
                 # A mirrored camera turns every triangle's winding over. A
                 # mesh follows its modelview's determinant; everything else
                 # follows this.
-                glFrontFace(GL_CW if _turned(frame) else GL_CCW)
+                self.pipeline.set_front_face(FrontFace.CW if _turned(frame) else FrontFace.CCW)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
-                glFrontFace(GL_CCW)
+                self.pipeline.set_front_face(FrontFace.CCW)
                 PBRMesh.reset_draw_state(self)
         finally:
             self.stats.mirrorDraws = self.stats.draws - drawn_before
-            glFrontFace(GL_CCW)
+            self.pipeline.set_front_face(FrontFace.CCW)
             PBRMesh.reset_draw_state(self)
             atlas.end(previous, mipmap=plan.rough)
             if not self._scissorViews:
-                glDisable(GL_SCISSOR_TEST)
+                render_state.set_scissor(None)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
             if bounce:

@@ -17,6 +17,7 @@ lifecycle of ``SelectionFBO`` in :mod:`OpenGLContext.passes._flat`.
 """
 from __future__ import annotations
 
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render import immediate
 import numpy as np
 import logging
@@ -28,7 +29,7 @@ from OpenGL.GL import (
     glGenFramebuffers, glBindFramebuffer,
     glFramebufferTexture2D, glFramebufferTextureLayer,
     glCheckFramebufferStatus, glDeleteFramebuffers,
-    glViewport, glClear, glGetIntegerv,
+    glClear, glGetIntegerv,
     GL_FRAMEBUFFER_BINDING, GL_VIEWPORT,
 )
 from OpenGLContext.render import resources
@@ -50,7 +51,7 @@ def _save_target() -> tuple[int, tuple[int, ...]]:
 def _restore_target(fbo: int, viewport: Optional[tuple[int, ...]]) -> None:
     glBindFramebuffer(GL_FRAMEBUFFER, fbo)
     if viewport is not None:
-        glViewport(*viewport)
+        render_state.set_viewport(*viewport)
 
 
 def _shadow_sampling(wrap: WrapMode = WrapMode.CLAMP_TO_EDGE,
@@ -137,7 +138,7 @@ class ShadowMapArray:
                 log.warning("CSM layer FBO incomplete: status=%s", status)
                 return False
             self._validated = True
-        glViewport(0, 0, self.size, self.size)
+        render_state.set_viewport(0, 0, self.size, self.size)
         glClear(GL_DEPTH_BUFFER_BIT)
         return True
 
@@ -234,7 +235,7 @@ class ShadowMapCubeArray:
                 log.warning("Cube-array face FBO incomplete: status=%s", status)
                 return False
             self._validated = True
-        glViewport(0, 0, self.size, self.size)
+        render_state.set_viewport(0, 0, self.size, self.size)
         glClear(GL_DEPTH_BUFFER_BIT)
         return True
 
@@ -333,7 +334,7 @@ class ShadowMapCube:
                 log.warning("Cube face FBO incomplete: status=%s", status)
                 return False
             self._validated = True
-        glViewport(0, 0, self.size, self.size)
+        render_state.set_viewport(0, 0, self.size, self.size)
         glClear(GL_DEPTH_BUFFER_BIT)
         return True
 

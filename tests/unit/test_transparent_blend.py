@@ -21,7 +21,7 @@ def _frag(name):
 class TestShaderBlendFactors:
     def test_shader_transparent_uses_src_over(self):
         src = inspect.getsource(_flat.FlatPass.shaderRenderTransparent)
-        assert 'glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)' in src
+        assert 'set_blend(BLEND_ALPHA)' in src
 
     def test_lit_shader_outputs_opacity_alpha(self):
         # the src-over factors are only correct because the shader emits opacity

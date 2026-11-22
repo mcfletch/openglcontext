@@ -27,6 +27,7 @@ from OpenGL.GL import (
     glDisable, glEnable,
 )
 from OpenGLContext.render import programs
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import array
@@ -172,6 +173,7 @@ def _as_floats(value: Iterable[float]) -> tuple[float, ...]:
 
 #: How a uniform's value reaches the GL: a location and an already-normalized value.
 Upload = Callable[[int, Any], None]
+
 
 
 #: Loose uniforms by GLSL type: a value is one element or an array of them.
@@ -343,6 +345,8 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: The matrix setters of the backend of the frame in progress, found at its start.
     _mat4: Any = None
     _mat3: Any = None
+    #: The pipeline state cache of the frame in progress; see :mod:`OpenGLContext.render.state`.
+    pipeline: Any = None
     def _use_program(self, program: int) -> None:
         """Use the program named ``program`` through the current backend.
 
@@ -362,6 +366,8 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         backend = render_backend.current_gl()
         self._mat4 = backend.foreign_setter('mat4')
         self._mat3 = backend.foreign_setter('mat3')
+        self.pipeline = render_state.cache()
+        self.pipeline.before_change = self.flushDraws
         # The backend's own call, kept in the instance so a bind is that call with nothing added.
         self.__dict__['_use_program'] = backend.use_program
 
@@ -1346,14 +1352,14 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._set_uniform(name, _as_floats(value), program, _UPLOAD_4FV)
 
 
+_UPLOAD_DASHES = _FLOAT
+
 #: The longest dash pattern the wide-line program takes.
 MAX_DASHES = 8
 
 #: The planes one draw is clipped by: the clip distances every GL implementation has.
 MAX_CLIP_PLANES = blocks.MAX_CLIP_PLANES
 
-
-_UPLOAD_DASHES = _FLOAT
 
 
 class ShaderRenderMode:

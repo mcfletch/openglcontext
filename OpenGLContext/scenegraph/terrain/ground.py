@@ -23,13 +23,14 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_BACK, GL_DEPTH_TEST, GL_TRIANGLES, GL_UNSIGNED_INT, glCullFace, glDrawElements, glEnable,
+    GL_TRIANGLES, GL_UNSIGNED_INT, glDrawElements,
 )
 from PIL import Image
 from vrml.vrml97 import basenodes as vnodes
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind, VertexFormat, WrapMode,
 )
@@ -201,7 +202,7 @@ class GroundShading(GLLayer):
         # Unit 0 last, which leaves it the active unit.
         for unit, name in reversed(tuple(enumerate(('col', 'nrm', 'rgh', 'ctl', 'sun')))):
             tex[name].bind(unit)
-        glEnable(GL_DEPTH_TEST)
+        render_state.cache().set_depth_test(True)
         # Back-face cull the ground; through the pass's cull memo so the next
         # mesh re-issues its own winding, with no glGet of live state. Seen in a
         # mirror the winding turns over, as it does for every other mesh.
@@ -209,7 +210,6 @@ class GroundShading(GLLayer):
         from OpenGLContext.scenegraph.winding import front_face
         set_cull_state(mode, True, front_face(True, getattr(mode, 'matrix', None),
                                               bool(getattr(mode, 'mirroredDraw', False))))
-        glCullFace(GL_BACK)
         return int(previous)
 
     def end(self, previous: int) -> None:

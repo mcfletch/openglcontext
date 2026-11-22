@@ -18,8 +18,9 @@ camera-following field.
 from typing import Any
 
 import numpy as np
-from OpenGL.GL import GL_DEPTH_TEST, GL_TRIANGLES, glDrawArraysInstanced, glEnable
+from OpenGL.GL import GL_TRIANGLES, glDrawArraysInstanced
 from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph.instancedgl import (
     load_program, texture_rgba, delete_gl, setup_instance_attribs,
@@ -155,7 +156,7 @@ class InstancedBillboards(InstancedVegBase):
 
     def _draw(self, mode: Any) -> None:
         self._tex.bind(0)
-        glEnable(GL_DEPTH_TEST)
+        render_state.cache().set_depth_test(True)
         self._vao.bind()
         with self._instanced(mode) as copies:
             self._visible.draw_arrays(copies)

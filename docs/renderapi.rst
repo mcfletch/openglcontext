@@ -144,6 +144,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.backend` (the object that stands for one API),
 :mod:`~OpenGLContext.render.shading` (the shader text step),
 :mod:`~OpenGLContext.render.programs` (programs: compile, link, introspection, use),
+:mod:`~OpenGLContext.render.state` (pipeline state and the per-context cache that applies it),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
@@ -497,6 +498,47 @@ device has no tessellation.
 The GL and GLES backends share one implementation, ``backends/common/programs.py``, over their own
 binding. A program is deleted with the context that made it current; ``VRML97``, X3D and the engine's
 own programs go through the same calls.
+
+
+.. _pipeline-state:
+
+Pipeline state
+~~~~~~~~~~~~~~
+
+:class:`OpenGLContext.render.state.PipelineState` describes what a draw fixes besides its
+program: ``cull`` and ``front_face``, ``depth`` (a ``DepthState`` of write, comparison and bias,
+or None for no depth test), ``blend`` (a ``BlendState``, or None), ``color_mask`` and
+``attachment_masks`` (``ColorMask`` flags, for every attachment and for the ones that differ),
+``stencil`` (a ``StencilState`` or None) and ``topology``. It is a frozen dataclass: equal
+descriptions are equal and hash alike, ``state.but(depth=None)`` is a changed copy (the same call
+answers the same object), and ``state.pipeline(program, ...)`` is the ``PipelineDescription`` of
+the state for an API that has pipeline objects. ``BlendState.same(source, destination)`` sets the
+alpha factors as ``glBlendFunc`` does, and ``BLEND_ALPHA``, ``BLEND_ADDITIVE`` and ``BLEND_ONE`` name
+the common ones. A ``DepthState``'s ``slope_bias`` and ``bias`` are ``glPolygonOffset``'s factor and units.
+
+A GL-family context keeps this state in the context. ``render.state.cache()`` answers the calling
+thread's context's ``StateCache``, made by its backend and owned by the context's activation. The cache
+remembers what the context has and issues a call for a field that differs, so ``apply(state)`` of a state
+already in force is a comparison and no call. The cache also takes one field at a time:
+``set_cull``, ``set_front_face``, ``set_depth``, ``set_depth_test``, ``set_depth_write``, ``set_blend``,
+``set_color_mask(mask, attachment)``, ``set_stencil``. ``scoped(state)`` applies a state for a block and
+applies the previous state after it, however the block ends; the previous state comes from what the cache
+remembers and costs no query, and a field it does not know is read from the context once.
+The depth mask, depth function, blend function and stencil function that a switched-off feature keeps
+are put back by a scope as well.
+
+``set_viewport``, ``set_scissor`` (a box, or None to switch the test off), ``scissor(x, y, w, h)`` (a scoped
+box) and ``set_blend_color`` are dynamic state: they are set, not remembered, because a window system
+changes the viewport on its own. ``before_change`` is a hook the cache calls before the first call of a change,
+which the shader pass points at its draw queue so that queued draws are made in the state they were queued in.
+
+A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
+application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
+compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
+activation is given a cache that remembers nothing and issues every call. The cache is that of one context: the
+upload thread, which draws through a context that shares objects, makes no state calls.
+
+The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
 
 Calls that differ
 -----------------

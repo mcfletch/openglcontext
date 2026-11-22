@@ -561,15 +561,25 @@ A draw that switches blending on, binds its own framebuffer, uses its own
 program or narrows the scissor puts each back when it is done, whether it
 finishes or raises part way. Left behind, a scissor clips the next view, an
 offscreen framebuffer takes the next frame and a reversed cull face turns the
-next pass inside out. ``passes.glstate`` does this with context managers, each
-of which sets the state on entry and restores what was there before in a
-``finally``:
+next pass inside out.
+
+Depth, blending, culling, colour writes and stencil are pipeline state
+(:ref:`pipeline-state`). ``render.state.cache().scoped(state)`` applies a
+``PipelineState`` for a block and applies the previous one after it in a
+``finally``, from what the cache remembers and with no query of the context. A pass
+reaches the cache as ``self.pipeline``, and a geometry node through
+``passes.instancing.set_cull_state(mode, enabled, front_face)``. A frame starts with
+``self.pipeline.forget()`` and ``apply(FRAME_STATE)``, so nothing an earlier frame left
+behind reaches it.
+
+``passes.glstate`` holds the managers for what is not pipeline state, each of which
+sets the state on entry and restores what was there before in a ``finally``:
 
 .. code-block:: python
 
    from OpenGLContext.passes import glstate
 
-   with glstate.enabled(GL_BLEND), glstate.bound_framebuffer(target):
+   with glstate.program(name), glstate.bound_framebuffer(target):
        draw()
 
 .. list-table::
@@ -578,8 +588,6 @@ of which sets the state on entry and restores what was there before in a
 
    * - Manager
      - For the block
-   * - ``enabled(*caps)``, ``disabled(*caps)``, ``switched(enable=, disable=)``
-     - Capabilities on or off; each is put back as it was.
    * - ``bound_framebuffer(fbo, target=GL_FRAMEBUFFER, restore=None)``
      - A framebuffer bound. ``GL_FRAMEBUFFER`` binds the draw and read targets
        and puts both back.
@@ -587,17 +595,12 @@ of which sets the state on entry and restores what was there before in a
      - A program in use.
    * - ``scissor(x, y, width, height)``
      - Drawing clipped to a rectangle; the test and the box are put back.
-   * - ``cull_face(mode)``
-     - The face culled.
 
 What was there before is asked of GL on entry. A draw issued once per node
 that already knows it, from the pass's own record of the bound program say,
-passes ``restore=`` to keep the query off its path.
-``glstate.frame_baseline(enable=, disable=, cull_face=, framebuffer=)`` sets
-the state a frame or a pass starts from outright, so nothing an earlier frame
-left behind reaches it. The ``OGC151`` rule of :doc:`openglcontext-checks
-<checks>` holds the engine's draw code to these managers or a
-``try``/``finally``.
+passes ``restore=`` to keep the query off its path. The ``OGC151`` rule of
+:doc:`openglcontext-checks <checks>` holds the engine's draw code to these
+managers, a pipeline state scope or a ``try``/``finally``.
 
 In the compatibility profile, ``glstate.load_matrix(matrix)`` and
 ``glstate.multiply_matrix(matrix)`` set the fixed-function matrix through
@@ -631,8 +634,8 @@ divide the work:
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped
   when the frame ends (see above).
-- ``glstate.py`` -- context managers that set GL state for a block and put it
-  back (see :ref:`gl-state`).
+- ``glstate.py`` -- context managers for the framebuffer binding, the program and
+  the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see
   :ref:`pass-resources`).
 - ``shaderpass.py`` -- ``VRML97ShaderProgram``, which compiles the

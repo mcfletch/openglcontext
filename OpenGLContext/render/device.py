@@ -763,6 +763,12 @@ class BlendState:
         """Straight alpha over what is there: ``src * a + dst * (1 - a)``."""
         return cls(BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
+    @classmethod
+    def same(cls, source: BlendFactor, destination: BlendFactor,
+             operation: BlendOperation = BlendOperation.ADD) -> BlendState:
+        """``source`` and ``destination`` for the alpha channel as well as the colour, as ``glBlendFunc`` sets them."""
+        return cls(source, destination, operation, source, destination, operation)
+
 
 @dataclass(frozen=True)
 class DepthState:

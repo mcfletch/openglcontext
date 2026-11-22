@@ -33,6 +33,7 @@ import math
 from collections.abc import Iterable, Iterator
 from typing import Optional
 
+from OpenGLContext.render import state as render_state
 from OpenGLContext.passes.reflection import REFLECTION_UNIT, TileRect
 from OpenGLContext.passes.reflectiontiles import GUTTER
 from OpenGLContext.render import resources
@@ -173,7 +174,7 @@ class ReflectionAtlas:
                                       gl.GL_TEXTURE_2D, self.kept.id, 0)
         gl.glBindFramebuffer(gl.GL_READ_FRAMEBUFFER, self.framebuffer)
         gl.glBindFramebuffer(gl.GL_DRAW_FRAMEBUFFER, self._kept_framebuffer)
-        gl.glDisable(gl.GL_SCISSOR_TEST)
+        render_state.cache().set_scissor_test(False)
         for x, y, w, h in {self._slot(tile) for tile in tiles}:
             if w and h:
                 gl.glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h,
@@ -189,7 +190,7 @@ class ReflectionAtlas:
         from OpenGL import GL as gl
         previous = _bindings()
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self.framebuffer)
-        gl.glEnable(gl.GL_SCISSOR_TEST)
+        render_state.cache().set_scissor_test(True)
         self.mipmapped = False
         return previous
 
@@ -199,13 +200,13 @@ class ReflectionAtlas:
         The viewport is left on the tile, for its mirror view to draw in.
         """
         from OpenGL import GL as gl
-        gl.glViewport(*rect)
-        gl.glScissor(*self._slot(rect))
+        render_state.set_viewport(*rect)
+        render_state.set_scissor(self._slot(rect))
         colour = [float(value) for value in gl.glGetFloatv(gl.GL_COLOR_CLEAR_VALUE)]
         gl.glClearColor(0.0, 0.0, 0.0, 0.0)
         gl.glClear(gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT)
         gl.glClearColor(*colour)
-        gl.glScissor(*rect)
+        render_state.set_scissor(tuple(rect))
 
     def end(self, previous: Bindings, mipmap: bool = False) -> None:
         """Stop drawing into the atlas, blurring its levels where ``mipmap``."""

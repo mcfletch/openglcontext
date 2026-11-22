@@ -29,12 +29,10 @@ import math
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import (
-    GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_ONE,
-    GL_ONE_MINUS_SRC_ALPHA, GL_SCISSOR_TEST, GL_SRC_ALPHA, GL_TRIANGLES,
-    glBlendFunc, glDisable, glDrawArrays, glEnable,
-    glScissor,
-)
+from OpenGL.GL import GL_TRIANGLES, glDrawArrays
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, DepthState
+from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
@@ -148,6 +146,8 @@ class OverlayRenderer:
         self.metrics: Any = None
         self.skin: Any = None
         self._program: Any = None
+        #: The pipeline state cache of the context the overlay draws in, found at :meth:`begin`.
+        self._pipeline: Any = None
         self._block = uniforms.BlockState(blocks.OVERLAY)
         self._vao: Any = None
         self._vbo: Any = None
@@ -352,10 +352,7 @@ class OverlayRenderer:
         self._vao.bind()
         self._vbo.replace(data)
         self._bind_texture(TextureKind.TEXTURE_2D, self._white if self._texture is None else self._texture, 0)
-        if self._mode == self.ADD:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE)
-        else:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        self._pipeline.set_blend(BLEND_ADDITIVE if self._mode == self.ADD else BLEND_ALPHA)
         glDrawArrays(GL_TRIANGLES, 0, len(self._vertices) // _STRIDE)
         self._vertices = []
 
@@ -600,9 +597,7 @@ class OverlayRenderer:
         previous = self._scissor
         clipped = rect if previous is None else rect.clip(previous)
         self._scissor = clipped
-        glEnable(GL_SCISSOR_TEST)
-        glScissor(clipped.x, clipped.y, max(0, clipped.width),
-                  max(0, clipped.height))
+        self._pipeline.set_scissor((clipped.x, clipped.y, clipped.width, clipped.height))
         return previous
 
     def popScissor(self, previous: Optional[Rect]) -> None:
@@ -610,10 +605,9 @@ class OverlayRenderer:
         self.flush()
         self._scissor = previous
         if previous is None:
-            glDisable(GL_SCISSOR_TEST)
+            self._pipeline.set_scissor(None)
         else:
-            glScissor(previous.x, previous.y, max(0, previous.width),
-                      max(0, previous.height))
+            self._pipeline.set_scissor((previous.x, previous.y, previous.width, previous.height))
 
     # -- the frame --------------------------------------------------------
     def begin(self, viewport: tuple[int, int]) -> bool:
@@ -633,9 +627,10 @@ class OverlayRenderer:
         self._bind_texture = render_backend.current_gl().bind_texture
         self._block.set('viewport', (width, height))
         self._block.commit()
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glEnable(GL_BLEND)
+        self._pipeline = pipeline = render_state.cache()
+        pipeline.set_depth(None)
+        pipeline.set_cull(CullMode.NONE)
+        pipeline.set_blend(BLEND_ALPHA)
         self._texture = None
         self._mode = self.BLEND
         self._scissor = None
@@ -663,12 +658,12 @@ class OverlayRenderer:
         try:
             self.flush()
         finally:
-            glDisable(GL_SCISSOR_TEST)
+            self._pipeline.set_scissor(None)
             self._vao.unbind()
             self._vbo.unbind()
             self._bind_texture(TextureKind.TEXTURE_2D, 0, None)
-            glDisable(GL_BLEND)
-            glEnable(GL_DEPTH_TEST)
+            self._pipeline.set_blend(None)
+            self._pipeline.set_depth(DepthState())
             programs.use_program(0)
 
     def drawTrees(self, trees: Sequence[Any], viewport: tuple[int, int],

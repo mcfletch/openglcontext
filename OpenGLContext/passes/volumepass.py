@@ -27,6 +27,9 @@ from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CompareFunction, DepthState
+from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
     TextureUsage, UniformBlockLayout, UniformField, UniformType, VertexFormat, WrapMode,
@@ -364,24 +367,22 @@ def _draw_picked(block: uniforms.BlockState) -> None:
     """The colour draw with the object id masked, then the id and depth draw"""
     from OpenGLContext.passes._flat import (  # noqa: PLC0415 _flat imports this module
         OBJECT_ID_ATTACHMENT, disable_object_id_blend)
-    on, off = (GL.GL_TRUE,) * 4, (GL.GL_FALSE,) * 4
-    # glEnable(GL_BLEND) above reached every draw buffer; an id is written, not blended.
+    pipeline = render_state.cache()
+    # Blending was switched on for every draw buffer; an id is written, not blended.
     disable_object_id_blend()
-    GL.glColorMaski(OBJECT_ID_ATTACHMENT, *off)
+    pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
     try:
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
-        GL.glColorMaski(OBJECT_ID_ATTACHMENT, *on)
-        GL.glColorMaski(0, *off)
-        GL.glEnable(GL.GL_DEPTH_TEST)
-        GL.glDepthFunc(GL.GL_LEQUAL)
-        GL.glDepthMask(GL.GL_TRUE)
+        pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
+        pipeline.set_color_mask(ColorMask.NONE, 0)
+        pipeline.set_depth(DepthState(True, CompareFunction.LESS_EQUAL))
         block.set('uPickPass', 1)
         block.commit()
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
     finally:
-        GL.glColorMaski(0, *on)
-        GL.glColorMaski(OBJECT_ID_ATTACHMENT, *on)
-        GL.glDepthMask(GL.GL_FALSE)
+        pipeline.set_color_mask(ColorMask.ALL, 0)
+        pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
+        pipeline.set_depth_write(False)
 
 
 def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
@@ -413,6 +414,8 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
     except np.linalg.LinAlgError:
         return False
     render_programs.use_program(program)
+    pipeline = render_state.cache()
+    before = pipeline.snapshot()
     try:
         block.set('uModelView', modelview)
         block.set('uProjection', projection)
@@ -444,10 +447,8 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         # The back faces, depth test off: the march finds the box and the
         # opaque surfaces itself, and the camera may be inside the box.
         set_cull_state(mode, True, GL.GL_CW)
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
-        GL.glDepthMask(GL.GL_FALSE)
+        pipeline.set_depth(None)
+        pipeline.set_blend(BLEND_ALPHA)
         programs.box().bind()
         picking = bool(getattr(shader, '_pick_active', False)) and pickable
         if picking:
@@ -456,11 +457,8 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(_CUBE))
     finally:
         resources.unbind_vertex_array()
-        GL.glEnable(GL.GL_DEPTH_TEST)
+        pipeline.apply(pipeline.snapshot().but(depth=before.depth or DepthState(), blend=before.blend))
         set_cull_state(mode, False, GL.GL_CCW)
-        if not getattr(mode, 'transparent', False):
-            GL.glDisable(GL.GL_BLEND)
-            GL.glDepthMask(GL.GL_TRUE)
         for unit in range(FIRST_STYLE_UNIT + len(textures) - 1, -1, -1):
             resources.bind_texture(TextureKind.TEXTURE_2D if unit == DEPTH_UNIT else TextureKind.TEXTURE_3D, 0, unit)
         render_programs.use_program(previous)
