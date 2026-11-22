@@ -23,8 +23,12 @@ from OpenGL.GL import (
     GL_BACK, GL_CCW, GL_CULL_FACE, GL_FRONT, glCullFace, glDisable, glEnable, glFrontFace,
 )
 from OpenGLContext import renderoptions
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
 from OpenGLContext.scenegraph import vertexsemantics
+from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha
 from OpenGLContext.scenegraph.texturemapping import texture_mapping
@@ -1007,74 +1011,48 @@ def pack_instance_buffer(modelviews: Any, object_ids: Any,
 
 
 def _build_instance_vao(gpu: Any, arr: np.ndarray, stride: int) -> tuple:
-    """Build the persistent instanced-draw VAO + instance VBO for ``gpu`` once.
+    """Build the persistent instanced-draw VAO + instance buffer for ``gpu`` once.
 
-    The VAO records the mesh's static attribute VBOs (0..4), its element buffer,
+    The VAO records the mesh's static attribute buffers (0..4), its element buffer,
     and the per-instance divisor attributes (model matrix 5..8, object id 9,
-    material index 10) pointing at a persistent ``vbo.VBO`` seeded with ``arr``.
+    material index 10, joint base 14) reading a persistent buffer seeded with ``arr``.
     Cached on the gpu object so every later frame is just: bind the VAO, re-upload
-    the instance VBO, draw -- no VAO/VBO gen or delete. The instance VBO is a
-    ``vbo.VBO`` (self-finalizing like the static ones); the VAO id is reclaimed by
-    :class:`~OpenGLContext.scenegraph.pbrmesh._MeshGPU` when the gpu is collected.
+    the instance buffer, draw -- no VAO or buffer make or delete. ``gpu._instance_vao`` is the
+    vertex array's GL name, which the mesh's release and finaliser delete; the
+    object is ``gpu._instance_array``.
     """
-    from OpenGL.GL import (
-        GL_FLOAT, GL_FALSE, GL_UNSIGNED_INT,
-        glGenVertexArrays, glBindVertexArray,
-        glEnableVertexAttribArray, glVertexAttribPointer, glVertexAttribIPointer,
-        glVertexAttribDivisor,
-    )
-    from OpenGL.arrays import vbo
-    # The name is settled at import between the accelerated class and the Python
-    # one, so what it holds is not known until then.
-    VBO: Any = vbo.VBO
-    inst_vbo = VBO(arr, usage='GL_DYNAMIC_DRAW')
-    vao = glGenVertexArrays(1)
-    glBindVertexArray(vao)
+    instances = resources.create_buffer(BufferUsage.VERTEX, data=arr, hint=BufferHint.DYNAMIC)
+    vao = resources.create_vertex_array()
     # Static per-vertex attributes (position/normal/texcoord/tangent/color).
     for buf, loc, size in gpu.attr_layout:
-        buf.bind()
-        glEnableVertexAttribArray(loc)
-        glVertexAttribPointer(loc, size, GL_FLOAT, GL_FALSE, 0, None)
+        vao.attribute(loc, buf, FLOAT_ROWS[size])
     if gpu.idx_vbo is not None:
-        gpu.idx_vbo.bind()
-    inst_vbo.bind()   # creates the GL buffer and uploads the seed data
+        vao.set_index_buffer(gpu.idx_vbo)
     # mat4 modelview across four vec4 columns, each divisor-1.
     for col in range(4):
-        loc = INSTANCE_ATTR_LOC + col
-        glEnableVertexAttribArray(loc)
-        glVertexAttribPointer(loc, 4, GL_FLOAT, GL_FALSE, stride,
-                              ctypes.c_void_p(col * 16))
-        glVertexAttribDivisor(loc, 1)
-    # Packed object id + material-array index (integer attributes at 64, 68).
-    glEnableVertexAttribArray(INSTANCE_OBJECT_ID_LOC)
-    glVertexAttribIPointer(INSTANCE_OBJECT_ID_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(64))
-    glVertexAttribDivisor(INSTANCE_OBJECT_ID_LOC, 1)
-    glEnableVertexAttribArray(INSTANCE_MATERIAL_LOC)
-    glVertexAttribIPointer(INSTANCE_MATERIAL_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(68))
-    glVertexAttribDivisor(INSTANCE_MATERIAL_LOC, 1)
-    glEnableVertexAttribArray(INSTANCE_JOINT_BASE_LOC)
-    glVertexAttribIPointer(INSTANCE_JOINT_BASE_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(72))
-    glVertexAttribDivisor(INSTANCE_JOINT_BASE_LOC, 1)
-    glBindVertexArray(0)
-    gpu._instance_vao = vao
-    gpu._instance_vbo = inst_vbo
+        vao.attribute(INSTANCE_ATTR_LOC + col, instances, VertexFormat.FLOAT32X4, stride, col * 16, 1)
+    # Packed object id + material-array index + joint base (integer attributes at 64, 68, 72).
+    vao.attribute(INSTANCE_OBJECT_ID_LOC, instances, VertexFormat.UINT32, stride, 64, 1)
+    vao.attribute(INSTANCE_MATERIAL_LOC, instances, VertexFormat.UINT32, stride, 68, 1)
+    vao.attribute(INSTANCE_JOINT_BASE_LOC, instances, VertexFormat.UINT32, stride, 72, 1)
+    vao.unbind()
+    gpu._instance_vao = vao.id
+    gpu._instance_array = vao
+    gpu._instance_vbo = instances
     # The divisor the attributes above were given, recorded with the VAO it is
     # state of: a VAO rebuilt after a release starts from this, whatever the
     # one before it was last set to.
     gpu._instance_divisor = 1
-    return vao, inst_vbo
+    return vao, instances
 
 
 def _set_instance_divisor(divisor: int) -> None:
     """Advance every per-instance attribute of the bound VAO once per ``divisor``."""
-    from OpenGL.GL import glVertexAttribDivisor
+    backend = render_backend.current_gl()
     for loc in (INSTANCE_ATTR_LOC, INSTANCE_ATTR_LOC + 1, INSTANCE_ATTR_LOC + 2,
                 INSTANCE_ATTR_LOC + 3, INSTANCE_OBJECT_ID_LOC, INSTANCE_MATERIAL_LOC,
                 INSTANCE_JOINT_BASE_LOC):
-        glVertexAttribDivisor(loc, divisor)
+        backend.set_bound_attribute_divisor(loc, divisor)
 
 
 def carries_colours(gpu: Any) -> bool:
@@ -1103,7 +1081,7 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
     """
     from OpenGL.GL import (
         GL_TRIANGLES, GL_UNSIGNED_INT,
-        glBindVertexArray, glDrawElementsInstanced, glDrawArraysInstanced,
+        glDrawElementsInstanced, glDrawArraysInstanced,
     )
     n = len(modelviews)
     if n == 0:
@@ -1112,17 +1090,15 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
                                joint_bases=joint_bases)
     stride = arr.dtype.itemsize
 
-    vao = getattr(gpu, '_instance_vao', None)
+    vao = getattr(gpu, '_instance_array', None) if getattr(gpu, '_instance_vao', None) else None
     if vao is None:
-        vao, inst_vbo = _build_instance_vao(gpu, arr, stride)
-        glBindVertexArray(vao)
+        vao, _instances = _build_instance_vao(gpu, arr, stride)
+        vao.bind()
     else:
-        glBindVertexArray(vao)
+        vao.bind()
         held = getattr(gpu, '_instance_uploaded', None)
         if held is None or held.shape != arr.shape or not np.array_equal(held, arr):
-            inst_vbo = gpu._instance_vbo
-            inst_vbo.set_array(arr)
-            inst_vbo.bind()   # re-upload into the persistent buffer the VAO references
+            gpu._instance_vbo.replace(arr)   # new storage in the persistent buffer the VAO reads
     gpu._instance_uploaded = arr
     draw_mode = int(getattr(gpu, 'draw_mode', GL_TRIANGLES))
     divisor = max(int(copies), 1)
@@ -1137,5 +1113,5 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
         else:
             glDrawArraysInstanced(draw_mode, 0, gpu.count, n * divisor)
     finally:
-        glBindVertexArray(0)
+        vao.unbind()
     return n

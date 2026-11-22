@@ -5,6 +5,7 @@ from OpenGL import GL as gl
 
 from OpenGLContext.render import immediate
 from OpenGLContext.passes.gputimer import GpuTimer
+from OpenGLContext.passes import reflectionatlas
 from OpenGLContext.passes.reflectionatlas import LEVELS, ReflectionAtlas, atlas_size
 from OpenGLContext.passes.reflectiontiles import GUTTER
 
@@ -202,17 +203,17 @@ def test_an_atlas_the_driver_refuses_gives_back_what_it_made(monkeypatch):
     """A refusal part-way through allocating leaves no GL name behind, and the
     caller's framebuffer bound."""
     made = []
-    generate = gl.glGenTextures
+    create = reflectionatlas.resources.create_texture
 
-    def remembered(count):
-        name = generate(count)
-        made.append(int(name))
-        return name
+    def remembered(description):
+        texture = create(description)
+        made.append(texture.id)
+        return texture
 
     def refused(*_args):
         raise gl.GLError(gl.GL_OUT_OF_MEMORY, 'glRenderbufferStorage')
 
-    monkeypatch.setattr(gl, 'glGenTextures', remembered)
+    monkeypatch.setattr(reflectionatlas.resources, 'create_texture', remembered)
     monkeypatch.setattr(gl, 'glRenderbufferStorage', refused)
     atlas = ReflectionAtlas()
     with pytest.raises(gl.GLError):

@@ -114,26 +114,26 @@ class TestTheBuffer:
         program = PBRShaderProgram()
         kept, material = PhysicalMaterial(), PhysicalMaterial(baseColor=(1, 0, 0))
         program._material_ubo(kept)
-        buffer = program._material_ubo(material)
-        assert GL.glIsBuffer(buffer)
+        name = program._material_ubo(material).id
+        assert GL.glIsBuffer(name)
         del material
         gc.collect()
         # A block already made, so no new buffer can take the deleted name.
         program._material_ubo(kept)
-        assert not GL.glIsBuffer(buffer)
+        assert not GL.glIsBuffer(name)
 
     def test_a_released_program_leaves_a_live_materials_buffer(self, gl_context):
         material = PhysicalMaterial()
         first = PBRShaderProgram()
         buffer = first._material_ubo(material)
         first.release()
-        assert GL.glIsBuffer(buffer)
+        assert GL.glIsBuffer(buffer.id)
         assert PBRShaderProgram()._material_ubo(material) == buffer
 
     def test_a_lost_context_deletes_every_block(self, gl_context):
         material = PhysicalMaterial()
         program = PBRShaderProgram()
-        buffers = [program._material_ubo(material), program._material_ubo(None)]
+        names = [program._material_ubo(material).id, program._material_ubo(None).id]
         contextresources.context_lost()
-        assert not any(GL.glIsBuffer(buffer) for buffer in buffers)
-        assert GL.glIsBuffer(program._material_ubo(material))
+        assert not any(GL.glIsBuffer(name) for name in names)
+        assert GL.glIsBuffer(program._material_ubo(material).id)

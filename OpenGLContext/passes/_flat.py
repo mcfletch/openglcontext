@@ -14,7 +14,7 @@ a context and caches the choice across frames.
 """
 from __future__ import annotations
 
-from OpenGLContext.render import immediate
+from OpenGLContext.render import immediate, resources
 import contextlib
 import threading
 import weakref
@@ -714,7 +714,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         leaves them bound, and the next shape's matrices would be set at the
         lit program's uniform locations on the wrong program.
         """
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
         shader.use(lit=True)
 
     def reportFailures(self) -> None:

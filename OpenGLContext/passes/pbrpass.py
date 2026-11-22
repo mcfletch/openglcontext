@@ -21,11 +21,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGL.GL import (
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_TEXTURE0, GL_TEXTURE_2D,
-    GL_UNIFORM_BUFFER, GL_STATIC_DRAW, GL_DYNAMIC_DRAW,
-    GL_MAX_TEXTURE_IMAGE_UNITS,
-    glUseProgram, glActiveTexture, glBindTexture, glGetIntegerv,
-    glGenBuffers, glBindBuffer, glBufferData, glBindBufferBase, glDeleteBuffers,
+    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
+    glUseProgram,
 )
 from OpenGL.GL import shaders as GL_shaders
 from vrml import cache
@@ -33,7 +30,11 @@ from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.passes import flatcore, frameblocks, tonemapping
-from OpenGLContext.render import uniforms
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
+from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
     SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
@@ -92,7 +93,7 @@ _DOCUMENT_UNLIT = UnlitMaterial(emissiveColor=(1.0, 1.0, 1.0))
 #: version)}``: deleted when the material is collected or the context is lost.
 _MATERIAL_BLOCKS = contextresources.ContextNames(
     '_materialBlocks',
-    lambda name: glDeleteBuffers(1, np.array([name], dtype=np.uint32)),
+    lambda buffer: buffer.delete(),
     names=lambda entry: (entry[0],))
 
 # Fragment texture-unit budget. GL 3.3 core only guarantees 16 units
@@ -966,7 +967,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             self.MAX_SHADOW_LIGHTS, self.shadow_cube_array = resolve_shadow_config()
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
-            self.texture_budget = int(glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS))
+            self.texture_budget = int(RenderCapabilities.detect().limit('max_texture_units', 16) or 16)
             parts = self._lit_parts(self.features)
             self.ext_channels = parts.ext_channels
             self.planar_reflection_supported = parts.planar_reflection_supported
@@ -1083,9 +1084,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
         if tex is None or not getattr(tex, 'texture', None):
             self._set_uniform1i('phongSpecularSlot', -1, self.program)
             return
-        glActiveTexture(GL_TEXTURE0 + self.slot_unit(slots.specular))
-        glBindTexture(GL_TEXTURE_2D, tex.texture)
-        glActiveTexture(GL_TEXTURE0)
+        backend = render_backend.current_gl()
+        backend.bind_texture(TextureKind.TEXTURE_2D, tex.texture, self.slot_unit(slots.specular))
+        backend.select_texture_unit(0)
         self._set_uniform1i('phongSpecularSlot', slots.specular, self.program)
         # The unit holds a map of this draw's, which the next material's own
         # binds have to put back
@@ -1217,17 +1218,15 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('hasScatterBuffer', 1 if buffer is not None else 0, self.program)
 
     # -- per-material uniform block (UBO) ----------------------------------
-    def _upload_material_ubo(self, material: Any, buf: Optional[int] = None) -> int:
+    def _upload_material_ubo(self, material: Any, buf: Optional[BufferObject] = None) -> BufferObject:
         """Fill ``buf``, or a new buffer, with ``material``'s block; the buffer filled."""
         data = pack_material_block(material)
         if buf is None:
-            buf = int(glGenBuffers(1))
-        glBindBuffer(GL_UNIFORM_BUFFER, buf)
-        glBufferData(GL_UNIFORM_BUFFER, data.nbytes, data, GL_STATIC_DRAW)
-        glBindBuffer(GL_UNIFORM_BUFFER, 0)
+            return resources.create_buffer(BufferUsage.UNIFORM, data=data)
+        buf.replace(data)
         return buf
 
-    def _material_ubo(self, material: Any) -> int:
+    def _material_ubo(self, material: Any) -> BufferObject:
         """The GL buffer holding ``material``'s factor block in this context.
 
         Built on first use and shared by every program in the context. A live
@@ -1246,7 +1245,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             buf = self._upload_material_ubo(material, entry[0] if entry is not None else None)
             entries['block'] = (buf, version)
             return buf
-        found: int = entry[0]
+        found: BufferObject = entry[0]
         return found
 
     def invalidate_material_ubo(self, material: Any = None) -> None:
@@ -1267,8 +1266,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self.flushDraws()
         if self.program is None:
             return
-        glBindBufferBase(GL_UNIFORM_BUFFER, self.MATERIAL_UBO_BINDING,
-                         self._material_ubo(material))
+        self._material_ubo(material).bind_base(self.MATERIAL_UBO_BINDING)
 
     def bind_transmission_backdrop(self, buffer: TransmissionBuffer) -> None:
         """Make the captured opaque backdrop available to the transmission path."""
@@ -1510,9 +1508,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
         The material's own maps are put back when the next shape is set up.
         """
-        glActiveTexture(GL_TEXTURE0 + PBR_UNITS['baseColor'])
-        glBindTexture(GL_TEXTURE_2D, texture)
-        glActiveTexture(GL_TEXTURE0)
+        backend = render_backend.current_gl()
+        backend.bind_texture(TextureKind.TEXTURE_2D, texture, PBR_UNITS['baseColor'])
+        backend.select_texture_unit(0)
         self._set_uniform1i('materialTextures', PBR_TEXTURE_BITS['baseColor'], self.program)
         alpha, cutoff = self._alpha
         self.set_alpha(alpha, _ALPHA_MODES['BLEND'], cutoff)
@@ -1579,13 +1577,14 @@ class PBRShaderProgram(VRML97ShaderProgram):
         # Which maps are sampled is one uniform, a bit per map, rather than a
         # uniform per map: a draw of a new material sets one value.
         sampled = 0
+        backend = render_backend.current_gl()
+        bind = backend.bind_texture
         for channel, unit, texture in found:
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(GL_TEXTURE_2D, texture)
+            bind(TextureKind.TEXTURE_2D, texture, unit)
             sampled |= PBR_TEXTURE_BITS[channel]
         self._sampled = sampled
         self._set_uniform1i('materialTextures', sampled, self.program)
-        glActiveTexture(GL_TEXTURE0)
+        backend.select_texture_unit(0)
 
     #: The ``materialTextures`` bits :meth:`bind_pbr_textures` last set.
     _sampled: int = 0
@@ -1774,7 +1773,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     #: ``context.gltf_scene_ambient`` adds one.
     DEFAULT_AMBIENT: tuple[float, float, float] = (0.0, 0.0, 0.0)
     #: The one buffer every instanced group's material array is uploaded to.
-    _instance_material_ubo: Optional[int] = None
+    _instance_material_ubo: Optional[BufferObject] = None
     #: What :attr:`_instance_material_ubo` was last filled with.
     _instance_material_data: Optional[np.ndarray] = None
 
@@ -1783,7 +1782,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         buffer, self._instance_material_ubo = self._instance_material_ubo, None
         if buffer is not None:
             try:
-                glDeleteBuffers(1, np.array([buffer], dtype=np.uint32))
+                buffer.delete()
             except Exception:
                 log.debug('deleting the instance material buffer failed', exc_info=True)
         super().disposeResources()
@@ -1961,7 +1960,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if cm:
             yield cm, cmat, cidx
 
-    def _bind_material_array(self, materials: list) -> int:
+    def _bind_material_array(self, materials: list) -> BufferObject:
         """Pack N materials into one std140 array UBO and bind it at the material
         binding. Reuses one persistent buffer on the pass, filled (orphaning the
         previous storage) only when the packed materials differ from what it
@@ -1972,18 +1971,16 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
         buf = self._instance_material_ubo
         if buf is None:
-            buf = int(glGenBuffers(1))
+            buf = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
             self._instance_material_ubo = buf
             self._instance_material_data = None
         held = self._instance_material_data
         if held is None or held.shape != data.shape or not np.array_equal(held, data):
-            glBindBuffer(GL_UNIFORM_BUFFER, buf)
-            # glBufferData (not SubData) orphans the previous storage, so a still-in-
+            # New storage, not a sub-upload, orphans the previous: a still-in-
             # flight draw from an earlier chunk this frame keeps its own data.
-            glBufferData(GL_UNIFORM_BUFFER, data.nbytes, data, GL_DYNAMIC_DRAW)
-            glBindBuffer(GL_UNIFORM_BUFFER, 0)
+            buf.replace(data)
             self._instance_material_data = data
-        glBindBufferBase(GL_UNIFORM_BUFFER, MATERIAL_UBO_BINDING, buf)
+        buf.bind_base(MATERIAL_UBO_BINDING)
         return buf
 
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,

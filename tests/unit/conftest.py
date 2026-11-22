@@ -90,14 +90,12 @@ def sixteen_samplers(monkeypatch):
     Two modules draw what such a driver draws: a Phong material's maps and
     a MultiTexture's layers, through the samplers a draw leaves free.
     """
-    from OpenGL.GL import GL_MAX_TEXTURE_IMAGE_UNITS  # noqa: PLC0415 kept with its use
+    from OpenGLContext.render.capabilities import RenderCapabilities  # noqa: PLC0415 kept with its use
+    real = RenderCapabilities.limit
 
-    from OpenGLContext.passes import pbrpass  # noqa: PLC0415 kept with its use
-    real = pbrpass.glGetIntegerv
-
-    def reported(name):
-        return 16 if name == GL_MAX_TEXTURE_IMAGE_UNITS else real(name)
-    monkeypatch.setattr(pbrpass, 'glGetIntegerv', reported)
+    def reported(self, name, default=None):
+        return 16 if name == 'max_texture_units' else real(self, name, default)
+    monkeypatch.setattr(RenderCapabilities, 'limit', reported)
 
 
 @pytest.fixture(scope='session')

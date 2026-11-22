@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy
 from OpenGL.GL import (
     GL_CCW, GL_COLOR_BUFFER_BIT, GL_CW, GL_DEPTH_BUFFER_BIT, GL_SCISSOR_TEST,
-    glClear, glClearColor, glDeleteBuffers, glDisable, glEnable, glFrontFace,
+    glClear, glClearColor, glDisable, glEnable, glFrontFace,
     glScissor, glViewport,
 )
 
@@ -28,6 +28,9 @@ from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
 
 from OpenGLContext.passes import reflection
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage
+from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.disposal import PassResources
 import logging
 
@@ -174,14 +177,14 @@ class MultiviewPassMixin( PassResources ):
         return groups
 
     #: The uniform buffer the ``ViewBlock`` table is uploaded to.
-    _viewTable: Optional[int] = None
+    _viewTable: Optional[BufferObject] = None
 
     def disposeResources( self ) -> None:
         """Release the view table."""
         table, self._viewTable = self._viewTable, None
         if table is not None:
             try:
-                glDeleteBuffers( 1, numpy.array([table], dtype=numpy.uint32))
+                table.delete()
             except Exception:
                 log.debug( 'deleting the view table failed', exc_info=True )
         super().disposeResources()
@@ -194,17 +197,14 @@ class MultiviewPassMixin( PassResources ):
         the block is filled out to. Returns the records, whose eyes the shapes
         measure their detail to.
         """
-        from OpenGL import GL
         from OpenGLContext.multiview.strategy import (
             VIEW_BLOCK_BINDING, pack_view_table, view_records,
         )
         if self._viewTable is None:
-            self._viewTable = int( GL.glGenBuffers( 1 ) )
+            self._viewTable = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
         data = pack_view_table( frames, reference, capacity )
-        GL.glBindBuffer( GL.GL_UNIFORM_BUFFER, self._viewTable )
-        GL.glBufferData( GL.GL_UNIFORM_BUFFER, len( data ), data, GL.GL_DYNAMIC_DRAW )
-        GL.glBindBuffer( GL.GL_UNIFORM_BUFFER, 0 )
-        GL.glBindBufferBase( GL.GL_UNIFORM_BUFFER, VIEW_BLOCK_BINDING, self._viewTable )
+        self._viewTable.replace( data )
+        self._viewTable.bind_base( VIEW_BLOCK_BINDING )
         return view_records( frames, reference )
 
     def renderShared( self, frames: Sequence['ViewFrame'],

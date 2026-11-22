@@ -24,10 +24,10 @@ from OpenGL.GL import (
     GL_CURRENT_PROGRAM, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
     glUseProgram, glGetUniformLocation, glGetIntegerv,
-    glActiveTexture, glBindTexture, glGenSamplers, glSamplerParameteri, glBindSampler,
     glDisable, glEnable,
 )
 from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render.device import TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import array
 import numpy as np
@@ -1217,11 +1217,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             self.set_texture_enabled(False)
             return
 
-        # Activate texture unit
-        glActiveTexture(GL_TEXTURE0 + texture_unit)
-
-        # Bind the texture
-        glBindTexture(GL_TEXTURE_2D, texture_obj.texture)
+        render_backend.current_gl().bind_texture(TextureKind.TEXTURE_2D, texture_obj.texture, texture_unit)
 
         # Tell shader we have a texture
         self.set_texture_enabled(True, texture_unit)
@@ -1229,8 +1225,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     def bind_coverage(self, texture: int) -> None:
         """Draw the next shapes through `texture`, white with the coverage of
         text in its alpha, in place of the appearance's texture"""
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, texture)
+        render_backend.current_gl().bind_texture(TextureKind.TEXTURE_2D, texture, 0)
         self.set_texture_enabled(True, 0)
         self.set_default_texture_transform()
 
@@ -1240,8 +1235,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
 
     def unbind_texture(self, texture_unit: int = 0) -> None:
         """Unbind texture and disable texture sampling."""
-        glActiveTexture(GL_TEXTURE0 + texture_unit)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        render_backend.current_gl().bind_texture(TextureKind.TEXTURE_2D, 0, texture_unit)
         self.set_texture_enabled(False)
 
     def set_texture_transform(self, transform_node: Optional[Any] = None) -> None:
