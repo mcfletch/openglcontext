@@ -16,7 +16,7 @@ from OpenGLContext.backends.common import uniforms as common
 from OpenGLContext.render.device import UniformBlockLayout
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry, UniformValues
 
-__all__ = ['UniformBuffer', 'bind_blocks', 'foreign_setter', 'set_foreign', 'set_loose', 'set_sampler_units']
+__all__ = ['UniformBuffer', 'bind_blocks', 'foreign_setter', 'set_foreign', 'set_sampler_units']
 
 #: ``GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`` of the context that asked first.
 _alignment: Optional[int] = None
@@ -189,20 +189,6 @@ def foreign_setter(kind: str) -> Callable[..., None]:
         array = np.ascontiguousarray(value, dtype)
         vector(location, array.size // width, array)
     return set_vector
-
-
-_SETTERS: dict[str, Callable[..., None]] = {}
-
-
-def set_loose(kind: str, location: int, value: Any, transpose: bool = False) -> None:
-    """Set the loose uniform at ``location`` of the program in use, of the GLSL type ``kind``."""
-    setter = _SETTERS.get(kind)
-    if setter is None:
-        setter = _SETTERS[kind] = foreign_setter(kind)
-    if transpose:
-        setter(location, value, True)
-    else:
-        setter(location, value)
 
 
 def set_foreign(program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None:

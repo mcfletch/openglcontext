@@ -418,8 +418,16 @@ def foreign_setter(kind: str) -> Callable[..., None]:
     ``transpose=True`` to read the matrix by rows.  The function sets the uniform through the
     backend of the context current when it is called, so it can be made once.
     """
+    resolved: list[Any] = [None, None]
+
     def set_uniform(location: int, value: Any, transpose: bool = False) -> None:
-        _backend.current_gl().set_loose(kind, location, value, transpose)
+        backend = _backend.current()
+        if resolved[0] is not backend:
+            resolved[0], resolved[1] = backend, _backend.current_gl().foreign_setter(kind)
+        if transpose:
+            resolved[1](location, value, True)
+        else:
+            resolved[1](location, value)
 
     return set_uniform
 

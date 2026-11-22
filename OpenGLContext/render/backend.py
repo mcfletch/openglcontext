@@ -95,8 +95,6 @@ class GLFamilyBackend(Backend, Protocol):
     def foreign_setter(self, kind: str) -> Callable[..., None]:
         """A function ``set(location, value)`` for loose uniforms of the GLSL type ``kind``."""
 
-    def set_loose(self, kind: str, location: int, value: Any, transpose: bool = False) -> None:
-        """Set the loose uniform at ``location`` of the program in use, of the GLSL type ``kind``."""
 
     def depth_probe(self) -> DepthProbe:
         """A new depth probe for the current context; see :mod:`OpenGLContext.render.depthprobe`."""

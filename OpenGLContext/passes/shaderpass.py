@@ -51,6 +51,7 @@ Matrix3 = npt.NDArray[np.float32]
 # lives in shadersource; SHADER_DIR / preprocess_shader are re-exported here
 # because tests and sibling passes import them from shaderpass.
 from OpenGLContext.passes import frameblocks, glstate
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import blocks, uniforms
 from OpenGLContext.passes.shadersource import (
     SHADER_DIR,
@@ -340,6 +341,10 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         # shadows.
         self._shadow_program: Optional[int] = None
 
+    #: The matrix setters of the backend of the frame in progress, found at its start.
+    _mat4: Any = None
+    _mat3: Any = None
+
     def begin_frame(self) -> None:
         """Reset per-frame bind tracking; call once at the top of each frame.
 
@@ -349,6 +354,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         frame (e.g. a background/legacy shader binding its own program).
         """
         self._active_program = None
+        backend = render_backend.current_gl()
+        self._mat4 = backend.foreign_setter('mat4')
+        self._mat3 = backend.foreign_setter('mat3')
 
     def _bind_program(self, program: Optional[int]) -> None:
         """glUseProgram and record the program for the default-arg lookups.
@@ -910,7 +918,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         if mv_changed:
             mv_loc = self._get_location('modelViewMatrix', program)
             if mv_loc != -1:
-                _MAT4(mv_loc, mv)
+                (self._mat4 or _MAT4)(mv_loc, mv)
         # The projection is constant across every object in a frame; only upload
         # it when it actually changes (camera/frustum), not once per shape.
         self._set_matrix_cached('projectionMatrix', projection, program)
@@ -922,7 +930,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             if normal_loc != -1:
                 # Inverse-transpose of the upper-left 3x3 (handles non-uniform
                 # scale); a direct cofactor solve, not a per-shape LAPACK inv().
-                _MAT3(normal_loc, normal_matrix(mv))
+                (self._mat3 or _MAT3)(normal_loc, normal_matrix(mv))
 
     def set_material(
         self,
