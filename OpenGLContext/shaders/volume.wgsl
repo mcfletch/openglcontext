@@ -38,7 +38,9 @@ struct Light {
 
 @group(0) @binding(1) var volume_texture: texture_3d<f32>;
 @group(0) @binding(2) var volume_sampler: sampler;
+// #if VOLUME_SCENE_DEPTH
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
+// #endif
 // @VOLUME_TEXTURES@
 
 // One sample along the ray: what a style is given.
@@ -291,6 +293,7 @@ fn march(frag: vec4<f32>) -> March {
     let high = max(t0, t1);
     let enter = max(max(max(low.x, low.y), low.z), 0.0);
     var leave = min(min(high.x, high.y), high.z);
+// #if VOLUME_SCENE_DEPTH
     if (volume.uHasSceneDepth != 0u) {
         let depth = textureLoad(scene_depth, vec2<i32>(i32(frag.x), i32(frag.y)), 0);
         if (depth < 1.0) {
@@ -298,6 +301,7 @@ fn march(frag: vec4<f32>) -> March {
             leave = min(leave, dot(opaque - near_eye, ray_eye) / dot(ray_eye, ray_eye));
         }
     }
+// #endif
     if (leave <= enter) {
         discard;
     }

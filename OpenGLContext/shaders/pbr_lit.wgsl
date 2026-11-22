@@ -252,6 +252,7 @@ struct CasterView {
 @group(1) @binding(32) var<storage, read> zone_states: array<ZoneState>;
 // The mirror a draw reads (webgpumirrors.py), which `DrawState.grid_ambient.w` indexes; index 0 is none.
 @group(1) @binding(33) var<storage, read> mirror_states: array<MirrorState>;
+// #if LAYERS
 // The textures of the chain: each 2D layer reads the texture of its own place with the sampler of that place, the first cube
 // map layer reads layer_cube and the first 3D layer layer_volume, each with the sampler of its own place.
 @group(1) @binding(20) var layer_texture0: texture_2d<f32>;
@@ -264,6 +265,7 @@ struct CasterView {
 @group(1) @binding(27) var layer_sampler3: sampler;
 @group(1) @binding(28) var layer_cube: texture_cube_array<f32>;
 @group(1) @binding(29) var layer_volume: texture_3d<f32>;
+// #endif
 
 // The shadow maps (webgpushadow.pack_shadows): a layer of the depth array for each
 // spot light and each cascade of a directional one, and what reads them.
@@ -1170,6 +1172,7 @@ fn pcf(uv: vec2<f32>, layer: i32, reference: f32, radius_texels: f32) -> f32 {
     return sum / count;
 }
 
+// #if BLOCKERS
 // The mean depth of what is nearer the light than the receiver, or -1 where nothing is.
 fn blocker_depth(uv: vec2<f32>, layer: i32, receiver: f32, bias: f32) -> f32 {
     let size = f32(textureDimensions(shadow_maps).x);
@@ -1190,6 +1193,7 @@ fn blocker_depth(uv: vec2<f32>, layer: i32, receiver: f32, bias: f32) -> f32 {
     if (count > 0.0) { return sum / count; }
     return -1.0;
 }
+// #endif
 
 fn in_map(p: vec3<f32>) -> bool {
     return p.x >= 0.0 && p.x <= 1.0 && p.y >= 0.0 && p.y <= 1.0 && p.z <= 1.0;
@@ -1207,11 +1211,16 @@ fn spot_shadow(layer: i32, eye: vec3<f32>) -> f32 {
     let reference = p.z - depth_bias(layer, p.z);
     let uv = map_uv(p);
     if (shadows.params.w > 0.5) {
+// #if BLOCKERS
         let blocker = blocker_depth(uv, layer, p.z, depth_bias(layer, p.z));
         if (blocker < 0.0) { return 1.0; }
         let penumbra = max(p.z - blocker, 0.0);
         let radius = clamp(3.0 + penumbra * SHADOW_LIGHT_SIZE * PCSS_PENUMBRA_SCALE, 3.0, PCF_MAX_RADIUS_TEXELS);
         return pcf(uv, layer, reference, radius);
+// #else
+        // A device that cannot read a depth texture texel by texel has no blocker search: the radius is the directional light's.
+        return pcf(uv, layer, reference, 4.0);
+// #endif
     }
     return pcf(uv, layer, reference, 2.0);
 }
@@ -1919,6 +1928,7 @@ fn layer_coordinate(i: u32, info: vec4<u32>, input: VertexOutput, eye_normal: ve
     return st / select(1.0, raw.w, abs(raw.w) > 1e-6);
 }
 
+// #if LAYERS
 fn layer_texture_2d(slot: u32, uv: vec2<f32>) -> vec4<f32> {
     if (slot == 0u) { return textureSample(layer_texture0, layer_sampler0, uv); }
     if (slot == 1u) { return textureSample(layer_texture1, layer_sampler1, uv); }
@@ -1939,6 +1949,20 @@ fn layer_texture_volume(slot: u32, at: vec3<f32>) -> vec4<f32> {
     if (slot == 2u) { return textureSample(layer_volume, layer_sampler2, at); }
     return textureSample(layer_volume, layer_sampler3, at);
 }
+// #else
+// A device that binds too few textures to a stage has no texture layers: a chain reads white.
+fn layer_texture_2d(slot: u32, uv: vec2<f32>) -> vec4<f32> {
+    return vec4<f32>(1.0);
+}
+
+fn layer_texture_cube(slot: u32, direction: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(1.0);
+}
+
+fn layer_texture_volume(slot: u32, at: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(1.0);
+}
+// #endif
 
 // Layer `i`'s texel, as it is stored.
 fn layer_sample(i: u32, info: vec4<u32>, input: VertexOutput, eye_normal: vec3<f32>, surface: Object) -> vec4<f32> {

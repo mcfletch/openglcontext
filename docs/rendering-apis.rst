@@ -183,6 +183,10 @@ Limits that matter when choosing:
   and OpenGL ES 3.1. WebGPU poses figures from the matrices the mixer computes on
   the CPU, which are the same pose to single precision.
 - WebGPU lines are one pixel wide.
+- On wgpu's OpenGL backend a surface with texture layers draws as its material, soft spot
+  shadows filter over a fixed radius, a volume is not stopped by opaque surfaces and a
+  depth-map ``RenderedTexture`` reads as the far plane. The other WebGPU features draw as
+  they do on Vulkan (:ref:`webgpu-backends`).
 
 :doc:`renderapi` is the engineering reference. It lists each WebGPU feature
 with the rule it follows, and each place OpenGL ES differs.

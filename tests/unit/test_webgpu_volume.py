@@ -94,6 +94,19 @@ class TestTheModule:
         assert not any(line.startswith(('// @VOLUME', '// #')) for line in lines)
         device.wgpu.create_shader_module(code=text)
 
+    def test_a_module_that_reads_no_depth_declares_and_reads_none(self):
+        from OpenGLContext.passes import volumewgsl
+
+        text = volumewgsl.source(PLANS['volume with the default style'], scene_depth=False)
+        assert 'var scene_depth' not in text and 'textureLoad(scene_depth' not in text
+        assert 'var scene_depth: texture_depth_2d' in volumewgsl.source(PLANS['volume with the default style'])
+
+    def test_a_module_that_reads_no_depth_compiles(self, device):
+        from OpenGLContext.passes import volumewgsl
+
+        module = device.wgpu.create_shader_module(code=volumewgsl.source(PLANS['volume with the default style'], scene_depth=False))
+        assert module is not None
+
     def test_a_module_with_an_error_does_not_compile(self, device):
         from OpenGLContext.passes import volumewgsl
 

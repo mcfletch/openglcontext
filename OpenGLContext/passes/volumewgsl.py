@@ -15,10 +15,9 @@ scalar array is an array of ``vec4`` that holds one scalar in each ``x``, so a p
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from OpenGLContext.passes.shadersource import wgsl_source
+from OpenGLContext.passes.shadersource import conditioned, wgsl_source
 from OpenGLContext.passes.volumemath import MAX_LIGHTS, block_fields
 from OpenGLContext.render.device import UniformBlockLayout, UniformField, UniformType
 from OpenGLContext.scenegraph.volumestyles import Step
@@ -93,30 +92,6 @@ def defines(plan: Any) -> dict[str, int]:
         'VOLUME_SKIP_CLEAR': int(plan.clearStaysClear),
         'VOLUME_GRADIENT_TEXTURE': int(any(slot.name == 'gradients' for slot in plan.textures)),
     }
-
-
-_CONDITION = re.compile(r'\s*// #(if|else|endif)\b\s*(\w+)?\s*(?:==\s*(\d+))?\s*$')
-
-
-def conditioned(text: str, values: dict[str, int]) -> str:
-    """``text`` with the lines between ``// #if NAME`` (or ``NAME == n``) and ``// #endif`` kept where the condition holds in ``values``."""
-    kept: list[str] = []
-    live = [True]
-    for line in text.split('\n'):
-        found = _CONDITION.fullmatch(line)
-        if found is None:
-            if all(live):
-                kept.append(line)
-            continue
-        word, name, number = found.groups()
-        if word == 'if':
-            held = values[name] == int(number) if number is not None else bool(values[name])
-            live.append(held)
-        elif word == 'else':
-            live[-1] = not live[-1]
-        else:
-            live.pop()
-    return '\n'.join(kept)
 
 
 def _raw(name: str, channels: int) -> str:
@@ -248,9 +223,13 @@ def _fill(text: str, marker: str, replacement: str) -> str:
     return '\n'.join(lines)
 
 
-def source(plan: Any) -> str:
-    """The WGSL module that draws ``plan``: the vertex entry ``volume_vertex`` and the fragment entry ``volume_fragment``."""
-    text = conditioned(wgsl_source('volume.wgsl'), defines(plan))
+def source(plan: Any, scene_depth: bool = True) -> str:
+    """The WGSL module that draws ``plan``: the vertex entry ``volume_vertex`` and the fragment entry ``volume_fragment``.
+
+    With ``scene_depth`` false the module declares no depth texture and its march is not stopped by opaque surfaces,
+    for a device that cannot read a depth texture texel by texel.
+    """
+    text = conditioned(wgsl_source('volume.wgsl'), {**defines(plan), 'VOLUME_SCENE_DEPTH': int(scene_depth)})
     text = _fill(text, '@VOLUME_CONSTANTS@', 'const MAX_LIGHTS = %d;' % (MAX_LIGHTS,))
     text = _fill(text, '@VOLUME_BLOCK@', block_declaration(plan))
     text = _fill(text, '@VOLUME_TEXTURES@', _texture_declarations(plan))

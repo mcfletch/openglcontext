@@ -44,12 +44,14 @@ class _Program:
     def __init__(self, device: rhi.Device, plan: volumestyles.Plan) -> None:
         self.layout = volumewgsl.block_layout(plan)
         self.values = UniformValues(self.layout)
-        self.shader = volumewgsl.source(plan)
+        #: Whether the march reads the frame's depth to stop at opaque surfaces, which a device that cannot read a depth texture texel by texel does not.
+        self.scene_depth = device.depth_texel_reads
+        self.shader = volumewgsl.source(plan, self.scene_depth)
         self.ring = UniformRing(device, self.layout.size + _TAIL_BYTES)
         self.group = (
             rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
             rhi.BindingLayout(1, 'texture-3d', 'fragment'), rhi.BindingLayout(2, 'sampler', 'fragment'),
-            rhi.BindingLayout(3, 'depth-texture', 'fragment'),
+            *((rhi.BindingLayout(3, 'depth-texture', 'fragment'),) if self.scene_depth else ()),
             *(rhi.BindingLayout(binding, kind, 'fragment')
               for _name, texture, sampler in volumewgsl.texture_bindings(plan)
               for binding, kind in ((texture, 'texture-3d'), (sampler, 'sampler'))))
@@ -199,7 +201,9 @@ class VolumeDrawer(NodeDrawer):
             if len(self._groups) > 16:
                 self._groups.clear()
             entries: list[Any] = [rhi.BufferBinding(0, buffer, size=program.layout.size + _TAIL_BYTES),
-                                  rhi.TextureBinding(1, voxels.texture), rhi.SamplerBinding(2, voxels.sampler), rhi.TextureBinding(3, depth)]
+                                  rhi.TextureBinding(1, voxels.texture), rhi.SamplerBinding(2, voxels.sampler)]
+            if program.scene_depth:
+                entries.append(rhi.TextureBinding(3, depth))
             for (_name, texture, sampler), each in zip(program.bindings, held):
                 entries.extend((rhi.TextureBinding(texture, each.texture), rhi.SamplerBinding(sampler, each.sampler)))
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, entries)
@@ -230,7 +234,7 @@ class VolumeDrawer(NodeDrawer):
 
         def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = program.pipeline(self.device, target, front)
-            if target.depth is not None:
+            if target.depth is not None and program.scene_depth:
                 # A pass that holds the frame's depth read-only, or the pick's, which samples it: the rays stop at the opaque surfaces in it.
                 buffer.write(_ONE, offset + flag)
             encoder.set_pipeline(pipeline)

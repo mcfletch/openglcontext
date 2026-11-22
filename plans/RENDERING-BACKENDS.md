@@ -1463,3 +1463,14 @@ are planned, as GL's `prepareViews` does before `renderGeneratedTextures`; the d
 GL has no such lag (its moved frame equals the settled one). The frame's scene in a drawing is also drawn in the layer navigation drives alone, as `layerMask` does on GL; the drawing had included the shapes of every layer.
 Three parity scenes (`a billboard in a picture in a layer set` within 1 of 255, `billboards in a generated cube in a layer set` as the other cube scenes, 27 pixels over 2 along the face seams, mean 0.05) and a test of each in the frame that moves the camera.
 `WebGPUPass.prepare_stack` takes the walk and NavigationInfo `stage_stack` answers. The gap list of `docs/renderapi.rst#webgpu-gaps` is now the native surface of a GLFW window.
+
+Increment 2026-11-22 (WebGPU on each wgpu backend, branch `wgpu-backends`): `OPENGLCONTEXT_WEBGPU_ADAPTER` and the definition's `webgpuAdapter` take `hardware`, `software`,
+`vulkan`, `opengl` (`gl`, `gles`), `metal`, `d3d12` and device-name text joined by `:`. `tests/unit/test_webgpu_backends.py` draws 26 parity scenes on each pairing the machine has and
+compares them with desktop GL; the OpenGL backend of wgpu (llvmpipe and radeonsi, headless on surfaceless EGL) runs them with these changes: the lit pipelines are made without the
+texture layers where the stage binds 16 sampled textures (22 needed), arrays and cubes get the layer count that names their view dimension, the environment probe reads the level above by
+direction, and the soft shadow blocker search, the volume march's depth, the `depthMap` picture, the scatter buffer and the pick targets have stated fallbacks. The table of what each backend
+does is `docs/renderapi.rst#webgpu-backends`. Metal and Direct3D 12 are not run. The existing parity suites (658 cases, `OPENGLCONTEXT_WEBGPU_ADAPTER=software:opengl`) pass 587 on llvmpipe's OpenGL backend; the 71 that differ are about 37 texture layer, generated cube and
+sphere map scenes, 8 volume pick cases (no `r32float` target), 6 scatter scenes (no `rgba32float` target), 2 depth pictures, 1 soft spot shadow, 1 volume behind a box, 8 zone scenes whose mean
+difference is 0.17 to 0.34 with no pixel over 2, 4 image-light probes within 3 of 255, and 4 more at 1 to 3 pixels over tolerance or with a mean over 0.1.
+Open: texture layers on that backend (fold the four layer textures into one array and the cube and 3D layers into the extension array), a depth read for
+the volume march and the depth picture (a depth32float frame depth bound as `unfilterable-float`), cube readback.

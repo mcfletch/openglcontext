@@ -138,6 +138,20 @@ def choose_adapter(
     return pool[0]
 
 
+def gl_layers(layers: int, cube: bool) -> int:
+    """The layers to allocate for a texture of ``layers`` that wgpu's OpenGL backend reads as the dimension it is bound as.
+
+    That backend takes the view dimension of a 2D texture from its layer count and not from the view: 1 layer is a
+    2D texture, 6 is a cube and a multiple of 6 above that is a cube array.  An array of 1, 6, 12, ... layers gets
+    one more, and one cube gets a second.  The layers past the ones asked for are not drawn to or read.
+    """
+    if not layers:
+        return 0
+    if cube:
+        return layers + 6 if layers == 6 else layers
+    return layers + 1 if layers == 1 or layers % 6 == 0 else layers
+
+
 def _bytes_of(data: Any) -> bytes:
     if isinstance(data, (bytes, bytearray, memoryview)):
         return bytes(data)
@@ -592,7 +606,12 @@ class WebGPUDevice(rhi.Device):
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self.storage_stage_limit = int(self.wgpu.limits['max-storage-buffers-per-shader-stage'])
+        self.texture_stage_limit = int(self.wgpu.limits['max-sampled-textures-per-shader-stage'])
+        #: Whether wgpu reaches the GPU through its OpenGL backend, which reads a texture's view dimension from its layer count and cannot read a depth texture texel by texel.
+        self.opengl = _info(adapter, 'backend_type') in _GL_BACKENDS
+        self.depth_texel_reads = not self.opengl
         self._open = True
+        self._renderable: dict[str, bool] = {}
         self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)
 
@@ -605,6 +624,18 @@ class WebGPUDevice(rhi.Device):
         except Exception as err:  # noqa: BLE001 wgpu raises its own errors for a missing loader or driver
             raise rhi.DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
         return cls(choose_adapter(adapters, prefer, environ))
+
+    def can_render_to(self, format: str) -> bool:
+        """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver decides."""
+        if format not in self._renderable:
+            try:
+                self.create_texture(1, 1, format, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
+            except Exception as err:  # noqa: BLE001 wgpu raises its own validation error types for a format the driver cannot render to
+                log.debug('%s cannot render to %s: %s', self.description, format, err)
+                self._renderable[format] = False
+            else:
+                self._renderable[format] = True
+        return self._renderable[format]
 
     def _alive(self) -> None:
         if not self._open:
@@ -647,7 +678,8 @@ class WebGPUDevice(rhi.Device):
                 flags |= getattr(wgpu.TextureUsage, name)
         if not 1 <= mip_levels <= max(width, height).bit_length():
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
-        texture = self.wgpu.create_texture(size=(width, height, max(layers, depth, 1)), format=format, usage=flags,
+        allocated = gl_layers(layers, cube) if self.opengl else layers
+        texture = self.wgpu.create_texture(size=(width, height, max(allocated, depth, 1)), format=format, usage=flags,
                                            mip_level_count=mip_levels, dimension='3d' if depth else '2d')
         return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth)
 

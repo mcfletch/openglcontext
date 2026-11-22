@@ -564,6 +564,14 @@ class Device(abc.ABC):
     storage_limit: int
     #: The most storage buffers the bind groups of one shader stage can show it; the 8 every WebGPU device has.
     storage_stage_limit: int = 8
+    #: The most sampled textures the bind groups of one shader stage can show it; the 16 every WebGPU device has.
+    texture_stage_limit: int = 16
+    #: Whether a shader can read one texel of a depth texture without a sampler, which wgpu's OpenGL backend cannot.
+    depth_texel_reads: bool = True
+
+    def can_render_to(self, format: str) -> bool:
+        """Whether a texture of ``format`` can be a colour target of a pass and be sampled."""
+        return True
 
     def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
         """A compute pipeline; :class:`DeviceUnavailable` where the device has no compute."""

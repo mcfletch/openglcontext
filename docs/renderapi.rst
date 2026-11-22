@@ -981,6 +981,137 @@ device's textures and begins on it, with the viewport and scissor counted from t
 :class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
 buffers, textures, bind groups and the uniform bytes.
 
+.. _webgpu-backends:
+
+WebGPU on each backend
+~~~~~~~~~~~~~~~~~~~~~~
+
+wgpu reaches the GPU through Vulkan, Metal, Direct3D 12 and its own OpenGL backend, and an adapter is one of those backends on one
+device.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or the definition's ``webgpuAdapter`` names the pairing (``hardware:vulkan``,
+``software:vulkan``, ``hardware:opengl``, ``software:opengl``, ``hardware:metal``, ``hardware:d3d12``; :ref:`webgpu-window-system`).
+``tests/unit/test_webgpu_backends.py`` draws a sample of the parity scenes on each pairing the machine has and compares each
+picture with desktop GL's; the sample is lit meshes, textures and maps, the three kinds of shadow, bloom, image-based light,
+weighted blended transparency, glass, instancing, a skinned mesh, text, a mirror, water, a zone, terrain, grass, the overlay
+and volumes.  A pairing that is absent skips with the adapters that are present.
+
+Run on 2026-11-22 on a Radeon 8060S with Mesa 25.2.8 and wgpu 0.33.0.  Metal and Direct3D 12 have not been run.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 18 18 18 18
+
+   * - Feature
+     - Vulkan, GPU (RADV)
+     - Vulkan, CPU (lavapipe)
+     - OpenGL backend, GPU (radeonsi)
+     - OpenGL backend, CPU (llvmpipe)
+   * - Sampled textures and samplers a stage binds
+     - 24 and 20
+     - 24 and 20
+     - 16 and 16
+     - 16 and 16
+   * - Lit pipelines (22 textures)
+     - yes
+     - yes
+     - without texture layers
+     - without texture layers
+   * - Texture layers, MultiTexture, cube and 3D layers
+     - yes
+     - yes
+     - drawn as the material alone
+     - drawn as the material alone
+   * - Soft spot shadows (blocker search)
+     - yes
+     - yes
+     - fixed filter radius
+     - fixed filter radius
+   * - Volumes stopped by opaque surfaces
+     - yes
+     - yes
+     - drawn over them
+     - drawn over them
+   * - ``RenderedTexture`` with ``depthMap``
+     - yes
+     - yes
+     - all far
+     - all far
+   * - Picking (``r32float`` target)
+     - yes
+     - yes
+     - yes
+     - no object is found
+   * - Volume scatter (``rgba32float`` target)
+     - yes
+     - yes
+     - yes
+     - drawn without it
+   * - Array and cube textures
+     - as asked
+     - as asked
+     - one layer more (below)
+     - one layer more (below)
+   * - Compute passes (GPU skeleton, vegetation culling, pose blending)
+     - yes
+     - yes
+     - yes
+     - yes
+   * - Reading a cube texture back to the CPU
+     - yes
+     - yes
+     - no, reads zeros
+     - no, reads zeros
+   * - Mirrors, water, zones, probes, shadows, bloom, glass, OIT, instancing, skinning, text, terrain, grass, overlay, volumes
+     - yes
+     - yes
+     - yes
+     - yes
+   * - GPU timing (``timestamp-query``)
+     - yes
+     - yes
+     - yes
+     - yes
+
+Each fallback is a choice of the pass made once when it meets the device, and the pass logs a warning naming the adapter and what is
+left out.  What a fallback costs a scene is in the table; the cases in ``test_webgpu_backends.py`` expect the difference, so a backend
+that gains the feature fails them until the entry is removed.
+
+Texture layers: the lit pipelines bind 22 sampled textures to the fragment stage, 13 in the object group (six material maps, the
+extension array, four layer textures, a cube array and a 3D texture), 2 of shadows and 7 of the environment.  A device whose
+``texture_stage_limit`` is under 22 makes them from ``pbr_lit.wgsl`` with ``LAYERS`` off, which has no layer bindings, and a
+surface with a ``MultiTexture``, a cube or 3D layer, or a texture generator draws as its material.  A device under 16 raises
+``DeviceUnavailable`` naming ``max-sampled-textures-per-shader-stage``.
+
+Depth reads: wgpu's OpenGL backend cannot ``textureLoad`` a depth texture.  The soft spot shadow's blocker search (``BLOCKERS``
+in ``pbr_lit.wgsl``) filters over 4 texels where a device that can read depth searches for the blockers and widens the radius
+with their distance.  The volume march (``VOLUME_SCENE_DEPTH`` in ``volume.wgsl``) is not stopped by opaque surfaces, so a
+volume behind a box is drawn over it.  A ``RenderedTexture`` with ``depthMap`` reads as the far plane.  ``Device.depth_texel_reads``
+says which.
+
+Render targets: a driver that cannot render to ``r32float`` has no pick targets, and a click finds no object; one that cannot render
+to ``rgba32float`` has no scatter buffer.  ``Device.can_render_to(format)`` makes a one-texel texture to find out.
+
+Cube readback: wgpu's OpenGL backend logs "Not implemented yet: cubemap texture copy to buffer" and the copy reads zeros.  Nothing the
+frame draws reads a cube back; the tests of the probe and of generated cubes (``test_webgpu_ibl.py``, ``test_webgpu_generated.py``) do, so they
+fail on that backend and pass on Vulkan.
+
+View dimensions: the OpenGL backend takes the dimension a texture is bound as from its layer count (1 layer is a 2D texture, 6 a
+cube, a multiple of 6 above that a cube array), and the view's own dimension is ignored.  ``create_texture`` allocates an array of
+1 layer or of a multiple of 6 with one more layer, and one cube with a second, on that backend (``gl_layers`` in ``renderapi/webgpu/device.py``).  The environment
+probe's levels are read as the cube, by the direction of each texel's centre with a nearest sampler, since the same texture cannot also
+be read as a 2D array.
+
+The face-set probe (``test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl``) differs from desktop GL by up to 42 of 255 on 26
+pixels of 9216 on the OpenGL backend, and by 1 on Vulkan.
+
+The tolerances of the comparison are those of ``test_webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
+difference, a mean of 0.3 and 2% of the pixels over 1 (naga's GLSL and the driver round floats alone, a mean of 0.34 on the zones); a GPU adds
+a largest difference of 22 on up to 32 pixels (a GPU filters a texture in 8 bits, 17 on the sharp map of ``every map``), a mean of 0.3
+and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures (``LIBGL_ALWAYS_SOFTWARE=1``, ``EGL_PLATFORM=surfaceless``,
+``PYOPENGL_PLATFORM=egl``, ``OPENGLCONTEXT_TEST_WINDOWING=offscreen``), which runs ``hardware:vulkan``, ``software:vulkan`` and
+``software:opengl`` with no display.  ``hardware:opengl`` runs with ``LIBGL_ALWAYS_SOFTWARE`` unset, against the same GPU's desktop GL, and
+the other pairings skip there: a GPU's desktop GL differs from every other rasteriser by up to 175 of 255 on a few pixels of a minified
+texture or a zone's edge.
+
 .. _webgpu-material-maps:
 
 Material maps
@@ -1664,7 +1795,7 @@ The chain is 496 bytes at the end of the draw's ``Mapping`` block: a draw with a
 textures are bindings 20 to 29 of group 1: a 2D texture and sampler for each of the four places in the chain, a cube array and a 3D
 texture.  The lit pipelines read more than the 16 textures and 16 samplers a WebGPU stage is guaranteed, so the device asks
 for 24 textures and 20 samplers where its adapter offers them (``device.STAGE_TEXTURES``, ``STAGE_SAMPLERS``).  An adapter that
-offers 16, which wgpu's OpenGL backend does, cannot make the lit pipelines.
+offers 16, which wgpu's OpenGL backend does, draws a surface with a chain as its material alone (:ref:`webgpu-backends`).
 
 A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:
 ``projectorpass.cast_projectors`` chooses up to 4, each picture is stretched to 512 by 512 texels with a bilinear
