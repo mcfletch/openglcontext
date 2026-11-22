@@ -16,6 +16,8 @@ import numpy as np
 
 from OpenGLContext.passes import shadowmath, webgpuglass, webgpuoit
 from OpenGLContext.passes.shadersource import wgsl_source
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['CubeTarget', 'FixedCamera', 'PictureTarget', 'capture_cameras', 'depth_range', 'wears']
@@ -84,8 +86,8 @@ class CubeTarget:
         if self.color.mip_levels < 2:
             return
         if self._pipeline is None:
-            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='face_vertex', fragment_entry='face_downsample_fragment',
+            self._pipeline = self.device.create_pipeline(pipelines.description(
+                PipelineState(), shader=shader_source(), vertex_entry='face_vertex', fragment_entry='face_downsample_fragment',
                 bind_groups=(self.GROUP,), color_format=self.color.format))
         for level in range(1, self.color.mip_levels):
             group = self._groups.get(level)
@@ -143,8 +145,8 @@ class PictureTarget:
         if not self.depth_map:
             return
         if self._pipeline is None:
-            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
+            self._pipeline = self.device.create_pipeline(pipelines.description(
+                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
                 bind_groups=((rhi.BindingLayout(2, 'depth-texture', 'fragment'),),), color_format=DEPTH_PICTURE_FORMAT))
             self._group = self.device.create_bind_group(self._pipeline, 0, [rhi.TextureBinding(2, self.depth)])
         with frame.render_pass(self.grey(), None) as encoder:

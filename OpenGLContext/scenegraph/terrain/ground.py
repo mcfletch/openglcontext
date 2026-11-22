@@ -225,31 +225,45 @@ class GroundShading(GLLayer):
         self._gl = None
 
 
-def _array_texture(kind: str, layers: "list[str]",
-                   material_fn: "Callable[..., dict[str, Any]]",
-                   size: int = 1024) -> Any:
-    """A 2D array texture of ``kind`` (color/normal/roughness) for each layer.
+def layer_images(kind: str, layers: "list[str]", material_fn: "Callable[..., dict[str, Any]]",
+                 size: int = 1024) -> "list[np.ndarray]":
+    """The ``kind`` (color/normal/roughness) picture of each layer, as ``(size, size, 4)`` uint8 arrays.
 
     ``material_fn(name, res)`` returns a dict with at least a ``color`` path and
     optionally ``normal``/``roughness`` paths (the ambientCG/cc0 material API)."""
-    texture = resources.new_texture(TextureKind.TEXTURE_2D_ARRAY)
-    texture.specify(size, size, TextureFormat.RGBA8_UNORM, None, depth=len(layers))
-    for i, name in enumerate(layers):
+    images = []
+    for name in layers:
         m = material_fn(name, "1K")
         p = m.get(kind) or m["color"]
         im = Image.open(p).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        texture.write(np.asarray(im), layer=i)
+        images.append(np.asarray(im))
+    return images
+
+
+def _array_texture(kind: str, layers: "list[str]",
+                   material_fn: "Callable[..., dict[str, Any]]",
+                   size: int = 1024) -> Any:
+    """A 2D array texture of ``kind`` (color/normal/roughness) for each layer (:func:`layer_images`)."""
+    texture = resources.new_texture(TextureKind.TEXTURE_2D_ARRAY)
+    texture.specify(size, size, TextureFormat.RGBA8_UNORM, None, depth=len(layers))
+    for i, image in enumerate(layer_images(kind, layers, material_fn, size)):
+        texture.write(image, layer=i)
     texture.generate_mipmaps()
     texture.set_sampling(SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR))
     return texture
 
 
-def _shadow_texture(shading: Any) -> Any:
-    """The baked light as a single-channel texture over the world's square."""
+def shading_texels(shading: Any) -> np.ndarray:
+    """The baked light as ``(rows, columns)`` uint8, 255 where the sun reaches the ground."""
     # Eight bits a texel, written as bytes: ES takes an R8 texture from bytes
     # only, and the driver's float to byte conversion is this rounding.
-    lit = np.ascontiguousarray(
+    return np.ascontiguousarray(
         np.rint(np.clip(np.asarray(shading, np.float32), 0.0, 1.0) * 255.0), np.uint8)
+
+
+def _shadow_texture(shading: Any) -> Any:
+    """The baked light as a single-channel texture over the world's square."""
+    lit = shading_texels(shading)
     found = resources.new_texture()
     found.specify(lit.shape[1], lit.shape[0], TextureFormat.R8_UNORM, lit[..., None])
     found.set_sampling(SamplerDescription(

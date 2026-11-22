@@ -1,0 +1,105 @@
+"""Particles on WebGPU: what a system draws as each shape, from its rows and its look, and what it does when it has none."""
+import numpy as np
+import pytest
+
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_layer_scenes as scenes
+
+SIZE = (64, 64)
+
+
+@pytest.fixture(autouse=True)
+def webgpu_is_available():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+
+
+def picture(children):
+    with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+        return drawn_image(context).astype(int)
+
+
+def one_point(**named):
+    from OpenGLContext.scenegraph.x3dparticles import ParticleSystem
+
+    appearance = basenodes.Appearance(
+        material=basenodes.Material(emissiveColor=(0, 1, 0), diffuseColor=(0, 1, 0)),
+        pointProperties=basenodes.PointProperties(pointSizeScaleFactor=named.pop('pixels', 10.0), pointSizeMinValue=1.0, pointSizeMaxValue=40.0,
+                                                  attenuation=(1, 0, 0)))
+    system = ParticleSystem(geometryType='POINT', particleSize=(1.0, 1.0), maxParticles=1, particleLifetime=100.0, appearance=appearance)
+    system.pool.spawn(np.zeros((1, 3), np.float32), np.zeros((1, 3), np.float32), lifetime=100.0)
+    system.advance = lambda now: True
+    return system
+
+
+class TestAPoint:
+    def test_it_is_a_square_of_the_pixels_its_size_says(self):
+        found = picture([scenes.particle_view(), one_point(pixels=10.0)])
+        lit = (found[..., 1] > 200)
+        assert int(lit.sum()) == 100
+
+    def test_its_size_is_clamped_to_the_most_the_properties_allow(self):
+        found = picture([scenes.particle_view(), one_point(pixels=100.0)])
+        assert int((found[..., 1] > 200).sum()) == 40 * 40
+
+    def test_the_square_is_centred_on_the_particle(self):
+        centred = basenodes.Viewpoint(position=(0, 0, 9), fieldOfView=0.9)
+        lit = np.argwhere(picture([centred, one_point(pixels=10.0)])[..., 1] > 200)
+        assert lit.mean(axis=0) == pytest.approx((31.5, 31.5), abs=0.6)
+
+
+class TestASystemWithNothingToDraw:
+    def test_an_emitter_with_no_particles_draws_nothing(self):
+        from OpenGLContext.scenegraph.particles import ParticleEmitter
+
+        bare = picture([scenes.particle_view()])
+        assert (picture([scenes.particle_view(), ParticleEmitter(rate=0.0, burst=0, burstOnStart=False)]) == bare).all()
+
+    def test_a_system_that_is_switched_off_draws_nothing(self):
+        system = one_point()
+        system.enabled = False
+        assert (picture([scenes.particle_view(), system]) == picture([scenes.particle_view()])).all()
+
+    def test_a_node_that_is_not_drawn_is_not_drawn(self):
+        node = scenes.emitter()
+        node.drawn = False
+        assert (picture([scenes.particle_view(), node]) == picture([scenes.particle_view()])).all()
+
+
+class TestTheDrawOfAFrame:
+    def test_a_system_drawn_in_two_parts_uploads_its_rows_once(self):
+        node = scenes.emitter()
+        with scene_context([scenes.particle_view(), node], size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            drawer = context.drawingPass()._drawers[node]
+            writes = []
+            real = drawer._rows.write
+            drawer._rows.write = lambda *arguments, **named: (writes.append(1), real(*arguments, **named))[1]
+            frame = context.drawingPass()._frames
+            from OpenGLContext.passes.webgpunodes import NodeFrame
+
+            for _ in range(2):
+                drawer.upload(NodeFrame(None, np.eye(4), np.eye(4), np.eye(4), 1.0, 0, False, False, (0, 0.0, (0, 0, 0)), SIZE, serial=frame + 1),
+                              node.pool.instances())
+        assert len(writes) == 1
+
+    def test_blended_particles_are_drawn_over_what_is_behind_them(self):
+        behind = basenodes.Transform(translation=(0, 0, -2), children=[scenes.lit(basenodes.Box(size=(8, 8, 0.2)), (0.1, 0.1, 0.9))])
+        with_particles = picture([scenes.particle_view(), scenes.sun(), behind, scenes.emitter(blending='alpha', alpha=1.0, endAlpha=1.0)])
+        without = picture([scenes.particle_view(), scenes.sun(), behind])
+        assert (with_particles != without).any()
+
+    def test_an_opaque_system_writes_depth_so_a_box_behind_it_is_hidden(self):
+        from OpenGLContext.scenegraph.x3dparticles import ParticleSystem
+
+        system = ParticleSystem(geometryType='QUAD', particleSize=(3.0, 3.0), maxParticles=1, particleLifetime=100.0,
+                                appearance=basenodes.Appearance(material=basenodes.Material(emissiveColor=(1, 0, 0), diffuseColor=(1, 0, 0))))
+        system.pool.spawn(np.zeros((1, 3), np.float32), np.zeros((1, 3), np.float32), lifetime=100.0)
+        system.advance = lambda now: True
+        box = scenes.lit(basenodes.Box(size=(1, 1, 0.1)), (0.1, 0.9, 0.1))
+        moved = basenodes.Transform(translation=(0, 0, -2), children=[box])
+        found = picture([scenes.particle_view(), moved, system])
+        assert found[32, 32, 1] < 20

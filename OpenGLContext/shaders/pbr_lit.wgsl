@@ -1043,6 +1043,8 @@ struct LineOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec3<f32>,
     @location(1) eye: vec3<f32>,
+    // the vertex in the shape's own space, which the planes of a ClipPlane are in
+    @location(2) local: vec3<f32>,
 }
 
 @vertex
@@ -1052,6 +1054,7 @@ fn line_vertex(@location(0) position: vec3<f32>, @location(1) color: vec3<f32>) 
     out.clip = frame.projection * placed;
     out.color = color;
     out.eye = placed.xyz;
+    out.local = position;
     return out;
 }
 
@@ -1079,13 +1082,26 @@ fn point_vertex(@builtin(vertex_index) corner: u32, @location(0) position: vec3<
     out.clip = clip;
     out.color = color;
     out.eye = placed.xyz;
+    out.local = position;
     return out;
 }
 
 // Lines and points: fogged, then displayed as X3D displays a given colour
 // (vrml97_line.frag, vrml97_point.frag).
+// A draw that carries a state (`object.scope.y`) is fogged by its LocalFog and cut by the planes of its ClipPlanes, as a lit surface is.
 @fragment
 fn line_fragment(input: LineOutput) -> @location(0) vec4<f32> {
+    if ((FEATURES & FEATURE_STATE) != 0u) {
+        let state = draw_states[u32(object.scope.y + 0.5)];
+        if ((FEATURES & FEATURE_PLANES) != 0u) {
+            let plane_count = u32(state.flags.z + 0.5);
+            for (var plane = 0u; plane < plane_count; plane = plane + 1u) {
+                if (dot(state.planes[plane], vec4<f32>(input.local, 1.0)) < 0.0) { discard; }
+            }
+        }
+        local_fog_mode = state.flags.x;
+        local_fog = state.fog;
+    }
     return vec4<f32>(displayed_x3d(x3d_fogged(input.color, length(input.eye))), 1.0);
 }
 

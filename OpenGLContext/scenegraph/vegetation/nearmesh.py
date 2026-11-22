@@ -136,6 +136,13 @@ class InstancedMeshLOD(InstancedVegBase):
         """The near set waiting for the next draw to upload it, or None."""
         return self._pending
 
+    @staticmethod
+    def species_parts(entry: "dict[str, Any]") -> "list[tuple[tuple[np.ndarray, ...], str]]":
+        """The opaque part and the foliage part of one species: each its ``(positions, normals, uvs, indices)`` and the path of its picture."""
+        with np.load(entry["npz"]) as arrays:
+            return [(tuple(arrays[key] for key in entry["o_keys"]), entry["o_tex"]),
+                    (tuple(arrays[key] for key in entry["b_keys"]), entry["b_tex"])]
+
     def _mkvao(self, P: np.ndarray, N: np.ndarray, U: np.ndarray, I: np.ndarray,
                ibuf: InstanceBuffer) -> "tuple[Any, int]":
         mesh = np.concatenate([P, N, U], 1).astype(np.float32)
@@ -172,11 +179,7 @@ class InstancedMeshLOD(InstancedVegBase):
             return tc[path]
         self._sp: "list[dict[str, Any]]" = []
         for sd in self.species:
-            with np.load(sd["npz"]) as d:
-                ok = sd["o_keys"]
-                bk = sd["b_keys"]
-                op = [d[k] for k in ok]
-                bp = [d[k] for k in bk]
+            (op, _otex), (bp, _btex) = self.species_parts(sd)
             ibuf = InstanceBuffer()
             self._buffers.append(ibuf.buffer)
             ov, onc = self._mkvao(op[0], op[1], op[2], op[3], ibuf)

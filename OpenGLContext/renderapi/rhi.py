@@ -25,7 +25,7 @@ import numpy as np
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
-    'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
+    'ComputePassEncoder', 'ComputePipelineDescription', 'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
@@ -137,9 +137,9 @@ class DepthState:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'texture', 'texture-array', 'texture-cube-array', 'texture-3d', 'sampler',
+_BINDING_KINDS = ('uniform', 'storage', 'storage-write', 'texture', 'texture-array', 'texture-cube-array', 'texture-3d', 'sampler',
                   'depth-texture', 'depth-texture-array', 'depth-cube-array', 'comparison-sampler', 'texture-unfilterable')
-_STAGES = ('vertex', 'fragment', 'both')
+_STAGES = ('vertex', 'fragment', 'both', 'compute')
 
 
 @dataclass(frozen=True)
@@ -204,6 +204,19 @@ class PipelineDescription:
                              % (self.cull, ', '.join(map(repr, _CULLS))))
         if self.front_face not in ('ccw', 'cw'):
             raise ValueError("front_face %r is not 'ccw' or 'cw'" % (self.front_face,))
+
+
+@dataclass(frozen=True)
+class ComputePipelineDescription:
+    """A compute shader's pipeline: the module's ``entry`` point and the slots of each bind group.
+
+    ``constants`` are the values of the shader's pipeline-overridable constants (WGSL ``override``), by name.
+    """
+
+    shader: str
+    entry: str
+    bind_groups: Sequence[Sequence[BindingLayout]] = ()
+    constants: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -349,6 +362,22 @@ class RenderPassEncoder(abc.ABC):
         """Draw with the arguments held in an ``INDIRECT`` buffer at byte ``offset``: four 32-bit words, or five where ``indexed``."""
 
 
+class ComputePassEncoder(abc.ABC):
+    """The commands of one compute pass."""
+
+    @abc.abstractmethod
+    def set_pipeline(self, pipeline: Pipeline) -> None:
+        """Dispatch with ``pipeline`` from here."""
+
+    @abc.abstractmethod
+    def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
+        """Give group ``index`` of the pipeline ``group``; ``offsets`` are as :meth:`RenderPassEncoder.set_bind_group`'s."""
+
+    @abc.abstractmethod
+    def dispatch(self, x: int, y: int = 1, z: int = 1) -> None:
+        """Run ``x`` by ``y`` by ``z`` workgroups."""
+
+
 class Readback(abc.ABC):
     """Texels a frame copies out of textures, to be read once the GPU has finished the frame.
 
@@ -405,6 +434,14 @@ class GpuTimer(abc.ABC):
 
 class Frame(abc.ABC):
     """The commands recorded for one submission."""
+
+    def compute_pass(self) -> AbstractContextManager[ComputePassEncoder]:
+        """A compute pass of this frame, as a ``with`` block that yields its :class:`ComputePassEncoder`.
+
+        A buffer a compute pass writes can be read by a render pass recorded after it.  A device with no compute
+        raises :class:`DeviceUnavailable`.
+        """
+        raise DeviceUnavailable('this device has no compute passes')
 
     @abc.abstractmethod
     def stamp(self, timer: GpuTimer, index: int) -> None:
@@ -512,6 +549,10 @@ class Device(abc.ABC):
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
     storage_limit: int
+
+    def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
+        """A compute pipeline; :class:`DeviceUnavailable` where the device has no compute."""
+        raise DeviceUnavailable('this device has no compute pipelines')
 
     @abc.abstractmethod
     def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:

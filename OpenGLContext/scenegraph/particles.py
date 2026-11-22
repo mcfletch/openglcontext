@@ -69,7 +69,8 @@ __all__ = [
     'ParticleEmitter', 'ParticlePool', 'PRESETS', 'preset', 'ramp_colors',
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
-    'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS',
+    'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
+    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF',
 ]
 
 log = logging.getLogger(__name__)
@@ -103,15 +104,15 @@ BLENDED_CUTOFF = 0.002
 
 #: The vertices every particle is drawn from: the four corners of the quad as a
 #: triangle strip, the two ends of a line, and a point.
-_CORNERS = np.array([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
+CORNERS = np.array([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
                      [0.0, -0.5], [0.0, 0.5], [0.0, 0.0]], dtype=np.float32)
 #: (primitive, first vertex, vertex count) for each shape.
-_DRAWS: dict[int, tuple[PrimitiveTopology, int, int]] = {
+DRAWS: dict[int, tuple[PrimitiveTopology, int, int]] = {
     0: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4), 1: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4),
     2: (PrimitiveTopology.LINE_LIST, 4, 2), 3: (PrimitiveTopology.POINT_LIST, 6, 1),
 }
 #: A line wider than a pixel: the quad's corners, as a strip across it.
-_WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
+WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
 
 #: Systems a frame may draw before the block's ring starts over.
 _RING_RECORDS = 32
@@ -200,7 +201,7 @@ class ParticleRenderer:
         uniforms.set_sampler_units(self.program, {'uTexture': 0})
         self.block = uniforms.BlockState(blocks.PARTICLE, records=_RING_RECORDS)
         self.vao = resources.create_vertex_array()
-        self.corners = resources.create_buffer(BufferUsage.VERTEX, data=_CORNERS)
+        self.corners = resources.create_buffer(BufferUsage.VERTEX, data=CORNERS)
         self.vao.attribute(0, self.corners, VertexFormat.FLOAT32X2, 8, 0)
         self.instances = InstanceBuffer()
         stride = INSTANCE_FLOATS * 4
@@ -270,7 +271,7 @@ class ParticleRenderer:
         # Only the cull disable is ours, so it goes through the pass's cull memo
         # (a particle quad is seen from both sides) rather than a glGet snapshot.
         set_cull_state(mode, False, FrontFace.CCW)
-        primitive, first, vertices = _WIDE_LINE if wide else _DRAWS[shape]
+        primitive, first, vertices = WIDE_LINE if wide else DRAWS[shape]
         if shape == 3:
             immediate.set_program_point_size(True)
         try:

@@ -119,6 +119,10 @@ class WebGPUWindowSystem(WebGPUTargets, WindowSystem):
         finally:
             context.closeJournals('mainloop-ended')
             self.release()
+            # The thread that drew is no longer one that draws with WebGPU.
+            activation = getattr(context, 'activation', None)
+            if activation is not None:
+                activation.close()
 
     def release(self) -> None:
         """Close the device and drop the targets; safe to call twice."""

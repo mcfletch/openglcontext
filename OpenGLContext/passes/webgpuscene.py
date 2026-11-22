@@ -19,6 +19,7 @@ import numpy as np
 
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial
+from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -118,17 +119,20 @@ def matrix_bytes(matrix: Any) -> bytes:
 def normal_matrix_bytes(model_view: Any) -> bytes:
     """The matrix that carries normals through ``model_view``, padded to 4x4, as upload bytes.
 
-    The inverse of the upper-left 3x3 in the row-vector convention is the
-    inverse-transpose a column-vector shader multiplies normals by.
+    The matrix is the shared draw record's (:class:`~OpenGLContext.passes.drawrecords.DrawRecords`): the inverse-transpose
+    of the upper-left 3x3 in the row-vector convention, which a column-vector shader multiplies normals by, and
+    that 3x3 itself where it is singular.
     """
-    linear = np.asarray(model_view, dtype=np.float64)[:3, :3]
-    try:
-        inverse = np.linalg.inv(linear)
-    except np.linalg.LinAlgError:
-        inverse = np.eye(3)
-    padded = np.eye(4)
-    padded[:3, :3] = inverse
-    return np.ascontiguousarray(padded.T, dtype=np.float32).tobytes()
+    rows = _normal_rows(DrawRecords.of_stack(np.asarray(model_view)[None]).normal)
+    return bytes(rows[0].tobytes())
+
+
+def _normal_rows(normals: np.ndarray) -> np.ndarray:
+    """``(n, 3, 3)`` normal matrices as ``(n, 16)`` float32 rows of a 4x4, the last row and column those of the identity."""
+    padded = np.zeros((len(normals), 4, 4), np.float32)
+    padded[:, :3, :3] = normals
+    padded[:, 3, 3] = 1.0
+    return padded.reshape(-1, 16)
 
 
 def vertex_data(arrays: Any) -> tuple[bytes, int, np.ndarray]:
@@ -564,24 +568,10 @@ def object_heads(model_views: Any) -> list[bytes]:
     """The matrices of each ``(n, 4, 4)`` model-view in a stack: it and its normal matrix, as upload bytes.
 
     The same bytes :func:`matrix_bytes` and :func:`normal_matrix_bytes` make one
-    at a time, worked out for the stack in a few NumPy calls.
+    at a time, from the stack's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`.
     """
-    stack = np.asarray(model_views, dtype=np.float64).reshape(-1, 4, 4)
-    linear = stack[:, :3, :3]
-    try:
-        inverse = np.linalg.inv(linear)
-    except np.linalg.LinAlgError:
-        inverse = np.empty_like(linear)
-        for index, each in enumerate(linear):
-            try:
-                inverse[index] = np.linalg.inv(each)
-            except np.linalg.LinAlgError:
-                inverse[index] = np.eye(3)
-    padded = np.zeros((len(stack), 4, 4))
-    padded[:, :3, :3] = inverse
-    padded[:, 3, 3] = 1.0
-    rows = np.concatenate([stack.reshape(-1, 16), padded.transpose(0, 2, 1).reshape(-1, 16)], axis=1)
-    packed = np.ascontiguousarray(rows, dtype=np.float32)
+    records = DrawRecords.of_stack(model_views)
+    packed = np.concatenate([records.modelview.reshape(-1, 16), _normal_rows(records.normal)], axis=1)
     return [packed[index].tobytes() for index in range(len(packed))]
 
 
@@ -936,6 +926,8 @@ class Walked:
     zones: list[Any] = field(default_factory=list)
     #: The paths of the scene's LOD nodes, whose levels a frame chooses before it gathers what to draw.
     levelled: list[Any] = field(default_factory=list)
+    #: The layer nodes that are not geometry of a shape (a particle emitter) and have a WebGPU renderer, with their paths.
+    layers: list[tuple[Any, Any]] = field(default_factory=list)
 
 
 def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Iterator[tuple[Any, Any]]:
@@ -958,7 +950,7 @@ def _children(nodes: Iterable[Any], parent: Any, kept: dict, fresh: dict) -> Ite
 _KINDS: dict[type, Optional[str]] = {}
 
 #: The lists of :class:`Walked` whose entries are ``(node, path)`` and not the path alone.
-_WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights'})
+_WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights', 'layers'})
 
 
 def _kind_of(cls: type) -> Optional[str]:
@@ -975,7 +967,9 @@ def _kind_of(cls: type) -> Optional[str]:
             ('lights', nodetypes.Light)):
         if issubclass(cls, kind):
             return name
-    return None
+    from OpenGLContext.passes import webgpunodes
+
+    return 'layers' if webgpunodes.drawer_class_of(cls) is not None else None
 
 
 def walk(nodes: Iterable[Any], paths: Optional[dict] = None) -> Walked:

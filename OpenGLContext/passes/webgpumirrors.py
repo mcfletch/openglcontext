@@ -18,6 +18,8 @@ import numpy as np
 from OpenGLContext.passes.reflectionatlas import LEVELS
 from OpenGLContext.passes.reflectiontiles import GUTTER
 from OpenGLContext.passes.shadersource import wgsl_source
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
@@ -100,11 +102,10 @@ class Atlas:
     def _pipeline(self, entry: str) -> rhi.Pipeline:
         if entry not in self._pipelines:
             clearing = entry == 'clear_fragment'
-            self._pipelines[entry] = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+            self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
+                pipelines.OVERWRITE_DEPTH if clearing else PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
                 bind_groups=() if clearing else (self.READS,), color_format=FORMAT,
-                depth_format=self.depth_format if clearing else None,
-                depth=rhi.DepthState(write=True, compare='always') if clearing else None))
+                depth_format=self.depth_format if clearing else None))
         return self._pipelines[entry]
 
     def slot(self, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:

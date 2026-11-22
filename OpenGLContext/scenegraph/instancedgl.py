@@ -173,6 +173,11 @@ def view_copies(mode: Any, locations: Sequence[int]) -> Iterator[int]:
             resources.set_bound_attribute_divisor(location, 1)
 
 
+def rgba_image(source: Any) -> Image.Image:
+    """``source``, a filesystem path or a decoded ``PIL.Image``, as an RGBA picture."""
+    return (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
+
+
 def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
                  srgb: bool = False) -> Any:
     """Upload an RGBA texture; mipmapped + trilinear by default.
@@ -187,7 +192,7 @@ def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
 
     Answers the texture object (:class:`~OpenGLContext.render.resources.TextureObject`),
     left bound to the active unit; its ``id`` is the GL name."""
-    im = (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
+    im = rgba_image(source)
     texture = resources.new_texture()
     texture.specify(im.width, im.height, TextureFormat.RGBA8_SRGB if srgb else TextureFormat.RGBA8_UNORM,
                     np.asarray(im))

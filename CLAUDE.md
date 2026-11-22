@@ -116,7 +116,8 @@ OpenGLContext/
 │   │                 # swapcontrol import them here and name no OpenGL package
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
 │                     # and wraps it in the shared resource protocols; its
-│                     # draws record into a render pass
+│                     # draws record into a render pass; pipelines.py makes the
+│                     # device's pipeline description from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -401,8 +402,22 @@ OpenGLContext/
 │   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
 │   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
 │   │                 # quads over each line's ink
-│   └── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
-│                     # lights make them, their matrices and the Shadows block
+│   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
+│   │                 # lights make them, their matrices and the Shadows block
+│   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the
+│   │                 # NodeFrame they are given, UniformRing and SharedResources
+│   │                 # -- docs/renderapi.rst#webgpu-nodes
+│   ├── webgputerrain.py  # SplatTerrain and GroundPatch on WebGPU, with
+│   │                 # shaders/terrain.wgsl -- docs/renderapi.rst#webgpu-terrain
+│   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
+│   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
+│   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
+│   │                 # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
+│   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
+│   │                 # instances and shaders/splats.wgsl -- docs/renderapi.rst#webgpu-splats
+│   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
+│                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
+│                     # -- docs/renderapi.rst#webgpu-overlay
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,
@@ -649,7 +664,8 @@ OpenGLContext/
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
-│                     # pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # layer_display.wgsl (the display and fog the layer shaders end in),
+│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
 │                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst

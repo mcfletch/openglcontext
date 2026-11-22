@@ -543,6 +543,22 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    spread of two runs of one tree on this machine.
 8. Compatibility profile into `backends/gl/compat/`.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
+   Landed on branch `wgpu-layers`. The pass's pipelines are made from `render/state.PipelineState`
+   (`backends/webgpu/pipelines.py`: `description(state, ...)` makes the device's `PipelineDescription`; a colour mask or
+   stencil state raises `DeviceUnavailable`, the device having neither), the shadow depth offset is
+   `shadowmath.SHADOW_POLYGON_OFFSET_*` (moved out of `shadowmixin`), and the OIT blends are `render.device.BlendState`s. Model-view and
+   normal matrices are the rows of `DrawRecords.of_stack`, so a singular matrix has the engine's normal matrix (its upper 3 by 3) where
+   the pass had the identity; `_normals` writes the cross products out, which is 21 microseconds for one matrix and 30 for 150 where
+   `np.cross` took 85 for one. The colour, scatter, weighted, pick, depth-reset and shadow passes begin through
+   `backends/webgpu/targets.begin_pass` (a `WebGPUTarget` over the device's textures, `DeviceTexture`), and mesh draws record through
+   `PassDraws`. What stays in the pass: mesh buffers, textures, bind groups, the uniform bytes, and the passes that draw into a layer or
+   level of a texture the pass makes itself (glass, mirrors, generated textures, IBL, bloom), which keep `Frame.render_pass`.
+   A WebGPU context's `mainLoop` ended without closing its thread's activation, which left the thread answering `webgpu` to
+   later GL tests (`test_draw_records` failed after `test_webgpu_windowsystem`); it closes it now.
+   Frame time (Radeon 8060S, RADV, 1280 by 720, 150 spheres and a floor, completion waited for, three alternating runs under the bench lock,
+   median of run medians, GL for reference): spheres 1.31 ms before and 1.35 after (GL 2.31), shadows 3.63 and 3.77 (GL 5.88), spheres with
+   3000 points, 400 line segments and ten text lines 1.82 and 1.75 (GL 3.97). CPU time of `OnDraw` is 1.18, 2.70 and 1.64 ms before and
+   1.21, 2.73 and 1.60 after. A first cut that made each text shape's normal matrix alone and a `np.cross` solve cost 0.4 ms on the third scene.
 
 The WebGPU gaps that remain (vegetation, terrain, particles, volumes, Gaussian splats, the
 overlay UI, and the lit shader's local state on lines, points and text) are the nodes whose
@@ -1237,7 +1253,46 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it: the layers with GL objects of their own (vegetation, terrain, particles, volumes, splats), the overlay UI and the views' chrome, `LocalFog`, `ClipPlane` and `FogCoordinate`
-on lines, points and text, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): volume rendering (`VolumeData`, `SegmentedVolumeData`, `IsoSurfaceVolumeData`: it needs the opaque scene's depth
+as a texture, which the pass's `depth24plus` buffer cannot be copied into, and the WGSL of the ten render styles beside the GLSL `volumestyles.Plan` generates), the views' chrome, `FogCoordinate` on lines and points, the polygon, solid, outline
+and bitmap fonts of a `Text` node, `ClipPlane` on a particle system, bloom on a splat's colour, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
+
+Increment 2026-11-22 (layer nodes and terrain, branch `wgpu-layers`): the nodes whose GL objects are their own renderers draw on WebGPU through
+`passes/webgpunodes.py` (the registry of renderers by node class, `NodeFrame`, `NodeDraw`, `UniformRing`, `SharedResources`; `docs/renderapi.rst#webgpu-nodes`),
+which the pass drives for every part, shadow map and capture it draws. `SplatTerrain` and `GroundPatch` are the first (`passes/webgputerrain.py`,
+`shaders/terrain.wgsl`, `shaders/layer_display.wgsl`). Eleven parity scenes (`tests/unit/webgpu_layer_scenes.py`): a close view within 1 of 255, the rest up to
+6 (9 with the hill curve) with a mean of 0.6 to 1.9, a mip level chosen differently by the two rasterisers for the minified detail layers. Radeon 8060S, 1280 by 720, 257 by 257
+field, four layers, three alternating runs: GL 0.79 ms, WebGPU 0.55 ms; with a sun shadow GL 1.73 ms, WebGPU 1.23 ms. `ground.layer_images`, `ground.shading_texels` and
+`instancedgl.rgba_image` are the decoding both APIs read.
+
+Increment 2026-11-22 (vegetation, compute, branch `wgpu-layers`): the RHI has compute (`Frame.compute_pass()`, `Device.create_compute_pipeline`,
+`ComputePipelineDescription`, the `storage-write` binding and the `compute` stage; `tests/unit/test_webgpu_compute.py`). `InstancedMeshLOD`, `InstancedClumps`
+and `InstancedBillboards` draw through `passes/webgpuvegetation.py`, `shaders/vegetation.wgsl` and `vegetation_cull.wgsl`: a set is a storage buffer, each draw of
+it (each part of the frame, each shadow map) has a slot of a visible buffer and an indirect command, one compute pass before the frame's render passes culls
+every slot (`NodeDraw.compute`), and the render pass draws indirect. The cull is `veg_cull.comp`'s test, so the GL and WebGPU culls keep the same instances. Twelve
+parity scenes: within 4 of 255 except up to 120 pixels (250 for trees) at the edge of a cutout. Radeon 8060S, 1280 by 720, three alternating runs: 60,000 cards GL 0.97
+ms, WebGPU 1.04; 20,000 clumps 0.90 and 0.85; 3,000 trees 0.92 and 0.86; the trees with a sun shadow 2.55 and 1.73.
+`InstancedMeshLOD.species_parts` reads a species' arrays for both APIs.
+
+Increment 2026-11-22 (particles, branch `wgpu-layers`): `ParticleEmitter` and X3D's `ParticleSystem` draw through `passes/webgpuparticles.py` and `shaders/particles.wgsl`
+(sprites, quads, lines, points as quads of their pixels, wide lines, texture frames and transform, X3D's Phong lighting under `NodeFrame.lights`). A layer node that is not
+the geometry of a shape is found by the walk (`Walked.layers`). Fifteen parity scenes: within 6 of 255 (a mean under 0.2), nine within 1, one pixel lines compared as coverage.
+Radeon 8060S, 20,000 additive sprites, five alternating runs: GL 3.00 ms, WebGPU 2.88 ms. Not done: `ClipPlane` on a system.
+`particles.CORNERS`, `DRAWS`, `WIDE_LINE` and the cutoffs are public for both renderers.
+
+Increment 2026-11-22 (the overlay UI, branch `wgpu-layers`): the HUD layers, the developer overlay and the overlay stack's panels are drawn over a WebGPU frame
+(`passes/webgpuoverlay.py`, `shaders/overlay.wgsl`; `OverlayRenderer.createFor` picks the renderer, `overlayMetrics` and `renderShaderOverlay` ask it). The widgets paint through the
+same calls; the batches are recorded into one render pass over the frame's colour target. Three parity scenes (a HUD over a lit world and over nothing, a panel with a focused button,
+a toggle, a slider and a scrim): within 2 of 255, mean 0.02 to 0.4. Radeon 8060S, 1280 by 720, HUD and 42-widget panel: GL 3.15 ms, WebGPU 3.09 ms. Not drawn: a view's chrome, the polygon,
+solid, outline and bitmap fonts of a `Text` node.
+
+Increment 2026-11-22 (Gaussian splats, branch `wgpu-layers`): `GaussianSplats` draw through `passes/webgpusplats.py` and `shaders/splats.wgsl` (storage buffers of geometry and harmonics, a sorted
+instance order for each draw of a frame, premultiplied blending, cores into the shadow maps). `NodeDrawer.shadow_draws` is given the map's size, and a layer node that casts is among the casters the maps are fitted to.
+Seven parity scenes within 5 of 255, mean 0.5 to 1.0. Radeon 8060S, 1280 by 720: 30,000 splats GL 7.77 ms, WebGPU 6.19; 200,000 splats 40.8 and 36.7. Not done: bloom on the splats' colour, the id draw of a pick.
+
+Increment 2026-11-22 (local state on lines, points and text, branch `wgpu-parity`/`wgpu-layers`): `line_fragment` of `pbr_lit.wgsl` reads the state of its draw (`object.scope.y`) as `shade` does: a LocalFog
+fogs lines and points, and the planes of a ClipPlane discard their fragments (`LineOutput.local` is the vertex in the shape's own space). The pipelines of lines and points declare the table of states
+(binding 31 is statically used, so the layout has it whatever `FEATURES` says) and are compiled with the draw's `FEATURES`. A text's quads carry the state of the text's path (`text_draws` takes the static, the path and the world matrix).
+Seven parity scenes (lines, points and text in a LocalFog or cut by a ClipPlane): points and text within 1 of 255, lines as coverage. Not done: `FogCoordinate` on lines and points.

@@ -29,7 +29,7 @@ from OpenGLContext.scenegraph import light as light_module
 from OpenGLContext.passes import shadowmath
 from OpenGLContext.passes.shadowmath import SPOT_FOV_MARGIN
 from OpenGLContext.passes.shadowmath import (
-    SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
+    SHADOW_DEPTH_BIAS, SHADOW_MAX_RESOLUTION, SHADOW_POLYGON_OFFSET_FACTOR, SHADOW_POLYGON_OFFSET_UNITS, SHADOW_MIN_RESOLUTION, casts_shadow, light_depth_bias,
     per_light_shadow_resolution, shadow_intensity,
 )
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
@@ -48,8 +48,6 @@ log = logging.getLogger(__name__)
 # front faces on top of these: a third control pushing the same way over-biases
 # into peter-panning and drops shadows from open, single-sided casters, and the
 # per-geometry ``solid`` handling the nodes already do covers the same ground.
-SHADOW_POLYGON_OFFSET_FACTOR = 2.0
-SHADOW_POLYGON_OFFSET_UNITS = 4.0
 SHADOW_NORMAL_OFFSET = 0.02    # receiver normal offset, world units (shader)
 #: The widest spot-light shadow frustum, in radians of full field of view,
 #: drawn as one perspective map. Past it the map's texels spread too thin to

@@ -130,6 +130,11 @@ class ScreenMixin(object):
         None until there is a GL context with a built font atlas: measuring
         against a zero-sized character would collapse every widget in the tree.
         """
+        if not getattr(getattr(self, 'windowsystem', None), 'drawsWithGL', True):
+            from OpenGLContext.ui.draw import OverlayRenderer
+
+            drawn = OverlayRenderer.forContext(self, self.overlayFontSize())
+            return None if drawn is None else drawn.metrics
         from OpenGLContext.scenegraph.text.shadertext import get_text_renderer
         renderer = get_text_renderer(self.overlayFontSize())
         try:
@@ -194,5 +199,8 @@ class ScreenMixin(object):
         from OpenGLContext.ui.draw import OverlayRenderer
         renderer = OverlayRenderer.forContext(self, self.overlayFontSize())
         if renderer is not None:
+            attach = getattr(renderer, 'attach', None)
+            if attach is not None:
+                attach(pass_)
             renderer.drawTrees(trees, self.getViewPort(), now=now)
             self.redrawWhileAnimating(trees, now)

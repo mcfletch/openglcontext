@@ -12,6 +12,9 @@ import os
 from typing import Optional
 
 from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render.state import PipelineState
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets', 'WEIGHT_FORMAT', 'runs_of']
@@ -20,9 +23,9 @@ __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets',
 ACCUMULATED_FORMAT = 'rgba16float'
 WEIGHT_FORMAT = 'r16float'
 #: A fragment adds its colour and weight, and takes the product of what its opacity lets through in alpha.
-ACCUMULATE_BLEND = rhi.BlendState('one', 'one', 'add', 'zero', 'one-minus-src-alpha')
+ACCUMULATE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: The composite is premultiplied: its colour is already times its coverage.
-COMPOSE_BLEND = rhi.BlendState('one', 'one-minus-src-alpha', 'add', 'one', 'one-minus-src-alpha')
+COMPOSE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendOperation.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: What the targets start as: nothing added, and all of the light let through.
 CLEAR = (0.0, 0.0, 0.0, 1.0)
 
@@ -72,9 +75,9 @@ class Targets:
     def pipeline(self, color_format: str) -> rhi.Pipeline:
         """The composite into a colour target of ``color_format``."""
         if color_format not in self._pipelines:
-            self._pipelines[color_format] = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='compose_fragment',
-                bind_groups=(self.GROUP,), blend=COMPOSE_BLEND, color_format=color_format))
+            self._pipelines[color_format] = self.device.create_pipeline(pipelines.description(
+                PipelineState(blend=COMPOSE_BLEND), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='compose_fragment',
+                bind_groups=(self.GROUP,), color_format=color_format))
         return self._pipelines[color_format]
 
     def compose(self, frame: rhi.Frame, color: rhi.Texture, layer: int = 0) -> None:
