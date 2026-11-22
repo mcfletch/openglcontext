@@ -347,7 +347,7 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    gone, and the upload thread enters its owner's activation. The 12 failures of
    `test_webgpu_pick.py` in the full ES run came from `Context.flushPendingPicks`, which asked
    `renderpass.current_pass()` for a WebGPU context's pass. A WebGPU context has no GL key, so
-   that answered a pass an earlier test had cached under the key None; `Context.renderPass()`
+   that answered a pass an earlier test had cached under the key None; `Context.drawingPass()`
    now answers the context's own.
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.

@@ -179,7 +179,7 @@ activation first. ``context.capabilities`` is the
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the context's
 driver, read at the first ask while the context is current; a WebGPU context raises
 ``DeviceUnavailable``, since it has no GL-family driver to read.
-``context.renderPass()`` is the pass that draws the context. A WebGPU context keeps its
+``context.drawingPass()`` is the pass that draws the context. A WebGPU context keeps its
 pass on itself, since it has no GL context to key one on.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
 ``render.backend.current_gl()`` answers the current backend as one driven by
@@ -365,21 +365,39 @@ A GL-family backend (``gl`` and ``gles``) is driven by calls on the current cont
 also carry the verbs a draw loop uses:
 
 - ``Buffer.bind()``, ``bind_base(index)``, ``replace(data)`` (new storage, which orphans the old),
-  and ``write`` and ``read``, which go through ``GL_COPY_WRITE_BUFFER`` and ``GL_COPY_READ_BUFFER``
-  and never change the vertex array that is bound.
-- ``Texture.bind(unit)``, ``specify`` (define a level of a texture with no immutable storage),
-  ``specify_compressed``, ``write``, ``write_compressed``, ``generate_mipmaps``,
-  ``copy_from_framebuffer``, ``set_sampling(SamplerDescription)``, ``set_swizzle``, ``set_mip_range``,
-  ``attach_buffer`` (a texel buffer) and ``read``.
+  ``unbind()``, and ``write`` and ``read``, which go through ``GL_COPY_WRITE_BUFFER`` and
+  ``GL_COPY_READ_BUFFER`` and never change the vertex array that is bound. ``BufferHint`` is
+  ``STATIC``, ``DYNAMIC``, ``STREAM`` or ``READBACK``.
+- ``Texture.bind(unit)`` and ``unbind``, ``specify`` (define a level of a texture with no
+  immutable storage), ``specify_compressed``, ``write``, ``write_compressed``,
+  ``generate_mipmaps`` and ``try_generate_mipmaps`` (False where the format has no chain to make),
+  ``copy_from_framebuffer``, ``copy_to`` (image to image where the context has it), ``read``,
+  ``set_sampling(SamplerDescription)``, ``set_swizzle``, ``set_mip_range`` and ``attach_buffer``
+  (a texel buffer).
 - ``Sampler.bind(unit)``.
 - ``VertexArray.attribute(location, buffer, VertexFormat, stride, offset, divisor)``, ``layout``
-  (every attribute of a ``VertexLayout``), ``set_index_buffer``, ``disable``, ``bind`` and ``unbind``.
+  (every attribute of a ``VertexLayout``), ``set_divisor``, ``set_index_buffer``, ``disable``,
+  ``bind`` and ``unbind``.
 
 ``Buffer.bind`` and ``VertexArray.bind`` are ready-made ``functools.partial`` objects, so a bind
-in a draw loop is the binding's own call. A texture that was given pixels from an array takes the
+in a draw loop is the binding's own call. A texture given pixels from an array takes the
 format's channel count, so a ``(height, width, 3)`` array does not go into an RGBA texture, and an
 array of ``float32`` is a ``FLOAT`` upload on every API. A new texture has no sampling parameters
-set: ``set_sampling`` or a bound sampler object gives them.
+set: ``set_sampling`` or a bound sampler object gives them. A compressed upload on ES passes the
+byte count of the data, as ES's call takes it.
+
+Code that holds only a GL name (a cache of ids, a texture another module made) uses the
+module-level calls: ``delete_buffers``, ``delete_textures`` and ``delete_vertex_arrays``;
+``adopt_texture(name, kind)`` (an object over a name, which ``copy_to`` and ``read`` take);
+``bind_texture(kind, name, unit)``, ``bound_texture(kind)``, ``select_texture_unit`` and
+``active_texture_unit``; ``bind_buffer_base(usage, index, name)``; ``unbind_buffer``;
+``point_attribute`` (a vertex attribute of the bound buffer, for a client or constant array),
+``disable_attribute``, ``set_bound_attribute_divisor`` and ``set_constant_attribute``;
+``texture_level_size``; ``texture_deleter(name)``, the callback a weak reference calls to delete a
+texture its owner dropped; ``finish``; and ``context_identity``, ``share_context`` and
+``forget_context``, which say which contexts share objects. ``array_buffer(data, usage)`` is a
+buffer that holds a NumPy array and re-uploads it when it changes (``update``), for code that
+keeps an array beside its buffer.
 
 The GL and GLES backends share one implementation, ``backends/common/resources.py``, which takes
 its binding module (``OpenGL.GL`` or ``OpenGL.GLES3``) from the backend that builds it; the ES
@@ -388,9 +406,17 @@ a ``WebGPUDevice`` in the same ``create_*`` calls; the object's ``native`` is th
 object, which a bind group takes. WebGPU has no 3-channel formats, clamp-to-border, or buffer usages
 for pixel transfers and texel views; a description that needs one raises ``DeviceUnavailable``.
 
-Code that holds only a GL name (a cache of ids) deletes it with ``render.resources.delete_buffers``,
-``delete_textures`` and ``delete_vertex_arrays``. ``resources.texture_deleter(name)`` is the callback a
-weak reference calls to delete a texture its owner dropped.
+``OpenGLContext.texture`` keeps one backend texture in ``Texture.gpu`` (``Texture.texture`` is its
+GL name, ``Texture.kind`` its ``TextureKind``) and describes a source image as an ``ImageLayout``
+(``RGB``, ``RGBA``, ``LUMINANCE``, ``LUMINANCE_ALPHA``). A one or two channel image is stored as
+a one or two channel texture with a swizzle that makes a sample ``(L, L, L, 1)`` or
+``(L, L, L, A)``. ``scenegraph.sampler.apply_sampler(texture, sampler)`` sets a sampler, as
+``sampler_of`` reads it from a node, on any object with a ``gpu`` texture.
+
+What stays outside the interface: the fixed-function pipeline's texturing calls (``glTexEnv``,
+``glTexGen``, client arrays, ``glTexCoord``), the legacy ``ImageTexture`` node's integer
+``minFilter`` and ``magFilter`` fields, and the pixel-store calls of the read-back and
+``DrawPixels`` paths. They belong to the compatibility profile.
 
 Shader source
 -------------

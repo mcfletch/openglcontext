@@ -24,6 +24,10 @@ __all__ = [
 
 Before = Optional[Callable[[], None]]
 
+#: Distinct clip plane sets the clip block keeps at once: draws that alternate between clipped and
+#: unclipped, or between two sets of planes, bind a record each frame and write none.
+_CLIP_RECORDS = 8
+
 
 def commit_fog(mode: int, density: float, colour: Sequence[float], before: Before = None) -> None:
     """Set the frame's fog: ``mode`` is one of :mod:`OpenGLContext.scenegraph.fog`'s codes."""
@@ -42,7 +46,7 @@ def commit_clip_planes(planes: Any, before: Before = None) -> int:
     """
     found = np.asarray(planes, np.float32).reshape(-1, 4)[:blocks.MAX_CLIP_PLANES]
     count = len(found)
-    state = uniforms.shared_blocks().state(blocks.CLIP)
+    state = uniforms.shared_blocks().state(blocks.CLIP, _CLIP_RECORDS)
     state.set('clipPlaneCount', count)
     padded = np.zeros((blocks.MAX_CLIP_PLANES, 4), np.float32)
     padded[:count] = found
