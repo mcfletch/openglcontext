@@ -11,16 +11,21 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from OpenGL.GL import *
-from OpenGL.arrays import vbo
 from OpenGLContext import contextresources
-from OpenGLContext.render import uniforms
+from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
+)
 from OpenGLContext.arrays import array
 import numpy as np
-import ctypes
 import io
 import logging
 
 log = logging.getLogger(__name__)
+
+#: How a font atlas is sampled: smooth, with no mip chain, clamped at its edges.
+ATLAS_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 
 
 class ShaderTextRenderer:
@@ -42,9 +47,9 @@ class ShaderTextRenderer:
                       size from the pre-rendered atlases will be used.
         """
         self._requested_size = font_size
-        self._texture: int | None = None
-        self._vao: int | None = None
-        self._vbo: int | None = None
+        self._texture: resources.TextureObject | None = None
+        self._vao: resources.VertexArrayObject | None = None
+        self._vbo: resources.BufferObject | None = None
         #: The vertex bytes :attr:`_vbo` holds, so text drawn again unchanged
         #: is not uploaded again.
         self._uploaded: bytes | None = None
@@ -105,19 +110,11 @@ class ShaderTextRenderer:
             texture_data = np.array(img, dtype=np.uint8)
 
             # Create OpenGL texture
-            self._texture = glGenTextures(1)
-            glBindTexture(GL_TEXTURE_2D, self._texture)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glTexImage2D(
-                GL_TEXTURE_2D, 0, GL_RGBA,
-                self._atlas_width, self._atlas_height, 0,
-                GL_RGBA, GL_UNSIGNED_BYTE,
-                texture_data.tobytes()
-            )
-            glBindTexture(GL_TEXTURE_2D, 0)
+            atlas = resources.new_texture()
+            atlas.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, texture_data)
+            atlas.set_sampling(ATLAS_SAMPLING)
+            atlas.unbind()
+            self._texture = atlas
 
             return True
         except Exception as e:
@@ -139,8 +136,8 @@ class ShaderTextRenderer:
                 return False
 
             # Create VAO and VBO for quad rendering
-            self._vao = glGenVertexArrays(1)
-            self._vbo = glGenBuffers(1)
+            self._vao = resources.create_vertex_array()
+            self._vbo = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
             self._uploaded = None
 
             self._initialized = True
@@ -179,7 +176,7 @@ class ShaderTextRenderer:
         widget frames into one draw with its own program -- can bind the same
         atlas rather than building a second copy of it.
         """
-        return self._texture
+        return None if self._texture is None else self._texture.id
 
     def glyph_uv(self, char: str) -> tuple[float, float, float, float]:
         """Texture coordinates for one character, as (u0, v0, u1, v1).
@@ -325,11 +322,10 @@ class ShaderTextRenderer:
 
         # The buffer is filled only when this text's quads differ from what it
         # holds: the same string drawn again in a still frame uploads nothing.
-        glBindVertexArray(vao)
-        glBindBuffer(GL_ARRAY_BUFFER, buffer)
+        vao.bind()
         packed = vertex_data.tobytes()
         if packed != self._uploaded:
-            glBufferData(GL_ARRAY_BUFFER, vertex_data.nbytes, vertex_data, GL_DYNAMIC_DRAW)
+            buffer.replace(vertex_data)
             self._uploaded = packed
 
         # Use unlit shader for text
@@ -345,8 +341,7 @@ class ShaderTextRenderer:
         shader_program.set_matrices(identity, identity, program=shader_program.unlit_program)
 
         # Enable texture and set texture uniform
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, texture)
+        texture.bind(0)
 
         # Set the texture sampler uniform to texture unit 0
         uniforms.set_sampler_units(shader_program.unlit_program, {'diffuseTexture': 0})
@@ -371,12 +366,10 @@ class ShaderTextRenderer:
         stride = 5 * 4  # 5 floats per vertex, 4 bytes per float
 
         if pos_loc >= 0:
-            glEnableVertexAttribArray(pos_loc)
-            glVertexAttribPointer(pos_loc, 3, GL_FLOAT, GL_FALSE, stride, None)
+            vao.attribute(pos_loc, buffer, VertexFormat.FLOAT32X3, stride, 0)
 
         if tex_loc >= 0:
-            glEnableVertexAttribArray(tex_loc)
-            glVertexAttribPointer(tex_loc, 2, GL_FLOAT, GL_FALSE, stride, ctypes.c_void_p(12))
+            vao.attribute(tex_loc, buffer, VertexFormat.FLOAT32X2, stride, 12)
 
         # Set up blending based on mode
         if solid_bg:
@@ -393,18 +386,12 @@ class ShaderTextRenderer:
         num_vertices = len(vertices) // 5
         glDrawArrays(GL_TRIANGLES, 0, num_vertices)
 
-        # Cleanup
-        if pos_loc >= 0:
-            glDisableVertexAttribArray(pos_loc)
-        if tex_loc >= 0:
-            glDisableVertexAttribArray(tex_loc)
-
         # Disable text mode
         shader_program.set_text_mode(enabled=False)
 
-        glBindTexture(GL_TEXTURE_2D, 0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
-        glBindVertexArray(0)
+        texture.unbind()
+        buffer.unbind()
+        vao.unbind()
 
         glEnable(GL_DEPTH_TEST)
         glDisable(GL_BLEND)

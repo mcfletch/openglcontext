@@ -16,24 +16,26 @@ from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_NORMAL, LOC_POSITION,
 )
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph.text import _toolsfont, font, fontprovider
 import logging
 log = logging.getLogger( __name__ )
 
 #: Each solid font's glyph geometry in each GL context it is drawn in: the
-#: buffer holding it and the vertex array reading it, as ``(name, version)``,
+#: buffer holding it and the vertex array reading it, as ``(object, version)``,
 #: where the version is the font's :attr:`ToolsSolidFont._shader_version` the
-#: name was filled from.  A font is shared by every context in the process,
+#: buffer was filled from.  A font is shared by every context in the process,
 #: and a GL name means something only in the one that made it.
 _GLYPH_BUFFERS = contextresources.ContextNames(
     '_shaderGlyphBuffers',
-    lambda name: glDeleteBuffers(1, np.array([name], dtype=np.uint32)),
-    names=lambda entry: (entry[0],),
+    lambda name: resources.delete_buffers([name]),
+    names=lambda entry: (entry[0].id,),
 )
 _VERTEX_ARRAYS = contextresources.ContextNames(
     '_shaderVertexArrays',
-    lambda name: glDeleteVertexArrays(1, np.array([name], dtype=np.uint32)),
-    names=lambda entry: (entry[0],),
+    lambda name: resources.delete_vertex_arrays([name]),
+    names=lambda entry: (entry[0].id,),
 )
 import numpy as np
 
@@ -692,7 +694,8 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
         # turns them inside out unless the front face follows it.
         from OpenGLContext.scenegraph.winding import apply_winding_cull
         apply_winding_cull(mode, True, True)
-        glBindVertexArray(self._shaderVertexArray())
+        vertexArray = self._shaderVertexArray()
+        vertexArray.bind()
         try:
             # Render each character with its transform
             x_offset = 0.0
@@ -724,17 +727,15 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
                 shader_program.program
             )
         finally:
-            glBindVertexArray(0)
+            vertexArray.unbind()
 
-    def _shaderVertexArray(self) -> int:
+    def _shaderVertexArray(self) -> resources.VertexArrayObject:
         """This context's vertex array over its copy of the glyph geometry.
 
         Made once per context and kept; the buffer behind it is filled again
         when the geometry has been rebuilt for characters it did not hold.  A
         text node drawn every frame then allocates nothing after its first.
         """
-        from ctypes import c_void_p
-
         vertices = self._shader_vertices
         version = self._shader_version
         arrays = _VERTEX_ARRAYS.entries(self)
@@ -742,29 +743,22 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
         assert arrays is not None and buffers is not None, 'a font holds names'
         held = arrays.get('glyphs')
         if held is not None and held[1] == version:
-            return int(held[0])
+            return held[0]  # type: ignore[no-any-return]  # the entries are held as (object, version)
         buffer = buffers.get('glyphs')
-        if buffer is None:
-            buffer = buffers['glyphs'] = (int(glGenBuffers(1)), version)
-        vertexArray = int(held[0]) if held is not None else int(glGenVertexArrays(1))
-        glBindVertexArray(vertexArray)
-        try:
-            glBindBuffer(GL_ARRAY_BUFFER, buffer[0])
-            glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW)
+        glyphs = buffer[0] if buffer is not None else resources.create_buffer(BufferUsage.VERTEX)
+        glyphs.replace(vertices)
+        if held is not None:
+            vertexArray = held[0]
+        else:
+            vertexArray = resources.create_vertex_array()
             # normal(3) + position(3) = 6 floats = 24 bytes a vertex
-            stride = 24
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(12))
-            glEnableVertexAttribArray(LOC_NORMAL)
-            glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(0))
-        finally:
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
-        buffers['glyphs'] = (buffer[0], version)
+            vertexArray.attribute(LOC_POSITION, glyphs, VertexFormat.FLOAT32X3, 24, 12)
+            vertexArray.attribute(LOC_NORMAL, glyphs, VertexFormat.FLOAT32X3, 24, 0)
+            vertexArray.unbind()
+            glyphs.unbind()
+        buffers['glyphs'] = (glyphs, version)
         arrays['glyphs'] = (vertexArray, version)
-        return vertexArray
+        return vertexArray  # type: ignore[no-any-return]  # the entries are held as (object, version)
 
 class ToolsOutlineFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
     """A FontTools-provided Outline (line-set) Font

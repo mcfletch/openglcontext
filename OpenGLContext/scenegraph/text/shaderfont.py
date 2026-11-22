@@ -12,7 +12,10 @@ from collections.abc import Iterable
 from typing import Any
 
 from OpenGL.GL import *
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureFormat
 from OpenGLContext.scenegraph.text import fontprovider, font
+from OpenGLContext.scenegraph.text.shadertext import ATLAS_SAMPLING
 import numpy as np
 import logging
 import io
@@ -37,7 +40,7 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         self.fontStyle = fontStyle
         self._size = size
         self._initialized = False
-        self._texture: int | None = None
+        self._texture: resources.TextureObject | None = None
         self._atlas_module: Any = None
 
         # Atlas parameters (will be set from module)
@@ -76,19 +79,11 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
             img = Image.open(io.BytesIO(png_data)).convert('RGBA')
             texture_data = np.array(img, dtype=np.uint8)
 
-            self._texture = glGenTextures(1)
-            glBindTexture(GL_TEXTURE_2D, self._texture)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glTexImage2D(
-                GL_TEXTURE_2D, 0, GL_RGBA,
-                self._atlas_width, self._atlas_height, 0,
-                GL_RGBA, GL_UNSIGNED_BYTE,
-                texture_data.tobytes()
-            )
-            glBindTexture(GL_TEXTURE_2D, 0)
+            atlas = resources.new_texture()
+            atlas.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, texture_data)
+            atlas.set_sampling(ATLAS_SAMPLING)
+            atlas.unbind()
+            self._texture = atlas
 
             self._initialized = True
             return True
@@ -203,7 +198,7 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         glEnable(GL_TEXTURE_2D)
-        glBindTexture(GL_TEXTURE_2D, self._texture)
+        self._texture.bind()
         # Modulate so the glyph alpha drives blending. Scene geometry (e.g.
         # textured Shapes) may leave the env mode as GL_DECAL, which discards
         # the texture alpha and renders solid opaque cells instead of glyphs.
@@ -228,7 +223,7 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
 
             glPopMatrix()
         finally:
-            glBindTexture(GL_TEXTURE_2D, 0)
+            self._texture.unbind()
             glDisable(GL_TEXTURE_2D)
             glDisable(GL_BLEND)
 

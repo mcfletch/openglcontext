@@ -191,6 +191,7 @@ class ResourceKit:
             BufferHint.STATIC: api.GL_STATIC_DRAW,
             BufferHint.DYNAMIC: api.GL_DYNAMIC_DRAW,
             BufferHint.STREAM: api.GL_STREAM_DRAW,
+            BufferHint.READBACK: api.GL_STREAM_READ,
         }
         self.formats = {fmt: (getattr(api, 'GL_' + internal), getattr(api, 'GL_' + base), _CHANNELS[base])
                         for fmt, (internal, base) in _FORMAT_NAMES.items() if hasattr(api, 'GL_' + internal)}
@@ -387,14 +388,15 @@ class _ArrayBufferMethods:
         makes new storage at the next bind.
         """
         data = np.ascontiguousarray(array)
-        if self.copied and self.size == data.nbytes:  # type: ignore[attr-defined]  # the binding's buffer class
-            self.set_array(data)  # type: ignore[attr-defined]  # the binding's buffer class
-            self.copied = True
-            self.bind()  # type: ignore[attr-defined]  # the binding's buffer class
-            self._api.glBufferSubData(self.target, 0, data.nbytes, data)  # type: ignore[attr-defined]  # the binding's buffer class
+        buffer: Any = self  # the binding's buffer class supplies the rest
+        if buffer.copied and buffer.size == data.nbytes:
+            buffer.set_array(data)
+            buffer.copied = True
+            buffer.bind()
+            self._api.glBufferSubData(buffer.target, 0, data.nbytes, data)
         else:
-            self.set_array(data)  # type: ignore[attr-defined]  # the binding's buffer class
-            self.bind()  # type: ignore[attr-defined]  # the binding's buffer class
+            buffer.set_array(data)
+            buffer.bind()
 
 
 class Buffer:

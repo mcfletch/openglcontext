@@ -16,19 +16,17 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL.arrays import vbo
 from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COMBINE, GL_COMBINE_ALPHA, GL_COMBINE_RGB, GL_LINEAR,
-    GL_MODELVIEW_MATRIX, GL_MODULATE, GL_ONE, GL_PREVIOUS, GL_PRIMARY_COLOR,
-    GL_PROJECTION_MATRIX, GL_QUADS, GL_R8, GL_RED, GL_REPLACE, GL_SRC0_ALPHA,
-    GL_SRC0_RGB, GL_SRC1_ALPHA, GL_SRC1_RGB, GL_TEXTURE, GL_TEXTURE_2D,
-    GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_SWIZZLE_RGBA, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNPACK_ALIGNMENT,
-    GL_UNSIGNED_BYTE, GL_VIEWPORT, glBegin, glBindTexture, glDeleteTextures, glDisable,
-    glEnable, glEnd, glGenTextures, glGetDoublev, glGetIntegerv, glNormal3f,
-    glPixelStorei, glTexCoord2f, glTexEnvi, glTexImage2D, glTexParameteri,
-    glTexParameteriv, glTexSubImage2D, glVertex3f,
+    GL_COMBINE, GL_COMBINE_ALPHA, GL_COMBINE_RGB, GL_MODELVIEW_MATRIX, GL_MODULATE,
+    GL_PREVIOUS, GL_PRIMARY_COLOR, GL_PROJECTION_MATRIX, GL_QUADS, GL_REPLACE,
+    GL_SRC0_ALPHA, GL_SRC0_RGB, GL_SRC1_ALPHA, GL_SRC1_RGB, GL_TEXTURE, GL_TEXTURE_2D,
+    GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_VIEWPORT, glBegin, glDisable,
+    glEnable, glEnd, glGetDoublev, glGetIntegerv, glNormal3f,
+    glTexCoord2f, glTexEnvi, glVertex3f,
 )
 
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, WrapMode
 from OpenGLContext.scenegraph.text import font, fontprovider, pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
@@ -41,6 +39,10 @@ PAGE_SIZE = 2048
 
 #: How many drawn layouts each context keeps vertex buffers for.
 KEPT_LAYOUTS = 512
+
+#: How a page is sampled: smooth, with no mip chain, clamped at its edges.
+PAGE_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 
 #: The fixed-function texture environment drawing a page: the lit colour,
 #: its alpha times the coverage. GL_MODULATE would keep the fragment's alpha,
@@ -78,7 +80,7 @@ class TextAtlas:
     def __init__(self, page_size: int = PAGE_SIZE) -> None:
         self.packing = SnippetAtlas(page_size)
         self.page_size = page_size
-        self.textures: list[int] = []
+        self.textures: list[resources.TextureObject] = []
         self.layouts: OrderedDict[tuple[Any, ...], list[_Drawn]] = OrderedDict()
         self._frame: Optional[int] = None
 
@@ -107,37 +109,30 @@ class TextAtlas:
         self._upload(placed, line.image)
         return placed, box
 
-    def texture(self, page: int) -> int:
-        """The GL texture of `page`, made the first time it is asked for"""
+    def page_texture(self, page: int) -> resources.TextureObject:
+        """The texture of `page`, made the first time it is asked for"""
         while len(self.textures) <= page:
-            name = int(glGenTextures(1))
-            glBindTexture(GL_TEXTURE_2D, name)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, self.page_size, self.page_size, 0,
-                         GL_RED, GL_UNSIGNED_BYTE, None)
-            for parameter, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR),
-                                     (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                                     (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                                     (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-                glTexParameteri(GL_TEXTURE_2D, parameter, value)
+            made = resources.new_texture()
+            made.specify(self.page_size, self.page_size, TextureFormat.R8_UNORM)
+            made.set_sampling(PAGE_SAMPLING)
             # White, with the coverage as alpha
-            glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA,
-                             np.array((GL_ONE, GL_ONE, GL_ONE, GL_RED), 'i'))
-            self.textures.append(name)
+            made.set_swizzle(Swizzle.ONE, Swizzle.ONE, Swizzle.ONE, Swizzle.RED)
+            self.textures.append(made)
         return self.textures[page]
+
+    def texture(self, page: int) -> int:
+        """The GL name of the texture of `page`, made the first time it is asked for"""
+        return self.page_texture(page).id
 
     def _upload(self, placed: Placement, image: Any) -> None:
         # Bottom row first, so (u0, v0) is the image's lower left
         coverage = np.ascontiguousarray(np.asarray(image.getchannel('A'))[::-1])
-        glBindTexture(GL_TEXTURE_2D, self.texture(placed.page))
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, placed.x, placed.y, placed.width, placed.height,
-                        GL_RED, GL_UNSIGNED_BYTE, coverage)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        self.page_texture(placed.page).write(coverage[..., None], placed.x, placed.y)
 
     def release(self) -> None:
         """Delete the page textures, in the context that made them"""
-        if self.textures:
-            glDeleteTextures(self.textures)
+        for page in self.textures:
+            page.delete()
         self.textures = []
 
 
@@ -240,7 +235,7 @@ class PillowTextFont(font.Font):
             glNormal3f(0.0, 0.0, 1.0)
             for where, (left, right, bottom, top), x, y in placed:
                 if visible:
-                    glBindTexture(GL_TEXTURE_2D, atlas.texture(where.page))
+                    atlas.page_texture(where.page).bind()
                 u0, v0, u1, v1 = where.texcoords(atlas.page_size)
                 glBegin(GL_QUADS)
                 for cx, cy, u, v in ((left, bottom, u0, v0), (right, bottom, u1, v0),
@@ -252,7 +247,8 @@ class PillowTextFont(font.Font):
             if visible:
                 for name, value in INITIAL_ENVIRONMENT:
                     glTexEnvi(GL_TEXTURE_ENV, name, value)
-                glBindTexture(GL_TEXTURE_2D, 0)
+                if atlas.textures:
+                    atlas.textures[0].unbind()
                 glDisable(GL_TEXTURE_2D)
 
     def _on_screen(self, mode: Any) -> float:
