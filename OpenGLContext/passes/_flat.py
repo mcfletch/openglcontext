@@ -53,7 +53,7 @@ from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.variantdraw import VariantSelection
 from vrml.vrml97 import nodetypes
-from vrml import olist
+from vrml import cache, olist
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from OpenGLContext.scenegraph import shaders
@@ -206,6 +206,8 @@ class GatheredPaths( NamedTuple ):
     bounded: numpy.ndarray
     #: Which paths have anything to put on screen at all.
     drawing: numpy.ndarray
+    #: Which paths draw with a volume that has no extent: one that offers no corners at all.
+    unbounded: numpy.ndarray
 
 
 class WalkedPath( NamedTuple ):
@@ -241,6 +243,29 @@ class WalkedPath( NamedTuple ):
             return False
 
 
+#: Where vrml's node paths keep the matrix `transformMatrix()` answers (vrml.vrml97.nodepath).
+_MATRIX_KEY = ('matrix', True, True, True)
+
+
+def matrixHolder( path: Any ) -> Any:
+    """The cache holder of ``path``'s world matrix, whose ``data`` is the matrix while it is current
+
+    The holder is cleared when a transform above the path changes, so the matrix
+    the path answers is the one it answered before while ``holder.data`` is it.
+    """
+    found = cache.CACHE.get( id( path ) )  # noqa: OGC131 vrml's cache is keyed by id and the caller holds the path
+    return None if found is None else found.get( _MATRIX_KEY )
+
+
+class RenderSet( list ):
+    """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes"""
+
+    __slots__ = ('unbounded',)
+
+    #: Whether a record's volume has no extent, so the projection cannot be trimmed to the records.
+    unbounded: bool
+
+
 class WalkMemo:
     """The walk of the scene one frame made, kept for the frames that follow
 
@@ -251,7 +276,7 @@ class WalkMemo:
     walk answers is the one before while no path changed.
     """
 
-    __slots__ = ('entries', 'matrices', 'nodes', 'paths', 'points', 'result')
+    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'raws', 'result', 'volatile')
 
     def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
         self.paths = list( paths )
@@ -260,6 +285,20 @@ class WalkMemo:
         self.points = points
         self.matrices = matrices
         self.result: Optional[GatheredPaths] = None
+        #: :func:`shapestate.generation` before the walk that made :attr:`result`: while it is the
+        #: same, no shape's state or volume has been cleared since.
+        self.generation = -1
+        #: Each path's matrix holder, and the matrix the entry was made from, so that a path
+        #: that has not moved is told by an identity comparison of two lists.
+        self.holders: list[Any] = [None] * len( self.paths )
+        self.raws: list[Any] = [None] * len( self.paths )
+        #: The paths whose entry is made again every frame (:attr:`WalkedPath.kept` is false).
+        self.volatile: list[int] = list( range( len( self.paths ) ) )
+
+    def moved( self ) -> list[int]:
+        """The paths whose matrix is not the one their entry was made from"""
+        return [index for index, (holder, raw) in enumerate( zip( self.holders, self.raws ) )
+                if holder is None or holder.data is not raw]
 
     def fits( self, paths: Sequence[Any], points: Any, matrices: Any ) -> bool:
         """Whether the walk was made over these paths, into these arrays"""
@@ -1903,7 +1942,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # are double precision and only the product, relative to the camera,
         # is single, so a scene far from the origin keeps its millimetres.
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
-        toRender = []
+        toRender = RenderSet()
+        toRender.unbounded = False
+        unbounded = gathered.unbounded[keep]
+        anyUnbounded = bool( unbounded.any() )
         seen = self.visiblePlacements = {}
         hidden = self._zoneHidden
         for at, index in enumerate( keep ):
@@ -1926,6 +1968,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 node.sortKey( self, tmatrix ),
                 modelviews[at], tmatrix, volumes[index], path, node,
             ) )
+            if anyUnbounded and unbounded[at]:
+                toRender.unbounded = True
         toRender.sort( key = lambda x: x[0])
         return toRender
 
@@ -2036,14 +2080,27 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 self._walk = walk
         walked = walk.entries
         changed = False
-        for index, path in enumerate( paths ):
+        generation = shapestate.generation()
+        if walk.result is not None and walk.generation == generation:
+            # No state or volume has been cleared since the walk was made: only a path whose matrix
+            # moved, and one whose entry is made afresh every frame, can differ from its entry.
+            candidates: Iterable[int] = sorted( {*walk.moved(), *walk.volatile} )
+        else:
+            candidates = range( len( paths ) )
+        for index in candidates:
+            path = paths[index]
             held = walked[index]
             # A shape no field has touched is where it was while its matrix is the one it had, and
             # its volume is the one it had with the corners it had.
             if held is not None and path.transformMatrix() is held.matrix and held.unchanged():
                 continue
-            walked[index] = self._walkPath( index, path, points, matrices )
+            entry = walked[index] = self._walkPath( index, path, points, matrices )
+            walk.holders[index] = matrixHolder( path )
+            walk.raws[index] = entry.matrix
             changed = True
+        if changed:
+            walk.volatile = [index for index, entry in enumerate( walked ) if entry is not None and not entry.kept]
+        walk.generation = generation
         if not changed and walk.result is not None:
             return walk.result
         entries = cast( 'list[WalkedPath]', walked )
@@ -2052,6 +2109,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             [entry.volume for entry in entries], points,
             array( [entry.bounded for entry in entries], dtype=bool ),
             array( [entry.drawing for entry in entries], dtype=bool ),
+            array( [entry.corners is None for entry in entries], dtype=bool ),
         )
         walk.result = result
         return result
@@ -2159,13 +2217,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         shapes therefore means changing that floor as well, which changes the
         projection every scene is drawn with.
         """
+        if isinstance( toRender, RenderSet ):
+            return 0 if toRender.unbounded else self.TRIMMED_DEPTH
         for (_key,_mv,_tm,bv,_path,_node) in toRender:
             try:
                 bv.getPoints()
             except (AttributeError,boundingvolume.UnboundedObject):
                 return 0
-        # 101 is to allow the 100 unit background to show... sigh
-        return -(101*1.01)
+        return self.TRIMMED_DEPTH
+
+    #: Enough to keep the 100-unit background inside the frustum.
+    TRIMMED_DEPTH = -(101*1.01)
 
     _render_mode_logged = False
 

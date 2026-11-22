@@ -26,7 +26,8 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'state_of', 'stateful', 'watch')
+__all__ = ('ShapeState', 'STATE_KEY', 'environment_changed', 'generation', 'has_state', 'holder', 'state_of', 'stateful',
+           'touched', 'watch')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
@@ -50,7 +51,7 @@ def environment_changed() -> None:
 
 
 def generation() -> int:
-    """A count that moves whenever a held state may answer differently from before
+    """A count that moves whenever a held state or a bounding volume may answer differently from before
 
     A grouping or a walk made at one value is the same grouping or walk at that value again.
     """
@@ -58,12 +59,35 @@ def generation() -> int:
 
 
 class _Holder(cache.CacheHolder):
-    """A holder that moves :func:`generation` as it is cleared"""
+    """A holder that moves :func:`generation` as it is cleared or dropped"""
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         global _changes
         _changes += 1
         super().clear(signal, sender)
+
+    def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
+        global _changes
+        _changes += 1
+        return super().__call__(signal, sender)
+
+
+def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a pydispatch receiver
+    """Move :func:`generation`: something a held table was read from has changed with no field set
+
+    A bounding volume's field, or a component written into a material's colour in place.
+    """
+    global _changes
+    _changes += 1
+
+
+def holder(client: Any, data: Any, key: Hashable) -> cache.CacheHolder:
+    """A holder in vrml's cache for ``client`` that moves :func:`generation` as it is cleared
+
+    For a value a table is read against, such as a shape's bounding volume,
+    so that a table made at one generation is the same at that generation again.
+    """
+    return _Holder(client, data, key, cache.CACHE)
 
 
 def watch(holder: cache.CacheHolder, node: Any) -> None:
