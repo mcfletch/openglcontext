@@ -100,7 +100,7 @@ class UniformBuffer:
         return index
 
     def delete(self) -> None:
-        GL.glDeleteBuffers(1, [self.name])
+        GL.glDeleteBuffers(1, np.array([self.name], dtype=np.uint32))
         self.name = 0
         self._held = None
 

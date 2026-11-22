@@ -13,7 +13,7 @@ from typing import Any
 
 from OpenGL.GL import *
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import TextureFormat
+from OpenGLContext.render.device import DeviceUnavailable, TextureFormat
 from OpenGLContext.scenegraph.text import fontprovider, font
 from OpenGLContext.scenegraph.text.shadertext import ATLAS_SAMPLING
 import numpy as np
@@ -79,10 +79,16 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
             img = Image.open(io.BytesIO(png_data)).convert('RGBA')
             texture_data = np.array(img, dtype=np.uint8)
 
-            atlas = resources.new_texture()
-            atlas.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, texture_data)
-            atlas.set_sampling(ATLAS_SAMPLING)
-            atlas.unbind()
+            try:
+                atlas = resources.new_texture()
+            except DeviceUnavailable:
+                # A backend that is not driven by calls on a context measures the font and draws
+                # it by other means; the glyph metrics above are all it asks.
+                atlas = None
+            if atlas is not None:
+                atlas.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, texture_data)
+                atlas.set_sampling(ATLAS_SAMPLING)
+                atlas.unbind()
             self._texture = atlas
 
             self._initialized = True
