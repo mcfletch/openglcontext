@@ -13,7 +13,7 @@ from OpenGLContext.backends import for_api
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render.compat import (
     ArrayKind, Face, Feature, Light, MaterialComponent, MatrixStack, Primitive, StateGroup,
-    TexGen, TextureCombine, TextureFunction, TextureSource,
+    TextureGeneration, TextureCombine, TextureFunction, TextureSource,
 )
 from OpenGLContext.render.device import DeviceUnavailable
 
@@ -389,21 +389,21 @@ class TestTextureEnvironment:
         assert self._env(GL.GL_SRC1_ALPHA) == GL.GL_PREVIOUS
 
     def test_object_linear_generation_sets_the_object_plane(self, compat):
-        compat.set_texture_generation('s', TexGen.OBJECT_LINEAR, (0.5, 0.0, 0.0, 0.0))
+        compat.set_texture_generation('s', TextureGeneration.OBJECT_LINEAR, (0.5, 0.0, 0.0, 0.0))
         assert int(GL.glGetTexGeniv(GL.GL_S, GL.GL_TEXTURE_GEN_MODE)) == GL.GL_OBJECT_LINEAR
         assert GL.glGetTexGenfv(GL.GL_S, GL.GL_OBJECT_PLANE).tolist() == [0.5, 0.0, 0.0, 0.0]
 
     def test_eye_linear_generation_is_in_the_eye_frame_whatever_the_matrix_is(self, compat):
         compat.load_identity()
         compat.translate(5.0, 0.0, 0.0)
-        compat.set_texture_generation('t', TexGen.EYE_LINEAR, (0.0, 1.0, 0.0, 0.25))
+        compat.set_texture_generation('t', TextureGeneration.EYE_LINEAR, (0.0, 1.0, 0.0, 0.25))
         assert int(GL.glGetTexGeniv(GL.GL_T, GL.GL_TEXTURE_GEN_MODE)) == GL.GL_EYE_LINEAR
         assert GL.glGetTexGenfv(GL.GL_T, GL.GL_EYE_PLANE).tolist() == [0.0, 1.0, 0.0, 0.25]
         assert compat.get_matrix(MatrixStack.MODELVIEW)[3, 0] == 5.0
         compat.load_identity()
 
     def test_reflection_map_generation(self, compat):
-        compat.set_texture_generation('r', TexGen.REFLECTION_MAP)
+        compat.set_texture_generation('r', TextureGeneration.REFLECTION_MAP)
         assert int(GL.glGetTexGeniv(GL.GL_R, GL.GL_TEXTURE_GEN_MODE)) == GL.GL_REFLECTION_MAP
 
     def test_texture_units(self, compat):

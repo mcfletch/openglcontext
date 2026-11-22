@@ -12,6 +12,12 @@ from OpenGL.GL import *
 from OpenGL.GLU import *
 from OpenGL.error import GLError
 from OpenGLContext import texture, context
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.compat import Feature, MatrixStack
+from OpenGLContext.render.device import TextureKind
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.scenegraph.sampler import apply_sampler, sampler_of
 from OpenGLContext.loaders import background, basisu
 
@@ -154,13 +160,17 @@ class _Texture(nodetypes.Texture, node.Node):
             return None
         tex = self.cached(mode)
         if tex:
+            shader_mode = getattr(mode, "shader_mode", False)
             if mode.transparent:
                 # there is an alpha component...
-                glEnable(GL_BLEND)
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                if shader_mode:
+                    render_state.cache().set_blend(BLEND_ALPHA)
+                else:
+                    compat = render_compat.of_mode(mode)
+                    compat.enable(Feature.BLEND)
+                    compat.set_blend_function('src-alpha', 'one-minus-src-alpha')
             elif self.transparent(mode):
                 return 1
-            shader_mode = getattr(mode, "shader_mode", False)
             if shader_mode:
                 tex.bind()
             else:
@@ -195,16 +205,16 @@ class _Texture(nodetypes.Texture, node.Node):
         """
         if getattr(mode, "shader_mode", False):
             return
+        compat = render_compat.of_mode(mode)
         try:
-            glDisable(GL_TEXTURE_2D)
-            glMatrixMode(GL_TEXTURE)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+            compat.matrix_mode(MatrixStack.TEXTURE)
             try:
-                glLoadIdentity()
+                compat.load_identity()
             finally:
-                glMatrixMode(GL_MODELVIEW)
+                compat.matrix_mode(MatrixStack.MODELVIEW)
         except GLError:
-            if glGetBooleanv(GL_TEXTURE_2D):
-                log.error("""Unable to disable GL_TEXTURE_2D for node %s""", self)
+            log.error("""Unable to disable the 2D texture for node %s""", self)
 
     def cached(self, mode: Any = None) -> Any:
         """Retrieve cached texture for this mode"""

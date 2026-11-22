@@ -19,7 +19,6 @@ would have made a Python call for every vertex.  This module imports no graphics
 from __future__ import annotations
 
 import enum
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol
 
@@ -36,7 +35,7 @@ __all__ = [
     'MaterialComponent',
     'Primitive',
     'StateGroup',
-    'TexGen',
+    'TextureGeneration',
     'TextureCombine',
     'TextureFunction',
     'TextureSource',
@@ -150,12 +149,14 @@ class Light(enum.Enum):
     SPECULAR = 'specular'
 
 
-class TexGen(enum.Enum):
+class TextureGeneration(enum.Enum):
     """How a texture coordinate is generated from the vertex."""
 
     OBJECT_LINEAR = 'object-linear'
     EYE_LINEAR = 'eye-linear'
     REFLECTION_MAP = 'reflection-map'
+    NORMAL_MAP = 'normal-map'
+    SPHERE_MAP = 'sphere-map'
 
 
 class TextureFunction(enum.Enum):
@@ -328,7 +329,7 @@ class Compat(Protocol):
     def reset_texture_environment(self) -> None:
         """Put the texture unit back to modulating the texture with the lit colour."""
 
-    def set_texture_generation(self, axis: str, mode: TexGen, plane: Any = None) -> None:
+    def set_texture_generation(self, axis: str, mode: TextureGeneration, plane: Any = None) -> None:
         """Generate texture coordinate ``axis`` (``'s'``, ``'t'``, ``'r'`` or ``'q'``) by ``mode``; ``plane`` is its (a, b, c, d) for the linear modes.
 
         An eye plane is specified in the eye frame whatever the model-view matrix is.

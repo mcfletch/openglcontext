@@ -22,7 +22,9 @@ from typing import Any, Optional
 from vrml import field, node
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
+from OpenGLContext.render.compat import TextureFunction
 from OpenGLContext.render.device import TextureKind
 
 __all__ = ['RenderedTexture']
@@ -58,13 +60,11 @@ class RenderedTexture(x3d.RenderedTexture):
         tex = self.cached(mode)
         if tex is None:
             return None
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
         resources.bind_texture(TextureKind.TEXTURE_2D, tex.texture)
-        GL.glEnable(GL.GL_TEXTURE_2D)
-        GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
+        render_compat.of_mode(mode).set_texture_function(TextureFunction.MODULATE)
         return 0
 
     def renderPost(self, mode: Any = None) -> None:
         """Switch the fixed-function 2D texture off again"""
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
-        GL.glDisable(GL.GL_TEXTURE_2D)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)

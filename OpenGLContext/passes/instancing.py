@@ -20,10 +20,11 @@ from typing import Any, Optional
 import numpy as np
 import ctypes
 
-from OpenGL.GL import GL_BACK, GL_CW
+from OpenGL.GL import GL_CW
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import shapestate
 from OpenGLContext.render import draws, resources
+from OpenGLContext.render.compat import Face
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (
@@ -404,12 +405,12 @@ def set_cull_state(mode: Any, enabled: bool, front_face: Any) -> None:
     assembly draws hundreds of same-state shapes in a row, and a state already in force makes no call.
     """
     # A shape drawing one side of a two-sided surface at a time
-    # (``mode.drawnFaces``, GL_FRONT or GL_BACK) culls the other side.
+    # (``mode.drawnFaces``, Face.FRONT or Face.BACK) culls the other side.
     drawn = getattr(mode, 'drawnFaces', None)
     culled = CullMode.BACK
     if drawn is not None:
         enabled = True
-        culled = CullMode.FRONT if drawn == GL_BACK else CullMode.BACK
+        culled = CullMode.FRONT if drawn is Face.BACK else CullMode.BACK
     pipeline_cache(mode).set_cull(
         culled if enabled else CullMode.NONE,
         front_face if isinstance(front_face, FrontFace) else FrontFace.CW if front_face == GL_CW else FrontFace.CCW)

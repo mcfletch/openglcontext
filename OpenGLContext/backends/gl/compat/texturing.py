@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 from OpenGL import GL
 
-from OpenGLContext.render.compat import TexGen, TextureCombine, TextureFunction, TextureSource
+from OpenGLContext.render.compat import TextureGeneration, TextureCombine, TextureFunction, TextureSource
 
 __all__ = [
     'max_texture_units',
@@ -38,9 +38,11 @@ _AXES = {
     'r': (GL.GL_R, (0.0, 0.0, 1.0, 0.0)), 'q': (GL.GL_Q, (0.0, 0.0, 0.0, 1.0)),
 }
 _GENERATORS = {
-    TexGen.OBJECT_LINEAR: GL.GL_OBJECT_LINEAR,
-    TexGen.EYE_LINEAR: GL.GL_EYE_LINEAR,
-    TexGen.REFLECTION_MAP: GL.GL_REFLECTION_MAP,
+    TextureGeneration.OBJECT_LINEAR: GL.GL_OBJECT_LINEAR,
+    TextureGeneration.EYE_LINEAR: GL.GL_EYE_LINEAR,
+    TextureGeneration.REFLECTION_MAP: GL.GL_REFLECTION_MAP,
+    TextureGeneration.NORMAL_MAP: GL.GL_NORMAL_MAP,
+    TextureGeneration.SPHERE_MAP: GL.GL_SPHERE_MAP,
 }
 
 #: What the environment holds before anything sets it, which :func:`reset_texture_environment` restores.
@@ -78,14 +80,14 @@ def reset_texture_environment() -> None:
         _env(name, value)
 
 
-def set_texture_generation(axis: str, mode: TexGen, plane: Any = None) -> None:
+def set_texture_generation(axis: str, mode: TextureGeneration, plane: Any = None) -> None:
     coordinate, default = _AXES[axis]
     GL.glTexGeni(coordinate, GL.GL_TEXTURE_GEN_MODE, _GENERATORS[mode])
     if plane is None:
         plane = default
-    if mode is TexGen.OBJECT_LINEAR:
+    if mode is TextureGeneration.OBJECT_LINEAR:
         GL.glTexGenfv(coordinate, GL.GL_OBJECT_PLANE, np.asarray(plane, dtype='f'))
-    elif mode is TexGen.EYE_LINEAR:
+    elif mode is TextureGeneration.EYE_LINEAR:
         # The plane is transformed by the model-view matrix as it is given, so give it in the eye frame.
         GL.glMatrixMode(GL.GL_MODELVIEW)
         GL.glPushMatrix()

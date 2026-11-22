@@ -18,13 +18,9 @@ import weakref
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CULL_FACE, GL_DEPTH_TEST, GL_FALSE,
-    GL_LIGHTING, GL_TRIANGLES, GL_TRUE,
-    GL_UNSIGNED_SHORT, glDepthMask, glDisable,
-    glEnable, glIsEnabled,
-)
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import targets as render_targets
+from OpenGLContext.render.compat import Feature
 
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
@@ -356,8 +352,9 @@ class _HDRBackground(object):
 
         # Fixed-function lighting means nothing to a program-drawn sky, and
         # naming GL_LIGHTING at all is an invalid enumerant in a core profile.
-        if not shader_mode:
-            glDisable(GL_LIGHTING)
+        compat = None if shader_mode else render_compat.of_mode(mode)
+        if compat is not None:
+            compat.disable(Feature.LIGHTING)
         pipeline = render_state.cache()
         before = pipeline.snapshot()
         pipeline.apply(before.but(depth=None, cull=CullMode.NONE))
@@ -388,8 +385,8 @@ class _HDRBackground(object):
             pipeline.set_depth_write(True)
             render_targets.clear(depth=1.0)
             pipeline.apply(before)
-            if not shader_mode:
-                glEnable(GL_LIGHTING)
+            if compat is not None:
+                compat.enable(Feature.LIGHTING)
         return 1
 
     def _effective_exposure(self, mode: Any) -> float:
