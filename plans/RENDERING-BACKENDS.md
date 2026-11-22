@@ -517,6 +517,22 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
 7. The rest: `ui/draw.py`, `multiview/`, `video/`, `character/`, `windowsystem/`, read-backs.
 8. Compatibility profile into `backends/gl/compat/`.
 9. WebGPU pass onto the shared passes where its draws match; what stays separate is listed.
+   Landed on branch `wgpu-layers`. The pass's pipelines are made from `render/state.PipelineState`
+   (`backends/webgpu/pipelines.py`: `description(state, ...)` makes the device's `PipelineDescription`; a colour mask or
+   stencil state raises `DeviceUnavailable`, the device having neither), the shadow depth offset is
+   `shadowmath.SHADOW_POLYGON_OFFSET_*` (moved out of `shadowmixin`), and the OIT blends are `render.device.BlendState`s. Model-view and
+   normal matrices are the rows of `DrawRecords.of_stack`, so a singular matrix has the engine's normal matrix (its upper 3 by 3) where
+   the pass had the identity; `_normals` writes the cross products out, which is 21 microseconds for one matrix and 30 for 150 where
+   `np.cross` took 85 for one. The colour, scatter, weighted, pick, depth-reset and shadow passes begin through
+   `backends/webgpu/targets.begin_pass` (a `WebGPUTarget` over the device's textures, `DeviceTexture`), and mesh draws record through
+   `PassDraws`. What stays in the pass: mesh buffers, textures, bind groups, the uniform bytes, and the passes that draw into a layer or
+   level of a texture the pass makes itself (glass, mirrors, generated textures, IBL, bloom), which keep `Frame.render_pass`.
+   A WebGPU context's `mainLoop` ended without closing its thread's activation, which left the thread answering `webgpu` to
+   later GL tests (`test_draw_records` failed after `test_webgpu_windowsystem`); it closes it now.
+   Frame time (Radeon 8060S, RADV, 1280 by 720, 150 spheres and a floor, completion waited for, three alternating runs under the bench lock,
+   median of run medians, GL for reference): spheres 1.31 ms before and 1.35 after (GL 2.31), shadows 3.63 and 3.77 (GL 5.88), spheres with
+   3000 points, 400 line segments and ten text lines 1.82 and 1.75 (GL 3.97). CPU time of `OnDraw` is 1.18, 2.70 and 1.64 ms before and
+   1.21, 2.73 and 1.60 after. A first cut that made each text shape's normal matrix alone and a `np.cross` solve cost 0.4 ms on the third scene.
 
 The WebGPU gaps that remain (vegetation, terrain, particles, volumes, Gaussian splats, the
 overlay UI, and the lit shader's local state on lines, points and text) are the nodes whose

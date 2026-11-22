@@ -99,3 +99,14 @@ def test_the_main_loop_draws_the_requested_frames_and_lets_go():
     counting.windowsystem.mainLoop()
     assert len(drawn) == 3
     assert not counting.windowsystem.isOpen()
+
+
+def test_the_main_loop_ends_the_threads_claim_on_webgpu():
+    from OpenGLContext.render import backend
+
+    class Counting(Context):
+        frameCount = 1
+
+    counting = Counting(api='webgpu', size=(16, 16))
+    counting.windowsystem.mainLoop()
+    assert backend.current().api != 'webgpu'

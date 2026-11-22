@@ -35,7 +35,7 @@ class DrawRecords:
 
     def __init__(self, matrices: Sequence[Any]) -> None:
         #: The matrices the rows were made from, kept so that their identities stay theirs.
-        self.held = matrices
+        self.held: Any = matrices
         count = len(matrices)
         if count:
             self.modelview = np.ascontiguousarray(np.asarray(matrices), dtype=np.float32).reshape(count, 4, 4)
@@ -47,6 +47,19 @@ class DrawRecords:
             self._rows[id(matrix)] = row  # noqa: OGC131 the records hold the matrices, so no id is reused while they are in use
         self._projection: Any = None
         self._projection_bytes: bytes = b''
+
+    @classmethod
+    def of_stack(cls, matrices: Any) -> 'DrawRecords':
+        """The records of the ``(n, 4, 4)`` array ``matrices``, for a pass that reads a draw's row by its position and does not look one up by matrix object."""
+        stack = np.ascontiguousarray(np.asarray(matrices), dtype=np.float32).reshape(-1, 4, 4)
+        records = cls.__new__(cls)
+        records.held = stack
+        records.modelview = stack
+        records.normal = _normals(stack)
+        records._rows = {}
+        records._projection = None
+        records._projection_bytes = b''
+        return records
 
     def row_of(self, matrix: Any) -> Optional[int]:
         """The row made from ``matrix`` (the same object), or None for a matrix the records were not made from."""
@@ -67,11 +80,15 @@ def _normals(modelviews: np.ndarray) -> np.ndarray:
     if not count:
         return np.zeros((0, 3, 3), np.float32)
     upper = modelviews[:, :3, :3].astype(np.float64)
+    # Row i of the cofactors is the cross product of the other two rows, written out: np.cross costs more
+    # in axis handling than it does in arithmetic for the 3-vectors of a few matrices.
     cofactors = np.empty_like(upper)
-    cofactors[:, 0] = np.cross(upper[:, 1], upper[:, 2])
-    cofactors[:, 1] = np.cross(upper[:, 2], upper[:, 0])
-    cofactors[:, 2] = np.cross(upper[:, 0], upper[:, 1])
-    determinant = np.einsum('ij,ij->i', upper[:, 0], cofactors[:, 0])
+    for row, (a, b) in enumerate(((1, 2), (2, 0), (0, 1))):
+        first, second = upper[:, a], upper[:, b]
+        cofactors[:, row, 0] = first[:, 1] * second[:, 2] - first[:, 2] * second[:, 1]
+        cofactors[:, row, 1] = first[:, 2] * second[:, 0] - first[:, 0] * second[:, 2]
+        cofactors[:, row, 2] = first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]
+    determinant = (upper[:, 0] * cofactors[:, 0]).sum(axis=1)
     singular = np.abs(determinant) < _SINGULAR
     divisor = np.where(singular, 1.0, determinant)
     solved = np.where(singular[:, None, None], upper, cofactors / divisor[:, None, None])

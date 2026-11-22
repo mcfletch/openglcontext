@@ -65,6 +65,22 @@ class TestUploadLayout:
         moved_normal = flat[:3, :3] @ normal
         assert float(moved_tangent @ moved_normal) == pytest.approx(0.0, abs=1e-6)
 
+    def test_a_singular_matrix_has_the_engines_rule_for_its_normal_matrix(self):
+        flat_model = np.diag([1.0, 0.0, 2.0, 1.0])
+        flat = np.frombuffer(scene.normal_matrix_bytes(flat_model), np.float32).reshape(4, 4)
+        assert flat[:3, :3].tolist() == flat_model[:3, :3].tolist()
+        assert flat[3].tolist() == [0.0, 0.0, 0.0, 1.0]
+
+    def test_the_normal_matrix_is_the_shared_draw_records(self):
+        from OpenGLContext.passes.drawrecords import DrawRecords
+
+        turned = np.eye(4)
+        turned[:3, :3] = [[0.0, 2.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 0.5]]
+        turned[3, :3] = (3.0, 0.0, 1.0)
+        records = DrawRecords.of_stack(turned[None])
+        flat = np.frombuffer(scene.normal_matrix_bytes(turned), np.float32).reshape(4, 4)
+        assert flat[:3, :3].tolist() == records.normal[0].tolist()
+
 
 class TestVertices:
     def arrays(self, **extra):

@@ -364,6 +364,10 @@ def cube_projection(near: float, far: float) -> Matrix4:
 #: term. A light overrides it with its own ``shadowBias`` field.
 SHADOW_DEPTH_BIAS = 3.0
 
+#: The depth pass's polygon offset, the primary control against acne: the slope factor and the constant units.
+SHADOW_POLYGON_OFFSET_FACTOR = 2.0
+SHADOW_POLYGON_OFFSET_UNITS = 4.0
+
 #: Below this, a depth range is a light whose casters collapsed to one distance
 #: rather than a light with a shallow view, and any bias it produced would be
 #: worth more than the whole range.

@@ -801,6 +801,18 @@ WebGPU
 :ref:`webgpu-window-system`, which lists what the WebGPU pass draws.  The
 sections below give the rules it follows where a feature takes a decision.
 
+The WebGPU pass shares its per-frame state with the GL passes.  Its pipelines are made from a
+:class:`~OpenGLContext.render.state.PipelineState` (topology, culling, winding, depth, blend), which
+``backends/webgpu/pipelines.py`` turns into the device's pipeline description with the shader entries, vertex layouts and
+attachment formats; a colour write mask or a stencil state raises ``DeviceUnavailable``, since the device has neither.  Each draw's
+model-view and normal matrices are the rows of a :class:`~OpenGLContext.passes.drawrecords.DrawRecords` (``DrawRecords.of_stack``), so a
+singular matrix has the normal matrix the GL passes give it, its upper 3 by 3 itself.  Whether a shape draws and casts a shadow is the
+shape state's (``passes/shapestate.py``).  The colour, scatter, weighted, pick and shadow depth passes begin through
+``backends/webgpu/targets.begin_pass``, which makes a :class:`~OpenGLContext.backends.webgpu.targets.WebGPUTarget` of the
+device's textures and begins on it, with the viewport and scissor counted from the lower left; mesh draws record through
+:class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
+buffers, textures, bind groups and the uniform bytes.
+
 .. _webgpu-material-maps:
 
 Material maps

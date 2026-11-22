@@ -15,6 +15,8 @@ from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.shadersource import SHADER_DIR
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
@@ -96,8 +98,8 @@ class Backdrop:
 
     def pipeline(self, entry: str) -> rhi.Pipeline:
         if entry not in self._pipelines:
-            self._pipelines[entry] = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+            self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
+                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
                 bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=BACKDROP_FORMAT))
         return self._pipelines[entry]
 

@@ -112,7 +112,8 @@ OpenGLContext/
 │   │                 # ShaderDialect, the ES compile and the ES forms of each call
 │   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
 │                     # and wraps it in the shared resource protocols; its
-│                     # draws record into a render pass
+│                     # draws record into a render pass; pipelines.py makes the
+│                     # device's pipeline description from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command

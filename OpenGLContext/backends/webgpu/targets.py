@@ -23,7 +23,7 @@ from OpenGLContext.render.device import (
     TextureUsage,
 )
 
-__all__ = ['WebGPUReadback', 'WebGPURenderPass', 'WebGPUTarget']
+__all__ = ['DeviceTexture', 'WebGPUReadback', 'WebGPURenderPass', 'WebGPUTarget', 'begin_pass', 'target_of']
 
 Rect = tuple[int, int, int, int]
 
@@ -291,3 +291,40 @@ class WebGPUTarget:
 
     def delete(self) -> None:
         """Nothing is made for a target until a pass begins, and the attachments are the caller's."""
+
+
+class DeviceTexture:
+    """A texture of the device's own interface (:class:`~OpenGLContext.renderapi.rhi.Texture`) as the texture of a :class:`~OpenGLContext.render.device.TextureTarget`."""
+
+    samples = 1
+
+    def __init__(self, native: Any) -> None:
+        self.native = native
+        self.width: int = native.width
+        self.height: int = native.height
+        self.format = TextureFormat(native.format)
+
+
+def target_of(color: Optional[Any], depth: Optional[Any] = None, *, extra_colors: Sequence[Any] = (),
+              color_layer: int = 0, color_level: int = 0, depth_layer: int = 0) -> WebGPUTarget:
+    """A target of device textures: ``color`` (its layer and level) and ``extra_colors``, and ``depth`` (its layer)."""
+    colors = [] if color is None else [TextureTarget(DeviceTexture(color), color_level, color_layer)]
+    colors.extend(TextureTarget(DeviceTexture(texture)) for texture in extra_colors)
+    return WebGPUTarget(None, colors, None if depth is None else TextureTarget(DeviceTexture(depth), 0, depth_layer))
+
+
+def begin_pass(frame: Any, color: Optional[Any], depth: Optional[Any] = None, *,
+               clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), keep_depth: bool = False,
+               extra_colors: Sequence[Any] = (), color_layer: int = 0, color_level: int = 0, depth_layer: int = 0,
+               rect: Optional[Rect] = None) -> WebGPURenderPass:
+    """Begin a pass in ``frame`` on device textures; the pass is :class:`WebGPURenderPass`.
+
+    ``clear`` None keeps the colour (every colour attachment starts as ``clear`` says), ``keep_depth`` keeps the depth, and
+    ``rect`` is the viewport and scissor in texels from the lower left.
+    """
+    target = target_of(color, depth, extra_colors=extra_colors, color_layer=color_layer, color_level=color_level,
+                       depth_layer=depth_layer)
+    ops = ColorOps(LoadOp.LOAD) if clear is None else ColorOps(LoadOp.CLEAR, clear=cast(Any, tuple(float(v) for v in clear)))
+    return target.begin(
+        (ops,) if target.colors else (), None if depth is None else DepthOps(LoadOp.LOAD if keep_depth else LoadOp.CLEAR),
+        viewport=rect, frame=frame)

@@ -27,6 +27,8 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 
 log = logging.getLogger(__name__)
@@ -254,8 +256,8 @@ class _Recorder:
             groups: list[Any] = [(rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),)]
             if self.layouts[entry]:
                 groups.append(self.layouts[entry])
-            self.pipelines[entry] = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
+            self.pipelines[entry] = self.device.create_pipeline(pipelines.description(
+                PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
                 bind_groups=tuple(groups), color_format=FORMAT))
         return self.pipelines[entry]
 
