@@ -925,7 +925,7 @@ Pillow (`passes/webgputext.py`; the packing and the drawing are the GL font's ow
 device textures). Fog and the display step are applied in the GL line and point shaders' order. The RHI texture
 `write` takes a region. Parity over the 31 scenes: 21 identical, text in all 5 scenes identical, points within 1
 of 255, line scenes differ at 1 or 2 end pixels (up to 255 there; the diamond-exit rule of GL and Vulkan's end
-rule disagree), the rest as before. Not drawn: line width and dashes, point textures, text in the other fonts,
+rule disagree), the rest as before. Not drawn: line width and dashes, point textures,
 X3D's `LineSet`, `Polyline2D`, `Arc2D` and the other line and point nodes.
 
 Increment 2026-11-21 (shadows): spot and directional lights cast shadows (`passes/webgpushadow.py`, the `Shadows`
@@ -1253,8 +1253,7 @@ A lightmap whose picture has not loaded is bound by neither API; desktop GL left
 Increment 2026-11-21 (skinned meshes that share a mesh, tangents, the gap list, branch `wgpu-parity`): shapes of one posed skinned mesh are one instanced draw; a `PBRMesh` with a normal map and no tangents is drawn without the map
 as GL draws it (WebGPU estimated tangents, a difference of up to 174 of 255 on the scene). Three more parity scenes: 1 of 255. The gap list of `docs/renderapi.rst#webgpu-gaps` is what the pass leaves out and why.
 
-Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, the polygon, solid, outline
-and bitmap fonts of a `Text` node, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
+Left undone on WebGPU, as the gap list gives it (2026-11-22, after the layer increments below): the views' chrome, GL's batched zone classification, shadows and a few frame-order details of generated textures, GL's compute skeleton, and a run of the GLFW window on a display.
 The GL implementation of the RHI (phase 7's extraction) is not done: the GL and ES passes still
 call GL directly.
 
@@ -1311,3 +1310,7 @@ Increment 2026-11-22 (particles, branch `wgpu-final`): the ClipPlanes that reach
 
 Note 2026-11-22 (FogCoordinate on lines and points, branch `wgpu-final`): desktop GL fogs lines and points by distance and ignores a FogCoordinate on them (`docs/x3d.rst`); WebGPU does the same, a test holds that on both APIs and two scenes
 match. No gap remains there.
+
+Increment 2026-11-22 (the fonts of a Text node, branch `wgpu-final`): the solid font draws as one lit mesh of its glyph triangles (`ToolsSolidFont.placed_vertices`, `prepare`; `buildShaderGeometry` answers arrays and makes no GL buffer) and the bitmap font as
+white glyph quads over the shader font's atlas with no depth test (`webgputext.BitmapText`, the overlay's program); an outline format is the texture font on both APIs, as no core-profile provider runs it. Nine parity scenes: solid and outline within 1 of 255, bitmap
+identical but for a box edge.

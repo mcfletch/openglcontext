@@ -97,6 +97,12 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
             log.error("Failed to initialize shader font: %s", e)
             return False
 
+    @property
+    def cell(self) -> tuple[int, int]:
+        """The size of a character's cell in the atlas, in pixels; ``(0, 0)`` where the atlas is not available"""
+        self._ensure_initialized()
+        return self._char_width, self._char_height
+
     def createChar(self, char: str, mode: Any = None) -> tuple[None, font.CharacterMetrics]:
         """Create metrics for a character.
 

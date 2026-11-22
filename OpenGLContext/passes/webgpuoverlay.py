@@ -29,7 +29,7 @@ from OpenGLContext.ui.geometry import Rect
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WebGPUFont', 'WebGPUOverlayRenderer']
+__all__ = ['VERTEX_LAYOUT', 'WebGPUFont', 'WebGPUOverlayRenderer']
 
 _GROUP = (
     rhi.BindingLayout(0, 'uniform', 'vertex'),
@@ -37,7 +37,7 @@ _GROUP = (
     rhi.BindingLayout(2, 'sampler', 'fragment'),
 )
 #: A vertex: position, texture coordinate, colour and mask.
-_LAYOUT = rhi.VertexLayout(STRIDE * 4, (
+VERTEX_LAYOUT = rhi.VertexLayout(STRIDE * 4, (
     rhi.VertexAttribute('float32x2', 0, 0), rhi.VertexAttribute('float32x2', 8, 1),
     rhi.VertexAttribute('float32x4', 16, 2), rhi.VertexAttribute('float32', 32, 3)))
 
@@ -205,7 +205,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ADDITIVE if additive else BLEND_ALPHA)
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
                 state, shader=shader_source(), vertex_entry='overlay_vertex', fragment_entry='overlay_fragment',
-                vertex_layouts=(_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
+                vertex_layouts=(VERTEX_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
         return found
 
     def group(self, pipeline: rhi.Pipeline, texture: rhi.Texture) -> rhi.BindGroup:

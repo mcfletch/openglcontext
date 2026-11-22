@@ -1,4 +1,4 @@
-"""Text on WebGPU: the atlas of drawn lines, and the quads that show them
+"""Text on WebGPU: the atlas of drawn lines, the quads that show them, the solid font's triangles and the bitmap font's glyphs
 
 The ``texture`` font draws a line of text with Pillow (:mod:`..scenegraph.text.pillowtext`)
 into an atlas of lines (:mod:`..scenegraph.text.snippetatlas`) and shows it as
@@ -7,23 +7,40 @@ device, one RGBA texture a page with white texels and the coverage as alpha, so
 the shape's material colours and lights it like any other textured shape.
 :func:`layout_quads` turns the placed lines into the quads' arrays, with no
 device.
+
+The ``solid`` font is the triangles of its glyphs (:meth:`~OpenGLContext.scenegraph.text.toolsfont.ToolsSolidFont.placed_vertices`),
+which :func:`solid_arrays` makes the arrays of a lit mesh from.  The ``bitmap`` font is white glyph quads at the pixel the text's origin
+projects to, with no depth test; :class:`BitmapText` makes them as the GL renderer does and records them as a draw of the frame, over the
+shader font's atlas as a device texture (:class:`~OpenGLContext.passes.webgpuoverlay.WebGPUFont`) with the overlay's program.
 """
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.backends.webgpu import pipelines
+from OpenGLContext.passes import webgpunodes
+from OpenGLContext.passes.shadersource import wgsl_source
+from OpenGLContext.render.device import PrimitiveTopology
+from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import meshdata
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
-__all__ = ['KEPT_LAYOUTS', 'PAGE_SIZE', 'TextPages', 'layout_quads']
+__all__ = ['KEPT_LAYOUTS', 'PAGE_SIZE', 'BitmapText', 'TextPages', 'anchor_of', 'bitmap_vertices', 'layout_quads', 'solid_arrays']
 
 #: The texels along a side of an atlas page.
 PAGE_SIZE = 1024
+
+#: The bitmap font's bindings: the viewport of the part (a block of a ring, so a dynamic offset), the atlas and its sampler.
+_GLYPH_GROUP = (
+    rhi.BindingLayout(0, 'uniform', 'vertex', dynamic=True),
+    rhi.BindingLayout(1, 'texture', 'fragment'),
+    rhi.BindingLayout(2, 'sampler', 'fragment'),
+)
 
 #: How many laid-out texts are kept as vertex buffers.
 KEPT_LAYOUTS = 512
@@ -113,3 +130,142 @@ class TextPages:
             made.write(np.zeros((self.page_size, self.page_size, 4), np.uint8))
             self.textures.append(made)
         return self.textures[page]
+
+
+def solid_arrays(rows: np.ndarray) -> Optional[meshdata.ComposedArrays]:
+    """The arrays of a mesh of the solid font's triangles: ``rows`` are a normal and a position each, ``(n, 6)``; None where there are none."""
+    if not len(rows):
+        return None
+    rows = np.ascontiguousarray(rows, np.float32)
+    return meshdata.arrays(np.ascontiguousarray(rows[:, 3:6]), np.ascontiguousarray(rows[:, 0:3]), indices=np.arange(len(rows), dtype=np.uint32))
+
+
+def anchor_of(model_view: np.ndarray, projection: np.ndarray, width: float, height: float) -> Optional[tuple[float, float]]:
+    """Where the origin of a node placed by ``model_view`` falls in a viewport ``width`` by ``height``, in pixels from its lower left.
+
+    None where the origin is behind the eye (:meth:`~OpenGLContext.scenegraph.text.shaderfont.ShaderBitmapFont.anchor`'s rule).
+    """
+    clip = np.array((0.0, 0.0, 0.0, 1.0)) @ np.asarray(model_view, 'd') @ np.asarray(projection, 'd')
+    if clip[3] <= 1e-9:
+        return None
+    return ((clip[0] / clip[3] + 1.0) * 0.5 * float(width), (clip[1] / clip[3] + 1.0) * 0.5 * float(height))
+
+
+def bitmap_vertices(font: Any, text: str, x: float, y: float) -> np.ndarray:
+    """The glyph quads of ``text`` from its first line's lower left at ``(x, y)`` pixels, as the overlay's vertices (two triangles a character).
+
+    ``font`` is a :class:`~OpenGLContext.passes.webgpuoverlay.WebGPUFont`.  A character outside the atlas is drawn as ``?``, a newline starts
+    the next line 1.2 cells lower, and a vertex is ``x, y, u, v`` and white with a glyph's coverage as its alpha (the mask).
+    """
+    from OpenGLContext.ui.draw import STRIDE  # noqa: PLC0415 the overlay's vertex, kept with its use
+
+    rows: list[tuple[float, ...]] = []
+    cursor_x, cursor_y = x, y
+    width, height = float(font.char_width), float(font.char_height)
+    for char in text:
+        if char == '\n':
+            cursor_x, cursor_y = x, cursor_y - height * 1.2
+            continue
+        u0, v0, u1, v1 = font.glyph_uv(char)
+        left, right, bottom, top = cursor_x, cursor_x + width, cursor_y, cursor_y + height
+        for px, py, u, v in ((left, bottom, u0, v0), (right, bottom, u1, v0), (right, top, u1, v1),
+                             (left, bottom, u0, v0), (right, top, u1, v1), (left, top, u0, v1)):
+            rows.append((px, py, u, v, 1.0, 1.0, 1.0, 1.0, 1.0))
+        cursor_x += width
+    return np.array(rows, np.float32).reshape(-1, STRIDE)
+
+
+class BitmapText:
+    """The bitmap font's text as draws of a frame: one font atlas for each cell size, the overlay's program and a vertex buffer the frame's texts share.
+
+    :meth:`draw` stages a text's quads and answers the :class:`~OpenGLContext.passes.webgpunodes.NodeDraw` that records them, depth test off and
+    alpha blended, in the part's viewport.
+    """
+
+    def __init__(self, device: rhi.Device) -> None:
+        self.device = device
+        self.fonts: dict[int, Any] = {}
+        self.ring = webgpunodes.UniformRing(device, 16)
+        self._sampler = device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
+        self._pipelines: dict[tuple, rhi.Pipeline] = {}
+        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._buffer: Optional[rhi.Buffer] = None
+        self._capacity = 0
+        self._used = 0
+        self._serial = -1
+
+    def font(self, height: int) -> Optional[Any]:
+        """The atlas font (a :class:`~OpenGLContext.passes.webgpuoverlay.WebGPUFont`) for cells ``height`` pixels tall, None where the atlas is not available."""
+        from OpenGLContext.passes.webgpuoverlay import WebGPUFont  # noqa: PLC0415 the overlay's font, kept with its use
+
+        found = self.fonts.get(height)
+        if found is None:
+            made = WebGPUFont(self.device, height)
+            if not made.initialize():
+                return None
+            found = self.fonts[height] = made
+        return found
+
+    def stage(self, serial: int, data: np.ndarray) -> tuple[rhi.Buffer, int]:
+        """Write ``data`` (``(n, 9)`` floats) into the frame's vertex buffer: the buffer and the vertex it starts at.
+
+        A buffer that is too small is replaced by a larger one, and the draws already staged keep the one they were written to.
+        """
+        if serial != self._serial:
+            self._serial, self._used = serial, 0
+        stride = data.shape[1] * 4
+        if self._buffer is None or self._used + len(data) > self._capacity:
+            self._capacity = max(2 * self._capacity, self._used + len(data), 512)
+            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
+            self._used = 0
+        first = self._used
+        self._buffer.write(np.ascontiguousarray(data, np.float32), first * stride)
+        self._used += len(data)
+        return self._buffer, first
+
+    def pipeline(self, target: webgpunodes.NodeTarget) -> rhi.Pipeline:
+        key = (target.color_format, target.depth_format)
+        found = self._pipelines.get(key)
+        if found is None:
+            from OpenGLContext.passes import webgpuoverlay  # noqa: PLC0415 the overlay's program, kept with its use
+
+            state = PipelineState(topology=PrimitiveTopology.TRIANGLE_LIST, blend=BLEND_ALPHA)
+            found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
+                state, shader=wgsl_source('overlay.wgsl'), vertex_entry='overlay_vertex', fragment_entry='overlay_fragment',
+                vertex_layouts=(webgpuoverlay.VERTEX_LAYOUT,), bind_groups=(_GLYPH_GROUP,), color_format=target.color_format,
+                depth_format=target.depth_format))
+        return found
+
+    def group(self, pipeline: rhi.Pipeline, picture: rhi.Texture) -> rhi.BindGroup:
+        key = (pipeline, self.ring.buffer, picture)
+        found = self._groups.get(key)
+        if found is None:
+            if len(self._groups) > 32:
+                self._groups.clear()
+            found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
+                rhi.BufferBinding(0, self.ring.buffer, size=16), rhi.TextureBinding(1, picture), rhi.SamplerBinding(2, self._sampler)])
+        return found
+
+    def draw(self, serial: int, font: Any, text: str, anchor: tuple[float, float], viewport: tuple[int, int],
+             depth: float) -> Optional[webgpunodes.NodeDraw]:
+        """The draw of ``text`` with its first line's lower left at ``anchor`` pixels of a ``viewport``; None where there are no glyphs."""
+        atlas = self.font(int(font.cell[1]))
+        if atlas is None or not text:
+            return None
+        data = bitmap_vertices(atlas, text, anchor[0], anchor[1])
+        if not len(data):
+            return None
+        buffer, first = self.stage(serial, data)
+        self.ring.begin(serial)
+        block, offset = self.ring.add(np.array([viewport[0], viewport[1], 0, 0], np.float32).tobytes())
+        count = len(data)
+        picture = atlas.texture
+
+        def record(encoder: rhi.RenderPassEncoder, target: webgpunodes.NodeTarget) -> None:
+            pipeline = self.pipeline(target)
+            encoder.set_pipeline(pipeline)
+            encoder.set_bind_group(0, self.group(pipeline, picture), offsets=(offset,))
+            encoder.set_vertex_buffer(0, buffer)
+            encoder.draw(count, 1, 0, first_vertex=first)
+
+        return webgpunodes.NodeDraw(record, depth, blended=True)

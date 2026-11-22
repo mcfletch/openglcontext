@@ -1310,8 +1310,7 @@ the overlay, after the bloom composite.  A renderer that fails to build leaves t
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 256 by 192): a HUD of read-outs, a meter and a text block over a lit world, the same over an empty one, and a panel of a label, a focused
 button, a toggle and a slider over a modal scrim are within 2 of 255 (a mean of 0.02 to 0.4).  On the Radeon 8060S (1280 by 720, a HUD and a panel of 42 widgets, five alternating runs under the bench lock, median of
-the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of processor time.  A ``Text`` node of the ``texture`` font is drawn as before (:ref:`webgpu-window-system`);
-the polygon, solid, outline and bitmap fonts of a ``Text`` node are not drawn on WebGPU.
+the run medians): 3.15 ms on GL and 3.09 ms on WebGPU, with 2.37 and 2.24 ms of processor time.  A ``Text`` node is drawn in the fonts of :ref:`webgpu-text`.
 
 .. _webgpu-splats:
 
@@ -1364,6 +1363,27 @@ of one, several and a stepped set of values, with gradients and with no style; a
 a volume in a rendered texture and bloom) are within 2 of 255 with a mean under 0.45, except the bloom of a tone-mapped volume, whose halo is within 4 on 2% of the picture because the composite inverts a steep part of the tone curve.  The picks of eight scenes (25 points each) answer the same node and a depth within 1e-4.
 On the Radeon 8060S (1280 by 720, a ball of 128 voxels a side in a box 4 across about 6 from the camera, three alternating runs under the bench lock, median of the run medians): the default style 1.47 ms on GL and 1.04 ms on WebGPU,
 ``ToneMappedVolumeStyle`` 1.86 and 1.17 ms, ``ShadedVolumeStyle`` 1.62 and 1.17 ms, an isosurface 1.27 and 1.07 ms, a maximum projection 2.42 and 1.36 ms.  The GL figures include the copy of the depth buffer.
+
+.. _webgpu-text:
+
+Text
+^^^^
+
+A ``Text`` node chooses its font as a core-profile GL pass does (``FontProvider.getProviderFont`` with a shader-mode flag), so the formats a context draws are the same on both
+APIs: ``texture`` (the default), ``solid`` and ``bitmap``.  An ``outline`` or ``polygon`` format has no provider that a core-profile pass can run, and the text is drawn in the
+``texture`` font on both.  ``WebGPUPass.text_draws`` draws each:
+
+* ``texture``: Pillow draws each line into an atlas of lines (``webgputext.TextPages``), and each line is a quad over its ink, coloured and lit by the shape's material.
+* ``solid``: the font's glyph triangles (``ToolsSolidFont.placed_vertices``: rows of a normal and a position, each glyph placed by the layout's line offset and the advances before it, as
+  ``renderShader`` places them) are one lit mesh (``webgputext.solid_arrays``), kept while the string, the layout and the font's geometry are the same.  It is drawn with the shape's material,
+  back faces culled (the winding follows a mirroring transform), blended in order with the other transparent shapes.  ``FontStyle3D``'s ``thickness``, ``renderFront``, ``renderBack`` and
+  ``renderSides`` are the font's, read when a character's geometry is first built, so a style that changes afterwards reaches the characters not yet drawn.  A ``ScreenFontStyle`` text is
+  placed in pixels facing the screen.
+* ``bitmap``: white glyph quads of the shader font's atlas in pixels of the part's viewport, from the pixel the node's origin projects to (``webgputext.anchor_of``), upright at the atlas's own
+  size, with no depth test, blended in order with the transparent shapes (``webgputext.BitmapText``).  A node behind the eye draws nothing.  The overlay's program and vertex layout are used.
+
+Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 192 by 128): nine scenes (solid text, extruded and turned, in two lines, in a mirrored group, in the screen style; bitmap text, behind a box, of a larger size; an outline font)
+match: the solid and outline scenes within 1 of 255 (a mean under 0.02) and the bitmap scenes identical but for the box edge.
 
 .. _webgpu-gaps:
 

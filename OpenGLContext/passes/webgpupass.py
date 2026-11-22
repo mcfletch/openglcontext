@@ -764,6 +764,9 @@ class WebGPUPass:
         self._transmission_mode: Optional[str] = None
         self._backdrop: Optional[webgpuglass.Backdrop] = None
         self._reading_backdrop: Optional[webgpuglass.Backdrop] = None
+        #: The bitmap font's glyph quads of the frame, and the size of the part being planned.
+        self._bitmap_text: Optional[webgputext.BitmapText] = None
+        self._part_size = (1, 1)
         #: The depth texture of the colour pass being encoded where it holds the depth read-only, for the draws that sample it.
         self._reading_depth: Optional[rhi.Texture] = None
         self._no_backdrop: Optional[rhi.Texture] = None
@@ -1199,6 +1202,7 @@ class WebGPUPass:
         self._mappings = None
         self._groups.clear()
         self._pages = None
+        self._bitmap_text = None
         self._layouts.clear()
         self._maps = None
         self._bloom = None
@@ -1560,6 +1564,7 @@ class WebGPUPass:
         projection, model_view = self.camera(context, None, platform)
         self._projection = projection
         size = window if part is None else (part.rect[2], part.rect[3])
+        self._part_size = (int(size[0]), int(size[1]))
         shown = tonemapping.display(context, scene)
         chosen = renderoptions.choice(context, 'lighting', renderoptions.default_lighting())
         lighting.use(chosen)
@@ -3419,10 +3424,12 @@ class WebGPUPass:
 
     def text_draws(self, device: rhi.Device, shape: Any, model_view: np.ndarray, head: Optional[bytes] = None,
                    static: Optional[_Static] = None, path: Any = None, world: Optional[np.ndarray] = None) -> list[_Draw]:
-        """A Text node's draws, one for each atlas page its lines are on; none where it has no ink.
+        """A Text node's draws: one for each atlas page of the texture font's lines, the solid font's triangles as one lit mesh and the bitmap font's glyphs as one draw; none where it has no ink.
 
         ``head`` is the matrices of ``model_view`` as the frame's batch made them, which a screen-space text replaces with its own.
-        The draws carry the state of the frame's LocalFog and ClipPlanes that reach ``path``, as a lit shape's do.
+        The draws carry the state of the frame's LocalFog and ClipPlanes that reach ``path``, as a lit shape's do.  The fonts of the
+        outline and polygon formats are not drawn by a core-profile GL pass either, and the font providers give a text of those formats
+        the texture font here as they do there.
         """
         from OpenGLContext.passes import pbrpass
         from OpenGLContext.scenegraph import layout
@@ -3434,15 +3441,19 @@ class WebGPUPass:
         provider, font, lines = cached or geometry.compile(mode=mode)
         if not (provider and font and lines):
             return []
-        if not isinstance(font, pillowfont.PillowTextFont):
-            self.note('font:%s' % provider.format,
-                      'the %r font is not drawn on WebGPU; only the texture font is' % provider.format)
-            return []
         style = geometry.effectiveFontStyle()
         width, height = self.context.windowsystem.drawableSize()
         if getattr(style, 'screen', False):
             model_view = layout.screen_modelview(model_view, self._projection, (width, height))
             head = None
+        if provider.format == 'solid' and hasattr(font, 'placed_vertices'):
+            return self.solid_text_draws(device, shape, font, lines, style, model_view, head, static, path, world, mode)
+        if provider.format == 'bitmap' and hasattr(font, 'cell'):
+            return self.bitmap_text_draws(device, font, lines, model_view)
+        if not isinstance(font, pillowfont.PillowTextFont):
+            self.note('font:%s' % provider.format,
+                      'the %r font is not drawn on WebGPU' % provider.format)
+            return []
         if self._pages is None:
             self._pages = webgputext.TextPages(device)
         pages = self._pages
@@ -3486,6 +3497,50 @@ class WebGPUPass:
             each.may_cast = False
             each.features = features
         return draws
+
+    def solid_text_draws(self, device: rhi.Device, shape: Any, font: Any, lines: Any, style: Any, model_view: np.ndarray, head: Optional[bytes],
+                         static: Optional[_Static], path: Any, world: Optional[np.ndarray], mode: Any) -> list[_Draw]:
+        """The solid font's text as one lit mesh of its glyphs' triangles, drawn with the shape's material, back faces culled as the GL pass culls them."""
+        from OpenGLContext.passes import pbrpass
+
+        geometry = shape.geometry
+        key = ('solid', font, font.prepare(lines), tuple((line.base, x, y) for line, x, y in font.layout(lines, style, mode=mode)))
+        found = self._layouts.get(key)
+        if found is None:
+            arrays = webgputext.solid_arrays(font.placed_vertices(lines, style, mode=mode))
+            found = self._layouts[key] = [] if arrays is None else [(0, _Mesh(device, arrays))]
+            while len(self._layouts) > webgputext.KEPT_LAYOUTS:
+                self._layouts.popitem(last=False)
+        else:
+            self._layouts.move_to_end(key)
+        if not found:
+            return []
+        appearance = shape.appearance or None
+        factors = pbrpass._material_factors(pbrpass.drawn_material(appearance, geometry))
+        tail = webgpuscene.object_tail(factors, self.opacity(appearance), 0, False)
+        features = 0
+        if self._sources and path is not None and static is not None:
+            tail, _planes, features = self.stated_tail(tail, static, shape, path, world)
+        block = (webgpuscene.matrix_bytes(model_view) + webgpuscene.normal_matrix_bytes(model_view) if head is None else head) + tail
+        assert len(block) == webgpuscene.OBJECT_BYTES
+        mirrored = bool(np.linalg.det(np.asarray(model_view, dtype=np.float64)[:3, :3]) < 0.0)
+        draw = _Draw(found[0][1], block, self.resources_for(device, {}), 'back', webgpuscene.turned_front_face('ccw', mirrored != self._flip_winding),
+                     True, float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2]), mapping=webgpuscene.mapping_bytes(texturemapping.IDENTITY))
+        draw.may_cast = False
+        draw.features = features
+        return [draw]
+
+    def bitmap_text_draws(self, device: rhi.Device, font: Any, lines: Any, model_view: np.ndarray) -> list[_Draw]:
+        """The bitmap font's text as white glyph quads at the pixel the node's origin projects to, drawn with no depth test (the GL renderer's own layout)."""
+        if self._bitmap_text is None:
+            self._bitmap_text = webgputext.BitmapText(device)
+        width, height = self._part_size
+        anchor = webgputext.anchor_of(model_view, self._projection, width, height)
+        if anchor is None:
+            return []
+        depth = float((np.array((0.0, 0.0, 0.0, 1.0)) @ model_view)[2])
+        drawn = self._bitmap_text.draw(self._frames, font, '\n'.join(line.base for line in lines), anchor, (width, height), depth)
+        return [] if drawn is None else [self.node_draw(drawn, False)]
 
     @staticmethod
     def opacity(appearance: Any) -> float:

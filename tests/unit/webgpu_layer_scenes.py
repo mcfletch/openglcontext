@@ -683,6 +683,79 @@ def lines_beside_a_group_with_a_state():
     return local_state_document(b"<Group>" + FOG + PLANE + LINES + b"</Group><Transform translation='0 -3 0'>" + LINES + b"</Transform>")
 
 
+# -- the fonts of a Text node ---------------------------------------------------------------------------
+
+def words(string, style, colour=(0.9, 0.6, 0.2), **named):
+    from OpenGLContext.scenegraph.text.text import Text
+
+    material = basenodes.Material(diffuseColor=colour, emissiveColor=tuple(0.15 * each for each in colour), specularColor=(0.5, 0.5, 0.5), shininess=0.4)
+    return basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=Text(string=string, fontStyle=style, **named))
+
+
+def text_view():
+    return basenodes.Viewpoint(position=(0, 0, 7), fieldOfView=0.8)
+
+
+def text_light():
+    return basenodes.DirectionalLight(direction=(-0.3, -0.5, -1.0), intensity=1.2)
+
+
+def solid_text():
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.6, -0.5, 0), children=[words(['Hello'], basenodes.FontStyle3D(size=1.6))])]
+
+
+def extruded_text():
+    style = basenodes.FontStyle3D(size=1.6, thickness=0.5, renderSides=1, renderBack=1)
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.6, -0.5, 0), rotation=(0, 1, 0, 0.5), children=[words(['Wgpu'], style)])]
+
+
+def solid_text_in_lines():
+    style = basenodes.FontStyle3D(size=1.0, justify=['MIDDLE', 'MIDDLE'], spacing=1.3)
+    return [text_view(), text_light(), words(['two', 'lines'], style, colour=(0.3, 0.7, 0.9))]
+
+
+def solid_text_in_a_mirrored_group():
+    return [text_view(), text_light(), basenodes.Transform(translation=(2.4, -0.5, 0), scale=(-1, 1, 1), children=[words(['Flip'], basenodes.FontStyle3D(size=1.6))])]
+
+
+def solid_text_with_the_screen_style():
+    style = basenodes.ScreenFontStyle(pointSize=48, format='solid')
+    return [text_view(), text_light(), basenodes.Transform(translation=(-1.5, 0, 0), children=[words(['Screen'], style)])]
+
+
+def bitmap_text():
+    return [text_view(), basenodes.Transform(translation=(-1.0, 0.5, 0), children=[words(['Bitmap 123', 'second line'], basenodes.FontStyle(format='bitmap', size=1.0))])]
+
+
+def bitmap_text_behind_a_box():
+    """A bitmap font draws with no depth test, so it shows through the box in front of it."""
+    box = basenodes.Transform(translation=(0, 0, 2.0), children=[lit(basenodes.Box(size=(3.0, 2.0, 0.5)), (0.3, 0.5, 0.7))])
+    return [text_view(), text_light(), box, basenodes.Transform(translation=(-1.2, 0, -1.0), children=[words(['hidden?'], basenodes.FontStyle(format='bitmap', size=1.0))])]
+
+
+def bitmap_text_of_a_larger_size():
+    return [text_view(), basenodes.Transform(translation=(-2.0, -0.3, 0), children=[words(['Big'], basenodes.FontStyle(format='bitmap', size=3.0))])]
+
+
+def outline_text():
+    """GL's core profile has no outline font; the text is drawn in the texture font, as it is on WebGPU."""
+    return [text_view(), text_light(), basenodes.Transform(translation=(-2.2, -0.4, 0), children=[words(['Outline'], basenodes.FontStyle(format='outline', size=1.2))])]
+
+
+TEXT = {
+    'solid text': solid_text,
+    'extruded solid text': extruded_text,
+    'solid text in two lines': solid_text_in_lines,
+    'solid text in a mirrored group': solid_text_in_a_mirrored_group,
+    'solid text of the screen style': solid_text_with_the_screen_style,
+    'bitmap text': bitmap_text,
+    'bitmap text behind a box': bitmap_text_behind_a_box,
+    'bitmap text of a larger size': bitmap_text_of_a_larger_size,
+    'outline text': outline_text,
+}
+TEXT_SIZE = (192, 128)
+
+
 SCENE_FOG = b"<Fog color='0 0 1' visibilityRange='14'/>"
 
 
@@ -728,6 +801,7 @@ SCENES.update(OVERLAY)
 SCENES.update(SPLATS)
 SCENES.update(LOCAL_STATE)
 SCENES.update(PARTICLES)
+SCENES.update(TEXT)
 DEFINITIONS = {name: {'ibl': 'off', 'shadowCascades': 2} for name in SCENES}
 DEFINITIONS['splats in bloom'] = {'ibl': 'off', 'bloom': True}
 DEFINITIONS['splats in bloom with the hill curve'] = {'ibl': 'off', 'bloom': True, 'toneMapping': 'aces_hill'}
@@ -736,3 +810,4 @@ DEFINITIONS['terrain with the hill curve'] = {'ibl': 'off', 'toneMapping': 'aces
 SCENES['terrain with the hill curve'] = two_layers
 DEFINITIONS['terrain at a stronger exposure'] = {'ibl': 'off', 'exposure': 2.0}
 SCENES['terrain at a stronger exposure'] = two_layers
+SIZES.update({name: TEXT_SIZE for name in TEXT})
