@@ -371,3 +371,13 @@ class TestPrimitiveMode:
 
     def test_the_mode_and_from_mode_are_inverses(self):
         assert all(PrimitiveTopology.from_mode(topology.mode) is topology for topology in PrimitiveTopology)
+
+
+class TestIndexComponentType:
+    def test_each_width_has_the_number_a_geometry_names_it_by(self):
+        assert [(fmt, fmt.component_type) for fmt in device.IndexFormat] == [
+            (device.IndexFormat.UINT16, 5123), (device.IndexFormat.UINT32, 5125)]
+
+    def test_the_type_and_from_component_type_are_inverses(self):
+        assert all(device.IndexFormat.from_component_type(fmt.component_type) is fmt
+                   for fmt in device.IndexFormat)

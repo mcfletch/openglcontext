@@ -216,6 +216,26 @@ class TestIntrospection:
         assert first == second and len(calls) == 1
 
 
+class TestNamesAndOffsets:
+    BLOCK_FRAGMENT = (
+        '#version 330 core\nout vec4 colour;\n'
+        'layout(std140) uniform Pair { vec4 first; float second; float third[2]; };\n'
+        'void main() { colour = first + vec4(second + third[1]); }\n')
+
+    def test_the_active_attribute_names_are_the_ones_the_program_reads(self, backend):
+        program = backend.create_program(description(), attributes={'aOther': 4})
+        assert sorted(programs.attribute_names(program.id)) == ['aOther', 'aTexCoord']
+
+    def test_block_member_offsets_follow_std140_and_a_missing_name_is_left_out(self, backend):
+        program = backend.create_program(description(fragment=self.BLOCK_FRAGMENT))
+        found = programs.uniform_offsets(program.id, ['first', 'second', 'third[0]', 'missing'])
+        assert found == {'first': 0, 'second': 16, 'third[0]': 32}
+
+    def test_a_program_with_none_of_the_names_answers_nothing(self, backend):
+        program = backend.create_program(description())
+        assert programs.uniform_offsets(program.id, ['nothing']) == {}
+
+
 class TestValidating:
     def test_a_program_valid_against_the_state_validates(self, backend, api):
         program = backend.create_program(description())

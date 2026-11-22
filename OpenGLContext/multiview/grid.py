@@ -254,7 +254,6 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
 
     def _drawShader(self, mode: Any, rows: np.ndarray) -> None:
         """The lines through the pass's per-vertex-colour line program."""
-        from OpenGL import GL as gl
         from OpenGLContext.render import resources
         from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
         from OpenGLContext.scenegraph.vertexsemantics import LOC_COLOR, LOC_POSITION

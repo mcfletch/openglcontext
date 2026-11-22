@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
+from OpenGLContext import backends
+
 __all__ = ['ALLOCATIONS', 'COMPILES', 'StillFrameWork', 'FrameWork', 'UPLOADS',
            'check_still_frame', 'counting_gl', 'still_frame_work']
 
@@ -143,13 +145,9 @@ _COUNTING = threading.Lock()
 @contextlib.contextmanager
 def _counted(names: Iterable[str]) -> Iterator[FrameWork]:
     """The replacement and restoration :func:`counting_gl` makes."""
-    from OpenGL import GL
     work = FrameWork()
     counts, sites = work.calls, work.sites
-    bindings = [GL]
-    es = sys.modules.get('OpenGL.GLES3')
-    if es is not None:
-        bindings.append(es)
+    bindings = backends.bindings()
     originals: dict[int, tuple[str, Any]] = {}
     for binding in bindings:
         for name in names:

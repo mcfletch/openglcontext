@@ -44,9 +44,6 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CCW, GL_TRIANGLE_STRIP, GL_VIEWPORT, glGetIntegerv,
-)
 from pydispatch import dispatcher
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3d
@@ -378,7 +375,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             # writes the same map in any order. The map's size is whichever
             # the pass bound: the cascades', a spot light's or a cube face's.
             vao = self._unordered(count)
-            viewport = tuple(float(value) for value in glGetIntegerv(GL_VIEWPORT)[2:4])
+            viewport = tuple(float(value) for value in render_state.viewport()[2:4])
         else:
             vao = self._ordered(packed, modelview, bool(projection[3, 3] == 0.0), count)
             viewport = tuple(float(value) for value in mode.viewport[2:4])

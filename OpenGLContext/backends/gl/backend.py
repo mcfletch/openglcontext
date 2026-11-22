@@ -9,7 +9,7 @@ from OpenGL.error import GLError
 from OpenGLContext.backends.common.driver import read_report
 from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gl import (
-    depthprobe, dialect, draws, extensions, immediate, programs, resources, shaders, targets, uniforms,
+    depthprobe, dialect, draws, extensions, immediate, programs, resources, shaders, statereport, targets, uniforms,
 )
 from OpenGLContext.render.capabilities import DriverReport
 
@@ -46,6 +46,7 @@ class GLBackend:
     set_srgb_framebuffer = staticmethod(immediate.set_srgb_framebuffer)
 
     list_extensions = staticmethod(extensions.list_extensions)
+    read_state = staticmethod(statereport.read_state)
     list_glu_extensions = staticmethod(extensions.list_glu_extensions)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
@@ -106,6 +107,8 @@ class GLBackend:
     attribute_location = staticmethod(programs.KIT.attribute_location)
     dispatch_compute = staticmethod(programs.KIT.dispatch_compute)
     info_log = staticmethod(programs.KIT.info_log)
+    attribute_names = staticmethod(programs.KIT.attribute_names)
+    uniform_offsets = staticmethod(programs.KIT.uniform_offsets)
     memory_barrier = staticmethod(programs.KIT.memory_barrier)
 
     #: The target calls, over this API's binding.

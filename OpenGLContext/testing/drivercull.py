@@ -193,7 +193,7 @@ def second_window_green(frames: int = FRAMES) -> tuple[int, str]:
     The first window stays open while the second draws: the second window's
     frames are the ones the affected driver draws with its culled variant.
     """
-    from OpenGL.GL import GL_RENDERER, glGetString  # noqa: PLC0415 imported for the child alone
+    from OpenGLContext.render.capabilities import RenderCapabilities  # noqa: PLC0415 imported for the child alone
     from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 opens windows
     with scene_context(solid_cone_scene(), renderer='vrml97') as first:
         drawn_image(first)
@@ -203,7 +203,7 @@ def second_window_green(frames: int = FRAMES) -> tuple[int, str]:
                 green = int(drawn_image(second)[48, 48, 1])
             second.setCurrent()
             try:
-                renderer = (glGetString(GL_RENDERER) or b'').decode('ascii', 'replace')
+                renderer = RenderCapabilities.detect(backend=second.backend).renderer
             finally:
                 second.unsetCurrent()
     return green, renderer

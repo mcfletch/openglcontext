@@ -27,16 +27,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, NamedTuple, Optional
 
-from OpenGL.GL import (
-    GL_ACTIVE_ATTRIBUTES, GL_TRIANGLES, GL_UNSIGNED_SHORT,
-    glDrawArrays, glDrawElements, glGetActiveAttrib, glGetProgramiv,
-)
-
 from OpenGLContext import contextresources
 from OpenGLContext.multiview.strategy import draw_arrays, draw_elements
-from OpenGLContext.render import resources
+from OpenGLContext.render import programs, resources
 from OpenGLContext.render.capabilities import RenderCapabilities
-from OpenGLContext.render.device import VertexFormat
+from OpenGLContext.render.device import IndexFormat, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import vertexsemantics, x3dglsl
 from OpenGLContext.scenegraph.shadergeometry import (
     SHARED_LAYOUT, get_or_build_vao,
@@ -160,9 +155,9 @@ class GeometryArrays(object):
         self,
         arrays: dict[str, VertexArray],
         count: int,
-        draw_mode: int = GL_TRIANGLES,
+        draw_mode: int = PrimitiveTopology.TRIANGLE_LIST.mode,
         indices: Optional[Any] = None,
-        index_type: int = GL_UNSIGNED_SHORT,
+        index_type: int = IndexFormat.UINT16.component_type,
         named: Iterable[NamedArray] = (),
     ) -> None:
         self.arrays = arrays
@@ -193,9 +188,9 @@ class GeometryArrays(object):
     def separate(
         cls,
         count: int,
-        draw_mode: int = GL_TRIANGLES,
+        draw_mode: int = PrimitiveTopology.TRIANGLE_LIST.mode,
         indices: Optional[Any] = None,
-        index_type: int = GL_UNSIGNED_SHORT,
+        index_type: int = IndexFormat.UINT16.component_type,
         named: Iterable[NamedArray] = (),
         **buffers: Any
     ) -> 'GeometryArrays':
@@ -224,9 +219,9 @@ class GeometryArrays(object):
         buffer: Any,
         vertex_format: dict[str, int],
         count: int,
-        draw_mode: int = GL_TRIANGLES,
+        draw_mode: int = PrimitiveTopology.TRIANGLE_LIST.mode,
         indices: Optional[Any] = None,
-        index_type: int = GL_UNSIGNED_SHORT,
+        index_type: int = IndexFormat.UINT16.component_type,
     ) -> 'GeometryArrays':
         """One buffer holding every attribute, at the offsets ``vertex_format``
         gives (see ``shadergeometry.VertexFormat``)."""
@@ -356,12 +351,7 @@ _CHECKED: set = set()
 
 def program_inputs(program: int) -> Iterable[str]:
     """The attribute names ``program`` actually reads."""
-    count = int(glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES) or 0)
-    for index in range(count):
-        name, _size, _type = glGetActiveAttrib(program, index)
-        if isinstance(name, bytes):
-            name = name.decode('ascii', 'replace')
-        yield name
+    yield from programs.attribute_names(program)
 
 
 def report_missing_inputs(

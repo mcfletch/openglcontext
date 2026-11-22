@@ -44,15 +44,26 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib
 import os
 import socket
 import sys
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any, NoReturn, Optional
+from typing import Any, NoReturn, Optional, cast
 
 from OpenGLContext import backends, contextresources, renderoptions
 from OpenGLContext.render import backend as render_backend
+
+
+def _gl_backend() -> render_backend.GLFamilyBackend:
+    """The desktop GL backend, which a test context's probes of its own context go through."""
+    return cast(render_backend.GLFamilyBackend, backends.for_api('gl'))
+
+
+def _gl() -> Any:
+    """The binding the desktop GL backend draws through."""
+    return backends.binding('gl')
 
 #: The profile names :func:`hidden_window` accepts. ``'core'`` is the profile
 #: the shader passes want; ``'compatibility'`` additionally has the
@@ -365,9 +376,9 @@ def _check_compatibility(glfw: Any, window: Any) -> None:
     surfaces much later as an unrelated GL error. ``GL_LIGHTING`` is the cheapest
     thing to ask about, so ask.
     """
-    from OpenGL.GL import GL_LIGHTING, glIsEnabled
+    gl = _gl()
     try:
-        glIsEnabled(GL_LIGHTING)
+        gl.glIsEnabled(gl.GL_LIGHTING)
     except Exception as err:
         glfw.destroy_window(window)
         raise GLUnavailable(
@@ -452,8 +463,7 @@ def color_buffer_attachment() -> Any:
     ``GL_COLOR_ATTACHMENT0``, since it is a framebuffer object. A test asking
     the framebuffer about its own colour buffer has to name the right one.
     """
-    from OpenGL import GL as gl
-
+    gl = _gl()
     if _BACKEND == 'cgl':
         return gl.GL_COLOR_ATTACHMENT0
     return gl.GL_BACK_LEFT
@@ -495,7 +505,7 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
                 hints: Mapping[str, int] | None) -> Iterator[Any]:
     """A CGL context with an offscreen target bound, current for the body."""
     try:
-        from OpenGL import CGL
+        from OpenGLContext.backends.windowing import cgl as cgl_binding
     except ImportError as err:                     # pragma: no cover - old PyOpenGL
         raise GLUnavailable('this PyOpenGL has no CGL: %s' % (err,)) from err
     cgl_profile = cgl_profile_for(profile, version)
@@ -504,8 +514,8 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
     # The pixel format is not what a caller reads back from: with no drawable
     # there is nothing behind it, and the target below is the framebuffer that
     # answers.  So a request for no alpha has to reach the target's own format.
-    from OpenGL import GL as gl
-    color_format = gl.GL_RGB8 if sizes.get('alpha_size') == 0 else gl.GL_RGBA8
+    CGL = cgl_binding.CGL
+    color_format = cgl_binding.RGB8 if sizes.get('alpha_size') == 0 else cgl_binding.RGBA8
     try:
         with CGL.headless_context(profile=cgl_profile, **sizes) as context:
             target = CGL.OffscreenTarget(width, height, color_format=color_format)
@@ -533,7 +543,7 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
     # The binding alone is asked about: an engine module that fails to import
     # where the binding is here is a defect, not a machine without EGL.
     try:
-        import OpenGL.EGL
+        importlib.import_module('OpenGLContext.backends.windowing.egl')  # only the availability of the binding is asked
     except ImportError as err:
         raise GLUnavailable('no EGL here: %s' % (err,)) from err
     from OpenGLContext.windowsystem.egl import EGLContextError, PbufferContext
@@ -614,7 +624,7 @@ def offscreen_window(title: str = 'OpenGLContext test',
     if api != 'gl':
         raise GLUnavailable('the %r offscreen backend makes desktop GL contexts only, '
                             'not api=%r' % (backend, api))
-    from OpenGL.WGL import offscreen
+    from OpenGLContext.backends.windowing.wgl import offscreen
 
     missing = offscreen.available('legacy' if profile == 'any' else profile)
     if missing:
@@ -742,12 +752,11 @@ def release_foreign_context() -> bool:
     The context let go of belongs to whatever opened it, and that owner is done
     with it: a test window is made between tests, not during one.
     """
-    from OpenGL import platform
-
+    backend = _gl_backend()
     try:
-        if not platform.PLATFORM.GetCurrentContext():
+        if not backend.context_key():
             return False
-        return bool(platform.PLATFORM.releaseCurrentContext())
+        return bool(backend.release_current_context())
     except Exception:                   # pragma: no cover - no GL at all
         return False
 
@@ -816,7 +825,7 @@ def release_current() -> None:
     """
     if windowing() == 'offscreen':
         if offscreen_backend() == 'egl':
-            from OpenGL import EGL
+            from OpenGLContext.backends.windowing.egl import EGL
 
             # The display to let go of is the one this thread is drawing
             # through; with nothing current there is nothing to release.
@@ -825,8 +834,7 @@ def release_current() -> None:
                 EGL.eglMakeCurrent(display, EGL.EGL_NO_SURFACE,
                                    EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
             return
-        from OpenGL import WGL
-        from OpenGL.raw.WGL._types import HDC, HGLRC
+        from OpenGLContext.backends.windowing.wgl import HDC, HGLRC, WGL
 
         WGL.wglMakeCurrent(HDC(0), HGLRC(0))
         return
@@ -881,13 +889,11 @@ def describe_gl() -> GLDescription | None:
     if _DESCRIPTION is None:
         try:
             with hidden_window('probe', profile='any'):
-                from OpenGL.GL import (
-                    GL_RENDERER, GL_VENDOR, GL_VERSION, glGetString,
-                )
+                gl = _gl()
                 _DESCRIPTION = GLDescription(
-                    vendor=_string(glGetString(GL_VENDOR)),
-                    renderer=_string(glGetString(GL_RENDERER)),
-                    version=_string(glGetString(GL_VERSION)),
+                    vendor=_string(gl.glGetString(gl.GL_VENDOR)),
+                    renderer=_string(gl.glGetString(gl.GL_RENDERER)),
+                    version=_string(gl.glGetString(gl.GL_VERSION)),
                 )
         except GLUnavailable:
             _DESCRIPTION = False

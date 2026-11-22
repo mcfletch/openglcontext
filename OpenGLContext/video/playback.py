@@ -28,8 +28,7 @@ import threading
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
-from OpenGL.error import GLError
-
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import TextureDescription, TextureFormat, TextureKind, TextureUsage
 
@@ -222,7 +221,7 @@ class Playback:
             if self.player.frame != self._shown:
                 self.target.copy_from(source)
                 self._shown = self.player.frame
-        except (RuntimeError, ValueError, GLError) as err:
+        except (RuntimeError, ValueError, render_backend.current_gl().api_error) as err:
             # pyopengl-video's VideoError is a RuntimeError, and a stream it
             # cannot parse is a ValueError.
             self._fail(str(err))

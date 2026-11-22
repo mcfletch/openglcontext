@@ -7,6 +7,7 @@ interface answers are compared with what the binding the backend was given repor
 import numpy as np
 import pytest
 
+from OpenGLContext import backends
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import capabilities, immediate
 from OpenGLContext.render.device import DeviceUnavailable, PolygonMode
@@ -209,3 +210,37 @@ class TestExtensionNames:
         from OpenGLContext.extensionmanager import ExtensionManager
 
         assert ExtensionManager(object()).listGL() == []
+
+
+class TestBindings:
+    def test_the_binding_of_an_api_is_the_module_its_backend_draws_through(self):
+        from OpenGL import GL, GLES3
+
+        assert backends.binding('gl') is GL
+        assert backends.binding('gles') is GLES3
+
+    def test_webgpu_has_no_binding_module(self):
+        with pytest.raises(ValueError, match='no binding module'):
+            backends.binding('webgpu')
+
+    def test_the_made_backends_are_listed(self):
+        from OpenGL import GL
+
+        backends.for_api('gl')
+        assert GL in backends.bindings()
+
+
+class TestStateReport:
+    def test_es_has_no_state_tables(self, backend):
+        if backend.api != 'gles':
+            pytest.skip('ES only')
+        with pytest.raises(DeviceUnavailable):
+            backend.read_state()
+
+    def test_a_compatibility_context_names_its_state(self):
+        reason = api_unavailable('gl')
+        if reason:
+            pytest.skip(reason)
+        with hidden_window('state', size=(16, 16), profile='compatibility', api='gl'):
+            found = render_backend.current_gl().read_state()
+        assert 'GL_VENDOR' in found and 'GL_COLOR_CLEAR_VALUE' in found and 'GL_LIGHTING' in found

@@ -33,6 +33,7 @@ __all__ = [
     'ProgramObject',
     'ProgramUniform',
     'attribute_location',
+    'attribute_names',
     'build_program',
     'create_program',
     'current_program',
@@ -42,6 +43,7 @@ __all__ = [
     'memory_barrier',
     'stage_description',
     'uniform_location',
+    'uniform_offsets',
     'use_program',
 ]
 
@@ -174,6 +176,8 @@ class ProgramBackend(Protocol):
     def dispatch_compute(self, x: int, y: int = 1, z: int = 1) -> None: ...
     def memory_barrier(self, barriers: MemoryBarrier) -> None: ...
     def info_log(self, program: int) -> str: ...
+    def attribute_names(self, program: int) -> list[str]: ...
+    def uniform_offsets(self, program: int, names: Sequence[str]) -> dict[str, int]: ...
 
 
 def stage_description(*stages: tuple[ShaderStage, str], label: str = '') -> ProgramDescription:
@@ -241,6 +245,19 @@ def uniform_location(program: int, name: str) -> int:
 def attribute_location(program: int, name: str) -> int:
     """The location of the vertex input ``name`` in the program named ``program``, or -1."""
     return _backend().attribute_location(program, name)
+
+
+def attribute_names(program: int) -> list[str]:
+    """The names of the vertex inputs the program named ``program`` reads, built-in ones included."""
+    return _backend().attribute_names(program)
+
+
+def uniform_offsets(program: int, names: Sequence[str]) -> dict[str, int]:
+    """The byte offset the driver gave each of ``names`` in its uniform block, in the program named ``program``.
+
+    A name the program has no active member for is left out; ``name[0]`` names an array's first element.
+    """
+    return _backend().uniform_offsets(program, names)
 
 
 def info_log(program: int) -> str:

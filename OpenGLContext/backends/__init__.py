@@ -13,10 +13,11 @@ Code outside this package reaches a backend through
 from __future__ import annotations
 
 import threading
+from typing import Any
 
 from OpenGLContext.render.backend import Backend
 
-__all__ = ['for_api']
+__all__ = ['binding', 'bindings', 'for_api']
 
 _BACKENDS: dict[str, Backend] = {}
 _LOCK = threading.Lock()
@@ -36,6 +37,21 @@ def for_api(api: str) -> Backend:
         if backend is None:
             backend = _BACKENDS[api] = _make(api)
     return backend
+
+
+def binding(api: str) -> Any:
+    """The binding module the GL-family backend of ``api`` draws through (``OpenGL.GL`` for ``'gl'``); ``ValueError`` for WebGPU, which has none."""
+    kit = getattr(for_api(api), 'resource_kit', None)
+    if kit is None:
+        raise ValueError('the %s backend draws through no binding module' % (api,))
+    return kit.api
+
+
+def bindings() -> list[Any]:
+    """The binding module each GL-family backend made so far draws through, as ``OpenGL.GL`` is desktop GL's."""
+    with _LOCK:
+        made = list(_BACKENDS.values())
+    return [kit.api for kit in (getattr(backend, 'resource_kit', None) for backend in made) if kit is not None]
 
 
 def _make(api: str) -> Backend:

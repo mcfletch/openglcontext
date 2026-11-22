@@ -46,6 +46,7 @@ class GLESBackend:
     set_srgb_framebuffer = staticmethod(immediate.set_srgb_framebuffer)
 
     list_extensions = staticmethod(extensions.list_extensions)
+    read_state = staticmethod(extensions.read_state)
     list_glu_extensions = staticmethod(extensions.list_glu_extensions)
 
     depth_probe = staticmethod(depthprobe.DepthProbe)
@@ -106,6 +107,8 @@ class GLESBackend:
     attribute_location = staticmethod(programs.KIT.attribute_location)
     dispatch_compute = staticmethod(programs.KIT.dispatch_compute)
     info_log = staticmethod(programs.KIT.info_log)
+    attribute_names = staticmethod(programs.KIT.attribute_names)
+    uniform_offsets = staticmethod(programs.KIT.uniform_offsets)
     memory_barrier = staticmethod(programs.KIT.memory_barrier)
 
     #: The target calls, over this API's binding.

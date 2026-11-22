@@ -446,7 +446,7 @@ class TestWhichPlatformsRenderWithoutAWindow:
 
     def test_no_egl_binding_is_a_reason(self, monkeypatch):
         monkeypatch.setattr(glcontext, 'offscreen_backend', lambda: 'egl')
-        monkeypatch.setitem(sys.modules, 'OpenGL.EGL', None)
+        monkeypatch.setitem(sys.modules, 'OpenGLContext.backends.windowing.egl', None)
         with pytest.raises(GLUnavailable, match='no EGL here'):
             with glcontext.offscreen_window('nope'):
                 pass                                   # pragma: no cover - never runs

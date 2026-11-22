@@ -577,14 +577,12 @@ OGC151 = [
 "OpenGLContext/backends/**" = ["OGC171"]
 # BEGIN graphics-api imports
 "OpenGLContext/atlas.py" = ["OGC171"]
-"OpenGLContext/debug/state.py" = ["OGC171"]
 "OpenGLContext/displaylist.py" = ["OGC171"]
 "OpenGLContext/doinchildmatrix.py" = ["OGC171"]
 "OpenGLContext/drawcube.py" = ["OGC171"]
 "OpenGLContext/frustum.py" = ["OGC171"]
 "OpenGLContext/move/viewplatform.py" = ["OGC171"]
 "OpenGLContext/multiview/grid.py" = ["OGC171"]
-"OpenGLContext/multiview/strategy.py" = ["OGC171"]
 "OpenGLContext/passes/_flat.py" = ["OGC171"]
 "OpenGLContext/passes/clippass.py" = ["OGC171"]
 "OpenGLContext/passes/fixedprojectors.py" = ["OGC171"]
@@ -599,9 +597,7 @@ OGC151 = [
 "OpenGLContext/scenegraph/cubemaptexture.py" = ["OGC171"]
 "OpenGLContext/scenegraph/extrusions.py" = ["OGC171"]
 "OpenGLContext/scenegraph/framed.py" = ["OGC171"]
-"OpenGLContext/scenegraph/gaussiansplats.py" = ["OGC171"]
 "OpenGLContext/scenegraph/gear.py" = ["OGC171"]
-"OpenGLContext/scenegraph/geometryarrays.py" = ["OGC171"]
 "OpenGLContext/scenegraph/grouping.py" = ["OGC171"]
 "OpenGLContext/scenegraph/hdrbackground.py" = ["OGC171"]
 "OpenGLContext/scenegraph/ifscompiler.py" = ["OGC171"]
@@ -643,11 +639,7 @@ OGC151 = [
 "OpenGLContext/scenegraph/vegetation/billboards.py" = ["OGC171"]
 "OpenGLContext/scenegraph/vegetation/clumps.py" = ["OGC171"]
 "OpenGLContext/scenegraph/volumedata.py" = ["OGC171"]
-"OpenGLContext/testing/drivercull.py" = ["OGC171"]
 "OpenGLContext/testing/esreadback.py" = ["OGC171"]
-"OpenGLContext/testing/glcontext.py" = ["OGC171"]
-"OpenGLContext/testing/stillframe.py" = ["OGC171"]
-"OpenGLContext/video/playback.py" = ["OGC171"]
 # END graphics-api imports
 
 # uv decides whether its cached metadata for a source tree is still current

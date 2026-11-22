@@ -17,6 +17,8 @@ import functools
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Optional
 
+import numpy as np
+
 from OpenGLContext.render.device import ProgramDescription, ShaderStage
 from OpenGLContext.render.programs import MemoryBarrier, ProgramAttribute, ProgramError, ProgramUniform
 
@@ -159,6 +161,27 @@ class ProgramKit:
     def info_log(self, program: int) -> str:
         """The driver's log of the program named ``program``."""
         return _text(self.api.glGetProgramInfoLog(program))
+
+    def attribute_names(self, program: int) -> list[str]:
+        """The names of the vertex inputs the program named ``program`` reads."""
+        api = self.api
+        names = []
+        for index in range(int(api.glGetProgramiv(program, api.GL_ACTIVE_ATTRIBUTES) or 0)):
+            names.append(_text(api.glGetActiveAttrib(program, index)[0]))
+        return names
+
+    def uniform_offsets(self, program: int, names: Sequence[str]) -> dict[str, int]:
+        """The byte offset of each of ``names`` in its uniform block; a name with no active member is left out."""
+        api = self.api
+        indices = np.zeros(len(names), np.uint32)
+        api.glGetUniformIndices(program, len(names), list(names), indices)
+        present = [(name, int(index)) for name, index in zip(names, indices) if int(index) != int(api.GL_INVALID_INDEX)]
+        if not present:
+            return {}
+        offsets = np.zeros(len(present), np.int32)
+        api.glGetActiveUniformsiv(
+            program, len(present), np.array([index for _name, index in present], np.uint32), api.GL_UNIFORM_OFFSET, offsets)
+        return {name: int(offset) for (name, _index), offset in zip(present, offsets)}
 
     def memory_barrier(self, barriers: MemoryBarrier) -> None:
         """Make what compute programs wrote visible to the commands ``barriers`` names."""

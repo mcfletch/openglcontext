@@ -110,6 +110,9 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
         """A function ``set(location, value)`` for loose uniforms of the GLSL type ``kind``."""
 
 
+    def read_state(self) -> dict[str, Any]:
+        """The named state variables of the current context, for :class:`OpenGLContext.debug.state.State`; :class:`~OpenGLContext.render.device.DeviceUnavailable` where the API has no such tables."""
+
     def list_extensions(self) -> list[bytes]:
         """The names of the extensions the current context lists."""
 
