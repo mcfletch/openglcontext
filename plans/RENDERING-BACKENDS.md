@@ -486,6 +486,17 @@ ES context.
 
 Shape of the work:
 
+- First step, in PyOpenGL: remove the hack that lets desktop `OpenGL.GL` run on an ES context.
+  `615ed1cf` ("images: no pixel-store byte-order calls on an ES context") makes
+  `images.setupDefaultTransferMode` ask `glGetString(GL_VERSION)` on every image call and skip
+  the byte-order state on ES. Only the desktop image wrappers (`OpenGL/GL/images.py`) call it;
+  `OpenGL/GLES2/images.py` does not, so a backend on `OpenGL.GLES3` never reaches it, and the
+  extra `glGetString` is a cost on every desktop `glReadPixels` and `glTexImage*`. It is reverted
+  together with `tests/gles/test_gl_images_on_es.py` and its `RELEASE-NOTES-4.0.md` entry, once no
+  engine path calls `OpenGL.GL` with an ES context current (`tools/gl_surface.py` reports 0 for
+  the ES run, and the ES suite passes with the desktop library hidden), and before PyOpenGL 4.0.0
+  is released. Until then the commit stays, because the engine's ES path still goes through
+  `OpenGL.GL` and the stale `GL_INVALID_ENUM` it prevents would return.
 - A single module alias chosen once, at context creation: the engine's GL names come from
   `OpenGL.GL` for `api='gl'` and from `OpenGL.GLES3` for `api='gles'`, so a desktop-only
   call written in an ES code path is an import error, not a run-time `GL_INVALID_ENUM`.
