@@ -37,6 +37,9 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage
+
 log = logging.getLogger(__name__)
 
 __all__ = ['GPUSkeleton', 'compute_is_available', 'compute_skeleton_is_enabled']
@@ -126,47 +129,40 @@ def reset_capability_cache() -> None:
 class _Buffer:
     """One shader-storage buffer, grown rather than reallocated per frame."""
 
-    __slots__ = ('name', 'capacity', 'binding')
+    __slots__ = ('buffer', 'binding')
 
     def __init__(self, binding: int) -> None:
-        from OpenGL.GL import glGenBuffers
-        self.name = int(glGenBuffers(1))
-        self.capacity = 0
+        self.buffer = resources.create_buffer(BufferUsage.STORAGE, hint=BufferHint.DYNAMIC)
         self.binding = binding
 
+    @property
+    def name(self) -> int:
+        """The GL name of the buffer."""
+        return int(self.buffer.id)
+
+    @property
+    def capacity(self) -> int:
+        """The bytes the buffer holds."""
+        return int(self.buffer.size)
+
     def reserve(self, size: int) -> None:
-        from OpenGL.GL import (
-            GL_DYNAMIC_DRAW, GL_SHADER_STORAGE_BUFFER, glBindBuffer, glBufferData,
-        )
-        if size <= self.capacity:
+        if size <= self.buffer.size:
             return
-        self.capacity = max(size, self.capacity * 2)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self.name)
-        glBufferData(GL_SHADER_STORAGE_BUFFER, self.capacity, None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0)
+        self.buffer.replace(size=max(size, self.buffer.size * 2))
 
     def write(self, data: np.ndarray) -> None:
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BUFFER, glBindBuffer, glBufferSubData,
-        )
         raw = np.ascontiguousarray(data)
         self.reserve(raw.nbytes)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self.name)
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, raw.nbytes, raw)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0)
+        self.buffer.write(raw)
 
     def bind(self) -> None:
-        from OpenGL.GL import GL_SHADER_STORAGE_BUFFER, glBindBufferBase
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, self.binding, self.name)
+        self.buffer.bind_base(self.binding)
 
     def release(self) -> None:
-        from OpenGL.GL import glDeleteBuffers
-        if self.name:
-            try:
-                glDeleteBuffers(1, np.array([self.name], dtype=np.uint32))
-            except Exception:
-                pass
-            self.name = 0
+        try:
+            self.buffer.delete()
+        except Exception:
+            pass
 
 
 class GPUSkeleton:
@@ -331,8 +327,7 @@ class GPUSkeleton:
         if not self.ok or not len(targets):
             return False
         from OpenGL.GL import (
-            GL_SHADER_STORAGE_BARRIER_BIT, GL_SHADER_STORAGE_BUFFER,
-            glBindBufferBase, glDispatchCompute, glMemoryBarrier, glUseProgram,
+            GL_SHADER_STORAGE_BARRIER_BIT, glDispatchCompute, glMemoryBarrier, glUseProgram,
         )
         joints = self.joints_per_figure
         if pose is not None:
@@ -353,7 +348,7 @@ class GPUSkeleton:
         self._buffers['mesh_slots'].write(mesh_slots)
         for name in ('world', 'joints', 'inverse_bind', 'targets', 'mesh_slots'):
             self._buffers[name].bind()
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, PALETTE_BINDING, palette_buffer)
+        resources.bind_buffer_base(BufferUsage.STORAGE, PALETTE_BINDING, palette_buffer)
         glUseProgram(self._programs['palette'])
         _dispatch_values(jointsPerFigure=joints, targetCount=len(targets), jointsPerTarget=widest)
         total = len(targets) * widest
