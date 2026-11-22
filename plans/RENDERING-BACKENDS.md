@@ -984,7 +984,7 @@ before column, and does not change.
 | 500 extrusions, still | 19.69, 0.55 | 3.66, 0.41 | 2.87, 0.49 | 2.72, 0.34 | 4.70, 0.57 | 0.58 |
 | 500 extrusions, moving | 19.94, 0.67 | 4.00, 0.55 | 3.31, 0.51 | 3.31, 0.43 | 4.64, 0.78 | 0.71 |
 
-The meshes of their own are indexed face sets of 30 vertices with their own arrays, and the extrusions are generated with their own cross sections.
+The meshes of their own are indexed face sets of 56 vertices with their own arrays, and the extrusions are generated with their own cross sections.
 Boxes and spheres were measured at 150 as well (box 6.41 to 1.15 still, 6.50 to 1.37 moving; own meshes 6.46 to 1.18 and 6.65 to 1.36).
 
 The four scenes of the earlier tables, GL before and now with WebGPU on Vulkan (CPU, wait), instancing on:
@@ -1009,8 +1009,9 @@ What is left:
 - Text in a frame with a moving camera. Five lines of text cost 0.30 ms of the 1.49 ms of "points, lines, text" (CPU 1.42 times WebGPU's 1.05): each lays
   itself out and draws through the coverage texture (`pillowfont.render`, 60 microseconds a line after its set-up). The camera moves the
   walk's culling, 0.22 ms where a still camera's is 0.05.
-- The sun shadow with a moving camera is 1.19 times WebGPU in CPU (1.85 against 1.56) and waits 1.6 to 1.8 ms against 0.4 to 0.9. Of the 1.85, 0.82
-  is `renderShadowMaps` (cascade fits 0.26, depth passes 0.18, casters and culls 0.2), 0.35 the instanced lit draw and 0.2 `setupViewLighting`.
+- The sun shadow with a moving camera is 1.19 times WebGPU in CPU (1.85 against 1.56) and waits 1.6 to 1.8 ms against 0.4 to 0.9. Of the 1.8 ms
+  wrapped by wall clock, 0.82 is `renderShadowMaps` (depth passes 0.18, per-cascade casters 0.12, culls 0.07, visible casters 0.04, the rest the cascade fits and map passes), 0.35 the
+  instanced lit draw and 0.21 `setupViewLighting`.
   The GPU timer puts a lit pass that reads maps drawn that frame at 0.65 to 0.88 ms against 0.16 for one that reads unchanged maps,
   and the frame's GPU time at 1.2 to 1.5 ms against 0.23 by WebGPU's timestamps. A micro-benchmark of one 2048 by 2048 depth array in a context of its own
   (`D24`, `D32F` and `D16` alike) takes 0.088 ms to draw one sphere into 2 layers and 0.04 to sample them; two separate 2D depth textures take
