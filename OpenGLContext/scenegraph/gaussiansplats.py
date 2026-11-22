@@ -37,7 +37,6 @@ makes their cores pickable, with the picked point on the core;
 """
 from __future__ import annotations
 
-import ctypes
 import itertools
 import logging
 import math
@@ -46,16 +45,9 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE,
-    GL_MAX_TEXTURE_BUFFER_SIZE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_RGBA16F,
-    GL_DYNAMIC_DRAW, GL_RGBA32F, GL_SRC_ALPHA, GL_STATIC_DRAW, GL_TEXTURE_BUFFER,
-    GL_TEXTURE0, GL_TRIANGLE_STRIP, GL_TRUE, GL_UNSIGNED_INT, GL_VIEWPORT,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray, glBlendFunc,
-    glBufferData, glColorMaski, glDeleteBuffers, glDeleteProgram, glDeleteTextures,
-    glDeleteVertexArrays, glDepthMask, glDrawArraysInstanced, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGetIntegerv, glTexBuffer, glUseProgram,
-    glVertexAttribDivisor, glVertexAttribIPointer,
+    GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_TRIANGLE_STRIP,
+    GL_TRUE, GL_VIEWPORT, glBlendFunc, glColorMaski, glDeleteProgram, glDepthMask, glDrawArraysInstanced,
+    glEnable, glGetIntegerv, glUseProgram,
 )
 from pydispatch import dispatcher
 from vrml.vrml97 import nodetypes
@@ -63,7 +55,9 @@ from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume, splatmath
 from OpenGLContext.scenegraph.instancedgl import load_program
 
@@ -104,30 +98,22 @@ _SAMPLER_UNITS = {'uGeometry': 0, 'uHarmonics': 1}
 _ID_ATTACHMENT = 1
 
 
-def _first(entry: Any) -> tuple[int]:
-    return (int(entry[0]),)
+def _first(entry: Any) -> tuple[Any]:
+    return (entry[0],)
 
 
-def _delete_buffer(name: int) -> None:
-    glDeleteBuffers(1, np.array([name], np.uint32))
+def _delete_object(held: Any) -> None:
+    held.delete()
 
 
-def _delete_texture(name: int) -> None:
-    glDeleteTextures(1, np.array([name], np.uint32))
-
-
-def _delete_array(name: int) -> None:
-    glDeleteVertexArrays(1, np.array([name], np.uint32))
-
-
-#: Each node's buffers per context: 'geometry' and 'harmonics' as (name,
+#: Each node's buffers per context: 'geometry' and 'harmonics' as (buffer,
 #: generation, splat count), each order slot as (name, DepthOrder, when it
-#: was last drawn by :data:`_CLOCK`), and 'unordered' as (name, splat count).
-_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_buffer, _first)
-#: Each node's buffer textures per context, by the buffer they read.
-_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_texture)
-#: Each node's vertex arrays per context, by order slot or 'unordered', as (name,).
-_ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_array, _first)
+#: was last drawn by :data:`_CLOCK`), and 'unordered' as (buffer, splat count).
+_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_object, _first)
+#: Each node's texel-buffer textures per context, by the buffer they read.
+_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_object)
+#: Each node's vertex arrays per context, by order slot or 'unordered', as (vertex array,).
+_ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_object, _first)
 #: The program per context, as (name, uniform locations, texel limit).
 _PROGRAMS = contextresources.ContextNames('_splat_programs', glDeleteProgram, _first)
 
@@ -277,7 +263,9 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         if found is None:
             program = load_program('gaussian_splat.vert', 'gaussian_splat.frag')
             uniforms.set_sampler_units(program, _SAMPLER_UNITS)
-            limit = int(glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE))
+            limit = RenderCapabilities.detect().limit('max_texture_buffer_size')
+            if limit is None:
+                raise RuntimeError('this context reports no texel buffer size')
             found = held['program'] = (program, limit)
         return found
 
@@ -297,25 +285,21 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         if held is not None and held[1] == generation:
             return held[2], harmonic_texels
         for key, rows, layout in (
-                ('geometry', packed.geometry_rows()[:count], GL_RGBA32F),
-                ('harmonics', packed.harmonic_rows()[:count].astype(np.float16), GL_RGBA16F)):
+                ('geometry', packed.geometry_rows()[:count], TextureFormat.RGBA32_FLOAT),
+                ('harmonics', packed.harmonic_rows()[:count].astype(np.float16), TextureFormat.RGBA16_FLOAT)):
             entry = buffers.get(key)
-            name = int(glGenBuffers(1)) if entry is None else entry[0]
-            glBindBuffer(GL_TEXTURE_BUFFER, name)
-            data = np.ascontiguousarray(rows) if len(rows) else np.zeros(4, rows.dtype)
-            glBufferData(GL_TEXTURE_BUFFER, data.nbytes, data, GL_STATIC_DRAW)
-            buffers[key] = (name, generation, count)
+            buffer = resources.create_buffer(BufferUsage.TEXEL) if entry is None else entry[0]
+            buffer.replace(np.ascontiguousarray(rows) if len(rows) else np.zeros(4, rows.dtype))
+            buffers[key] = (buffer, generation, count)
             texture = textures.get(key)
             if texture is None:
-                texture = textures[key] = int(glGenTextures(1))
-            glBindTexture(GL_TEXTURE_BUFFER, texture)
-            glTexBuffer(GL_TEXTURE_BUFFER, layout, name)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
-        glBindTexture(GL_TEXTURE_BUFFER, 0)
+                texture = textures[key] = resources.new_texture(TextureKind.TEXEL_BUFFER)
+            texture.attach_buffer(buffer, layout)
+            texture.unbind()
         return count, harmonic_texels
 
     def _ordered(self, packed: splatmath.SplatSet, modelview: Any, perspective: bool,
-                 count: int) -> int:
+                 count: int) -> Any:
         """The vertex array whose order is back to front for `modelview`
 
         The slot whose order is still good for this view, or else the one used
@@ -329,55 +313,49 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
                      if entry is not None and entry[1].holds(modelview, generation, perspective)),
                     None)
         if held is not None:
-            chosen, (name, keeper, _drawn) = held
+            chosen, (buffer, keeper, _drawn) = held
         else:
             chosen = min(range(ORDER_SLOTS),
                          key=lambda slot: -1 if (entry := slots[slot]) is None else entry[2])
             entry = slots[chosen]
             if entry is None:
-                name, keeper = int(glGenBuffers(1)), splatmath.DepthOrder(SORT_TOLERANCE)
+                buffer = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
+                keeper = splatmath.DepthOrder(SORT_TOLERANCE)
             else:
-                name, keeper, _drawn = entry
+                buffer, keeper, _drawn = entry
             order, _sorted = keeper.update(packed.centres[:count], modelview, generation,
                                            perspective)
-            self._fill_order(name, order)
-        buffers[('order', chosen)] = (name, keeper, next(_CLOCK))
-        return self._array(chosen, name)
+            self._fill_order(buffer, order)
+        buffers[('order', chosen)] = (buffer, keeper, next(_CLOCK))
+        return self._array(chosen, buffer)
 
-    def _unordered(self, count: int) -> int:
+    def _unordered(self, count: int) -> Any:
         """The vertex array drawing the splats in their own order, for a depth-tested draw"""
         buffers = _BUFFERS.entries(self)
         assert buffers is not None
         entry = buffers.get('unordered')
         if entry is None or entry[1] != count:
-            name = int(glGenBuffers(1)) if entry is None else entry[0]
-            self._fill_order(name, np.arange(count, dtype=np.uint32))
-            buffers['unordered'] = (name, count)
+            buffer = (resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
+                      if entry is None else entry[0])
+            self._fill_order(buffer, np.arange(count, dtype=np.uint32))
+            buffers['unordered'] = (buffer, count)
         return self._array('unordered', buffers['unordered'][0])
 
     @staticmethod
-    def _fill_order(name: int, order: np.ndarray) -> None:
-        """Upload `order` into buffer `name`"""
-        glBindBuffer(GL_ARRAY_BUFFER, name)
-        data = order if len(order) else np.zeros(1, np.uint32)
-        glBufferData(GL_ARRAY_BUFFER, data.nbytes, data, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
+    def _fill_order(buffer: Any, order: np.ndarray) -> None:
+        """Upload `order` into `buffer`"""
+        buffer.replace(order if len(order) else np.zeros(1, np.uint32))
 
-    def _array(self, key: Any, name: int) -> int:
-        """The vertex array reading splat indices from buffer `name`, made on first use"""
+    def _array(self, key: Any, buffer: Any) -> Any:
+        """The vertex array reading splat indices from `buffer`, made on first use"""
         arrays = _ARRAYS.entries(self)
         assert arrays is not None
         if key not in arrays:
-            vao = int(glGenVertexArrays(1))
-            glBindVertexArray(vao)
-            glBindBuffer(GL_ARRAY_BUFFER, name)
-            glEnableVertexAttribArray(_SPLAT_INDEX)
-            glVertexAttribIPointer(_SPLAT_INDEX, 1, GL_UNSIGNED_INT, 4, ctypes.c_void_p(0))
-            glVertexAttribDivisor(_SPLAT_INDEX, 1)
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
+            vao = resources.create_vertex_array()
+            vao.attribute(_SPLAT_INDEX, buffer, VertexFormat.UINT32, 4, 0, divisor=1)
+            vao.unbind()
             arrays[key] = (vao,)
-        return int(arrays[key][0])
+        return arrays[key][0]
 
     def _draw(self, mode: Any, shadow: bool) -> None:
         packed = self.splats()
@@ -412,13 +390,12 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         tonemapping.commit_display(tonemapping.frame_display(mode))
         textures = _TEXTURES.entries(self)
         assert textures is not None
-        for unit, key in ((0, 'geometry'), (1, 'harmonics')):
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(GL_TEXTURE_BUFFER, textures[key])
-        glActiveTexture(GL_TEXTURE0)
+        # Unit 0 last, which leaves it the active unit.
+        textures['harmonics'].bind(1)
+        textures['geometry'].bind(0)
         from OpenGLContext.passes.instancing import set_cull_state  # noqa: PLC0415 passes import scenegraph
         set_cull_state(mode, False, GL_CCW)
-        glBindVertexArray(vao)
+        vao.bind()
         try:
             if shadow:
                 block.set('uShadeColour', 0)
@@ -427,11 +404,9 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             else:
                 self._drawBlended(mode, block, count)
         finally:
-            glBindVertexArray(0)
-            glActiveTexture(GL_TEXTURE0 + 1)
-            glBindTexture(GL_TEXTURE_BUFFER, 0)
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_BUFFER, 0)
+            vao.unbind()
+            textures['harmonics'].unbind(1)
+            textures['geometry'].unbind(0)
             glUseProgram(previous)
 
     def _drawBlended(self, mode: Any, block: uniforms.BlockState, count: int) -> None:

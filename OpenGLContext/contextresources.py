@@ -209,7 +209,7 @@ def context_lost(gone: Optional[ContextKey] = None) -> None:
         _announcing.gone = previous
 
 
-def _itself(entry: Any) -> Iterable[int]:
+def _itself(entry: Any) -> Iterable[Any]:
     """An entry that is a GL name on its own."""
     return (entry,)
 
@@ -223,6 +223,9 @@ class _Held:
 
 class ContextNames:
     """GL names objects hold in each context, deleted in the context that issued them.
+
+    A name is an integer, or any object ``delete`` takes to delete one GL object (a resource
+    object of :mod:`OpenGLContext.render.resources`, whose ``delete`` is the call).
 
     An owner keeps its entries per context, since a name means nothing outside
     the context that issued it: :meth:`entries` answers the owner's entries for
@@ -245,8 +248,8 @@ class ContextNames:
         lists = _LISTS.entries(font)          # this context's, made on first use
     """
 
-    def __init__(self, attribute: str, delete: Callable[[int], None],
-                 names: Callable[[Any], Iterable[int]] = _itself) -> None:
+    def __init__(self, attribute: str, delete: Callable[[Any], None],
+                 names: Callable[[Any], Iterable[Any]] = _itself) -> None:
         self.attribute = attribute
         self._delete = delete
         self._names = names
@@ -255,7 +258,7 @@ class ContextNames:
         #: Names whose owner was collected, by the context that issued them,
         #: waiting for that context to be current. Appended from a finaliser,
         #: which may run on any thread, so guarded.
-        self._orphans: dict[Optional[ContextKey], list[int]] = {}
+        self._orphans: dict[Optional[ContextKey], list[Any]] = {}
         self._lock = threading.Lock()
         on_context_lost(self._context_lost)
 
@@ -315,7 +318,7 @@ class ContextNames:
                 self._delete_all(
                     [name for entry in entries.values() for name in self._names(entry)])
 
-    def _delete_all(self, names: Iterable[int]) -> None:
+    def _delete_all(self, names: Iterable[Any]) -> None:
         for name in names:
             try:
                 self._delete(name)

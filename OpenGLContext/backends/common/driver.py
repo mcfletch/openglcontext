@@ -9,11 +9,13 @@ __all__ = ['LIMITS', 'text']
 LIMITS: tuple[tuple[str, str], ...] = (
     ('max_texture_units', 'GL_MAX_TEXTURE_IMAGE_UNITS'),
     ('max_texture_size', 'GL_MAX_TEXTURE_SIZE'),
+    ('max_combined_texture_units', 'GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS'),
     ('max_array_texture_layers', 'GL_MAX_ARRAY_TEXTURE_LAYERS'),
     ('max_uniform_block_size', 'GL_MAX_UNIFORM_BLOCK_SIZE'),
     ('max_color_attachments', 'GL_MAX_COLOR_ATTACHMENTS'),
     ('max_draw_buffers', 'GL_MAX_DRAW_BUFFERS'),
     ('max_samples', 'GL_MAX_SAMPLES'),
+    ('max_texture_buffer_size', 'GL_MAX_TEXTURE_BUFFER_SIZE'),
 )
 
 

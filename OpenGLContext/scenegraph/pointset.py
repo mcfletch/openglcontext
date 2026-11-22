@@ -1,9 +1,8 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
-from OpenGLContext.render import immediate, uniforms
+from OpenGLContext.render import immediate, resources, uniforms
+from OpenGLContext.render.device import BufferHint, TextureKind, VertexFormat
 from OpenGL.GL import *
-from OpenGL.GL import glDeleteVertexArrays
-from OpenGL.arrays import vbo
 from typing import Any
 from vrml import field
 from vrml.vrml97 import basenodes
@@ -15,16 +14,10 @@ from OpenGLContext.arrays import array
 from OpenGL.extensions import alternate, available
 from OpenGL.GL.ARB.point_parameters import *
 from OpenGL.GL.EXT.point_parameters import *
-import ctypes
 import numpy as np
 import logging
 
 _INT = uniforms.foreign_setter('int')
-
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
 
 
 log = logging.getLogger(__name__)
@@ -187,16 +180,14 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             if bound_texture and textured:
                 _INT(has_texture_loc, 1)
                 # Bind the texture and set sampler uniform
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_2D, bound_texture)
+                resources.bind_texture(TextureKind.TEXTURE_2D, bound_texture, 0)
                 tex_loc = glGetUniformLocation(program, 'pointTexture')
                 if tex_loc != -1:
                     _INT(tex_loc, 0)
             else:
                 _INT(has_texture_loc, 0)
                 # Unbind any texture
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_2D, 0)
+                resources.bind_texture(TextureKind.TEXTURE_2D, 0, 0)
 
         # Cached VAO+VBO: the point buffer is built once and re-uploaded (into
         # the same buffer) only when coord/color change, then every warm frame is
@@ -207,17 +198,12 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         gpu = self._point_gpu
         vao = gpu['vao']
         if vao is None:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            vbo_obj.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
+            vao = resources.create_vertex_array()
+            vao.attribute(LOC_POSITION, vbo_obj, VertexFormat.FLOAT32X3, stride, 0)
             if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(12))
+                vao.attribute(LOC_COLOR, vbo_obj, VertexFormat.FLOAT32X3, stride, 12)
             vbo_obj.unbind()
-            glBindVertexArray(0)
+            vao.unbind()
             gpu['vao'] = vao
 
         immediate.set_program_point_size(True)
@@ -240,11 +226,11 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             except Exception:
                 pass
 
-        glBindVertexArray(vao)
+        vao.bind()
         try:
             glDrawArrays(GL_POINTS, 0, len(points))
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
 
         if not pass_blends:
             glDisable(GL_BLEND)
@@ -280,12 +266,13 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             stride = 0
 
         if gpu is None:
-            gpu = self._point_gpu = {
-                'vbo': VBO(interleaved, usage='GL_DYNAMIC_DRAW'),
+            fresh: dict[str, Any] = {
+                'vbo': resources.array_buffer(interleaved, hint=BufferHint.DYNAMIC),
                 'vao': None,
                 'stride': stride,
                 'has_colors': has_colors,
             }
+            gpu = self._point_gpu = fresh
         else:
             gpu['vbo'].set_array(interleaved)
             gpu['stride'] = stride
@@ -293,7 +280,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             if gpu['vao'] is not None:
                 # The layout may have changed with the data; rebind it against
                 # the new upload rather than drawing through stale pointers.
-                glDeleteVertexArrays(1, np.array([gpu['vao']], dtype=np.uint32))
+                gpu['vao'].delete()
                 gpu['vao'] = None
         # Force the (re-)upload now so the buffer is populated before draw.
         gpu['vbo'].bind()

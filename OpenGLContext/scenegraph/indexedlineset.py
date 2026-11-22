@@ -11,24 +11,18 @@ from collections.abc import Iterator, Sequence
 from typing import Any, Optional
 
 from OpenGL.GL import *
-from OpenGL.GL import glDeleteVertexArrays
-from OpenGL.arrays import vbo
 from OpenGLContext import displaylist
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, VertexFormat
 from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_COLOR, LOC_POSITION, LOC_TEXCOORD,
 )
 from vrml.vrml97 import basenodes
 import warnings
-import ctypes
 import numpy as np
 from vrml import protofunctions
 from itertools import zip_longest
-
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
 
 
 class IndexedLineSet(
@@ -45,6 +39,10 @@ class IndexedLineSet(
     
     # This code is not OpenGL 3.1 compatible
     """
+
+    #: The buffer and vertex array the shader paths draw from, made at the first draw.
+    _line_gpu: Any = None
+
     def instanceContentKey(self) -> tuple[Any, ...]:
         """Signature so identical wireframes (same points/index/colour) batch.
 
@@ -231,8 +229,8 @@ class IndexedLineSet(
             shader_program.set_line_style(style, mode.getViewport(), program)
             if not has_colors:
                 # One colour, the constant value of the program's colour input
-                glVertexAttrib3f(LOC_COLOR, *(getattr(mode, '_solid_color', None)
-                                              or (1.0, 1.0, 1.0, 1.0))[:3])
+                resources.set_constant_attribute(LOC_COLOR, (getattr(mode, '_solid_color', None)
+                                                             or (1.0, 1.0, 1.0, 1.0))[:3])
         elif has_colors:
             shader_program.use_line()
             program = shader_program.line_program
@@ -256,28 +254,21 @@ class IndexedLineSet(
         gpu = self._line_gpu
         vao = gpu['vao']
         if vao is None:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            vbo_obj.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
-            glEnableVertexAttribArray(LOC_TEXCOORD)
-            glVertexAttribPointer(LOC_TEXCOORD, 1, GL_FLOAT, GL_FALSE, stride,
-                                  ctypes.c_void_p(12))
+            vao = resources.create_vertex_array()
+            vao.attribute(LOC_POSITION, vbo_obj, VertexFormat.FLOAT32X3, stride, 0)
+            vao.attribute(LOC_TEXCOORD, vbo_obj, VertexFormat.FLOAT32, stride, 12)
             if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(16))
+                vao.attribute(LOC_COLOR, vbo_obj, VertexFormat.FLOAT32X3, stride, 16)
             vbo_obj.unbind()
-            glBindVertexArray(0)
+            vao.unbind()
             gpu['vao'] = vao
 
-        glBindVertexArray(vao)
+        vao.bind()
         try:
             for first, count in segments:
                 glDrawArrays(GL_LINE_STRIP, first, count)
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
 
         shader_program.use(lit=True)
         return 1
@@ -328,13 +319,14 @@ class IndexedLineSet(
         stride = width * 4
 
         if gpu is None:
-            gpu = self._line_gpu = {
-                'vbo': VBO(data, usage='GL_DYNAMIC_DRAW'),
+            fresh: dict[str, Any] = {
+                'vbo': resources.array_buffer(data, hint=BufferHint.DYNAMIC),
                 'vao': None,
                 'stride': stride,
                 'has_colors': has_colors,
                 'segments': segments,
             }
+            gpu = self._line_gpu = fresh
         else:
             gpu['vbo'].set_array(data)
             gpu['stride'] = stride
@@ -343,7 +335,7 @@ class IndexedLineSet(
             if gpu['vao'] is not None:
                 # The layout may have changed with the data; rebind it against
                 # the new upload rather than drawing through stale pointers.
-                glDeleteVertexArrays(1, np.array([gpu['vao']], dtype=np.uint32))
+                gpu['vao'].delete()
                 gpu['vao'] = None
         gpu['vbo'].bind()
         gpu['vbo'].unbind()
@@ -403,8 +395,8 @@ class _LineInstanceGPU(object):
     so lines flow through the identical instancing machinery as meshes.
     """
     def __init__(self, positions: Any, colors: Any) -> None:
-        self._pos_vbo = VBO(np.ascontiguousarray(positions, dtype='f'))
-        self._col_vbo = VBO(np.ascontiguousarray(colors, dtype='f'))
+        self._pos_vbo = resources.array_buffer(np.ascontiguousarray(positions, dtype='f'))
+        self._col_vbo = resources.array_buffer(np.ascontiguousarray(colors, dtype='f'))
         self.attr_layout = [(self._pos_vbo, LOC_POSITION, 3),
                             (self._col_vbo, LOC_COLOR, 3)]
         self.idx_vbo = None
@@ -419,7 +411,10 @@ class _LineInstanceGPU(object):
         vao = self._instance_vao
         if vao is not None:
             try:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                if hasattr(vao, 'delete'):
+                    vao.delete()
+                else:
+                    resources.delete_vertex_arrays([vao])
             except Exception:
                 pass
             self._instance_vao = None

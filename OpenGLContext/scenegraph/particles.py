@@ -43,19 +43,16 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_FLOAT, GL_LINES,
-    GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_SRC_ALPHA,
-    GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLE_STRIP, GL_TRUE,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray, glBlendFunc,
-    glBufferData, glDepthMask, glDisable, glDrawArraysInstanced, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays, glUseProgram,
-    glVertexAttribDivisor, glVertexAttribPointer,
+    GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_LINES, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_POINTS,
+    GL_PROGRAM_POINT_SIZE, GL_SRC_ALPHA, GL_TRIANGLE_STRIP, GL_TRUE, glBlendFunc, glDepthMask,
+    glDisable, glDrawArraysInstanced, glEnable, glUseProgram,
 )
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.passes import frameblocks
-from OpenGLContext.render import blocks, uniforms
+from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
@@ -130,8 +127,8 @@ class ParticleLook:
     ``shape`` is a key of :data:`SHAPES`. ``size`` is the width and height in
     world units, multiplied over a particle's life from ``size_range[0]`` to
     ``size_range[1]``; the colour likewise goes from ``start_color`` to
-    ``end_color``, multiplied by each particle's own. ``texture`` is a GL
-    texture name, 0 for none; a particle with no texture is a soft dot where
+    ``end_color``, multiplied by each particle's own. ``texture`` is a texture
+    object, None for none; a particle with no texture is a soft dot where
     ``round`` and its flat colour otherwise. ``frames`` holds four texture
     coordinates per frame, at most :data:`MAX_FRAMES` frames. ``blending`` is
     a key of :data:`BLEND_MODES`. A point is ``point_size`` pixels (scale,
@@ -149,7 +146,7 @@ class ParticleLook:
     size_range: tuple[float, float] = (1.0, 1.0)
     start_color: Color4 = (1.0, 1.0, 1.0, 1.0)
     end_color: Color4 = (1.0, 1.0, 1.0, 1.0)
-    texture: int = 0
+    texture: Optional[resources.TextureObject] = None
     round: bool = True
     frames: Optional[np.ndarray] = None
     blending: str = 'additive'
@@ -203,21 +200,18 @@ class ParticleRenderer:
         self.program = load_program('particle.vert', 'particle.frag')
         uniforms.set_sampler_units(self.program, {'uTexture': 0})
         self.block = uniforms.BlockState(blocks.PARTICLE, records=_RING_RECORDS)
-        self.vao = int(glGenVertexArrays(1))
-        glBindVertexArray(self.vao)
-        self.corners = int(glGenBuffers(1))
-        glBindBuffer(GL_ARRAY_BUFFER, self.corners)
-        glBufferData(GL_ARRAY_BUFFER, _CORNERS.nbytes, _CORNERS, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, None)
-        glEnableVertexAttribArray(0)
+        self.vao = resources.create_vertex_array()
+        self.corners = resources.create_buffer(BufferUsage.VERTEX, data=_CORNERS)
+        self.vao.attribute(0, self.corners, VertexFormat.FLOAT32X2, 8, 0)
         self.instances = InstanceBuffer()
-        glBindBuffer(GL_ARRAY_BUFFER, self.instances.id)
         stride = INSTANCE_FLOATS * 4
-        _instance_attribute(1, 4, stride, INSTANCE_POSITION * 4)   # position, size
-        _instance_attribute(2, 4, stride, INSTANCE_ROTATION * 4)   # spin, life, random, frame
-        _instance_attribute(3, 4, stride, INSTANCE_COLOR * 4)
-        _instance_attribute(4, 3, stride, INSTANCE_VELOCITY * 4)
-        glBindVertexArray(0)
+        for location, fmt, offset in (
+                (1, VertexFormat.FLOAT32X4, INSTANCE_POSITION),     # position, size
+                (2, VertexFormat.FLOAT32X4, INSTANCE_ROTATION),     # spin, life, random, frame
+                (3, VertexFormat.FLOAT32X4, INSTANCE_COLOR),
+                (4, VertexFormat.FLOAT32X3, INSTANCE_VELOCITY)):
+            self.vao.attribute(location, self.instances.buffer, fmt, stride, offset * 4, 1)
+        self.vao.unbind()
 
     def dispose(self) -> None:
         """Delete the GL objects, with their context current"""
@@ -233,7 +227,7 @@ class ParticleRenderer:
         shape = SHAPES.get(look.shape, 0)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
         glUseProgram(self.program)
-        glBindVertexArray(self.vao)
+        self.vao.bind()
         self.instances.upload(rows)
         block.set('uModelView', modelview)
         block.set('uProjection', mode.projection)
@@ -259,8 +253,7 @@ class ParticleRenderer:
         block.set('uRound', 1 if look.round else 0)
         block.set('uHasTexture', 1 if look.texture else 0)
         if look.texture:
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_2D, look.texture)
+            look.texture.bind(0)
         factors = blend_factors(look.blending)
         block.set('uCutoff', OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
         block.commit()
@@ -287,7 +280,7 @@ class ParticleRenderer:
             if shape == 3:
                 immediate.set_program_point_size(False)
             _restore_phase(mode)
-            glBindVertexArray(0)
+            self.vao.unbind()
             glUseProgram(previous)
 
 
@@ -347,16 +340,6 @@ def _restore_phase(mode: Any) -> None:
     else:
         glDisable(GL_BLEND)
         glDepthMask(GL_TRUE)
-
-
-def _instance_attribute(location: int, size: int, stride: int, offset: int) -> None:
-    """One per-instance vertex attribute on the bound VAO."""
-    import ctypes
-
-    glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE, stride,
-                          ctypes.c_void_p(offset))
-    glEnableVertexAttribArray(location)
-    glVertexAttribDivisor(location, 1)
 
 
 def models_of(nodes: Any, **named: Any) -> list[ParticleModel]:
@@ -511,7 +494,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             self._emission.burst(self.burst)
         self._clock = StepClock(longest=math.inf)
         self._gl: Any = None
-        self._texture = 0
+        self._texture: Optional[resources.TextureObject] = None
 
     # ------------------------------------------------------------------
     # Simulation
@@ -816,10 +799,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     def _init_gl(self) -> None:
         """Make the renderer, and load the sprite texture where there is one."""
         renderer = ParticleRenderer()
-        texture = 0
+        texture = None
         if self.texture:
             try:
-                texture = int(texture_rgba(self.texture, clamp=True))
+                texture = texture_rgba(self.texture, clamp=True)
             except Exception as error:
                 log.warning('particle texture %r not loaded: %s', self.texture, error)
         self._texture = texture
@@ -842,9 +825,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         renderer, self._gl = self._gl, None
         if renderer is not None:
             renderer.dispose()
-        if self._texture:
-            delete_gl(textures=[self._texture])
-            self._texture = 0
+        if self._texture is not None:
+            self._texture.delete()
+            self._texture = None
 
 
 def _rotation(matrix: np.ndarray) -> np.ndarray:

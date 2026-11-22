@@ -28,13 +28,9 @@ import weakref
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_DYNAMIC_DRAW, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-    GL_RGBA32F, GL_TEXTURE0, GL_TEXTURE_BUFFER,
-    glActiveTexture, glBindBuffer, glBindTexture, glBufferData, glBufferSubData,
-    glDeleteBuffers, glDeleteTextures, glGenBuffers, glGenTextures,
-    glGetIntegerv, glTexBuffer,
-)
+from OpenGLContext.render import resources
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 
 __all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
            'gpu_skinning_is_enabled', 'palette_for', 'palette_supported']
@@ -71,11 +67,8 @@ def gpu_skinning_is_enabled(source: Any = None) -> bool:
 
 def palette_supported() -> bool:
     """Whether this driver has a texture unit to spare for the palette."""
-    try:
-        combined = int(glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS))
-    except Exception:       # pragma: no cover - needs a driver that refuses the query
-        return False
-    return combined > SKIN_PALETTE_UNIT
+    combined = RenderCapabilities.detect().limit('max_combined_texture_units')
+    return combined is not None and combined > SKIN_PALETTE_UNIT
 
 
 class JointPalette:
@@ -93,13 +86,20 @@ class JointPalette:
         self.used = 0
         #: Each owner's first joint index, forgotten with the owner.
         self._reserved: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary()
-        self.buffer = int(glGenBuffers(1))
-        self.texture = int(glGenTextures(1))
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferData(GL_TEXTURE_BUFFER, self.capacity * MATRIX_FLOATS * 4,
-                     None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        self._buffer = resources.create_buffer(
+            BufferUsage.TEXEL | BufferUsage.STORAGE, self.capacity * MATRIX_FLOATS * 4, hint=BufferHint.DYNAMIC)
+        self._texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
         self._attach()
+
+    @property
+    def buffer(self) -> int:
+        """The GL name of the buffer the matrices are in, which the compute skinning writes."""
+        return self._buffer.id
+
+    @property
+    def texture(self) -> int:
+        """The GL name of the texture the vertex shader reads the buffer through."""
+        return self._texture.id
 
     # -- ranges ------------------------------------------------------------
     def reserve(self, owner: Any, joints: int) -> int:
@@ -136,10 +136,7 @@ class JointPalette:
         while capacity < wanted:
             capacity *= 2
         self.capacity = capacity
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferData(GL_TEXTURE_BUFFER, capacity * MATRIX_FLOATS * 4,
-                     None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        self._buffer.replace(size=capacity * MATRIX_FLOATS * 4)
         # A texture buffer takes its extent from the buffer object as it stands,
         # so a reallocated buffer has to be attached again for the shader to see
         # past the old end of it.
@@ -149,10 +146,7 @@ class JointPalette:
     def write(self, base: int, matrices: np.ndarray) -> None:
         """Put a ``(J, 4, 4)`` stack of row-vector matrices at ``base``."""
         data = np.ascontiguousarray(matrices, dtype=np.float32)
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferSubData(GL_TEXTURE_BUFFER, base * MATRIX_FLOATS * 4,
-                        data.nbytes, data)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        self._buffer.write(data, base * MATRIX_FLOATS * 4)
 
     def write_runs(self, entries: Any) -> int:
         """Write many ``(base, matrices)`` pairs, joining the ones that adjoin.
@@ -166,30 +160,25 @@ class JointPalette:
         if not pending:
             return 0
         uploads = 0
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        try:
-            run: list = []
-            start = expected = pending[0][0]
-            for base, matrices in pending:
-                if base != expected and run:
-                    self._write_run(start, run)
-                    uploads += 1
-                    run, start = [], base
-                run.append(np.ascontiguousarray(matrices, dtype=np.float32))
-                if not len(run) - 1:
-                    start = base
-                expected = base + len(matrices)
-            if run:
+        run: list = []
+        start = expected = pending[0][0]
+        for base, matrices in pending:
+            if base != expected and run:
                 self._write_run(start, run)
                 uploads += 1
-        finally:
-            glBindBuffer(GL_TEXTURE_BUFFER, 0)
+                run, start = [], base
+            run.append(np.ascontiguousarray(matrices, dtype=np.float32))
+            if not len(run) - 1:
+                start = base
+            expected = base + len(matrices)
+        if run:
+            self._write_run(start, run)
+            uploads += 1
         return uploads
 
     def _write_run(self, base: int, run: list) -> None:
         data = run[0] if len(run) == 1 else np.concatenate(run)
-        glBufferSubData(GL_TEXTURE_BUFFER, base * MATRIX_FLOATS * 4,
-                        data.nbytes, data)
+        self._buffer.write(data, base * MATRIX_FLOATS * 4)
 
     def _attach(self, unit: int = SKIN_PALETTE_UNIT) -> None:
         """Point the palette texture at the buffer and leave it bound to its unit.
@@ -199,22 +188,17 @@ class JointPalette:
         else in a frame disturbs it, and a crowd of skinned meshes then costs
         no texture binds at all.
         """
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_BUFFER, self.texture)
-        glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, self.buffer)
-        glActiveTexture(GL_TEXTURE0)
+        self._texture.bind(unit)
+        self._texture.attach_buffer(self._buffer, TextureFormat.RGBA32_FLOAT)
+        resources.select_texture_unit(0)
 
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""
-        for name, deleter in (('texture', glDeleteTextures),
-                              ('buffer', glDeleteBuffers)):
-            handle = getattr(self, name, None)
-            if handle:
-                try:
-                    deleter(1, [handle])
-                except Exception:
-                    pass
-                setattr(self, name, 0)
+        for held in (self._texture, self._buffer):
+            try:
+                held.delete()
+            except Exception:
+                pass
 
 
 def _palette_owner(mesh: Any) -> Any:
