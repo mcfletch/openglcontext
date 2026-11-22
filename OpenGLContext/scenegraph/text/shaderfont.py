@@ -11,9 +11,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
-from OpenGLContext.render.device import DeviceUnavailable, TextureFormat
+from OpenGLContext.render.compat import Feature, Primitive, TextureFunction
+from OpenGLContext.render.device import DeviceUnavailable, TextureFormat, TextureKind
 from OpenGLContext.scenegraph.text import fontprovider, font
 from OpenGLContext.scenegraph.text.shadertext import ATLAS_SAMPLING
 import numpy as np
@@ -201,39 +202,40 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         if not self._texture:
             return
 
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glEnable(GL_TEXTURE_2D)
+        compat = render_compat.of_mode(mode)
+        compat.enable(Feature.BLEND)
+        compat.set_blend_function('src-alpha', 'one-minus-src-alpha')
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
         self._texture.bind()
         # Modulate so the glyph alpha drives blending. Scene geometry (e.g.
-        # textured Shapes) may leave the env mode as GL_DECAL, which discards
+        # textured Shapes) may leave the texture function as decal, which discards
         # the texture alpha and renders solid opaque cells instead of glyphs.
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
+        compat.set_texture_function(TextureFunction.MODULATE)
 
         try:
             spacing = self.getSpacing(fontStyle=fontStyle, mode=mode)
             adjust = self.verticalAdjust(spacing, lines, fontStyle=fontStyle, mode=mode)
 
-            glPushMatrix()
-            glTranslatef(0, adjust, 0)
+            compat.push_matrix()
+            compat.translate(0, adjust, 0)
 
             for line in lines:
                 height = line.height * spacing if fontStyle else line.height
 
-                glPushMatrix()
+                compat.push_matrix()
                 for char in line.base:
-                    self._draw_char_quad(char)
-                glPopMatrix()
+                    self._draw_char_quad(char, compat)
+                compat.pop_matrix()
 
-                glTranslatef(0, -height, 0)
+                compat.translate(0, -height, 0)
 
-            glPopMatrix()
+            compat.pop_matrix()
         finally:
             self._texture.unbind()
-            glDisable(GL_TEXTURE_2D)
-            glDisable(GL_BLEND)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+            compat.disable(Feature.BLEND)
 
-    def _draw_char_quad(self, char: str) -> None:
+    def _draw_char_quad(self, char: str, compat: Any) -> None:
         """Draw a single character as a textured quad."""
         char_code = ord(char)
         if char_code < self._first_char or char_code > self._last_char:
@@ -253,18 +255,11 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         w = self._char_width
         h = self._char_height
 
-        glBegin(GL_QUADS)
-        glTexCoord2f(u0, v1)
-        glVertex2f(0, 0)
-        glTexCoord2f(u1, v1)
-        glVertex2f(w, 0)
-        glTexCoord2f(u1, v0)
-        glVertex2f(w, h)
-        glTexCoord2f(u0, v0)
-        glVertex2f(0, h)
-        glEnd()
+        compat.draw_immediate(
+            Primitive.QUADS, ((0, 0), (w, 0), (w, h), (0, h)),
+            texcoords=((u0, v1), (u1, v1), (u1, v0), (u0, v0)))
 
-        glTranslatef(w, 0, 0)
+        compat.translate(w, 0, 0)
 
     def leftJustify(self, lines: Any, fontStyle: Any, mode: Any = None) -> None:
         """Left-justify text."""

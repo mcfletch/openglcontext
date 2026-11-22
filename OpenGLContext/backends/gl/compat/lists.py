@@ -17,10 +17,14 @@ __all__ = [
     'draw_bitmap',
     'draw_bitmap_font_character',
     'draw_pixels',
+    'current_device_context',
     'draw_solid_teapot',
     'draw_wire_teapot',
     'glut_teapot_available',
+    'make_bitmap_glyph',
+    'make_outline_glyph',
     'end_list',
+    'extrude_contour',
     'move_raster',
     'set_pixel_alignment',
     'set_raster_position',
@@ -81,16 +85,44 @@ def set_pixel_alignment(alignment: int) -> None:
     GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, alignment)
 
 
-def bitmap_font_width(font: Any, character: int) -> int:
+def current_device_context() -> Any:
+    from OpenGL import WGL  # noqa: PLC0415 WGL exists on Windows only
+
+    return WGL.wglGetCurrentDC()
+
+
+def make_outline_glyph(device_context: Any, character: str, list_name: int, deviation: float, extrusion: float) -> tuple[float, float]:
+    from OpenGL import WGL  # noqa: PLC0415 WGL exists on Windows only
+
+    metrics = WGL.GLYPHMETRICSFLOAT()
+    WGL.wglUseFontOutlinesW(
+        device_context, ord(character), 1, list_name, deviation, extrusion, WGL.WGL_FONT_POLYGONS, metrics)
+    return float(metrics.gmfCellIncX), float(metrics.gmfptGlyphOrigin.y + metrics.gmfBlackBoxY)
+
+
+def make_bitmap_glyph(device_context: Any, character: str, list_name: int) -> None:
+    from OpenGL import WGL  # noqa: PLC0415 WGL exists on Windows only
+
+    WGL.wglUseFontBitmapsW(device_context, ord(character), 1, list_name)
+
+
+def extrude_contour(points: Any, normals: Any, up: Any, spine: Any) -> None:
+    from OpenGL import GLE  # noqa: PLC0415 GLE is imported where an extrusion is asked for
+
+    GLE.gleSetJoinStyle(GLE.TUBE_CONTOUR_CLOSED | GLE.TUBE_JN_RAW)
+    GLE.gleExtrusion(points, normals, up, spine, None)
+
+
+def bitmap_font_width(font: str, character: int) -> int:
     from OpenGL import GLUT  # noqa: PLC0415 GLUT is imported where a GLUT font is asked for
 
-    return int(GLUT.glutBitmapWidth(font, character))
+    return int(GLUT.glutBitmapWidth(getattr(GLUT, 'GLUT_BITMAP_' + font), character))
 
 
-def draw_bitmap_font_character(font: Any, character: int) -> None:
+def draw_bitmap_font_character(font: str, character: int) -> None:
     from OpenGL import GLUT  # noqa: PLC0415 GLUT is imported where a GLUT font is asked for
 
-    GLUT.glutBitmapCharacter(font, character)
+    GLUT.glutBitmapCharacter(getattr(GLUT, 'GLUT_BITMAP_' + font), character)
 
 
 @functools.cache

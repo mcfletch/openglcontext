@@ -6,11 +6,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import weakref
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
-# PyOpenGL generates the type-inferring entry points at import time, so they
-# need naming to be seen.
-from OpenGL.GL import glTranslate, glVertex
 from OpenGLContext import contextresources, doinchildmatrix
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Feature, Primitive
 import logging
 log = logging.getLogger( __name__ )
 
@@ -24,7 +22,7 @@ def _list_of( entry: Any ) -> Iterable[int]:
 #: as ``_perContext``. A font is shared by every context drawing its style, and
 #: a display list is a name only in the context that compiled it.
 _LISTS = contextresources.ContextNames(
-    '_perContext', lambda name: glDeleteLists( name, 1 ), _list_of )
+    '_perContext', lambda name: render_compat.current().delete_list( name ), _list_of )
 
 if TYPE_CHECKING:
     class _FontHost:
@@ -309,64 +307,58 @@ class RenderSelectMixIn( _FontHost ):
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         hAdjust = 0.0
-        glBegin( GL_QUADS )
-        try:
-            for line in lines:
-                if fontStyle:
-                    height = line.height * fontStyle.spacing
-                else:
-                    height = line.height
-                # should do justification here...
-                glVertex( hAdjust, adjust, 0 )
-                glVertex( hAdjust+line.width, adjust, 0 )
-                glVertex( hAdjust+line.width, adjust+line.height, 0 )
-                glVertex( hAdjust, adjust+line.height, 0 )
-                adjust += -height
-        finally:
-            glEnd()
+        corners: list[tuple[float, float, float]] = []
+        for line in lines:
+            if fontStyle:
+                height = line.height * fontStyle.spacing
+            else:
+                height = line.height
+            # should do justification here...
+            corners.append( (hAdjust, adjust, 0.0) )
+            corners.append( (hAdjust+line.width, adjust, 0.0) )
+            corners.append( (hAdjust+line.width, adjust+line.height, 0.0) )
+            corners.append( (hAdjust, adjust+line.height, 0.0) )
+            adjust += -height
+        render_compat.of_mode(mode).draw_immediate( Primitive.QUADS, corners )
     def _centerJustifyQuads( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Draw center-justified quadrangles"""
         # This code is not OpenGL 3.1 compatible
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         hAdjust = 0.0
-        glBegin( GL_QUADS )
-        try:
-            for line in lines:
-                if fontStyle:
-                    height = line.height * fontStyle.spacing
-                else:
-                    height = line.height
-                halfWidth = line.width/2.0
-                # should do justification here...
-                glVertex( hAdjust-halfWidth, adjust, 0 )
-                glVertex( hAdjust+halfWidth, adjust, 0 )
-                glVertex( hAdjust+halfWidth, adjust+line.height, 0 )
-                glVertex( hAdjust-halfWidth, adjust+line.height, 0 )
-                adjust += -height
-        finally:
-            glEnd()
+        corners: list[tuple[float, float, float]] = []
+        for line in lines:
+            if fontStyle:
+                height = line.height * fontStyle.spacing
+            else:
+                height = line.height
+            halfWidth = line.width/2.0
+            # should do justification here...
+            corners.append( (hAdjust-halfWidth, adjust, 0.0) )
+            corners.append( (hAdjust+halfWidth, adjust, 0.0) )
+            corners.append( (hAdjust+halfWidth, adjust+line.height, 0.0) )
+            corners.append( (hAdjust-halfWidth, adjust+line.height, 0.0) )
+            adjust += -height
+        render_compat.of_mode(mode).draw_immediate( Primitive.QUADS, corners )
     def _rightJustifyQuads( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Draw right-justified quadrangles"""
         # This code is not OpenGL 3.1 compatible
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         hAdjust = 0.0
-        glBegin( GL_QUADS )
-        try:
-            for line in lines:
-                if fontStyle:
-                    height = line.height * fontStyle.spacing
-                else:
-                    height = line.height
-                # should do justification here...
-                glVertex( hAdjust-line.width, adjust, 0 )
-                glVertex( hAdjust, adjust, 0 )
-                glVertex( hAdjust, adjust+line.height, 0 )
-                glVertex( hAdjust-line.width, adjust+line.height, 0 )
-                adjust += -height
-        finally:
-            glEnd()
+        corners: list[tuple[float, float, float]] = []
+        for line in lines:
+            if fontStyle:
+                height = line.height * fontStyle.spacing
+            else:
+                height = line.height
+            # should do justification here...
+            corners.append( (hAdjust-line.width, adjust, 0.0) )
+            corners.append( (hAdjust, adjust, 0.0) )
+            corners.append( (hAdjust, adjust+line.height, 0.0) )
+            corners.append( (hAdjust-line.width, adjust+line.height, 0.0) )
+            adjust += -height
+        render_compat.of_mode(mode).draw_immediate( Primitive.QUADS, corners )
 
 class NoDepthBufferMixIn( _FontHost ):
     """Mix-in providing disabling of depth-buffer writes"""
@@ -376,14 +368,15 @@ class NoDepthBufferMixIn( _FontHost ):
         Basically we don't want the direct-to-screen bitmap
         fonts to generate depth-buffer blocks.
         """
-        depthMask = glGetBooleanv( GL_DEPTH_WRITEMASK )
-        if depthMask == GL_TRUE:
-            glDepthMask( GL_FALSE )
+        compat = render_compat.current()
+        depthMask = compat.depth_mask()
+        if depthMask:
+            compat.set_depth_mask( False )
         try:
             return super( NoDepthBufferMixIn, self).render( *args, **named )
         finally:
-            if depthMask == GL_TRUE:
-                glDepthMask( GL_TRUE )
+            if depthMask:
+                compat.set_depth_mask( True )
 
 class BitmapFontMixIn( _FontHost ):
     """Mix-in providing justification routines for bitmap fonts
@@ -411,57 +404,61 @@ class BitmapFontMixIn( _FontHost ):
         Basically we don't want the direct-to-screen bitmap
         fonts to generate depth-buffer blocks.
         """
-        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
-        glEnable(GL_BLEND)
+        compat = render_compat.current()
+        compat.set_blend_function( 'src-alpha', 'one-minus-src-alpha' )
+        compat.enable( Feature.BLEND )
         try:
             return super( BitmapFontMixIn, self).render( *args, **named )
         finally:
-            glDisable( GL_BLEND)
+            compat.disable( Feature.BLEND )
 
     def leftJustify( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Left-justify a list of lines"""
         # need to use raster-position for everything...
-        glRasterPos3f( 0,0,0)
+        compat = render_compat.of_mode( mode )
+        compat.set_raster_position( 0,0,0 )
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         if adjust:
-            glBitmap( 0,0,0,0, 0,adjust, None )
+            compat.move_raster( 0, adjust )
         for line in lines:
             if fontStyle:
                 height = line.height * spacing
             else:
                 height = line.height
             # should do justification here...
-            glCallLists( line.lists )
-            glBitmap( 0,0,0,0, -line.width,-height, None )
+            compat.call_lists( line.lists )
+            compat.move_raster( -line.width, -height )
     def centerJustify( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Center-justify a list of lines"""
-        glRasterPos3f( 0,0,0)
+        compat = render_compat.of_mode( mode )
+        compat.set_raster_position( 0,0,0 )
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         if adjust:
-            glBitmap( 0,0,0,0, 0,adjust, None )
+            compat.move_raster( 0, adjust )
         for line in lines:
             height = line.height * spacing
             # should do justification here...
             half = line.width/2.0
-            glBitmap( 0,0,0,0, -half,0, None )
-            glCallLists( line.lists )
+            compat.move_raster( -half, 0 )
+            compat.call_lists( line.lists )
             # return to center and scroll down a line
-            glBitmap( 0,0,0,0, -half,-height, None )
+            compat.move_raster( -half, -height )
     def rightJustify( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Right-justify a list of lines"""
-        glRasterPos3f( 0,0,0)
+        compat = render_compat.of_mode( mode )
+        compat.set_raster_position( 0,0,0 )
         spacing = self.getSpacing( fontStyle=fontStyle, mode=mode )
         adjust = self.verticalAdjust( spacing, lines, fontStyle=fontStyle, mode=mode )
         if adjust:
-            glBitmap( 0,0,0,0, 0,adjust, None )
+            compat.move_raster( 0, adjust )
         for line in lines:
             height = line.height * spacing
             # should do justification here...
-            glBitmap( 0,0,0,0, -line.width,0, None )
-            glCallLists( line.lists )
-            glBitmap( 0,0,0,0, 0,-height, None )
+            compat.move_raster( -line.width, 0 )
+            compat.call_lists( line.lists )
+            compat.move_raster( 0, -height )
 
 class PolygonalFontMixIn( _FontHost ):
     """Mix-in providing justification functions for polygonal text
@@ -478,14 +475,15 @@ class PolygonalFontMixIn( _FontHost ):
     centerJustify = rightJustify = leftJustify
     def _renderLines( self, lines: Any, fontStyle: Any, mode: Any = None ) -> None:
         """Call each line's display lists where the layout puts it"""
+        compat = render_compat.of_mode( mode )
         for line, x, y in self.layout( lines, fontStyle, mode=mode ):
             if not len(line.lists):
                 continue
-            glTranslate( x, y, 0.0 )
-            glCallLists( line.lists )
+            compat.translate( x, y, 0.0 )
+            compat.call_lists( line.lists )
             # the lists advance x by the line's width as they draw, so the
             # step back has to undo that as well as the step out
-            glTranslate( -x-line.width, -y, 0.0 )
+            compat.translate( -x-line.width, -y, 0.0 )
 
 class Line( object ):
     """Holds meta-data about a rendered line of text"""

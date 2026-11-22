@@ -4,11 +4,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import fontprovider, font
-from OpenGL.GL import *
-# PyOpenGL generates the type-inferring image entry points at import time, so
-# they need naming to be seen.
-from OpenGL.GL import glDrawPixelsub
 from pygame import font as pygame_font
 from pygame import surfarray, transform
 import pygame
@@ -72,29 +69,23 @@ class PyGameBitmapFont( font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font
             special case ' ' so that it's not rendered as
             an image...
         """
-        if shape(array)[-1] == 2:
-            pixelFormat = GL_LUMINANCE_ALPHA
-        elif shape(array)[-1] == 4:
-            pixelFormat = GL_RGBA
-        else:
+        if shape(array)[-1] not in (2, 4):
             raise ValueError( """Unsupported array dimension for textureToList, require 2 or 4 items/pixel, got %s"""%(shape(array)[-1],))
-        list = glGenLists (1)
-        glNewList( list, GL_COMPILE )
+        compat = render_compat.current()
+        list = compat.create_list()
+        compat.begin_list( list )
         try:
             try:
                 if metrics.char != ' ':
-                    glPixelStorei(GL_UNPACK_ALIGNMENT,1)
-                    glPixelStorei(GL_PACK_ALIGNMENT, 1)
-                    glDrawPixelsub(
-                        pixelFormat,
-                        array,
-                    )
-                glBitmap( 0,0,0,0, metrics.width,0, None )
+                    compat.set_pixel_alignment( 1 )
+                    height, width, channels = shape(array)
+                    compat.draw_pixels( width, height, channels, array )
+                compat.move_raster( metrics.width, 0 )
             except Exception:
-                glDeleteLists( list, 1 )
+                compat.delete_list( list )
                 raise
         finally:
-            glEndList()
+            compat.end_list()
         return int( list )
 
     def createCharTexture( self, char: str, mode: Any = None ) -> tuple[Any, font.CharacterMetrics]:

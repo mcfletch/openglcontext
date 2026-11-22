@@ -367,6 +367,14 @@ class Compat(Protocol):
     def interleaved_arrays(self, layout: str, data: Any) -> None:
         """Read the arrays from ``data`` as ``layout`` names them, for example ``'T2F_N3F_V3F'``."""
 
+    # -- GLE
+
+    def extrude_contour(self, points: Any, normals: Any, up: Any, spine: Any) -> None:
+        """Sweep the closed contour ``points`` (N by 2, with ``normals``) along ``spine`` (a path of 3-D points) with GLE, joined raw.
+
+        ``up`` is the direction the contour's y axis starts along.  ``ImportError`` where GLE is not installed.
+        """
+
     # -- display lists
 
     def create_list(self) -> int:
@@ -400,11 +408,28 @@ class Compat(Protocol):
 
     # -- fonts of the window toolkit and the platform
 
-    def bitmap_font_width(self, font: Any, character: int) -> int:
-        """Pixels the toolkit's bitmap ``font`` advances for ``character``."""
+    def bitmap_font_width(self, font: str, character: int) -> int:
+        """Pixels GLUT's bitmap ``font`` advances for ``character``.
 
-    def draw_bitmap_font_character(self, font: Any, character: int) -> None:
-        """Draw ``character`` of the toolkit's bitmap ``font`` at the raster position and advance it."""
+        ``font`` is GLUT's name for it without the prefix: ``'8_BY_13'``, ``'9_BY_15'``,
+        ``'TIMES_ROMAN_10'``, ``'TIMES_ROMAN_24'``, ``'HELVETICA_10'``, ``'HELVETICA_12'``
+        or ``'HELVETICA_18'``.  A GLUT context must be current.
+        """
+
+    def draw_bitmap_font_character(self, font: str, character: int) -> None:
+        """Draw ``character`` of GLUT's bitmap ``font`` at the raster position and advance it."""
+
+    def current_device_context(self) -> Any:
+        """The Windows device context of the window the current context draws in (WGL)."""
+
+    def make_outline_glyph(self, device_context: Any, character: str, list_name: int, deviation: float, extrusion: float) -> tuple[float, float]:
+        """Compile the outline of ``character`` in the font selected into ``device_context`` as polygons into display list ``list_name``.
+
+        Returns the glyph's advance and its height.  Windows only.
+        """
+
+    def make_bitmap_glyph(self, device_context: Any, character: str, list_name: int) -> None:
+        """Compile ``character`` in the font selected into ``device_context`` as a bitmap into display list ``list_name``.  Windows only."""
 
     def glut_teapot_available(self) -> bool:
         """Whether GLUT is installed to draw its teapot."""

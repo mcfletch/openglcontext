@@ -77,6 +77,7 @@ class GLCompat:
     draw_elements = staticmethod(immediate.draw_elements)
     interleaved_arrays = staticmethod(immediate.interleaved_arrays)
 
+    extrude_contour = staticmethod(lists.extrude_contour)
     create_list = staticmethod(lists.create_list)
     delete_list = staticmethod(lists.delete_list)
     begin_list = staticmethod(lists.begin_list)
@@ -90,6 +91,9 @@ class GLCompat:
     set_pixel_alignment = staticmethod(lists.set_pixel_alignment)
     bitmap_font_width = staticmethod(lists.bitmap_font_width)
     draw_bitmap_font_character = staticmethod(lists.draw_bitmap_font_character)
+    current_device_context = staticmethod(lists.current_device_context)
+    make_outline_glyph = staticmethod(lists.make_outline_glyph)
+    make_bitmap_glyph = staticmethod(lists.make_bitmap_glyph)
     glut_teapot_available = staticmethod(lists.glut_teapot_available)
     draw_solid_teapot = staticmethod(lists.draw_solid_teapot)
     draw_wire_teapot = staticmethod(lists.draw_wire_teapot)

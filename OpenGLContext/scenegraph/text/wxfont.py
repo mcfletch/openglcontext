@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import fontprovider, font
 # The class below names an attribute `font`, so the metrics class is named
 # directly rather than reached through the module.
 from OpenGLContext.scenegraph.text.font import CharacterMetrics
-from OpenGL.GL import *
 import wx
 from OpenGLContext.arrays import *
 import logging
@@ -99,39 +99,32 @@ class wxBitmapFont(font.NoDepthBufferMixIn, font.BitmapFontMixIn, font.Font):
             use a single texture and coordinates for texmap
             version
         """
-        components = len(array) // (metrics.width * metrics.height)
-        if components == 2:
-            pixelFormat = GL_LUMINANCE_ALPHA
-        elif components == 4:
-            pixelFormat = GL_RGBA
-        elif components == 3:
-            pixelFormat = GL_RGB
-        else:
+        components = int(len(array) // (metrics.width * metrics.height))
+        if components not in (2, 3, 4):
             raise ValueError(
                 """Unsupported array dimension for textureToList, require 2 or 4 items/pixel, got %s"""
                 % (components,)
             )
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        list = glGenLists(1)
-        glNewList(list, GL_COMPILE)
+        compat = render_compat.current()
+        compat.set_pixel_alignment(1)
+        list = compat.create_list()
+        compat.begin_list(list)
         try:
             try:
                 if metrics.char != " ":
-                    glDrawPixels(
-                        int(metrics.width), int(metrics.height), pixelFormat,
-                        GL_UNSIGNED_BYTE, array
+                    compat.draw_pixels(
+                        int(metrics.width), int(metrics.height), components, array
                     )
-                glBitmap(0, 0, 0, 0, metrics.width, 0, None)
+                compat.move_raster(metrics.width, 0)
             except Exception:
                 if __debug__:
                     log.warning(
                         """Failure creating display-list for %r""", metrics.char
                     )
-                glDeleteLists(list, 1)
+                compat.delete_list(list)
                 raise
         finally:
-            glEndList()
+            compat.end_list()
         return int(list)
 
     def createCharTexture(

@@ -28,9 +28,10 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
 from vrml import node, field, protofunctions, cache
 from OpenGLContext import frustum
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Feature, Primitive
 from OpenGLContext.scenegraph import coordinates
 import logging
 
@@ -262,30 +263,18 @@ class AABoundingBox(BoundingBox):
         node which is determining whether to cull the node
         to which this bounding box is attached)
         """
-        # This code is not OpenGL 3.1 compatible
-        points = self.getPoints()
-        glDisable(GL_LIGHTING)
+        # Fixed-function drawing: the compatibility profile only
+        compat = render_compat.current()
+        points = asarray(self.getPoints())[:, :3]
+        compat.disable(Feature.LIGHTING)
         try:
-            glColor3f(1, 0, 0)
-            for set in [
-                [points[0], points[1], points[3], points[2]],
-                [points[4], points[5], points[7], points[6]],
-            ]:
-                glBegin(GL_LINE_LOOP)
-                try:
-                    for point in set:
-                        glVertex3dv(point[:3])
-                finally:
-                    glEnd()
-            glBegin(GL_LINES)
-            try:
-                for i in range(4):
-                    glVertex3dv(points[i][:3])
-                    glVertex3dv(points[i + 4][:3])
-            finally:
-                glEnd()
+            compat.set_color(1, 0, 0)
+            for corners in [(0, 1, 3, 2), (4, 5, 7, 6)]:
+                compat.draw_immediate(Primitive.LINE_LOOP, points[list(corners)])
+            compat.draw_immediate(
+                Primitive.LINES, points[[0, 4, 1, 5, 2, 6, 3, 7]])
         finally:
-            glEnable(GL_LIGHTING)
+            compat.enable(Feature.LIGHTING)
 
     @classmethod
     def fromPoints(cls, points: Any) -> "AABoundingBox":

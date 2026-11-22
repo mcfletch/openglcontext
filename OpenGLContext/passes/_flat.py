@@ -2772,10 +2772,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def compat(self) -> Any:
         """The fixed-function verbs of the context's backend, found once; see :mod:`OpenGLContext.render.compat`.
 
-        A context that names no backend (a stand-in for one) answers the backend the thread draws with.
+        A pass with no context or a context that names no backend (a stand-in for one) answers the backend the thread draws with.
         Raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on a backend with no fixed-function pipeline.
         """
-        backend = getattr(self.context, 'backend', None)
+        backend = getattr(getattr(self, 'context', None), 'backend', None)
         return render_compat.current() if backend is None else render_compat.of(backend)
 
     def __call__( self, context: Any ) -> bool:

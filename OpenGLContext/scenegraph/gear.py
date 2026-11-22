@@ -3,11 +3,11 @@ from vrml import cache
 from OpenGLContext.arrays import *
 from OpenGLContext.render import resources
 from typing import Any
-from OpenGL.GL import *
-from OpenGL.GLUT import glutSolidTeapot, glutWireTeapot
 from vrml.vrml97 import nodetypes
 from vrml import node, field, fieldtypes
 from OpenGLContext import displaylist
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Primitive
 
 
 
@@ -223,6 +223,7 @@ class Gear( nodetypes.Geometry, node.Node ):
                 self.width,
                 self.teeth,
                 self.tooth_depth,
+                mode,
             )
             holder = mode.cache.holder(self, dl)
             for name in ('inner_radius','outer_radius','width','teeth','tooth_depth'):
@@ -232,96 +233,110 @@ class Gear( nodetypes.Geometry, node.Node ):
             dl.end()
     @classmethod
     def gear( cls, inner_radius: float, outer_radius: float, width: float,
-              teeth: int, tooth_depth: float) -> None:
+              teeth: int, tooth_depth: float, mode: Any = None) -> None:
         """Generic renderer (not necessarily display-list based"""
+        compat = render_compat.of_mode(mode)
         r0 = inner_radius
         r1 = outer_radius - tooth_depth/2.0
         r2 = outer_radius + tooth_depth/2.0    
         da = 2.0*pi / teeth / 4.0
-        
-        glShadeModel(GL_FLAT)  
-        glNormal3f(0.0, 0.0, 1.0)
+        half = width*0.5
+        flat = _Vertices()
+
+        compat.set_shade_model(False)
+        flat.normal = (0.0, 0.0, 1.0)
 
         # draw front face
-        glBegin(GL_QUAD_STRIP)
         for i in range(teeth + 1):
             angle = i * 2.0 * pi / teeth
-            glVertex3f(r0*cos(angle), r0*sin(angle), width*0.5)
-            glVertex3f(r1*cos(angle), r1*sin(angle), width*0.5)
-            glVertex3f(r0*cos(angle), r0*sin(angle), width*0.5)
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da), width*0.5)
-        glEnd()
+            flat.add(r0*cos(angle), r0*sin(angle), half)
+            flat.add(r1*cos(angle), r1*sin(angle), half)
+            flat.add(r0*cos(angle), r0*sin(angle), half)
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da), half)
+        flat.draw(compat, Primitive.QUAD_STRIP)
 
         # draw front sides of teeth
-        glBegin(GL_QUADS)
-        da = 2.0*pi / teeth / 4.0
         for i in range(teeth):
             angle = i * 2.0*pi / teeth
-            glVertex3f(r1*cos(angle),      r1*sin(angle),      width*0.5)
-            glVertex3f(r2*cos(angle+da),   r2*sin(angle+da),   width*0.5)
-            glVertex3f(r2*cos(angle+2*da), r2*sin(angle+2*da), width*0.5)
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da), width*0.5)
-        glEnd()
+            flat.add(r1*cos(angle),      r1*sin(angle),      half)
+            flat.add(r2*cos(angle+da),   r2*sin(angle+da),   half)
+            flat.add(r2*cos(angle+2*da), r2*sin(angle+2*da), half)
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da), half)
+        flat.draw(compat, Primitive.QUADS)
 
-        glNormal3f(0.0, 0.0, -1.0)
+        flat.normal = (0.0, 0.0, -1.0)
 
         # draw back face
-        glBegin(GL_QUAD_STRIP)
         for i in range(teeth + 1):
             angle = i * 2.0*pi / teeth
-            glVertex3f(r1*cos(angle), r1*sin(angle), -width*0.5)
-            glVertex3f(r0*cos(angle), r0*sin(angle), -width*0.5)
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da),-width*0.5)
-            glVertex3f(r0*cos(angle), r0*sin(angle), -width*0.5)
-        glEnd()
+            flat.add(r1*cos(angle), r1*sin(angle), -half)
+            flat.add(r0*cos(angle), r0*sin(angle), -half)
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da),-half)
+            flat.add(r0*cos(angle), r0*sin(angle), -half)
+        flat.draw(compat, Primitive.QUAD_STRIP)
 
         # draw back sides of teeth
-        glBegin(GL_QUADS)
-        da = 2.0*pi / teeth / 4.0
         for i in range(teeth):
             angle = i * 2.0*pi / teeth        
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da),-width*0.5)
-            glVertex3f(r2*cos(angle+2*da), r2*sin(angle+2*da),-width*0.5)
-            glVertex3f(r2*cos(angle+da),   r2*sin(angle+da),  -width*0.5)
-            glVertex3f(r1*cos(angle),      r1*sin(angle),     -width*0.5)
-        glEnd()
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da),-half)
+            flat.add(r2*cos(angle+2*da), r2*sin(angle+2*da),-half)
+            flat.add(r2*cos(angle+da),   r2*sin(angle+da),  -half)
+            flat.add(r1*cos(angle),      r1*sin(angle),     -half)
+        flat.draw(compat, Primitive.QUADS)
 
         # draw outward faces of teeth
-        glBegin(GL_QUAD_STRIP)
         for i in range(teeth):
             angle = i * 2.0*pi / teeth        
-            glVertex3f(r1*cos(angle), r1*sin(angle),  width*0.5)
-            glVertex3f(r1*cos(angle), r1*sin(angle), -width*0.5)
+            flat.add(r1*cos(angle), r1*sin(angle),  half)
+            flat.add(r1*cos(angle), r1*sin(angle), -half)
             u = r2*cos(angle+da) - r1*cos(angle)
             v = r2*sin(angle+da) - r1*sin(angle)
             len = sqrt(u*u + v*v)
             u = u / len
             v = v / len
-            glNormal3f(v, -u, 0.0)
-            glVertex3f(r2*cos(angle+da),   r2*sin(angle+da),   width*0.5)
-            glVertex3f(r2*cos(angle+da),   r2*sin(angle+da),  -width*0.5)
-            glNormal3f(cos(angle), sin(angle), 0.0)
-            glVertex3f(r2*cos(angle+2*da), r2*sin(angle+2*da), width*0.5)
-            glVertex3f(r2*cos(angle+2*da), r2*sin(angle+2*da),-width*0.5)
+            flat.normal = (v, -u, 0.0)
+            flat.add(r2*cos(angle+da),   r2*sin(angle+da),   half)
+            flat.add(r2*cos(angle+da),   r2*sin(angle+da),  -half)
+            flat.normal = (cos(angle), sin(angle), 0.0)
+            flat.add(r2*cos(angle+2*da), r2*sin(angle+2*da), half)
+            flat.add(r2*cos(angle+2*da), r2*sin(angle+2*da),-half)
             u = r1*cos(angle+3*da) - r2*cos(angle+2*da)
             v = r1*sin(angle+3*da) - r2*sin(angle+2*da)
-            glNormal3f(v, -u, 0.0)
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da), width*0.5)
-            glVertex3f(r1*cos(angle+3*da), r1*sin(angle+3*da),-width*0.5)
-            glNormal3f(cos(angle), sin(angle), 0.0)
+            flat.normal = (v, -u, 0.0)
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da), half)
+            flat.add(r1*cos(angle+3*da), r1*sin(angle+3*da),-half)
+            flat.normal = (cos(angle), sin(angle), 0.0)
 
-        glVertex3f(r1*cos(0), r1*sin(0), width*0.5)
-        glVertex3f(r1*cos(0), r1*sin(0), -width*0.5)
+        flat.add(r1*cos(0), r1*sin(0), half)
+        flat.add(r1*cos(0), r1*sin(0), -half)
+        flat.draw(compat, Primitive.QUAD_STRIP)
 
-        glEnd()
-
-        glShadeModel(GL_SMOOTH)
+        compat.set_shade_model(True)
 
         # draw inside radius cylinder
-        glBegin(GL_QUAD_STRIP)
         for i in range(teeth + 1):
             angle = i * 2.0*pi / teeth
-            glNormal3f(-cos(angle), -sin(angle), 0.0)
-            glVertex3f(r0*cos(angle), r0*sin(angle), -width*0.5)
-            glVertex3f(r0*cos(angle), r0*sin(angle), width*0.5)
-        glEnd()
+            flat.normal = (-cos(angle), -sin(angle), 0.0)
+            flat.add(r0*cos(angle), r0*sin(angle), -half)
+            flat.add(r0*cos(angle), r0*sin(angle), half)
+        flat.draw(compat, Primitive.QUAD_STRIP)
+
+
+class _Vertices:
+    """Vertices gathered with the normal current when each was added, drawn as one primitive"""
+
+    __slots__ = ('normal', 'normals', 'positions')
+
+    def __init__(self) -> None:
+        self.normal: tuple[float, float, float] = (0.0, 0.0, 1.0)
+        self.positions: list[tuple[float, float, float]] = []
+        self.normals: list[tuple[float, float, float]] = []
+
+    def add(self, x: float, y: float, z: float) -> None:
+        self.positions.append((x, y, z))
+        self.normals.append(self.normal)
+
+    def draw(self, compat: Any, primitive: Primitive) -> None:
+        """Draw what was added as ``primitive`` and start again; the current normal stays"""
+        compat.draw_immediate(primitive, self.positions, normals=self.normals)
+        self.positions, self.normals = [], []
