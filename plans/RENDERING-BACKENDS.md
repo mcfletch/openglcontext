@@ -532,7 +532,7 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    `OpenGLContext.plugins` has its own `Plugin`, `importByName` and `registered_modules`, and `textconv` replaces
    `OpenGL._bytes`. `backends.binding(api)` and `backends.bindings()` name the binding module of a GL-family backend
    for the test helpers that count or probe calls. `MultiviewCapabilities` reads `RenderCapabilities`.
-   `tools/gl_surface.py` went from 648 calls in 109 modules to 606 in 54 (it no longer counts `glX` and `glHandle`,
+   `tools/gl_surface.py` went from 648 calls in 109 modules to 602 in 53 (it no longer counts `glX` and `glHandle`,
    which are a windowing library's and an engine method's). What remains outside `backends/` is the fixed-function
    client code of seam 8 and `testing/esreadback.py` (the helper that makes `glReadPixels` answer RGB reads for the
    desktop-GL tests of an ES run), and the WebGPU device's `wgpu` import (`renderapi/webgpu/device.py`).
