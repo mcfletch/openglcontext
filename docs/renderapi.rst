@@ -1112,6 +1112,10 @@ and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures (``LIBGL
 the other pairings skip there: a GPU's desktop GL differs from every other rasteriser by up to 175 of 255 on a few pixels of a minified
 texture or a zone's edge.
 
+The ``webgpu`` job of ``.github/workflows/test.yml`` runs ``tests/unit/test_webgpu_*.py``, which includes the matrix.  It has lavapipe, and wgpu's
+OpenGL backend on llvmpipe where its surfaceless EGL context works, so ``software:vulkan`` always runs, ``software:opengl`` where that adapter exists, and the others skip.  ``test_the_adapters_wgpu_offers_are_listed``
+prints the adapters wgpu found and, for each of the six pairings, ``runs`` or the adapters that were there instead, at the top of the log.
+
 .. _webgpu-material-maps:
 
 Material maps
