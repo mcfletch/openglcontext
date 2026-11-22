@@ -663,7 +663,7 @@ so each flag and its field share one default. The fields, by group:
   ``no_rotate``;
 - ``physics``;
 - streamed datasets: ``sse``, ``memory``, ``no_recenter``, ``cache_dir``;
-- the window and capture: ``size``, ``fullscreen``, ``capture``,
+- the window and capture: ``api``, ``size``, ``fullscreen``, ``capture``,
   ``capture_delay``, ``frames``;
 - recording: ``capture_video``, ``video_seconds``, ``video_fps``,
   ``fly_through``;

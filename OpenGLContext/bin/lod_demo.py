@@ -215,15 +215,23 @@ def _chains_under(node: Any) -> list[Any]:
     return found
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Open the hall in a window; ``--help`` prints the keys and exits."""
-    argparse.ArgumentParser(
+def build_parser() -> argparse.ArgumentParser:
+    """The command line of ``oglc-lod``."""
+    from OpenGLContext import apioption
+    parser = argparse.ArgumentParser(
         prog='oglc-lod',
         description=(__doc__ or '').split('\n\n')[0],
         epilog='keys:\n' + LODHall.help(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
-    ).parse_args(argv)
-    from OpenGLContext import testingcontext
+    )
+    apioption.add_api_argument(parser)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Open the hall in a window; ``--help`` prints the keys and exits."""
+    options = build_parser().parse_args(argv)
+    from OpenGLContext import apioption, testingcontext
     from OpenGLContext.contextdefinition import ContextDefinition
 
     from OpenGLContext.context import Context as BaseContext
@@ -246,8 +254,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(said)
                 self.triggerRedraw(True)
 
+    apioption.apply_api(options.api)
     LODContext.ContextMainLoop(definition=ContextDefinition(
-        title='OpenGLContext levels of detail', size=(1280, 720)))
+        title='OpenGLContext levels of detail', size=(1280, 720),
+        **apioption.definition_fields(options.api)))
     return 0
 
 

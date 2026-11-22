@@ -109,7 +109,8 @@ class SettleCaptureMixin(object):
                 rate = counter.recentFps()
             except Exception:
                 rate = ''
-        sys.stdout.write('CAPTURE_STATS load_seconds=%s fps=%s\n'
-                         % (self.loadSeconds, rate))
+        backend = getattr(self, 'backend', None)
+        sys.stdout.write('CAPTURE_STATS load_seconds=%s fps=%s api=%s\n'
+                         % (self.loadSeconds, rate, getattr(backend, 'api', '')))
         sys.stdout.flush()
         self.OnQuit()
