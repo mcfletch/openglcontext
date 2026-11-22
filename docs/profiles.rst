@@ -14,7 +14,7 @@ both.
 
 OpenGL ES has no profiles to choose between: ``api='gles'`` is always the
 shader path, and asking it for the compatibility profile is an error. See
-:doc:`renderapi`.
+:doc:`rendering-apis` and :doc:`renderapi`.
 
 The core profile
 ----------------

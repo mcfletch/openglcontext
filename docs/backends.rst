@@ -18,6 +18,13 @@ than being one: ``context.windowsystem`` is a
 the toolkit's own window or widget.  Which window system is a field of the
 context's definition.
 
+The window system is one choice and the graphics API is another. Every window
+system makes desktop OpenGL contexts; ``egl`` and ``glfw`` also make OpenGL ES
+contexts (``api='gles'``), and the ``webgpu`` and ``webgpu-glfw`` window systems
+make WebGPU contexts (``api='webgpu'``). :doc:`rendering-apis` says how to
+choose the API, with ``--api`` on the command line, ``OPENGLCONTEXT_API`` or the
+definition's ``api`` field.
+
 .. _choosing-a-window-system:
 
 Choosing a window system

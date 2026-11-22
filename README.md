@@ -27,6 +27,12 @@ create your own demos or tools.
   or WGL with no window at all. Backends are plug-ins, so an
   application can register its own.
 
+- Draws with desktop OpenGL (the default), OpenGL ES 3 or WebGPU through wgpu.
+  The window system chooses where the scene is drawn and the graphics API
+  chooses what draws it: `--api {gl,gles,webgpu}` on `oglc-view` and the demos,
+  `OPENGLCONTEXT_API`, or `ContextDefinition(api=...)`. See
+  [docs/rendering-apis.rst](docs/rendering-apis.rst).
+
 - Loads scenes - glTF 2.0 and GLB with animation, skinning and morph
   targets; VRML97; Wavefront OBJ; and streamed 3D Tiles datasets, from a file or
   over the network. PK3 files with a [secondary package](https://github.com/mcfletch/twig-bb).
@@ -88,8 +94,8 @@ uv run --with "OpenGLContext[glfw,draco,audio]" oglc-view
 
 Physics comes with the install: `pyjoltphysics`, the Jolt Physics engine, is a
 requirement. Extras add optional pieces: `audio` for sound you can hear,
-`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends, and
-`all` for those together.
+`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends,
+`webgpu` for WebGPU as a graphics API, and `all` for those together.
 
 ## Documentation
 

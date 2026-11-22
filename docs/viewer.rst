@@ -268,6 +268,30 @@ A capture or a recording is never full screen. Its window is ``--size``, or
 the backend's default of 300x300, because the window size is the resolution
 of the file it writes. See :ref:`Capturing a frame <capture>`.
 
+.. _viewer-api:
+
+The graphics API
+~~~~~~~~~~~~~~~~
+
+``--api {gl,gles,webgpu}`` chooses the graphics API the viewer draws with:
+desktop OpenGL, OpenGL ES 3 or WebGPU. Without it the API is
+``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+
+.. code-block:: bash
+
+   oglc-view model.glb --api gles
+   oglc-view model.glb --api webgpu --size 1280x720
+   oglc-view model.glb --api webgpu --capture shot.png
+
+``--api webgpu`` needs ``pip install "OpenGLContext[webgpu]"``. A WebGPU
+viewer opens its window through GLFW's ``webgpu-glfw`` window system, and a
+WebGPU capture draws with no window. ``--api gles`` makes an OpenGL ES context
+through EGL or GLFW. The line a capture prints begins ``CAPTURE_STATS`` and
+ends with ``api=`` and the API that drew the frame.
+:doc:`rendering-apis` says what each API draws and when to choose which.
+``oglc-x3d``, ``oglc-terrain``, ``oglc-mirrors`` and ``oglc-lod`` take the same
+option.
+
 .. _commands:
 
 Deprecated command names
@@ -672,7 +696,9 @@ so each flag and its field share one default. The fields, by group:
 The component opens the window its context class asks for, 300x300 unless
 the class says otherwise. ``options.window()`` returns the ``size`` and
 ``fullscreen`` :ref:`definition fields <fullscreen>` that ``oglc-view`` opens
-with (full screen, or 1920x1080), for an application that wants the same::
+with (full screen, or 1920x1080), and the ``api`` and ``windowsystem`` fields
+where ``api`` or ``OPENGLCONTEXT_API`` chooses one, for an application that
+wants the same::
 
    MyViewer.ContextMainLoop(**MyViewer.options.window())
 

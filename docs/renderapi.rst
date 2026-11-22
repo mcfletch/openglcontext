@@ -11,7 +11,8 @@ and ``'webgpu'`` for WebGPU. The scenegraph, the render passes and the shaders
 are the same source for the OpenGL APIs. A device description says what the
 driver can do, a shader dialect rewrites the shader text for the driver that
 compiles it, and a few helpers make the calls that desktop GL and ES spell
-differently.
+differently. This page is the engineering reference; :doc:`rendering-apis`
+says when to choose which API, how to install and select it, and how fast each is.
 
 Choosing an API
 ---------------
