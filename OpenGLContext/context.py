@@ -560,19 +560,27 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         what was asked for and why it cannot be had.  See
         :func:`OpenGLContext.windowsystem.choose`.
         """
-        return _windowsystem.choose(
-            str(definition.windowsystem or ''),
-            environment=renderoptions.env_text('OPENGLCONTEXT_BACKEND') or None,
-            preference=cls.getWindowSystemPreference(),
-            registered=_windowsystem.registered(),
-            probe=_windowsystem.probe,
-        )
+        try:
+            return _windowsystem.choose(
+                str(definition.windowsystem or ''),
+                environment=renderoptions.env_text('OPENGLCONTEXT_BACKEND') or None,
+                preference=cls.getWindowSystemPreference(),
+                registered=_windowsystem.registered(),
+                probe=_windowsystem.probe,
+            )
+        except _windowsystem.WindowSystemImportFailed as error:
+            raise renderapi_contexts.explain_import_failure(
+                str(definition.api), error) from error
 
     def createWindowSystem(self, definition: ContextDefinition) -> WindowSystem:
         """The window system this context draws through, not yet opened."""
         name = self.chooseWindowSystem(definition)
         renderapi_contexts.require_window_system(str(definition.api), name)
-        chosen = _windowsystem.load(name)
+        try:
+            chosen = _windowsystem.load(name)
+        except _windowsystem.WindowSystemImportFailed as error:
+            raise renderapi_contexts.explain_import_failure(
+                str(definition.api), error) from error
         return chosen(_composed(self))
 
     @property

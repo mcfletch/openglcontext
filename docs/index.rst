@@ -325,6 +325,7 @@ Documentation
    multiview
    particles
    profiles
+   rendering-apis
    renderapi
 
 .. toctree::

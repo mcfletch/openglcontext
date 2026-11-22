@@ -74,6 +74,13 @@ video = ["pyopengl-video>=1.0.0a2"]
 # opengl_basisu compiles Binomial's transcoder (Apache-2.0) into a wheel. Not
 # in `all` until opengl_basisu is on PyPI, where `dev` installs from.
 basisu = ["opengl_basisu>=0.1.0a1"]
+# WebGPU as a rendering API (`api='webgpu'`, `--api webgpu`): wgpu-py binds
+# wgpu, the Rust WebGPU implementation that reaches Vulkan, Metal and Direct3D
+# 12, and rendercanvas is the canvas wgpu-py's surfaces are made from. glfw is
+# the window a WebGPU context presents into. The lower bounds are the versions
+# the suite runs against. wgpu-py is 0.x and its API moves between minor
+# versions; the upper bound is added at the first release that breaks it.
+webgpu = ["wgpu>=0.33.0", "rendercanvas>=3.0.1", "glfw>=2.0"]
 # gltf is now pretty much core to OpenGLContext...
 gltf = []
 draco = ["DracoPy>=1.4"]
@@ -95,7 +102,7 @@ audio = ["omi_audio[playback]"]
 # accelerate is now part of the core install; kept as an empty set so external
 # setups that still request OpenGLContext[accelerate] don't break.
 accelerate = []
-all = ["OpenGLContext[pygame,glfw,gltf,draco,exr,audio,accelerate]"]
+all = ["OpenGLContext[pygame,glfw,gltf,draco,exr,audio,accelerate,webgpu]"]
 # What `build-docs.py` needs to build the documentation set. The generator for
 # the module pages is PyOpenGL's `directdocs`, which is in the PyOpenGL
 # repository rather than in the PyOpenGL distribution, so it is not here: point

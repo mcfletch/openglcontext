@@ -27,6 +27,12 @@ create your own demos or tools.
   or WGL with no window at all. Backends are plug-ins, so an
   application can register its own.
 
+- Draws with desktop OpenGL (the default), OpenGL ES 3 or WebGPU through wgpu.
+  The window system chooses where the scene is drawn and the graphics API
+  chooses what draws it: `--api {gl,gles,webgpu}` on `oglc-view` and the demos,
+  `OPENGLCONTEXT_API`, or `ContextDefinition(api=...)`. See
+  [docs/rendering-apis.rst](docs/rendering-apis.rst).
+
 - Loads scenes - glTF 2.0 and GLB with animation, skinning and morph
   targets; VRML97; Wavefront OBJ; and streamed 3D Tiles datasets, from a file or
   over the network. PK3 files with a [secondary package](https://github.com/mcfletch/twig-bb).
@@ -88,8 +94,8 @@ uv run --with "OpenGLContext[glfw,draco,audio]" oglc-view
 
 Physics comes with the install: `pyjoltphysics`, the Jolt Physics engine, is a
 requirement. Extras add optional pieces: `audio` for sound you can hear,
-`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends, and
-`all` for those together.
+`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends,
+`webgpu` for WebGPU as a graphics API, and `all` for those together.
 
 ## Documentation
 
@@ -133,6 +139,94 @@ carries no environment, and a publisher that names one will not match.
 ## Changelog
 
 ### Unreleased
+
+- OpenGL ES 3 - `ContextDefinition(api='gles')`, `OPENGLCONTEXT_API=gles` or
+  `--api gles` draws a scene through OpenGL ES 3.0, 3.1 or 3.2 on the shader
+  path, on a window-less EGL context (`egl`) or a GLFW window that asks EGL for
+  one (`glfw`). The shader text is the desktop source rewritten for GLSL ES. 21
+  parity scenes are pixel-identical to desktop OpenGL on llvmpipe. There is no
+  compatibility profile, wireframe and point shading draw filled, and movie
+  textures and hardware video recording are not offered. Run on Linux with Mesa;
+  ES-only platforms such as ANGLE are not yet run. `docs/rendering-apis.rst`,
+  `docs/renderapi.rst`.
+- WebGPU - `api='webgpu'` draws through wgpu, which reaches Vulkan, Metal and
+  Direct3D 12, with no GL context and WGSL shaders in `shaders/*.wgsl`.
+  `pip install "OpenGLContext[webgpu]"` installs wgpu, rendercanvas and GLFW.
+  The `webgpu` window system draws offscreen and reads the frame back; the
+  `webgpu-glfw` window system presents into a GLFW window. It draws lit
+  materials and their glTF extensions, shadows, image-based light, bloom,
+  transmission, order-independent transparency, instancing, skinning, planar
+  reflections, water, zones, levels of detail, terrain, vegetation, particles,
+  Gaussian splats, volumes, text, the overlay UI and picking; the parity scenes
+  match desktop OpenGL to 1 of 255 for most. A frame costs less CPU time than
+  OpenGL's: 1.20 ms against 1.53 ms for 150 spheres. Run on Linux with RADV and
+  lavapipe; the GLFW window path has run against wgpu's offscreen canvas and not
+  on a display, and Windows and macOS follow from wgpu's backends and have not
+  been run. `docs/rendering-apis.rst`.
+- `--api {gl,gles,webgpu}` on `oglc-view`, `oglc-x3d`, `oglc-terrain`,
+  `oglc-mirrors` and `oglc-lod`, defaulting to `OPENGLCONTEXT_API` and then
+  `gl`. `OpenGLContext.apioption` adds the option to a program of your own. The
+  line a `--capture` prints ends with `api=` and the API that drew the frame.
+  `docs/viewer.rst`.
+- Cheaper desktop OpenGL frames - per-frame uniforms are std140 blocks held in
+  buffers, and what a shape draws with is kept on the shape until one of its
+  fields changes. CPU time of a frame on a Radeon 8060S fell by 2 to 3 times:
+  150 spheres 4.35 to 1.53 ms, 500 mixed shapes 15.72 to 5.34 ms, 1500 spheres
+  34.46 to 10.70 ms. A custom shader that includes the engine's
+  `_tonemap_inc.glsl`, `_x3d_fog_inc.glsl` or `_clipplane_inc.glsl` reads
+  blocks, not loose uniforms. `docs/renderapi.rst`.
+- Missing optional libraries say what to install: `api='webgpu'` without wgpu
+  raises `DeviceUnavailable` naming `pip install OpenGLContext[webgpu]`, and
+  `api='gles'` where `egl` or `glfw` will not import adds what ES draws through.
+  `import OpenGLContext` and every desktop OpenGL program need neither wgpu nor
+  EGL. `OpenGLContext[all]` includes `webgpu`.
+- The render API is two packages. `OpenGLContext.render` is what the engine
+  calls and imports no graphics API. `OpenGLContext.backends` holds one package
+  for each API (`gl`, `gles`, `webgpu`), `common` for what the OpenGL ones share,
+  and `windowing` for the EGL, GLX, WGL, CGL, GLUT and Tk libraries. A rule of
+  the `oglc-check` tool refuses an `OpenGL` or `wgpu` import elsewhere in the
+  package. Code that imports from the engine changes as follows:
+  - `passes.glstate` keeps `program` and `scissor`. `enabled`, `disabled`,
+    `switched`, `cull_face` and `frame_baseline` are pipeline state:
+    `render.state.cache().scoped(PipelineState(...))` applies one for a block,
+    and a frame starts with `forget()` and `apply(FRAME_STATE)` on the pass's
+    `self.pipeline`. `bound_framebuffer` is a render target's pass
+    (`render.targets`), which puts the binding and the viewport back as it ends.
+    `load_matrix` and `multiply_matrix` are the compatibility profile's, in
+    `render.compat`.
+  - `capture.presented_buffer` is removed; the buffer a frame is read from is
+    the window target's. `capture.read_back_buffer` takes the context as a second
+    argument, and reads the window system's frame where the context draws with no
+    GL.
+  - `Context.drawingPass()` returns the pass that draws a context, and a WebGPU
+    context keeps its pass on itself. `passes.renderpass.current_pass()` still
+    answers it for a GL context.
+  - `Context.backend` is the object that stands for the context's API, and
+    `Context.capabilities` is the `RenderCapabilities` of its driver (a WebGPU
+    context raises `DeviceUnavailable`). `render.backend.current()` answers the
+    backend the calling thread draws with.
+  - `passes.tonemapping.upload_display` is `commit_display`, and the loose
+    uniform lists `LIGHT_UNIFORMS`, `LightUniforms`, `light_locations` and `FLAT`
+    of `passes.volumepass`, `FOG_UNIFORMS` of `scenegraph.instancedgl`, `UNIFORMS`
+    of `scenegraph.terrain.ground`, `GL_STAGES` of `scenegraph.x3dshaders` and
+    `COVERAGE_ENVIRONMENT` and `INITIAL_ENVIRONMENT` of
+    `scenegraph.text.pillowfont` are removed. The values are in the uniform
+    blocks of `render.blocks`.
+  - `scenegraph.shaders.bind_engine_attributes(program)` is `engine_attributes()`,
+    which answers each attribute name and location, and
+    `GLSLObject.bindAttributeLocations(program)` is
+    `GLSLObject.attributeLocations()`. `GLSLShader.compile()` is
+    `stage_source()`; `render.shading.compileProgram` compiles and links.
+  - The shadow-map and selection-buffer classes hold a `RenderTarget`, and their
+    `unbind`, `release`, `readyFramebuffer`, `texture` and `cleanup` methods are
+    removed, as are `PBRPass.batchers` and `BloomPass.previous`.
+  - Builds from the development branch that imported `OpenGLContext.renderapi.glcompat`,
+    `.shaders`, `.dialect`, `.depthprobe` or `.capabilities` find them in
+    `OpenGLContext.render.immediate`, `OpenGLContext.render.shading`,
+    `OpenGLContext.backends.gl.dialect` and `.gles.dialect`,
+    `OpenGLContext.render.depthprobe` and `OpenGLContext.render.capabilities`. `OpenGLContext.renderapi` keeps
+    `contexts`, the WebGPU device interface and its implementation. Development
+    builds also had `Context.renderPass()`, which is `drawingPass()`.
 
 - Planar reflections - a material carrying a `PlanarReflector` is a mirror,
   drawn from a mirrored camera into a shared atlas under a per-frame budget;

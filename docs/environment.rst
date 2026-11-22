@@ -90,8 +90,8 @@ Choosing the renderer
      - The graphics API a definition's ``api`` field names where it names none.
        ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
        ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
-       window system. Neither has a compatibility profile. See :ref:`WebGPU
-       <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``,
+       window system. Neither has a compatibility profile. See
+       :doc:`rendering-apis` and :ref:`WebGPU <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` (``hardware``,
        ``software`` or a part of an adapter's name) chooses the WebGPU adapter,
        and with it unset ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_BACKEND``

@@ -38,7 +38,7 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from OpenGLContext import renderoptions, testingcontext
+from OpenGLContext import apioption, renderoptions, testingcontext
 from OpenGLContext.scenegraph.scenegraph import SceneGraph as sceneGraph
 from OpenGLContext.scenegraph.light import DirectionalLight
 from OpenGLContext.scenegraph.background import Background
@@ -645,6 +645,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fly", action="store_true",
                    help="start in free-fly instead of walk mode")
     p.add_argument("--size", default=None, help="window size, e.g. 1280x720")
+    apioption.add_api_argument(p)
     return p
 
 
@@ -677,12 +678,14 @@ def main(argv: list[str] | None = None) -> Any:
         build_parser().error("give either a tileset.json or --dem, not both")
     for name, value in TERRAIN_DEFAULTS.items():
         renderoptions.default_env(name, value)
+    apioption.apply_api(args.api)
     context = terrain_context()
     context.config = args
+    window = apioption.definition_fields(args.api)
     if args.size:
         w, h = (int(v) for v in args.size.lower().split("x"))
-        return context.ContextMainLoop(size=(w, h))
-    return context.ContextMainLoop()
+        window["size"] = (w, h)
+    return context.ContextMainLoop(**window)
 
 
 if __name__ == "__main__":  # pragma: no cover - CLI entry point

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, fields
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGLContext import renderoptions
+from OpenGLContext import apioption, renderoptions
 
 __all__ = ['PlacedLight', 'ViewerOptions', 'WINDOW_SIZE']
 
@@ -153,6 +153,9 @@ class ViewerOptions:
     cache_dir: Optional[str] = None
 
     # -- the window and the frame -----------------------------------------
+    #: The graphics API to draw with: ``gl``, ``gles`` or ``webgpu``.  None is
+    #: ``OPENGLCONTEXT_API``, and desktop OpenGL where that is unset.
+    api: Optional[str] = None
     #: Window size as ``(width, height)``.  None is :data:`WINDOW_SIZE` for
     #: an interactive viewer and the backend's default for a capture.
     size: Optional[tuple[int, int]] = None
@@ -185,15 +188,19 @@ class ViewerOptions:
 
         ``size`` and ``fullscreen`` for an interactive viewer; for a capture or
         a recording, ``size`` alone and only when one was given, since the size
-        is the resolution of what it writes.
+        is the resolution of what it writes. Where :attr:`api` or
+        ``OPENGLCONTEXT_API`` names an API, the fields that choose it follow
+        (:func:`~OpenGLContext.apioption.definition_fields`).
         """
-        if self.capture or self.capture_video:
-            return {'size': self.size} if self.size else {}
+        recording = bool(self.capture or self.capture_video)
+        named = apioption.definition_fields(self.api, windowed=not recording)
+        if recording:
+            return {'size': self.size, **named} if self.size else named
         fullscreen = self.fullscreen
         if fullscreen is None:
             fullscreen = renderoptions.env_flag(
                 'OPENGLCONTEXT_FULLSCREEN', self.size is None)
-        return {'size': self.size or WINDOW_SIZE, 'fullscreen': fullscreen}
+        return {'size': self.size or WINDOW_SIZE, 'fullscreen': fullscreen, **named}
 
     def replace(self, **named: Any) -> 'ViewerOptions':
         """A copy with ``named`` changed -- for a caller who wants to keep the

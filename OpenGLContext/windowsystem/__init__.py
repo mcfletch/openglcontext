@@ -34,6 +34,7 @@ __all__ = (
     'OFFSCREEN',
     'PLATFORM_ORDER',
     'WindowSystem',
+    'WindowSystemImportFailed',
     'WindowSystemUnavailable',
     'choose',
     'load',
@@ -74,6 +75,10 @@ OFFSCREEN_SYSTEMS = frozenset(['egl', 'wgl', 'webgpu', 'webgpu-glfw'])
 
 class WindowSystemUnavailable(RuntimeError):
     """The window system asked for is not registered, or will not import."""
+
+
+class WindowSystemImportFailed(WindowSystemUnavailable):
+    """The window system is registered and the library it needs is not installed or will not load."""
 
 
 #: A probe answers None where the named window system imports, and the error
@@ -153,7 +158,7 @@ def _usable(name: str, platform: Optional[str], registered: Sequence[str],
             % (name, ', '.join(registered) or 'none'))
     error = probe(name)
     if error is not None:
-        raise WindowSystemUnavailable(
+        raise WindowSystemImportFailed(
             'The %r window system will not import: %s' % (name, error))
     return name
 
@@ -183,14 +188,14 @@ def load(name: str) -> type[WindowSystem]:
     """The :class:`WindowSystem` subclass registered as ``name``.
 
     Raises :class:`WindowSystemUnavailable` naming the registered set where
-    ``name`` is not one of them, and carrying the import error where its
-    toolkit is not installed.
+    ``name`` is not one of them, and :class:`WindowSystemImportFailed`, carrying
+    the import error, where its toolkit is not installed.
     """
     path = _plugin(name).import_path
     try:
         loaded = importByName(path)
     except ImportError as err:
-        raise WindowSystemUnavailable(
+        raise WindowSystemImportFailed(
             'The %r window system will not import (%s): %s' % (name, path, err)
         ) from err
     if not (isinstance(loaded, type) and issubclass(loaded, WindowSystem)):

@@ -29,6 +29,7 @@ __all__ = [
     'ES_WINDOW_SYSTEMS',
     'WEBGPU_WINDOW_SYSTEMS',
     'es_versions',
+    'explain_import_failure',
     'require_window_system',
     'settle',
 ]
@@ -54,6 +55,32 @@ WEBGPU_WINDOW_SYSTEMS = frozenset(['webgpu', 'webgpu-glfw'])
 #: The windowless defaults, which ``api='webgpu'`` takes the place of where a
 #: context class pinned one (``EGLContext`` pins ``egl``).
 _GL_OFFSCREEN = frozenset(['', 'egl', 'wgl', 'offscreen'])
+
+
+#: What an API needs installed, said where a window system for it will not import.
+_INSTALL = {
+    'gles': (
+        "api='gles' draws through EGL, which needs the platform's EGL and OpenGL ES "
+        'libraries (libEGL and libGLESv2, from Mesa or the GPU driver) and the '
+        'OpenGL.EGL binding'),
+    'webgpu': (
+        "api='webgpu' needs the wgpu package: pip install OpenGLContext[webgpu]"),
+}
+
+
+def explain_import_failure(api: str, error: Any) -> Any:
+    """``error``, a window system that will not import, with what ``api`` needs added.
+
+    Returns a :class:`~OpenGLContext.windowsystem.WindowSystemImportFailed` whose
+    message is the original followed by the install instruction for ``api``;
+    ``gl`` has none and returns ``error`` itself.
+    """
+    from OpenGLContext.windowsystem import WindowSystemImportFailed
+
+    needs = _INSTALL.get(api)
+    if needs is None or not isinstance(error, WindowSystemImportFailed):
+        return error
+    return WindowSystemImportFailed('%s. %s' % (error, needs))
 
 
 def es_versions(requested: Any) -> list[tuple[int, int]]:

@@ -206,9 +206,10 @@ class MirrorHall:
         return '\n'.join('  %s -- %s' % item for item in cls.KEYS.items())
 
 
-def arguments(argv: Optional[list[str]] = None) -> Any:
-    """The command line, parsed: ``movie_url`` is the movie named, or None"""
+def build_parser() -> Any:
+    """The command line of ``oglc-mirrors``."""
     import argparse  # noqa: PLC0415 only the command parses arguments
+    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
     parser = argparse.ArgumentParser(
         prog='oglc-mirrors',
         description=(__doc__ or '').split('\n\n')[0],
@@ -218,12 +219,19 @@ def arguments(argv: Optional[list[str]] = None) -> Any:
     parser.add_argument('--movie-url', metavar='URL', help='a movie to loop on a screen on '
                         'the wall behind the starting viewpoint: a local path or an '
                         'http(s) URL')
-    return parser.parse_args(argv)
+    apioption.add_api_argument(parser)
+    return parser
+
+
+def arguments(argv: Optional[list[str]] = None) -> Any:
+    """The command line, parsed: ``movie_url`` is the movie named, or None"""
+    return build_parser().parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Open the hall in a window; ``--help`` prints the keys and exits."""
     options = arguments(argv)
+    from OpenGLContext import apioption
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.context import Context as BaseContext
 
@@ -251,8 +259,10 @@ def main(argv: list[str] | None = None) -> int:
                 self.triggerRedraw(True)
 
     logging.basicConfig(level=logging.INFO)
+    apioption.apply_api(options.api)
     MirrorContext.ContextMainLoop(definition=ContextDefinition(
-        title='OpenGLContext mirrors', size=(1280, 720)))
+        title='OpenGLContext mirrors', size=(1280, 720),
+        **apioption.definition_fields(options.api)))
     return 0
 
 
