@@ -78,7 +78,7 @@ rely on the Linux behaviour (Decision G below).
 
 ES 3.2's 44 entry points and 213 enums are bound in
 `OpenGL.GLES2.ES.VERSION_3_2`. `OpenGL.GLES3` exports them from pyopengl commit
-18cd3a74 (2026-11-21); before it, `from OpenGL.GLES3 import glDrawElementsBaseVertex`
+8ef46254 (2026-11-21); before it, `from OpenGL.GLES3 import glDrawElementsBaseVertex`
 raised `ImportError`. The generated stubs describe each API's own declarations, so
 `OpenGL/GLES3/__init__.pyi` omits the GLES2 core and the ES 3.2 names, and a checker
 reads them through the stub's `__getattr__` as `Any`.
@@ -226,7 +226,7 @@ Done in PyOpenGL, each with its own tests there:
    and `OpenGL.EGL` imports no desktop table and maps no desktop library
    (done 2026-11-22: `tests/gles/test_no_desktop_gl.py`; the changes are listed
    under phase 11).
-2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 18cd3a74). Open: the `OpenGL.GLES3`
+2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 8ef46254). Open: the `OpenGL.GLES3`
    stub lists the GLES2 core and ES 3.2 names with their types, which needs
    `src/cdispatch/generate.py` to compose a namespace from the modules it imports.
 3. The `OpenGL.GL` and `OpenGL.GLES3` constant tables agree on every shared
@@ -794,16 +794,17 @@ Done, and checked on Linux with Mesa llvmpipe through EGL surfaceless:
   (`set_texture_clamp`). A texture remembers the description it was given (`Texture.sampling`), so a
   frame that changed nothing makes no call. `backends/gles/resources.py` names its context to PyOpenGL
   with `dispatch.make_current(handle, api='GLES3')`.
-- What it found in PyOpenGL (commits in `pyopengl` develop, each with a test in
-  `tests/gles/test_no_desktop_gl.py`): importing `OpenGL.GLES2` loaded `OpenGL.raw.GL.VERSION.GL_1_1`
-  through `OpenGL.arrays` and `OpenGL.images` (8e1a8746); the C dispatch layer offered `GL_KHR_debug`
-  through `OpenGL.GL` at the first entry point of any API and at every `make_current` (6dba898c); the C
-  layer sent `GL_PACK_SWAP_BYTES` and the rank packing before every ES image transfer (42567b30);
-  a `glGet` whose size is another query asked `OpenGL.GL.glGetIntegerv` (64b13b15); and
+- What it found in PyOpenGL (`pyopengl` develop, `f96bf753` "OpenGL ES programs load no desktop GL" and
+  `6f670efd` "GL_KHR_debug error checking for OpenGL ES contexts", with tests in
+  `tests/gles/test_no_desktop_gl.py` and `tests/gles/test_es_debug_output.py`): importing `OpenGL.GLES2`
+  loaded `OpenGL.raw.GL.VERSION.GL_1_1` through `OpenGL.arrays` and `OpenGL.images`; the C dispatch layer
+  offered `GL_KHR_debug` through `OpenGL.GL` at the first entry point of any API and at every
+  `make_current`; the C layer sent `GL_PACK_SWAP_BYTES` and the rank packing before every ES image
+  transfer; a `glGet` whose size is another query asked `OpenGL.GL.glGetIntegerv`; and
   `OpenGL.extensions.hasGLExtension` and the ES `glInit...` functions read the version and extensions
-  through the desktop `glGetString` (48e711a4). `615ed1cf`
-  ("images: no pixel-store byte-order calls on an ES context") is reverted (d858e63b): the byte-order
-  state is no longer sent to an ES entry point, which is what it worked around.
+  through the desktop `glGetString`. An ES context is now offered `GL_KHR_debug` error checking through the
+  ES entry points. The desktop-on-ES workaround that sent no byte-order state to an ES context is removed
+  with the cause it worked around.
 - The ES run of the render, backend, ES, glTF, text, font, glyph, UI, overlay and HUD test files (242
   files) with `--forbid-desktop-gl`: 4,108 passed, 472 skipped as desktop tests, 24 failed. Twelve of the
   failures are the video and real-GPU cases (`test_movietexture` 11, `test_gltf_texture_video` 1). The other
@@ -912,10 +913,10 @@ documentation is `docs/renderapi.rst`.
 | 5 | Fallbacks: wireframe on ES draws filled, picking depth by a depth probe, RGBA float uploads for RGBA16F, byte uploads for R8 | the passes and nodes named in the commits |
 | 6 | Parity and speed, below | `tests/unit/test_es_parity.py` |
 
-PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`18cd3a74`), and the desktop
-image calls no longer send `GL_PACK_SWAP_BYTES` to an ES context (`615ed1cf`), which had left a
-stale `GL_INVALID_ENUM` that a later unrelated call reported. That was the cause of one
-intermittent bloom failure and of an intermittent depth-probe failure.
+PyOpenGL fixes made on the way: `OpenGL.GLES3` exports ES 3.2 (`8ef46254`), and the ES path no longer
+sends desktop pixel-store state to an ES context (`f96bf753`), which had left a stale `GL_INVALID_ENUM`
+that a later unrelated call reported. That was the cause of one intermittent bloom failure and of an
+intermittent depth-probe failure.
 
 ### Picture parity
 
