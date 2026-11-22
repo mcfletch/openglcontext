@@ -17,9 +17,9 @@ import numpy as np
 from vrml import field
 from OpenGL.GL import (
     GL_BLEND, GL_DEPTH_TEST, GL_TRIANGLES, GL_TRUE, GL_UNSIGNED_INT, glDepthMask, glDisable,
-    glDrawElementsInstanced, glEnable, glUseProgram,
+    glDrawElementsInstanced, glEnable,
 )
-from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
@@ -257,12 +257,12 @@ class InstancedMeshLOD(InstancedVegBase):
             return 1
         self._cull(mode)
         previous = mode.current_program() if hasattr(mode, "current_program") else 0
-        glUseProgram(self._depth_prog)
+        programs.use_program(self._depth_prog)
         self._block.set("uModelView", mode.matrix)
         self._block.set("uProjection", mode.projection)
         self._block.commit()
         self._draw(mode)
-        glUseProgram(previous)
+        programs.use_program(previous)
         return 1
 
     def _draw(self, mode: Any) -> None:

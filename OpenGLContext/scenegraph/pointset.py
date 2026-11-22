@@ -1,6 +1,6 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
-from OpenGLContext.render import immediate, resources, uniforms
+from OpenGLContext.render import immediate, programs, resources, uniforms
 from OpenGLContext.render.device import BufferHint, TextureKind, VertexFormat
 from OpenGL.GL import *
 from typing import Any
@@ -175,13 +175,13 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # Check if a texture is bound (from Shape/Appearance) for point sprites
         # The texture ID is stored in the mode by Shape._render_shader
         bound_texture = getattr(mode, '_bound_texture_id', None)
-        has_texture_loc = glGetUniformLocation(program, 'hasTexture')
+        has_texture_loc = programs.uniform_location(program, 'hasTexture')
         if has_texture_loc != -1:
             if bound_texture and textured:
                 _INT(has_texture_loc, 1)
                 # Bind the texture and set sampler uniform
                 resources.bind_texture(TextureKind.TEXTURE_2D, bound_texture, 0)
-                tex_loc = glGetUniformLocation(program, 'pointTexture')
+                tex_loc = programs.uniform_location(program, 'pointTexture')
                 if tex_loc != -1:
                     _INT(tex_loc, 0)
             else:

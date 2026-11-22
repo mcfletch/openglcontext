@@ -374,6 +374,18 @@ Each seam lands with the suite green on GL and GLES and the cost gate above.
    4096 by 4096 and a mipmapped cube of 1024 faces takes the same time to within noise.
    Open: the WebGPU pass does not yet draw from the shared resource objects (item 9).
 4. Programs and pipelines: `passes/shaderpass.py`, `passes/glstate.py` becomes pipeline state.
+   Branch `backends-programs`. Programs landed: `render/programs.py` (`create_program` from a
+   `ProgramDescription`, `build_program` with the stages as keywords, `ProgramObject` with
+   `uniforms()`, `attributes()`, `validate()`, `ProgramError` that keeps the driver's log and the
+   source lines it names, `use_program`, `delete_program`, `uniform_location`, `attribute_location`,
+   `dispatch_compute`, `memory_barrier`) over `backends/common/programs.py`, which `gl` and `gles`
+   instantiate on their own binding. Every `glUseProgram`, `glDeleteProgram`, `glGetUniformLocation`,
+   `glGetAttribLocation`, shader compile and link, and compute dispatch outside `backends/` goes
+   through it: the passes' programs, the VRML97 and X3D shader nodes (X3D introspects through
+   `uniforms()`), backgrounds, vegetation, terrain, particles, splats, volumes, OIT, bloom, IBL, the
+   overlay and the skeleton compute programs. CPU frame time on llvmpipe against the branch it was cut
+   from, 150, 500 and 1500 shapes, median of five alternating runs: 11.38 and 11.43 ms, 27.42 and
+   27.75 ms, 62.50 and 62.62 ms.
 5. Render targets and passes: shadow, reflection, bloom, OIT, IBL and transmission targets.
 6. Geometry draws: `ArrayGeometry`, `MeshDrawn`, `LevelledMesh`, which move most of the 1,320
    `scenegraph/` calls.

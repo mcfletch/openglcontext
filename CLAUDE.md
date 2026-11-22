@@ -101,8 +101,8 @@ OpenGLContext/
 │   ├── common/       # Pure Python the backends share; no API import: shader
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
-│   │                 # arithmetic, and the buffer, texture, sampler and vertex
-│   │                 # array objects over a binding the backend hands in
+│   │                 # arithmetic, and the buffer, texture, sampler, vertex
+│   │                 # array and program objects over a binding the backend hands in
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │                 # text step, compile, immediate calls, depth probe,
 │   │                 # uniform buffers and block binding
@@ -472,6 +472,8 @@ OpenGLContext/
 │   ├── device.py     # The device interface: enums, descriptions, protocols
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
+│   ├── programs.py   # Programs from stage sources: create_program, ProgramObject
+│   │                 # (introspection, validate), ProgramError, compute dispatch
 │   ├── resources.py  # Buffer, texture, sampler and vertex array protocols for a
 │   │                 # GL-family backend, and create_buffer, create_texture ... on
 │   │                 # the current backend

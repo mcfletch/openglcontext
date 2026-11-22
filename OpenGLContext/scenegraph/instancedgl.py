@@ -17,12 +17,11 @@ from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
-from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER, glDeleteProgram
+from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources
 from OpenGLContext.render.device import (
     BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
-from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import frameblocks
@@ -67,8 +66,7 @@ def upload_fog(fog: "tuple[int, float, Sequence[float]]") -> None:
 def load_program(vert_name: str, frag_name: str) -> int:
     """Compile a program from two shader files under :data:`SHADER_DIR`.
 
-    ``validate=False`` suppresses ``compileProgram``'s link-time
-    ``glValidateProgram``. Validation reports whether the program can run against
+    The program is not validated at link. Validation reports whether the program can run against
     the *current* GL state, and every sampler uniform reads unit 0 until a draw
     assigns it: a program that mixes sampler types -- the terrain's
     ``sampler2DArray`` layers alongside its ``sampler2D`` control and shadow maps
@@ -78,10 +76,9 @@ def load_program(vert_name: str, frag_name: str) -> int:
     draw, not at link; a genuine link failure is still raised on ``GL_LINK_STATUS``.
     """
     from OpenGLContext.passes.shadersource import preprocess_shader
-    return int(compileProgram(
-        compileShader(preprocess_shader(vert_name), GL_VERTEX_SHADER),
-        compileShader(preprocess_shader(frag_name), GL_FRAGMENT_SHADER),
-        validate=False))
+    return render_programs.build_program(
+        vertex=preprocess_shader(vert_name), fragment=preprocess_shader(frag_name),
+        label='%s/%s' % (vert_name, frag_name)).id
 
 
 class ViewPrograms:
@@ -384,6 +381,6 @@ def delete_gl(vaos: Iterable[Any] = (), buffers: Iterable[Any] = (),
         _delete(tex, resources.delete_textures)
     for prog in programs:
         try:
-            glDeleteProgram(prog)
+            render_programs.delete_program(prog)
         except Exception:
             pass

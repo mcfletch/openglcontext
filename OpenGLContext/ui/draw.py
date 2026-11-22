@@ -30,15 +30,13 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGL.GL import (
-    GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_FRAGMENT_SHADER, GL_ONE,
+    GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST, GL_ONE,
     GL_ONE_MINUS_SRC_ALPHA, GL_SCISSOR_TEST, GL_SRC_ALPHA, GL_TRIANGLES,
-    GL_VERTEX_SHADER,
-    glBlendFunc, glDeleteProgram, glDisable, glDrawArrays, glEnable,
-    glScissor, glUseProgram,
+    glBlendFunc, glDisable, glDrawArrays, glEnable,
+    glScissor,
 )
 from OpenGLContext.render import backend as render_backend
-from OpenGLContext.render import blocks, resources, uniforms
-from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind,
     VertexAttribute, VertexFormat, VertexLayout, WrapMode,
@@ -224,11 +222,7 @@ class OverlayRenderer:
     def _buildProgram(self) -> bool:
         """Compile the shader and make the buffers and generated textures."""
         try:
-            self._program = GL_shaders.compileProgram(
-                GL_shaders.compileShader(_VERTEX, GL_VERTEX_SHADER),
-                GL_shaders.compileShader(_FRAGMENT, GL_FRAGMENT_SHADER),
-                validate=False,
-            )
+            self._program = programs.build_program(vertex=_VERTEX, fragment=_FRAGMENT, label='overlay').id
             uniforms.set_sampler_units(self._program, {'image': 0})
             self._vao = resources.create_vertex_array()
             self._vbo = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
@@ -267,7 +261,7 @@ class OverlayRenderer:
         longer exists.
         """
         if self._program is not None:
-            glDeleteProgram(self._program)
+            programs.delete_program(self._program)
         self._block.release()
         for owned in (self._vao, self._vbo):
             if owned is not None:
@@ -635,7 +629,7 @@ class OverlayRenderer:
         if not width or not height or not self.initialize():
             return False
         self._viewport = (width, height)
-        glUseProgram(self._program)
+        programs.use_program(self._program)
         self._bind_texture = render_backend.current_gl().bind_texture
         self._block.set('viewport', (width, height))
         self._block.commit()
@@ -675,7 +669,7 @@ class OverlayRenderer:
             self._bind_texture(TextureKind.TEXTURE_2D, 0, None)
             glDisable(GL_BLEND)
             glEnable(GL_DEPTH_TEST)
-            glUseProgram(0)
+            programs.use_program(0)
 
     def drawTrees(self, trees: Sequence[Any], viewport: tuple[int, int],
                   now: Optional[float] = None) -> None:

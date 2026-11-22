@@ -24,13 +24,12 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL.GL import (
     GL_BACK, GL_DEPTH_TEST, GL_TRIANGLES, GL_UNSIGNED_INT, glCullFace, glDrawElements, glEnable,
-    glUseProgram,
 )
 from PIL import Image
 from vrml.vrml97 import basenodes as vnodes
 
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind, VertexFormat, WrapMode,
 )
@@ -180,7 +179,7 @@ class GroundShading(GLLayer):
         if program is None:
             return None
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(program)
+        programs.use_program(program)
         tonemapping.commit_display(tonemapping.frame_display(mode))
         ViewPrograms.apply_views(mode)
         upload_fog(frame_fog(mode))
@@ -215,7 +214,7 @@ class GroundShading(GLLayer):
 
     def end(self, previous: int) -> None:
         """Put back the program the pass had bound."""
-        glUseProgram(previous)
+        programs.use_program(previous)
 
     def dispose(self) -> None:
         """Free the program and the textures. GL thread."""

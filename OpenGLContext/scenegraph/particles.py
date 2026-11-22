@@ -45,13 +45,13 @@ import numpy as np
 from OpenGL.GL import (
     GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_LINES, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_POINTS,
     GL_PROGRAM_POINT_SIZE, GL_SRC_ALPHA, GL_TRIANGLE_STRIP, GL_TRUE, glBlendFunc, glDepthMask,
-    glDisable, glDrawArraysInstanced, glEnable, glUseProgram,
+    glDisable, glDrawArraysInstanced, glEnable,
 )
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.passes import frameblocks
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
@@ -226,7 +226,7 @@ class ParticleRenderer:
         block = self.block
         shape = SHAPES.get(look.shape, 0)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(self.program)
+        programs.use_program(self.program)
         self.vao.bind()
         self.instances.upload(rows)
         block.set('uModelView', modelview)
@@ -281,7 +281,7 @@ class ParticleRenderer:
                 immediate.set_program_point_size(False)
             _restore_phase(mode)
             self.vao.unbind()
-            glUseProgram(previous)
+            programs.use_program(previous)
 
 
     def _light(self, look: ParticleLook, mode: Any, modelview: Any) -> None:

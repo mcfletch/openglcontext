@@ -349,7 +349,7 @@ class TestDepthProgram(unittest.TestCase):
 
     def test_use_depth_prefers_depth_program(self):
         p = self._program(depth=42)
-        with mock.patch.object(shaderpass, 'glUseProgram') as gu:
+        with mock.patch.object(shaderpass.programs, 'use_program') as gu:
             result = p.use_depth()
         self.assertEqual(result, 42)
         gu.assert_called_once_with(42)
@@ -357,7 +357,7 @@ class TestDepthProgram(unittest.TestCase):
     def test_use_depth_falls_back_when_absent(self):
         # backward-compat: a program with no depth program still binds the lit one
         p = self._program(depth=None)
-        with mock.patch.object(shaderpass, 'glUseProgram'):
+        with mock.patch.object(shaderpass.programs, 'use_program'):
             result = p.use_depth()
         self.assertEqual(result, 10)
 

@@ -29,21 +29,19 @@ from OpenGL.GL import (
     GL_TRIANGLES, GL_TEXTURE_2D,
     GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_BINDING,
     GL_DEPTH_TEST, GL_BLEND, GL_SCISSOR_TEST,
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT,
+    GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT,
     GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
     glGenFramebuffers, glBindFramebuffer, glFramebufferTexture2D, glDeleteFramebuffers,
     glGenRenderbuffers, glBindRenderbuffer, glRenderbufferStorage,
     glFramebufferRenderbuffer, glDeleteRenderbuffers,
-    glDeleteProgram,
-    glViewport, glClear, glClearColor, glUseProgram,
+    glViewport, glClear, glClearColor,
     glDrawArrays, glEnable, glDisable, glGetIntegerv,
 )
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject, VertexArrayObject
-from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes
@@ -167,9 +165,7 @@ def tile_uniforms(rect: Rect, size: tuple[int, int]) -> tuple[
 
 
 def _compile(vert: str, frag: str) -> Any:
-    return GL_shaders.compileProgram(
-        GL_shaders.compileShader(vert, GL_VERTEX_SHADER),
-        GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER), validate=False)
+    return programs.build_program(vertex=vert, fragment=frag, label='bloom').id
 
 
 def _color_tex(w: int, h: int) -> TextureObject:
@@ -332,7 +328,7 @@ class BloomPass(object):
             # 1. bright pass -> ping[0] (half res)
             glBindFramebuffer(GL_FRAMEBUFFER, targets.ping_fbo[0])
             glViewport(*half)
-            glUseProgram(chain.bright)
+            programs.use_program(chain.bright)
             self._bind_tex(chain.bright, 'scene', targets.scene_tex, 0)
             self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
             glDrawArrays(GL_TRIANGLES, 0, 3)
@@ -340,7 +336,7 @@ class BloomPass(object):
             # 2. separable Gaussian blur, ping-ponging between the two half-res
             # targets. Every tile takes the same number of steps, so every
             # tile's result ends in the same one.
-            glUseProgram(chain.blur)
+            programs.use_program(chain.blur)
             src, dst = 0, 1
             for i in range(self.BLUR_ITERATIONS * 2):
                 horizontal = (i % 2 == 0)
@@ -361,7 +357,7 @@ class BloomPass(object):
             glViewport(0, 0, w, h)
             glClearColor(0.0, 0.0, 0.0, 1.0)
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glUseProgram(chain.composite)
+        programs.use_program(chain.composite)
         self._bind_tex(chain.composite, 'scene', targets.scene_tex, 0)
         self._bind_tex(chain.composite, 'bloom', targets.ping_tex[blurred], 1)
         shown = display if display is not None else tonemapping.Display()
@@ -376,7 +372,7 @@ class BloomPass(object):
         glViewport(0, 0, w, h)
 
         resources.unbind_vertex_array()
-        glUseProgram(0)
+        programs.use_program(0)
         resources.select_texture_unit(0)
         glEnable(GL_DEPTH_TEST)
 
@@ -410,7 +406,7 @@ class BloomPass(object):
             return
         for program in (chain.bright, chain.blur, chain.composite):
             try:
-                glDeleteProgram(program)
+                programs.delete_program(program)
             except Exception:
                 log.debug('deleting a bloom program failed', exc_info=True)
         try:

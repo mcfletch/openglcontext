@@ -28,8 +28,7 @@ from typing import Any, Optional
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.render import blocks, resources, uniforms
-from OpenGLContext.render import shading as GL_shaders
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
@@ -126,9 +125,7 @@ class OITTargets:
                                          np.uint32))
             self.size = (width, height)
         if not self.program:
-            self.program = int(GL_shaders.compileProgram(
-                GL_shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
-                GL_shaders.compileShader(_COMPOSE, GL.GL_FRAGMENT_SHADER), validate=False))
+            self.program = programs.build_program(vertex=_VERTEX, fragment=_COMPOSE, label='oit composite').id
             uniforms.set_sampler_units(self.program, {'accumulated': 0, 'weights': 1})
             self.vertex_array = resources.create_vertex_array()
 
@@ -166,7 +163,7 @@ class OITTargets:
         x, y, width, height = self._viewport
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
         GL.glViewport(x, y, width, height)
-        GL.glUseProgram(self.program)
+        programs.use_program(self.program)
         for unit, texture in enumerate(self.textures):
             texture.bind(unit)
         self._block.set('origin', (x, y))
@@ -190,7 +187,7 @@ class OITTargets:
             resources.unbind_vertex_array()
             for unit in (1, 0):
                 self.textures[unit].unbind(unit)
-            GL.glUseProgram(0)
+            programs.use_program(0)
             if depth_test:
                 GL.glEnable(GL.GL_DEPTH_TEST)
 
@@ -206,7 +203,7 @@ class OITTargets:
         self._release_targets()
         self._block.release()
         if self.program:
-            GL.glDeleteProgram(self.program)
+            programs.delete_program(self.program)
             if self.vertex_array is not None:
                 self.vertex_array.delete()
         self.program, self.vertex_array = 0, None

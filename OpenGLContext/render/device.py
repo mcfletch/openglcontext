@@ -359,6 +359,8 @@ class ShaderStage(enum.Enum):
     VERTEX = 'vertex'
     FRAGMENT = 'fragment'
     GEOMETRY = 'geometry'
+    TESS_CONTROL = 'tess_control'
+    TESS_EVALUATION = 'tess_evaluation'
     COMPUTE = 'compute'
 
 
@@ -791,7 +793,7 @@ class ShaderStageSource:
 
 @dataclass(frozen=True)
 class ProgramDescription:
-    """The stages of one program: vertex with optional geometry and fragment, or compute alone."""
+    """The stages of one program: vertex with optional tessellation, geometry and fragment, or compute alone."""
 
     stages: tuple[ShaderStageSource, ...]
     label: str = ''

@@ -17,17 +17,17 @@ from collections.abc import Callable, Iterable
 from typing import Any, Optional, TYPE_CHECKING
 
 from OpenGL.GL import (
-    GL_CLIP_DISTANCE0, GL_FALSE, GL_TRUE, GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_GEOMETRY_SHADER,
+    GL_CLIP_DISTANCE0, GL_FALSE, GL_TRUE,
     GL_INVALID_INDEX,
     GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP,
     GL_TEXTURE_CUBE_MAP_ARRAY,
     GL_CURRENT_PROGRAM, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
     GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
-    glUseProgram, glGetUniformLocation, glGetIntegerv,
+    glGetIntegerv,
     glDisable, glEnable,
 )
-from OpenGLContext.render import shading as GL_shaders
-from OpenGLContext.render.device import TextureKind
+from OpenGLContext.render import programs
+from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import array
 import numpy as np
@@ -77,19 +77,19 @@ from OpenGLContext.scenegraph.texturemapping import texture_transform_matrix
 GEOMETRY_STAGE_PROGRAMS: set[int] = set()
 
 
-def release_geometry_stage_hold(programs: Iterable[Optional[int]]) -> None:
-    """Bind each of `programs` that has a geometry stage, then none
+def release_geometry_stage_hold(names: Iterable[Optional[int]]) -> None:
+    """Bind each of `names` that has a geometry stage, then none
 
     Mesa keeps the program bound after one with a geometry stage alive,
     deleted or not, until a program with a geometry stage is bound again; a
     pass deleting its programs binds those first, so every one it deletes
     goes.
     """
-    staged = [int(name) for name in programs if name and int(name) in GEOMETRY_STAGE_PROGRAMS]
+    staged = [int(name) for name in names if name and int(name) in GEOMETRY_STAGE_PROGRAMS]
     for name in staged:
-        glUseProgram(name)
+        programs.use_program(name)
     if staged:
-        glUseProgram(0)
+        programs.use_program(0)
 
 
 def link_program(vert_source: str, frag_source: str, validate: bool = True,
@@ -112,9 +112,9 @@ def link_program(vert_source: str, frag_source: str, validate: bool = True,
     ``geometry_source`` is a program's own geometry stage, for a program not
     compiled for several views.
     """
-    shaders = []
+    stages: list[tuple[ShaderStage, str]] = []
     if geometry_source is not None and not views:
-        shaders.append(GL_shaders.compileShader(geometry_source, GL_GEOMETRY_SHADER))
+        stages.append((ShaderStage.GEOMETRY, geometry_source))
     if views:
         from OpenGLContext.multiview.strategy import MultiviewCapabilities
         capabilities = MultiviewCapabilities.detect()
@@ -126,17 +126,16 @@ def link_program(vert_source: str, frag_source: str, validate: bool = True,
                                              position=position)
             vert_source = inject_defines(
                 vert_source, geometry_input_defines(vert_source))
-            shaders.append(GL_shaders.compileShader(geometry, GL_GEOMETRY_SHADER))
+            stages.append((ShaderStage.GEOMETRY, geometry))
         frag_source = inject_defines(frag_source, ['#define MULTIVIEW_VIEWS %d' % views])
-    shaders.insert(0, GL_shaders.compileShader(vert_source, GL_VERTEX_SHADER))
-    shaders.append(GL_shaders.compileShader(frag_source, GL_FRAGMENT_SHADER))
-    program = GL_shaders.compileProgram(*shaders, validate=validate)
-    VRML97ShaderProgram._delete_shaders(*shaders)
+    stages.insert(0, (ShaderStage.VERTEX, vert_source))
+    stages.append((ShaderStage.FRAGMENT, frag_source))
+    program = programs.create_program(
+        programs.stage_description(*stages),
+        blocks=blocks.view_block_registry(views) if views else None, validate=validate).id
     if views or geometry_source is not None:
-        GEOMETRY_STAGE_PROGRAMS.add(int(program))
-    if views:
-        uniforms.bind_blocks(program, blocks.view_block_registry(views))
-    return int(program)
+        GEOMETRY_STAGE_PROGRAMS.add(program)
+    return program
 
 
 def normal_matrix(modelview: Matrix4) -> Matrix4:
@@ -237,7 +236,7 @@ class ShaderAppearanceProgram(object):
         self.depth_program = program
 
     def use(self, lit: bool = True, vertex_colors: bool = False) -> bool:
-        glUseProgram(self.program)
+        programs.use_program(self.program)
         return True
 
     def use_vertex_color(self) -> bool:
@@ -253,7 +252,7 @@ class ShaderAppearanceProgram(object):
         return self.use()
 
     def unuse(self) -> None:
-        glUseProgram(0)
+        programs.use_program(0)
 
     def bound_program(self) -> int:
         """The one program this has: an appearance draws with its own."""
@@ -344,6 +343,12 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: The matrix setters of the backend of the frame in progress, found at its start.
     _mat4: Any = None
     _mat3: Any = None
+    def _use_program(self, program: int) -> None:
+        """Use the program named ``program`` through the current backend.
+
+        :meth:`begin_frame` replaces this on the instance with the backend's own call.
+        """
+        programs.use_program(program)
 
     def begin_frame(self) -> None:
         """Reset per-frame bind tracking; call once at the top of each frame.
@@ -357,11 +362,13 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         backend = render_backend.current_gl()
         self._mat4 = backend.foreign_setter('mat4')
         self._mat3 = backend.foreign_setter('mat3')
+        # The backend's own call, kept in the instance so a bind is that call with nothing added.
+        self.__dict__['_use_program'] = backend.use_program
 
     def _bind_program(self, program: Optional[int]) -> None:
-        """glUseProgram and record the program for the default-arg lookups.
+        """Use the program and record it for the default-arg lookups.
 
-        This deliberately always issues glUseProgram rather than skipping when the
+        This deliberately always issues the backend's use_program rather than skipping when the
         program "looks" already-active: other passes (the IBL probe build, bloom)
         bind their own programs mid-frame without going through this class, so a
         skip-cache would leave the wrong program bound (verified: it broke IBL
@@ -374,7 +381,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._boundTextures = None
         # None is a program that was never compiled; 0 is what GL calls no
         # program, and unbinding is the right answer for both.
-        glUseProgram(program or 0)
+        self._use_program(program or 0)
         self._active_program = program
 
     def _program_for_default(self) -> int:
@@ -426,13 +433,13 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
             sets[('', 0)] = {name: getattr(self, name) for name in self.MULTIVIEW_PROGRAMS}
         built = key not in sets
         if built:
-            programs = self._compile_program_set(views, strategy)
-            if any(programs.get(name) is None for name in self.MULTIVIEW_PROGRAMS):
+            compiled = self._compile_program_set(views, strategy)
+            if any(compiled.get(name) is None for name in self.MULTIVIEW_PROGRAMS):
                 log.error('could not compile the programs for %d views drawn by '
                           'the %s strategy', views, strategy)
                 sets[key] = None
                 return False
-            sets[key] = programs
+            sets[key] = compiled
         elif sets[key] is None:
             return False
         for name, program in sets[key].items():
@@ -573,7 +580,6 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         With the context that compiled them current. The next use compiles
         them again.
         """
-        from OpenGL.GL import glDeleteProgram
         held: set[Optional[int]] = {getattr(self, name, None) for name in self._PROGRAM_ATTRS}
         for found in (self.__dict__.pop('_program_sets', None) or {}).values():
             held.update((found or {}).values())
@@ -581,7 +587,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         for program in (int(name) for name in held if name):
             GEOMETRY_STAGE_PROGRAMS.discard(program)
             try:
-                glDeleteProgram(program)
+                programs.delete_program(program)
             except Exception:
                 log.debug('deleting program %s failed', program, exc_info=True)
         self._clear_programs()
@@ -591,20 +597,6 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         self._location_cache.clear()
         self._uniform_value_cache.clear()
         self._shadow_samplers_program = set()
-
-    @staticmethod
-    def _delete_shaders(*shaders: Any) -> None:
-        """Flag compiled shader objects for deletion once linked into a program.
-
-        The program keeps them alive until it is itself deleted, so this just
-        drops the standalone references that would otherwise leak per recompile.
-        """
-        from OpenGL.GL import glDeleteShader
-        for sh in shaders:
-            try:
-                glDeleteShader(sh)
-            except Exception:
-                pass
 
     def _compile_one(self, label: str, vert_name: str, frag_name: str,
                      validate: bool = True,
@@ -883,7 +875,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         cache = self._location_cache[program]
 
         if name not in cache:
-            cache[name] = glGetUniformLocation(program, name)
+            cache[name] = programs.uniform_location(program, name)
         return cache[name]
 
     def set_matrices(
@@ -1017,16 +1009,16 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                   ('unfilled', int(not style.filled), _INT))
         self._set_on_programs((self.program, self.vertex_color_program), values)
 
-    def _set_on_programs(self, programs: Iterable[Optional[int]],
+    def _set_on_programs(self, targets: Iterable[Optional[int]],
                          values: Iterable[tuple[str, Any, Upload]]) -> None:
-        """Set `values`, (uniform, value, upload) each, on every one of `programs`
+        """Set `values`, (uniform, value, upload) each, on every one of `targets`
 
         A program is bound only where a value it holds differs, so setting the
         same values before each draw costs a comparison.
         """
         values = tuple(values)
         drawn: list[int] = []
-        for name in programs:
+        for name in targets:
             if name and not any(name == seen for seen in drawn):
                 drawn.append(name)
         for name in drawn:

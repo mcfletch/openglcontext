@@ -4,14 +4,13 @@ from typing import Any, Optional
 
 from numpy import array, concatenate, cross, dot
 from OpenGL.GL import *
-from OpenGLContext.render import shading as shaders
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.passes import glstate, tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     FilterMode, MipmapMode, SamplerDescription, TextureKind, VertexFormat, WrapMode,
 )
@@ -126,9 +125,7 @@ def _program() -> Any:
     if found is None:
         sources = [preprocess_shader(name)
                    for name in ('background_faces.vert', 'background_faces.frag')]
-        program = shaders.compileProgram(
-            shaders.compileShader(sources[0], GL_VERTEX_SHADER),
-            shaders.compileShader(sources[1], GL_FRAGMENT_SHADER))
+        program = programs.build_program(vertex=sources[0], fragment=sources[1], label='background faces').id
         uniforms.set_sampler_units(program, {'faceImage': 0})
         found = program
         _programs[key] = found

@@ -36,22 +36,20 @@ from OpenGL.GL import (
     GL_TEXTURE_CUBE_MAP_POSITIVE_X,
     GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_COMPLETE,
     GL_FRAMEBUFFER_BINDING,
-    GL_VIEWPORT, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND, GL_CURRENT_PROGRAM,
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
+    GL_VIEWPORT, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND,
     glGenFramebuffers, glDeleteFramebuffers, glBindFramebuffer,
     glFramebufferTexture2D, glFramebufferTextureLayer, glCheckFramebufferStatus,
-    glDrawArrays, glViewport, glUseProgram, glEnable, glDisable, glIsEnabled,
+    glDrawArrays, glViewport, glEnable, glDisable, glIsEnabled,
     glGetIntegerv,
     glGetString, GL_VERSION,
 )
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import (
     DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat,
     TextureKind, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
-from OpenGLContext.render import shading as GL_shaders
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
@@ -404,9 +402,7 @@ def _compile(frag_name: str) -> int:
     # the fullscreen vert has none but round-trips unchanged.
     vert = preprocess_shader('ibl_fullscreen.vert')
     frag = preprocess_shader(frag_name)
-    v = GL_shaders.compileShader(vert, GL_VERTEX_SHADER)
-    fr = GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER)
-    program = GL_shaders.compileProgram(v, fr, validate=False)
+    program = programs.build_program(vertex=vert, fragment=frag, label=frag_name).id
     uniforms.set_sampler_units(program, {'envMap': 0, 'equirectMap': 0})
     return program
 
@@ -618,7 +614,7 @@ class IBLProbe(object):
             except Exception as err:
                 log.debug("IBL equirect source-texture teardown: %s", err)
             try:
-                glDeleteProgram(prog)
+                programs.delete_program(prog)
             except Exception as err:
                 log.debug("IBL equirect program teardown: %s", err)
 
@@ -644,7 +640,7 @@ class IBLProbe(object):
                     raise RuntimeError("cube FBO incomplete 0x%x (size %d level %d)"
                                        % (st, size, level))
             glViewport(0, 0, size, size)
-            glUseProgram(prog)
+            programs.use_program(prog)
             if setup is not None:
                 setup(prog)
             block = _block()
@@ -745,7 +741,7 @@ class IBLProbe(object):
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                GL_TEXTURE_2D, brdf.id, 0)
         glViewport(0, 0, self.LUT_SIZE, self.LUT_SIZE)
-        glUseProgram(brdf_prog)
+        programs.use_program(brdf_prog)
         glDrawArrays(GL_TRIANGLES, 0, 3)
         return int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
 
@@ -789,7 +785,7 @@ class IBLProbe(object):
             # left for release() (called by ensure_built on failure). Seamless-cube
             # and blend are intentionally left as set, matching the success path the
             # PBR sampling relies on.
-            glUseProgram(0)
+            programs.use_program(0)
             resources.unbind_vertex_array()
             if vao is not None:
                 vao.delete()
@@ -798,7 +794,7 @@ class IBLProbe(object):
                 glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
             for prog in progs:
                 try:
-                    glDeleteProgram(prog)
+                    programs.delete_program(prog)
                 except Exception as err:
                     log.debug("IBL build program teardown: %s", err)
             resources.select_texture_unit(0)
@@ -877,7 +873,7 @@ class IBLProbe(object):
         blending switches given back afterwards. Returns whether it drew."""
         prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
         prev_vp = glGetIntegerv(GL_VIEWPORT)
-        prev_program = int(glGetIntegerv(GL_CURRENT_PROGRAM))
+        prev_program = programs.current_program()
         switches = {cap: bool(glIsEnabled(cap))
                     for cap in (GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND)}
         vao: Any = None
@@ -896,7 +892,7 @@ class IBLProbe(object):
             log.error("IBL layer %d could not be filled: %s", layer, err)
             return False
         finally:
-            glUseProgram(prev_program)
+            programs.use_program(prev_program)
             resources.unbind_vertex_array()
             if vao is not None:
                 vao.delete()
@@ -1070,7 +1066,7 @@ class IBLProbe(object):
         if self._convolvers is not None:
             for prog in self._convolvers.values():
                 try:
-                    glDeleteProgram(prog)
+                    programs.delete_program(prog)
                 except Exception as err:
                     log.debug("IBL convolution program teardown: %s", err)
             self._convolvers = None
@@ -1082,14 +1078,6 @@ class IBLProbe(object):
                 except Exception as err:
                     log.debug("IBL %s texture teardown: %s", attr, err)
                 setattr(self, attr, None)
-
-
-# glDeleteProgram is imported lazily (not in the top GL import list on all builds).
-try:
-    from OpenGL.GL import glDeleteProgram
-except Exception:  # pragma: no cover
-    def glDeleteProgram(program: int) -> None:
-        pass
 
 
 class IBLController(object):

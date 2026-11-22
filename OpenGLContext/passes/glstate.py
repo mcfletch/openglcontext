@@ -35,7 +35,6 @@ from typing import Optional
 import numpy as np
 from OpenGL.GL import (
     GL_CULL_FACE_MODE,
-    GL_CURRENT_PROGRAM,
     GL_DRAW_FRAMEBUFFER,
     GL_DRAW_FRAMEBUFFER_BINDING,
     GL_FRAMEBUFFER,
@@ -54,8 +53,9 @@ from OpenGL.GL import (
     glMultMatrixd,
     glMultMatrixf,
     glScissor,
-    glUseProgram,
 )
+
+from OpenGLContext.render import programs as render_programs
 
 __all__ = [
     'bound_framebuffer',
@@ -165,12 +165,12 @@ def program(name: int, restore: Optional[int] = None) -> Iterator[None]:
     ``restore`` names the program to use afterwards instead of asking, as a
     node does with the pass's own record of the program it has bound.
     """
-    previous = _integers(GL_CURRENT_PROGRAM)[0] if restore is None else int(restore)
-    glUseProgram(name)
+    previous = render_programs.current_program() if restore is None else int(restore)
+    render_programs.use_program(name)
     try:
         yield
     finally:
-        glUseProgram(previous)
+        render_programs.use_program(previous)
 
 
 @contextmanager

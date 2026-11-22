@@ -155,7 +155,7 @@ def test_delete_gl_swallows_bad_handles(monkeypatch):
         return delete
     for name in ('delete_vertex_arrays', 'delete_buffers', 'delete_textures'):
         monkeypatch.setattr(ig.resources, name, boom(name))
-    monkeypatch.setattr(ig, 'glDeleteProgram', boom('glDeleteProgram'))
+    monkeypatch.setattr(ig.render_programs, 'delete_program', boom('delete_program'))
     assert ig.delete_gl(vaos=[1, 5], buffers=[2], textures=[3],
                         programs=[4]) is None
     assert attempted == [
@@ -163,7 +163,7 @@ def test_delete_gl_swallows_bad_handles(monkeypatch):
         ('delete_vertex_arrays', ([5],)),
         ('delete_buffers', ([2],)),
         ('delete_textures', ([3],)),
-        ('glDeleteProgram', (4,)),
+        ('delete_program', (4,)),
     ]
 
 

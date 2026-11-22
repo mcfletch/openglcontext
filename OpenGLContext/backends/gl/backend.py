@@ -6,7 +6,7 @@ from typing import Any
 from OpenGL import GL, platform
 
 from OpenGLContext.backends.common.driver import LIMITS, text
-from OpenGLContext.backends.gl import depthprobe, dialect, immediate, resources, shaders, uniforms
+from OpenGLContext.backends.gl import depthprobe, dialect, immediate, programs, resources, shaders, uniforms
 from OpenGLContext.render.capabilities import DriverReport
 
 __all__ = ['GLBackend']
@@ -30,6 +30,7 @@ class GLBackend:
     read_texture_rgba = staticmethod(immediate.read_texture_rgba)
     polygon_mode = staticmethod(immediate.polygon_mode)
     set_depth_clamp = staticmethod(immediate.set_depth_clamp)
+    set_patch_vertices = staticmethod(immediate.set_patch_vertices)
     set_program_point_size = staticmethod(immediate.set_program_point_size)
     set_seamless_cube_maps = staticmethod(immediate.set_seamless_cube_maps)
 
@@ -67,6 +68,18 @@ class GLBackend:
     share_context = staticmethod(resources.share_context)
     context_identity = staticmethod(resources.context_identity)
     forget_context = staticmethod(resources.forget_context)
+
+    #: The program calls, over this API's binding.
+    program_kit = programs.KIT
+    create_program = staticmethod(programs.KIT.create_program)
+    use_program = staticmethod(programs.KIT.use_program)
+    current_program = staticmethod(programs.KIT.current_program)
+    delete_program = staticmethod(programs.KIT.delete_program)
+    uniform_location = staticmethod(programs.KIT.uniform_location)
+    attribute_location = staticmethod(programs.KIT.attribute_location)
+    dispatch_compute = staticmethod(programs.KIT.dispatch_compute)
+    info_log = staticmethod(programs.KIT.info_log)
+    memory_barrier = staticmethod(programs.KIT.memory_barrier)
 
     make_uniform_buffer = staticmethod(uniforms.UniformBuffer)
     bind_uniform_blocks = staticmethod(uniforms.bind_blocks)

@@ -16,7 +16,6 @@ from OpenGL.GL import *
 # PyOpenGL generates the type-inferring entry points at import time, so
 # they need naming to be seen.
 from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
-from OpenGLContext.render import shading as GL_shaders
 
 from vrml import cache
 from vrml import field, protofunctions, node
@@ -25,7 +24,7 @@ from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.passes import glstate, tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
 import bisect
@@ -408,13 +407,11 @@ class _SphereBackground( object ):
         vert_source = preprocess_shader('vrml97_background.vert')
         frag_source = preprocess_shader('vrml97_background.frag')
 
-        vertex_shader = GL_shaders.compileShader(vert_source, GL_VERTEX_SHADER)
-        fragment_shader = GL_shaders.compileShader(frag_source, GL_FRAGMENT_SHADER)
-        program = GL_shaders.compileProgram(vertex_shader, fragment_shader)
+        program = programs.build_program(vertex=vert_source, fragment=frag_source, label='gradient background')
 
-        compiled = (program, {
-            'aPosition': glGetAttribLocation(program, 'aPosition'),
-            'aColor': glGetAttribLocation(program, 'aColor'),
+        compiled = (program.id, {
+            'aPosition': program.attribute_location('aPosition'),
+            'aColor': program.attribute_location('aColor'),
         })
         _shaders[key] = compiled
         return compiled
@@ -501,7 +498,7 @@ class _SphereBackground( object ):
             glDisable(GL_DEPTH_TEST)
             glDisable(GL_CULL_FACE)
 
-            glUseProgram(program)
+            programs.use_program(program)
             tonemapping.commit_display(tonemapping.frame_display(mode))
 
             # Set matrices. The background is infinitely far away, so it must
@@ -533,7 +530,7 @@ class _SphereBackground( object ):
                 for i in range(int(SEGMENTS)):
                     glDrawArrays(GL_TRIANGLE_STRIP, i * segment_size, segment_size)
 
-            glUseProgram(0)
+            programs.use_program(0)
 
             # Clear depth buffer so background appears behind everything
             glClear(GL_DEPTH_BUFFER_BIT)

@@ -22,10 +22,10 @@ from typing import Any, Optional, cast
 
 import numpy as np
 from OpenGL import GL
-from OpenGLContext.render.shading import compileProgram, compileShader
 
 from OpenGLContext.passes import frameblocks, tonemapping
 from OpenGLContext.passes.disposal import PassResources, let_go
+from OpenGLContext.render import programs as render_programs
 from OpenGLContext.render import resources, uniforms
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind,
@@ -213,9 +213,7 @@ class VolumePrograms:
         found: Optional[Program] = None
         try:
             vertex, fragment = _source(plan)
-            name = int(compileProgram(compileShader(vertex, GL.GL_VERTEX_SHADER),
-                                      compileShader(fragment, GL.GL_FRAGMENT_SHADER),
-                                      validate=False))
+            name = render_programs.build_program(vertex=vertex, fragment=fragment, label='volume').id
         except Exception as err:
             # A compile failure's arguments hold the whole source; the log is first.
             log.error('A volume program would not link: %s',
@@ -414,7 +412,7 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
         unprojection = np.linalg.inv(projection)
     except np.linalg.LinAlgError:
         return False
-    GL.glUseProgram(program)
+    render_programs.use_program(program)
     try:
         block.set('uModelView', modelview)
         block.set('uProjection', projection)
@@ -465,5 +463,5 @@ def draw(mode: Any, plan: Any, voxels: Any, dimensions: Sequence[float],
             GL.glDepthMask(GL.GL_TRUE)
         for unit in range(FIRST_STYLE_UNIT + len(textures) - 1, -1, -1):
             resources.bind_texture(TextureKind.TEXTURE_2D if unit == DEPTH_UNIT else TextureKind.TEXTURE_3D, 0, unit)
-        GL.glUseProgram(previous)
+        render_programs.use_program(previous)
     return True

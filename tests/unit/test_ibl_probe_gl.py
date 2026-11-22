@@ -196,7 +196,7 @@ class TestBuildDefensive:
         def boom(_prog):
             raise RuntimeError("delete program failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteProgram', boom)
+        monkeypatch.setattr(ibl.programs, 'delete_program', boom)
         assert probe.ensure_built() is True
         assert probe.ready is True
         probe.release()
@@ -211,7 +211,7 @@ class TestBuildDefensive:
             raise RuntimeError("teardown delete failed")
 
         monkeypatch.setattr(common_resources.Texture, 'delete', boom)
-        monkeypatch.setattr(ibl, 'glDeleteProgram', boom)
+        monkeypatch.setattr(ibl.programs, 'delete_program', boom)
         probe = IBLProbe()
         try:
             assert probe.ensure_built() is True

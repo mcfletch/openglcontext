@@ -12,7 +12,7 @@ from typing import Any, Optional
 
 from OpenGL.GL import *
 from OpenGLContext import contextresources
-from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.device import (
     BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
@@ -360,8 +360,8 @@ class ShaderTextRenderer:
         )
 
         # Set up vertex attributes
-        pos_loc = glGetAttribLocation(shader_program.unlit_program, 'aPosition')
-        tex_loc = glGetAttribLocation(shader_program.unlit_program, 'aTexCoord')
+        pos_loc = programs.attribute_location(shader_program.unlit_program, 'aPosition')
+        tex_loc = programs.attribute_location(shader_program.unlit_program, 'aTexCoord')
 
         stride = 5 * 4  # 5 floats per vertex, 4 bytes per float
 

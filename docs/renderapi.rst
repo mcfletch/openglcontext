@@ -142,7 +142,8 @@ The render package and the backends
 ``OpenGLContext.render`` imports no graphics API. It holds what the engine
 calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.backend` (the object that stands for one API),
-:mod:`~OpenGLContext.render.shading` (compiling shaders),
+:mod:`~OpenGLContext.render.shading` (the shader text step),
+:mod:`~OpenGLContext.render.programs` (programs: compile, link, introspection, use),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
 :mod:`~OpenGLContext.render.depthprobe` and
 :mod:`~OpenGLContext.render.device` (the device interface).
@@ -445,17 +446,57 @@ all raises :class:`~OpenGLContext.render.shading.ShaderDialectError` naming it: 
 form, and ``gl_ClipDistance`` on a device without ``clip_distance`` is refused
 before the driver sees it.
 
-Every shader the engine compiles goes through
-:func:`OpenGLContext.render.shading.compileShader` and ``compileProgram``,
-which take what ``OpenGL.GL.shaders`` takes and ask the current backend.
+Every program the engine makes goes through
+:func:`OpenGLContext.render.programs.create_program` (see `Programs`_ below).
 ``OpenGLContext.render.shading.translate(source, stage)`` is the text step alone,
-for a shader that something other than the engine compiles. A program built on
-the engine compiles its own shaders the same way to have them translated.
-``compileProgram`` takes ``validate=False`` to skip validation against the
-current state; the desktop backend links through ``OpenGL.GL.shaders``, and the ES
-backend links through ``OpenGL.GLES3`` and raises ``RuntimeError`` subclasses
-named ``ShaderLinkError``, ``ShaderCompilationError`` and
-``ShaderValidationError``.
+for a shader that something other than the engine compiles.
+:func:`~OpenGLContext.render.shading.compileShader` and ``compileProgram`` take what
+``OpenGL.GL.shaders`` takes and ask the current backend, for a program built on the engine
+that compiles shader objects itself; ``compileProgram`` takes ``validate=False`` to skip
+validation against the current state. The ES backend raises ``RuntimeError`` subclasses
+named ``ShaderLinkError``, ``ShaderCompilationError`` and ``ShaderValidationError`` from
+those two.
+
+Programs
+~~~~~~~~
+
+:mod:`OpenGLContext.render.programs` makes a program from a
+:class:`~OpenGLContext.render.device.ProgramDescription`, the source text of each stage
+(vertex, tessellation control and evaluation, geometry, fragment, or compute alone).
+``create_program(description, attributes, blocks, validate, outputs)`` runs the backend's
+text step over each stage, compiles, binds the vertex input locations ``attributes`` names
+(``scenegraph.vertexsemantics`` fixes the engine's), binds fragment outputs by name on an API
+that does so, links, and points the program's uniform blocks at the engine's binding points
+(``blocks`` adds a registry of the caller's own). ``build_program(vertex=..., fragment=...,
+geometry=..., compute=..., label=...)`` is the same call with the stages as keywords.
+
+A stage the compiler or the linker refuses raises :class:`~OpenGLContext.render.programs.ProgramError`,
+a ``RuntimeError`` that holds the stage (``'vertex'``, ``'fragment'``, ``'link'`` and so on), the
+driver's log, the source as written and ``lines``, the ``(number, text)`` of each source line the
+log names. Its message shows those lines under the log. A stage the device cannot have, such as a
+tessellation stage on ES below 3.2 or a source that names ``gl_ViewportIndex`` on ES, raises the same
+error. No program is left behind by a failure.
+
+The result is a ``ProgramObject``: ``id`` (the program's name; 0 once deleted), ``use()``,
+``delete()``, ``validate()`` (:class:`ProgramError` of stage ``'validate'`` where the program cannot
+run against the state in force), ``uniform_location(name)`` (asked of the driver once),
+``attribute_location(name)`` and the introspection ``uniforms()`` and ``attributes()``: each active
+uniform as a ``ProgramUniform`` of ``name``, GLSL ``kind`` (``'vec3'``, ``'sampler2D'``), ``size``,
+``location`` and ``array``, and each vertex input as a ``ProgramAttribute``. A uniform that is a member
+of a block is not listed.
+
+Code that holds the name only calls the module-level ``use_program(name)``, ``current_program()``,
+``delete_program(name)``, ``uniform_location(name, uniform)``, ``attribute_location(name, input)``
+and ``info_log(name)``, which are the binding's own calls on the current backend. A hot path resolves the
+backend once, ``context.backend.use_program``, and keeps the method. Compute programs are run with
+``dispatch_compute(x, y, z)`` and ``memory_barrier(MemoryBarrier)``, which names what the dispatch wrote
+(``STORAGE_BUFFER``, ``VERTEX_ATTRIBUTES``, ``COMMAND``, ``BUFFER_UPDATE``, ``UNIFORM_BUFFER``). The
+tessellation patch size is ``render.immediate.set_patch_vertices``, which answers False where the
+device has no tessellation.
+
+The GL and GLES backends share one implementation, ``backends/common/programs.py``, over their own
+binding. A program is deleted with the context that made it current; ``VRML97``, X3D and the engine's
+own programs go through the same calls.
 
 Calls that differ
 -----------------

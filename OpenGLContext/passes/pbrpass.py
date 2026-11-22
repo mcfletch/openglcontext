@@ -20,18 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
-    glUseProgram,
-)
-from OpenGL.GL import shaders as GL_shaders
 from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.passes import flatcore, frameblocks, tonemapping
 from OpenGLContext.render import backend as render_backend
-from OpenGLContext.render import resources, uniforms
+from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
 from OpenGLContext.render.resources import BufferObject
@@ -582,16 +577,6 @@ def _compile_file(vert_name: str, frag_name: str, validate: bool = True,
     return link_program(vert, frag, validate, geometry_source=geometry)
 
 
-def _delete_shaders(*shaders: Any) -> None:
-    """Flag standalone shader objects for deletion after they are linked."""
-    from OpenGL.GL import glDeleteShader
-    for sh in shaders:
-        try:
-            glDeleteShader(sh)
-        except Exception:
-            pass
-
-
 def _compile_shadow_frag(vert_name: str, frag_name: str, max_shadow_lights: int,
                          cube_array: bool, validate: bool = False,
                          extra_defines: Optional[list] = None,
@@ -703,18 +688,17 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def release(self) -> None:
         """Delete the programs; the materials' blocks stay with their materials."""
-        from OpenGL.GL import glDeleteProgram
         if self._base is not None:
             self._apply_variant(self._base)     # `program` is the one the base compiled
         for variant in self._variants.values():
             if variant is not None and variant.program:
                 try:
-                    glDeleteProgram(int(variant.program))
+                    programs.delete_program(int(variant.program))
                 except Exception:
                     log.debug('deleting program %s failed', variant.program, exc_info=True)
         for future, _parts in self._pending.values():
             try:
-                glDeleteProgram(int(future.result()))
+                programs.delete_program(int(future.result()))
             except Exception:
                 log.debug('deleting a program compiled on another thread failed', exc_info=True)
         self._pending.clear()
@@ -1006,9 +990,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
                                                vertex_defines=skin_defines)
 
             self._init_program_set()
-            glUseProgram(self.depth_program)
+            programs.use_program(self.depth_program)
             self._init_skinning(self.depth_program)
-            glUseProgram(0)
+            programs.use_program(0)
             self._compiled = True
             self._ok = True
             self._base = self._selected = self._current_variant(self._features_of(self.features, parts))
@@ -1136,10 +1120,10 @@ class PBRShaderProgram(VRML97ShaderProgram):
     def _init_program_set(self) -> None:
         """Shadow and material samplers, the material block and the skin palette."""
         super()._init_program_set()
-        glUseProgram(self.program or 0)
+        programs.use_program(self.program or 0)
         self._init_pbr_samplers()
         self._init_skinning(self.program)
-        glUseProgram(0)
+        programs.use_program(0)
 
     # Transmission render path for this frame: 'off' | 'full' | 'blend'. Set by
     # the pass before drawing; configure_appearance consults it per shape.

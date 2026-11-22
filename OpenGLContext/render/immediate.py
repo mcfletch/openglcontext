@@ -33,6 +33,7 @@ __all__ = [
     'reset_warnings',
     'select_no_colour',
     'set_depth_clamp',
+    'set_patch_vertices',
     'set_program_point_size',
     'set_seamless_cube_maps',
 ]
@@ -121,6 +122,11 @@ def set_depth_clamp(enabled: bool) -> bool:
     the camera) clamps the depth in its vertex shader instead.
     """
     return _backend.current_gl().set_depth_clamp(enabled)
+
+
+def set_patch_vertices(count: int) -> bool:
+    """Make patches of ``count`` vertices the input of the tessellation stages; ``False`` where the device has none."""
+    return _backend.current_gl().set_patch_vertices(count)
 
 
 def set_program_point_size(enabled: bool) -> bool:

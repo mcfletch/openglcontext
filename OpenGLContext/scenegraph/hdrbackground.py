@@ -20,11 +20,10 @@ from typing import Any, Optional
 import numpy as np
 from OpenGL.GL import (
     GL_COLOR_BUFFER_BIT, GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FALSE,
-    GL_FRAGMENT_SHADER, GL_LIGHTING, GL_STENCIL_BUFFER_BIT, GL_TRIANGLES, GL_TRUE,
-    GL_UNSIGNED_SHORT, GL_VERTEX_SHADER, glClear, glDepthMask, glDisable,
-    glDrawElements, glEnable, glGetAttribLocation, glIsEnabled, glUseProgram,
+    GL_LIGHTING, GL_STENCIL_BUFFER_BIT, GL_TRIANGLES, GL_TRUE,
+    GL_UNSIGNED_SHORT, glClear, glDepthMask, glDisable,
+    glDrawElements, glEnable, glIsEnabled,
 )
-from OpenGLContext.render import shading as GL_shaders
 
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
@@ -32,7 +31,7 @@ from vrml.x3d import binding
 
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
-from OpenGLContext.render import blocks, resources, uniforms
+from OpenGLContext.render import blocks, programs, resources, uniforms
 from OpenGLContext.render.device import (
     BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
@@ -254,12 +253,9 @@ class _HDRBackground(object):
         from OpenGLContext.passes.shaderpass import preprocess_shader
         vert = preprocess_shader('hdr_background.vert')
         frag = preprocess_shader('hdr_background.frag')
-        program = GL_shaders.compileProgram(
-            GL_shaders.compileShader(vert, GL_VERTEX_SHADER),
-            GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER),
-            validate=False)
-        uniforms.set_sampler_units(program, {'equirectMap': 0})
-        compiled = (program, {'aPosition': glGetAttribLocation(program, 'aPosition')})
+        program = programs.build_program(vertex=vert, fragment=frag, label='hdr background')
+        uniforms.set_sampler_units(program.id, {'equirectMap': 0})
+        compiled = (program.id, {'aPosition': program.attribute_location('aPosition')})
         _shaders[key] = compiled
         return compiled
 
@@ -365,7 +361,7 @@ class _HDRBackground(object):
         glDepthMask(GL_FALSE)
 
         mvp = np.dot(mode.matrix, mode.projection).astype('f')
-        glUseProgram(program)
+        programs.use_program(program)
         vao.bind()
         tex.bind(0)
         shown = tonemapping.frame_display(mode)
@@ -384,7 +380,7 @@ class _HDRBackground(object):
             vert_vbo.unbind()
             index_vbo.unbind()
             vao.unbind()
-            glUseProgram(0)
+            programs.use_program(0)
             tex.unbind()
             glDepthMask(GL_TRUE)
             # Clear depth so the skybox sits behind the scene geometry.
