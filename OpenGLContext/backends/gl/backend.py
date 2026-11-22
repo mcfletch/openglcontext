@@ -8,7 +8,7 @@ from OpenGL import GL, platform
 from OpenGLContext.backends.common.driver import LIMITS, text
 from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.backends.gl import (
-    depthprobe, dialect, draws, immediate, programs, resources, shaders, targets, uniforms,
+    compat, depthprobe, dialect, draws, immediate, programs, resources, shaders, targets, uniforms,
 )
 from OpenGLContext.render.capabilities import DriverReport
 
@@ -19,6 +19,9 @@ class GLBackend:
     """Desktop OpenGL, reached through ``OpenGL.GL``."""
 
     api = 'gl'
+
+    #: The fixed-function verbs of the compatibility profile; see :mod:`OpenGLContext.render.compat`.
+    compat = compat.COMPAT
 
     translate_shader = staticmethod(dialect.translate)
     compile_shader = staticmethod(shaders.compile_shader)

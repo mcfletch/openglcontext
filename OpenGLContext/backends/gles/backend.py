@@ -12,6 +12,7 @@ from OpenGLContext.backends.gles import (
 )
 from OpenGLContext.backends.gles.dialect import ShaderDialect
 from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
+from OpenGLContext.render.device import DeviceUnavailable
 
 __all__ = ['GLESBackend']
 
@@ -20,6 +21,12 @@ class GLESBackend:
     """OpenGL ES 3, reached through ``OpenGL.GLES3``."""
 
     api = 'gles'
+
+    @property
+    def compat(self) -> Any:
+        """Raises :class:`~OpenGLContext.render.device.DeviceUnavailable`: OpenGL ES has no fixed-function pipeline."""
+        raise DeviceUnavailable(
+            'OpenGL ES has no fixed-function pipeline; the compatibility profile is the gl backend only')
 
     compile_shader = staticmethod(shaders.compile_shader)
     compile_program = staticmethod(shaders.compile_program)
