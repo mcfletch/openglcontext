@@ -139,8 +139,9 @@ def test_the_registered_nodes_are_these():
 
 
 def test_a_volume_uploads_as_a_3d_texture(gl_context):
-    from OpenGL import GL  # noqa: PLC0415 GL
+    from OpenGLContext.testing.glcontext import current_binding  # noqa: PLC0415 GL
     from OpenGLContext.texture import VolumeTexture  # noqa: PLC0415 GL
+    GL = current_binding()
     volume = np.arange(2 * 3 * 4, dtype=np.uint8).reshape(2, 3, 4, 1)
     texture = VolumeTexture(volume)
     texture.bind()

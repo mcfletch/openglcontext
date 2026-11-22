@@ -28,8 +28,8 @@ def forget_context(handle: Hashable) -> None:
 
 
 def bind_context(handle: Hashable) -> None:
-    """Dispatch the calling thread through PyOpenGL's table of entry points for the context ``handle``."""
-    dispatch.make_current(handle)
+    """Dispatch the calling thread through PyOpenGL's table of entry points for the context ``handle``, an ES one."""
+    dispatch.make_current(handle, api='GLES3')
 
 
 def release_current_context() -> bool:

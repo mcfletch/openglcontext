@@ -163,7 +163,7 @@ def es_pbuffer():
 
 class TestARealEsContext:
     def test_the_driver_reports_an_es_version(self, es_pbuffer):
-        from OpenGL.GL import GL_VERSION, glGetString
+        from OpenGL.GLES3 import GL_VERSION, glGetString
 
         text = glGetString(GL_VERSION).decode()
         assert text.startswith('OpenGL ES 3'), text
@@ -180,7 +180,7 @@ class TestARealEsContext:
         assert not caps.has('polygon_mode')
 
     def test_a_framebuffer_clears_and_reads_back(self, es_pbuffer):
-        from OpenGL.GL import (
+        from OpenGL.GLES3 import (
             GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_FRAMEBUFFER,
             GL_FRAMEBUFFER_COMPLETE, GL_RGBA, GL_RGBA8, GL_TEXTURE_2D,
             GL_UNSIGNED_BYTE, glBindFramebuffer, glBindTexture, glCheckFramebufferStatus,
@@ -205,7 +205,7 @@ class TestARealEsContext:
 
 class TestTheTestHarnessMakesEsContexts:
     def test_hidden_window_for_es_is_an_es_context(self, es_pbuffer):
-        from OpenGL.GL import GL_VERSION, glGetString
+        from OpenGL.GLES3 import GL_VERSION, glGetString
         from OpenGLContext.testing.glcontext import hidden_window
 
         es_pbuffer.release()
@@ -213,7 +213,7 @@ class TestTheTestHarnessMakesEsContexts:
             assert glGetString(GL_VERSION).startswith(b'OpenGL ES 3')
 
     def test_the_es_fixture_gives_a_current_es_context(self, es_context):
-        from OpenGL.GL import GL_VERSION, glGetString
+        from OpenGL.GLES3 import GL_VERSION, glGetString
 
         assert glGetString(GL_VERSION).startswith(b'OpenGL ES 3')
 

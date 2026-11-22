@@ -7,6 +7,8 @@ a backend makes the announcement while the context is still current.
 """
 import gc
 
+import types
+
 import pytest
 from OpenGL import contextdata, error
 
@@ -406,6 +408,8 @@ class TestAContextSayingItIsGoing:
         from OpenGLContext.context import ContextCore
         made = ContextCore.__new__(ContextCore)
         made._ownContext = own
+        # The backend is what a context was made with; this one forgets nothing and records nothing.
+        made.backend = types.SimpleNamespace(forget_context=lambda handle: None)
         return made
 
     def test_with_its_own_context_current_the_current_one_goes(self, monkeypatch):

@@ -30,6 +30,7 @@ from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext import context as context_module, testingcontext, windowsystem
 from OpenGLContext.context import Context, contextAddress, sameContext
 from OpenGLContext.events.eventhandlermixin import HeldKeyMixin
+from OpenGLContext.loaders import background
 from OpenGLContext.scenegraph import imagetexture
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.windowsystem.base import WindowSystem
@@ -483,23 +484,19 @@ class TestNothingKeepsTheProcessAlive:
     exit.
     """
 
-    def test_an_image_load_runs_on_a_daemon_thread(self):
-        started = []
-        real = threading.Thread
-
-        class Recording(real):
-            def start(self):
-                started.append(self)
-
-        threading.Thread = Recording
+    def test_an_image_load_runs_on_a_daemon_thread(self, monkeypatch):
+        # A pool of its own, so that workers left by earlier loads do not take the work.
+        pool = background.LoadPool(name='daemon-check')
+        monkeypatch.setattr(background, '_pool', pool)
         try:
             imagetexture.ImageTexture(url=['no-such-image.png'])
+            workers = [thread for thread in threading.enumerate() if thread.name.startswith('daemon-check')]
+            assert workers, 'setting a url started no loader'
+            assert all(thread.daemon for thread in workers), (
+                'an image loader can keep the process alive after its last window '
+                'has gone')
         finally:
-            threading.Thread = real
-        assert started, 'setting a url started no loader'
-        assert all(thread.daemon for thread in started), (
-            'an image loader can keep the process alive after its last window '
-            'has gone')
+            pool.shutdown(timeout=10)
 
 
 #: Every published context class in the package, windowed or offscreen, and

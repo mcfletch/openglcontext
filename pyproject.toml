@@ -577,7 +577,6 @@ OGC151 = [
 "OpenGLContext/backends/**" = ["OGC171"]
 # BEGIN graphics-api imports
 "OpenGLContext/renderapi/webgpu/device.py" = ["OGC171"]
-"OpenGLContext/scenegraph/imagetexture.py" = ["OGC171"]
 "OpenGLContext/testing/esreadback.py" = ["OGC171"]
 # END graphics-api imports
 

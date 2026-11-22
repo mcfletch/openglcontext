@@ -12,6 +12,7 @@ __all__ = [
     'max_texture_units',
     'reset_texture_environment',
     'set_texture_combiners',
+    'set_texture_clamp',
     'set_texture_function',
     'set_texture_generation',
 ]
@@ -100,3 +101,10 @@ def set_texture_generation(axis: str, mode: TextureGeneration, plane: Any = None
 
 def max_texture_units() -> int:
     return int(GL.glGetIntegerv(GL.GL_MAX_TEXTURE_UNITS))
+
+
+def set_texture_clamp(clamp_s: bool, clamp_t: bool) -> None:
+    if clamp_s:
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP)
+    if clamp_t:
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP)

@@ -252,6 +252,10 @@ the context is made, with a message naming it and the API.  The version is the
 highest of 3.2, 3.1 and 3.0 the driver gives.  :doc:`renderapi` describes what an
 ES context runs and what differs from desktop GL.
 
+A process that makes ES contexts imports no desktop OpenGL module and loads no
+desktop library, so it runs on a platform that has only OpenGL ES;
+:ref:`renderapi-es-only` says what such a platform needs.
+
 .. _webgpu-window-system:
 
 WebGPU

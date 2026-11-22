@@ -203,11 +203,12 @@ class TestTheShadowView:
 
 
 def test_detection_on_the_suites_context_matches_its_version_string(gl_context):
-    from OpenGL.GL import GL_VERSION, glGetString
+    from OpenGLContext.testing.glcontext import current_binding
 
     capabilities.reset_detected()
     caps = RenderCapabilities.detect()
+    binding = current_binding()
     assert caps.detected
-    assert (caps.api, caps.version) == capabilities.parse_version(glGetString(GL_VERSION))
+    assert (caps.api, caps.version) == capabilities.parse_version(binding.glGetString(binding.GL_VERSION))
     assert caps.limit('max_texture_units') >= 16
     assert RenderCapabilities.detect() is caps

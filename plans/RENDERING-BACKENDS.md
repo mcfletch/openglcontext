@@ -9,7 +9,9 @@ remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's 
 Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
 device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
 `backends/{gl,gles,webgpu,common}` exist and OGC171 holds the list.
-Seams 2 to 9 are open.
+Seams 2 to 9 are open. Phase 11 (the GLES-only backend) is done and checked on Linux with Mesa
+on branch `gles-only` (2026-11-22): an ES process imports no desktop module and maps no desktop
+library. ANGLE on Windows and Android are not checked (spike S1).
 
 ## Decision
 
@@ -121,13 +123,14 @@ reads them through the stub's `__getattr__` as `Any`.
   lists them.
 - **F.** `api` is per context, and the shared GL objects, pass caches and
   disposal chains keep their existing context keys.
-- **G.** `OpenGL.GL` names resolve through the ES library on an ES-only platform,
-  fixed in PyOpenGL. The engine's 167 `from OpenGL.GL import` lines stay. An
-  entry point ES lacks raises `NullFunctionError` naming the function, as the ANGLE
-  page documents. The alternative is an `OpenGLContext.gl` namespace the engine
-  imports from, which moves 167 lines and leaves every other PyOpenGL user to solve
-  the same problem. Spike S1 confirms the platform route works on Windows with
-  ANGLE before it is committed to.
+- **G.** An ES-only platform needs no desktop library, and the engine's ES path
+  never names an `OpenGL.GL` function (replaced 2026-11-21 by phase 11 below, which
+  the maintainer decided on: GL and GLES are independent backends). The first form of
+  this decision, resolving the `OpenGL.GL` names through the ES library in PyOpenGL
+  so that 167 engine import lines could stay, is not taken: `backends/gles` imports
+  `OpenGL.GLES3` and no module an ES process imports imports `OpenGL.GL`. Done and
+  checked on Linux with Mesa 2026-11-22 (phase 11, "Status"). Not checked on ANGLE
+  or Android; spike S1 is that check.
 
 ### Desktop-only GL in the engine
 
@@ -217,10 +220,12 @@ Phase 6 gates:
 
 ### PyOpenGL work
 
-Done in PyOpenGL, in this order, each with its own tests there:
+Done in PyOpenGL, each with its own tests there:
 
-1. Decision G: an ES-only platform resolves the `OpenGL.GL` names ES has through
-   the ES library.
+1. Decision G, as phase 11 settled it: a program that uses only `OpenGL.GLES3`
+   and `OpenGL.EGL` imports no desktop table and maps no desktop library
+   (done 2026-11-22: `tests/gles/test_no_desktop_gl.py`; the changes are listed
+   under phase 11).
 2. Done: `OpenGL.GLES3` exports ES 3.2 (pyopengl 18cd3a74). Open: the `OpenGL.GLES3`
    stub lists the GLES2 core and ES 3.2 names with their types, which needs
    `src/cdispatch/generate.py` to compose a namespace from the modules it imports.
@@ -757,30 +762,77 @@ ES context.
 
 Shape of the work:
 
-- First step, in PyOpenGL: remove the hack that lets desktop `OpenGL.GL` run on an ES context.
-  `615ed1cf` ("images: no pixel-store byte-order calls on an ES context") makes
-  `images.setupDefaultTransferMode` ask `glGetString(GL_VERSION)` on every image call and skip
-  the byte-order state on ES. Only the desktop image wrappers (`OpenGL/GL/images.py`) call it;
-  `OpenGL/GLES2/images.py` does not, so a backend on `OpenGL.GLES3` never reaches it, and the
-  extra `glGetString` is a cost on every desktop `glReadPixels` and `glTexImage*`. It is reverted
-  together with `tests/gles/test_gl_images_on_es.py` and its `RELEASE-NOTES-4.0.md` entry, once no
-  engine path calls `OpenGL.GL` with an ES context current (`tools/gl_surface.py` reports 0 for
-  the ES run, and the ES suite passes with the desktop library hidden), and before PyOpenGL 4.0.0
-  is released. Until then the commit stays, because the engine's ES path still goes through
-  `OpenGL.GL` and the stale `GL_INVALID_ENUM` it prevents would return.
-- A single module alias chosen once, at context creation: the engine's GL names come from
-  `OpenGL.GL` for `api='gl'` and from `OpenGL.GLES3` for `api='gles'`, so a desktop-only
-  call written in an ES code path is an import error, not a run-time `GL_INVALID_ENUM`.
-- `glcompat` is the one place that names desktop-only entry points, behind the capability
-  rules.
-- PyOpenGL work first: the constant tables of `OpenGL.GL` and `OpenGL.GLES3` agree on every
-  shared name, the `OpenGL.GLES3` stub is complete, and the ES platform loads with no
-  desktop library (items 1 to 3 under "PyOpenGL work").
-- Spike S1 on ANGLE settles whether an ES-only PyOpenGL platform runs the engine's shared
-  call surface through the ES library.
-- Tests: the ES run of `tests/unit` on a machine with the desktop GL library hidden (a
-  linker path with no libGL), so a stray `OpenGL.GL` call fails there.
+- A process that makes ES contexts imports no desktop module and maps no desktop library.
+  `backends/gles` imports `OpenGL.GLES3` only, `backends/common` imports the binding a backend
+  hands it, and an engine module reached on the ES path imports no `OpenGL.GL`, `OpenGL.GLU` or
+  `OpenGL.GLUT`. A desktop-only call written in an ES code path is an import error, not a run-time
+  `GL_INVALID_ENUM`.
+- `OpenGLContext.testing.desktopgl` is the guard that shows it (`docs/testing.rst`): a finder that
+  refuses the desktop modules and records each refusal, `run_without_desktop_gl` for a child process
+  that installs it before the first engine import, and the `no_desktop_gl` fixture and marker and
+  `--forbid-desktop-gl` for pytest.
+- Spike S1 on ANGLE settles whether an ES-only PyOpenGL platform runs the engine's ES call surface
+  through the ES library.
 - Not in scope: any change for desktop GL contexts, which stay on `OpenGL.GL`.
+
+### Status (2026-11-22)
+
+Done, and checked on Linux with Mesa llvmpipe through EGL surfaceless:
+
+- `tests/unit/test_gles_without_desktop_gl.py` runs a child process that installs the guard before
+  importing OpenGLContext, makes an ES context, and draws 34 scenes (the 21 parity scenes, transmission,
+  a glTF load, splat terrain with and without tree canopy, instanced cards, clumps and tree meshes, a
+  particle emitter, X3D particle systems of quads and points, three overlay scenes), picks, checks that a settled frame makes no GL objects, uploads or compiles, and
+  reads `/proc/self/maps` for `libGL.so` and `libOpenGL.so`. It asserts that no desktop module was
+  imported, caught or not, and that neither library is mapped. `libGLX` is mapped by PyOpenGL's Linux
+  platform when it asks which context is current; it is the X11 window-system library.
+- What the guard found in the engine: `scenegraph/imagetexture.py` imported `OpenGL.GL` and
+  `OpenGL.GLU` by star import, which every scenegraph node reaches through `basenodes`, and set four
+  texture parameters through desktop calls. The node's filter fields are now
+  `sampler.LegacyFilter` values (the numbers of the GL constants), the node sets a
+  `SamplerDescription` through `gpu.set_sampling`, and the fixed-function clamp is a `Compat` verb
+  (`set_texture_clamp`). A texture remembers the description it was given (`Texture.sampling`), so a
+  frame that changed nothing makes no call. `backends/gles/resources.py` names its context to PyOpenGL
+  with `dispatch.make_current(handle, api='GLES3')`.
+- What it found in PyOpenGL (commits in `pyopengl` develop, each with a test in
+  `tests/gles/test_no_desktop_gl.py`): importing `OpenGL.GLES2` loaded `OpenGL.raw.GL.VERSION.GL_1_1`
+  through `OpenGL.arrays` and `OpenGL.images` (8e1a8746); the C dispatch layer offered `GL_KHR_debug`
+  through `OpenGL.GL` at the first entry point of any API and at every `make_current` (6dba898c); the C
+  layer sent `GL_PACK_SWAP_BYTES` and the rank packing before every ES image transfer (42567b30);
+  a `glGet` whose size is another query asked `OpenGL.GL.glGetIntegerv` (64b13b15); and
+  `OpenGL.extensions.hasGLExtension` and the ES `glInit...` functions read the version and extensions
+  through the desktop `glGetString` (48e711a4). `615ed1cf`
+  ("images: no pixel-store byte-order calls on an ES context") is reverted (d858e63b): the byte-order
+  state is no longer sent to an ES entry point, which is what it worked around.
+- The ES run of the render, backend, ES, glTF, text, font, glyph, UI, overlay and HUD test files (242
+  files) with `--forbid-desktop-gl`: 4,108 passed, 472 skipped as desktop tests, 24 failed. Twelve of the
+  failures are the video and real-GPU cases (`test_movietexture` 11, `test_gltf_texture_video` 1). The other
+  twelve were desktop tests the plugin did not yet recognise (the Tk and GLUT window systems, the default
+  backend of a thread, an ES test that read pixels through `OpenGL.GL`, three context-resource tests, which
+  failed on desktop too); the plugin skips the first kind and the tests are fixed. The 382 refusals that came
+  from making the desktop backend are tests of that backend.
+- Cost: CPU time of `OnDraw` on llvmpipe, 1280 by 720, desktop GL, three alternating runs of the tree before
+  and after: 150 spheres 9.07 and 9.11 ms (median of three), 500 shapes 19.66 and 19.35 ms, 1500 spheres
+  45.70 and 44.98 ms, measured while a test run shared the machine.
+
+Not checked here, and how to check it:
+
+- ANGLE on Windows (S1). Install ANGLE's `libEGL.dll` and `libGLESv2.dll`, set `PYOPENGL_ANGLE_PATH` to
+  their directory and run `test_gles_without_desktop_gl.py` with `PYOPENGL_PLATFORM=angle`. The test starts its
+  child with `run_without_desktop_gl`, which takes `environment=` for the platform and window system
+  (`PYOPENGL_PLATFORM=angle`, `OPENGLCONTEXT_TEST_WINDOWING=egl`). The engine's `egl` window system opens a
+  display with `eglGetPlatformDisplayEXT(EGL_PLATFORM_DEVICE_EXT, ...)` on a device from `eglQueryDevicesEXT`;
+  ANGLE may not offer that pair, in which case the window system needs a display from `eglGetPlatformDisplay`
+  with `EGL_PLATFORM_ANGLE_ANGLE`, which is the first thing the spike answers. The `angle` platform's `GL` is
+  `None`, so a stray `OpenGL.GL` call raises `NullFunctionError` there.
+- Android. The same child with Python built for Android, `PYOPENGL_PLATFORM=egl` and the system
+  `libEGL.so` and `libGLESv2.so`. Android's EGL has no device platform either, so the display question
+  above applies, and the surface is a pbuffer or an `ANativeWindow`.
+- A GPU driver other than llvmpipe. The ES run used the software rasteriser; the Radeon 8060S was not used
+  for ES here (the protocol forbids windows on the user's display and the bench lock was not taken).
+- `PyOpenGL_accelerate` has to be rebuilt from the same source for the C layer's ES image and glGet
+  fixes; an older build passes no API to the Python side and keeps the desktop behaviour for ES entry
+  points.
 
 ## Why WebGPU frames are shorter than GL frames (measured 2026-11-22)
 
@@ -813,7 +865,7 @@ driver difference could be hiding.
 
 | | Question | Done when |
 |---|---|---|
-| S1 | Does an ES-only PyOpenGL platform (ANGLE on Windows) run the engine's `OpenGL.GL` names through the ES library, and does Decision G need more than a platform change? | a clear, an FBO readback and one engine shader draw on ANGLE, or a recorded reason it needs the shim |
+| S1 | Does the engine's ES path (`OpenGL.GLES3` only, no desktop module) run on ANGLE on Windows, and which display does its `egl` window system open there? | `test_gles_without_desktop_gl.py` green on ANGLE, or a recorded reason the window system needs another display call |
 | S2 | closed 2026-11-21: WGSL is written by hand beside the GLSL (section above) | |
 | S3 | Does wgpu-py present into the engine's GLFW and Qt windows, and from which threads can it be called? | a window clears to a colour; thread rules written down |
 | S4 | What ES level does ANGLE's Metal backend reach on macOS, and which ES devices can the project reach for the compile gate (Raspberry Pi 4 and 5 through Mesa, an Android device, llvmpipe)? | each device's ES version and the shader gate run on it |
@@ -908,8 +960,8 @@ light or picking), so its row compares the work it does and no more.
 
 - ES draws wireframe and point shading, and the teapot's unsolid look, filled.
 - A pick with no selection buffer reports depth 1.0 on ES.
-- The `OpenGL.GL` names resolve on Linux (Mesa routes both libraries to the current context). On an
-  ES-only platform such as ANGLE on Windows they do not, which is Decision G and is not done.
+- An ES-only platform such as ANGLE on Windows has no `OpenGL.GL` library. The engine's ES path
+  calls `OpenGL.GLES3` only (phase 11, "Status"); it has not been run on ANGLE or Android.
 - GLFW and EGL are the only window systems that make ES contexts. The GLFW path is covered by
   tests of its hints; no ES window was opened (the benchmark protocol forbids windows here).
 - The Mesa on-disk shader cache is keyed by source text, so an ES context can be handed a desktop

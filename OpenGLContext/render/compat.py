@@ -342,6 +342,14 @@ class Compat(Protocol):
 
     def max_texture_units(self) -> int: ...
 
+    def set_texture_clamp(self, clamp_s: bool, clamp_t: bool) -> None:
+        """Clamp the bound 2D texture's ``s`` and ``t`` coordinates by the fixed-function clamp, on the axes asked.
+
+        The compatibility profile's clamp keeps coordinates in [0, 1] and blends the border colour in
+        at the edge. Clamping to the edge texel, which a sampler description can say, is the clamp a
+        core profile has.
+        """
+
     # -- immediate mode
 
     def draw_immediate(

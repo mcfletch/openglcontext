@@ -67,6 +67,52 @@ context through GLFW's client API hints, and falls back down the versions as the
    class Example(Context):
        contextDefinition = ContextDefinition(api='gles', windowsystem='egl')
 
+.. _renderapi-es-only:
+
+Platforms that have only OpenGL ES
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A machine with desktop OpenGL does not need the ES backend; ``api='gl'`` is the
+way to draw there. ``api='gles'`` is for a platform with no desktop OpenGL
+library: ANGLE on Windows, Android, an embedded Linux without libGL. On those
+the engine runs with no desktop binding loaded:
+
+- The ``gles`` backend and everything that draws through it call
+  ``OpenGL.GLES3`` and nothing else. No engine module that an ES process imports
+  imports ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT``, and a call that is
+  desktop-only is not made on ES.
+- An image node's ``minFilter`` and ``magFilter`` fields hold the numbers
+  ``GL_NEAREST`` and the other filter constants have
+  (:class:`~OpenGLContext.scenegraph.sampler.LegacyFilter`); the node translates
+  them to a sampler description.
+- PyOpenGL does the same on its side: importing ``OpenGL.GLES3``, ``OpenGL.EGL``
+  and the array and image support loads none of the desktop tables, an ES
+  context is checked with ``glGetError`` and not offered ``GL_KHR_debug`` through
+  desktop entry points, ES image transfers send no desktop pixel-store state, and
+  a ``glGet`` sized by another query and the ``glInit...`` extension queries ask the ES
+  library. The engine's ES backend
+  names its context to PyOpenGL with ``dispatch.make_current(handle, api='GLES3')``.
+  These need a PyOpenGL 4.0 build and a ``PyOpenGL_accelerate`` built from the
+  same source.
+- ``PYOPENGL_PLATFORM=egl`` on Linux, or ``angle`` on Windows, selects the
+  library the entry points load from. The ``angle`` platform has no desktop
+  library, so ``OpenGL.GL.glClear`` raises ``NullFunctionError`` there and an ES
+  process must not call it. ``PYOPENGL_ANGLE_PATH`` names the directory
+  holding ``libEGL.dll`` and ``libGLESv2.dll``.
+
+The guard in :mod:`OpenGLContext.testing.desktopgl` shows that a process is clean:
+:ref:`testing-es-only` describes ``run_without_desktop_gl``, ``forbid_desktop_gl``
+and the ``no_desktop_gl`` marker. On Linux with Mesa, ``PYOPENGL_PLATFORM=egl`` and
+the guard give a process that maps no ``libGL.so`` and no ``libOpenGL.so``: it maps
+``libEGL``, ``libGLESv2`` and ``libGLdispatch``, and ``libGLX``, the X11
+window-system library that PyOpenGL's Linux platform maps when it asks whether a
+GLX context is current.
+
+The checks that need the platform itself have not been run: an ES context on
+ANGLE's Direct3D 11 backend on Windows, and one on Android. The plan
+(``plans/RENDERING-BACKENDS.md``, "A GLES-only backend") lists them with the steps
+that settle each.
+
 What the device can do
 ----------------------
 
@@ -910,6 +956,10 @@ through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
 ``tests/unit/test_es_parity.py`` draws each of its scenes on desktop GL and on
 ES and compares the pictures; an error the engine logs during either render
 fails it.
+
+``tests/unit/test_gles_without_desktop_gl.py`` draws and picks in an ES process
+that refuses every import of desktop OpenGL, and ``@pytest.mark.no_desktop_gl``
+refuses them for one test (:ref:`testing-es-only`).
 
 WebGPU
 ------

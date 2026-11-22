@@ -687,8 +687,11 @@ OpenGLContext/
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
-│   └── audio.py      # RecordingAudio: an Audio that plays nothing and records
-│                     # its calls -- docs/testing.rst#audio-testing-calls
+│   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
+│   │                 # its calls -- docs/testing.rst#audio-testing-calls
+│   └── desktopgl.py  # The guard that refuses desktop OpenGL imports in an ES
+│                     # process, and the child process that runs under it
+│                     # -- docs/testing.rst#testing-es-only
 ├── tests/            # A second test root -- being moved to tests/unit/ (C1)
 ├── ui/               # Overlay UI: panels, widgets, skin -- docs/overlayui.rst
 │   ├── overlay.py    # OverlayStack + OverlayStackMixin (a base of Context):
