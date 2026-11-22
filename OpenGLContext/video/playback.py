@@ -28,8 +28,10 @@ import threading
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
-import numpy as np
-from OpenGL import GL
+from OpenGL.error import GLError
+
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import TextureDescription, TextureFormat, TextureKind, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -123,62 +125,54 @@ class FrameTexture:
     :func:`~OpenGLContext.scenegraph.sampler.sampler_of` gives it. Mipmaps are
     made after each copy where the sampler's minification reads them.
     Answers the texture protocol the passes ask of an image texture:
-    ``texture``, ``target``, ``components``, :meth:`bind` and, for the
+    ``texture``, ``kind``, ``gpu``, ``components``, :meth:`bind` and, for the
     fixed-function pipeline, a call.
 
     Raises RuntimeError where the context has no ``glCopyImageSubData``
     (OpenGL 4.3, or ``ARB_copy_image``).
     """
 
-    target = GL.GL_TEXTURE_2D
+    kind = TextureKind.TEXTURE_2D
     #: The frame is opaque.
     components = 3
 
     def __init__(self, size: tuple[int, int], sampler: dict[str, str]) -> None:
         from OpenGLContext.scenegraph.sampler import apply_sampler  # noqa: PLC0415 kept with its use
-        if not bool(GL.glCopyImageSubData):
+        if not resources.supports_image_copy():
             raise RuntimeError('this OpenGL context has no glCopyImageSubData '
                                '(OpenGL 4.3 or ARB_copy_image) to copy a movie frame with')
         self.size = (int(size[0]), int(size[1]))
         self.mipmapped = sampler.get('minification') not in _SINGLE_LEVEL
-        previous = int(GL.glGetIntegerv(GL.GL_TEXTURE_BINDING_2D))
-        self.texture = int(GL.glGenTextures(1))
-        try:
-            GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
-            GL.glTexStorage2D(GL.GL_TEXTURE_2D, _levels(self.size) if self.mipmapped else 1,
-                              GL.GL_RGBA8, *self.size)
-            apply_sampler(self, sampler)
-        finally:
-            GL.glBindTexture(GL.GL_TEXTURE_2D, previous)
+        self.gpu = resources.create_texture(TextureDescription(
+            *self.size, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            mip_levels=_levels(self.size) if self.mipmapped else 1))
+        self.texture = self.gpu.id
+        apply_sampler(self, sampler)
+        self.gpu.unbind()
 
     def copy_from(self, source: int) -> None:
         """Copy the frame in texture `source`, of the movie's size, into this one"""
         width, height = self.size
-        GL.glCopyImageSubData(source, GL.GL_TEXTURE_2D, 0, 0, 0, 0,
-                              self.texture, GL.GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1)
+        resources.adopt_texture(source).copy_to(self.gpu, width, height)
         if self.mipmapped:
-            previous = int(GL.glGetIntegerv(GL.GL_TEXTURE_BINDING_2D))
-            try:
-                GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
-                GL.glGenerateMipmap(GL.GL_TEXTURE_2D)
-            finally:
-                GL.glBindTexture(GL.GL_TEXTURE_2D, previous)
+            self.gpu.generate_mipmaps()
+            self.gpu.unbind()
 
     def bind(self) -> FrameTexture:
-        """Bind the texture to ``GL_TEXTURE_2D`` on the active unit"""
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
+        """Bind the texture as a 2D texture on the active unit"""
+        self.gpu.bind()
         return self
 
     def __call__(self) -> FrameTexture:
         """Bind the texture and switch the fixed-function texture unit on"""
         self.bind()
-        GL.glEnable(GL.GL_TEXTURE_2D)
+        resources.set_fixed_function_texturing(self.kind, True)
         return self
 
     def close(self) -> None:
         """Delete the texture"""
         if self.texture:
-            GL.glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+            self.gpu.delete()
             self.texture = 0
 
 
@@ -228,7 +222,7 @@ class Playback:
             if self.player.frame != self._shown:
                 self.target.copy_from(source)
                 self._shown = self.player.frame
-        except (RuntimeError, ValueError, GL.GLError) as err:
+        except (RuntimeError, ValueError, GLError) as err:
             # pyopengl-video's VideoError is a RuntimeError, and a stream it
             # cannot parse is a ValueError.
             self._fail(str(err))

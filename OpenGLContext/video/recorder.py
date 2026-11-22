@@ -41,13 +41,15 @@ from typing import Any
 from OpenGL.GL import (
     GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
     GL_DRAW_FRAMEBUFFER_BINDING, GL_LINEAR, GL_NEAREST,
-    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_RGBA8,
-    GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_UNSIGNED_BYTE, GL_VIEWPORT, glBindFramebuffer, glBindTexture,
-    glBlitFramebuffer, glDeleteFramebuffers, glDeleteTextures,
-    glFramebufferTexture2D, glGenFramebuffers, glGenTextures, glGetIntegerv,
-    glReadBuffer, glTexImage2D, glTexParameteri,
+    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_TEXTURE_2D,
+    GL_VIEWPORT, glBindFramebuffer,
+    glBlitFramebuffer, glDeleteFramebuffers,
+    glFramebufferTexture2D, glGenFramebuffers, glGetIntegerv,
+    glReadBuffer,
 )
+
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, TextureFormat
 
 from OpenGLContext.video import codecs
 from OpenGLContext.video.clock import FixedStepClock
@@ -85,13 +87,11 @@ class CaptureTarget:
 
     def __init__(self, width: int, height: int) -> None:
         self.size = (int(width), int(height))
-        self.texture = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, self.texture)
+        self.gpu = resources.new_texture()
+        self.texture = self.gpu.id
         # The encoder wants RGBA with eight bits a channel, at the frame size.
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, None)
-        for parameter in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
-            glTexParameteri(GL_TEXTURE_2D, parameter, GL_LINEAR)
+        self.gpu.specify(width, height, TextureFormat.RGBA8_UNORM)
+        self.gpu.set_sampling(SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE))
         previous = int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING))
         self.framebuffer = int(glGenFramebuffers(1))
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, self.framebuffer)
@@ -105,7 +105,7 @@ class CaptureTarget:
             glDeleteFramebuffers(1, np.array([self.framebuffer], dtype=np.uint32))
             self.framebuffer = 0
         if self.texture:
-            glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+            self.gpu.delete()
             self.texture = 0
 
 
