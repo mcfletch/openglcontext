@@ -13,7 +13,7 @@ Nothing here touches a device.  Which shapes form a group, and the draw each gro
 from __future__ import annotations
 
 import operator
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from itertools import compress
 from typing import Any, Optional
 
@@ -257,6 +257,3 @@ def stamp_of(*parts: Any) -> tuple[Any, ...]:
     """What a table of crowds is made under: ``parts``, and the generation and environment of the shapes' states."""
     return (*parts, shapestate.generation(), shapestate.environment_stamp())
 
-
-#: A function that answers a figure's first joint, for the pass.
-JointOf = Callable[[Any], Optional[int]]
