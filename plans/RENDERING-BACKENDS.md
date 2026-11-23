@@ -1234,6 +1234,22 @@ Tests run: the files of every site touched and the list in the brief on desktop 
 `test_self_draw.py` is new (picture identity with records off and on for every kind of point set, line set and text, one edit for each input of the records, a still frame, Python calls
 a shape and scaling at n and 4n, a node drawn in two contexts) and `test_snippet_atlas.py` gained the lease.
 
+## Frame cost on the final tip (2026-11-23)
+
+Radeon 8060S, 1280 by 720, 150 spheres and a floor, still camera, offscreen EGL, under the bench lock
+with the GPU quiet, three alternating runs on `edc7980e`. CPU ms of `OnDraw`, then GPU wait ms.
+
+| Scene | Engine GL | WebGPU on Vulkan (RADV) |
+|---|---|---|
+| no shadows | 0.65, 0.18 (all three runs) | 0.76 to 0.82, 0.14 to 0.17 |
+| sun shadow | 0.86 to 0.88, 0.26 to 0.55 | 1.56 to 1.58, 0.55 to 1.35 |
+| points, lines, text | 0.89 to 1.26, 0.26 to 0.46 | 1.07 to 1.08, 0.17 |
+| bloom | 0.80 to 0.86, 0.32 to 0.54 | 1.13 to 1.14, 0.35 to 0.50 |
+
+Open against this table: the moving-camera sun shadow (GPU wait 1.85 ms against 0.70, the lit pass reading
+maps drawn that frame) and the points, lines and text scene with a moving camera (CPU 1.29 against 1.07).
+The still-camera figures above do not include them.
+
 ## Spikes (phase 0)
 
 | | Question | Done when |
