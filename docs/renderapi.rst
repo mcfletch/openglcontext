@@ -1422,6 +1422,15 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
   other node types are given estimated tangents, as GL's are.
 
+The shadow maps are kept between frames (``webgpushadow.ShadowMemory``).  A layer of the depth array, or a face of the cube array, is drawn from the light's view and
+projection, the size of the map and the casters; the key of a layer holds the bytes of the two matrices, the size of the part and the set of casters
+(``CasterSet``, one object while each caster's mesh, world matrix, skin version and, for a layer node, ``NodeDrawer.shadow_key`` are the same objects and values).
+A layer whose key is what it was last drawn from, in the texture it is in, is left out of the frame: no pass, no clear, no draws planned.  A frame whose lamps (their nodes,
+world matrices and, through ``webgpushadow.watch_light``, any field set), casters, camera and settings are as the frame before's reuses the plan and the ``Shadows`` block
+as well, so that it fits and culls nothing.  The memory records a frame once the queue has it, so a frame that fails before it is submitted leaves the record of the one before.
+A caster whose pose a compute pass writes, or that is clipped or waves, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
+``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
+
 A ``Crowd`` composes its figures' skeletons and palettes in WGSL compute passes (``character/webgpuskeleton.py``, ``skeleton_world.wgsl``, ``skeleton_palette.wgsl``,
 ``pose_blend.wgsl``, each after ``_skeleton_inc.wgsl``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
 joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the

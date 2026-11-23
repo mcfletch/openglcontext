@@ -35,7 +35,7 @@ from tests.unit import webgpu_layer_scenes as layers
 
 WARMUP = 20
 FRAMES = 80
-SHADOWED = ('terrain_shadows', 'trees_shadows', 'mirror', 'forest')
+SHADOWED = ('terrain_shadows', 'trees_shadows', 'mirror', 'forest', 'spheres_shadows')
 #: Definition fields a scene is drawn with.
 DEFINITIONS = {'glass': {'transmission': 'full'}}
 #: The context class a scene draws in, where it is not the default's.
@@ -178,6 +178,12 @@ def standing_spheres(children, count=150):
     return children
 
 
+def spheres_with_sun():
+    """150 spheres on a floor under a sun that casts shadows."""
+    return standing_spheres([basenodes.Viewpoint(position=(0, 3.0, 40), orientation=(1, 0, 0, -0.15), fieldOfView=0.9),
+                             sun(True), layers.floor(size=400.0)])
+
+
 def water_scene():
     from tests.unit import webgpu_water_scenes as water
 
@@ -221,6 +227,7 @@ SCENES = {
     'mirror': mirror_scene,
     'glass': glass_scene,
     'gallery': gallery,
+    'spheres_shadows': spheres_with_sun,
     'water_and_spheres': lambda: standing_spheres(water_scene()),
     'mirror_and_spheres': lambda: standing_spheres(mirror_scene()),
 }
@@ -242,15 +249,13 @@ def synchroniser(api, context):
     return glFinish
 
 
-def moved(children):
-    """The viewpoint of ``children`` and a function that places it for frame ``index``, or None where there is no viewpoint."""
-    camera = next((node for node in children if isinstance(node, basenodes.Viewpoint)), None)
-    if camera is None:
-        return None
-    home = tuple(camera.position)
+def moved(context):
+    """A function that places the context's camera for frame ``index``, 0.3 m in a circle about where it starts."""
+    platform = context.platform
+    home = tuple(float(each) for each in platform.position[:3])
 
     def place(index):
-        camera.position = (home[0] + 0.3 * np.sin(index * 0.2), home[1], home[2] + 0.3 * np.cos(index * 0.2))
+        platform.setPosition((home[0] + 0.3 * np.sin(index * 0.2), home[1], home[2] + 0.3 * np.cos(index * 0.2)))
 
     return place
 
@@ -258,9 +263,9 @@ def moved(children):
 def measure(api, name, frames=FRAMES, move=False):
     """The times of ``frames`` frames of scene ``name``: ``{'median', 'min', 'cpu', 'wait'}`` in milliseconds."""
     children, options = scene_for(name)
-    place = moved(children) if move else None
     totals, drawn = [], []
     with scene_context(children, size=size(), api=api, **options) as context:
+        place = moved(context) if move else None
         finish = synchroniser(api, context)
         for index in range(frames + WARMUP):
             if place is not None:

@@ -196,6 +196,15 @@ class NodeDrawer:
         """The draws of the node into one shadow map of ``size`` texels a side: ``view`` is world to light, ``clip`` the map's projection in WebGPU's clip space."""
         return []
 
+    def shadow_key(self, path: Any) -> Optional[tuple[tuple, tuple]]:
+        """What :meth:`shadow_draws` of ``path`` is made from, as ``(objects, values)``, or None where that is not known.
+
+        A shadow map drawn from the same objects (compared by identity: a matrix, a mesh) and values (compared by value)
+        as the frame before holds what the draws would draw.  None, the answer of a node that moves by something no
+        field says, has its maps drawn every frame.
+        """
+        return None
+
     def release(self) -> None:
         """Let go of the resources the drawer holds."""
 

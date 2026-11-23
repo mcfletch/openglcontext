@@ -196,6 +196,15 @@ When the camera moves over casters that do not, the fit and the cull read the po
 for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
 directional light that draw into the same layer each drop the other's claim on it.
 
+The WebGPU pass keeps its maps by what each was drawn from. A map is drawn from its light's view and projection,
+the casters (each one's mesh, world matrix and pose, a layer node's own key) and its size; a map whose key is the one
+it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
+camera and shadow settings are those of the frame before fits and culls nothing and reuses the plan. A spot or point
+light's maps follow the casters and the light alone, so a camera that moves keeps them; a directional light's
+cascades are fitted to the camera and are drawn again where the fit changes. A caster posed on the GPU, a clipped
+or waving one, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``) are drawn
+in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
+
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
 view shows nothing that casts a shadow, they are fitted to the first view that

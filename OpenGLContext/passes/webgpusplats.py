@@ -205,6 +205,9 @@ class SplatDrawer(NodeDrawer):
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         return self.planned(frame, path, frame.model_view, frame.clip, frame.projection, None)
 
+    def shadow_key(self, path: Any) -> tuple[tuple, tuple]:
+        return ((path.transformMatrix(),), (self.node.generation, bool(getattr(self.node, 'drawn', True))))
+
     def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         # A shadow map's projection is read for its focal lengths and kind: the clip form has x, y and w of the projection.
         return self.planned(frame, path, view, clip, clip, size)

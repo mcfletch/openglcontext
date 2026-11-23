@@ -8,6 +8,15 @@ from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 SIZE = (96, 96)
 
 
+def shadows_every_frame(context):
+    """Make the WebGPU pass of ``context`` plan the draws of every shadow map in every frame, whether or not the map holds them already.
+
+    A test that reads the draws of a map from a frame drawn before it has to ask this first: the second frame of a still scene
+    keeps its maps and plans no draw.
+    """
+    context._webgpuPass._shadow_memory.reuse = False
+
+
 def lit(geometry, colour=(0.8, 0.2, 0.1), **material):
     appearance = basenodes.Appearance(
         material=basenodes.Material(diffuseColor=colour, **material))

@@ -336,6 +336,7 @@ class TestOnTheDevice:
                 if getattr(getattr(bar, 'geometry', None), 'skin_joints', None) is not None]
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             bars[0].castShadow = False
             planned = webgpu_pass(context).prepare(context)
         assert {d.instances for layer in planned.layer_draws for d in layer if d.skin is not None} == {5}
@@ -351,6 +352,7 @@ class TestOnTheDevice:
 
         with scene_context(scenes.the_shadows_of_skinned_bars_of_their_own(5), size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
         assert planned.layer_draws
         for layer in planned.layer_draws:
@@ -378,6 +380,7 @@ class TestOnTheDevice:
         children = scenes.the_shadow_of_a_skinned_bar()
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
         posed = [d for layer in planned.layer_draws for d in layer if d.skin is not None]
         assert posed and len(posed) == len(planned.layer_draws)
