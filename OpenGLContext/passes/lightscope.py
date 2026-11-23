@@ -24,6 +24,8 @@ from typing import Any, TypeAlias
 
 import numpy as np
 
+from OpenGLContext.passes.pathanswers import PathAnswers
+
 __all__ = ['ScopeMasks', 'is_global', 'reach_mask', 'reaching_lights', 'scope_mask',
            'scoped_lights']
 
@@ -96,18 +98,14 @@ def scope_mask(scoped: Scoped, path: Sequence[Any]) -> int:
 class ScopeMasks:
     """The scope bits of each path drawn under one set of scoped lights
 
-    A path's bits are worked out the first time it is asked about; the path
-    is held with them, so its identity is not reused for another while they
-    are kept. :meth:`following` answers this object while the scoped lights
+    A path's bits are worked out the first time it is asked about and kept
+    until the path is freed. :meth:`following` answers this object while the scoped lights
     stay equal, and a fresh one when they change.
     """
 
-    #: How many paths' bits are kept before the record starts afresh.
-    KEPT_LIMIT = 50000
-
     def __init__(self, scoped: Scoped = ()) -> None:
         self.scoped = scoped
-        self._masks: dict[int, tuple[Any, int]] = {}
+        self._masks: PathAnswers[int] = PathAnswers()
 
     def __bool__(self) -> bool:
         return bool(self.scoped)
@@ -122,11 +120,9 @@ class ScopeMasks:
         """`path`'s bits (:func:`scope_mask`)"""
         if not self.scoped:
             return 0
-        found = self._masks.get(id(path))
-        if found is not None and found[0] is path:
-            return found[1]
+        found = self._masks.get(path)
+        if found is not None:
+            return found
         value = scope_mask(self.scoped, path)
-        if len(self._masks) >= self.KEPT_LIMIT:
-            self._masks.clear()
-        self._masks[id(path)] = (path, value)  # noqa: OGC131 the entry holds the path, so its id is not reused while kept
+        self._masks.set(path, value)
         return value
