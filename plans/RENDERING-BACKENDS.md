@@ -841,6 +841,8 @@ Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench l
 takes to return; wait is the time the GPU takes after that. Medians of three runs of each state, alternated
 with the others. Branch `gl-frame-cost`, cut from `rendering-backends` at bb26ff33.
 
+The sections after it (the per-shape draw cost, and the GL shadow wait and the moving camera) carry the later measurements.
+
 The first measurement put engine GL at 2.0 to 3.0 times WebGPU on Vulkan in CPU and 2.6 to 5.4 times in wait, and wgpu's
 own OpenGL backend within 13 to 22 per cent of Vulkan, so the gap was in the engine's GL passes and not in the API. A GL frame
 made 25 to 111 GL calls costing 0.02 to 0.09 ms; everything else was Python between them: about 15,000 calls a frame for
@@ -1048,6 +1050,111 @@ Crowd of skinned figures on GL (57 joints, 4096 vertices, 640 by 360, `tests/hel
 GPU's work, median of three alternating runs of 60 frames), update + draw in ms, before to now: 100 figures posed on the processor 10.3 to 6.0, on the GPU 6.6 to 2.3;
 1000 figures posed on the processor 51.9 to 30.9, on the GPU 26.6 to 12.1. The terrain, vegetation and particle scenes were not run again; the code they draw through that
 changed is the walk, the record set and `instance_matrices`.
+
+### GL shadow wait and the moving camera (branch `gl-shadow-wait`, cut from `rendering-backends` at e0e9768d, 2026-11-23)
+
+The rule is that 30 per cent over WebGPU is extreme and 300 per cent is a blocker. The remaining gaps were the sun shadow with a moving camera
+(wait 1.6 to 1.8 ms against 0.4 to 0.9), the points, lines and text scene (CPU 1.4 times WebGPU's with a moving camera) and the moving-camera
+frame that rebuilds its record set, plan list and `DrawRecords`.
+
+What was found, in the order it was measured:
+
+1. The GPU's clock decides the wait. `pp_dpm_sclk` reads 600 MHz in some processes and 740 to 840 MHz in others, with the same code and the same
+   quiet GPU, and a frame that takes 0.41 ms of GPU time in the second takes 1.0 to 1.3 ms in the first. WebGPU's whole frame by timestamps is
+   0.265 ms in the faster mode and 0.78 ms in the slower. A comparison of GL and WebGPU is read within one mode: 1.55 times in the faster, 1.3 to 1.6
+   in the slower. A wait is read as the minimum and the median of at least five alternated processes, which is what the tables below hold. The clock
+   also changes inside a process: the 90th percentile of a frame is 2 to 3 times its 10th.
+2. The two depth passes of a moving camera took 0.626 ms of GPU time and the lit pass 0.62 (GL timestamps between the stages, 300 frames in
+   each of 8 alternated processes). With the layers cleared one at a time the second cascade's draw took 0.41 ms and the first 0.13, and 2
+   instances still took 0.26 ms of its pass, so the cost was the second pass on the texture and not its geometry. A depth clamp, a polygon offset,
+   the instance buffer's hint, `glBufferSubData` in place of `glBufferData` and a skipped instance upload each left it as slow, the pass time followed the shadow
+   resolution (512 to 4096) and `AMD_DEBUG=nohyperz` made both passes slow.
+3. The storage and clear alternatives, measured in one process with the variants taking turns (`micro2`: two depth passes of 150 instanced spheres
+   and a floor at 2048 by 2048, then a 1280 by 720 pass of 9 PCF taps over both layers, GL timestamps, medians of 300 rounds; the depth passes took
+   0.422 to 0.435 ms in every variant, so the sampling pass is what differs):
+
+   | Storage and clear | sampling pass |
+   |---|---|
+   | array of 2 layers, D24, each layer cleared with `glClearBufferfv` (before) | 0.207 to 0.227 |
+   | the same with `glClear`, a quad at depth 1, `glClearTexSubImage` or `glInvalidateFramebuffer` then clear | 0.231, 0.179, 0.166, 0.180 |
+   | array, D32F | 0.162 |
+   | array of 2, 4 or 16 layers, one clear of the whole array, each layer then drawn with its contents kept | 0.053 to 0.067 |
+   | array of 4 layers, each of 2 cleared alone | 0.251 |
+   | two 2D textures, D24 or D32F | 0.055 to 0.068 |
+   | one 4096 by 2048 atlas, one clear, a viewport for each cascade | 0.069 |
+
+   A depth texture cleared as a whole is sampled at a quarter of the cost of one whose layers were cleared one at a time, and the format, the
+   array and the atlas make no further difference. `AMD_DEBUG=tex` reports `tc_compatible_htile=0` for every one of these textures (D24, D32F,
+   array and 2D), which is why a sampled depth texture is expanded before the lit pass whichever way it was cleared. No call made a texture parameter
+   in a frame (`glTexParameteri`), so that alternative has nothing to remove.
+4. Landed: the only light drawing into the shared array clears every layer in one `glClearBufferfv` on an attachment of the whole array
+   (`ALL_LAYERS`, `glFramebufferTexture`, the `framebuffer_texture` feature) and draws each layer with its contents kept. The array's layers
+   hold nothing afterwards, so two casting lights, kept far cascades (`shadowFarInterval` above 1) and OpenGL ES 3.0 and 3.1 (which have no
+   `glFramebufferTexture`) clear each layer as it is drawn, as before. The picture is the per-layer picture to the last bit
+   (`tests/unit/test_shadow_clear.py`, one light and two). One texture for each cascade (`sampler2DShadow` for each) and the atlas were not built:
+   they read as fast as the whole clear, and need a change to `_shadow_inc.glsl`, a texture unit for each map and for each raw PCSS view (ES 3.0 has
+   units 4 and 5 for the shadow maps and cubes 6 to 9 beyond them), and the atlas lets the taps at a cascade's edge read its neighbour where the border
+   colour answered. That is the maintainer's decision, which would also serve the two-light case.
+
+   | GL timestamps, sun shadow, moving camera, 8 alternated processes | before | now |
+   |---|---|---|
+   | depth passes | 0.626 | 0.359 |
+   | lit pass | 0.621 | 0.714 |
+   | the two | 1.246 (least 1.140) | 1.073 (least 1.011) |
+
+   In the faster clock mode, in a hand-made version of the same change, the depth passes took 0.07 and the lit pass 0.15 against 0.19 each. The lit
+   pass took 0.16 with maps unchanged since the frame before, 0.63 with the same code and `shadowCount` set to 0 (the program does not sample, and the
+   textures are bound), and 0.126 in the scene with no shadows, so the cost is in drawing with a texture the passes before it wrote, which is
+   consistent with the depth expansion of item 3 and was not measured further.
+5. A moving camera. The by-view sort key of a blended shape is `-` the window depth of its origin, worked out from its *world* matrix and the
+   projection, so it does not move with the camera: the walk keeps each key for the projection and viewport it was made for, and a camera that moves
+   asks no shape (`Shape.sortKey` made 5 calls and 0.10 ms of a frame by cProfile in the points, lines and text scene). `renderSet` makes its
+   records, columns and sort from lists in one pass, the blended run draws from one `DrawRecords` (the opaque run already did), and a text reads its
+   size on screen from a product over the run (`pillowtext.pixels_per_unit_stack`, 15 microseconds for 8 rows against 9 for each of 5 texts).
+   `renderSet` 162 to 117 microseconds and `prepareViews` 210 to 160 (wall clock).
+6. `compat.push_matrix` (the flaky `test_a_full_stack_saves_the_matrix_in_the_token`): a push onto a full stack is reported by a later call as often as
+   by the push, so the test failed in 1 of 8 to 1 of 5 contexts with `None` for the token and a stale `GL_STACK_OVERFLOW` for the next call. It reads
+   the stack's depth and maximum before pushing. The test runs in 30 contexts and for the projection and texture stacks.
+
+CPU and wait in ms, 1280 by 720, median and least of 7 alternated processes under the bench lock; GL before is `e0e9768d`, GL now is
+this branch, WebGPU is the Vulkan adapter:
+
+| Scene, camera | GL before | GL now | WebGPU Vulkan | CPU now / WebGPU | wait now / WebGPU (median, least) |
+|---|---|---|---|---|---|
+| no shadows, still | 0.64, 0.18 (least 0.63, 0.17) | 0.64, 0.18 (0.62, 0.18) | 0.79, 0.16 (0.77, 0.15) | 0.81 | 1.1, 1.2 |
+| no shadows, moving | 0.84, 0.23 (0.82, 0.21) | 0.85, 0.31 (0.83, 0.21) | 0.78, 0.18 (0.77, 0.17) | 1.09 | 1.7, 1.2 |
+| sun shadow, still | 0.82, 0.26 (0.81, 0.24) | 0.83, 0.27 (0.81, 0.25) | 1.58, 0.67 (1.55, 0.41) | 0.53 | 0.4, 0.6 |
+| sun shadow, moving | 1.90, 1.60 (1.83, 1.20) | 1.94, 1.85 (1.84, 1.38) | 1.57, 0.70 (1.54, 0.41) | 1.24 | 2.6, 3.4 |
+| points, lines, text, still | 1.17, 0.52 (1.15, 0.28) | 1.19, 0.50 (1.17, 0.28) | 1.04, 0.18 (1.01, 0.17) | 1.14 | 2.8, 1.6 |
+| points, lines, text, moving | 1.51, 0.35 (1.44, 0.24) | 1.41, 0.43 (1.39, 0.29) | 1.03, 0.19 (1.01, 0.18) | 1.37 | 2.3, 1.6 |
+| bloom, still | 0.85, 0.37 (0.82, 0.30) | 0.81, 0.32 (0.80, 0.31) | 1.08, 0.59 (1.05, 0.36) | 0.75 | 0.5, 0.9 |
+| bloom, moving | 1.01, 0.41 (1.00, 0.33) | 1.02, 0.37 (1.01, 0.32) | 1.08, 0.38 (1.06, 0.36) | 0.94 | 1.0, 0.9 |
+
+Against the target (CPU within 20 per cent, wait within 30):
+
+- CPU is within 20 per cent in six of the eight rows and at 1.24 (least 1.19) in the sun shadow with a moving camera and 1.37 in the points, lines and text scene
+  with a moving camera.
+- Wait is within 30 per cent in the bloom rows and the still sun shadow, and at 1.1 to 1.7 times at the median in the plain rows, where the least waits are 0.17
+  to 0.21 against 0.15 to 0.17. The sun shadow with a moving camera waits 2.6 times at the median and 3.4 at the least. The GPU time of that frame is 1.07 ms in the
+  slower mode and 0.41 in the faster, against WebGPU's 0.78 and 0.265, so the GPU explains 1.3 to 1.6 times of it, and the rest is 0.3 to 0.5 ms
+  between `OnDraw` returning and the fence, which also appears in the plain scenes (0.18 against 0.16 still, 0.21 to 0.31 against 0.17 to 0.18 moving).
+  Mesa's `mesa_glthread=false` waited 0.3 ms less in 4 of 6 pairs and was not a change the engine can make for an application.
+- The points, lines and text scene draws 7 shapes that are not meshes. Each costs 47 to 65 microseconds through `Shape.RenderTransparent` and
+  `Shape.Render` (wall clock: configure_look 14, `set_fill_style` twice for 4, the text's layout and quads 22, `render_geometry` 11, matrices and shape id
+  the rest), against 4 microseconds for a draw of WebGPU's, so 0.40 ms of the frame's 1.41 is those 7 shapes against about 0.2 for WebGPU's. A text, a line
+  set and a point set drawn from records as a mesh is, with the quads of every text of a frame in one buffer, is what would close it; it was not built.
+- The frame of a moving camera stays 0.2 to 0.3 ms over a still one: the opaque order (`lexsort` and three `numpy.unique`) and the frustum test of
+  157 paths, which depend on the camera.
+
+Decisions for the maintainer:
+
+- Whether the shadow maps become one 2D depth texture for each map (and so a texture unit for each, with the shader's sampler count a feature of
+  the program variant) or stay an array that one light clears as a whole. The measurements are item 3; the second reads as fast with one light and keeps
+  the units, and the first is the one that serves two casting lights.
+- `compat.push_matrix` makes two more `glGetIntegerv` calls a push in the compatibility profile.
+
+Tests run: the files of every site touched and the list in the brief, on desktop (2614 passed, 1 failed, the push-matrix test of item 6, fixed afterwards) and on ES
+(2516 passed, 103 skipped); `test_shadow_clear.py`, `test_view_keys.py` and `test_text_frame_cost.py` are new.
 
 ## Spikes (phase 0)
 
