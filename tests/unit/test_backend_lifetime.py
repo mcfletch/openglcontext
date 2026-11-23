@@ -1,5 +1,6 @@
 """A context owns its backend; an activation that outlives its context does not choose another context's API."""
 
+import gc
 import threading
 
 import pytest
@@ -40,13 +41,96 @@ class TestAnActivationBelongsToItsOwner:
         assert render_backend.current().api == 'gl', 'closing the first leaves the second'
         second.close()
 
-    def test_a_thread_never_answers_the_activation_of_another(self):
-        render_backend.activate(backends.for_api('gles'))
+    def test_a_thread_with_no_activation_answers_the_api_of_the_newest_open_one(self):
+        gles = render_backend.activate(backends.for_api('gles'))
         seen = []
         thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
         thread.start()
         thread.join()
+        assert seen == ['gles']
+        gles.close()
+
+    def test_that_answer_follows_the_newest_activation_still_open(self):
+        first = render_backend.activate(backends.for_api('gles'))
+        second = render_backend.activate(backends.for_api('gl'))
+
+        def asked():
+            seen = []
+            thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
+            thread.start()
+            thread.join()
+            return seen[0]
+
+        assert asked() == 'gl'
+        second.close()
+        assert asked() == 'gles'
+        first.close()
+        assert asked() == 'gl', 'nothing is open: the environment names the API'
+
+    def test_entering_an_older_activation_again_makes_it_the_newest(self):
+        first = render_backend.activate(backends.for_api('gles'))
+        second = render_backend.activate(backends.for_api('gl'))
+        first.enter()
+        seen = []
+        thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
+        thread.start()
+        thread.join()
+        assert seen == ['gles']
+        first.close()
+        second.close()
+
+    def test_a_thread_keeps_its_own_activation_over_the_newest(self):
+        render_backend.activate(backends.for_api('gles'))
+        seen = []
+
+        def work():
+            own = render_backend.activate(backends.for_api('gl'))
+            seen.append(render_backend.current().api)
+            own.close()
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
         assert seen == ['gl']
+        assert render_backend.current().api == 'gles'
+
+    def test_an_activation_dropped_unclosed_answers_nothing(self):
+        def work():
+            render_backend.activate(backends.for_api('gles'))
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+        del thread
+        gc.collect()
+        seen = []
+        other = threading.Thread(target=lambda: seen.append(render_backend.current().api))
+        other.start()
+        other.join()
+        assert seen == ['gl']
+
+    def test_a_derived_activation_has_its_own_cache_and_leaves_the_process_answer_alone(self):
+        owner = render_backend.activate(backends.for_api('gles'))
+        seen = []
+
+        def work():
+            own = owner.derive()
+            own.enter()
+            seen.append((own.state() is not owner.state(), render_backend.current_state() is own.state()))
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+        assert seen == [(True, True)]
+        owner.close()
+        assert render_backend.current().api == 'gl'
+
+    def test_a_derived_activation_closes_with_its_owner(self):
+        owner = render_backend.activate(backends.for_api('gles'))
+        child = owner.derive()
+        owner.close()
+        assert not child.live
+        assert not owner.derive().live, 'one derived from a closed activation is closed'
 
     def test_use_puts_back_the_activation_that_was_open_and_not_one_that_closed(self):
         gles = render_backend.activate(backends.for_api('gles'))
@@ -167,3 +251,29 @@ class TestTheUploadThread:
         finally:
             uploads.close()
         assert seen == ['gl']
+
+    def test_it_has_a_pipeline_state_cache_of_its_own_and_leaves_the_owners_alone(self, both_apis):
+        from OpenGLContext.gpuupload import UploadThread
+
+        class Shared:
+            def make_current(self):
+                pass
+
+            def release_current(self):
+                pass
+
+            def destroy(self):
+                pass
+
+        with scene_context([], size=(32, 32), api='gles') as context:
+            context.setCurrent()
+            owners = context.activation.state()
+            owners.before_change = lambda: pytest.fail('the upload thread flushed the render thread\'s draws')
+            uploads = UploadThread(Shared(), activation=context.activation)
+            try:
+                seen = uploads.run(lambda: render_backend.current_state())
+            finally:
+                uploads.close()
+            owners.before_change = None
+            context.unsetCurrent()
+        assert seen is not owners

@@ -254,10 +254,15 @@ holds a context asks it. ``current()`` is GL's own "current context" model: the
 context makes an :class:`~OpenGLContext.render.backend.Activation` when it is made,
 enters it on each thread that makes the context current (``setCurrent``) and closes
 it when it is destroyed, on whichever thread destroys it. A closed activation answers
-nothing, and a thread never answers another thread's. A thread with no open activation
-(a loader thread) takes the backend ``OPENGLCONTEXT_API`` names. A thread that draws
-through a context made elsewhere, such as the upload thread, enters that context's
-activation first. ``context.capabilities`` is the
+nothing. A thread with no open activation of its own (a loader thread) takes the backend of
+the activation a context entered most recently in the process and has not closed, so the
+buffers and textures it builds are made on the binding that context draws with; where no
+activation is open, it takes the backend ``OPENGLCONTEXT_API`` names. A process drawing
+with contexts of two APIs at once gives such a thread the API of the one entered last.
+A thread that draws through a context made elsewhere enters that context's activation
+first. The upload thread has a GL context of its own and enters ``activation.derive()``,
+an activation of the same backend with a state cache of its own that closes with the
+context's. ``context.capabilities`` is the
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the context's
 driver, read at the first ask while the context is current; a WebGPU context raises
 ``DeviceUnavailable``, since it has no GL-family driver to read.
@@ -675,8 +680,9 @@ which the shader pass points at its draw queue so that queued draws are made in 
 A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
 application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
 compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
-activation is given a cache that remembers nothing and issues every call. The cache is that of one context: the
-upload thread, which draws through a context that shares objects, makes no state calls.
+activation of its own is given a cache that remembers nothing and issues every call. The cache is that of the
+GL context current on one thread: the upload thread enters an activation derived from its owner's, with a cache
+of its own.
 
 The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
 

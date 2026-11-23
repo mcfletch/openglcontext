@@ -113,14 +113,15 @@ class TestTheCurrentBackend:
         render_backend.activate(fake)
         assert render_backend.current() is fake
 
-    def test_a_thread_that_activated_none_takes_the_api_the_environment_names(self, monkeypatch):
+    def test_a_thread_that_activated_none_takes_the_api_of_the_newest_activation_not_the_environment(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_API', 'gles')
-        render_backend.activate(FakeBackend(api='gl'))
+        main = FakeBackend(api='gl')
+        render_backend.activate(main)
         seen = []
-        thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
+        thread = threading.Thread(target=lambda: seen.append(render_backend.current()))
         thread.start()
         thread.join()
-        assert seen == ['gles']
+        assert seen == [main]
 
     def test_a_thread_keeps_its_own_activation(self):
         main = FakeBackend(api='gl')
