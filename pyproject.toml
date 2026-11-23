@@ -78,9 +78,12 @@ basisu = ["opengl_basisu>=0.1.0a1"]
 # wgpu, the Rust WebGPU implementation that reaches Vulkan, Metal and Direct3D
 # 12, and rendercanvas is the canvas wgpu-py's surfaces are made from. glfw is
 # the window a WebGPU context presents into. The lower bounds are the versions
-# the suite runs against. wgpu-py is 0.x and its API moves between minor
-# versions; the upper bound is added at the first release that breaks it.
-webgpu = ["wgpu>=0.33.0", "rendercanvas>=3.0.1", "glfw>=2.0"]
+# the suite runs against (wgpu 0.33.0, rendercanvas 3.0.1, glfw 2.10.2). The
+# upper bounds are the next minor of wgpu, whose 0.x API moves between minor
+# versions and whose private modules the device and the surface reach into
+# (`wgpu.backends.wgpu_native._api` and the canvas context's
+# `_get_capabilities`), and the next major of rendercanvas and glfw.
+webgpu = ["wgpu>=0.33.0,<0.34", "rendercanvas>=3.0.1,<4", "glfw>=2.0,<3"]
 # gltf is now pretty much core to OpenGLContext...
 gltf = []
 draco = ["DracoPy>=1.4"]
