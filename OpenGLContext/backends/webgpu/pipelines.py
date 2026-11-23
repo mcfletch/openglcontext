@@ -45,7 +45,7 @@ def description(
     state: PipelineState, *, shader: str, vertex_entry: str, fragment_entry: Optional[str],
     vertex_layouts: Sequence[rhi.VertexLayout] = (), bind_groups: Sequence[Sequence[rhi.BindingLayout]] = (),
     color_format: Optional[str] = 'rgba8unorm', depth_format: Optional[str] = None,
-    extra_color_formats: Sequence[str] = (), constants: Optional[Mapping[str, float]] = None,
+    extra_color_formats: Sequence[str] = (), constants: Optional[Mapping[str, float]] = None, label: str = '',
 ) -> rhi.PipelineDescription:
     """The pipeline of ``state`` with the entry points of ``shader``, drawing into the formats given.
 
@@ -63,4 +63,4 @@ def description(
         bind_groups=bind_groups, topology=state.topology.value, cull=state.cull.value, front_face=state.front_face.value,
         blend=None if state.blend is None else blend_of(state.blend), depth=depth_of(state.depth),
         color_format=color_format, depth_format=depth_format, extra_color_formats=extra_color_formats,
-        constants=constants or {})
+        constants=constants or {}, label=label)

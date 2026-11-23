@@ -73,7 +73,7 @@ from OpenGLContext.passes import (
     shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
-from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_source
+from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
@@ -99,6 +99,10 @@ log = logging.getLogger(__name__)
 __all__ = ['WebGPUPass']
 
 _SHADERS: dict[tuple[bool, bool], str] = {}
+
+
+#: Names the lit surface's module in a compile error.
+SHADER_LABEL = wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
 
 
 def shader_source(layers: bool = True, blockers: bool = True) -> str:
@@ -4210,7 +4214,8 @@ class WebGPUPass:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, shader=self.shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
-                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}))
+                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {},
+                label=SHADER_LABEL))
         return self._pipelines[key]
 
     def group_for(self, device: rhi.Device, pipeline: rhi.Pipeline, index: int,

@@ -118,9 +118,12 @@ class TestTheModule:
         from OpenGLContext.passes.volumewgsl import conditioned
 
         text = '\n'.join(['a', '// #if X', 'b', '// #if Y == 2', 'c', '// #endif', '// #else', 'd', '// #endif', 'e'])
-        assert conditioned(text, {'X': 1, 'Y': 2}).split('\n') == ['a', 'b', 'c', 'e']
-        assert conditioned(text, {'X': 1, 'Y': 3}).split('\n') == ['a', 'b', 'e']
-        assert conditioned(text, {'X': 0, 'Y': 2}).split('\n') == ['a', 'd', 'e']
+        def kept(values):
+            return [line for line in conditioned(text, values).split('\n') if line]
+
+        assert kept({'X': 1, 'Y': 2}) == ['a', 'b', 'c', 'e']
+        assert kept({'X': 1, 'Y': 3}) == ['a', 'b', 'e']
+        assert kept({'X': 0, 'Y': 2}) == ['a', 'd', 'e']
 
     def test_each_mode_declares_only_what_it_reads(self):
         from OpenGLContext.passes import volumewgsl

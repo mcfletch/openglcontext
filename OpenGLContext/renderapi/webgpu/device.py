@@ -611,6 +611,8 @@ class WebGPUDevice(rhi.Device):
         self.opengl = _info(adapter, 'backend_type') in _GL_BACKENDS
         self.depth_texel_reads = not self.opengl
         self._open = True
+        #: The shader modules made so far, by source: a module holds every entry point, so pipelines of one source share one.
+        self._modules: dict[str, Any] = {}
         self._renderable: dict[str, bool] = {}
         self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)
@@ -744,9 +746,20 @@ class WebGPUDevice(rhi.Device):
             group_layouts.append(self.wgpu.create_bind_group_layout(entries=entries))
         return group_layouts
 
+    def shader_module(self, code: str, label: str = '') -> Any:
+        """The module of the WGSL ``code``, made the first time the device is asked for it.
+
+        Parsing and validating the lit surface's 2,600 lines takes milliseconds, and a pipeline of each
+        variant would repeat it.  A source that does not compile is not kept.
+        """
+        module = self._modules.get(code)
+        if module is None:
+            module = self._modules[code] = self.wgpu.create_shader_module(code=code, label=label)
+        return module
+
     def create_compute_pipeline(self, description: rhi.ComputePipelineDescription) -> rhi.Pipeline:
         self._alive()
-        module = self.wgpu.create_shader_module(code=description.shader)
+        module = self.shader_module(description.shader, description.label)
         group_layouts = self._group_layouts(description.bind_groups)
         compute: dict[str, Any] = {'module': module, 'entry_point': description.entry}
         if description.constants:
@@ -757,7 +770,7 @@ class WebGPUDevice(rhi.Device):
 
     def create_pipeline(self, description: rhi.PipelineDescription) -> rhi.Pipeline:
         self._alive()
-        module = self.wgpu.create_shader_module(code=description.shader)
+        module = self.shader_module(description.shader, description.label)
         group_layouts = self._group_layouts(description.bind_groups)
         layout = self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts)
         buffers = [
@@ -940,6 +953,7 @@ class WebGPUDevice(rhi.Device):
         if not self._open:
             return
         self._open = False
+        self._modules.clear()
         pool, self._readback_pool = self._readback_pool, []
         for held in pool:
             try:

@@ -991,6 +991,12 @@ device's textures and begins on it, with the viewport and scissor counted from t
 :class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
 buffers, textures, bind groups and the uniform bytes.
 
+Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every
+pipeline of that source, since a module holds all of its entry points.  Parsing the lit surface's 2,600 lines takes about 7 ms on lavapipe,
+which each pipeline variant would pay again.  ``PipelineDescription.label`` and ``ComputePipelineDescription.label`` name the module in a
+compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
+turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
