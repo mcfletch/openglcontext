@@ -156,18 +156,29 @@ class TestAMixedSceneIsTheSceneDrawnWithEveryPart:
 
 
 class TestAPlainSceneIsDrawnWithTheLeanProgram:
-    def test_only_the_variant_with_no_optional_part_is_compiled_and_bound(self, scene_context, monkeypatch):
+    @pytest.mark.parametrize('records', [True, False], ids=['from_records', 'through_render'])
+    def test_only_the_variant_with_no_optional_part_is_compiled_and_bound(
+            self, scene_context, monkeypatch, records):
+        """A draw through ``Shape.Render`` binds its variant in ``configure_appearance``, a draw from a record in ``draw_planned``"""
         bound = []
-        real = PBRShaderProgram.configure_appearance
+        planned = []
 
-        def watching(self, *args, **kwargs):
-            bound.append(self.variant)
-            return real(self, *args, **kwargs)
-        monkeypatch.setattr(PBRShaderProgram, 'configure_appearance', watching)
-        _image, program = _frame(scene_context, ['plain'] * 6, 'auto')
+        def watch(name):
+            real = getattr(PBRShaderProgram, name)
+
+            def watching(self, *args, **kwargs):
+                bound.append(self.variant)
+                if name == 'draw_planned':
+                    planned.append(1)
+                return real(self, *args, **kwargs)
+            monkeypatch.setattr(PBRShaderProgram, name, watching)
+        watch('configure_appearance')
+        watch('draw_planned')
+        _image, program = _frame(scene_context, ['plain'] * 6, 'auto', shapeRecords=records)
         assert set(program.variants) == {pbrpass.ALWAYS_COMPILED & program.base.features}
         lean = program.variants[next(iter(program.variants))]
         assert bound and all(variant is lean for variant in bound)
+        assert bool(planned) is records
 
     def test_a_still_frame_compiles_nothing(self, scene_context, check_still_frame):
         # A mirror's reflection atlas is drawn and mipmapped every frame whatever the program is
