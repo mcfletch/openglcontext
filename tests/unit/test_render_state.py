@@ -286,6 +286,56 @@ class TestTheHookBeforeAChange:
         cache.before_change = None
 
 
+class TestAClearThatLeavesTheMasksAlone:
+    """``clear_buffers`` opens the stencil write mask for the clear; the next application puts the state's own mask back."""
+
+    STATE = PipelineState(
+        depth=DepthState(write=True), stencil=StencilState(compare=CompareFunction.EQUAL, reference=1, write_mask=0))
+
+    def test_a_stencil_clear_leaves_the_states_write_mask_to_the_next_application(self, cache, api):
+        cache.apply(self.STATE)
+        assert integer(api, 'GL_STENCIL_WRITEMASK') == 0
+        cache.clear_buffers([], None, 0, False)
+        cache.apply(self.STATE)
+        assert integer(api, 'GL_STENCIL_WRITEMASK') == 0, 'the mask the clear opened is still open'
+
+    def test_the_state_applied_again_after_any_clear_is_in_force(self, cache, api):
+        cache.apply(self.STATE)
+        cache.clear_buffers([(0, (0.0, 0.0, 0.0, 1.0))], 1.0, 0, False)
+        cache.apply(self.STATE)
+        assert integer(api, 'GL_STENCIL_WRITEMASK') == 0
+        assert bool(api.glIsEnabled(api.GL_STENCIL_TEST))
+
+
+class TestAChangeIsMadeAfterTheQueuedDraws:
+    """A draw queued under one box, binding or viewport is made before the call that changes it."""
+
+    @pytest.fixture
+    def order(self, cache, api, monkeypatch):
+        events = []
+        for name in ('glScissor', 'glBindFramebuffer', 'glViewport', 'glEnable', 'glDisable'):
+            real = getattr(api, name)
+            monkeypatch.setattr(api, name, lambda *a, _n=name, _r=real: (events.append(_n), _r(*a))[1])
+        cache.before_change = lambda: events.append('FLUSH')
+        yield events
+        cache.before_change = None
+
+    def test_set_scissor_flushes_before_it_moves_the_box(self, cache, order):
+        cache.set_scissor((1, 2, 3, 4))
+        assert order.index('FLUSH') < order.index('glScissor')
+
+    def test_a_scissor_scope_flushes_before_it_moves_the_box(self, cache, order):
+        with cache.scissor(1, 2, 3, 4):
+            first = order.index('glScissor')
+            assert 'FLUSH' in order[:first]
+
+    def test_binding_the_read_framebuffer_flushes_first(self, cache, order):
+        cache.forget_framebuffers()
+        cache.bind_read_framebuffer(0)
+        cache.bind_read_framebuffer(0)
+        assert order[:2] == ['FLUSH', 'glBindFramebuffer'] and order.count('glBindFramebuffer') == 1
+
+
 class TestSnapshotsAndScopes:
     def test_the_snapshot_is_what_was_applied(self, cache):
         state = PipelineState(cull=CullMode.FRONT, front_face=FrontFace.CW, depth=DepthState(write=False), blend=ALPHA)

@@ -11,8 +11,11 @@ A GL-family API keeps this state in the context, set by separate calls.  Its bac
 :class:`StateCache` for each context, which remembers what the context has and issues a call only
 for a field that differs, so applying a state already in force is a comparison and no call.
 :func:`cache` answers the calling thread's context's cache.  The viewport and scissor box are
-dynamic state in every API, set at a pass and not fixed by a pipeline; the cache sets and scopes them
-without remembering them, since a window system changes the viewport on its own.
+dynamic state in every API, set at a pass and not fixed by a pipeline.  The cache issues every
+viewport and scissor call and never skips one.  It keeps the last viewport only to answer
+:meth:`StateCache.viewport` without a query; a frame drops it at its start
+(:meth:`StateCache.forget_framebuffers`), and code that calls ``glViewport`` itself between frames
+does the same.
 
 A cache describes the context as the engine left it.  Code that changes pipeline state by calls of
 its own (a compatibility-profile draw, an application's raw GL) calls :meth:`StateCache.forget`
