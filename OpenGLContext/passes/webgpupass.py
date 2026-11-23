@@ -4362,7 +4362,11 @@ class WebGPUPass:
         self._mappings.write(bytes(packed))
 
     def shadow_maps(self, device: rhi.Device, plan: Optional[webgpushadow.ShadowPlan]) -> rhi.Texture:
-        """The depth array the frame's shadow maps are drawn into, or a one-texel one where it has none."""
+        """The depth array the frame's shadow maps are drawn into, or a one-texel one where it has none.
+
+        An array holds the layers of the largest frame at its resolution, so a light that leaves the view and comes back does not make it
+        again and every map with it.
+        """
         usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
         if plan is None or not plan.layers:
             if self._no_maps is None:
@@ -4370,7 +4374,7 @@ class WebGPUPass:
                 self._groups.clear()
             return self._no_maps
         held = self._maps
-        if held is None or (held.width, held.layers) != (plan.resolution, len(plan.layers)):
+        if held is None or held.width != plan.resolution or held.layers < len(plan.layers):
             self._maps = device.create_texture(
                 plan.resolution, plan.resolution, SHADOW_FORMAT, usage, layers=len(plan.layers))
             self._groups.clear()
@@ -4378,7 +4382,7 @@ class WebGPUPass:
         return self._maps
 
     def shadow_cubes(self, device: rhi.Device, plan: Optional[webgpushadow.ShadowPlan]) -> rhi.Texture:
-        """The depth array of cubes the point lights' faces are drawn into, or a one-cube one where there are none."""
+        """The depth array of cubes the point lights' faces are drawn into, or a one-cube one where there are none; kept as :meth:`shadow_maps` keeps its array."""
         usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
         if plan is None or not plan.faces:
             if self._no_cubes is None:
@@ -4387,7 +4391,7 @@ class WebGPUPass:
                 self._groups.clear()
             return self._no_cubes
         held = self._cubes
-        if held is None or (held.width, held.layers) != (plan.cube_resolution, len(plan.faces)):
+        if held is None or held.width != plan.cube_resolution or held.layers < len(plan.faces):
             self._cubes = device.create_texture(
                 plan.cube_resolution, plan.cube_resolution, SHADOW_FORMAT, usage, layers=len(plan.faces), cube=True)
             self._groups.clear()

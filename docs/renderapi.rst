@@ -1032,6 +1032,10 @@ that follow the frame rate), and ``_reset_device_state`` sets every other attrib
 and an attribute added there cannot be left behind.  A pick still in flight at the change is answered as finding no surface, and its staging
 buffer is given back without waiting for the GPU.
 
+Shadow arrays: the depth array of the shadow maps (and the one of the point lights' cubes) holds the layers of the largest frame drawn at its resolution.  A light that
+leaves the view and comes back, so that a frame has 3 layers and then 4, uses the array it had, with the maps it still holds.  More layers or another resolution make a new array,
+and every map is drawn again.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
