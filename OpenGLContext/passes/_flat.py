@@ -2144,9 +2144,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 self.visiblePlacements = held[3]
                 return cast( 'RenderSet', held[2] )
         drawing = gathered.drawing if among is None else gathered.drawing & among
-        keep = self._frustumSurvivors( matrices, gathered.points,
-                                       gathered.bounded, drawing, gathered.derive( 'extents', functools.partial(
-                                           self._extentsOf, gathered.points ) ) )
+        extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
+        keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
+                                       gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
         if not len(keep):
             return []
         kept = matrices[keep]
@@ -2449,7 +2449,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         return (low + high) * 0.5, (high - low) * 0.5
 
     def _frustumSurvivors( self, matrices: Any, points: Any, bounded: Any,
-                           drawing: Any, extents: Optional[tuple[Any, Any]] = None ) -> Any:
+                           drawing: Any, extents: Optional[tuple[Any, Any]] = None,
+                           placed: Optional[tuple[Any, Any]] = None ) -> Any:
         """Indices of the paths the frustum does not reject.
 
         A shape is rejected when some clipping plane has all eight of its
@@ -2457,11 +2458,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         :meth:`OpenGLContext.scenegraph.boundingvolume.BoundingBox.visible`
         makes one shape at a time, made for the whole scene by
         :func:`OpenGLContext.frustum.boxes_outside`. ``extents`` is
-        :meth:`_extentsOf` of ``points``, where the caller holds it.
+        :meth:`_extentsOf` of ``points``, where the caller holds it, and ``placed``
+        the boxes carried into world space (:func:`~OpenGLContext.frustum.place_boxes`).
         """
         planes = asarray( self.frustum.planes, 'd' )
         if not len(planes):
             return flatnonzero( drawing )
+        if placed is not None:
+            outside = frustum.placed_boxes_outside( placed, planes ) & bounded
+            return flatnonzero( drawing & ~outside )
         centres, halves = extents if extents is not None else self._extentsOf( points )
         outside = frustum.boxes_outside( centres, halves, matrices, planes ) & bounded
         return flatnonzero( drawing & ~outside )
