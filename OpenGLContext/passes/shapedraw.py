@@ -28,6 +28,7 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
+from vrml.x3d import loadsensor
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import materialpool, shapestate
@@ -175,7 +176,8 @@ class ShapeDraw:
 
     ``look`` is None for a shape the pass draws through ``Shape.Render``. ``settled`` is False
     while something the draw needs has not arrived (a texture whose image is loading), which makes
-    the next read make the draw again.
+    the next read make the draw again. A texture whose urls could not be read is not waited for:
+    the shape is drawn without that map.
     """
 
     __slots__ = ('__weakref__', '_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes',
@@ -552,7 +554,7 @@ class ShapeDrawMixin:
             tex = holder.cached(mode) if holder is not None else None
             if tex is not None and getattr(tex, 'texture', None):
                 found.append((channel, unit, tex))
-            elif holder is not None:
+            elif holder is not None and not _failed(holder):
                 draw.settled = False
         hosts = {channel for channel, _unit, _texture in found}
         for guest, host in pbrpass.PBR_SHARED_CHANNELS.items():
@@ -564,7 +566,7 @@ class ShapeDrawMixin:
             if tex is not None and getattr(tex, 'texture', None):
                 found.append((guest, shared, tex))
                 hosts.add(host)
-            else:
+            elif not _failed(holder):
                 draw.settled = False
         sampled = 0
         for channel, _unit, _texture in found:
@@ -832,6 +834,11 @@ class ShapeDrawMixin:
             self._replay_vao = None
         for held in self._uniform_value_cache.values():
             held.pop('modelViewMatrix', None)
+
+
+def _failed(texture: Any) -> bool:
+    """Whether none of the urls of ``texture`` could be read, so no image is coming for the map it fills"""
+    return bool(loadsensor.load_state(texture) == loadsensor.FAILED)
 
 
 def _is_image_texture(holder: Any) -> bool:
