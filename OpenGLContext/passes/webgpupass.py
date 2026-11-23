@@ -727,8 +727,32 @@ def _shadow_instances(mesh: _Mesh, records: bytes, count: int, skin: Any = None)
 class WebGPUPass:
     """Draws a frame of a context's scene through its WebGPU device."""
 
+    #: The attributes ``__init__`` sets and a new device leaves as they are: the context, what the frames cost, the log of what was said and the
+    #: controllers that follow the frame rate.  Every other attribute is set by :meth:`_reset_device_state`.
+    PERSISTENT = ('context', 'stats', 'layer_draw_counts', 'shadow_passes_drawn', '_cascade_count', '_frames', '_noted', '_ibl_controller')
+
     def __init__(self, context: Any) -> None:
         self.context = context
+        #: What the last frame cost, counted as the GL pass counts it, and the draws of each shadow map.
+        self.stats = RenderStats()
+        self.layer_draw_counts: list[int] = []
+        #: The shadow maps' depth passes the last frame encoded; a map that is as it was drawn is not drawn again.
+        self.shadow_passes_drawn = 0
+        #: The count of cascades the frame rate allows a directional light that no definition pins.
+        self._cascade_count = shadowcascades.CascadeCount()
+        self._noted: set[str] = set()
+        self._frames = 0
+        #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
+        self._ibl_controller: Optional[Any] = None
+        self._reset_device_state()
+
+    def _reset_device_state(self) -> None:
+        """Set everything that belongs to one device and the frames drawn on it to what a new pass holds.
+
+        That is what was made on the device (buffers, textures, pipelines, bind groups) and the tables of what they were made from, what the frame
+        being drawn plans and the scene state kept between frames.  A pass made for a context and a pass given a new device start here, so an
+        attribute set here is dropped with the device; ``__init__`` sets only :attr:`PERSISTENT`.
+        """
         self._device: Optional[rhi.Device] = None
         #: Whether the device binds the texture layers beside the lit pipelines' other textures (:func:`layers_fit`).
         self._fitted: Optional[rhi.Device] = None
@@ -759,14 +783,7 @@ class WebGPUPass:
         self._contents: 'weakref.WeakValueDictionary[tuple, _Mesh]' = weakref.WeakValueDictionary()
         self._instances: Optional[rhi.Buffer] = None
         self._caster_views: Optional[rhi.Buffer] = None
-        #: What the last frame cost, counted as the GL pass counts it, and the draws of each shadow map.
-        self.stats = RenderStats()
-        self.layer_draw_counts: list[int] = []
-        #: The shadow maps' depth passes the last frame encoded; a map that is as it was drawn is not drawn again.
-        self.shadow_passes_drawn = 0
         self._shadow_memory = webgpushadow.ShadowMemory()
-        #: The count of cascades the frame rate allows a directional light that no definition pins.
-        self._cascade_count = shadowcascades.CascadeCount()
         #: The crowds of the last frame's shapes as columns, which a frame with the same shapes in the same state draws from.
         self._crowd_rows = webgpucrowd.CrowdRows()
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
@@ -796,11 +813,9 @@ class WebGPUPass:
         #: The groups this frame has asked for, which are the next frame's table.
         self._used_groups: dict[tuple, rhi.BindGroup] = {}
         self._frame_stride = 0
-        self._noted: set[str] = set()
         #: The atlas of drawn lines, and the quads of texts already laid out.
         self._pages: Optional[webgputext.TextPages] = None
         self._layouts: 'collections.OrderedDict[tuple, list[tuple[int, _Mesh]]]' = collections.OrderedDict()
-        self._frames = 0
         #: The renderers of the layer nodes (terrain, vegetation, ...) by node, what they share by object, and the layer shapes of the frame being planned.
         self._drawers: 'weakref.WeakKeyDictionary[Any, webgpunodes.NodeDrawer]' = weakref.WeakKeyDictionary()
         self._node_shared = webgpunodes.SharedResources()
@@ -937,8 +952,6 @@ class WebGPUPass:
         #: scope of an EnvironmentLight whose ``global`` is false.
         self._scopes = lightscope.ScopeMasks()
         self._environment_scope = lightscope.ScopeMasks()
-        #: Moves the environment mode between ``full`` and ``analytic`` by the frame rate, for ``ibl`` ``auto``.
-        self._ibl_controller: Optional[Any] = None
 
     def shader_source(self) -> str:
         """The lit surface's WGSL, as this pass's device takes it."""
@@ -1340,78 +1353,21 @@ class WebGPUPass:
                         device.description, device.texture_stage_limit)
 
     def _forget(self, device: rhi.Device) -> None:
-        """Drop what was made on another device: a context that was given a new one starts again."""
-        for batch in self._pick_batches:
-            batch.read.release()
-        self._pick_batches = []
+        """Drop what was made on another device: a context that was given a new one starts again.
+
+        A pick still in flight is answered with nothing found, since the texels it was reading went with the device.
+        """
+        self._answer_picks_without_texels()
+        self._reset_device_state()
         self._device = device
-        self._shadow_memory.forget()
-        self._crowd_rows.forget()
-        self._mirror_timer = None
-        self._pipelines.clear()
-        self._meshes = weakref.WeakKeyDictionary()
-        self._textures = weakref.WeakKeyDictionary()
-        self._resources = weakref.WeakValueDictionary()
-        self._contents = weakref.WeakValueDictionary()
-        self._instances = None
-        self._caster_views = None
-        self._drawers = weakref.WeakKeyDictionary()
-        self._node_shared = webgpunodes.SharedResources()
-        self._skies = weakref.WeakKeyDictionary()
-        self._faces = weakref.WeakKeyDictionary()
-        self._panoramas = weakref.WeakKeyDictionary()
-        self._samplers.clear()
-        self._white = None
-        self._white_array = None
-        self._no_layers = None
-        self._layer_textures = weakref.WeakKeyDictionary()
-        self._projector_images = None
-        self._projector_pictures = [None] * webgpulayers.MAX_PROJECTORS
-        self._extension_arrays = weakref.WeakValueDictionary()
-        self._frame_buffer = None
-        self._objects = None
-        self._mappings = None
-        self._groups.clear()
-        self._pages = None
-        self._bitmap_text = None
-        self._layouts.clear()
-        self._maps = None
-        self._bloom = None
-        self._post_buffer = None
-        self._no_maps = None
-        self._cubes = None
-        self._no_cubes = None
-        self._shadow_buffer = None
-        self._generated = weakref.WeakKeyDictionary()
-        self._probe = None
-        self._probe_failed = None
-        self._source = None
-        self._source_key = None
-        self._source_light = None
-        self._no_probe = None
-        self._lit_by = None
-        self._transmission_mode = None
-        self._backdrop = None
-        self._reading_backdrop = None
-        self._no_backdrop = None
-        self._oit = None
-        self._pick = None
-        self._skin = None
-        self._state_buffer = None
-        self._zone_buffer = None
-        self._zone_layers = None
-        self._zone_cubes = weakref.WeakKeyDictionary()
-        self._probe_capacity = 1
-        self._atlas = None
-        self._mirror_buffer = None
-        self._no_atlas = None
-        self._mirror_lookups, self._previous_lookups, self._reading_lookups = {}, {}, {}
-        if self._mirror_planner is not None:
-            self._mirror_planner.reset()
-        self._scatter = None
-        self._reading_scatter = None
-        self._no_scatter = None
-        self._scatter_samples = None
+
+    def _answer_picks_without_texels(self) -> None:
+        """Deliver the pick batches in flight as finding no surface, and give back their staging memory without waiting for the GPU."""
+        batches, self._pick_batches = self._pick_batches, []
+        for batch in batches:
+            batch.read.release()
+            self.deliver_batch(batch._replace(read=webgpupick.PickRead(None, [False] * len(batch.events))))
+
 
     def note(self, key: str, message: str, level: int = logging.INFO) -> None:
         """Say once that something the scene asks for is not drawn."""
@@ -3420,10 +3376,11 @@ class WebGPUPass:
 
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
-        # Asked for between frames as well, as a crowd does: the window system's device is the next frame's.
-        device = self.context.windowsystem.liveDevice()
-        if device is not None and device is not self._device:
-            self._forget(device)
+        # Asked for between frames as well, as a crowd does: before the first frame, and after a loss, the window system's device is the next frame's.
+        if self._device is None or self._device.lost is not None:
+            device = self.context.windowsystem.liveDevice()
+            if device is not None and device is not self._device:
+                self._forget(device)
         if self._skin is None:
             assert self._device is not None
             self._skin = webgpuskin.SkinPalette(self._device)

@@ -399,7 +399,7 @@ class _Readback(rhi.Readback):
         promise, self._promise = self._promise, None
         if buffer is None:
             return
-        if promise is not None:
+        if promise is not None and self._device.usable:
             try:
                 promise.sync_wait()
                 buffer.unmap()
@@ -1048,10 +1048,18 @@ class WebGPUDevice(rhi.Device):
         self._alive()
         return _Timer(self) if self.timestamps else None
 
+    @property
+    def usable(self) -> bool:
+        """Whether the device is open and has not been lost, which is where a wait on one of its promises returns."""
+        return self._open and self.lost is None
+
     def pool_readback(self, buffer: Any) -> None:
         """Keep an unmapped staging buffer for the next readback; the pool holds a few."""
-        if not self._open or len(self._readback_pool) >= 8:
-            buffer.destroy()
+        if not self.usable or len(self._readback_pool) >= 8:
+            try:
+                buffer.destroy()
+            except Exception:  # noqa: BLE001 a buffer of a lost device has nothing to destroy
+                log.debug('destroying a readback buffer failed', exc_info=True)
             return
         self._readback_pool.append(buffer)
 

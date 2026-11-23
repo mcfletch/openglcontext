@@ -1027,6 +1027,11 @@ the first free range that holds a mesh's joints is split for it, ranges that tou
 so characters of different joint counts that come and go reuse one another's space.  The collector runs on whichever thread dropped the mesh, so it queues the
 range, and ``flush``, ``stamp`` and a new reservation put the queued ranges in the free ranges on the render thread.
 
+Pass state: ``WebGPUPass.__init__`` sets only ``WebGPUPass.PERSISTENT`` (the context, the frame statistics, the log of what was said and the controllers
+that follow the frame rate), and ``_reset_device_state`` sets every other attribute.  A pass given a new device calls it, so it holds what a new pass holds
+and an attribute added there cannot be left behind.  A pick still in flight at the change is answered as finding no surface, and its staging
+buffer is given back without waiting for the GPU.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
@@ -1991,8 +1996,8 @@ chain into the diffuse colour and ``gouraud`` shading puts the lit colour throug
 
 The chain is 496 bytes at the end of the draw's ``Mapping`` block: a draw with a chain is never part of an instanced group.  Its
 textures are bindings 20 to 29 of group 1: a 2D texture and sampler for each of the four places in the chain, a cube array and a 3D
-texture.  The lit pipelines read more than the 16 textures and 16 samplers a WebGPU stage is guaranteed, so the device asks
-for 24 textures and 20 samplers where its adapter offers them (``device.STAGE_TEXTURES``, ``STAGE_SAMPLERS``).  An adapter that
+texture.  The lit pipelines read more than the 16 textures a WebGPU stage is guaranteed, so the device asks
+for 24 textures where its adapter offers them (``device.STAGE_TEXTURES``); their 13 samplers fit the 16 it is guaranteed.  An adapter that
 offers 16, which wgpu's OpenGL backend does, draws a surface with a chain as its material alone (:ref:`webgpu-backends`).
 
 A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:
