@@ -192,6 +192,11 @@ takes: a slice fitted 10 per cent larger has 10 per cent fewer texels to the met
 caster that moves in the farther slices is drawn where it was until its cascade's turn.
 Captures that must match another run's pixels leave it at ``1``.
 
+A caster whose mesh a joint palette poses (a skinned figure) is drawn into the maps again when the pose its mesh holds changes
+(``PBRMesh.skin_version``), with no transform or bound moving. A figure the processor poses changes it every frame; a figure a
+compute pass poses (:doc:`characters`, ``Crowd``) has the pose the crowd refreshes every ``Crowd.BOUNDS_INTERVAL`` frames, and its shadow is
+drawn from that one.
+
 When the camera moves over casters that do not, the fit and the cull read the pool's boxes and corners made
 for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
 directional light that draw into the same layer each drop the other's claim on it.

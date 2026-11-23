@@ -139,3 +139,24 @@ def test_the_casters_of_a_moved_view_are_read_from_the_walk(room_context, monkey
     room.balls[2].children[0].castShadow = False       # the walk is made again, and each shape is asked once
     context.OnDraw(force=1)
     assert len(asked) >= 10
+
+
+def test_a_caster_posed_by_the_palette_draws_the_cascades_again_when_its_pose_changes(scene_context, monkeypatch):
+    from tests.unit import webgpu_scenes as scenes
+    room = _Room(4)
+    bar = scenes.skinned_bar([np.eye(4), scenes.bend(0.3)])
+    bar.castShadow = True
+    room.nodes.append(basenodes.Transform(translation=(0, 0, -4), scale=(0.5, 0.5, 0.5), children=[bar]))
+    drawn = _counting(monkeypatch, ShadowMapMixin, '_renderDepth')
+    with scene_context(room.nodes, size=(64, 64), ibl='off', shadows=True, shadowCascades=2) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        drawn.clear()
+        context.OnDraw(force=1)
+        assert not drawn, 'a pose that is as it was keeps the maps'
+        bar.geometry.set_skin_matrices(np.array([np.eye(4), scenes.bend(1.0)]))
+        context.OnDraw(force=1)
+        assert drawn, 'a new pose is drawn into them'
+        drawn.clear()
+        context.OnDraw(force=1)
+        assert not drawn
