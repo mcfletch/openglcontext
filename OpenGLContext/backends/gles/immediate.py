@@ -70,29 +70,12 @@ def draw_to_attachments(*attachments: int) -> None:
 
 def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
     """``nbytes`` of the buffer bound to ``target`` from ``offset``, copied out of a mapping of the range."""
-    common.check_range(int(GLES3.glGetBufferParameteriv(target, GLES3.GL_BUFFER_SIZE)), offset, nbytes)
-    if nbytes == 0:
-        return b''
-    address = GLES3.glMapBufferRange(target, offset, nbytes, GLES3.GL_MAP_READ_BIT)
-    if not address:
-        raise RuntimeError(
-            'the driver mapped no memory for bytes %d to %d of the buffer'
-            % (offset, offset + nbytes))
-    try:
-        return ctypes.string_at(address, nbytes)
-    finally:
-        GLES3.glUnmapBuffer(target)
+    return common.read_buffer(GLES3, target, offset, nbytes)
 
 
 def read_pixels_rgb(x: int, y: int, width: int, height: int) -> np.ndarray:
     """The colour buffer's pixels as a ``(height, width, 3)`` uint8 array, bottom row first."""
-    alignment = int(GLES3.glGetIntegerv(GLES3.GL_PACK_ALIGNMENT))
-    GLES3.glPixelStorei(GLES3.GL_PACK_ALIGNMENT, 1)
-    try:
-        raw = GLES3.glReadPixels(x, y, width, height, GLES3.GL_RGBA, GLES3.GL_UNSIGNED_BYTE)
-    finally:
-        GLES3.glPixelStorei(GLES3.GL_PACK_ALIGNMENT, alignment)
-    return common.rgba_to_rgb(raw, width, height)
+    return common.read_pixels_rgb(GLES3, x, y, width, height)
 
 
 def read_depth_pixel(x: int, y: int) -> float:
@@ -109,38 +92,8 @@ def read_texture_rgba(
     target: Optional[int] = None, layer: Optional[int] = None, floats: bool = True,
 ) -> np.ndarray:
     """One level of a texture as ``(height, width, 4)``, read through a framebuffer of its own."""
-    if target is None:
-        target = int(GLES3.GL_TEXTURE_2D)
-    saved_read = int(GLES3.glGetIntegerv(GLES3.GL_READ_FRAMEBUFFER_BINDING))
-    framebuffer = int(GLES3.glGenFramebuffers(1))
-    try:
-        GLES3.glBindFramebuffer(GLES3.GL_READ_FRAMEBUFFER, framebuffer)
-        if layer is None:
-            GLES3.glFramebufferTexture2D(
-                GLES3.GL_READ_FRAMEBUFFER, GLES3.GL_COLOR_ATTACHMENT0, target, texture, level)
-        else:
-            GLES3.glFramebufferTextureLayer(
-                GLES3.GL_READ_FRAMEBUFFER, GLES3.GL_COLOR_ATTACHMENT0, texture, level, layer)
-        if GLES3.glCheckFramebufferStatus(GLES3.GL_READ_FRAMEBUFFER) != GLES3.GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError(
-                'the texture cannot be drawn to on this device, so it cannot be read back')
-        GLES3.glReadBuffer(GLES3.GL_COLOR_ATTACHMENT0)
-        stored_as_float = int(GLES3.glGetFramebufferAttachmentParameteriv(
-            GLES3.GL_READ_FRAMEBUFFER, GLES3.GL_COLOR_ATTACHMENT0,
-            GLES3.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE)) == int(GLES3.GL_FLOAT)
-        read_floats = floats and stored_as_float
-        alignment = int(GLES3.glGetIntegerv(GLES3.GL_PACK_ALIGNMENT))
-        GLES3.glPixelStorei(GLES3.GL_PACK_ALIGNMENT, 1)
-        try:
-            raw = GLES3.glReadPixels(
-                0, 0, width, height, GLES3.GL_RGBA,
-                GLES3.GL_FLOAT if read_floats else GLES3.GL_UNSIGNED_BYTE)
-        finally:
-            GLES3.glPixelStorei(GLES3.GL_PACK_ALIGNMENT, alignment)
-        return common.pixels_to_float(raw, width, height, read_floats, floats)
-    finally:
-        GLES3.glBindFramebuffer(GLES3.GL_READ_FRAMEBUFFER, saved_read)
-        GLES3.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
+    return common.read_texture_rgba(
+        GLES3, texture, width, height, level=level, target=target, layer=layer, floats=floats)
 
 
 def polygon_mode(mode: Union[PolygonMode, int]) -> bool:
