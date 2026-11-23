@@ -280,3 +280,24 @@ class TestForApi:
     def test_an_api_with_no_backend_is_refused(self):
         with pytest.raises(ValueError, match='vulkan'):
             backends.for_api('vulkan')
+
+
+class TestForApiWhileABackendImports:
+    def test_a_backend_that_asks_for_another_while_it_is_made_does_not_deadlock(self, monkeypatch):
+        """A backend package that calls ``for_api`` or ``bindings`` as it imports holds the lock the call takes."""
+        monkeypatch.setattr(backends, '_BACKENDS', {})
+        made = []
+
+        def make(api):
+            if api == 'outer':
+                backends.bindings()
+                made.append(backends.for_api('inner'))
+            return FakeBackend(api=api)
+
+        monkeypatch.setattr(backends, '_make', make)
+        answered = []
+        thread = threading.Thread(target=lambda: answered.append(backends.for_api('outer')), daemon=True)
+        thread.start()
+        thread.join(5)
+        assert not thread.is_alive(), 'for_api deadlocked on its own lock'
+        assert answered[0].api == 'outer' and made[0].api == 'inner'

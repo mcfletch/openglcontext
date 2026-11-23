@@ -22,7 +22,7 @@ from OpenGLContext.render.backend import Backend
 __all__ = ['binding', 'bindings', 'for_api']
 
 _BACKENDS: dict[str, Backend] = {}
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 
 
 def for_api(api: str) -> Backend:
