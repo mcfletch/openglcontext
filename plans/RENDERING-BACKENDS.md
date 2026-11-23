@@ -841,7 +841,7 @@ Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench l
 takes to return; wait is the time the GPU takes after that. Medians of three runs of each state, alternated
 with the others. Branch `gl-frame-cost`, cut from `rendering-backends` at bb26ff33.
 
-The sections after it (the per-shape draw cost, the GL shadow wait and the moving camera, and the non-mesh shapes) carry the later measurements.
+The sections after it (the per-shape draw cost, the GL shadow wait and the moving camera, the non-mesh shapes, and the material pool and the moving camera) carry the later measurements.
 
 The first measurement put engine GL at 2.0 to 3.0 times WebGPU on Vulkan in CPU and 2.6 to 5.4 times in wait, and wgpu's
 own OpenGL backend within 13 to 22 per cent of Vulkan, so the gap was in the engine's GL passes and not in the API. A GL frame
@@ -1233,6 +1233,79 @@ Decisions for the maintainer:
 Tests run: the files of every site touched and the list in the brief on desktop (2112 passed, 9 skipped) and on ES (1994 passed, 124 skipped);
 `test_self_draw.py` is new (picture identity with records off and on for every kind of point set, line set and text, one edit for each input of the records, a still frame, Python calls
 a shape and scaling at n and 4n, a node drawn in two contexts) and `test_snippet_atlas.py` gained the lease.
+
+### Material pool and the moving camera (branch `gl-material-pool`, cut from `rendering-backends` at 6a342f9a, 2026-11-23)
+
+The rule is that 30 per cent over WebGPU is extreme and 300 per cent is a blocker. Two gaps were open: the points, lines and text scene
+with a moving camera (CPU 1.29 ms against 1.07) and 100 texts with a material each (wait 1.78 ms against 1.07, attributed to 100 material
+blocks bound one after another). CPU and wait in ms, 1280 by 720, no shadows, median and least (in brackets) of 7 processes alternated under the bench
+lock with the GPU quiet, 60 warm-up frames and 200 measured, the clock read from `pp_dpm_sclk` in every run (1060 to 1590 MHz).
+
+Gap 2, the material blocks.
+
+1. The 0.7 ms was not the blocks. In one process, 100 texts with an `Appearance` of their own and then sharing one wait the same
+   (0.37, 0.61 and 0.37, 0.34 over two rounds). A run of 15 warm-up frames and 80 measured gave GL 1.95 and 1.51 ms of wait for the
+   texts with a material each and for the shared one, and WebGPU 0.96 and 1.00; 60 and 200 give GL 0.49 and 0.48 and WebGPU 0.73 and 0.73. The first
+   100 to 150 frames of a text scene wait longer on GL, whichever material the texts hold.
+2. The pool is built (`passes/materialpool.py`, `docs/renderpasses.rst#material-pool`): one uniform buffer for each 73 records, a record written
+   when its material is packed or edited, the changed span uploaded in one `glBufferSubData`, a slot given back when its material is collected, a draw that
+   binds the page and sets the `materialIndex` uniform. It is off by default (`OPENGLCONTEXT_MATERIAL_POOL`, `ContextDefinition.materialPool`).
+   Raw GL, 100 draws of a quad, each reading its own record, wait in ms: a buffer bound for each draw 0.101, one buffer bound once 0.041, a uniform
+   for each draw 0.043, a vertex attribute's current value for each draw 0.055. In the engine, 500 spheres of meshes of their own, instancing off,
+   index set by the vertex stage's uniform, by the fragment stage's uniform and by the attribute's current value: CPU 3.27, 3.33 and 3.14 against 3.02 with a buffer bound for each
+   draw, wait 0.65, 0.62 and 0.65 against 0.44. A uniform for each draw costs what a buffer bind does on radeonsi, and the 500 binds become 7 with no change in what the GPU is
+   told for each draw.
+
+| Scene, still camera (CPU, wait) | GL, a block for each material | GL, pool | WebGPU Vulkan |
+|---|---|---|---|
+| 100 texts, a material each | 1.59, 0.49 (1.58, 0.44) | 1.62, 0.87 (1.58, 0.45) | 3.87, 0.73 (3.78, 0.70) |
+| 100 texts, one `Appearance` | 1.45, 0.48 (1.40, 0.46) | 1.45, 0.47 (1.41, 0.46) | 3.85, 0.73 (3.75, 0.70) |
+| 500 spheres, a material each | 3.19, 0.27 (3.14, 0.23) | 3.28, 0.45 (3.22, 0.42) | 3.83, 0.40 (3.80, 0.35) |
+| 500 meshes of their own, a material each | 3.05, 0.36 (3.01, 0.30) | 3.16, 0.49 (3.11, 0.47) | 4.90, 0.39 (4.72, 0.38) |
+
+Both scenes are inside the target without the pool: CPU is 0.4 to 0.8 of WebGPU's, and wait is 0.67, 0.68 and 0.92 of it for the texts, the spheres and the
+meshes. The pool adds 0.1 CPU and 0.13 to 0.18 wait to the 500 shapes, so it stays off; it serves a driver where binding a buffer costs more than setting a uniform.
+
+Gap 1, the moving camera. Wall-clock stages of 200 frames (cProfile's overhead moves the shares) put the moving frame of the 150 spheres and floor at 0.896 ms
+against 0.623 still. The 0.27 ms was, in microseconds: the frustum test 49 (carrying each of six planes into every box's space), the windings of every record 22 (a list of 157 row views
+stacked by `np.asarray`), the group's instance matrices 14 (the same rows stacked again), the opaque order 37 (two `numpy.unique` calls and a lexsort), the record set's keys, columns, blended
+flags and tuples 49 (98 for `renderSet` with the frustum test), the group's draw 14 more and the light's direction 14. Each cause is one commit with its tests:
+
+1. The frustum test reads each box placed in world space once (`frustum.place_boxes`, kept with the walk) and tests it against the planes in one product: 49 to 30.
+2. A record set holds its modelviews as one array (`RenderSet.stack`); the windings and each group's matrices are rows of it: windings 22 to 11, instance matrices 14 to 2.5, the group's draw 125 to 107.
+3. A frame that keeps the same paths of the same walk reads the keys, columns, sort order and rows of the frame before (`_layoutMemo`), and the opaque order keeps its group, program and
+   state ranks while the rows and blended flags are those of the frame before (`_orderMemo`): `renderSet` 98 to 63 with the frustum test, the opaque order, windings and grouping 70 to 37.
+
+| Scene, camera (CPU, wait) | GL before | GL now | WebGPU Vulkan | CPU now / WebGPU |
+|---|---|---|---|---|
+| 150 spheres, moving | 0.87, 0.22 (0.86, 0.20) | 0.79, 0.24 (0.77, 0.22) | 0.79, 0.18 (0.77, 0.18) | 1.00 |
+| points, lines, text, moving | 1.16, 0.27 (1.14, 0.23) | 1.08, 0.32 (1.03, 0.25) | 1.05, 0.18 (1.03, 0.17) | 1.03 |
+| 150 spheres, still | 0.65, 0.19 (0.65, 0.17) | 0.66, 0.20 (0.64, 0.19) | 0.78, 0.15 (0.78, 0.14) | 0.85 |
+| points, lines, text, still | 0.92, 0.25 (0.88, 0.22) | 0.92, 0.24 (0.91, 0.23) | 1.05, 0.31 (1.03, 0.16) | 0.88 |
+
+The moving frame of the plain scene is 0.14 ms longer than a still one (wall clock, 0.273 before). What is left of that: the frustum test 30, the opaque order, windings and grouping 37, the draw records and
+plan list of the opaque run 44 (`DrawRecords` 27, `plan_run` 17, in a still frame as well), the light's direction 14. The records, the pairs, the group members, the `DrawRecords` and the plan
+list are made again in each moving frame because a record holds its matrices as objects that the stages memoise on by identity; keeping them across frames would need a record set whose matrices are
+updated in place and a signal to every stage that reads one. It is not built.
+
+Sun shadow, moving camera: the wait is the driver's. Six processes of each alternated, 200 frames after 40, the clock 1320 to 1480 MHz in every configuration, CPU and wait in ms:
+
+| Same frame through | CPU, wait | least wait |
+|---|---|---|
+| engine GL (radeonsi) | 1.78, 1.19 | 1.00 |
+| wgpu's OpenGL backend (radeonsi) | 1.75, 1.25 | 1.20 |
+| WebGPU on Vulkan (RADV) | 1.56, 0.36 | 0.35 |
+| engine GL, no `glFlush` at the end of the frame | 1.83, 1.17 | 1.14 |
+| engine GL, `mesa_glthread=false` | 1.75, 1.25 | 1.17 |
+
+The wait is 0.83 ms longer through radeonsi than through RADV. The same work through wgpu's OpenGL backend waits 0.89 ms longer than on Vulkan, so the whole of the gap is the driver, and the engine waits 0.06 ms
+less than wgpu does through that driver. The 0.3 to 0.5 ms that earlier runs put on the engine did not reproduce with the clock controlled. Removing the frame's `glFlush` and turning Mesa's threaded dispatch off change nothing.
+The two depth passes and the lit pass that reads them are the cost, as the GL timer queries of the section above found, and radeonsi expands a sampled depth texture before the pass that samples it.
+
+Decisions for the maintainer:
+
+- The material pool is off by default. Its measurement is above; `OPENGLCONTEXT_MATERIAL_POOL=1` turns it on.
+- The vertex stage reads its record from `materialIndex` for a draw that is not instanced, and the fragment stage reads `vMaterialIndex` for every draw.
 
 ## Frame cost on the final tip (2026-11-23)
 
