@@ -167,11 +167,11 @@ class ShapeDraw:
     the next read make the draw again.
     """
 
-    __slots__ = ('_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes', 'needs',
-                 'own_maker', 'packed', 'radius', 'settled', 'ubo')
+    __slots__ = ('__weakref__', '_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes',
+                 'needs', 'own_maker', 'packed', 'radius', 'settled', 'ubo')
 
     def __init__(self, look: Optional[Look], needs: frozenset[str], meshes: Optional[Callable[[int], Any]],
-                 radius: Optional[float], own_maker: Optional[Callable[[Any, 'ShapeDraw'], Any]] = None) -> None:
+                 radius: Optional[float], own_maker: Optional[Callable[[Any, Any, 'ShapeDraw'], Any]] = None) -> None:
         self.environment = shapestate.environment_stamp()
         self.look = look
         self.needs = needs
@@ -179,7 +179,9 @@ class ShapeDraw:
         self.meshes = meshes
         #: The local radius the level of detail is chosen by, None where the geometry has one level.
         self.radius = radius
-        #: ``make(mode, draw)`` answers the :class:`~OpenGLContext.passes.selfdraw.OwnDraw` of a geometry that draws itself, or None.
+        #: ``make(shape, mode, draw)`` answers the :class:`~OpenGLContext.passes.selfdraw.OwnDraw` of a geometry that
+        #: draws itself, or None. The shape is given at each call: the draw is held by the cache entry of its
+        #: shape, so a reference to the shape from here would keep the entry, and the shape, for as long as the context lives.
         self.own_maker = own_maker
         self._own: Any = _UNMADE
         self.settled = True
@@ -204,8 +206,8 @@ class ShapeDraw:
             found: Optional[Piece] = made
             return found
 
-    def own(self, mode: Any) -> Any:
-        """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw`, made the first time it is asked for; None where the geometry draws itself some other way
+    def own(self, mode: Any, shape: Any) -> Any:
+        """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw` for ``shape``, made the first time it is asked for; None where the geometry draws itself some other way
 
         A maker that raises answers None for this call and is asked again at the next, so the shape is drawn
         through ``Shape.Render``, which meets the same error where the pass reports it.
@@ -216,7 +218,7 @@ class ShapeDraw:
                 self._own = None
             else:
                 try:
-                    self._own = maker(mode, self)
+                    self._own = maker(shape, mode, self)
                 except Exception:  # noqa: BLE001 Shape.Render draws the shape and reports what it raises
                     return None
         return self._own
@@ -369,7 +371,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         look = draw.look
         assert look is not None
         if draw.meshes is None:
-            own = draw.own(owner)
+            own = draw.own(owner, singles[at][1][5])
             if own is not None:
                 variant = selection.variant_for_needs(draw.needs) if selection is not None else None
                 found[at] = Planned(draw, look, None, None, None, variant, negative[at], own)
@@ -515,7 +517,7 @@ class ShapeDrawMixin:
         look = Look(material, appearance, mapping, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill,
                     dict(textures), key)
         maker = getattr(geometry, 'ownDraw', None) if meshes is None else None
-        return ShapeDraw(look, needs, meshes, radius, functools.partial(maker, shape) if maker is not None else None)
+        return ShapeDraw(look, needs, meshes, radius, maker)
 
     def make_fit(self, draw: ShapeDraw, mode: Any, waiting: bool, variant: Any = None) -> Any:
         """The :class:`Fit` of ``draw``'s look in the lit program ``variant``, or the one selected where that is None: its maps found and put on the program's units

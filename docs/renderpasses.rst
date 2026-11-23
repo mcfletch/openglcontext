@@ -662,7 +662,8 @@ A shape whose geometry draws itself and that has no record of its own is set up 
 draws through its geometry.
 
 A point set and a line set draw from a record of their own (:mod:`OpenGLContext.passes.selfdraw`), which the geometry makes
-(``ownDraw(shape, mode)``) and the shape's record keeps, so it is made again when a field of a node the shape reaches is set.
+(``ownDraw(shape, mode, draw)``) and the shape's record keeps, so it is made again when a field of a node the shape reaches is set.
+The record is held by the shape's entry in the context's cache and does not hold the shape, so a tile of shapes that leaves the scene is freed with its cache entries.
 It holds the program (the point program for points with colours, the line program for lines with colours, the wide-line
 program where the appearance's ``LineProperties`` widen or dash the lines, the unlit program for the rest), the uniforms
 of the point size and colour as one ``OwnState`` object for each distinct set of values, the vertex array and the draw
