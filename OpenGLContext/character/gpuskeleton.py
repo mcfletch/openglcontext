@@ -84,8 +84,6 @@ GROUP = 64
 #: How a clip's interpolation is written for the shader.
 _INTERPOLATION = {'STEP': 0, 'LINEAR': 1, 'CUBICSPLINE': 2}
 
-_AVAILABLE: Optional[bool] = None
-
 
 def compute_blend_is_enabled() -> bool:
     """Whether to blend clips on the GPU too (``OPENGLCONTEXT_GPU_BLEND``).
@@ -108,30 +106,22 @@ def compute_skeleton_is_enabled() -> bool:
 
 
 def compute_is_available() -> bool:
-    """Whether this context can run a compute shader, asked once and kept.
+    """Whether the current context can run a compute shader.
 
     Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1
     features, and a driver may offer them to an older desktop context as
-    extensions; :class:`RenderCapabilities` answers for each case.
+    extensions; :class:`RenderCapabilities` answers for each case, once for each
+    context. With no context current it answers the baseline, and that answer is
+    not kept.
     """
-    global _AVAILABLE
-    if _AVAILABLE is not None:
-        return _AVAILABLE
     try:
         from OpenGLContext.render.capabilities import RenderCapabilities
         device = RenderCapabilities.detect()
-        _AVAILABLE = device.has('compute') and device.has('storage_buffers')
+        return device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses
         log.info('compute-shader detection failed (%s); skeletons stay on the CPU',
                  err)
-        _AVAILABLE = False
-    return _AVAILABLE
-
-
-def reset_capability_cache() -> None:
-    """Forget the detected capability, so the next ask reaches the driver."""
-    global _AVAILABLE
-    _AVAILABLE = None
+        return False
 
 
 def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[SkeletonCompute, RangedPalette]]:
