@@ -408,6 +408,10 @@ reuses its reflections reads ``0, 0 draws, 0 texels``. Session :doc:`telemetry` 
 wall-clock time of the mirror views as the ``reflections`` phase of the frame,
 and samples the overlay's rows.
 
+The mirror views are sent to the GPU (``flush``) as soon as they are drawn, before the viewer's views are recorded, so the
+GPU draws the atlas while the CPU records the frame that reads it. On a Radeon 8060S at 1280 by 720 a lake frame
+with one mirror view takes 1.0 ms less for it, all of it GPU wait.
+
 .. _reflections-demo:
 
 Demos

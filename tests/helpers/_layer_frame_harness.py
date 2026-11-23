@@ -184,6 +184,12 @@ def water_scene():
     return water.a_lake_to_the_horizon()
 
 
+def river_scene():
+    from tests.unit import webgpu_water_scenes as water
+
+    return water.a_river()
+
+
 def mirror_scene():
     from tests.unit import webgpu_mirror_scenes as mirrors
 
@@ -218,6 +224,7 @@ SCENES = {
     'volume_isosurface': lambda: volume('isosurface'),
     'volume_maximum': lambda: volume('maximum'),
     'water': water_scene,
+    'river': river_scene,
     'mirror': mirror_scene,
     'glass': glass_scene,
     'gallery': gallery,

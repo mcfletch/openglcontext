@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import FrontFace
 from OpenGLContext import renderoptions
@@ -307,6 +308,9 @@ class ReflectionsMixin(PassResources):
                     self._drawMirrorViews(plan, lighting, gathered, atlas)
                 finally:
                     timer.end()
+            # The viewer's view reads the atlas, and the driver holds what it was given until it is
+            # sent: the GPU draws the mirror views while the viewer's are recorded.
+            render_resources.flush()
         if self._incompleteMirrors:
             # Each is drawn again next frame, when the mirror it left out has
             # a reflection of its own to show.
