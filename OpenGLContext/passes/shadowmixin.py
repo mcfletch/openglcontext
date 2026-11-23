@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import weakref
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional, cast
 
@@ -145,8 +146,14 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # points and per-caster AABB corners depend only on the casters' transforms
     # and bounding volumes, so they are recomputed only when a caster moves
     # (detected via _casterSignature), not on every camera move.
-    _caster_sig: Optional[tuple] = None
-    #: The ``skin_version`` of each caster whose mesh a joint palette poses, in the pool's order: what a depth map of posed casters was drawn from besides ``_caster_sig``.
+    _caster_signature: Optional[tuple] = None
+    #: Counts the values :attr:`_caster_sig` has been given. Two ``id()`` signatures can be equal with
+    #: casters moved between them, since a freed matrix leaves its address to a later one, so what a map
+    #: was drawn for is recorded as this number.
+    _caster_version = 0
+    #: The matrices and volumes :attr:`_caster_sig` names, held so no new one has the address of one it names.
+    _caster_held: tuple = ()
+    #: The ``skin_version`` of each caster whose mesh a joint palette poses, in the pool's order: what a depth map of posed casters was drawn from besides ``_caster_version``.
     _caster_poses: tuple = ()
     _caster_posed: Optional[tuple[list, list]] = None
     #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
@@ -171,11 +178,12 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     _caster_geometry_cache: Optional[dict[tuple, tuple]] = None
     _caster_geometry_previous: Optional[dict[tuple, tuple]] = None
 
-    # Per-light depth-map reuse. Maps id(light_node) -> the key describing
-    # what the light's cached depth map was last rendered from. A spot/point map
-    # is camera-independent, so an unchanged key means last frame's depth is still
-    # valid and the depth pass can be skipped. Directional maps re-fit to the
-    # camera every frame and are never entered here.
+    # Per-light depth-map reuse. Maps a depth slot (texture and layer) -> what the
+    # slot's depth map was last rendered from: the light, the view and projection
+    # it was drawn with and the caster set. A spot/point map is camera-independent,
+    # so an unchanged entry means last frame's depth is still valid and the depth
+    # pass can be skipped. Directional maps re-fit to the camera every frame and
+    # are never entered here.
     _depth_map_cache: Optional[dict] = None  # type: ignore[assignment]  # base infers None (assigned in disposeShadowMaps); precise type here
     #: What each directional light's last cascades drew, by depth layer: ``(key, binding)``, where the key is
     #: everything the layers were drawn from. The same key finds the layers as they were and the binding is
@@ -184,6 +192,16 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     #: How many casting lights draw into the shared depth array this frame at most; set by the shadow pass.
     _array_lights: int = 0
+
+    @property
+    def _caster_sig(self) -> Optional[tuple]:
+        """The caster set's signature: what :meth:`_casterSignature` made of the casters' matrices and volumes"""
+        return self._caster_signature
+
+    @_caster_sig.setter
+    def _caster_sig(self, value: Optional[tuple]) -> None:
+        self._caster_signature = value
+        self._caster_version += 1
 
     @property
     def _directional_memo(self) -> dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]:
@@ -455,8 +473,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
 
     def _renderSpot(self, path: Any, light_node: Any, slot: int,
                     light_index: int) -> Optional[dict]:
-        raw_transform = path.transformMatrix()
-        tmatrix = np.asarray(raw_transform, dtype='d')
+        tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         pos = self._world_point(light_node.location, tmatrix)
         if not self._lightInView(pos, light_node):
             return None
@@ -476,7 +493,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # the light + casters are unchanged and the texture layer is intact. The
         # binding keeps the light's own matrices, and bindShadowUniforms folds in
         # the camera of each view it is drawn for.
-        if not self._depthMapFresh(light_node, raw_transform, (smap.texture, layer)):
+        drawn_from = (view.tobytes(), proj.tobytes(), self.shadow_resolution)
+        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, layer)):
             # What a directional light left in the layer is gone.
             self._directional_memo.pop((smap.texture, layer), None)
             whole = self._clearsWholeArray(smap)
@@ -488,7 +506,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 self._renderDepth(occluders, view.astype('f'), proj.astype('f'))
             finally:
                 smap.unbind()
-            self._markDepthRendered(light_node, raw_transform, (smap.texture, layer))
+            self._markDepthRendered(light_node, drawn_from, (smap.texture, layer))
         return {'kind': 'spot', 'slot': slot, 'light_index': light_index,
                 'light': (view, proj),
                 'bias': shadowmath.depth_bias_terms(
@@ -520,7 +538,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         memo_key = None
         if interval == 1:
             memo_key = (light_node, direction.tobytes(), camera_view.tobytes(), camera_proj.tobytes(),
-                        occluder_points.tobytes(), self._caster_sig, self._caster_poses, count, near, far, distance,
+                        occluder_points.tobytes(), self._caster_version, self._caster_poses, count, near, far, distance,
                         self.shadow_resolution, self._array_layers(), light_depth_bias(light_node))
             remembered = self._directional_memo.get((smap.texture, base_layer))
             if remembered is not None and remembered[0] == memo_key:
@@ -674,8 +692,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                      caps: ShadowCapabilities) -> Optional[dict]:
         if not (caps and caps.has_cube_shadow):
             return None
-        raw_transform = path.transformMatrix()
-        tmatrix = np.asarray(raw_transform, dtype='d')
+        tmatrix = np.asarray(path.transformMatrix(), dtype='d')
         pos = self._world_point(light_node.location, tmatrix)
         if not self._lightInView(pos, light_node):
             return None
@@ -692,10 +709,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # light + casters are unchanged. A cache hit means no caster left any
         # face's frustum, so the "clear every face" invariant still holds from the
         # frame that rendered it.
-        if not self._depthMapFresh(light_node, raw_transform, (smap.texture, slot)):
+        drawn_from = (pos.tobytes(), near, far, self.shadow_cube_resolution)
+        if not self._depthMapFresh(light_node, drawn_from, (smap.texture, slot)):
             if self._renderCubeFaces(smap, pos, proj, slot, cube_array) is None:
                 return None
-            self._markDepthRendered(light_node, raw_transform, (smap.texture, slot))
+            self._markDepthRendered(light_node, drawn_from, (smap.texture, slot))
         # Cube-array slots share one texture (bound once in bindShadowUniforms);
         # the fallback binds this slot's own cube map.
         return {'kind': 'point', 'slot': slot, 'light_index': light_index,
@@ -964,15 +982,18 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         ``path.transformMatrix()`` and ``node.boundingVolume(mode)`` return the
         SAME object while a node is unmoved and a FRESH object once its transform
         or bound changes (the dependency cache in ``vrml/vrml97/nodepath.py``).
-        Every shadow cache keyed on this signature -- the camera-independent caster
-        geometry, the per-light depth-map reuse, and the depth-pass grouping --
-        rides on that identity. Two silent failure modes if those
-        methods are ever optimized to break it: reuse a matrix/volume buffer IN
-        PLACE on change and the signature never moves, so the shadow maps freeze on
-        stale geometry; hand back a fresh wrapper on EVERY call and the signature
-        never repeats, so the caches never hit and the depth pass re-runs each
-        frame. Neither surfaces as an error, only as a wrong or slow shadow -- keep
-        the stable-while-unmoved / fresh-on-change identity intact.
+        Two silent failure modes if those methods are ever optimized to break
+        it: reuse a matrix/volume buffer IN PLACE on change and the signature
+        never moves, so the shadow maps freeze on stale geometry; hand back a
+        fresh wrapper on EVERY call and the signature never repeats, so the
+        caches never hit and the depth pass re-runs each frame. Neither surfaces
+        as an error, only as a wrong or slow shadow.
+
+        A signature is compared only with the one before it, whose objects the
+        pass holds (``_caster_held``), so an equal ``id()`` is the same object.
+        Every cache that outlives a frame compares ``_caster_version``, which
+        counts the signatures the pass has taken, because an entry can be older
+        than the signature before it and a freed address is reused.
         """
         return tuple((id(r[2]), id(r[3])) for r in records)
 
@@ -1013,6 +1034,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             (planes, planes.world.tobytes()) if planes else ())
         if sig != self._caster_sig:
             self._turnOverCasterGeometry()
+            self._caster_held = tuple((record[2], record[3]) for record in records)
             self._caster_sig = sig
             self._caster_points_raw, self._caster_aabb = \
                 self._casterWorldGeometry(records)
@@ -1023,19 +1045,21 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         self._caster_points = self._caster_points_raw
         return records
 
-    def _depthMapFresh(self, light_node: Any, transform: Any,
+    def _depthMapFresh(self, light_node: Any, drawn_from: Any,
                        array_key: Any) -> bool:
-        """Whether the depth map already stored at ``array_key`` is this light's.
+        """Whether the depth map already stored at ``array_key`` is this light's, drawn from ``drawn_from``.
 
-        A spot / point shadow map depends only on the light's world transform and
-        the caster set -- both camera-independent -- so an unchanged light over an
-        unchanged caster set can reuse the map it last rendered. The cache is keyed
+        A spot / point shadow map depends only on the view and projection it is drawn
+        with (``drawn_from``: the light's world placement, direction and cone, taken
+        from the values it was fitted with) and the caster set, none of which is the
+        camera's, so an unchanged light over an unchanged caster set can reuse the map
+        it last rendered. The cache is keyed
         by the PHYSICAL depth slot (``array_key`` = its texture + layer/slot), not by
         the light: slots are handed out positionally each frame, so a light that
         leaves and re-enters the view can reclaim a layer another light rendered into
-        meanwhile. Keying on the slot and recording its owner (this light, its
-        transform identity, and the caster signature) means such a reclaim misses and
-        re-renders instead of sampling the other light's depth.
+        meanwhile. The slot's record names its owner (the light, by identity), what
+        it was drawn from and the caster set (:attr:`_caster_version`), so such a
+        reclaim misses and re-renders instead of sampling the other light's depth.
 
         Query only -- it never mutates. The owner is recorded by
         :meth:`_markDepthRendered` *after* a successful render, so a bind/render
@@ -1045,18 +1069,20 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
         owner = self._depth_map_cache.get(array_key)
-        return owner == (id(light_node), id(transform), self._caster_sig, self._caster_poses)
+        return (owner is not None and owner[0]() is light_node and owner[1] == drawn_from
+                and owner[2] == self._caster_version and owner[3] == self._caster_poses)
 
-    def _markDepthRendered(self, light_node: Any, transform: Any,
+    def _markDepthRendered(self, light_node: Any, drawn_from: Any,
                            array_key: Any) -> None:
-        """Record that ``array_key``'s depth slot now holds ``light_node``'s map.
+        """Record that ``array_key``'s depth slot now holds ``light_node``'s map, drawn from ``drawn_from``.
 
         Call only after the depth pass for the slot completed, so a failed render is
-        never mistaken for a fresh map (see :meth:`_depthMapFresh`)."""
+        never mistaken for a fresh map (see :meth:`_depthMapFresh`). The light is held
+        weakly: a light that leaves the scene is not kept by the slot it drew in."""
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
-        self._depth_map_cache[array_key] = (id(light_node), id(transform),
-                                            self._caster_sig, self._caster_poses)
+        self._depth_map_cache[array_key] = (weakref.ref(light_node), drawn_from,
+                                            self._caster_version, self._caster_poses)
 
     def _occluderPoints(self, toRender: list) -> Optional[np.ndarray]:
         """World points of the camera-visible set, for fitting the cascades.
@@ -1296,7 +1322,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # and this light's visible subset are both unchanged. Building the
         # key is O(N) id reads, cheaper than build_instance_groups' per-record
         # geometry/material key + winding computation.
-        key = (self._caster_sig, tuple(id(rec[4]) for rec in toRender),
+        key = (self._caster_version, tuple(id(rec[4]) for rec in toRender),
                getattr(self, "clipPlanes", None))
         cache = self._depth_grouping_cache
         if cache is None:
