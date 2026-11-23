@@ -167,19 +167,31 @@ class TestMatrices:
         assert token is None
         assert compat.get_matrix(MatrixStack.MODELVIEW)[3, 0] == 0.0
 
-    def test_a_full_stack_saves_the_matrix_in_the_token(self, compat):
-        compat.load_identity()
-        depth = int(GL.glGetIntegerv(GL.GL_MAX_MODELVIEW_STACK_DEPTH))
-        for _ in range(depth - 1):
-            compat.push_matrix()
-        compat.translate(7.0, 0.0, 0.0)
-        token = compat.push_matrix()
-        assert token is not None
-        compat.translate(1.0, 0.0, 0.0)
-        compat.pop_matrix(token)
-        assert compat.get_matrix(MatrixStack.MODELVIEW)[3, 0] == 7.0
-        for _ in range(depth - 1):
-            compat.pop_matrix()
+    # The driver does not always report an overflow on the call that made it, which a context reports
+    # for the first fill of some of its stacks and not for others: each case is a context of its own.
+    @pytest.mark.parametrize('stack, depth_query', [
+        *[(MatrixStack.MODELVIEW, GL.GL_MAX_MODELVIEW_STACK_DEPTH)] * 30,
+        (MatrixStack.PROJECTION, GL.GL_MAX_PROJECTION_STACK_DEPTH),
+        (MatrixStack.TEXTURE, GL.GL_MAX_TEXTURE_STACK_DEPTH)])
+    def test_a_full_stack_saves_the_matrix_in_the_token(self, compat, stack, depth_query):
+        compat.matrix_mode(stack)
+        try:
+            compat.load_identity()
+            depth = int(GL.glGetIntegerv(depth_query))
+            tokens = [compat.push_matrix() for _ in range(depth - 1)]
+            assert all(token is None for token in tokens)
+            compat.translate(7.0, 0.0, 0.0)
+            token = compat.push_matrix()
+            assert token is not None
+            compat.translate(1.0, 0.0, 0.0)
+            compat.pop_matrix(token)
+            assert compat.get_matrix(stack)[3, 0] == 7.0
+            for _ in range(depth - 1):
+                compat.pop_matrix()
+            assert GL.glGetError() == GL.GL_NO_ERROR
+        finally:
+            compat.load_identity()
+            compat.matrix_mode(MatrixStack.MODELVIEW)
 
     def test_orthographic_multiplies_a_projection(self, compat):
         compat.matrix_mode(MatrixStack.PROJECTION)

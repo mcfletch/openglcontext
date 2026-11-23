@@ -35,6 +35,12 @@ _MATRICES = {
 }
 #: The current-matrix query for each matrix mode the API reports.
 _CURRENT = {mode: _MATRICES[stack] for stack, mode in _MODES.items()}
+#: The queries for how deep each stack is and how deep it may be, by matrix mode.
+_DEPTHS = {
+    GL.GL_MODELVIEW: (GL.GL_MODELVIEW_STACK_DEPTH, GL.GL_MAX_MODELVIEW_STACK_DEPTH),
+    GL.GL_PROJECTION: (GL.GL_PROJECTION_STACK_DEPTH, GL.GL_MAX_PROJECTION_STACK_DEPTH),
+    GL.GL_TEXTURE: (GL.GL_TEXTURE_STACK_DEPTH, GL.GL_MAX_TEXTURE_STACK_DEPTH),
+}
 
 
 def matrix_mode(stack: MatrixStack) -> None:
@@ -60,11 +66,23 @@ def mult_matrix(matrix: Any) -> None:
 
 
 def push_matrix() -> Any:
-    try:
-        GL.glPushMatrix()
-    except GLError:
-        # The stack is full: the matrix is held here and put back by pop_matrix.
-        return GL.glGetDoublev(_CURRENT[int(GL.glGetIntegerv(GL.GL_MATRIX_MODE))])
+    """Push the current matrix, or answer it where the stack is full and :func:`pop_matrix` puts it back
+
+    A full stack is found by asking the driver how deep it is. A push onto a full stack is reported by
+    ``glGetError`` after a later call as often as after the push itself, so waiting for the error answers
+    a full stack with no token and leaves a stale error for the next call.
+    """
+    mode = int(GL.glGetIntegerv(GL.GL_MATRIX_MODE))
+    depths = _DEPTHS.get(mode)
+    if depths is None:
+        try:
+            GL.glPushMatrix()
+        except GLError:
+            return GL.glGetDoublev(_CURRENT[mode])
+        return None
+    if int(GL.glGetIntegerv(depths[0])) >= int(GL.glGetIntegerv(depths[1])):
+        return GL.glGetDoublev(_CURRENT[mode])
+    GL.glPushMatrix()
     return None
 
 
