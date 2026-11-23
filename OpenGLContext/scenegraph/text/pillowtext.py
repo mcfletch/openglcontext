@@ -185,6 +185,21 @@ def pixels_per_unit(modelview: Any, projection: Any, viewport_height: float) -> 
     return found
 
 
+def pixels_per_unit_stack(modelviews: Any, projection: Any, viewport_height: float) -> np.ndarray:
+    """:func:`pixels_per_unit` for each of the ``(n, 4, 4)`` modelviews, in one product
+
+    A node on the eye plane has 0, as :func:`pixels_per_unit` answers.
+    """
+    placed = np.asarray(modelviews, dtype='d') @ np.asarray(projection, dtype='d')
+    points = _UNIT_POINTS @ placed                       # (n, 3, 4): the origin, then the ends of the x and y axes
+    behind = np.abs(points[:, :, 3]) < 1e-12
+    w = np.where(behind, 1.0, points[:, :, 3])
+    screen = points[:, :, :2] / w[:, :, None]
+    steps = np.hypot(*np.moveaxis(screen[:, 1:] - screen[:, :1], -1, 0)) * viewport_height / 2.0
+    steps = np.where(behind[:, 1:], 0.0, steps)
+    return np.where(behind[:, 0], 0.0, steps.max(axis=1))
+
+
 #: A node's origin and the ends of its x and y axes, as homogeneous row vectors, placed in one product.
 _UNIT_POINTS = np.array(((0.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0)))
 

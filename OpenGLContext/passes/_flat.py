@@ -214,9 +214,9 @@ class GatheredPaths( NamedTuple ):
     #: place it (:attr:`WalkedPath.fixed`), else None.
     fixed: list[Any]
     #: What a stage works out from the table alone, kept with it (:meth:`derive`).
-    derived: dict[str, Any]
+    derived: dict[Hashable, Any]
 
-    def derive( self, key: str, make: Callable[[], Any] ) -> Any:
+    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
         """What ``make()`` answers for ``key``, worked out once for this table"""
         held = self.derived
         if key not in held:
@@ -1443,6 +1443,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         self.refreshZones([record for _obj_index, record in transparent])
 
         def draw_all(records: list, ids: Optional[dict]) -> None:
+            # The run's matrices are worked out together and each draw reads its row.
+            install = getattr(shader, 'set_draw_records', None)
+            if install is not None:
+                install([record[1] for _obj_index, record in records])
+            try:
+                draw_each(records, ids)
+            finally:
+                if install is not None:
+                    shader.clear_draw_records()
+
+        def draw_each(records: list, ids: Optional[dict]) -> None:
             for _obj_index, record in records:
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
@@ -2119,57 +2130,70 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
         toRender = RenderSet()
         unbounded = gathered.unbounded[keep]
-        anyUnbounded = bool( unbounded.any() )
         seen = self.visiblePlacements = {}
         fixed = gathered.fixed
         nodes = gathered.nodes
         plain = shapestate.PLAIN_SORT_KEY
         byView = shapestate.BY_VIEW
-        ordered = True
         dynamic = False
-        rows: list[int] = []
-        placed: list[int] = []
-        blended: list[bool] = []
-        for at, index in enumerate( keep.tolist() ):
+        # A key made from a shape's fields and the view is the window depth of its origin, from its world
+        # matrix and the projection: neither moves with the camera, so the walk keeps the keys it has made.
+        viewKeys = None if inputs is None else gathered.derive( ( 'viewKeys', inputs[3], inputs[4] ), dict )
+        # The surviving paths, by position in `keep`: all of them, or those a zone leaves visible.
+        indices: list[int] = keep.tolist()
+        placed: list[int] = list( range( len( indices ) ) )
+        if hidden:
+            placed = [at for at in placed if self.zoneVisible( paths[indices[at]] )]
+            indices = [indices[at] for at in placed]
+        keys = [fixed[index] for index in indices]
+        dropped: set[int] = set()
+        for at in [at for at, key in enumerate( keys ) if key is None or key is byView]:
+            index = indices[at]
             path = paths[index]
-            if hidden and not self.zoneVisible( path ):
-                continue
-            tmatrix = own[index]
             node = nodes[index]
-            key = fixed[index]
-            if key is None or key is byView:
+            tmatrix = own[index]
+            key = keys[at]
+            if key is None:
+                dynamic = True
+            # A declared set is one object to the test above, so its whole box
+            # survived if any of it did. Ask it which of its copies this frustum
+            # actually keeps, and drop the record if the answer is none.
+            within = getattr( node, 'visiblePlacements', None )
+            if within is not None:
+                found = within( self.frustum, tmatrix, mode=self )
+                if found is not None:
+                    if not len(found):
+                        dropped.add( at )
+                        continue
+                    seen[id(path)] = (path, found)  # noqa: OGC131 the entry holds the path
+            if key is byView and within is None and viewKeys is not None:
+                key = viewKeys.get( index )
                 if key is None:
-                    dynamic = True
-                # A declared set is one object to the test above, so its whole box
-                # survived if any of it did. Ask it which of its copies this frustum
-                # actually keeps, and drop the record if the answer is none.
-                within = getattr( node, 'visiblePlacements', None )
-                if within is not None:
-                    found = within( self.frustum, tmatrix, mode=self )
-                    if found is not None:
-                        if not len(found):
-                            continue
-                        seen[id(path)] = (path, found)  # noqa: OGC131 the entry holds the path
+                    key = viewKeys[index] = node.sortKey( self, tmatrix )
+            else:
                 key = node.sortKey( self, tmatrix )
-            if key is not plain:
-                ordered = False
-            toRender.append( ( key, modelviews[at], tmatrix, volumes[index], path, node ) )
-            rows.append( index )
-            placed.append( at )
-            blended.append( bool( key[0] ) )
-            if anyUnbounded and unbounded[at]:
-                toRender.unbounded = True
-        if not ordered:
+            keys[at] = key
+        if dropped:
+            left = [at for at in range( len( indices ) ) if at not in dropped]
+            placed = [placed[at] for at in left]
+            indices = [indices[at] for at in left]
+            keys = [keys[at] for at in left]
+        columns = [[column[index] for index in indices] for column in (own, volumes, paths, nodes)]
+        toRender.extend( zip( keys, [modelviews[at] for at in placed], *columns ) )
+        rows = keep[placed]
+        blended = numpy.array( [bool( key[0] ) for key in keys], dtype=bool )
+        depths = modelviews[placed, 3, 2]
+        if bool( unbounded.any() ) and unbounded[placed].any():
+            toRender.unbounded = True
+        if not all( key is plain for key in keys ):
             # The columns follow the records through the sort.
-            order = sorted( range( len( toRender ) ), key = lambda at: toRender[at][0] )
+            order = sorted( range( len( keys ) ), key = keys.__getitem__ )
             toRender[:] = [toRender[at] for at in order]
-            rows = [rows[at] for at in order]
-            placed = [placed[at] for at in order]
-            blended = [blended[at] for at in order]
+            rows, blended, depths = rows[order], blended[order], depths[order]
         toRender.walked = gathered
-        toRender.rows = numpy.array( rows, dtype=int )
-        toRender.blended = numpy.array( blended, dtype=bool )
-        toRender.depths = modelviews[placed, 3, 2]
+        toRender.rows = rows
+        toRender.blended = blended
+        toRender.depths = depths
         if inputs is not None and not dynamic:
             # Every key is one a state holds, and nothing is asked of a node or a zone, so these
             # records are what the same walk, view and frustum make again.

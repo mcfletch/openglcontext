@@ -12,7 +12,7 @@ for its row.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
 import numpy as np
@@ -31,7 +31,7 @@ class DrawRecords:
     where the determinant is singular.
     """
 
-    __slots__ = ('exact', 'held', 'modelview', 'normal', '_rows', '_projection', '_projection_bytes')
+    __slots__ = ('exact', 'held', 'modelview', 'normal', '_derived', '_rows', '_projection', '_projection_bytes')
 
     def __init__(self, matrices: Sequence[Any]) -> None:
         #: The matrices the rows were made from, kept so that their identities stay theirs.
@@ -50,6 +50,7 @@ class DrawRecords:
             self._rows[id(matrix)] = row  # noqa: OGC131 the records hold the matrices, so no id is reused while they are in use
         self._projection: Any = None
         self._projection_bytes: bytes = b''
+        self._derived: dict[str, tuple[tuple[Any, ...], Any]] = {}
 
     @classmethod
     def of_stack(cls, matrices: Any) -> 'DrawRecords':
@@ -63,12 +64,26 @@ class DrawRecords:
         records._rows = {}
         records._projection = None
         records._projection_bytes = b''
+        records._derived = {}
         return records
 
     def row_of(self, matrix: Any) -> Optional[int]:
         """The row made from ``matrix`` (the same object), or None for a matrix the records were not made from."""
         row = self._rows.get(id(matrix))  # noqa: OGC131 the records hold the matrices, so no id is reused while they are in use
         return row
+
+    def derived(self, name: str, inputs: tuple[Any, ...], make: Callable[[], Any]) -> Any:
+        """What ``make()`` answers for ``name``, worked out once for these records and ``inputs``
+
+        An input is the same when it is the same object or an equal number.
+        """
+        held = self._derived.get(name)
+        if held is not None and all(a is b or (isinstance(a, (int, float)) and a == b)
+                                    for a, b in zip(held[0], inputs, strict=True)):
+            return held[1]
+        answer = make()
+        self._derived[name] = (inputs, answer)
+        return answer
 
     def projection_bytes(self, projection: Any) -> bytes:
         """The bytes of ``projection`` as float32, converted once for the draws that share the same object."""

@@ -605,7 +605,12 @@ Other per-frame work that is kept:
 - The walk holds whether each path's shape casts a shadow, so the camera-visible casters of a record set are read
   from a column, and an ``InstanceGroup`` keeps its members' stacked world matrices, which each cascade places them from.
 - ``OPENGLCONTEXT_INSTANCING`` is read once, as the other start-up switches are.
-- The projection of a text node's origin and axis ends (``pillowtext.pixels_per_unit``) is one product.
+- The key of a blended shape holds the window depth of its origin, from its world matrix and the projection. The
+  walk keeps these keys for the projection and viewport they were made for, so a camera that moves asks no shape
+  for its key.
+- The blended shapes of a frame draw from one ``DrawRecords`` made for the run, as the opaque shapes do, and a text
+  reads its size on screen from the same records: ``pillowtext.pixels_per_unit_stack`` is one product for every row
+  (``pillowtext.pixels_per_unit`` answers one matrix).
 
 .. _shape-records:
 

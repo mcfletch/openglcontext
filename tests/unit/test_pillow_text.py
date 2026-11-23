@@ -239,3 +239,28 @@ def test_a_node_on_the_eye_plane_stands_on_no_pixels():
     projection = np.eye(4)
     projection[2, 3], projection[3, 3] = 1.0, 0.0
     assert pillowtext.pixels_per_unit(np.eye(4), projection, 720.0) == 0.0
+
+
+def test_the_pixels_of_a_stack_of_matrices_are_those_of_each_taken_alone():
+    from OpenGLContext.passes import shadowmath
+    projection = shadowmath.perspective_matrix(np.pi / 3, 16 / 9, 0.1, 100.0)
+    stack = []
+    for z in (-1.0, -5.0, -40.0):
+        for turn in (0.0, 0.7, 1.4):
+            modelview = np.eye(4)
+            modelview[0, 0], modelview[0, 1], modelview[1, 0], modelview[1, 1] = (
+                np.cos(turn), np.sin(turn), -np.sin(turn), np.cos(turn))
+            modelview[3, 2] = z
+            stack.append(modelview)
+    on_eye_plane = np.eye(4)
+    stack.append(on_eye_plane)
+    found = pillowtext.pixels_per_unit_stack(np.asarray(stack), projection, 720.0)
+    assert found.shape == (len(stack),)
+    for at, modelview in enumerate(stack):
+        assert found[at] == pytest.approx(pillowtext.pixels_per_unit(modelview, projection, 720.0))
+
+
+def test_a_stack_has_no_pixels_for_a_node_on_the_eye_plane():
+    projection = np.eye(4)
+    projection[2, 3], projection[3, 3] = 1.0, 0.0
+    assert pillowtext.pixels_per_unit_stack(np.eye(4)[None], projection, 720.0).tolist() == [0.0]

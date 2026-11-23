@@ -10,6 +10,7 @@ is blended with the transparent shapes. Text casts no shadow.
 """
 from __future__ import annotations
 
+import functools
 from collections import OrderedDict
 from typing import Any, Optional
 
@@ -239,7 +240,15 @@ class PillowTextFont(font.Font):
         viewport = getattr(mode, 'getViewport', None)
         height = float(viewport()[3]) if callable(viewport) else float(render_state.cache().viewport()[3])
         if getattr(mode, 'shader_mode', False):
-            return pillowtext.pixels_per_unit(mode.matrix, mode.getProjection(), height)
+            projection = mode.getProjection()
+            records = getattr(getattr(mode, 'shader_program', None), '_draw_records', None)
+            row = None if records is None else records.row_of(mode.matrix)
+            if records is not None and row is not None:
+                # The draws of the run share one product for their size on screen.
+                table = records.derived('pixels_per_unit', (projection, height), functools.partial(
+                    pillowtext.pixels_per_unit_stack, records.exact, projection, height))
+                return float(table[row])
+            return pillowtext.pixels_per_unit(mode.matrix, projection, height)
         # The fixed-function stacks; read back column by column, which is
         # the engine's row-vector order
         compat = render_compat.of_mode(mode)
