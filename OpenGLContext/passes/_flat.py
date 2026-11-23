@@ -586,6 +586,13 @@ class SGObserver( object ):
 
         Sent from whichever thread replaced them (an Inline's from the loader
         pool), so the walk waits for :meth:`walkPending` on the render thread.
+
+        The other handlers that change the path tables (:meth:`onChildAdd`,
+        :meth:`onChildRemove`, :meth:`onSwitchChange`, :meth:`onVisibleChange`)
+        run on the thread that set the field. A scene that is being drawn is
+        changed on the render thread, as the render queue and the physics
+        thread's updates do, and an Inline's read is the one loader that
+        changes it from another thread.
         """
         with self._pendingLock:
             self._pendingWalks.add( sender )
