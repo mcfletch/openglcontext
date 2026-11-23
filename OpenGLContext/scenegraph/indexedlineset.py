@@ -10,12 +10,15 @@ facing the screen, or with the fixed-function line width and stipple.
 from collections.abc import Iterator, Sequence
 from typing import Any, Optional
 
-from OpenGLContext import displaylist
+import functools
+
+from OpenGLContext import displaylist, lighting
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
 from OpenGLContext.render.compat import Feature, Primitive
 from OpenGLContext.render.device import BufferHint, PrimitiveTopology, VertexFormat
-from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
+from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties, shadergeometry
 from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_COLOR, LOC_POSITION, LOC_TEXCOORD,
@@ -44,9 +47,6 @@ class IndexedLineSet(
     
     # This code is not OpenGL 3.1 compatible
     """
-
-    #: The buffer and vertex array the shader paths draw from, made at the first draw.
-    _line_gpu: Any = None
 
     def instanceContentKey(self) -> tuple[Any, ...]:
         """Signature so identical wireframes (same points/index/colour) batch.
@@ -240,47 +240,35 @@ class IndexedLineSet(
 
         shader_program.set_matrices(mode.matrix, mode.projection, program=program)
 
-        vbo_obj, stride, segments = self._line_buffer(mode, has_colors)
-        if not segments:
+        gpu = self._line_buffer(mode, has_colors)
+        if not gpu.segments:
             shader_program.use(lit=True)
             return 1
 
-        # One VAO serves whichever program the pass chose, since both read the
+        # One vertex array serves whichever program the pass chose, since both read the
         # semantics at the same locations.
-        gpu = self._line_gpu
-        vao = gpu['vao']
-        if vao is None:
-            vao = resources.create_vertex_array()
-            vao.attribute(LOC_POSITION, vbo_obj, VertexFormat.FLOAT32X3, stride, 0)
-            vao.attribute(LOC_TEXCOORD, vbo_obj, VertexFormat.FLOAT32, stride, 12)
-            if has_colors:
-                vao.attribute(LOC_COLOR, vbo_obj, VertexFormat.FLOAT32X3, stride, 16)
-            vbo_obj.unbind()
-            vao.unbind()
-            gpu['vao'] = vao
-
+        vao = self._line_vao(gpu, has_colors)
         vao.bind()
         try:
-            draws.multi_draw_arrays(PrimitiveTopology.LINE_STRIP, [first for first, _count in segments],
-                                    [count for _first, count in segments])
+            draws.multi_draw_arrays(PrimitiveTopology.LINE_STRIP, [first for first, _count in gpu.segments],
+                                    [count for _first, count in gpu.segments])
         finally:
             vao.unbind()
 
         shader_program.use(lit=True)
         return 1
 
-    def _line_buffer(self, mode: Any, has_colors: bool) -> tuple[Any, int, list[Any]]:
-        """Return (vbo, stride, segments) for the polylines, rebuilt only on change.
+    def _line_buffer(self, mode: Any, has_colors: bool) -> "_LineGPU":
+        """The buffer and draw ranges of the polylines in the context drawing, rebuilt only on change.
 
         ``segments`` is a list of (first, count) draw ranges into a single
-        concatenated buffer. A persistent VBO is kept on the node and re-uploaded
-        via set_array when coord/color/index change; the per-program VAOs are
-        cleared on rebuild so their layout is rebound.
+        concatenated buffer. A persistent buffer is kept for each context (in ``mode.cache``) and
+        uploaded again through ``set_array`` when coord/color/index change.
         """
-        gpu = getattr(self, '_line_gpu', None)
+        gpu: Optional[_LineGPU] = mode.cache.getData(self, key='line_gpu')
         clean = mode.cache.getData(self, key='line_clean')
-        if gpu is not None and clean is not None and gpu['has_colors'] == has_colors:
-            return gpu['vbo'], gpu['stride'], gpu['segments']
+        if gpu is not None and clean is not None and gpu.has_colors == has_colors:
+            return gpu
 
         points = np.asarray(coordinates.points(self.coord), dtype='f')
         indices = expandIndices(self.coordIndex)
@@ -315,26 +303,15 @@ class IndexedLineSet(
         stride = width * 4
 
         if gpu is None:
-            fresh: dict[str, Any] = {
-                'vbo': resources.array_buffer(data, hint=BufferHint.DYNAMIC),
-                'vao': None,
-                'stride': stride,
-                'has_colors': has_colors,
-                'segments': segments,
-            }
-            gpu = self._line_gpu = fresh
+            gpu = _LineGPU(resources.array_buffer(data, hint=BufferHint.DYNAMIC), stride, has_colors, segments)
+            mode.cache.holder(self, gpu, key='line_gpu')
         else:
-            gpu['vbo'].set_array(data)
-            gpu['stride'] = stride
-            gpu['has_colors'] = has_colors
-            gpu['segments'] = segments
-            if gpu['vao'] is not None:
-                # The layout may have changed with the data; rebind it against
-                # the new upload rather than drawing through stale pointers.
-                gpu['vao'].delete()
-                gpu['vao'] = None
-        gpu['vbo'].bind()
-        gpu['vbo'].unbind()
+            gpu.vbo.set_array(data)
+            gpu.stride = stride
+            gpu.has_colors = has_colors
+            gpu.segments = segments
+        gpu.vbo.bind()
+        gpu.vbo.unbind()
 
         holder = mode.cache.holder(self, True, key='line_clean')
         holder.depend(self, 'coord')
@@ -344,7 +321,59 @@ class IndexedLineSet(
             holder.depend(source, name)
         if self.color:
             holder.depend(self.color, 'color')
-        return gpu['vbo'], gpu['stride'], gpu['segments']
+        return gpu
+
+    def _line_vao(self, gpu: "_LineGPU", has_colors: bool) -> Any:
+        """The vertex array reading ``gpu``'s buffer, made once for each context and layout"""
+        def build(vao: Any) -> None:
+            vao.attribute(LOC_POSITION, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 0)
+            vao.attribute(LOC_TEXCOORD, gpu.vbo, VertexFormat.FLOAT32, gpu.stride, 12)
+            if has_colors:
+                vao.attribute(LOC_COLOR, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 16)
+            gpu.vbo.unbind()
+        return shadergeometry.get_or_build_vao(self, 1 + int(has_colors), (gpu.vbo,), build, layout_key=1 + int(has_colors))
+
+    def ownDraw(self, shape: Any, mode: Any, draw: Any = None) -> Any:
+        """What the lit pass draws these polylines from, for ``shape``; None where the pass draws them through :meth:`render`
+
+        The program (the wide-line one where the appearance's LineProperties widen or dash the lines,
+        the line program for lines with colours, the unlit one for the rest), the colour, the vertex
+        array and the ranges of the polylines.
+        """
+        from OpenGLContext.passes.selfdraw import NO_STATE, ArrayDraw, WideLineDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
+        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
+
+        shader = getattr(mode, 'shader_program', None)
+        if (shader is None or not getattr(shader, 'program', None) or not self.coord
+                or not len(coordinates.points(self.coord)) or not len(self.coordIndex)):
+            return None
+        has_colors = bool(self.color and len(self.color.color) > 0)
+        appearance = shape.drawnAppearance
+        style = drawproperties.line_style(getattr(appearance, 'lineProperties', None))
+        solid = appearance_solid_color(appearance, lighting.x3d_lit(self))
+        wide = not style.plain and bool(getattr(shader, 'wide_line_program', None))
+        attribute = 'wide_line_program' if wide else ('line_program' if has_colors else 'unlit_program')
+        if not getattr(shader, attribute, None):
+            return None
+        gpu = self._line_buffer(mode, has_colors)
+        if not gpu.segments:
+            return None
+        vao = self._line_vao(gpu, has_colors)
+        backend = render_backend.current_gl()
+        if len(gpu.segments) == 1:
+            first, count = gpu.segments[0]
+            draw = functools.partial(backend.draw_arrays, PrimitiveTopology.LINE_STRIP, count, first)
+        else:
+            draw = functools.partial(backend.multi_draw_arrays, PrimitiveTopology.LINE_STRIP,
+                                     np.array([first for first, _count in gpu.segments], dtype=np.int32),
+                                     np.array([count for _first, count in gpu.segments], dtype=np.int32))
+        if wide:
+            # A line of one colour gives it as the constant value of the program's colour input
+            return WideLineDraw(NO_STATE, style, vao, draw, None if has_colors else tuple(solid[:3]))
+        if has_colors:
+            return ArrayDraw(attribute, NO_STATE, vao, draw)
+        colour = tuple(float(each) for each in solid)
+        return ArrayDraw(attribute, own_state([('solidColor', colour, 'vec4'), ('fogSolid', 1, 'int')]), vao, draw)
 
     def yeildVertices( self ) -> Iterator[Any]:
         """Yield set of vertices to be rendered..."""
@@ -461,3 +490,19 @@ def expandIndices( indices: Any ) -> list[list[int]]:
     if current:
         items.append( current )
     return items
+
+
+class _LineGPU:
+    """The buffer a line set's polylines are drawn from in one context
+
+    ``segments`` are the ``(first, count)`` ranges of the polylines in the buffer, ``stride`` the bytes
+    between vertices.
+    """
+
+    __slots__ = ('has_colors', 'segments', 'stride', 'vbo')
+
+    def __init__(self, vbo: Any, stride: int, has_colors: bool, segments: list[tuple[int, int]]) -> None:
+        self.vbo = vbo
+        self.stride = stride
+        self.has_colors = has_colors
+        self.segments = segments

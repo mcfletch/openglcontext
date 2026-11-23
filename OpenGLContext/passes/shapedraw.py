@@ -55,6 +55,9 @@ _SHAPE_METHODS = ('Render', '_render_shader', '_render_shader_drawn', '_render_p
 #: Where a program's location cache keeps the locations of its two matrices.
 _MATRICES = '\0matrices'
 
+#: A draw not yet made.
+_UNMADE: Any = object()
+
 #: Marks ``_boundTextures`` while the units hold what :meth:`ShapeDrawMixin.bind_look` put on them.
 _REPLAY = object()
 
@@ -83,6 +86,7 @@ class Look(NamedTuple):
     maps: dict[str, Any]
     #: A value equal for two looks that set the same uniforms.
     key: Hashable
+
 
 
 class Fit(NamedTuple):
@@ -159,11 +163,11 @@ class ShapeDraw:
     the next read make the draw again.
     """
 
-    __slots__ = ('_fit_last', '_fit_units', '_fits', '_pieces', 'environment', 'look', 'meshes', 'needs', 'packed',
-                 'radius', 'settled', 'ubo')
+    __slots__ = ('_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes', 'needs',
+                 'own_maker', 'packed', 'radius', 'settled', 'ubo')
 
     def __init__(self, look: Optional[Look], needs: frozenset[str], meshes: Optional[Callable[[int], Any]],
-                 radius: Optional[float]) -> None:
+                 radius: Optional[float], own_maker: Optional[Callable[[Any, 'ShapeDraw'], Any]] = None) -> None:
         self.environment = shapestate.environment_stamp()
         self.look = look
         self.needs = needs
@@ -171,6 +175,9 @@ class ShapeDraw:
         self.meshes = meshes
         #: The local radius the level of detail is chosen by, None where the geometry has one level.
         self.radius = radius
+        #: ``make(mode, draw)`` answers the :class:`~OpenGLContext.passes.selfdraw.OwnDraw` of a geometry that draws itself, or None.
+        self.own_maker = own_maker
+        self._own: Any = _UNMADE
         self.settled = True
         #: The :func:`~OpenGLContext.passes.shapestate.generation` the material's block was last made current at.
         self.packed = -1
@@ -192,6 +199,23 @@ class ShapeDraw:
             self._pieces[level] = made
             found: Optional[Piece] = made
             return found
+
+    def own(self, mode: Any) -> Any:
+        """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw`, made the first time it is asked for; None where the geometry draws itself some other way
+
+        A maker that raises answers None for this call and is asked again at the next, so the shape is drawn
+        through ``Shape.Render``, which meets the same error where the pass reports it.
+        """
+        if self._own is _UNMADE:
+            maker = self.own_maker
+            if maker is None:
+                self._own = None
+            else:
+                try:
+                    self._own = maker(mode, self)
+                except Exception:  # noqa: BLE001 Shape.Render draws the shape and reports what it raises
+                    return None
+        return self._own
 
     def fit(self, units: Any, make: Callable[[], Any]) -> Optional[Fit]:
         """The fit for the texture units ``units`` of a program; ``make()`` answers for units not yet asked, as :meth:`piece` does"""
@@ -268,20 +292,24 @@ class Planned(NamedTuple):
 
     draw: ShapeDraw
     look: Look
-    fit: Fit
-    piece: Piece
-    state: DrawState
+    fit: Optional[Fit]
+    piece: Optional[Piece]
+    state: Optional[DrawState]
     #: The lit program's variant it is drawn with, None where the pass has one program.
     variant: Any
     #: Whether its placement turns triangles inside out.
     negative: bool
+    #: What the geometry draws itself from, for a shape that is not one mesh.
+    own: Any = None
 
 
-def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any) -> list[Optional[Planned]]:
+def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, records: Any,
+             own_only: bool = False) -> list[Optional[Planned]]:
     """For each ``(index, record)`` of ``singles``, what to draw it from, or None for a shape ``Shape.Render`` draws
 
     ``records`` are the run's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`, whose rows are the
-    shapes' in order. The level of detail of the shapes that have one is worked out together.
+    shapes' in order. The level of detail of the shapes that have one is worked out together. With
+    ``own_only`` only the shapes whose geometry draws itself (:mod:`~OpenGLContext.passes.selfdraw`) are planned.
     """
     from OpenGLContext.scenegraph import tessellationlod  # noqa: PLC0415 kept with its use
 
@@ -305,6 +333,9 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         if found_draw.look is None:
             continue
         if found_draw.meshes is None:
+            if found_draw.own_maker is None:
+                continue
+        elif own_only:
             continue
         draws[at] = found_draw
         if found_draw.radius is not None:
@@ -327,6 +358,12 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         draw = made
         look = draw.look
         assert look is not None
+        if draw.meshes is None:
+            own = draw.own(owner)
+            if own is not None:
+                variant = selection.variant_for_needs(draw.needs) if selection is not None else None
+                found[at] = Planned(draw, look, None, None, None, variant, negative[at], own)
+            continue
         if draw.radius is not None and lod_on and seen_from_many:
             continue
         waiting = uploads is not None and uploads.over
@@ -355,6 +392,11 @@ class ShapeDrawMixin:
     _replay_vao: Any = None
     #: Texture name by unit of what :meth:`bind_look` last bound, trusted while ``_boundTextures`` is :data:`_REPLAY`.
     _unit_binds: Optional[dict[int, int]] = None
+    #: The phase of the own draws now being made, and the call that ends it.
+    _own_phase: Optional[type] = None
+    _own_leave: Optional[Callable[[], None]] = None
+    #: Whether an own draw has bound a program other than the lit one, or left state for :meth:`_end_own` to put back.
+    _own_bound = False
 
     if TYPE_CHECKING:
         # What the program this is mixed into provides, declared for a checker.
@@ -372,6 +414,8 @@ class ShapeDrawMixin:
         _location_cache: dict[Any, dict[str, Any]]
         _uniform_value_cache: dict[Any, dict[str, Any]]
         _boundTextures: Any
+        _own_applied: Optional[dict[int, Any]]
+        _active_program: Optional[int]
         _sampled: int
         _slots: Any
         _appearance_material: Any
@@ -380,6 +424,9 @@ class ShapeDrawMixin:
         repeatState: Any
 
         def _get_location(self, name: str, program: Optional[int] = None) -> int: ...
+        def _bind_program(self, program: Optional[int]) -> None: ...
+        def _set_uniform(self, name: str, value: Any, program: Optional[int], upload: Any) -> None: ...
+        def set_projection(self, projection: Any, program: int) -> None: ...
         def _set_uniform1i(self, name: str, value: int, program: Optional[int] = None) -> None: ...
         def _material_ubo(self, material: Any) -> Any: ...
         def set_texture_mapping(self, mapping: Any) -> None: ...
@@ -400,6 +447,7 @@ class ShapeDrawMixin:
     def forget_draw_state(self) -> None:
         """Have the next draw from a record set every uniform it leaves set"""
         self.drawState = None
+        self._own_applied = None
 
     def make_shape_draw(self, shape: Any) -> ShapeDraw:
         """The :class:`ShapeDraw` of ``shape``: its look, or none for a shape ``Shape.Render`` draws"""
@@ -430,7 +478,8 @@ class ShapeDrawMixin:
               or getattr(geometry, 'waveStyle', None) or getattr(geometry, 'drawsOwnProgram', False)):
             return none
         else:
-            # A geometry that draws itself, as text does, is set up from the look and draws as it always has.
+            # A geometry that draws itself, as text does, is set up from the look and draws as it always has,
+            # or from the record its own ``ownDraw`` makes.
             meshes, radius = None, None
         material = pbrpass.drawn_material(appearance, geometry, False)
         layers = texture_layers(appearance, geometry)
@@ -451,7 +500,8 @@ class ShapeDrawMixin:
         key = (mapping.key, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill)
         look = Look(material, appearance, mapping, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill,
                     dict(textures), key)
-        return ShapeDraw(look, needs, meshes, radius)
+        maker = getattr(geometry, 'ownDraw', None) if meshes is None else None
+        return ShapeDraw(look, needs, meshes, radius, functools.partial(maker, shape) if maker is not None else None)
 
     def make_fit(self, draw: ShapeDraw, mode: Any, waiting: bool, variant: Any = None) -> Any:
         """The :class:`Fit` of ``draw``'s look in the lit program ``variant``, or the one selected where that is None: its maps found and put on the program's units
@@ -584,7 +634,7 @@ class ShapeDrawMixin:
         self._appearance_seen = look.appearance
         self._appearance_tmode = self.transmission_mode
 
-    def _set_up(self, draw: ShapeDraw, look: Look, fit: Fit, state: DrawState) -> None:
+    def set_up_draw(self, draw: ShapeDraw, look: Look, fit: Fit, state: DrawState) -> None:
         """Leave the program holding what a draw of ``look`` fitted as ``fit`` needs of it: the uniforms of ``state``, the material block and the maps"""
         self.repeatState = None  # a draw through Shape.Render may not rely on what the one before it left
         tmode = self.transmission_mode
@@ -612,7 +662,7 @@ class ShapeDrawMixin:
         fit = draw.fit(self.texture_units, functools.partial(self.make_fit, draw, mode, False, None))
         if fit is None:
             return False
-        self._set_up(draw, look, fit, state_of(look, fit, False))
+        self.set_up_draw(draw, look, fit, state_of(look, fit, False))
         return True
 
     def draw_planned(self, planned: Planned, row: int, mirrored: bool, mode: Any) -> None:
@@ -621,19 +671,36 @@ class ShapeDrawMixin:
         What differs from the draw before is set first. A vertex array is left bound for the
         draw after it, and :meth:`end_planned` unbinds it.
         """
+        own = planned.own
+        if own is not None:
+            self.draw_own(own, row, mode, front_face(planned.negative, mirrored))
+            return
+        if self._own_bound:
+            self._end_own()
         queue = self.drawQueue
         if queue is not None and queue.slots:
             queue.flush()
-        self._set_up(planned.draw, planned.look, planned.fit, planned.state)
+        assert planned.fit is not None and planned.piece is not None and planned.state is not None
+        self.set_up_draw(planned.draw, planned.look, planned.fit, planned.state)
         piece = planned.piece
         program = self.program
         if program not in piece.checked:
             piece.checked.add(program)
             piece.mesh.checkInputs(piece.gpu, self, mode)
-        vertex_array = piece.vertex_array
+        self.bind_own_vertex_array(piece.vertex_array)
+        self._write_matrices(program, row)
+        self.pipeline.set_cull(CullMode.BACK if piece.solid else CullMode.NONE,
+                               front_face(planned.negative, mirrored))
+        piece.draw()
+
+    def bind_own_vertex_array(self, vertex_array: Any) -> None:
+        """Bind ``vertex_array`` unless a draw from a record left it bound; :meth:`end_planned` unbinds it"""
         if vertex_array is not self._replay_vao:
             vertex_array.bind()
             self._replay_vao = vertex_array
+
+    def _write_matrices(self, program: Any, row: int) -> None:
+        """Write the model-view and normal matrices of ``row`` of the run's records to ``program``, as far as it takes them"""
         records = self._draw_records
         held = self._location_cache.get(program)
         locations = held.get(_MATRICES) if held else None
@@ -646,9 +713,56 @@ class ShapeDrawMixin:
             (self._mat4 or setters.mat4)(modelview, records.modelview[row])
         if normal != -1:
             (self._mat3 or setters.mat3)(normal, records.normal[row])
-        self.pipeline.set_cull(CullMode.BACK if piece.solid else CullMode.NONE,
-                               front_face(planned.negative, mirrored))
-        piece.draw()
+
+    def draw_own(self, own: Any, row: int, mode: Any, front: FrontFace) -> None:
+        """Draw a shape from the record its geometry made of how it draws itself (:class:`~OpenGLContext.passes.selfdraw.OwnDraw`)
+
+        The program the draw uses is bound where it is not bound, the uniforms of the record's state
+        are set where the program was left in another, and the matrices are the ``row`` of the run's
+        records. The lit program is bound again, and the phase of the draws left, when a draw of
+        another kind follows or the run ends (:meth:`end_planned`).
+        """
+        queue = self.drawQueue
+        if queue is not None and queue.slots:
+            queue.flush()
+        phase = own.phase
+        if phase is not self._own_phase:
+            self._leave_phase()
+            if phase is not None:
+                self._own_leave = phase.enter(self, mode)
+            self._own_phase = phase
+        program = getattr(self, own.attribute)
+        self._own_bound = True
+        if self._active_program != program:
+            self._bind_program(program)
+        self.repeatState = None
+        self._write_matrices(program, row)
+        self.set_projection(mode.projection, program)
+        state = own.state_for(mode)
+        applied = self._own_applied
+        if applied is None:
+            applied = self._own_applied = {}
+        if applied.get(program) is not state:
+            setters = self.setters
+            for name, value, kind in state.uniforms:
+                self._set_uniform(name, value, program, getattr(setters, kind))
+            applied[program] = state
+        own.draw(self, program, mode, front, row)
+
+    def _leave_phase(self) -> None:
+        """End the phase of the own draws being made, if there is one"""
+        leave = self._own_leave
+        if leave is not None:
+            self._own_leave = None
+            leave()
+        self._own_phase = None
+
+    def _end_own(self) -> None:
+        """Leave the phase of the own draws and bind the lit program again"""
+        self._leave_phase()
+        self._own_bound = False
+        if self.program and self._active_program != self.program:
+            self._bind_program(self.program)
 
     def _locate_matrices(self, program: Any) -> tuple[int, int]:
         """The locations of the model-view and normal matrices in ``program``; -1 for a matrix it does not take"""
@@ -663,6 +777,8 @@ class ShapeDrawMixin:
         The draws set them without the uniform cache, which a draw that goes through ``set_matrices``
         compares with.
         """
+        if self._own_bound:
+            self._end_own()
         if self._replay_vao is not None:
             self._replay_vao.unbind()
             self._replay_vao = None

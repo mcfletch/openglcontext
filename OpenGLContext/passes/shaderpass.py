@@ -411,6 +411,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     #: The matrices of the draws the pass is about to make; see :meth:`set_draw_records`.
     _draw_records: Optional[DrawRecords] = None
 
+    #: The :class:`~OpenGLContext.passes.selfdraw.OwnState` each program was left in by a draw from a record of a geometry that draws itself; forgotten as each run of draws starts and ends.
+    _own_applied: Optional[dict[int, Any]] = None
+
     def set_draw_records(self, matrices: Sequence[Any]) -> None:
         """Work out the modelview and normal matrices of ``matrices``, the draws of a run, together.
 
@@ -418,10 +421,12 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
         clear the records.
         """
         self._draw_records = DrawRecords(matrices) if len(matrices) else None
+        self._own_applied = None
 
     def clear_draw_records(self) -> None:
         """Go back to working out each draw's matrices as it is made."""
         self._draw_records = None
+        self._own_applied = None
 
     def _program_for_default(self) -> int:
         """Program a default-arg set_matrices/set_object_id targets.
@@ -955,10 +960,7 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 (self._mat4 or self.setters.mat4)(mv_loc, mv)
         # The projection is constant across every object in a frame; only upload
         # it when it actually changes (camera/frustum), not once per shape.
-        if records is None:
-            self._set_matrix_cached('projectionMatrix', projection, program)
-        else:
-            self._set_uniform('projectionMatrix', records.projection_bytes(projection), program, _mat4_bytes)
+        self.set_projection(projection, program)
 
         # Normal matrix (inverse transpose of the upper-left 3x3) tracks modelview,
         # so it only needs recomputing/uploading when modelview changed.
@@ -969,6 +971,17 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 # scale); a direct cofactor solve, not a per-shape LAPACK inv().
                 (self._mat3 or self.setters.mat3)(
                     normal_loc, normal_matrix(mv) if records is None or row is None else records.normal[row])
+
+    def set_projection(self, projection: Matrix4, program: int) -> None:
+        """Set ``program``'s projection matrix, skipping the call where it holds these values
+
+        The records of the run being drawn convert ``projection`` once for all of its draws.
+        """
+        records = self._draw_records
+        if records is None:
+            self._set_matrix_cached('projectionMatrix', projection, program)
+        else:
+            self._set_uniform('projectionMatrix', records.projection_bytes(projection), program, _mat4_bytes)
 
     def set_material(
         self,

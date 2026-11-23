@@ -123,12 +123,12 @@ def test_plain_shapes_are_not_drawn_through_shape_render(monkeypatch):
 
 
 def test_shapes_the_record_does_not_take_are_drawn_among_those_it_does(monkeypatch):
-    """A line set and a mesh with generated texture coordinates go through ``Shape.Render`` among meshes drawn from records"""
+    """A mesh with generated texture coordinates goes through ``Shape.Render`` among shapes drawn from records"""
     with scene_context(_mixed(), size=(96, 96), instancing=False) as context:
         context.OnDraw(force=1)
         asked = counting(monkeypatch, Shape, 'Render')
         context.OnDraw(force=1)
-    assert len(asked) == 2
+    assert len(asked) == 1
 
 
 # -- every input the record is made from ----------------------------------------------

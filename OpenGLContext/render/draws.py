@@ -22,12 +22,15 @@ imports no graphics API.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Optional, Protocol, Union
+
+import numpy as np
 
 from OpenGLContext.render.device import IndexFormat, PrimitiveTopology, VertexLayout
 
 __all__ = [
     'DrawBackend',
+    'IntRows',
     'MeshObject',
     'create_mesh',
     'draw_arrays',
@@ -37,6 +40,9 @@ __all__ = [
     'multi_draw_arrays',
     'multi_draw_elements',
 ]
+
+#: The first vertices and the counts of the ranges of a multi-draw: integers in a sequence or an array.
+IntRows = Union[Sequence[int], np.ndarray]
 
 
 class MeshObject(Protocol):
@@ -87,7 +93,7 @@ class DrawBackend(Protocol):
 
     def draw_elements_from(self, topology: PrimitiveTopology, indices: Any, instances: int = 1) -> None: ...
 
-    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: Sequence[int], counts: Sequence[int]) -> None: ...
+    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None: ...
 
     def multi_draw_elements(self, topology: PrimitiveTopology, counts: Sequence[int], first_indices: Sequence[int],
                             format: IndexFormat = IndexFormat.UINT32,
@@ -137,7 +143,7 @@ def draw_elements_from(topology: PrimitiveTopology, indices: Any, instances: int
     _backend().draw_elements_from(topology, indices, instances)
 
 
-def multi_draw_arrays(topology: PrimitiveTopology, firsts: Sequence[int], counts: Sequence[int]) -> None:
+def multi_draw_arrays(topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None:
     """Draw ``counts[i]`` vertices from ``firsts[i]`` for each ``i``, in one call where the API has one."""
     _backend().multi_draw_arrays(topology, firsts, counts)
 

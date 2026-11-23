@@ -1454,31 +1454,58 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     shader.clear_draw_records()
 
         def draw_each(records: list, ids: Optional[dict]) -> None:
-            for _obj_index, record in records:
-                _key, mvmatrix, tmatrix, bvolume, path, node = record
-                self.matrix = mvmatrix
-                self.renderPath = path
+            # Shapes whose geometry draws itself are drawn from their records where the frame allows it.
+            drawn = getattr(shader, '_draw_records', None)
+            planned = (plan_run(self, shader, records, None, drawn, own_only=True)
+                       if drawn is not None and frame_allows(self, shader, ids) else None)
+            replaying = False
+            planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
+            try:
+                for index, (_obj_index, record) in enumerate(records):
+                    _key, mvmatrix, tmatrix, bvolume, path, node = record
+                    self.matrix = mvmatrix
+                    self.renderPath = path
+                    if planned is not None and (found := planned[index]) is not None:
+                        try:
+                            planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
+                            replaying = True
+                        except Exception as err:
+                            planner.end_planned()
+                            replaying = False
+                            self.renderFailed('transparent', node, err)
+                            self.recoverFromFailedDraw(shader)
+                        continue
+                    if replaying:
+                        planner.end_planned()
+                        replaying = False
+                    draw_one(record, ids)
+            finally:
+                if replaying:
+                    planner.end_planned()
 
-                # Set matrices for this object (pass program to avoid a
-                # per-draw glGetIntegerv round-trip).
-                shader.set_matrices(mvmatrix, self.projection, program=prog)
+        def draw_one(record: Any, ids: Optional[dict]) -> None:
+            _key, mvmatrix, tmatrix, bvolume, path, node = record
 
-                # Set object ID for MRT selection buffer (stable per-path id),
-                # or mask it for a non-pickable shape.
-                masked = self._writeShapeId(shader, path, node, prog, ids)
-                self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
-                self.applyZones(shader, path, tmatrix, bvolume, prog)
-                self.applyPlanarReflection(shader, record, prog)
+            # Set matrices for this object (pass program to avoid a
+            # per-draw glGetIntegerv round-trip).
+            shader.set_matrices(mvmatrix, self.projection, program=prog)
 
-                try:
-                    node.RenderTransparent(mode=self)
-                    if debugFrustum and bvolume:
-                        bvolume.debugRender()
-                except Exception as err:
-                    self.renderFailed('transparent', node, err)
-                    self.recoverFromFailedDraw(shader)
-                finally:
-                    self._restoreShapeId(masked)
+            # Set object ID for MRT selection buffer (stable per-path id),
+            # or mask it for a non-pickable shape.
+            masked = self._writeShapeId(shader, path, node, prog, ids)
+            self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
+            self.applyZones(shader, path, tmatrix, bvolume, prog)
+            self.applyPlanarReflection(shader, record, prog)
+
+            try:
+                node.RenderTransparent(mode=self)
+                if debugFrustum and bvolume:
+                    bvolume.debugRender()
+            except Exception as err:
+                self.renderFailed('transparent', node, err)
+                self.recoverFromFailedDraw(shader)
+            finally:
+                self._restoreShapeId(masked)
         try:
             for weighted, records in self._weightingRuns(transparent):
                 targets = self._beginOrderIndependent(shader) if weighted else None

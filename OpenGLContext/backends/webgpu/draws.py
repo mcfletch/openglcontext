@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGLContext.render.device import DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexLayout, VertexStep
+from OpenGLContext.render.draws import IntRows
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['Mesh', 'PassDraws']
@@ -42,7 +43,7 @@ class PassDraws:
         _check(topology)
         self.encoder.draw_indexed(count, instances, first_instance, first_index=first_index, base_vertex=base_vertex)
 
-    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: Sequence[int], counts: Sequence[int]) -> None:
+    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None:
         """Draw each range; WebGPU records one command a range"""
         if len(firsts) != len(counts):
             raise ValueError('multi_draw_arrays has %d firsts and %d counts' % (len(firsts), len(counts)))

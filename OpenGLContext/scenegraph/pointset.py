@@ -1,20 +1,23 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
 from OpenGLContext.render import compat as render_compat
+from OpenGLContext import lighting
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import immediate, programs, resources, uniforms
 from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext.render.device import BufferHint, PrimitiveTopology, TextureKind, VertexFormat
-from typing import Any
+from typing import Any, Optional
 from vrml import field
 from vrml.vrml97 import basenodes
-from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
+from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties, shadergeometry
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_POSITION, LOC_COLOR,
 )
 from OpenGLContext.arrays import array
 from OpenGLContext.render import draws
+import functools
 import numpy as np
 import logging
 
@@ -176,22 +179,10 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
                 # Unbind any texture
                 resources.bind_texture(TextureKind.TEXTURE_2D, 0, 0)
 
-        # Cached VAO+VBO: the point buffer is built once and re-uploaded (into
-        # the same buffer) only when coord/color change, then every warm frame is
-        # just bind-VAO + draw. One VAO serves whichever program the pass chose,
-        # since both read the semantics at the same locations; a data change
-        # drops it so the layout is rebound against the re-uploaded buffer.
-        vbo_obj, stride = self._point_buffer(mode, points, has_colors)
-        gpu = self._point_gpu
-        vao = gpu['vao']
-        if vao is None:
-            vao = resources.create_vertex_array()
-            vao.attribute(LOC_POSITION, vbo_obj, VertexFormat.FLOAT32X3, stride, 0)
-            if has_colors:
-                vao.attribute(LOC_COLOR, vbo_obj, VertexFormat.FLOAT32X3, stride, 12)
-            vbo_obj.unbind()
-            vao.unbind()
-            gpu['vao'] = vao
+        # One buffer and one vertex array serve whichever program the pass chose, since both read the
+        # semantics at the same locations. The data is uploaded again, into the same buffer, only when
+        # coord or color change.
+        vao = self._point_vao(self._point_buffer(mode, points, has_colors), has_colors)
 
         immediate.set_program_point_size(True)
 
@@ -227,19 +218,17 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         shader_program.use(lit=True)
         return 1
 
-    def _point_buffer(self, mode: Any, points: Any,
-                      has_colors: bool) -> tuple[Any, int]:
-        """Return (vbo, stride) for the point data, re-uploading only on change.
+    def _point_buffer(self, mode: Any, points: Any, has_colors: bool) -> "_PointGPU":
+        """The buffer of the point data in the context drawing, uploaded again only on change
 
-        A persistent VBO is kept on the node; when coord/color change (tracked
-        through mode.cache field dependencies) the interleaved data is rebuilt and
-        re-uploaded into the same buffer via set_array, and the per-program VAOs
-        are cleared so the layout is rebound.
+        A persistent buffer is kept for each context (in ``mode.cache``); when coord or color change
+        (tracked through field dependencies) the interleaved data is rebuilt and uploaded into the same
+        buffer through ``set_array``.
         """
-        gpu = getattr(self, '_point_gpu', None)
+        gpu: Optional[_PointGPU] = mode.cache.getData(self, key='point_gpu')
         clean = mode.cache.getData(self, key='point_clean')
-        if gpu is not None and clean is not None and gpu['has_colors'] == has_colors:
-            return gpu['vbo'], gpu['stride']
+        if gpu is not None and clean is not None and gpu.has_colors == has_colors:
+            return gpu
 
         points_array = np.asarray(points, dtype='f')
         if has_colors:
@@ -253,25 +242,15 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             stride = 0
 
         if gpu is None:
-            fresh: dict[str, Any] = {
-                'vbo': resources.array_buffer(interleaved, hint=BufferHint.DYNAMIC),
-                'vao': None,
-                'stride': stride,
-                'has_colors': has_colors,
-            }
-            gpu = self._point_gpu = fresh
+            gpu = _PointGPU(resources.array_buffer(interleaved, hint=BufferHint.DYNAMIC), stride, has_colors)
+            mode.cache.holder(self, gpu, key='point_gpu')
         else:
-            gpu['vbo'].set_array(interleaved)
-            gpu['stride'] = stride
-            gpu['has_colors'] = has_colors
-            if gpu['vao'] is not None:
-                # The layout may have changed with the data; rebind it against
-                # the new upload rather than drawing through stale pointers.
-                gpu['vao'].delete()
-                gpu['vao'] = None
+            gpu.vbo.set_array(interleaved)
+            gpu.stride = stride
+            gpu.has_colors = has_colors
         # Force the (re-)upload now so the buffer is populated before draw.
-        gpu['vbo'].bind()
-        gpu['vbo'].unbind()
+        gpu.vbo.bind()
+        gpu.vbo.unbind()
 
         holder = mode.cache.holder(self, True, key='point_clean')
         holder.depend(self, 'coord')
@@ -279,7 +258,53 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             holder.depend(source, name)
         if self.color:
             holder.depend(self.color, 'color')
-        return gpu['vbo'], gpu['stride']
+        return gpu
+
+    def _point_vao(self, gpu: "_PointGPU", has_colors: bool) -> Any:
+        """The vertex array reading ``gpu``'s buffer, made once for each context and layout"""
+        def build(vao: Any) -> None:
+            vao.attribute(LOC_POSITION, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 0)
+            if has_colors:
+                vao.attribute(LOC_COLOR, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 12)
+            gpu.vbo.unbind()
+        return shadergeometry.get_or_build_vao(self, 1 + int(has_colors), (gpu.vbo,), build, layout_key=1 + int(has_colors))
+
+    def ownDraw(self, shape: Any, mode: Any, draw: Any = None) -> Any:
+        """What the lit pass draws this point set from, for ``shape``; None where the pass draws it through :meth:`render`
+
+        The program (the point program for points with colours, the unlit one for the rest), the
+        uniforms of the point size and colour, the vertex array and the draw.
+        """
+        from OpenGLContext.passes.selfdraw import POINTS, ArrayDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
+        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
+
+        shader = getattr(mode, 'shader_program', None)
+        if shader is None or not getattr(shader, 'program', None) or not self.coord:
+            return None
+        points = np.asarray(coordinates.points(self.coord), dtype='f')
+        if not len(points):
+            return None
+        has_colors = self.hasPointColours()
+        attribute = 'point_program' if has_colors else 'unlit_program'
+        if not getattr(shader, attribute, None):
+            return None
+        appearance = shape.drawnAppearance
+        size = self.pointSize(getattr(appearance, 'pointProperties', None))
+        uniforms = [
+            ('pointSizeScale', float(size.scale), 'float'),
+            ('pointSizeMinimum', float(size.minimum), 'float'),
+            ('pointSizeMaximum', float(size.maximum), 'float'),
+            ('pointSizeAttenuation', tuple(float(each) for each in size.attenuation), 'vec3'),
+            ('hasTexture', 0, 'int'),
+        ]
+        if not has_colors:
+            # The colour the Shape's material asks for; white where there is no material.
+            uniforms.append(('solidColor', tuple(float(each) for each in appearance_solid_color(
+                appearance, lighting.x3d_lit(self))), 'vec4'))
+            uniforms.append(('fogSolid', 1, 'int'))
+        vao = self._point_vao(self._point_buffer(mode, points, has_colors), has_colors)
+        draw = functools.partial(render_backend.current_gl().draw_arrays, PrimitiveTopology.POINT_LIST, len(points))
+        return ArrayDraw(attribute, own_state(uniforms), vao, draw, POINTS)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """Create a bounding-volume object for this node"""
@@ -288,3 +313,14 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         return boundingvolume.volumeFromCoordinate(
             self.coord,
         )
+
+
+class _PointGPU:
+    """The buffer a point set's points are drawn from in one context: the interleaved positions and colours, and how far apart a point's are"""
+
+    __slots__ = ('has_colors', 'stride', 'vbo')
+
+    def __init__(self, vbo: Any, stride: int, has_colors: bool) -> None:
+        self.vbo = vbo
+        self.stride = stride
+        self.has_colors = has_colors

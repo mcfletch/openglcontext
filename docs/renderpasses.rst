@@ -645,9 +645,17 @@ of it.
 A shape whose geometry draws itself, such as text, is set up from its record (``ShapeDrawMixin.configure_look``) and then
 draws through its geometry.
 
-``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
-either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
-that order is kept with the record set.
+A point set and a line set draw from a record of their own (:mod:`OpenGLContext.passes.selfdraw`), which the geometry makes
+(``ownDraw(shape, mode)``) and the shape's record keeps, so it is made again when a field of a node the shape reaches is set.
+It holds the program (the point program for points with colours, the line program for lines with colours, the wide-line
+program where the appearance's ``LineProperties`` widen or dash the lines, the unlit program for the rest), the uniforms
+of the point size and colour as one ``OwnState`` object for each distinct set of values, the vertex array and the draw
+call. A draw binds the program where it is not bound, sets the uniforms where the program was left in another state,
+writes the model-view row of the run's ``DrawRecords``, binds the vertex array and draws. Point sizes set by the
+vertex shader, and the blend that points are drawn with in the opaque run, are entered once for a run of
+point draws and left when a draw of another kind follows. The lit program is bound again when a mesh follows or the run
+ends. Blended point and line sets draw this way in the blended run as well. The vertex buffers of both are kept for
+each context in its cache and uploaded again, into the same buffer, only when the coordinate, colour or index fields change.
 
 .. _pass-resources:
 

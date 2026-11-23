@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from OpenGLContext.render.draws import IntRows
 from OpenGLContext.render.device import (
     DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexAttribute, VertexLayout, VertexStep,
 )
@@ -143,7 +144,7 @@ class DrawKit:
         else:
             self.api.glDrawElementsInstanced(mode, indices.size, itype, indices, instances)
 
-    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: Sequence[int], counts: Sequence[int]) -> None:
+    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None:
         """Draw ``counts[i]`` vertices from ``firsts[i]`` for each ``i``"""
         mode = self._mode(topology)
         if len(firsts) != len(counts):
