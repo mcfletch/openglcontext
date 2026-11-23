@@ -323,7 +323,11 @@ registers each block by its GLSL name, with one binding point for every program,
 buffer bound once at a binding serves every program that declares the block. A program is
 pointed at the binding points once, when ``render.shading.compileProgram`` links it, and the
 backend checks each block's size against the driver then: a GLSL declaration whose members or
-order differ from the ``UniformField`` list raises ``RuntimeError`` at the link.
+order differ from the ``UniformField`` list raises ``RuntimeError`` at the link. A driver
+may report a block's size as the end of its last member; a size less than 16 bytes under the
+layout's, which std140 rounds up to 16, is accepted. A ``UniformField`` with ``count`` above 1
+is an array; ``count=1`` is a single value, and ``count=1, array=True`` is a GLSL array of one
+element (``float x[1]``), whose elements lie 16 bytes apart and are named ``x[0]``.
 
 ``UniformValues`` is one record of a block in memory. ``values.set('lights[1].position', p)``
 writes a member by name; a matrix is written in the order ``glUniformMatrix*`` takes with no

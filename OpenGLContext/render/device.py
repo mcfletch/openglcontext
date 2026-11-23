@@ -564,16 +564,25 @@ class UniformStruct:
 class UniformField:
     """One member of a uniform block: its ``name``, its ``type`` and, for an array, its ``count``.
 
-    ``type`` is a :class:`UniformType` or a :class:`UniformStruct`.
+    ``type`` is a :class:`UniformType` or a :class:`UniformStruct`.  A ``count`` above 1 is an
+    array.  A ``count`` of 1 is a single value unless ``array`` is true, which makes it a GLSL
+    array of one element (``float x[1]``): its elements are 16 bytes apart under std140 and its
+    element is named ``x[0]``.
     """
 
     name: str
     type: UniformType | UniformStruct
     count: int = 1
+    array: bool = False
 
     def __post_init__(self) -> None:
         if self.count < 1:
             raise ValueError('the array count of %r is %d; it is 1 or more' % (self.name, self.count))
+
+    @property
+    def is_array(self) -> bool:
+        """Whether the member is an array: it has several elements or was declared as one."""
+        return self.array or self.count > 1
 
 
 @dataclass(frozen=True)
@@ -610,7 +619,7 @@ def _struct_offsets(struct: UniformStruct) -> tuple[tuple[int, ...], int]:
     cursor = 0
     for item in struct.fields:
         alignment, size, stride = _measure(item)
-        if item.count > 1:
+        if item.is_array:
             alignment = max(alignment, 16)
             cursor = _round_up(cursor, alignment)
             offsets.append(cursor)
@@ -688,7 +697,7 @@ class UniformBlockLayout:
             offset = base + member_offsets[position]
             stride = _measure(item)[2]
             if index is not None:
-                if item.count == 1:
+                if not item.is_array:
                     raise KeyError('%s: %s is not an array' % (path, name))
                 if int(index) >= item.count:
                     raise IndexError('%s: the array has %d elements' % (path, item.count))
@@ -697,13 +706,13 @@ class UniformBlockLayout:
             if isinstance(item.type, UniformStruct):
                 if last:
                     raise KeyError('%s is a struct, set by its members' % (path,))
-                if item.count > 1 and index is None:
+                if item.is_array and index is None:
                     raise KeyError('%s is an array of structs, set by element and member' % (path,))
                 members, member_offsets, base = item.type.fields, _struct_offsets(item.type)[0], offset
                 continue
             if not last:
                 raise KeyError('%s: %s has no members' % (path, name))
-            if index is not None or item.count == 1:
+            if index is not None or not item.is_array:
                 return UniformSlot(offset, item.type, 0, 0)
             return UniformSlot(offset, item.type, item.count, stride)
         raise KeyError(path)

@@ -56,6 +56,46 @@ class TestStructLayout:
             UniformStruct(())
 
 
+class TestAnArrayOfOneElement:
+    """``count=1`` is a single value; ``array=True`` with ``count=1`` is a GLSL array of one element."""
+
+    def test_an_array_of_one_scalar_has_the_array_stride(self):
+        layout = UniformBlockLayout.std140([
+            UniformField('one', F, count=1, array=True), UniformField('after', F)])
+        assert layout.stride('one') == 16
+        assert layout.offset('after') == 16
+        assert layout.slot('one') == uniforms.UniformSlot(0, F, 1, 16)
+        assert layout.slot('one[0]') == uniforms.UniformSlot(0, F, 0, 0)
+
+    def test_a_single_scalar_keeps_the_scalar_layout(self):
+        layout = UniformBlockLayout.std140([UniformField('one', F), UniformField('after', F)])
+        assert layout.offset('after') == 4
+        assert layout.slot('one') == uniforms.UniformSlot(0, F, 0, 0)
+        with pytest.raises(KeyError, match='not an array'):
+            layout.slot('one[0]')
+
+    def test_the_one_element_of_an_array_of_structs_is_reached_by_its_path(self):
+        layout = UniformBlockLayout.std140([UniformField('lights', LIGHT, count=1, array=True)])
+        assert layout.slot('lights[0].colour').offset == 16
+        with pytest.raises(KeyError, match='array of structs'):
+            layout.slot('lights.position')
+        with pytest.raises(IndexError):
+            layout.slot('lights[1].position')
+
+    def test_the_declaration_has_the_brackets(self):
+        layout = UniformBlockLayout.std140([UniformField('one', F, count=1, array=True), UniformField('two', F)])
+        assert uniforms.glsl_block('Probe', layout) == (
+            'layout(std140) uniform Probe {\n    float one[1];\n    float two;\n};\n')
+
+    def test_the_view_block_of_one_view_names_its_elements(self):
+        from OpenGLContext.render import blocks
+
+        layout = blocks.view_block_registry(1).get('ViewBlock').layout
+        assert layout.slot('views[0].eye').offset == 64
+        with pytest.raises(IndexError):
+            layout.slot('views[1].eye')
+
+
 class TestSlots:
     def test_a_slot_names_the_offset_type_and_count(self):
         layout = UniformBlockLayout.std140([
