@@ -603,6 +603,8 @@ class _CasterBatch(NamedTuple):
     joints: Optional[np.ndarray]
     local: Callable[[], np.ndarray]
     skin: Any
+    #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
+    poses: Optional[tuple[int, ...]] = None
 
 
 class _Planned:
@@ -2151,18 +2153,14 @@ class WebGPUPass:
             objects += (draw.mesh, draw.world)
             if draw.skin is not None:
                 objects.append(draw.skin)
-                if draw.skin.skin_is_computed:
-                    dynamic = True
-                else:
-                    values.append(draw.skin.skin_version)
+                values.append(draw.skin.skin_version)
             if draw.clipped or draw.waved:
                 dynamic = True
             if draw.placements is not None:
                 values.append(np.asarray(draw.placements, dtype=np.float64).tobytes())
         for batch in planned.crowd_casters:
             objects.append(batch.mesh)
-            values += (batch.worlds.tobytes(), None if batch.joints is None else batch.joints.tobytes())
-            dynamic = dynamic or batch.skin is not None
+            values += (batch.worlds.tobytes(), None if batch.joints is None else batch.joints.tobytes(), batch.poses)
         for drawer, path in planned.node_casters:
             found = drawer.shadow_key(path)
             if found is None:
@@ -2727,7 +2725,7 @@ class WebGPUPass:
         self.stats.instances += len(group)
         if group.casts:
             worlds, joints = group.casters()
-            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin))
+            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses()))
 
     def record_crowds(self, device: rhi.Device, shapes: list) -> None:
         """Keep the crowds :meth:`crowd_batches` just drew as columns, where every figure of them is one a frame need ask nothing of again.
@@ -2795,7 +2793,8 @@ class WebGPUPass:
                      else (lambda: np.broadcast_to(first.mesh.corners(), (len(statics), 8, 3))))
             self._crowd_casters.append(_CasterBatch(
                 first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
-                np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin))
+                np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin,
+                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:

@@ -1428,7 +1428,8 @@ projection, the size of the map and the casters; the key of a layer holds the by
 A layer whose key is what it was last drawn from, in the texture it is in, is left out of the frame: no pass, no clear, no draws planned.  A frame whose lamps (their nodes,
 world matrices and, through ``webgpushadow.watch_light``, any field set), casters, camera and settings are as the frame before's reuses the plan and the ``Shadows`` block
 as well, so that it fits and culls nothing.  The memory records a frame once the queue has it, so a frame that fails before it is submitted leaves the record of the one before.
-A caster whose pose a compute pass writes, or that is clipped or waves, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
+A skinned caster's ``skin_version`` is among the casters' inputs, so its maps follow the pose the processor holds (every frame for figures the processor poses, every ``Crowd.BOUNDS_INTERVAL`` frames
+for figures a compute pass poses).  A clipped or waving caster, or a layer node with no ``shadow_key``, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
 ``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
 
 A ``Crowd`` composes its figures' skeletons and palettes in WGSL compute passes (``character/webgpuskeleton.py``, ``skeleton_world.wgsl``, ``skeleton_palette.wgsl``,

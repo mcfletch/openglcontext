@@ -330,3 +330,37 @@ def scenes_of_layers():
     from tests.unit import webgpu_layer_scenes
 
     return webgpu_layer_scenes
+
+
+class TestAPosedCrowd:
+    """The shadows of figures follow the pose the processor holds: every frame for figures it poses, and as often as the crowd refreshes it for figures a compute pass poses."""
+
+    def passes_of(self, compute, frames=14):
+        from OpenGLContext.character.crowd import Crowd
+        from tests.helpers import _crowd_api_perf_harness as harness
+
+        models, roots = harness._children(6, {'skeleton': 'gpu' if compute else 'cpu', 'joints': 9, 'vertices': 64})
+        crowd = Crowd(compute=compute)
+        for model in models:
+            crowd.add(model)
+        passes = []
+        with scene_context(roots, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            context.platform.setPosition((0, 2, 14))
+            for _ in range(frames):
+                crowd.update(1 / 60.0, mode=context)
+                drawn_image(context)
+                passes.append(context._webgpuPass.shadow_passes_drawn)
+            assert (crowd._skeleton is not None) == compute
+        return passes
+
+    def test_figures_the_processor_poses_cast_a_shadow_of_the_pose_of_each_frame(self):
+        assert all(count > 0 for count in self.passes_of(False))
+
+    def test_figures_a_compute_pass_poses_cast_the_shadow_of_the_pose_the_crowd_last_refreshed(self):
+        from OpenGLContext.character.crowd import Crowd
+
+        passes = self.passes_of(True, frames=3 * Crowd.BOUNDS_INTERVAL)
+        drawn = [at for at, count in enumerate(passes) if count > 0]
+        assert 0 in drawn and len(drawn) >= 3
+        assert max(b - a for a, b in zip(drawn, drawn[1:], strict=False)) <= Crowd.BOUNDS_INTERVAL
+        assert len(drawn) < len(passes), 'the frames between refreshes keep their maps'

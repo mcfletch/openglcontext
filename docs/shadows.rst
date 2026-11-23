@@ -206,8 +206,8 @@ the casters (each one's mesh, world matrix and pose, a layer node's own key) and
 it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
 camera and shadow settings are those of the frame before fits and culls nothing and reuses the plan. A spot or point
 light's maps follow the casters and the light alone, so a camera that moves keeps them; a directional light's
-cascades are fitted to the camera and are drawn again where the fit changes. A caster posed on the GPU, a clipped
-or waving one, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``) are drawn
+cascades are fitted to the camera and are drawn again where the fit changes. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
+or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
 in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to

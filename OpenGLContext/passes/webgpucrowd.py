@@ -146,6 +146,13 @@ class CrowdGroup:
         self._fresh = (stale, stack)
         return True
 
+    def poses(self) -> Optional[tuple[int, ...]]:
+        """The ``skin_version`` of each casting figure's pose, or None where the figures are not posed."""
+        if self.geometries is None:
+            return None
+        versions = tuple(map(_VERSION, self.geometries))
+        return versions if bool(self.casting.all()) else tuple(compress(versions, self.casting))
+
     def casters(self) -> tuple[np.ndarray, Optional[np.ndarray]]:
         """The worlds of the figures that cast shadows, ``(n, 4, 4)``, and the scope value of each one's first joint (None where they are not posed)."""
         if bool(self.casting.all()):
