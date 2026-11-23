@@ -41,6 +41,7 @@ def test_a_read_in_another_format_goes_through_untouched(es_context, shimmed):
     assert len(raw) == 2 * 2 * 4
 
 
+@pytest.mark.usefixtures('desktop_gl')
 def test_a_desktop_context_answers_the_same_read_unchanged(gl_context, shimmed):
     clear((1.0, 1.0, 1.0, 1.0))
     raw = shimmed(0, 0, 2, 2, GL.GL_RGB, GL.GL_UNSIGNED_BYTE)
