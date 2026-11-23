@@ -185,8 +185,16 @@ class NodeDrawer:
 
     def __init__(self, device: rhi.Device, node: Any, shared: SharedResources) -> None:
         self.device = device
-        self.node = node
+        self._node = weakref.ref(node)
         self.shared = shared
+
+    @property
+    def node(self) -> Any:
+        """The node this drawer draws, held weakly: the pass keeps a drawer under its node as a weak key, and a drawer that held its key would keep the node alive."""
+        node = self._node()
+        if node is None:
+            raise ReferenceError('the node of this drawer has been freed')
+        return node
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
         """The draws of the node, reached by ``path``, in the part ``frame`` describes; none where it is not drawn."""

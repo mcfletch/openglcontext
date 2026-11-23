@@ -953,6 +953,7 @@ class WebGPUPass:
         device = context.windowsystem.liveDevice()
         if device is None:
             return False
+        self._crowd_rows.advance()
         try:
             return self.draw_frame(context, device)
         except Exception as err:
@@ -1130,6 +1131,7 @@ class WebGPUPass:
             return
         lit_by, made_of, plan, block, blocks, keys, maps, cubes = pending
         memory = self._shadow_memory
+        memory.shadowed()
         mapped = len(plan.layers)
         if plan.layers:
             memory.commit('maps', maps, keys[:mapped])
@@ -2106,12 +2108,14 @@ class WebGPUPass:
         A map whose light, casters and size are those it was last drawn from is not drawn again (:class:`~OpenGLContext.passes.webgpushadow.ShadowMemory`),
         and a frame whose lights, casters, camera and settings are those of the frame before fits and culls nothing.
         """
+        memory = self._shadow_memory
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
+            memory.unshadowed()
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.casters or planned.node_casters or planned.crowd_casters):
+            memory.unshadowed()
             return
-        memory = self._shadow_memory
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
         cascades = self.shadow_cascades(context)
         soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
@@ -2147,6 +2151,7 @@ class WebGPUPass:
             resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
             view_planes=lambda: frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
+            memory.unshadowed()
             return
         planned.shadows = plan
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)

@@ -1017,6 +1017,11 @@ first failure of a run is logged at warning, the rest at debug, and ``Presenter.
 with the last error.  A hidden or covered window (``DrawCancelled``, which wgpu also raises for an outdated surface it has already configured again)
 skips the frame and logs nothing.
 
+Retention: the pass lets go of what it kept of a scene that is no longer drawn.  The tables of crowds (``CrowdRows``) that no frame used for 30 frames are
+dropped, and so is the memory of the last shadow maps (``ShadowMemory``) after 30 frames with none, since both hold the scene's shapes, meshes
+and matrices.  A ``NodeDrawer`` holds its node weakly, and the resources the terrain shares for a ``GroundShading`` do not refer to it, because the pass keeps
+both under the node as a weak key.
+
 .. _webgpu-backends:
 
 WebGPU on each backend

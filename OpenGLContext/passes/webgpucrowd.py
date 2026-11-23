@@ -185,12 +185,14 @@ class CrowdGroup:
 class _Table:
     """The groups made from one list of shapes under one stamp."""
 
-    __slots__ = ('bounded', 'groups', 'members', 'paths', 'shapes', 'stamp', 'used')
+    __slots__ = ('bounded', 'groups', 'members', 'paths', 'seen', 'shapes', 'stamp', 'used')
 
-    def __init__(self, shapes: Sequence[tuple[Any, Any]], groups: list[CrowdGroup], used: int, stamp: Any) -> None:
+    def __init__(self, shapes: Sequence[tuple[Any, Any]], groups: list[CrowdGroup], used: int, stamp: Any, seen: int) -> None:
         self.groups = groups
         self.used = used
         self.stamp = stamp
+        #: The frame, as :meth:`CrowdRows.advance` counts them, that last made or found this table.
+        self.seen = seen
         #: Whether every figure has bounds, which the frame's projection is trimmed to.
         self.bounded = all(each.bounded for group in groups for each in group.statics)
         self.members: frozenset[Any] = frozenset(shape for each in groups for shape in each.shapes)
@@ -202,14 +204,19 @@ class CrowdRows:
 
     A frame of several parts draws different lists of shapes, or the same one in another winding, one after another, so the last few
     tables are kept.  :meth:`select` finds the one made from these shapes and under this stamp, and :attr:`groups`, :attr:`members`,
-    :attr:`used` and :attr:`bounded` are then its.
+    :attr:`used` and :attr:`bounded` are then its.  A table holds its shapes, paths and meshes, so :meth:`advance`, called once for each
+    frame, lets go of those that no frame has used for :attr:`STALE_FRAMES`: the shapes of a scene that was replaced are then freed.
     """
 
     #: How many tables are kept.
     KEPT = 4
+    #: Frames a table may go unused before it is let go.
+    STALE_FRAMES = 30
 
     def __init__(self) -> None:
         self._tables: list[_Table] = []
+        #: The frames counted by :meth:`advance`.
+        self.frame = 0
         self.groups: list[CrowdGroup] = []
         self.members: frozenset[Any] = frozenset()
         self.used = 0
@@ -223,9 +230,17 @@ class CrowdRows:
         self.used = 0
         self.bounded = True
 
+    def advance(self) -> None:
+        """Count a frame, and let go of the tables that none of the last :attr:`STALE_FRAMES` made or found."""
+        self.frame += 1
+        if self._tables and self.frame - self._tables[0].seen > self.STALE_FRAMES:
+            self.forget()
+        elif len(self._tables) > 1:
+            self._tables = [table for table in self._tables if self.frame - table.seen <= self.STALE_FRAMES]
+
     def record(self, shapes: Sequence[tuple[Any, Any]], groups: list[CrowdGroup], used: int, stamp: Any) -> None:
         """Hold ``groups`` as made from the walk's ``shapes`` under ``stamp``."""
-        table = _Table(shapes, groups, used, stamp)
+        table = _Table(shapes, groups, used, stamp, self.frame)
         self._tables.insert(0, table)
         del self._tables[self.KEPT:]
         self.groups, self.members, self.used, self.bounded = table.groups, table.members, table.used, table.bounded
@@ -238,6 +253,7 @@ class CrowdRows:
         for at, table in enumerate(self._tables):
             if (table.stamp == stamp and len(nodes) == len(table.shapes) and all(map(operator.is_, nodes, table.shapes))
                     and all(map(operator.is_, paths, table.paths)) and all(each.current() for each in table.groups)):
+                table.seen = self.frame
                 if at:
                     self._tables.insert(0, self._tables.pop(at))
                 self.groups, self.members, self.used, self.bounded = table.groups, table.members, table.used, table.bounded
