@@ -328,3 +328,56 @@ class TestWhatAFigureCostsAFrame:
                 crowd.update(1 / 60.0, mode=context)
                 calls[count] = calls_of_a_frame(context)
         assert (calls[160] - calls[40]) / 120.0 <= 9.0
+
+
+class _Static:
+    bounded = True
+
+
+class _Group:
+    """What a table reads of a group: its shapes and statics, and whether its pictures are the ones it was made with."""
+
+    def __init__(self, shapes):
+        self.shapes = shapes
+        self.statics = [_Static() for _ in shapes]
+        self.picture = True
+
+    def current(self):
+        return self.picture
+
+
+class TestSeveralViewsOfOneFrame:
+    """A frame of parts draws the same shapes one after another in windings of their own: each finds the table made for it."""
+
+    def tables(self):
+        shapes = [(object(), object()) for _ in range(5)]
+        rows = webgpucrowd.CrowdRows()
+        forward, turned = _Group([shape for shape, _path in shapes]), _Group([shape for shape, _path in shapes])
+        rows.record(shapes, [forward], 5, ('forward',))
+        rows.record(shapes, [turned], 5, ('turned',))
+        return rows, shapes, forward, turned
+
+    def test_each_winding_finds_its_own_table_and_leaves_the_other(self):
+        rows, shapes, forward, turned = self.tables()
+        assert rows.select(shapes, ('forward',)) and rows.groups == [forward]
+        assert rows.select(shapes, ('turned',)) and rows.groups == [turned]
+        assert rows.select(shapes, ('forward',)) and rows.groups == [forward]
+
+    def test_shapes_that_are_not_the_ones_a_table_was_made_from_find_none(self):
+        rows, shapes, _forward, _turned = self.tables()
+        assert not rows.select(shapes[:4], ('forward',))
+        assert not rows.select([*shapes[:4], (object(), shapes[4][1])], ('forward',))
+        assert not rows.select(shapes, ('another',))
+
+    def test_a_table_whose_picture_changed_is_not_found(self):
+        rows, shapes, forward, _turned = self.tables()
+        forward.picture = False
+        assert not rows.select(shapes, ('forward',))
+        assert rows.select(shapes, ('turned',))
+
+    def test_the_last_few_tables_are_kept(self):
+        shapes = [(object(), object())]
+        rows = webgpucrowd.CrowdRows()
+        for index in range(webgpucrowd.CrowdRows.KEPT + 2):
+            rows.record(shapes, [_Group([shapes[0][0]])], 1, (index,))
+        assert not rows.select(shapes, (0,)) and rows.select(shapes, (webgpucrowd.CrowdRows.KEPT + 1,))

@@ -2693,7 +2693,7 @@ class WebGPUPass:
         where the camera has.
         """
         rows = self._crowd_rows
-        if not rows.groups or not self.crowds_allowed() or not rows.usable(shapes, self.crowd_stamp(device)):
+        if not self.crowds_allowed() or not rows.select(shapes, self.crowd_stamp(device)):
             return frozenset()
         moved = [group.place() for group in rows.groups]
         palette = self._skin
