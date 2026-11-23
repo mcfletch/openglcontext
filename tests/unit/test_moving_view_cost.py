@@ -234,3 +234,87 @@ def test_the_stack_costs_no_python_call_for_each_shape(scene_context):
     finally:
         for manager in reversed(prepare.managers):
             manager.__exit__(None, None, None)
+
+
+# -- what a frame that keeps the same shapes makes again ---------------------------------------
+
+def _fingerprint(records):
+    """What a record set holds other than its modelviews"""
+    return (tuple(records.rows.tolist()), tuple(records.blended.tolist()), tuple(id(record[5]) for record in records),
+            tuple(record[0][0] for record in records))
+
+
+def test_a_frame_that_keeps_the_same_shapes_reads_their_layout_from_the_frame_before(seen):
+    context, made = seen
+    _move(context, 0.10)
+    _move(context, 0.15)
+    owner = made.owner
+    held = owner._layoutMemo  # noqa: SLF001 the memo is what is held
+    assert held is not None
+    _move(context, 0.20)
+    assert owner._layoutMemo is held  # noqa: SLF001 as above
+    assert made[-1].rows is held.rows
+
+
+def test_the_layout_follows_every_input_it_is_made_from(seen):
+    context, made = seen
+    scene = made
+    glass = [node for node in scene.nodes if isinstance(node, basenodes.Transform)
+             and type(node.children[0].geometry).__name__ == 'Box'][0].children[0]
+    balls = [node for node in scene.nodes if isinstance(node, basenodes.Transform)
+             and type(node.children[0].geometry).__name__ == 'Sphere']
+    owner = made.owner
+
+    where = {'x': 0.2}
+
+    def ask():
+        _move(context, where['x'])
+        return _fingerprint(made[-1])
+
+    def fresh():
+        owner._layoutMemo = None  # noqa: SLF001 a frame made without the memo
+        owner._recordMemo = None  # noqa: SLF001 as above
+        _move(context, where['x'])
+        return _fingerprint(made[-1])
+
+    check_memo_inputs(ask, [
+        ('transparency', lambda: setattr(glass.appearance.material, 'transparency', 0.0)),
+        ('a shape moved out of the view', lambda: setattr(balls[0], 'translation', (400, 0, -8))),
+        ('a shape moved into the view', lambda: setattr(balls[0], 'translation', (0, 0, -8))),
+        ('the camera moved so the frustum keeps fewer', lambda: where.update(x=7.0)),
+    ], fresh=fresh)
+
+
+def test_the_opaque_order_follows_the_depths_as_the_camera_passes_shapes(seen):
+    context, made = seen
+    owner = made.owner
+    from OpenGLContext.passes._flat import opaqueDrawOrder
+
+    def order():
+        records = made[-1]
+        found = owner._orderedByColumns(records, None)  # noqa: SLF001 the order is what is compared
+        return tuple(at for at, _record in found)
+
+    def fresh():
+        records = made[-1]
+        return tuple(at for at, _record in opaqueDrawOrder(
+            [(at, record) for at, record in enumerate(records) if not record[0][0]], None))
+
+    positions = [(0.0, 0.3, 4), (0.0, 0.3, -5), (3.0, 0.3, -8.5), (-3.0, 2.0, -6)]
+    for position in positions:
+        context.getViewPlatform().position = position
+        context.OnDraw(force=1)
+        assert order() == fresh()
+
+
+def test_the_opaque_order_follows_the_records_it_is_asked_to_leave_out(seen):
+    context, made = seen
+    owner = made.owner
+    from OpenGLContext.passes._flat import opaqueDrawOrder
+    _move(context, 0.2)
+    records = made[-1]
+    for skip in (None, {0, 3}, None, {1}):
+        found = owner._orderedByColumns(records, skip)  # noqa: SLF001 the order is what is compared
+        wanted = opaqueDrawOrder([(at, record) for at, record in enumerate(records)
+                                  if not record[0][0] and not (skip and at in skip)], None)
+        assert [at for at, _record in found] == [at for at, _record in wanted]
