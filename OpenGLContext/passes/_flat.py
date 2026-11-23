@@ -3247,9 +3247,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         return render_compat.current() if backend is None else render_compat.of(backend)
 
     def __call__( self, context: Any ) -> bool:
-        """Draw one frame of ``context``'s scene; see :meth:`drawingFrame`."""
-        with self.drawingFrame():
-            return self._drawFrame( context )
+        """Draw one frame of ``context``'s scene; see :meth:`drawingFrame`.
+
+        The pipeline cache's ``before_change`` hook is the program's ``flushDraws``, set for the frame
+        and cleared when it ends, however it ends: the cache outlives the frame and the hook holds the program.
+        """
+        try:
+            with self.drawingFrame():
+                return self._drawFrame( context )
+        finally:
+            held = self._pipeline
+            if held is not None:
+                held.before_change = None
 
     def _drawFrame( self, context: Any ) -> bool:
         """Everything a frame does, from placing the views to presenting it."""
