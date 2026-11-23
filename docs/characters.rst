@@ -611,6 +611,13 @@ would alone. Cross-fades, masked layers and additive layers all batch. A
 crowd's result is not an approximation of ``model.update(dt)``: it is the same
 arithmetic with an extra figure axis, and the tests check that the two agree.
 
+On a WebGPU context the figures of a crowd are one instanced draw (and one instanced draw into each shadow map), made from columns the pass keeps:
+each figure's world matrix, material record, first joint of its range of the joint palette, and the box its shadow is culled by. A frame whose figures
+are the shapes of the frame before, in the same state, reads each moved path's matrix, writes the poses that changed as one block of the palette and
+makes the records as arrays, which is 5 or 6 Python calls for each figure however the figures are posed. A figure that is given a scoped light
+or a generated texture, and a frame with picking, a LocalFog, ClipPlanes or zones, is drawn as a draw of its own.
+:ref:`The WebGPU section of the render API page <webgpu-crowd-columns>` has the details.
+
 A lighter mesh at range
 ~~~~~~~~~~~~~~~~~~~~~~~
 

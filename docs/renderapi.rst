@@ -1446,6 +1446,17 @@ worlds, first joints and boxes as arrays) for the shadow maps, whose world point
 carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
 pose has moved are one product over their poses (``webgpuskin.posed_corners_of``).
 
+.. _webgpu-crowd-columns:
+
+The groups are kept as columns (``webgpucrowd.CrowdRows``, one ``CrowdGroup`` for each set of shapes that draw alike and wind alike): the worlds of the figures, the material half of
+each record, each figure's first joint and its palette range.  A frame whose shapes (the walk's, node for node), shape states
+(``shapestate.generation``) and palette ranges (``SkinPalette.stamp``) are those of the frame that made them asks no shape for its static, its state or its joint.
+Each path's matrix is read from the cache holder it was answered from, and a figure whose holder answers another matrix is read again; the records are made again for the
+figures that moved or, as one product, for all of them where the camera has.  The poses of figures the processor poses are one block: the poses that moved are stacked once
+(``SkinPalette.place_block``) and the same stack bounds them (``webgpuskin.posed_corners_stack``).  A group is not kept where a figure's tail is its own (a scoped light), a texture of
+its material is generated, or its figures are posed by both a compute pass and the processor.  A frame is 5 or 6 Python and C calls for each figure of a group
+(``test_webgpu_crowd_rows.py`` holds it to 8 and 9).
+
 The twelve scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
 a normal map, a texture, glass, the shadow on a floor, six bars of one build in poses of their own, and their shadows) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe
 and as points, two poses in wireframe, three placements posed and at rest, their shadow, five bars of one mesh), the wireframes by the coverage rule of :ref:`webgpu-document-lighting`; a pick over
