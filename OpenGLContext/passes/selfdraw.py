@@ -23,7 +23,7 @@ from OpenGLContext.render import immediate, resources
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.state import BLEND_ALPHA
 
-__all__ = ['ArrayDraw', 'NO_STATE', 'OBJECT_ID_ATTACHMENT', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw', 'own_state']
+__all__ = ['ArrayDraw', 'COVERAGE', 'NO_STATE', 'OBJECT_ID_ATTACHMENT', 'OwnDraw', 'OwnState', 'POINTS', 'WideLineDraw', 'own_state']
 
 #: The draw buffer a pass writes the packed object id to, which a blended point must not be mixed into.
 OBJECT_ID_ATTACHMENT = 1
@@ -102,6 +102,19 @@ class _Points(Phase):
 
 #: The phase of the draws of points.
 POINTS = _Points
+
+
+class _Coverage(Phase):
+    """Draws through a page of text coverage, which the next draw of a material and its maps sets up again"""
+
+    @staticmethod
+    def enter(shader: Any, mode: Any) -> Callable[[], None]:
+        release: Callable[[], None] = shader.release_coverage
+        return release
+
+
+#: The phase of the draws of text.
+COVERAGE = _Coverage
 
 
 class OwnDraw:

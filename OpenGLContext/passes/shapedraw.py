@@ -87,6 +87,10 @@ class Look(NamedTuple):
     #: A value equal for two looks that set the same uniforms.
     key: Hashable
 
+    def with_alpha_code(self, code: int) -> 'Look':
+        """This look drawn in the alpha mode ``code``"""
+        key: Any = self.key      # the tuple make_shape_draw builds, whose fourth value is the alpha code
+        return self._replace(alpha_code=code, key=(*key[:3], code, *key[4:]))
 
 
 class Fit(NamedTuple):
@@ -432,6 +436,7 @@ class ShapeDrawMixin:
         def set_texture_mapping(self, mapping: Any) -> None: ...
         def set_impostor(self, views: int, hemi: bool = True) -> None: ...
         def set_fill_style(self, style: Any) -> None: ...
+        def release_coverage(self) -> None: ...
         def set_alpha(self, alpha: float, alpha_mode: int, cutoff: float = 0.5) -> None: ...
         def set_transmission(self, transmission_factor: float, material: Any = None) -> None: ...
         def set_lightmap_strength(self, strength: float = 1.0) -> None: ...
@@ -692,6 +697,25 @@ class ShapeDrawMixin:
         self.pipeline.set_cull(CullMode.BACK if piece.solid else CullMode.NONE,
                                front_face(planned.negative, mirrored))
         piece.draw()
+
+    def bind_coverage_page(self, texture: int) -> None:
+        """Bind the atlas page ``texture`` as the base colour map of the draws that follow, unless a draw from a record left it bound there
+
+        Text draws through the page's coverage in place of the material's own map; :meth:`release_coverage`
+        has the next shape set its material and maps up again.
+        """
+        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 pbrpass imports this module
+        unit = pbrpass.PBR_UNITS['baseColor']
+        held = self._unit_binds if self._boundTextures is _REPLAY and self._unit_binds is not None else None
+        if held is not None and held.get(unit) == texture:
+            return
+        backend = render_backend.current_gl()
+        backend.bind_texture(TextureKind.TEXTURE_2D, texture, unit)
+        backend.select_texture_unit(0)
+        if held is None:
+            held = self._unit_binds = {}
+            self._boundTextures = _REPLAY
+        held[unit] = texture
 
     def bind_own_vertex_array(self, vertex_array: Any) -> None:
         """Bind ``vertex_array`` unless a draw from a record left it bound; :meth:`end_planned` unbinds it"""

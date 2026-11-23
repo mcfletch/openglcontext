@@ -209,6 +209,14 @@ places, turns and scales it as it does any geometry. All the lines of one
 no GL, ``snippetatlas`` packs the lines, and ``pillowfont`` holds the atlas
 textures and draws.
 
+In the lit pass a ``Text`` shape of this format draws from a record
+(``OpenGLContext.passes.textdraw``, :ref:`shape-records`) that keeps the text's layout:
+its lines, their places in the atlas and the quads' buffers, for the pixel em the text is drawn at. Each frame the
+record reads the text's size on screen, keeps the layout while the pixel em is the same and asks the
+atlas to keep the pages the lines are on (``SnippetAtlas.renew``) instead of finding each line. A change of the string,
+of the ``FontStyle`` or of a ``FontLibrary`` font makes the layout again. A screen-space text (``ScreenFontStyle``)
+and a text of another format draw through ``Text.render``.
+
 Bitmap text from the texture atlas
 ----------------------------------
 

@@ -841,7 +841,7 @@ Radeon 8060S, 1280 by 720, 150 spheres and a floor, offscreen, under the bench l
 takes to return; wait is the time the GPU takes after that. Medians of three runs of each state, alternated
 with the others. Branch `gl-frame-cost`, cut from `rendering-backends` at bb26ff33.
 
-The sections after it (the per-shape draw cost, and the GL shadow wait and the moving camera) carry the later measurements.
+The sections after it (the per-shape draw cost, the GL shadow wait and the moving camera, and the non-mesh shapes) carry the later measurements.
 
 The first measurement put engine GL at 2.0 to 3.0 times WebGPU on Vulkan in CPU and 2.6 to 5.4 times in wait, and wgpu's
 own OpenGL backend within 13 to 22 per cent of Vulkan, so the gap was in the engine's GL passes and not in the API. A GL frame
@@ -1155,6 +1155,84 @@ Decisions for the maintainer:
 
 Tests run: the files of every site touched and the list in the brief, on desktop (2614 passed, 1 failed, the push-matrix test of item 6, fixed afterwards) and on ES
 (2516 passed, 103 skipped); `test_shadow_clear.py`, `test_view_keys.py` and `test_text_frame_cost.py` are new.
+
+### Non-mesh shapes on the GL path (branch `gl-nonmesh-draw`, cut from `rendering-backends` at 66ab937d, 2026-11-23)
+
+The rule is that 30 per cent over WebGPU is extreme and 300 per cent is a blocker. The seven non-mesh shapes of the points, lines and text scene
+(a point set, a line set, five two-line texts) cost 47 to 65 microseconds each through `Shape.Render`, 0.4 ms of a 1.2 ms frame, against 4 microseconds
+for a WebGPU draw.
+
+Python calls for each non-mesh shape a frame (cProfile, 40 frames, the difference between the scene with and without 50 shapes of one kind, 100 for text):
+
+| Shape | before | after |
+|---|---|---|
+| line set | 355 | 70 |
+| point set | 435 | 72 |
+| text, two lines | 510 | 93 |
+
+The calls were the ones a mesh made before its record: `Shape._render_shader` (forget the draw state, solid colour, fill style, `configure_look` and its 14 uniforms
+set for a program the draw then left), the geometry's `render` (a program switch to the point, line or unlit program and back, `set_matrices` on both, the
+point size, the colour, a texture probe and an unbind, the buffer and vertex array found again, the blend set and put back) and, for text, the layout (`font.layout`,
+an atlas lookup for each line, the key of the kept buffers made from every line's place, `bind_coverage` and its three alpha uniforms, `release_coverage`, a vertex array
+found through `bind_geometry` for each page). Both buffers of a point set and a line set were kept on the node and not for each context, so a node drawn in two
+contexts drew from the buffer of the first (GL error in the second).
+
+What was found, in the order it was removed. Each is one commit with its tests.
+
+1. Points and lines draw from a record (`passes/selfdraw.py`). The geometry makes it (`ownDraw`), the shape's `ShapeDraw` keeps it, and the pass plans it with the
+   meshes of the opaque run and, with `own_only`, in the blended run. A draw binds the program where it is not bound, sets the uniforms of its `OwnState` (one object for
+   each distinct set of values) where the program holds another, writes the run's matrices row, binds the vertex array and draws. The point-size and blend state is entered once
+   for a run of point draws and the lit program is bound again once, when a mesh follows or the run ends. The buffers are kept in the context's cache and uploaded again,
+   into the same buffer, when a field changes. 355 to 70 and 435 to 72 Python calls a shape.
+2. Text draws from a record (`passes/textdraw.py`). It keeps the layout for the pixel em the text is drawn at, asks the atlas to keep the pages of its lines
+   (`SnippetAtlas.lease` and `renew`) instead of finding each line, keeps the vertex array and draw of each page, and follows the font's compile through its holder.
+   The look is set up from the shape's record with the alpha mode blended and the page as the only map, so a text is one `DrawState` and a run of texts sets the
+   uniforms once. 510 to 93 Python calls a text.
+
+CPU and wait in ms, 1280 by 720, median and least of 7 alternated processes under the bench lock. Base is `66ab937d`, commit 1 is points and lines,
+now is this branch, WebGPU is the Vulkan adapter. The machine was running two whole suites, so the figures are for this load.
+
+| Scene, camera | base | commit 1 | now | WebGPU Vulkan | CPU now / WebGPU |
+|---|---|---|---|---|---|
+| points, lines, text (extras), still | 1.35, 0.33 (1.31, 0.24) | 1.32, 0.40 (1.28, 0.26) | 1.04, 0.26 (0.92, 0.23) | 1.09, 0.17 (1.07, 0.16) | 0.95 |
+| extras, moving | 1.72, 0.77 (1.56, 0.28) | 1.63, 0.90 (1.50, 0.45) | 1.29, 0.44 (1.21, 0.27) | 1.07, 0.19 (1.06, 0.17) | 1.21 |
+| 100 texts of two lines, still | 7.91, 1.70 (7.33, 1.14) | 7.94, 1.78 (7.60, 1.22) | 2.61, 1.78 (2.16, 1.45) | 4.77, 1.07 (4.20, 0.89) | 0.55 |
+| 100 texts, moving | 7.98, 1.67 (7.37, 1.33) | 8.45, 1.64 (7.95, 1.53) | 2.84, 1.55 (2.54, 1.06) | 6.22, 1.14 (4.85, 0.95) | 0.46 |
+| 50 line sets of 100 segments, still | 2.28, 1.09 (1.98, 0.67) | 0.93, 0.29 (0.87, 0.25) | 0.91, 0.28 (0.88, 0.22) | 1.24, 0.26 (1.21, 0.22) | 0.73 |
+| 50 line sets, moving | 2.81, 1.28 (2.42, 1.04) | 1.18, 0.31 (1.12, 0.26) | 1.21, 0.52 (1.15, 0.29) | 1.24, 0.24 (1.23, 0.22) | 0.98 |
+| 50 point sets of 1000, still | 2.88, 0.91 (2.34, 0.75) | 0.94, 0.28 (0.90, 0.21) | 0.93, 0.23 (0.92, 0.21) | 1.25, 0.35 (1.20, 0.26) | 0.74 |
+| 50 point sets, moving | 2.94, 1.10 (2.67, 0.96) | 1.19, 0.37 (1.16, 0.29) | 1.23, 0.45 (1.16, 0.25) | 1.25, 0.27 (1.21, 0.23) | 0.98 |
+| mixed (20 point sets, 20 line sets, 40 texts), still | 5.70, 1.81 (5.07, 1.33) | 4.58, 1.55 (4.40, 1.44) | 1.92, 1.21 (1.50, 0.76) | 2.84, 1.22 (2.60, 0.94) | 0.68 |
+| mixed, moving | 6.07, 1.14 (5.37, 0.92) | 4.73, 1.07 (4.24, 0.92) | 2.25, 0.88 (1.93, 0.84) | 3.05, 0.96 (2.63, 0.66) | 0.74 |
+
+Each scene is the 150 spheres and floor of the earlier tables with no shadows, plus the shapes named.
+
+Against the target (CPU within 20 per cent in the extras scene, 30 per cent in the larger ones):
+
+- The larger scenes are 0.46 to 0.98 of WebGPU's CPU. The extras scene is 0.95 still and 1.21 (least 1.14) with a moving camera.
+- The 0.22 ms by which the moving extras frame is longer than WebGPU's is the moving camera's cost with no non-mesh shape in the scene: the 150 spheres and floor alone
+  take 0.85 ms moving against 0.64 still on GL and 0.78 against 0.79 on WebGPU (the walk's culling, `renderSet`, the opaque order and the instance matrices, 0.2 to 0.3 ms).
+- Wait is within 30 per cent of WebGPU's in the line and point scenes (0.28 against 0.26, 0.23 against 0.35 still). A scene of texts waits 1.78 ms against 1.07 for 100 texts.
+  The same texts sharing one `Appearance` wait 1.05 (three alternated processes), so the 0.7 ms is the 100 material blocks bound one after another: each text has a
+  material object of its own, so each draw makes one `glBindBufferBase`, 6 to 7 microseconds of wait each. The extras scene's wait is 0.26 against 0.17 (least 0.23 against 0.16).
+
+What was not built, and why:
+
+- The quads of every text in one buffer and one draw for each page. Texts differ in their material block, which a draw binds as one buffer, so a draw can hold only the
+  texts of one material object. The 100 texts of the scene have 100 of them. The per-text CPU is now 20 microseconds against WebGPU's 40, and the wait follows the number
+  of blocks bound. A block pool keyed on the packed values, so that equal materials bind one buffer, serves the texts and every other shape; it changes how a block is repacked
+  on a live edit and how a buffer is deleted, and is the maintainer's decision.
+- A text with `ScreenFontStyle` and a text of another format draw through `Text.render`. Neither is a record.
+
+Decisions for the maintainer:
+
+- `PointSet` and `IndexedLineSet` keep their buffers in the context's cache, for each context. Before, a node drawn in a second context drew from a buffer made in the first.
+- A point draw no longer unbinds texture unit 0 (the lightmap unit) before drawing; the point program samples no texture there unless `hasTexture` is set, which the lit pass never sets.
+- `draws.multi_draw_arrays` takes arrays as well as sequences.
+
+Tests run: the files of every site touched and the list in the brief on desktop (2112 passed, 9 skipped) and on ES (1994 passed, 124 skipped);
+`test_self_draw.py` is new (picture identity with records off and on for every kind of point set, line set and text, one edit for each input of the records, a still frame, Python calls
+a shape and scaling at n and 4n, a node drawn in two contexts) and `test_snippet_atlas.py` gained the lease.
 
 ## Spikes (phase 0)
 

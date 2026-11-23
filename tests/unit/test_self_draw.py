@@ -222,3 +222,141 @@ def test_the_buffers_of_a_point_set_belong_to_the_context_that_drew_it():
         assert np.array_equal(picture, _frame(second, True))
         assert shapedraw.draw_of(second, scene[0].children[0], lambda shape: None) is not None
 
+
+# -- text ------------------------------------------------------------------------------
+
+def _text(strings, x, y, size=0.4, screen=False, **style):
+    fonts = basenodes.ScreenFontStyle(pointSize=size, **style) if screen else basenodes.FontStyle(size=size, **style)
+    return _placed(x, y, -3, basenodes.Shape(
+        geometry=basenodes.Text(string=list(strings), fontStyle=fonts),
+        appearance=_look((1.0, 0.9, 0.3), emissiveColor=(0.1, 0.1, 0.05))))
+
+
+def _labels(screen=True):
+    """Texts of several styles between meshes, in view, and a screen-space one the record leaves to ``Text.render``"""
+    found = [
+        basenodes.DirectionalLight(direction=(-0.4, -1, -0.5)),
+        _placed(-1.2, -0.9, -3, basenodes.Shape(geometry=basenodes.Sphere(radius=0.3), appearance=_look((0.8, 0.2, 0.1)))),
+        _text(['plain', 'two lines'], -1.5, 0.9),
+        _text(['centred', 'and wider'], 0.0, 0.9, justify=['MIDDLE', 'MIDDLE']),
+        _text(['right'], 1.5, 0.9, justify=['END']),
+        _text(['spaced', 'lines'], -1.5, -0.2, spacing=1.6),
+        _text(['large'], 0.2, -0.2, size=0.8),
+        _text(['bold'], 1.4, -0.2, style='BOLD'),
+        _text(['italic'], 1.4, -0.7, style='ITALIC'),
+        _placed(0.8, -0.9, -3, basenodes.Shape(geometry=basenodes.Box(size=(0.4, 0.4, 0.4)), appearance=_look((0.1, 0.4, 0.9)))),
+    ]
+    if screen:
+        found.append(_text(['screen'], -0.5, -0.9, size=12, screen=True))
+    return found
+
+
+def test_every_style_of_text_is_drawn_as_it_is_without_records():
+    with scene_context(_labels(), size=(200, 150), instancing=False) as context:
+        slow = _frame(context, False)
+        fast = _frame(context, True)
+    assert slow.std() > 5
+    assert np.array_equal(slow, fast)
+
+
+def test_text_is_not_drawn_through_shape_render_transparent(monkeypatch):
+    with scene_context(_labels(), size=(96, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+        asked = counting(monkeypatch, Shape, 'RenderTransparent')
+        context.OnDraw(force=1)
+        assert len(asked) == 1       # the screen-space text
+        context.contextDefinition.shapeRecords = False
+        context.OnDraw(force=1)
+        assert len(asked) == 1 + 8
+
+
+def test_the_layout_of_a_text_is_kept_while_nothing_it_was_made_from_changes(monkeypatch):
+    from OpenGLContext.scenegraph.text import pillowfont
+    with scene_context(_labels(screen=False), size=(256, 256), instancing=False) as context:
+        platform = context.getViewPlatform()
+        platform.position = (0.0, 0.0, 4.0)
+        for _ in range(3):
+            context.OnDraw(force=1)
+        laid = counting(monkeypatch, pillowfont.PillowTextFont, 'layout')
+        placed = counting(monkeypatch, pillowfont.TextAtlas, 'snippet')
+        context.OnDraw(force=1)
+        assert not laid and not placed
+        platform.position = (0.0, 0.0, 12.0)         # far enough that the pixel em steps down
+        context.OnDraw(force=1)
+        assert laid and placed
+        laid.clear()
+        context.OnDraw(force=1)
+        assert not laid
+
+
+def test_the_record_follows_every_input_of_a_text():
+    fonts = basenodes.FontStyle(size=0.4)
+    text = basenodes.Text(string=['one', 'two'], fontStyle=fonts)
+    look = _look((1.0, 0.9, 0.3))
+    shape = basenodes.Shape(geometry=text, appearance=look)
+    with scene_context([_placed(-1.0, 0, -3, shape)], size=(120, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+        edits = {
+            'text.string': lambda: setattr(text, 'string', ['three', 'four', 'five']),
+            'fontStyle.size': lambda: setattr(fonts, 'size', 0.7),
+            'fontStyle.justify': lambda: setattr(fonts, 'justify', ['MIDDLE', 'MIDDLE']),
+            'fontStyle.spacing': lambda: setattr(fonts, 'spacing', 2.0),
+            'fontStyle.topToBottom': lambda: setattr(fonts, 'topToBottom', False),
+            'fontStyle.style': lambda: setattr(fonts, 'style', 'BOLD'),
+            'material.diffuseColor': lambda: setattr(look.material, 'diffuseColor', (0.1, 0.2, 1.0)),
+            'material.transparency': lambda: setattr(look.material, 'transparency', 0.5),
+            'text.fontStyle': lambda: setattr(text, 'fontStyle', basenodes.FontStyle(size=0.3, style='ITALIC')),
+            'shape.geometry': lambda: setattr(shape, 'geometry', basenodes.Text(string=['new'])),
+        }
+
+        def answer(records):
+            def ask():
+                return _frame(context, records)
+            return ask
+
+        check_memo_inputs(answer(True), edits, fresh=answer(False), same=np.array_equal)
+
+
+def _legends(count):
+    shapes = []
+    for index in range(count):
+        shapes.append(_text(['text %d' % index, 'second'], (index % 10) * 1.0 - 4.5, 2.0 - (index // 10) * 0.6, size=0.3))
+    return [basenodes.DirectionalLight(direction=(-0.4, -1, -0.5))] + shapes
+
+
+def test_a_text_costs_a_bounded_number_of_python_calls_a_frame():
+    sizes = {}
+
+    def prepare(n):
+        context_manager = scene_context(_legends(n), size=(96, 96), instancing=False)
+        context = context_manager.__enter__()
+        prepare.managers.append(context_manager)
+        for _ in range(3):
+            context.OnDraw(force=1)
+
+        def work():
+            sizes[n] = _python_calls(lambda: context.OnDraw(force=1))
+            return sizes[n]
+        return work
+
+    prepare.managers = []
+    try:
+        check_scaling(prepare, n=20, most=4.4, measure='count')
+    finally:
+        for manager in reversed(prepare.managers):
+            manager.__exit__(None, None, None)
+    per_text = (sizes[80] - sizes[20]) / 60.0
+    assert per_text <= 80, 'a text costs %.1f Python calls a frame' % per_text
+
+
+def test_a_still_frame_of_texts_makes_and_uploads_nothing():
+    with scene_context(_legends(30), size=(96, 96), instancing=False) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        names = ('glDrawArrays', 'glBufferData', 'glGenBuffers', 'glGenVertexArrays', 'glTexSubImage2D', 'glTexImage2D')
+        with counting_gl(names) as work:
+            context.OnDraw(force=1)
+    calls = work.calls
+    assert not (calls['glBufferData'] or calls['glGenBuffers'] or calls['glGenVertexArrays']
+                or calls['glTexSubImage2D'] or calls['glTexImage2D'])
+    assert calls['glDrawArrays'] >= 30

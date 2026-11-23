@@ -785,6 +785,11 @@ those matrix objects reads its rows, and makes none of the NumPy conversion or t
 matrix with no record; the upload is the program's own call with the row. A frame whose shapes are drawn by
 instanced groups makes no per-shape ``set_matrices`` call and builds no records.
 
+A draw of a point set, a line set or a text of the lit pass (:ref:`shape-records`) writes the model-view row of the
+run's ``DrawRecords`` with the program's own matrix call and makes no ``set_matrices`` call. The multi-draw verb
+``draws.multi_draw_arrays(topology, firsts, counts)`` takes sequences or arrays of integers; a record keeps its ranges
+as ``int32`` arrays, which the GL backend passes to ``glMultiDrawArrays`` as they are.
+
 The programs' per-draw uniforms are set one at a time through the setters of the frame's backend,
 ``program.setters.int``, ``.float``, ``.vec2`` to ``.vec4`` and ``.mat3``, ``.mat4``, which ``begin_frame``
 takes from the backend once; before a frame begins they find the backend at each call.

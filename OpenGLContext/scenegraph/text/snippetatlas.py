@@ -9,7 +9,7 @@ current frame is never cleared, and the atlas takes another page instead.
 """
 from __future__ import annotations
 
-from collections.abc import Hashable
+from collections.abc import Hashable, Iterable
 from typing import Any, NamedTuple, Optional
 
 __all__ = ['Placement', 'SnippetAtlas']
@@ -85,6 +85,23 @@ class SnippetAtlas:
         if found is not None:
             self._pages[found.page].used = self.frame
         return found
+
+    def lease(self, pages: Iterable[int]) -> tuple[tuple[int, Any], ...]:
+        """The pages ``pages`` as they are now, for :meth:`renew` to find again"""
+        return tuple((index, self._pages[index]) for index in sorted(set(pages)))
+
+    def renew(self, lease: tuple[tuple[int, Any], ...]) -> bool:
+        """Mark the pages of ``lease`` used this frame; False where one has been cleared since, which took its snippets
+
+        A layout kept from earlier frames asks this in place of :meth:`find` for each of its snippets:
+        a page is cleared whole, so the snippets on a page that is still the one leased are where they were.
+        """
+        for index, page in lease:
+            if self._pages[index] is not page:
+                return False
+        for _index, page in lease:
+            page.used = self.frame
+        return True
 
     def payload(self, key: Hashable) -> Any:
         """What was placed with the snippet `key`; None where it is not placed"""

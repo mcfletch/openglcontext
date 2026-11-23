@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 from collections import OrderedDict
+from collections.abc import Iterable
 from typing import Any, Optional
 
 import numpy as np
@@ -57,6 +58,11 @@ class _Drawn:
         self.page = page
         self.count = count
         self.buffers = buffers
+        #: What a draw from a record makes of it (:mod:`OpenGLContext.passes.textdraw`): the arrays, the draw and the programs it was checked against.
+        self.arrays: Any = None
+        self.draw_call: Any = None
+        self.vertex_array: Any = None
+        self.checked: set[Any] = set()
 
 
 class TextAtlas:
@@ -74,6 +80,14 @@ class TextAtlas:
         if frame is not None and frame != self._frame:
             self._frame = frame
             self.packing.tick()
+
+    def lease(self, pages: Iterable[int]) -> tuple[tuple[int, Any], ...]:
+        """The atlas pages `pages` as they are now, for :meth:`renew`"""
+        return self.packing.lease(pages)
+
+    def renew(self, lease: tuple[tuple[int, Any], ...]) -> bool:
+        """Mark the leased pages used in this frame; False where one was cleared since"""
+        return self.packing.renew(lease)
 
     def snippet(self, face: pillowtext.Face, text: str, em: float
                 ) -> Optional[tuple[Placement, Any]]:
@@ -189,11 +203,7 @@ class PillowTextFont(font.Font):
         frame = getattr(getattr(mode, 'frameState', None), 'number', None)
         atlas.begin(frame)
         em = pillowtext.em_pixels(self._on_screen(mode) * self.size)
-        placed = []
-        for line, x, y in self.layout(lines, fontStyle, mode=mode):
-            found = atlas.snippet(self.face, line.base, em)
-            if found is not None:
-                placed.append((found[0], found[1], x, y))
+        placed = self.placed(atlas, lines, fontStyle, em, mode)
         if not placed:
             return 1
         visible = getattr(mode, 'visible', True)
@@ -207,6 +217,21 @@ class PillowTextFont(font.Font):
         if visible:
             shader.release_coverage()
         return 1
+
+    def placed(self, atlas: TextAtlas, lines: Any, fontStyle: Any, em: float, mode: Any
+               ) -> list[tuple[Placement, Any, float, float]]:
+        """Each of `lines` with ink, as `(place in the atlas, ink box in ems, x, y)`, drawn into the atlas at an `em` pixel em where it is not there"""
+        found = []
+        for line, x, y in self.layout(lines, fontStyle, mode=mode):
+            snippet = atlas.snippet(self.face, line.base, em)
+            if snippet is not None:
+                found.append((snippet[0], snippet[1], x, y))
+        return found
+
+    def drawn_pages(self, atlas: TextAtlas, lines: Any, fontStyle: Any, em: float, mode: Any) -> list[_Drawn]:
+        """The quads of `lines` laid out by `fontStyle` at an `em` pixel em, for each atlas page they are on; none for lines with no ink"""
+        placed = self.placed(atlas, lines, fontStyle, em, mode)
+        return self._buffers(atlas, placed) if placed else []
 
     def _draw_fixed(self, atlas: TextAtlas, placed: list[tuple[Placement, Any, float, float]],
                     visible: bool) -> None:
@@ -235,6 +260,16 @@ class PillowTextFont(font.Font):
                     atlas.textures[0].unbind()
                 resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
 
+    @staticmethod
+    def on_screen_in_run(records: Any, row: int, projection: Any, height: float) -> float:
+        """Pixels per unit of the node's coordinates at its origin, for the draw that is the `row` of the run's `records`
+
+        The draws of the run share one product for their size on screen.
+        """
+        table = records.derived('pixels_per_unit', (projection, height), functools.partial(
+            pillowtext.pixels_per_unit_stack, records.exact, projection, height))
+        return float(table[row])
+
     def _on_screen(self, mode: Any) -> float:
         """Pixels per unit of the node's coordinates at its origin"""
         viewport = getattr(mode, 'getViewport', None)
@@ -244,10 +279,7 @@ class PillowTextFont(font.Font):
             records = getattr(getattr(mode, 'shader_program', None), '_draw_records', None)
             row = None if records is None else records.row_of(mode.matrix)
             if records is not None and row is not None:
-                # The draws of the run share one product for their size on screen.
-                table = records.derived('pixels_per_unit', (projection, height), functools.partial(
-                    pillowtext.pixels_per_unit_stack, records.exact, projection, height))
-                return float(table[row])
+                return self.on_screen_in_run(records, row, projection, height)
             return pillowtext.pixels_per_unit(mode.matrix, projection, height)
         # The fixed-function stacks; read back column by column, which is
         # the engine's row-vector order

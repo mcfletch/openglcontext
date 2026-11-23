@@ -80,6 +80,14 @@ class Text( basenodes.Text ):
             with screen_space( mode ):
                 return font.render( lines, fontStyle=style, mode=mode )
         return font.render( lines, fontStyle=style, mode=mode )
+    def ownDraw( self, shape: Any, mode: Any, draw: Any ) -> Any:
+        """What the lit pass draws this text from, for `shape` with the record `draw`; None where it draws the text through :meth:`render`
+
+        See :mod:`OpenGLContext.passes.textdraw`.
+        """
+        from OpenGLContext.passes import textdraw  # noqa: PLC0415 the passes import the scenegraph
+        return textdraw.text_draw( self, shape, mode, draw )
+
     def compile( self, mode: Any = None ) -> tuple[Any, Any, Any]:
         """Compile the text node to provider, font, lines-set"""
         value = '\n'.join( self.string )

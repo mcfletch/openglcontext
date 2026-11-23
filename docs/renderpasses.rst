@@ -642,7 +642,7 @@ those, is drawn through ``Shape.Render``. The first shape each lit program draws
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
 
-A shape whose geometry draws itself, such as text, is set up from its record (``ShapeDrawMixin.configure_look``) and then
+A shape whose geometry draws itself and that has no record of its own is set up from its record (``ShapeDrawMixin.configure_look``) and then
 draws through its geometry.
 
 A point set and a line set draw from a record of their own (:mod:`OpenGLContext.passes.selfdraw`), which the geometry makes
@@ -656,6 +656,15 @@ vertex shader, and the blend that points are drawn with in the opaque run, are e
 point draws and left when a draw of another kind follows. The lit program is bound again when a mesh follows or the run
 ends. Blended point and line sets draw this way in the blended run as well. The vertex buffers of both are kept for
 each context in its cache and uploaded again, into the same buffer, only when the coordinate, colour or index fields change.
+
+A text of the ``texture`` font draws from a record of the same kind (:mod:`OpenGLContext.passes.textdraw`) through the lit
+program, in the blended run. Its draw sets the program up from the shape's look with the alpha mode blended and the atlas page
+as the only map, binds the page where the unit does not hold it, binds the vertex array of the page's quads and draws. The
+material's own maps are set up again when a draw that is not text follows or the run ends. :doc:`text` describes the layout the record keeps.
+
+``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
+either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
+that order is kept with the record set.
 
 .. _pass-resources:
 
