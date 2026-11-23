@@ -35,7 +35,7 @@ __all__ = [
 MAX_SHADOW_LIGHTS = 4
 MAX_CASCADES = 4
 
-#: Cascades a directional light has where none are asked for; GL adapts the count to the frame rate.
+#: The most cascades the frame rate gives a directional light (:mod:`~OpenGLContext.passes.shadowcascades`); a device that reports no video memory gets this many on GL as well.
 DEFAULT_CASCADES = 2
 
 #: The side of a shadow map in texels, as the GL pass's default.

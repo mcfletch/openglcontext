@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_source
@@ -761,6 +761,8 @@ class WebGPUPass:
         #: The shadow maps' depth passes the last frame encoded; a map that is as it was drawn is not drawn again.
         self.shadow_passes_drawn = 0
         self._shadow_memory = webgpushadow.ShadowMemory()
+        #: The count of cascades the frame rate allows a directional light that no definition pins.
+        self._cascade_count = shadowcascades.CascadeCount()
         #: The crowds of the last frame's shapes as columns, which a frame with the same shapes in the same state draws from.
         self._crowd_rows = webgpucrowd.CrowdRows()
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
@@ -2080,11 +2082,10 @@ class WebGPUPass:
             return
         memory = self._shadow_memory
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
-        cascades = int(renderoptions.number(
-            context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        cascades = self.shadow_cascades(context)
         soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
         distance = renderoptions.number(context, 'shadowDistance', 0.0)
-        settings = (resolution, cascades or webgpushadow.DEFAULT_CASCADES, soft, distance, self.instancing_enabled(), self.instance_minimum())
+        settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum())
         lit_by = self.shadow_lamps(lamps, casting, model_view, projection, settings)
         made_of = self.shadow_casters(planned)
         kept = memory.last
@@ -2127,6 +2128,17 @@ class WebGPUPass:
         planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
         self.shadow_layer_draws(planned, plan, crowd_boxes, made)
         planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def shadow_cascades(self, context: Any) -> int:
+        """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
+
+        The frame rate may add a second cascade; the GL pass adds a third and a fourth where the device says it has the memory, which a WebGPU device does not say.
+        """
+        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        if pinned:
+            return max(1, min(pinned, webgpushadow.MAX_CASCADES))
+        counter = getattr(context, 'frameCounter', None)
+        return self._cascade_count.next(counter.recentFps() if counter is not None else 0.0, webgpushadow.DEFAULT_CASCADES)
 
     def shadow_textures(self, plan: webgpushadow.ShadowPlan) -> tuple[rhi.Texture, rhi.Texture]:
         """The depth array of the plan's maps and the one of its cubes, made where they are not there."""

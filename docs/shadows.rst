@@ -206,7 +206,10 @@ the casters (each one's mesh, world matrix and pose, a layer node's own key) and
 it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
 camera and shadow settings are those of the frame before fits and culls nothing and reuses the plan. A spot or point
 light's maps follow the casters and the light alone, so a camera that moves keeps them; a directional light's
-cascades are fitted to the camera and are drawn again where the fit changes. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
+cascades are fitted to the camera and are drawn again where the fit changes. The number of cascades of a directional light on WebGPU follows the frame rate by the rules the GL pass uses
+(``passes/shadowcascades.py``): one cascade, a second once the frame rate has been above 90 for 45 frames, one fewer as soon as it falls to 60 with no
+climbing for the next 600 frames, and no more than two, since a WebGPU device does not report its video memory. ``shadowCascades`` (or
+``OPENGLCONTEXT_SHADOW_CASCADES``) pins the count, up to four, as it does on GL. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
 or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
 in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 

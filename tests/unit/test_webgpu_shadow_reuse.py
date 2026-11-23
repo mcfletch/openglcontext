@@ -364,3 +364,33 @@ class TestAPosedCrowd:
         assert 0 in drawn and len(drawn) >= 3
         assert max(b - a for a, b in zip(drawn, drawn[1:], strict=False)) <= Crowd.BOUNDS_INTERVAL
         assert len(drawn) < len(passes), 'the frames between refreshes keep their maps'
+
+
+class TestTheCascadesTheFrameRateAllows:
+    def layers(self, context, frames, fps=None):
+        counts = []
+        for _ in range(frames):
+            if fps is not None:
+                context.frameCounter.recentFps = lambda: fps
+            drawn_image(context)
+            plan = context._webgpuPass._shadow_memory.last.plan if context._webgpuPass._shadow_memory.last else None
+            counts.append(0 if plan is None else len(plan.layers))
+        return counts
+
+    def test_a_definition_that_pins_the_count_gets_it_from_the_first_frame(self):
+        with scene_context(scenes.sun_shadow(), size=SIZE, api='webgpu', ibl='off', shadowCascades=3) as context:
+            assert self.layers(context, 2) == [3, 3]
+
+    def test_a_scene_nothing_pins_starts_with_one_cascade_and_gets_a_second_with_headroom(self):
+        from OpenGLContext.passes import shadowcascades
+
+        with scene_context(scenes.sun_shadow(), size=SIZE, api='webgpu', ibl='off') as context:
+            counts = self.layers(context, shadowcascades.UP_FRAMES + 3, fps=500.0)
+            assert counts[0] == 1 and counts[-1] == 2
+
+    def test_a_frame_rate_that_sags_takes_the_second_cascade_away(self):
+        from OpenGLContext.passes import shadowcascades
+
+        with scene_context(scenes.sun_shadow(), size=SIZE, api='webgpu', ibl='off') as context:
+            assert self.layers(context, shadowcascades.UP_FRAMES + 2, fps=500.0)[-1] == 2
+            assert self.layers(context, 2, fps=30.0)[-1] == 1

@@ -17,6 +17,7 @@ import os
 import logging
 from typing import TYPE_CHECKING, Any, Optional
 
+from OpenGLContext.passes import shadowcascades
 from OpenGLContext.passes.shadowmap import ShadowMapArray, ShadowMapCube, ShadowMapCubeArray
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
 from OpenGLContext.passes.disposal import PassResources
@@ -37,10 +38,10 @@ class _CascadeControllerMixin:
     _adaptive_cascades: int = 1     # current effective count (ramps up with headroom)
     _cascade_up_streak: int = 0
     _cascade_cooldown: int = 0      # frames to wait before probing upward again
-    _CASCADE_FPS_UP: float = 90.0   # need to be comfortably above 60 to add a cascade
-    _CASCADE_FPS_DOWN: float = 60.0 # drop a cascade the moment we fall to 60
-    _CASCADE_UP_FRAMES: int = 45    # sustain the headroom ~<1s before ramping up
-    _CASCADE_COOLDOWN: int = 600    # after shedding, don't re-probe for ~10s (no oscillation)
+    _CASCADE_FPS_UP: float = shadowcascades.FPS_UP
+    _CASCADE_FPS_DOWN: float = shadowcascades.FPS_DOWN
+    _CASCADE_UP_FRAMES: int = shadowcascades.UP_FRAMES
+    _CASCADE_COOLDOWN: int = shadowcascades.COOLDOWN
 
     def _vramCascadeCap(self) -> int:
         """Max cascades the GPU's VRAM budget allows (cascades are a premium)."""
