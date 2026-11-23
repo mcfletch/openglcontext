@@ -110,13 +110,24 @@ class DrawState:
     """The uniforms a draw leaves set that are neither its material block nor its maps
 
     One is made for each distinct set of values, so two draws that leave the program
-    alike hold the same object and a pass compares them with ``is``.
+    alike hold the same object and a pass compares them with ``is``. The values are
+    copied from the :class:`Look`, which holds the scene's material, appearance and maps:
+    the states are kept in a table that outlives every scene.
     """
 
-    __slots__ = ('borrowing', 'look', 'sampled', 'vertex_colors')
+    __slots__ = ('alpha', 'alpha_code', 'borrowing', 'channel', 'cutoff', 'fill', 'impostor', 'lightmap', 'mapping',
+                 'sampled', 'transmission', 'vertex_colors')
 
     def __init__(self, look: Look, sampled: int, borrowing: bool, vertex_colors: bool) -> None:
-        self.look = look
+        self.mapping = look.mapping
+        self.impostor = look.impostor
+        self.alpha = look.alpha
+        self.alpha_code = look.alpha_code
+        self.cutoff = look.cutoff
+        self.channel = look.channel
+        self.transmission = look.transmission
+        self.lightmap = look.lightmap
+        self.fill = look.fill
         self.sampled = sampled
         self.borrowing = borrowing
         self.vertex_colors = vertex_colors
@@ -591,20 +602,19 @@ class ShapeDrawMixin:
     def apply_draw_state(self, state: DrawState, tmode: str) -> None:
         """Set the uniforms ``state`` stands for, as a draw through ``Shape.Render`` leaves them"""
         from OpenGLContext.passes import pbrpass  # noqa: PLC0415 pbrpass imports this module
-        look = state.look
-        self.set_texture_mapping(look.mapping)
-        self.set_impostor(*look.impostor)
-        alpha, code, transmission = look.alpha, look.alpha_code, look.transmission
-        if look.channel:
+        self.set_texture_mapping(state.mapping)
+        self.set_impostor(*state.impostor)
+        alpha, code, transmission = state.alpha, state.alpha_code, state.transmission
+        if state.channel:
             if transmission > 0.0 and tmode == 'blend':
                 alpha, code, transmission = max(1.0 - transmission, pbrpass.GLASS_MIN_OPACITY), 2, 0.0
             elif tmode != 'full':
                 transmission = 0.0
-        self.set_fill_style(look.fill)
-        self.set_alpha(alpha, code, look.cutoff)
+        self.set_fill_style(state.fill)
+        self.set_alpha(alpha, code, state.cutoff)
         self.set_transmission(transmission)
-        if look.channel:
-            self.set_lightmap_strength(look.lightmap)
+        if state.channel:
+            self.set_lightmap_strength(state.lightmap)
         program = self.program
         self._set_uniform1i('materialTextures', state.sampled, program)
         self._set_uniform1i('brdfLUT', pbrpass.BORROWED_BRDF_UNIT if state.borrowing else pbrpass.IBL_UNITS['brdf'], program)

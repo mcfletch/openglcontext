@@ -407,3 +407,18 @@ def test_a_shape_that_draws_itself_is_freed_when_its_tile_leaves_the_scene(kind)
         assert gone() is None
         assert key not in context.cache
         assert key not in cache.CACHE
+
+
+def test_the_own_states_that_are_kept_hold_numbers_and_no_node_of_the_scene():
+    """The table of states outlives every scene, so a state's uniforms are values read from the nodes"""
+    from OpenGLContext.passes import selfdraw
+
+    def plain(value):
+        if isinstance(value, tuple):
+            return all(plain(each) for each in value)
+        return isinstance(value, (int, float, str))
+
+    with scene_context(_mixed(), size=(96, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+    assert selfdraw._STATES  # noqa: SLF001 the table under test
+    assert all(plain(state.uniforms) for state in selfdraw._STATES.values())  # noqa: SLF001 as above
