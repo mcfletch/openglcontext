@@ -300,7 +300,8 @@ def _sorts_by_view(appearance: Any) -> bool:
 BY_VIEW: Any = object()
 
 #: The sort key of every opaque shape that draws no texture of its own: the one object, so a run of
-#: records is known to be in order by a comparison of identities.
+#: records is known to be in order by a comparison of identities. Its lists are the type the keys of
+#: other shapes hold in those places, which a comparison of two keys needs, and are never changed.
 PLAIN_SORT_KEY: tuple[Any, ...] = (False, [], 0.0, [], None)
 
 _STATEFUL: dict[type, bool] = {}
