@@ -42,12 +42,12 @@ _VIEW_DIMENSION = {
 }
 
 
-#: The per-stage limits the lit surface's bind groups need beyond the 16 each WebGPU guarantees: the maps of a
-#: material, the extension array, the shadow and environment textures, the texture layers and the projectors' pictures.
+#: The per-stage limit on sampled textures that the lit surface's bind groups need beyond the 16 each WebGPU guarantees: the maps of a
+#: material, the extension array, the shadow and environment textures, the texture layers and the projectors' pictures.  Its 13 samplers
+#: fit the 16 a stage is guaranteed.
 STAGE_TEXTURES = 24
-STAGE_SAMPLERS = 20
 GUARANTEED_STAGE_LIMIT = 16
-_RAISED = {'max-sampled-textures-per-shader-stage': STAGE_TEXTURES, 'max-samplers-per-shader-stage': STAGE_SAMPLERS}
+_RAISED = {'max-sampled-textures-per-shader-stage': STAGE_TEXTURES}
 
 
 def _wanted_limits(available: Mapping[str, Any]) -> dict[str, int]:
@@ -432,6 +432,10 @@ class _Timer(rhi.GpuTimer):
         encoder.copy_buffer_to_buffer(self._resolved, 0, self._staging, 0, 16)
         self._tag = tag
         self.resolving = True
+
+    def cancel(self) -> None:
+        """Forget the resolve of a frame that was not submitted, so that the timer measures the next one."""
+        self.resolving = False
 
     def start(self) -> None:
         """Ask for the staging buffer to be mapped, which the GPU does when it has finished the frame."""
@@ -1006,6 +1010,12 @@ class WebGPUDevice(rhi.Device):
             self.wgpu.queue.submit([frame.encoder.finish()])
         except Exception as err:
             self._noting_loss(err)
+            # Nothing was submitted, so no timer is resolving and no staging buffer is being filled.
+            for timer in frame.timers:
+                timer.cancel()
+            for readback in frame.readbacks:
+                readback.release()
+            frame.timers, frame.readbacks = [], []
             raise
         for readback in frame.readbacks:
             readback.start()
@@ -1079,14 +1089,7 @@ class WebGPUDevice(rhi.Device):
         data = self.wgpu.queue.read_texture(
             {'texture': texture.wgpu, 'mip_level': level, 'origin': (x, y, layer)},
             {'bytes_per_row': width * pixel}, (width, height, 1))
-        if texture.format.endswith(('unorm', 'unorm-srgb')):
-            dtype: Any = np.uint8
-        elif texture.format.endswith('16float'):
-            dtype = np.float16
-        elif texture.format.endswith('uint'):
-            dtype = np.uint32
-        else:
-            dtype = np.float32
+        dtype = _dtype_of(texture.format)
         flat = np.frombuffer(data, dtype=dtype)
         shaped = flat.reshape(height, width, -1)
         return shaped.astype(np.float32) if dtype is np.float16 else shaped.copy()

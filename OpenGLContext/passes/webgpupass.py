@@ -62,7 +62,7 @@ import logging
 import os
 import collections
 import weakref
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, NamedTuple, Optional, Union, cast
 
 import numpy as np
@@ -477,7 +477,7 @@ class _PickBatch(NamedTuple):
     projection: np.ndarray
     viewport: tuple[int, int, int, int]
     #: For a frame of several parts, each part with its camera's model-view and projection, bottom first.
-    parts: list[tuple[webgpuparts.Part, np.ndarray, np.ndarray]] = []
+    parts: Sequence[tuple[webgpuparts.Part, np.ndarray, np.ndarray]] = ()
 
 
 class _Found:
@@ -1317,7 +1317,7 @@ class WebGPUPass:
                 self, event, [path] if path else [[]], x, y, depth, *matrices, layer)
 
     @staticmethod
-    def resolve_pick(parts: list[tuple[webgpuparts.Part, np.ndarray, np.ndarray]], point: tuple[int, int], path: Any,
+    def resolve_pick(parts: Sequence[tuple[webgpuparts.Part, np.ndarray, np.ndarray]], point: tuple[int, int], path: Any,
                      depth: float) -> tuple[float, tuple[Any, Any, Any], Any]:
         """``(depth, (model-view, projection, rectangle), layer)`` a pick at ``point`` is resolved through.
 

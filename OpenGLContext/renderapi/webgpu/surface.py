@@ -11,7 +11,7 @@ answers them stands in for the native window's, which ``tests/unit/test_webgpu_s
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
 from OpenGLContext.renderapi import rhi
@@ -23,6 +23,20 @@ __all__ = ['WgpuSurface']
 
 #: A surface every platform offers: the formats wgpu guarantees, and the one present mode that waits for the refresh.
 _GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo',))
+
+
+def vsync_for(present_mode: str, supported: Sequence[str]) -> bool:
+    """The ``vsync`` flag with which wgpu-py picks ``present_mode`` among the ``supported`` modes.
+
+    wgpu-py has no present mode argument.  With the flag set it takes the first of ``fifo``, ``mailbox`` that the surface
+    supports, and with it clear the first of ``immediate``, ``mailbox``, ``fifo``.  A mode neither picks gets the flag
+    that matches how the mode behaves: ``immediate`` does not wait for the refresh and the others do.
+    """
+    for flag, preferred in ((True, ('fifo', 'mailbox')), (False, ('immediate', 'mailbox', 'fifo'))):
+        chosen = next((mode for mode in preferred if mode in supported), supported[0] if supported else 'fifo')
+        if chosen == present_mode:
+            return flag
+    return present_mode != 'immediate'
 
 
 class WgpuSurface(rhi.Surface):
@@ -46,7 +60,7 @@ class WgpuSurface(rhi.Surface):
 
     def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
         # wgpu-py chooses a mode from this flag and the surface's capabilities at configure time.
-        self._info['vsync'] = present_mode != 'immediate'
+        self._info['vsync'] = vsync_for(present_mode, self.capabilities().present_modes)
         self._context._present_info['vsync'] = self._info['vsync']  # noqa: SLF001 the flag is read from the context's own copy
         self._size = (int(size[0]), int(size[1]))
         self._context.set_physical_size(*self._size)

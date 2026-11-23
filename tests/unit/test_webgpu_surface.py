@@ -146,6 +146,17 @@ class TestTheSurface:
         surface.configure('rgba8unorm', (16, 16), 'fifo')
         assert [found[1]['vsync'] for found in context.configurations] == [False, True, True]
 
+    def test_the_flag_makes_wgpu_pick_the_mode_that_was_asked_for(self, device):
+        surface, context = surface_over(device, modes=('fifo', 'mailbox'))
+        surface.configure('rgba8unorm', (16, 16), 'mailbox')
+        surface.configure('rgba8unorm', (16, 16), 'fifo')
+        assert [found[1]['vsync'] for found in context.configurations] == [False, True]
+
+    def test_immediate_is_picked_by_the_flag_that_does_not_wait(self, device):
+        surface, context = surface_over(device, modes=('fifo', 'mailbox', 'immediate'))
+        surface.configure('rgba8unorm', (16, 16), 'immediate')
+        assert [found[1]['vsync'] for found in context.configurations] == [False]
+
     def test_the_texture_it_hands_out_is_the_size_and_format_configured(self, device):
         surface, _context = surface_over(device)
         surface.configure('rgba8unorm', (40, 30), 'fifo')
@@ -278,3 +289,29 @@ class TestPresentingIntoIt:
         presenter, context = self.shown(device)
         presenter.close()
         assert context.unconfigured == 1
+
+
+class TestTheFlagForAMode:
+    """The rule wgpu-py applies, as :func:`~OpenGLContext.renderapi.webgpu.surface.vsync_for` mirrors it."""
+
+    @staticmethod
+    def picked(vsync, supported):
+        preferred = ('fifo', 'mailbox') if vsync else ('immediate', 'mailbox', 'fifo')
+        return next((mode for mode in preferred if mode in supported), supported[0])
+
+    @pytest.mark.parametrize('supported', [
+        ('fifo',), ('fifo', 'mailbox'), ('fifo', 'immediate'), ('fifo', 'mailbox', 'immediate'), ('mailbox', 'immediate'), ('mailbox',)])
+    def test_every_supported_mode_wgpu_can_pick_is_picked_by_its_flag(self, supported):
+        from OpenGLContext.renderapi.webgpu.surface import vsync_for
+
+        reachable = {self.picked(True, supported), self.picked(False, supported)}
+        for mode in reachable:
+            assert self.picked(vsync_for(mode, supported), supported) == mode
+
+    def test_a_mode_that_is_not_supported_is_the_flag_for_its_behaviour(self):
+        from OpenGLContext.renderapi.webgpu.surface import vsync_for
+
+        assert vsync_for('immediate', ('fifo',)) is False
+        assert vsync_for('mailbox', ('fifo',)) is True
+        assert vsync_for('fifo', ()) is True
+

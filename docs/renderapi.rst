@@ -1039,6 +1039,9 @@ and every map is drawn again.
 Texture memory: the pass knows the picture of a texture node by its shape and a 16 byte digest, and remakes the texture where either changes.  It holds no copy of the pixels, so
 the CPU memory of a scene's textures is the nodes' own.
 
+Present mode: ``WgpuSurface.configure`` sets the ``vsync`` flag with which wgpu-py picks the mode that was asked for (``fifo`` or ``mailbox`` with the flag set, ``immediate``, ``mailbox`` or
+``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
