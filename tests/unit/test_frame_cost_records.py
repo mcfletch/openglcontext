@@ -284,3 +284,77 @@ def test_shapes_drawn_alone_are_ordered_by_program_from_the_walk_and_kept_while_
         scene[3].children[0].appearance.material.transmission = 0.5     # the one sphere every transform shares
         context.OnDraw(force=1)
         assert len(order) == 2
+
+
+def test_the_records_of_several_views_are_each_answered_again_while_the_views_alternate():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    views = [_eye_at(-1.0), _eye_at(-2.0), _eye_at(-3.0)]
+    first = [passing.renderSet(view, walk) for view in views]
+    again = [passing.renderSet(view, walk) for view in views]
+    assert all(one is other for one, other in zip(first, again))
+    assert [_described(records) for records in first] == [_fresh(passing, view, walk) for view in views]
+
+
+def test_records_made_for_another_walk_are_not_answered_for_this_one():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    records = passing.renderSet(_eye_at(-1.0), walk)
+    passing._walk = None  # noqa: SLF001 a walk made from nothing is another table
+    other = passing._walkPaths()  # noqa: SLF001 as above
+    assert other is not walk
+    assert passing.renderSet(_eye_at(-1.0), other) is not records
+
+
+def test_the_record_sets_kept_hold_no_more_than_a_bounded_number_of_records(monkeypatch):
+    from OpenGLContext.passes import _flat
+
+    monkeypatch.setattr(_flat, 'RECORD_MEMO_ROWS', 100)
+    passing = _pass([_box(index * 3.0) for index in range(40)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    for step in range(12):
+        passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
+    held = [len(entry[1]) for entry in passing._recordMemo.values()]  # noqa: SLF001 what is kept is what is measured
+    assert held and sum(held) <= 100
+
+
+def test_each_of_several_moving_views_reads_its_layout_from_the_frame_before():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    views = [(0, 0, 64, 64), (64, 0, 64, 64)]
+
+    def frame(step):
+        made = []
+        for viewport in views:
+            passing.viewport = viewport
+            made.append(passing.renderSet(_eye_at(-1.0 - step * 0.01), walk))
+        return made
+
+    frame(0)
+    first = frame(1)
+    layouts = dict(passing._layoutMemo)  # noqa: SLF001 what is kept is what is read
+    assert len(layouts) == 2
+    later = frame(2)
+    assert all(held is kept for held, kept in zip(layouts.values(), passing._layoutMemo.values()))  # noqa: SLF001 as above
+    assert all(one.rows is other.rows for one, other in zip(later, first))
+    alone = _pass([_box(index * 3.0) for index in range(6)])
+    expected = alone.renderSet(_eye_at(-1.0 - 2 * 0.01), alone._walkPaths())  # noqa: SLF001 as above
+    for records in later:
+        assert np.array_equal(records.stack, expected.stack)
+        assert [record[0] for record in records] == [record[0] for record in expected]
+
+
+def test_a_view_drawn_every_frame_keeps_its_layout_beside_a_view_whose_projection_changes_every_frame():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    passing.renderSet(_eye_at(-1.0), walk)
+    steady = list(passing._layoutMemo.values())  # noqa: SLF001 what is kept is what is read
+    assert len(steady) == 1
+    for step in range(1, 12):
+        passing.viewport = (64, 0, 64, 64)
+        passing.projection = np.diag([1.0 + step * 0.01, 1.0, 1.0, 1.0]).astype('f')
+        passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
+        passing.viewport = (0, 0, 64, 64)
+        passing.projection = np.eye(4, dtype='f')
+        passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
+        assert any(held is steady[0] for held in passing._layoutMemo.values())  # noqa: SLF001 as above

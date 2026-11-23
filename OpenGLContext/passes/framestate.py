@@ -31,7 +31,7 @@ _NUMBERS = itertools.count(1)
 class FrameState:
     """The state one frame shares among its stages."""
 
-    __slots__ = ('display', 'fogs', 'gathered', 'number', 'reach', 'refusesShare')
+    __slots__ = ('display', 'fogs', 'gathered', 'number')
 
     def __init__(self) -> None:
         #: This frame's place in the process's frames, counting from 1.
@@ -43,10 +43,3 @@ class FrameState:
         self.display: Any = None
         #: The fog the frame's layers are drawn in, by the layer drawn, once asked for.
         self.fogs: dict[Any, Any] = {}
-        #: Where each shape of the walk is and how far it reaches, the world
-        #: centres and radii of :func:`~OpenGLContext.passes.reflection.reach`,
-        #: once a mirror view has asked.
-        self.reach: Optional[tuple['np.ndarray', 'np.ndarray']] = None
-        #: Per path of the walk, whether a mirror view drawing it draws it
-        #: apart from a shared draw: 1 yes, 0 no, -1 not asked yet.
-        self.refusesShare: Optional['np.ndarray'] = None

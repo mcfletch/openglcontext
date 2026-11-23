@@ -1563,7 +1563,10 @@ for the half-float coefficients of degree 0 to 3, uploaded when a field
 changes; a sort linear in N (about 15 ms for a million splats) and an upload
 of 4 bytes a splat when the camera moves far enough to change the order;
 one instanced draw of four vertices a splat. A shadow map draws the cores
-without sorting.
+without sorting. The vertex stage evaluates the harmonics in the two vertices
+of the quad that carry its flat colour, and a draw of ``SEND_AT`` (4096)
+splats or more is sent to the GPU as soon as it is issued, so the GPU draws
+it while the CPU finishes the frame.
 
 A glTF primitive carrying ``KHR_gaussian_splatting`` is read as the same
 node, by ``Loader``, ``Inline`` and ``oglc-view`` alike, and
@@ -1687,6 +1690,11 @@ pixel the box covers, one texture read a sample, six more where a style
 reads normals. A still frame compiles and makes nothing. On a Radeon 8060S
 at 1280x720, a 512 x 512 x 230 scan filling the view takes about 2 ms
 unshaded and 8 ms through ``ShadedVolumeStyle``.
+
+The march clamps each sample half a texel inside the volume by the volume's size in the block
+(``uVoxels``) and does not ask the texture for its size at each sample, which on desktop GL is a
+fetch of its own. A ball of 128 voxels a side at 1280x720 takes 0.25 ms of GPU time unshaded, 0.32 ms shaded,
+0.38 ms tone mapped and 0.48 ms as a maximum projection.
 
 Where X_ITE 16.4.3's renders of Web3D's VolumeRendering examples differ:
 X_ITE lights the default style by the headlight, where the specification

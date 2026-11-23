@@ -317,3 +317,15 @@ def test_a_clear_voxel_stays_clear_unless_a_style_gives_opacity_of_its_own():
     assert not volumestyles.plan(data(x3d.BlendedVolumeStyle(
         voxels=grey_volume()))).clearStaysClear
     assert not volumestyles.plan(data(x3d.ProjectionVolumeStyle())).clearStaysClear
+
+
+@pytest.mark.parametrize('style', [None, x3d.ShadedVolumeStyle(lighting=True, material=x3d.Material())],
+                         ids=['default', 'shaded'])
+def test_the_march_reads_the_size_of_the_volume_from_the_block_and_never_from_the_texture(style):
+    """A texture asked for its size at every sample is a fetch each time, which the block's ``uVoxels`` answers."""
+    from OpenGLContext.passes import volumepass
+
+    _vertex, fragment = volumepass._source(volumestyles.plan(data(style)))
+    assert 'textureSize(uVolume' not in fragment
+    assert 'inside(uVolume' not in fragment and 'valueAt(uVolume' not in fragment
+    assert 'insideVolume(' in fragment

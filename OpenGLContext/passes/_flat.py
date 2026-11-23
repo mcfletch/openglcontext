@@ -274,6 +274,12 @@ def matrixHolder( path: Any ) -> Any:
     return None if found is None else found.get( _MATRIX_KEY )
 
 
+#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each. Together they keep at
+#: most :data:`RECORD_MEMO_ROWS` records, so a camera moving over a large scene holds the sets of a frame or two.
+RECORD_MEMOS = 6
+RECORD_MEMO_ROWS = 20000
+
+
 class _Layout( NamedTuple ):
     """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
 
@@ -397,15 +403,17 @@ class SGObserver( object ):
     _pointsBuffer: Optional[Any] = None
     #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
     _walk: Optional['WalkMemo'] = None
-    #: The last records :meth:`renderSet` made: the walk, the view, frustum and mask they were
-    #: made for, the records and the placements the frustum kept.
-    _recordMemo: Optional[tuple[GatheredPaths, tuple[Any, ...], 'RenderSet', dict[int, Any]]] = None
+    #: The last few records :meth:`renderSet` made, by the view, frustum and mask they were made for: the walk
+    #: they were made from, the records and the placements the frustum kept. A frame draws several views.
+    _recordMemo: Optional[dict[tuple[Any, ...], tuple[GatheredPaths, 'RenderSet', dict[int, Any]]]] = None
 
-    #: What the last record set was made of besides its modelviews, for the next frame whose frustum keeps the same paths.
-    _layoutMemo: Optional['_Layout'] = None
+    #: What the last record set of each view was made of besides its modelviews, by the mask, projection and viewport
+    #: of the view, for the next frame whose frustum keeps the same paths of the same walk.
+    _layoutMemo: Optional[dict[tuple[Any, ...], '_Layout']] = None
 
-    #: What the last opaque order was worked out from, besides the depths: the walk, the records' rows and blended flags, the skipped records and the program order.
-    _orderMemo: Optional[tuple[Any, ...]] = None
+    #: What the last opaque orders were worked out from, besides the depths: the walk, the records' rows and blended
+    #: flags, the skipped records and the program order. One for each of the last :data:`RECORD_MEMOS` record sets.
+    _orderMemo: Optional[list[tuple[Any, ...]]] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
@@ -2094,12 +2102,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if looks is None:
             return None
         group, moded, needs_id, needs_list = looks
-        held = self._orderMemo
         # A selection that does not say what its variants were made under is asked again.
         keyed = selection is None or hasattr( selection, 'order_key' )
         stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
-        if (keyed and held is not None and held[0] is walked and held[1] is toRender.rows
-                and held[2] is toRender.blended and held[3] == stamp):
+        held = None
+        if keyed and self._orderMemo is not None:
+            held = next( (each for each in self._orderMemo if each[0] is walked and each[1] is toRender.rows
+                          and each[2] is toRender.blended and each[3] == stamp), None )
+        if held is not None:
             positions, ranks = held[4], held[5]
         else:
             mask = ~toRender.blended
@@ -2118,7 +2128,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 ranks.append( self._firstSeenRank( table[needs_id[rows]] ) )
             ranks.append( moded[rows] )
             if keyed:
-                self._orderMemo = (walked, toRender.rows, toRender.blended, stamp, positions, ranks)
+                orders = self._orderMemo = [each for each in self._orderMemo or () if each[0] is walked][-(RECORD_MEMOS - 1):]
+                orders.append( (walked, toRender.rows, toRender.blended, stamp, positions, ranks) )
         keys = [-toRender.depths[positions], *ranks]
         wanted = positions[numpy.lexsort( keys )]
         listed = wanted.tolist()
@@ -2199,10 +2210,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                       None if among is None else asarray( among ).tobytes(),
                       None if projection is None else asarray( projection, 'd' ).tobytes(),
                       None if viewport is None else tuple( viewport ))
-            held = self._recordMemo
-            if held is not None and held[0] is gathered and held[1] == inputs:
-                self.visiblePlacements = held[3]
-                return cast( 'RenderSet', held[2] )
+            memos = self._recordMemo
+            held = None if memos is None else memos.get( inputs )
+            if memos is not None and held is not None and held[0] is gathered:
+                self.visiblePlacements = held[2]
+                memos[inputs] = memos.pop( inputs )
+                return held[1]
         drawing = gathered.drawing if among is None else gathered.drawing & among
         extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
         keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
@@ -2216,12 +2229,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # is single, so a scene far from the origin keeps its millimetres.
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
         toRender = RenderSet()
-        layout = self._layoutMemo
-        if (layout is not None and inputs is not None and layout.gathered is gathered
+        layouts = self._layoutMemo
+        layout = None if layouts is None or inputs is None else layouts.get( inputs[2:] )
+        if (layouts is not None and inputs is not None and layout is not None and layout.gathered is gathered
                 and layout.inputs == inputs[2:] and numpy.array_equal( layout.keep, keep )):
             # The frustum keeps the paths it kept, and every key is one a state holds: what the
             # records are made of other than their modelviews is what the frame before made.
             self.visiblePlacements = layout.seen
+            # The layouts that go first are those of views no frame has drawn lately.
+            layouts[inputs[2:]] = layouts.pop( inputs[2:] )
             stack = modelviews[layout.placed]
             toRender.extend( zip( layout.keys, list( stack ), *layout.columns ) )
             toRender.unbounded = layout.unbounded
@@ -2233,7 +2249,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             toRender.rows = layout.rows
             toRender.blended = layout.blended
             toRender.depths = stack[:, 3, 2]
-            self._recordMemo = (gathered, inputs, toRender, layout.seen)
+            self._keepRecords( inputs, gathered, toRender, layout.seen )
             return toRender
         unbounded = gathered.unbounded[keep]
         seen = self.visiblePlacements = {}
@@ -2306,11 +2322,47 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if inputs is not None and not dynamic:
             # Every key is one a state holds, and nothing is asked of a node or a zone, so these
             # records are what the same walk, view and frustum make again.
-            self._recordMemo = (gathered, inputs, toRender, seen)
+            self._keepRecords( inputs, gathered, toRender, seen )
             if not seen and not dropped:
-                self._layoutMemo = _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
-                                            toRender.unbounded, seen )
+                self._keepLayout( _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
+                                           toRender.unbounded, seen ) )
+            elif self._layoutMemo is not None:
+                # What this view's frustum keeps has a placement set a frame with the same paths would not have.
+                self._layoutMemo.pop( inputs[2:], None )
         return toRender
+
+    def _keepRecords( self, inputs: tuple[Any, ...], gathered: GatheredPaths, records: 'RenderSet', seen: dict[int, Any] ) -> None:
+        """Keep ``records``, made for ``inputs``, for the frame that asks for the same view
+
+        At most :data:`RECORD_MEMOS` sets are kept and :data:`RECORD_MEMO_ROWS` records between them, the oldest
+        going first, and none made from a walk other than ``gathered``.
+        """
+        memos = self._recordMemo
+        if memos is None:
+            memos = self._recordMemo = {}
+        memos.pop( inputs, None )
+        for stale in [key for key, held in memos.items() if held[0] is not gathered]:
+            del memos[stale]
+        while memos and (len( memos ) >= RECORD_MEMOS
+                         or sum( len( held[1] ) for held in memos.values() ) + len( records ) > RECORD_MEMO_ROWS):
+            del memos[next( iter( memos ) )]
+        memos[inputs] = (gathered, records, seen)
+
+    def _keepLayout( self, layout: '_Layout' ) -> None:
+        """Keep ``layout`` for the next frame of its view, which is the one with the same mask, projection and viewport
+
+        The layouts of the last :data:`RECORD_MEMOS` views are kept, :data:`RECORD_MEMO_ROWS` records between them.
+        """
+        layouts = self._layoutMemo
+        if layouts is None:
+            layouts = self._layoutMemo = {}
+        layouts.pop( layout.inputs, None )
+        for stale in [key for key, held in layouts.items() if held.gathered is not layout.gathered]:
+            del layouts[stale]
+        while layouts and (len( layouts ) >= RECORD_MEMOS
+                           or sum( len( held.keep ) for held in layouts.values() ) + len( layout.keep ) > RECORD_MEMO_ROWS):
+            del layouts[next( iter( layouts ) )]
+        layouts[layout.inputs] = layout
 
     @contextlib.contextmanager
     def drawingFrame( self ) -> Iterator[FrameState]:

@@ -294,6 +294,11 @@ Its limits, beside the reflections' own:
 - Transparent things -- particles, glass -- are not in the reflection.
 - A camera under the surface gets none: it is looking up through the water.
 
+A frame with water draws the mirror view into the reflection atlas first and sends it to the GPU before it records the
+viewer's view (:doc:`reflections`). On a Radeon 8060S at 1280 by 720, a 200 m lake seen to the horizon with three shapes on its
+far shore takes 1.98 ms a frame on GL, 1.61 ms of it CPU, and a 3 m wide river 1.56 ms. The same lake takes 1.49 ms
+on WebGPU and the river 1.51 ms.
+
 .. _media:
 
 Being in the water: media and volumes

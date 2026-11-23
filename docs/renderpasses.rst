@@ -584,15 +584,17 @@ What a frame keeps
 ``renderSet`` answers a ``RenderSet``, the list of records with what the walk knew about them. The same
 set is answered again while the walk table, the view matrix, the frustum planes, the layer mask, the
 projection and the viewport are the ones it was made for, and while every record's key is held by its
-state. A frame with a moved camera makes a new set from the walk's columns: the frustum test reads each
-box placed in world space (``frustum.place_boxes``, kept with the table) and tests it against the six planes
-in one product (``frustum.placed_boxes_outside``), and the keys are read from the table. A camera that moves
-and leaves the frustum keeping the same paths of the same walk, under the same layer mask, projection and
-viewport, makes its records from the frame before's keys, columns, sort order and walk rows
-(``FlatPass._layoutMemo``) and computes the modelviews, as one product over the kept world matrices, and the
-depths. A set holds its modelviews as one array (``RenderSet.stack``, row ``i`` the matrix of record ``i``): the
-windings, each instance group's matrices and the depths are read from it, and no list of per-record rows is
-stacked. A set holds
+state. The last six sets are kept, one for each view a frame draws: the viewer's view and a mirror's each
+find the set the frame before made for them. Together they keep at most 20,000 records (``RECORD_MEMO_ROWS``), so
+a moving camera over a large scene keeps the sets of a frame or two. A frame with a moved camera makes a new set from
+the walk's columns: the frustum test reads each box placed in world space (``frustum.place_boxes``, kept with the
+table) and tests it against the six planes in one product (``frustum.placed_boxes_outside``), and the keys are read
+from the table. A camera that moves and leaves the frustum keeping the same paths of the same walk, under the same
+layer mask, projection and viewport, makes its records from the frame before's keys, columns, sort order and walk rows
+(``FlatPass._layoutMemo``, one layout for each view, found by its mask, projection and viewport) and computes the
+modelviews, as one product over the kept world matrices, and the depths. A set holds its modelviews as one array
+(``RenderSet.stack``, row ``i`` the matrix of record ``i``): the windings, each instance group's matrices and the
+depths are read from it, and no list of per-record rows is stacked. A set holds
 what the stages after it work out from the records alone (``RenderSet.derive``, ``shapestate.derived``):
 the shapes that transmit or scatter, the opaque draw order and the nodes and windings the instance grouping
 is made from, and the camera-visible casters of the shadow pass with their points. The opaque order is one

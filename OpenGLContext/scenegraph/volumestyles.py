@@ -671,7 +671,7 @@ def _function(found: Plan, index: int) -> str:
         body = ['    VSample b = s;',
                 '    b.voxel = textureLod(%svoxels, s.tc, 0.0);' % (prefix,)]
         if normals:
-            body.append('    gradientOf(b, %svoxels);' % (prefix,))
+            body.append('    gradientOf(b, %svoxels, vec3(textureSize(%svoxels, 0)));' % (prefix, prefix))
         body.append('    vec4 blend = vec4(b.voxel.rgb, %s.x);' % (raw,))
         if step.second >= 0:
             body.append('    blend = style%d(blend, b);' % (step.second,))

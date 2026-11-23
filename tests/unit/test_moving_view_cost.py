@@ -249,10 +249,11 @@ def test_a_frame_that_keeps_the_same_shapes_reads_their_layout_from_the_frame_be
     _move(context, 0.10)
     _move(context, 0.15)
     owner = made.owner
-    held = owner._layoutMemo  # noqa: SLF001 the memo is what is held
-    assert held is not None
+    held = list(owner._layoutMemo.values())  # noqa: SLF001 the memo is what is held
+    assert len(held) == 1
     _move(context, 0.20)
-    assert owner._layoutMemo is held  # noqa: SLF001 as above
+    assert all(one is other for one, other in zip(owner._layoutMemo.values(), held))  # noqa: SLF001 as above
+    held = held[0]
     assert made[-1].rows is held.rows
 
 

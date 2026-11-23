@@ -29,6 +29,17 @@ def test_each_scene_draws_a_picture(name, monkeypatch):
     assert np.asarray(image).std() > 0.5, 'the scene draws nothing but a flat colour'
 
 
+def test_a_camera_moved_about_its_start_still_sees_the_scene(monkeypatch):
+    monkeypatch.setenv('BENCH_SIZE', '64x48')
+    children, options = harness.scene_for('spheres')
+    with scene_context(children, size=harness.size(), **options) as context:
+        place = harness.moved(context)
+        for index in range(3):
+            place(index)
+            image = drawn_image(context)
+    assert np.asarray(image).std() > 0.5, 'the moved camera looks at nothing but a flat colour'
+
+
 def test_the_harness_prints_one_json_line_of_timings():
     environment = {**os.environ, 'BENCH_SIZE': '64x48', 'OPENGLCONTEXT_BACKEND': os.environ.get('OPENGLCONTEXT_BACKEND', 'egl')}
     ran = subprocess.run([sys.executable, harness.__file__, 'gl', 'glass', '3'], env=environment, capture_output=True, text=True, timeout=300)

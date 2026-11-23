@@ -201,6 +201,16 @@ def test_a_round_splat_falls_off_as_its_gaussian(environment):
 
 
 @pytest.mark.usefixtures('core')
+def test_every_part_of_a_splat_has_its_colour():
+    """The quad's two triangles take their flat colour from two vertices; neither half is left black."""
+    node = _splats([(0, 0, 0)], [(0.4,) * 3], [(1, 0, 0)])
+    image = _draw(_scene(_placed(node)))
+    middle, reach = SIZE // 2, 8
+    corners = [image[middle + dy, middle + dx] for dy in (-reach, reach) for dx in (-reach, reach)]
+    assert all(pixel[0] > 100 and pixel[1] < 20 for pixel in corners), corners
+
+
+@pytest.mark.usefixtures('core')
 def test_a_long_splat_is_drawn_along_its_axis():
     node = from_arrays([(0, 0, 0)], [(0, 0, 0.3826834, 0.9238795)],   # 45 degrees about z
                        [(0.5, 0.05, 0.05)], [1.0], [[_dc((1, 1, 1))]])
@@ -341,6 +351,45 @@ def test_a_still_frame_asks_nothing_new_of_gl():
     with scene_context(_scene(_placed(node)), environment=PBR) as context:
         work = check_still_frame(lambda: context.OnDraw(force=1))
     assert work.allocations == work.uploads == work.compiles == 0
+
+
+@pytest.mark.usefixtures('core')
+def test_a_still_frame_packs_no_harmonics(monkeypatch):
+    node = _splats([(0, 0, 0), (1, 0, 0)], [(0.3,) * 3] * 2, [(1, 0, 0), (0, 1, 0)])
+    packed = []
+    original = splatmath.SplatSet.harmonic_rows
+    monkeypatch.setattr(splatmath.SplatSet, 'harmonic_rows', lambda self: (packed.append(1), original(self))[1])
+    with scene_context(_scene(_placed(node)), environment=PBR) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        packed.clear()
+        for _ in range(5):
+            context.OnDraw(force=1)
+    assert packed == []
+
+
+def _flushes(count, monkeypatch):
+    """How many times a frame of ``count`` small splats sends what it has recorded to the GPU."""
+    from OpenGLContext.render import resources
+
+    rng = np.random.default_rng(3)
+    node = _splats(rng.normal(size=(count, 3)) * 0.2, [(0.01,) * 3] * count, [(1, 1, 1)] * count)
+    log: list = []
+    flush = resources.flush
+    monkeypatch.setattr(resources, 'flush', lambda: (log.append('flush'), flush())[1])
+    with scene_context(_scene(_placed(node)), environment=PBR) as context:
+        context.OnDraw(force=1)
+        log.clear()
+        context.OnDraw(force=1)
+    return len(log)
+
+
+@pytest.mark.usefixtures('core')
+def test_a_draw_of_many_splats_is_sent_to_the_gpu_as_it_is_issued(monkeypatch):
+    from OpenGLContext.scenegraph.gaussiansplats import SEND_AT
+
+    few = _flushes(20, monkeypatch)
+    assert _flushes(SEND_AT, monkeypatch) == few + 1
 
 
 def _sorts(node):

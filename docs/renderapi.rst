@@ -1796,7 +1796,7 @@ targets with the node's place in the table of paths as the id (``splat_pick_frag
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, 96 by 96): seven scenes (a cloud, view-dependent colour, linear light, a transform, a box in front, an orthographic view, shadows on a floor)
 are within 5 of 255, with a mean of 0.5 to 1.0 from the 8-bit rounding of each of the blends; three scenes in bloom (the default curve, the hill curve, linear light) are within 1, with a mean of 0.2, and the picks of a
 cloud, of a cloud behind a box and of a cloud without pointer events match GL (``tests/unit/test_webgpu_splats.py``).  On the Radeon 8060S (1280 by 720, view-dependent colour, three alternating runs under the bench lock, median of the
-run medians): 30,000 splats 7.77 ms on GL and 6.19 ms on WebGPU, 200,000 splats 40.8 ms and 36.7 ms.
+run medians): 30,000 splats 7.01 ms on GL and 5.52 ms on WebGPU (four alternating pairs, medians), 200,000 splats 40.8 ms and 36.7 ms.
 
 .. _webgpu-volumes:
 

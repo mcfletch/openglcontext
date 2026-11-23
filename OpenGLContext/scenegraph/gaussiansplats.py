@@ -62,7 +62,7 @@ from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['GaussianSplats', 'HARMONIC_FIELDS', 'ORDER_SLOTS', 'SORT_TOLERANCE',
+__all__ = ['GaussianSplats', 'HARMONIC_FIELDS', 'ORDER_SLOTS', 'SEND_AT', 'SORT_TOLERANCE',
            'from_arrays']
 
 #: The coefficient fields, degree 0 first, as X3D names them.
@@ -85,6 +85,10 @@ ORDER_SLOTS = 4
 
 #: Attribute location of the per-instance splat index in gaussian_splat.vert.
 _SPLAT_INDEX = 0
+
+#: A draw of at least this many splats is sent to the GPU as soon as it is issued: it keeps the GPU busy for longer
+#: than the CPU takes to finish the frame, which the driver would otherwise hold back until the frame ends.
+SEND_AT = 4096
 
 #: Draws of splats a frame may make before the block's ring starts over.
 _RING_RECORDS = 16
@@ -278,7 +282,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         assert buffers is not None and textures is not None
         generation = self._generation
         held = buffers.get('geometry')
-        harmonic_texels = packed.harmonic_rows().shape[1] // 4
+        harmonic_texels = packed.harmonic_texels
         count = min(packed.count, limit // 3, limit // max(harmonic_texels, 1))
         if count < packed.count and 'limit' not in self._warned:
             self._warned.add('limit')
@@ -431,6 +435,8 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             block.set('uShadeColour', 1)
             block.commit()
             draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
+            if count >= SEND_AT:
+                resources.flush()
             if picking:
                 pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
                 pipeline.set_color_mask(ColorMask.NONE, 0)

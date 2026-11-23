@@ -153,8 +153,9 @@ void main() {
     gl_Position = clip;
     vCorner = corner;
 
+    // The colour is flat: a strip's triangles take it from their last vertex, the third and the fourth of the quad.
     vec3 colour = vec3(0.0);
-    if (uShadeColour) {
+    if (uShadeColour && gl_VertexID >= 2) {
         // From the camera to the splat, turned back into the splats' frame
         // by the rotation alone (splatmath.view_directions).
         vec3 toSplat = perspective ? eye.xyz : vec3(0.0, 0.0, -1.0);
