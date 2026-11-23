@@ -56,7 +56,8 @@ _RULES: dict[str, dict[str, Rule]] = {
         'gles': ((3, 1), ()),
     },
     'geometry_stage': {
-        'gl': ((3, 2), ('GL_ARB_geometry_shader4',)),
+        # GL_ARB_geometry_shader4 is a compatibility-profile extension with its own program calls, so it does not provide the core stage.
+        'gl': ((3, 2), ()),
         'gles': ((3, 2), ('GL_EXT_geometry_shader', 'GL_OES_geometry_shader')),
     },
     'tessellation': {
@@ -300,6 +301,7 @@ class RenderCapabilities:
                 return cached
         caps = _query_driver(active)
         if caps.detected and key is not None:
+            _announce_loss_once()
             _DETECTED[key] = caps
         return caps
 
@@ -329,6 +331,38 @@ _DETECTED: dict[Any, RenderCapabilities] = {}
 def reset_detected() -> None:
     """Forget every context's capabilities, so the next ask reaches the driver."""
     _DETECTED.clear()
+
+
+_announced = False
+
+
+def _announce_loss_once() -> None:
+    """Have :func:`_forget_lost` told when a context goes, at the first answer kept.
+
+    Registered here and not at import: :mod:`OpenGLContext.contextresources` imports the backend module,
+    which imports this one.
+    """
+    global _announced
+    if not _announced:
+        from OpenGLContext import contextresources
+
+        contextresources.on_context_lost(_forget_lost)
+        _announced = True
+
+
+def _forget_lost() -> None:
+    """Drop the answers kept for the context being torn down.
+
+    A driver hands the handle of a destroyed context to the next one, which would otherwise be
+    given the dead context's capabilities.
+    """
+    from OpenGLContext import contextresources
+
+    key = contextresources.context_key()
+    if key is None:
+        return
+    for kept in [kept for kept in _DETECTED if kept[1] == key.handle]:
+        _DETECTED.pop(kept, None)
 
 
 @dataclass(frozen=True)

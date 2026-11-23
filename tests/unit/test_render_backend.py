@@ -77,6 +77,30 @@ class TestDetectThroughTheBackend:
         render_backend.activate(FakeBackend(api='gles', key=5, version='OpenGL ES 3.2'))
         assert RenderCapabilities.detect() is not desktop
 
+    def test_a_context_that_is_lost_is_forgotten_so_a_reused_handle_is_read_again(self):
+        from OpenGLContext import contextresources
+
+        fake = FakeBackend(key=9, version='4.6')
+        render_backend.activate(fake)
+        RenderCapabilities.detect()
+        contextresources.context_lost()
+        fake.version = 'OpenGL ES 3.0'
+        again = RenderCapabilities.detect()
+        assert (again.api, again.version) == ('gles', (3, 0))
+        assert fake.reads == 2
+
+    def test_losing_one_context_keeps_the_answers_of_the_others(self):
+        from OpenGLContext import contextresources
+
+        fake = FakeBackend(key=1)
+        render_backend.activate(fake)
+        first = RenderCapabilities.detect()
+        fake.key = 2
+        RenderCapabilities.detect()
+        contextresources.context_lost()
+        fake.key = 1
+        assert RenderCapabilities.detect() is first
+
     def test_with_no_context_the_answer_is_not_remembered(self):
         fake = FakeBackend(key=None)
         render_backend.activate(fake)
