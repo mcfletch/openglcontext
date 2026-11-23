@@ -215,6 +215,8 @@ class _Held:
     #: The reflections of mirrors in its view it was drawn without, which
     #: those mirrors showed the probe in place of; drawn again once one is.
     missing: frozenset[Hashable] = frozenset()
+    #: What ``mirror`` was planned from, so that the same camera over the same plane keeps it.
+    inputs: Optional[tuple[Any, ...]] = None
 
 
 @dataclass
@@ -232,6 +234,8 @@ class _Seen:
     valid: bool
     #: Every mirror sharing this reflection, the first being ``record``.
     members: list['_Surface'] = field(default_factory=list)
+    #: What ``mirror`` was planned from (:meth:`ReflectionPlanner._mirror`).
+    inputs: Optional[tuple[Any, ...]] = None
 
 
 class _Surface(NamedTuple):
@@ -302,6 +306,10 @@ class ReflectionPlanner:
         #: :meth:`~OpenGLContext.passes.zonepass.ZonesMixin.mirrorAllowed`.
         self.allowed: Optional[Callable[[Any, np.ndarray], bool]] = None
         self._views: dict[Hashable, ReflectedView] = {}
+        #: Each mirror path's plane and corners in the world, from the placement and the fit they were made from:
+        #: those this frame's plan found, and the frame before's.
+        self._placed: dict[int, tuple[Any, ...]] = {}
+        self._placed_before: dict[int, tuple[Any, ...]] = {}
         #: The reflections in the atlas that a mirror view may read.
         self._arrived: set[Hashable] = set()
         #: The last plan's aliases, for what the pass says about a member.
@@ -393,10 +401,17 @@ class ReflectionPlanner:
         local = reflection.local_plane(record)
         if local is None:
             return None
-        plane = reflection.place_plane(local, record[2])
-        if plane is None:
-            return None
-        corners = np.asarray(reflection.world_corners(local, record[2]), 'd')
+        matrix = np.asarray(record[2], 'd').tobytes()
+        placed = self._placed_before.get(id(record[4]))
+        if placed is not None and placed[0] is record[4] and placed[1] == matrix and placed[2] is local:
+            plane, corners = placed[3], placed[4]
+        else:
+            plane = reflection.place_plane(local, record[2])
+            if plane is None:
+                return None
+            corners = np.asarray(reflection.world_corners(local, record[2]), 'd')
+        # The entry holds the path, so its ``id`` is not another path's while the entry is kept.
+        self._placed[id(record[4])] = (record[4], matrix, local, plane, corners)  # noqa: OGC131 the entry holds the path
         if reflector.range > 0.0 and _distance_to_corners(viewer, corners) > float(reflector.range):
             return None
         return _Surface(record, reflector, rough, plane, corners)
@@ -411,14 +426,21 @@ class ReflectionPlanner:
         if held is not None and (held.view is not frame.view or held.path is not record[4]):
             held = None
         crop = None
-        if held is not None and np.allclose(held.mirror.point, plane[0], atol=1e-6) \
-                and np.allclose(held.mirror.normal, plane[1], atol=1e-6):
+        if held is not None and float(np.abs(held.mirror.point - plane[0]).max()) <= 1e-6 \
+                and float(np.abs(held.mirror.normal - plane[1]).max()) <= 1e-6:
             crop = held.mirror.crop
         else:
             held = None
-        mirror = reflection.plan_mirror(plane, corners, frame.modelView,
-                                        frame.projection, frame.rect,
-                                        reflector.bounded('scale'), crop=crop, eye=eye)
+        scale = reflector.bounded('scale')
+        inputs = (np.asarray(frame.modelView, 'd').tobytes(), np.asarray(frame.projection, 'd').tobytes(),
+                  tuple(frame.rect), plane[0].tobytes(), plane[1].tobytes(), corners.tobytes(), scale, crop,
+                  eye.tobytes())
+        mirror: Optional[MirrorView]
+        if held is not None and held.inputs == inputs:
+            mirror = held.mirror
+        else:
+            mirror = reflection.plan_mirror(plane, corners, frame.modelView, frame.projection, frame.rect,
+                                            scale, crop=crop, eye=eye)
         if mirror is None:
             return None
         valid = (held is not None and not held.provisional and not held.redo
@@ -427,7 +449,7 @@ class ReflectionPlanner:
                  and _scaled(mirror.size, held.scale)
                  == (held.tile.width, held.tile.height))
         return _Seen(key, frame, record, reflector, mirror, eye, first.rough, held, valid,
-                     members)
+                     members, inputs)
 
     def _view_for(self, entry: _Seen) -> ReflectedView:
         """The view ``entry``'s mirror shows, the same one while it stays in view."""
@@ -524,6 +546,7 @@ class ReflectionPlanner:
         asked about every shape; all of the draw list where not given.
         """
         self.frame += 1
+        self._placed_before, self._placed = self._placed, {}
         self._arrived = {key for key, held in self._held.items() if not held.provisional}
         if (self.packer.width, self.packer.height) != tuple(atlas):
             self.packer.resize(*atlas)
@@ -566,7 +589,7 @@ class ReflectionPlanner:
             if key in decisions:
                 held[key] = _Held(entry.frame.view, entry.record[4], entry.mirror,
                                   tile, decisions[key], entry.eye, self.frame,
-                                  provisional=settling)
+                                  provisional=settling, inputs=entry.inputs)
                 plan.draws.append(MirrorDraw(
                     key, entry.frame, entry.record, entry.mirror, tile, entry.reflector,
                     self._view_for(entry),

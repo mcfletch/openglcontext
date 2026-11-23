@@ -17,7 +17,7 @@ import contextlib
 import logging
 from types import MappingProxyType
 from collections.abc import Mapping, Set
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import numpy as np
 
@@ -46,6 +46,9 @@ __all__ = ('ReflectionsMixin',)
 #: What a pass whose reflections have never been drawn reads: nothing, and
 #: read-only, so no pass can fill it for every other.
 _NO_LOOKUPS: Mapping[Any, Any] = MappingProxyType({})
+
+#: The answers of a camera's frustum kept with a walk.
+_SURVIVOR_ANSWERS = 8
 
 
 class ReflectionsMixin(PassResources):
@@ -269,8 +272,10 @@ class ReflectionsMixin(PassResources):
         bounces = int(renderoptions.number(
             self, 'reflectionBounces', renderoptions.env_number_once(
                 'OPENGLCONTEXT_REFLECTION_BOUNCES', 2, integer=True)))
+        # A mirror's own surface is left out of its view: with one mirror in the scene, none is seen in a mirror view.
         plan = planner.plan(frames, size, self.reflectionBudget,
-                            separate=self._separateShapes, inside=self.mirrorsIn,
+                            separate=self._separateShapes,
+                            inside=self.mirrorsIn if len(indices) > 1 else None,
                             bounces=bounces,
                             shown=lambda frame: [record for record in frame.toRender
                                                  if mirror_paths.get(id(record[4])) is record[4]])
@@ -343,14 +348,12 @@ class ReflectionsMixin(PassResources):
 
     def _refusesShare(self, gathered: "GatheredPaths") -> np.ndarray:
         """Per path of ``gathered``, whether a mirror view draws it apart
-        from a shared draw: 1, 0, or -1 where not asked yet this frame."""
-        state = self.frameState
-        refuses = None if state is None else state.refusesShare
-        if refuses is None or len(refuses) != len(gathered.paths):
-            refuses = np.full(len(gathered.paths), -1, dtype=np.int8)
-            if state is not None:
-                state.refusesShare = refuses
-        return refuses
+        from a shared draw: 1, 0, or -1 where not asked yet.
+
+        Kept with the walk, so the answers last as long as the table does.
+        """
+        return cast(np.ndarray, gathered.derive(
+            'refusesShare', lambda: np.full(len(gathered.paths), -1, dtype=np.int8)))
 
     def _refusedAt(self, gathered: "GatheredPaths", index: int) -> bool:
         """Whether a mirror view draws path ``index`` apart from a shared draw.
@@ -372,10 +375,16 @@ class ReflectionsMixin(PassResources):
 
         ``modelproj`` is the camera's world-to-clip matrix; ``frame``, where
         given, keeps the frustum made from it. ``among`` narrows the walk to
-        those indices first.
+        those indices first. The last few answers are kept with the walk: a
+        camera that has not moved asks the same question again.
         """
         from OpenGLContext import frustum
         gathered = self.frameGather()
+        asked = (np.asarray(modelproj, 'd').tobytes(), None if among is None else np.asarray(among).tobytes())
+        answers = gathered.derive('survivors', dict)
+        kept = answers.get(asked)
+        if kept is not None:
+            return cast(np.ndarray, kept)
         found = None if frame is None else frame.frustum
         if found is None:
             found = frustum.Frustum.fromViewingMatrix(modelproj, normalize=1)
@@ -390,7 +399,11 @@ class ReflectionsMixin(PassResources):
                 np.asarray(gathered.drawing)[subset])
         finally:
             self.frustum = current
-        return np.asarray(keep if among is None else np.asarray(among)[keep], dtype=int)
+        kept = np.asarray(keep if among is None else np.asarray(among)[keep], dtype=int)
+        if len(answers) >= _SURVIVOR_ANSWERS:
+            answers.pop(next(iter(answers)))
+        answers[asked] = kept
+        return kept
 
     def sceneMirrors(self) -> Any:
         """Indices into this frame's gather of the shapes that are mirrors.
@@ -446,12 +459,7 @@ class ReflectionsMixin(PassResources):
             texels = frame.rect[3] / max(fov(frame.projection), 1e-6)
         self.applyViewFrame(frame, gl=False)
         gathered = self.frameGather()
-        state = self.frameState
-        placed = None if state is None else state.reach
-        if placed is None or len(placed[1]) != len(gathered.paths):
-            placed = reach(gathered.matrices, gathered.points, gathered.bounded)
-            if state is not None:
-                state.reach = placed
+        placed = gathered.derive('reach', lambda: reach(gathered.matrices, gathered.points, gathered.bounded))
         eye = np.linalg.inv(np.asarray(frame.modelView, 'd'))[3, :3]
         small = too_small_mask(placed[0], placed[1], gathered.bounded, eye, texels)
         among = ~small

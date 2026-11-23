@@ -8,9 +8,10 @@ ones, each ended by ``glFinish`` on GL and by the queue's ``on_submitted_work_do
 ``BENCH_MOVE=1`` moves the camera a little each frame, which is the case in which nothing a frame worked out
 last time can be reused. One JSON line comes out::
 
-    {"api": "gl", "scene": "terrain", "median": ..., "min": ..., "cpu": ..., "wait": ..., "frames": 80}
+    {"api": "gl", "scene": "terrain", "median": ..., "min": ..., "cpu": ..., "thread": ..., "wait": ..., "frames": 80}
 
-``median`` and ``min`` are the frame in milliseconds, ``cpu`` the median time of ``OnDraw`` alone and ``wait``
+``median`` and ``min`` are the frame in milliseconds, ``cpu`` the median time of ``OnDraw`` alone, ``thread`` the
+median CPU time the thread spent in it (which a busy machine does not stretch, as it does ``cpu``) and ``wait``
 the median frame less the median ``cpu``: what the GPU still had to do when the draw returned.
 
 Run each cell in a process of its own, GL and WebGPU in turn, and compare the two within a pair: the GPU's clock
@@ -266,22 +267,24 @@ def measure(api, name, frames=FRAMES, move=False):
     """The times of ``frames`` frames of scene ``name``: ``{'median', 'min', 'cpu', 'wait'}`` in milliseconds."""
     children, options = scene_for(name)
     place = moved(children) if move else None
-    totals, drawn = [], []
+    totals, drawn, threaded = [], [], []
     with scene_context(children, size=size(), api=api, **options) as context:
         finish = synchroniser(api, context)
         for index in range(frames + WARMUP):
             if place is not None:
                 place(index)
-            started = time.perf_counter()
+            started, busy = time.perf_counter(), time.thread_time()
             context.OnDraw(force=1)
-            returned = time.perf_counter()
+            returned, busy = time.perf_counter(), time.thread_time() - busy
             finish()
             ended = time.perf_counter()
             if index >= WARMUP:
                 drawn.append((returned - started) * 1000.0)
+                threaded.append(busy * 1000.0)
                 totals.append((ended - started) * 1000.0)
     median, cpu = statistics.median(totals), statistics.median(drawn)
-    return {'median': round(median, 3), 'min': round(min(totals), 3), 'cpu': round(cpu, 3), 'wait': round(median - cpu, 3)}
+    return {'median': round(median, 3), 'min': round(min(totals), 3), 'cpu': round(cpu, 3), 'thread': round(statistics.median(threaded), 3),
+            'wait': round(median - cpu, 3)}
 
 
 def main():

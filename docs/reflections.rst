@@ -287,6 +287,14 @@ drawn again once its own reflection is. A reflection inside
 a reflection weighs by its size in its parent's tile, so under a short budget
 it waits behind the mirrors in view.
 
+A scene with one mirror looks for no mirror in a mirror's view: a mirror's own surface is left out of its view.
+
+What a mirror view works out from the scene is kept with the walk of the scene while the walk stands: which
+shapes a mirror view draws apart from a shared draw, where each shape is and how far it reaches, and
+what the frustum of a camera keeps (the last eight cameras). A mirror whose camera, plane and screen
+rectangle are those of the frame before keeps its view, and a mirror that has not moved keeps its plane in the
+world.
+
 Settling and still scenes
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

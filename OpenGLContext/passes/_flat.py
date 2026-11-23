@@ -274,6 +274,10 @@ def matrixHolder( path: Any ) -> Any:
     return None if found is None else found.get( _MATRIX_KEY )
 
 
+#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each.
+RECORD_MEMOS = 6
+
+
 class RenderSet( list ):
     """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
 
@@ -368,9 +372,9 @@ class SGObserver( object ):
     _pointsBuffer: Optional[Any] = None
     #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
     _walk: Optional['WalkMemo'] = None
-    #: The last records :meth:`renderSet` made: the walk, the view, frustum and mask they were
-    #: made for, the records and the placements the frustum kept.
-    _recordMemo: Optional[tuple[GatheredPaths, tuple[Any, ...], 'RenderSet', dict[int, Any]]] = None
+    #: The last few records :meth:`renderSet` made, by the view, frustum and mask they were made for: the walk
+    #: they were made from, the records and the placements the frustum kept. A frame draws several views.
+    _recordMemo: Optional[dict[tuple[Any, ...], tuple[GatheredPaths, 'RenderSet', dict[int, Any]]]] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
@@ -2143,10 +2147,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                       None if among is None else asarray( among ).tobytes(),
                       None if projection is None else asarray( projection, 'd' ).tobytes(),
                       None if viewport is None else tuple( viewport ))
-            held = self._recordMemo
-            if held is not None and held[0] is gathered and held[1] == inputs:
-                self.visiblePlacements = held[3]
-                return cast( 'RenderSet', held[2] )
+            held = None if self._recordMemo is None else self._recordMemo.get( inputs )
+            if held is not None and held[0] is gathered:
+                self.visiblePlacements = held[2]
+                return held[1]
         drawing = gathered.drawing if among is None else gathered.drawing & among
         keep = self._frustumSurvivors( matrices, gathered.points,
                                        gathered.bounded, drawing, gathered.derive( 'extents', functools.partial(
@@ -2228,7 +2232,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if inputs is not None and not dynamic:
             # Every key is one a state holds, and nothing is asked of a node or a zone, so these
             # records are what the same walk, view and frustum make again.
-            self._recordMemo = (gathered, inputs, toRender, seen)
+            memos = self._recordMemo
+            if memos is None:
+                memos = self._recordMemo = {}
+            for stale in [key for key, held in memos.items() if held[0] is not gathered]:
+                del memos[stale]
+            if len( memos ) >= RECORD_MEMOS:
+                del memos[next( iter( memos ) )]
+            memos[inputs] = (gathered, toRender, seen)
         return toRender
 
     @contextlib.contextmanager

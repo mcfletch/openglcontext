@@ -284,3 +284,23 @@ def test_shapes_drawn_alone_are_ordered_by_program_from_the_walk_and_kept_while_
         scene[3].children[0].appearance.material.transmission = 0.5     # the one sphere every transform shares
         context.OnDraw(force=1)
         assert len(order) == 2
+
+
+def test_the_records_of_several_views_are_each_answered_again_while_the_views_alternate():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    views = [_eye_at(-1.0), _eye_at(-2.0), _eye_at(-3.0)]
+    first = [passing.renderSet(view, walk) for view in views]
+    again = [passing.renderSet(view, walk) for view in views]
+    assert all(one is other for one, other in zip(first, again))
+    assert [_described(records) for records in first] == [_fresh(passing, view, walk) for view in views]
+
+
+def test_records_made_for_another_walk_are_not_answered_for_this_one():
+    passing = _pass([_box(index * 3.0) for index in range(6)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    records = passing.renderSet(_eye_at(-1.0), walk)
+    passing._walk = None  # noqa: SLF001 a walk made from nothing is another table
+    other = passing._walkPaths()  # noqa: SLF001 as above
+    assert other is not walk
+    assert passing.renderSet(_eye_at(-1.0), other) is not records
