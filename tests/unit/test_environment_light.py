@@ -203,3 +203,26 @@ def test_the_origin_is_where_the_light_is_captured():
     placed = Transform(translation=(1, 0, 0), children=[light])
     path = nodepath.NodePath([]) + placed + light
     assert tuple(capture_centre(path)) == pytest.approx((1, 2, 0))
+
+
+def test_a_generated_light_replaced_by_another_is_convolved_again():
+    """The mark a convolution was made under names the light and the probe's textures, not their addresses"""
+    convolved = []
+    probe = SimpleNamespace(lost=0, prefilter=object(), convolve_scene=lambda *_a: convolved.append(1) or True)
+    source = SimpleNamespace(size=16)
+    held = SimpleNamespace(_sceneLightMark=None, sceneEnvironmentLight=lambda: (object(), object()),
+                           requestGenerated=lambda _source, _path: SimpleNamespace(texture=1),
+                           generatedSchedule=lambda: SimpleNamespace(drawn=lambda _source: 1))
+
+    class Light:
+        generated = source
+        intensity = 1.0
+        tint = (1.0, 1.0, 1.0)
+        rotated = False
+        rotation = (0, 0, 1, 0)
+
+    for step in range(40):
+        scene = Light()
+        ZonesMixin._convolveGenerated(held, probe, scene)
+        assert len(convolved) == step + 1, 'light %d was taken for the one before it' % step
+        del scene

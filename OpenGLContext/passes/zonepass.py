@@ -761,8 +761,9 @@ class ZonesMixin(PassResources):
         if cube is None:
             return
         drawn = self.generatedSchedule().drawn(source)  # type: ignore[attr-defined]  # the pass's
-        mark = (id(scene), probe.lost, id(probe.prefilter), drawn)
-        if mark == self._sceneLightMark:
+        mark = (scene, probe.lost, probe.prefilter, drawn)
+        held = self._sceneLightMark
+        if held is not None and held[0] is scene and held[1] == probe.lost and held[2] is probe.prefilter and held[3] == drawn:
             return
         red, green, blue = (float(value) * float(scene.intensity) for value in scene.tint[:3])
         turn = _rotation_matrix(scene.rotation) if scene.rotated else None
@@ -827,7 +828,7 @@ class ZonesMixin(PassResources):
         """Draw this frame's share of the zone captures, before any view is drawn."""
         self._zoneLighting = lighting
         probe = getattr(self, '_ibl_probe', None)
-        signature = (None if lighting is None else lighting[0], id(probe),
+        signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))
         if signature != self._probeSignature:
             self._probeSignature = signature
