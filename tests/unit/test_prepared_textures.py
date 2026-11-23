@@ -6,6 +6,7 @@ the one the texture draws with no preparation.
 """
 import io
 import threading
+import types
 
 import numpy as np
 import pytest
@@ -185,3 +186,21 @@ def test_a_job_made_for_textures_prepares_them_when_it_runs_and_not_before(core)
             assert all(node._prepared is not None for node in textures)
         finally:
             uploads.close()
+
+
+def test_a_texture_prepared_from_an_image_is_not_taken_once_the_node_has_another(core, made):
+    stored, _sampled = made
+    children, textures = _scene()
+    with scene_context(children, size=(96, 96), environment=ENVIRONMENT) as context:
+        uploads = _uploads(context)
+        try:
+            prepare_textures(textures, context.textureCache, uploads)
+        finally:
+            uploads.close()
+        prepared = [node._prepared.texture for node in textures]
+        replaced = _image_texture(99).image
+        textures[0].image = replaced
+        taken = textures[0]._taken(types.SimpleNamespace(context=context))
+        untouched = textures[1]._taken(types.SimpleNamespace(context=context))
+    assert taken is None
+    assert untouched is prepared[1]
