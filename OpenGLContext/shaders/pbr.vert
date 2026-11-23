@@ -36,6 +36,7 @@ uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
 uniform mat3 normalMatrix;
 uniform bool instancingEnabled;   // read model + id from instance attributes
+uniform int materialIndex;        // record of the material block's array a draw that is not instanced reads
 
 // Octahedral impostor: a quad turned to face the viewer, showing the one of
 // `impostorGrid` x `impostorGrid` baked views that matches the direction it is
@@ -192,7 +193,7 @@ void main() {
     vModelScale = (length(mat3(mv)[0]) + length(mat3(mv)[1]) + length(mat3(mv)[2])) / 3.0;
     vFogDepth = hasFogDepths ? texelFetch(fogDepths, gl_VertexID).r : 0.0;
     vObjectId = aInstanceObjectId;
-    vMaterialIndex = aInstanceMaterial;
+    vMaterialIndex = instancingEnabled ? aInstanceMaterial : uint(materialIndex);
     gl_Position = projectionMatrix * eyePosition;
     clipByPlanes(position);
     // Point primitives (glTF POINTS mode) default to 1px, which is invisible on a

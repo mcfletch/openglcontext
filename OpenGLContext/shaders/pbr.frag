@@ -143,7 +143,7 @@ layout(std140) uniform MaterialBlock {
     Material materials[MAX_INSTANCE_MATERIALS];
 };
 
-flat in uint vMaterialIndex;   // per-instance material index (0 when not instancing)
+flat in uint vMaterialIndex;   // the record of the material array this draw reads
 // The active material is copied ONCE from the UBO into this global at the top of
 // main(), so the ~20 factor reads below hit a register copy rather than repeating
 // a (dynamically-indexed) UBO fetch per access -- the latter measurably slowed the
@@ -847,10 +847,10 @@ void shadeFragment() {
         fragObjectId = encodeObjectId(effectiveObjectId());
         return;
     }
-    // Fetch this fragment's material ONCE: the per-instance index when instancing,
-    // else element 0 (the single bound material). All factor reads below use the
-    // register copy _M, not repeated UBO fetches.
-    _M = materials[instancingEnabled ? vMaterialIndex : 0u];
+    // Fetch this fragment's material ONCE: the record the vertex stage named, from the
+    // per-instance attribute when instancing and from the materialIndex uniform else.
+    // All factor reads below use the register copy _M, not repeated UBO fetches.
+    _M = materials[vMaterialIndex];
     // A physical material is lit in linear light unless the colour space is
     // sRGB; a document's Material and unlit appearance, whose colours are
     // display values, only where it is linear.

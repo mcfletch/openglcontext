@@ -332,6 +332,12 @@ How much work per frame
      - Draw each opaque shape that is one mesh from a record of what it sets and draws. The picture is the same
        either way; ``no`` draws every shape through ``Shape.Render``, for A/B timing and for debugging. See
        :ref:`shape-records`.
+   * - ``OPENGLCONTEXT_MATERIAL_POOL``
+     - yes/no
+     - off
+     - Keep the factors of every material in the pages of one uniform buffer, bound once for each 73 materials and
+       indexed by a uniform, in place of a buffer for each material. The picture is the same either way. See
+       :ref:`material-pool`.
    * - ``OPENGLCONTEXT_UPLOAD_MS``
      - number
      - ``0``

@@ -585,12 +585,21 @@ What a frame keeps
 set is answered again while the walk table, the view matrix, the frustum planes, the layer mask, the
 projection and the viewport are the ones it was made for, and while every record's key is held by its
 state. A frame with a moved camera makes a new set from the walk's columns: the frustum test reads each
-path's centre and half-extents, which the table holds, and the keys are read from the table. A set holds
+box placed in world space (``frustum.place_boxes``, kept with the table) and tests it against the six planes
+in one product (``frustum.placed_boxes_outside``), and the keys are read from the table. A camera that moves
+and leaves the frustum keeping the same paths of the same walk, under the same layer mask, projection and
+viewport, makes its records from the frame before's keys, columns, sort order and walk rows
+(``FlatPass._layoutMemo``) and computes the modelviews, as one product over the kept world matrices, and the
+depths. A set holds its modelviews as one array (``RenderSet.stack``, row ``i`` the matrix of record ``i``): the
+windings, each instance group's matrices and the depths are read from it, and no list of per-record rows is
+stacked. A set holds
 what the stages after it work out from the records alone (``RenderSet.derive``, ``shapestate.derived``):
 the shapes that transmit or scatter, the opaque draw order and the nodes and windings the instance grouping
 is made from, and the camera-visible casters of the shadow pass with their points. The opaque order is one
 ``numpy.lexsort`` of the walk's appearance groups, each record's depth and whether its appearance sets its
-own blend or depth state, and is the order ``opaqueDrawOrder`` makes. Transmission and scattering are
+own blend or depth state, and is the order ``opaqueDrawOrder`` makes. The ranks of the groups, programs and
+states are kept (``FlatPass._orderMemo``) while the records' rows and blended flags are those of the frame before,
+so a frame with a moved camera works out the depths and the sort. Transmission and scattering are
 asked of the walk first: while no shape of it transmits or scatters, the answer is empty.
 
 The shape records stages read are plain tuples and are shared between frames while the set is held, so a
@@ -670,6 +679,34 @@ material's own maps are set up again when a draw that is not text follows or the
 ``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
 either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
 that order is kept with the record set.
+
+.. _material-pool:
+
+Material pool
+~~~~~~~~~~~~~
+
+The factors of a material (colour, metal and roughness, the extension factors) are one record of 56 words, which the lit
+program reads from the uniform block ``MaterialBlock`` at binding 1, an array of 73 records. By default each material has a
+buffer of its own, which a draw binds, and a draw that is not instanced reads element 0.
+
+With ``ContextDefinition.materialPool`` (``OPENGLCONTEXT_MATERIAL_POOL``, off by default) the records of every material in
+a context are the rows of the pages of a pool (:mod:`OpenGLContext.passes.materialpool`). A page is one uniform buffer of 73
+records with a NumPy copy beside it. A material holds a ``Slot``, a page and a row, from its first draw. A draw binds the
+slot's page where the program does not hold it and sets the integer uniform ``materialIndex`` to the row, which the vertex
+stage hands to the fragment stage as ``vMaterialIndex``; an instanced draw reads the row from its per-instance attribute as
+before. A run of shapes with materials of their own binds one buffer for each 73 materials.
+
+A material edit (a field set, ``factorVersion`` moved, or ``invalidate_material_ubo``) writes the packed block into the
+slot's row of the copy and marks the page's span of changed rows; the next draw that uses the page uploads that span in one
+``glBufferSubData``, and a page with no changed row uploads nothing. A slot is given back to the pool when its material is
+collected or the context is lost, and the next material takes the lowest free row, so the pool holds as many pages as the most
+materials alive at once need. A lost context deletes the pages.
+
+Measured on a Radeon 8060S (radeonsi), 1280 by 720, 500 spheres of meshes of their own with a material each, instancing off:
+the pool makes 7 buffer binds a frame in place of 500, and the frame costs 0.15 to 0.3 ms more CPU and 0.1 to 0.2 ms more
+GPU wait than binding a buffer for each, because a uniform set for each draw costs what a buffer bind does. A scene of 100 texts
+with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
+where a buffer bind costs more than a uniform set.
 
 .. _pass-resources:
 

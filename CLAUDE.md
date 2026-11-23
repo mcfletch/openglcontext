@@ -385,6 +385,8 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── materialpool.py # The material blocks of a context in the pages of one
+│   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
 │   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs

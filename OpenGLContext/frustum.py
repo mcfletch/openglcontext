@@ -88,6 +88,36 @@ def boxes_outside(centres: Any, halves: Any, matrices: Any, planes: Any) -> Any:
     return (nearest < 0).any(axis=1)
 
 
+def place_boxes(centres: Any, halves: Any, matrices: Any) -> tuple[Any, Any]:
+    """Boxes carried into the space of ``matrices``, as ``(centres, axes)`` for :func:`placed_boxes_outside`
+
+    The arguments are those of :func:`boxes_outside`. ``centres`` is ``(N, 3)``, the
+    centre of each box where its matrix puts it; ``axes`` is ``(N, 3, 3)``, row ``k`` the
+    half-extent along the box's ``k``-th axis as that matrix turns it. A scene's boxes are
+    placed once and tested against each frame's planes.
+    """
+    matrices = np.asarray(matrices)
+    upper = matrices[:, :3, :3]
+    local = np.reshape(centres, (-1, 3))
+    placed = np.einsum('ni,nij->nj', local, upper) + matrices[:, 3, :3]
+    axes = np.reshape(halves, (-1, 3, 1)) * upper
+    return placed, axes
+
+
+def placed_boxes_outside(placed: Any, planes: Any) -> Any:
+    """Which boxes of :func:`place_boxes` lie wholly behind one of ``planes``, as an ``(N,)`` bool array
+
+    The answer :func:`boxes_outside` gives for the same boxes and planes. The corner of a
+    box furthest in front of a plane is the centre's distance plus the reach of its three
+    axes along the plane's normal, which is one product of the stacked axes with the normals.
+    """
+    centres, axes = placed
+    planes = np.asarray(planes, centres.dtype)
+    normals = planes[:, :3].T
+    reach = np.abs(axes.reshape(-1, 3) @ normals).reshape(len(centres), 3, -1).sum(axis=1)
+    return ((centres @ normals + planes[:, 3] + reach) < 0).any(axis=1)
+
+
 class Frustum(node.Node):
     """Holder for frustum specification for intersection tests
 

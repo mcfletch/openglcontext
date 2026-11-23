@@ -83,7 +83,7 @@ class TextDraw(selfdraw.OwnDraw):
             shader._draw_records, row, mode.projection, float(mode.getViewport()[3])))  # noqa: SLF001 the run's records
         if not drawn:
             return
-        shader.set_up_draw(self.shape_draw, self.look, self.fit, self.state)
+        shader.set_up_draw(self.shape_draw, self.look, self.fit, self.state, mode)
         shader.pipeline.set_cull(CullMode.NONE, front)
         for page in drawn:
             shader.bind_coverage_page(atlas.texture(page.page))

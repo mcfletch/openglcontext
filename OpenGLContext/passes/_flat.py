@@ -274,6 +274,33 @@ def matrixHolder( path: Any ) -> Any:
     return None if found is None else found.get( _MATRIX_KEY )
 
 
+class _Layout( NamedTuple ):
+    """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
+
+    gathered: GatheredPaths
+    #: The frame's layer mask, projection and viewport, which the keys were made under.
+    inputs: tuple[Any, ...]
+    #: The walk's rows the frustum kept.
+    keep: Any
+    placed: list[int]
+    keys: list[Any]
+    columns: list[list[Any]]
+    #: The order the records were sorted into, or None where they were in order.
+    order: Optional[list[int]]
+    #: The records' walk rows and whether each is blended, in record order.
+    rows: Any
+    blended: Any
+    unbounded: bool
+    seen: dict[int, Any]
+
+
+class _Ordered( list ):
+    """``(position, record)`` pairs of a record set in drawing order, with the positions as an array"""
+
+    __slots__ = ('positions',)
+    positions: Any
+
+
 class RenderSet( list ):
     """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
 
@@ -282,7 +309,7 @@ class RenderSet( list ):
     and lasts exactly as long as they do.
     """
 
-    __slots__ = ('blended', 'depths', 'derived', 'rows', 'unbounded', 'walked')
+    __slots__ = ('blended', 'depths', 'derived', 'rows', 'stack', 'unbounded', 'walked')
 
     def __init__( self ) -> None:
         super().__init__()
@@ -295,6 +322,8 @@ class RenderSet( list ):
         self.rows: Any = None
         self.blended: Any = None
         self.depths: Any = None
+        #: Every record's modelview as one ``(N,4,4)`` float32 array, row ``i`` the matrix of record ``i``.
+        self.stack: Any = None
 
     def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
         """What ``make()`` answers for ``key``, worked out once for these records"""
@@ -371,6 +400,12 @@ class SGObserver( object ):
     #: The last records :meth:`renderSet` made: the walk, the view, frustum and mask they were
     #: made for, the records and the placements the frustum kept.
     _recordMemo: Optional[tuple[GatheredPaths, tuple[Any, ...], 'RenderSet', dict[int, Any]]] = None
+
+    #: What the last record set was made of besides its modelviews, for the next frame whose frustum keeps the same paths.
+    _layoutMemo: Optional['_Layout'] = None
+
+    #: What the last opaque order was worked out from, besides the depths: the walk, the records' rows and blended flags, the skipped records and the program order.
+    _orderMemo: Optional[tuple[Any, ...]] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
@@ -1223,8 +1258,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     [(i, rec) for i, rec in enumerate(toRender) if not rec[0][0] and not (skip and i in skip)],
                     program)
             records = [rec for _i, rec in pairs]
-            return pairs, records, (([rec[5] for rec in records], winding_signs([rec[1] for rec in records]))
-                                    if instancing else None)
+            if not instancing:
+                return pairs, records, None
+            stack = toRender.stack if isinstance(toRender, RenderSet) else None
+            if stack is not None:
+                found = getattr( pairs, 'positions', None )
+                stack = stack[[at for at, _rec in pairs] if found is None else found]
+            return pairs, records, ([rec[5] for rec in records],
+                                    winding_signs(stack if stack is not None else [rec[1] for rec in records]),
+                                    stack)
         if program is None:
             # The same records are ordered and grouped the same way: what orders them is their
             # states, and what groups them is their shapes and the winding of their matrices.
@@ -2052,23 +2094,37 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if looks is None:
             return None
         group, moded, needs_id, needs_list = looks
-        mask = ~toRender.blended
-        if skip:
-            mask[list( skip )] = False
-        positions = flatnonzero( mask )
-        rows = toRender.rows[positions]
-        keys = [-toRender.depths[positions], self._firstSeenRank( group[rows] )]
-        if selection is not None:
-            table = numpy.zeros( len( needs_list ), dtype=int )
-            variants: dict[Any, int] = {}
-            for each in numpy.unique( needs_id[rows] ).tolist():
-                needs = needs_list[each]
-                table[each] = variants.setdefault(
-                    None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
-            keys.append( self._firstSeenRank( table[needs_id[rows]] ) )
-        keys.append( moded[rows] )
-        wanted = positions[numpy.lexsort( keys )].tolist()
-        return [(at, toRender[at]) for at in wanted]
+        held = self._orderMemo
+        # A selection that does not say what its variants were made under is asked again.
+        keyed = selection is None or hasattr( selection, 'order_key' )
+        stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
+        if (keyed and held is not None and held[0] is walked and held[1] is toRender.rows
+                and held[2] is toRender.blended and held[3] == stamp):
+            positions, ranks = held[4], held[5]
+        else:
+            mask = ~toRender.blended
+            if skip:
+                mask[list( skip )] = False
+            positions = flatnonzero( mask )
+            rows = toRender.rows[positions]
+            ranks = [self._firstSeenRank( group[rows] )]
+            if selection is not None:
+                table = numpy.zeros( len( needs_list ), dtype=int )
+                variants: dict[Any, int] = {}
+                for each in numpy.unique( needs_id[rows] ).tolist():
+                    needs = needs_list[each]
+                    table[each] = variants.setdefault(
+                        None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
+                ranks.append( self._firstSeenRank( table[needs_id[rows]] ) )
+            ranks.append( moded[rows] )
+            if keyed:
+                self._orderMemo = (walked, toRender.rows, toRender.blended, stamp, positions, ranks)
+        keys = [-toRender.depths[positions], *ranks]
+        wanted = positions[numpy.lexsort( keys )]
+        listed = wanted.tolist()
+        ordered = _Ordered( zip( listed, map( toRender.__getitem__, listed ) ) )
+        ordered.positions = wanted
+        return ordered
 
     @staticmethod
     def _firstSeenRank( labels: Any ) -> Any:
@@ -2148,9 +2204,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 self.visiblePlacements = held[3]
                 return cast( 'RenderSet', held[2] )
         drawing = gathered.drawing if among is None else gathered.drawing & among
-        keep = self._frustumSurvivors( matrices, gathered.points,
-                                       gathered.bounded, drawing, gathered.derive( 'extents', functools.partial(
-                                           self._extentsOf, gathered.points ) ) )
+        extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
+        keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
+                                       gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
         if not len(keep):
             return []
         kept = matrices[keep]
@@ -2160,6 +2216,25 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # is single, so a scene far from the origin keeps its millimetres.
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
         toRender = RenderSet()
+        layout = self._layoutMemo
+        if (layout is not None and inputs is not None and layout.gathered is gathered
+                and layout.inputs == inputs[2:] and numpy.array_equal( layout.keep, keep )):
+            # The frustum keeps the paths it kept, and every key is one a state holds: what the
+            # records are made of other than their modelviews is what the frame before made.
+            self.visiblePlacements = layout.seen
+            stack = modelviews[layout.placed]
+            toRender.extend( zip( layout.keys, list( stack ), *layout.columns ) )
+            toRender.unbounded = layout.unbounded
+            if layout.order is not None:
+                toRender[:] = [toRender[at] for at in layout.order]
+                stack = stack[layout.order]
+            toRender.walked = gathered
+            toRender.stack = stack
+            toRender.rows = layout.rows
+            toRender.blended = layout.blended
+            toRender.depths = stack[:, 3, 2]
+            self._recordMemo = (gathered, inputs, toRender, layout.seen)
+            return toRender
         unbounded = gathered.unbounded[keep]
         seen = self.visiblePlacements = {}
         fixed = gathered.fixed
@@ -2210,18 +2285,21 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             indices = [indices[at] for at in left]
             keys = [keys[at] for at in left]
         columns = [[column[index] for index in indices] for column in (own, volumes, paths, nodes)]
-        toRender.extend( zip( keys, [modelviews[at] for at in placed], *columns ) )
+        stack = modelviews[placed]
+        toRender.extend( zip( keys, list( stack ), *columns ) )
         rows = keep[placed]
         blended = numpy.array( [bool( key[0] ) for key in keys], dtype=bool )
-        depths = modelviews[placed, 3, 2]
+        depths = stack[:, 3, 2]
         if bool( unbounded.any() ) and unbounded[placed].any():
             toRender.unbounded = True
+        order = None
         if not all( key is plain for key in keys ):
             # The columns follow the records through the sort.
             order = sorted( range( len( keys ) ), key = keys.__getitem__ )
             toRender[:] = [toRender[at] for at in order]
-            rows, blended, depths = rows[order], blended[order], depths[order]
+            rows, blended, depths, stack = rows[order], blended[order], depths[order], stack[order]
         toRender.walked = gathered
+        toRender.stack = stack
         toRender.rows = rows
         toRender.blended = blended
         toRender.depths = depths
@@ -2229,6 +2307,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # Every key is one a state holds, and nothing is asked of a node or a zone, so these
             # records are what the same walk, view and frustum make again.
             self._recordMemo = (gathered, inputs, toRender, seen)
+            if not seen and not dropped:
+                self._layoutMemo = _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
+                                            toRender.unbounded, seen )
         return toRender
 
     @contextlib.contextmanager
@@ -2453,7 +2534,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         return (low + high) * 0.5, (high - low) * 0.5
 
     def _frustumSurvivors( self, matrices: Any, points: Any, bounded: Any,
-                           drawing: Any, extents: Optional[tuple[Any, Any]] = None ) -> Any:
+                           drawing: Any, extents: Optional[tuple[Any, Any]] = None,
+                           placed: Optional[tuple[Any, Any]] = None ) -> Any:
         """Indices of the paths the frustum does not reject.
 
         A shape is rejected when some clipping plane has all eight of its
@@ -2461,11 +2543,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         :meth:`OpenGLContext.scenegraph.boundingvolume.BoundingBox.visible`
         makes one shape at a time, made for the whole scene by
         :func:`OpenGLContext.frustum.boxes_outside`. ``extents`` is
-        :meth:`_extentsOf` of ``points``, where the caller holds it.
+        :meth:`_extentsOf` of ``points``, where the caller holds it, and ``placed``
+        the boxes carried into world space (:func:`~OpenGLContext.frustum.place_boxes`).
         """
         planes = asarray( self.frustum.planes, 'd' )
         if not len(planes):
             return flatnonzero( drawing )
+        if placed is not None:
+            outside = frustum.placed_boxes_outside( placed, planes ) & bounded
+            return flatnonzero( drawing & ~outside )
         centres, halves = extents if extents is not None else self._extentsOf( points )
         outside = frustum.boxes_outside( centres, halves, matrices, planes ) & bounded
         return flatnonzero( drawing & ~outside )
