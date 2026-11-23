@@ -178,10 +178,10 @@ def standing_spheres(children, count=150):
     return children
 
 
-def spheres_with_sun():
-    """150 spheres on a floor under a sun that casts shadows."""
+def spheres_with_sun(shadows=True):
+    """150 spheres on a floor under a sun, which casts shadows where ``shadows`` is true."""
     return standing_spheres([basenodes.Viewpoint(position=(0, 3.0, 40), orientation=(1, 0, 0, -0.15), fieldOfView=0.9),
-                             sun(True), layers.floor(size=400.0)])
+                             sun(shadows), layers.floor(size=400.0)])
 
 
 def water_scene():
@@ -227,6 +227,7 @@ SCENES = {
     'mirror': mirror_scene,
     'glass': glass_scene,
     'gallery': gallery,
+    'spheres': lambda: spheres_with_sun(False),
     'spheres_shadows': spheres_with_sun,
     'water_and_spheres': lambda: standing_spheres(water_scene()),
     'mirror_and_spheres': lambda: standing_spheres(mirror_scene()),
