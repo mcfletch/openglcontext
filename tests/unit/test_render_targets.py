@@ -344,6 +344,46 @@ class TestEnding:
         assert spy.count('glInvalidateFramebuffer') == 0
 
 
+class TestAnAttachmentIsTheObjectAttached:
+    """A name the driver hands out again names another texture, which the framebuffer has not got attached."""
+
+    def test_a_new_texture_with_the_name_of_the_old_one_is_attached_again(self, backend, api, monkeypatch):
+        target, old, _depth = one_colour(backend)
+        with target.begin([ColorOps()]):
+            pass
+        new = colour_texture()
+        api.glDeleteTextures(1, [new.id])
+        new.id = old.id             # the driver gave the old name to the new texture
+        spy = Spy(api, monkeypatch, 'glFramebufferTexture2D')
+        target.set_color(0, TextureTarget(new))
+        with target.begin([ColorOps()]):
+            pass
+        assert spy.count('glFramebufferTexture2D') == 1
+
+    def test_the_same_texture_is_not_attached_again(self, backend, api, monkeypatch):
+        target, texture, _depth = one_colour(backend)
+        with target.begin([ColorOps()]):
+            pass
+        spy = Spy(api, monkeypatch, 'glFramebufferTexture2D')
+        target.set_color(0, TextureTarget(texture))
+        with target.begin([ColorOps()]):
+            pass
+        assert spy.count('glFramebufferTexture2D') == 0
+
+    def test_a_new_renderbuffer_with_the_name_of_the_old_one_is_attached_again(self, backend, api, monkeypatch):
+        target, _texture, old = one_colour(backend)
+        with target.begin([ColorOps()], DepthOps()):
+            pass
+        new = backend.create_renderbuffer(8, 8, TextureFormat.DEPTH24)
+        api.glDeleteRenderbuffers(1, [new.id])
+        new.id = old.id
+        spy = Spy(api, monkeypatch, 'glFramebufferRenderbuffer')
+        target.set_depth(TextureTarget(new))
+        with target.begin([ColorOps()], DepthOps()):
+            pass
+        assert spy.count('glFramebufferRenderbuffer') == 1
+
+
 class TestSwitching:
     def test_a_pass_continues_on_another_target(self, backend, cache):
         first, _t1, _d1 = one_colour(backend, 8)

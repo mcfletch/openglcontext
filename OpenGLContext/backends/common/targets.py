@@ -365,7 +365,8 @@ class Target:
         self._measure()
         #: The framebuffer's GL name; 0 until the first pass.
         self._fbo = 0
-        #: ``{attachment point: what is attached}``, to attach only what changed.
+        #: ``{attachment point: what is attached}``, to attach only what changed.  The object is part of it: a name
+        #: the driver hands out again names another image.
         self._attached: dict[int, tuple[Any, ...]] = {}
         self._dirty = True
         #: Draw buffers in use, and the colour attachment read from (-1 for none); a new framebuffer has one of each.
@@ -425,14 +426,14 @@ class Target:
             return
         texture = target.texture
         if isinstance(texture, Renderbuffer):
-            found: tuple[Any, ...] = ('renderbuffer', texture.id)
+            found: tuple[Any, ...] = ('renderbuffer', texture.id, texture)
             if attached.get(point) != found:
                 api.glFramebufferRenderbuffer(api.GL_FRAMEBUFFER, point, api.GL_RENDERBUFFER, texture.id)
         else:
             if not isinstance(texture, Texture):
                 raise TypeError('%r is not a texture of this backend' % (texture,))
             kind, name, level, layer = texture.kind, texture.id, target.level, target.layer
-            found = (kind, name, level, layer)
+            found = (kind, name, level, layer, texture)
             if attached.get(point) != found:
                 if layer == ALL_LAYERS:
                     if not getattr(api, 'glFramebufferTexture', None):
