@@ -1688,6 +1688,11 @@ reads normals. A still frame compiles and makes nothing. On a Radeon 8060S
 at 1280x720, a 512 x 512 x 230 scan filling the view takes about 2 ms
 unshaded and 8 ms through ``ShadedVolumeStyle``.
 
+The march clamps each sample half a texel inside the volume by the volume's size in the block
+(``uVoxels``) and does not ask the texture for its size at each sample, which on desktop GL is a
+fetch of its own. A ball of 128 voxels a side at 1280x720 takes 0.25 ms of GPU time unshaded, 0.32 ms shaded,
+0.38 ms tone mapped and 0.48 ms as a maximum projection.
+
 Where X_ITE 16.4.3's renders of Web3D's VolumeRendering examples differ:
 X_ITE lights the default style by the headlight, where the specification
 gives it no lighting, and its camera on the examples whose viewpoints look
