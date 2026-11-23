@@ -139,6 +139,30 @@ class TestAnActivationBelongsToItsOwner:
         assert render_backend.current().api == 'gl', 'the closed one is not restored'
 
 
+class TestAContextThatFailsToOpen:
+    def test_it_leaves_no_activation_naming_its_api(self):
+        from OpenGLContext.context import Context
+        from OpenGLContext.windowsystem import WindowSystemUnavailable
+
+        with pytest.raises(WindowSystemUnavailable):
+            Context(api='gles', windowsystem='tk')
+        assert render_backend.current().api == 'gl'
+
+    def test_one_that_fails_after_its_window_opened_leaves_none_either(self):
+        from OpenGLContext.context import Context
+
+        class Fails(Context):
+            def setupCallbacks(self):
+                raise RuntimeError('a callback failed')
+
+        reason = api_unavailable('gles')
+        if reason:
+            pytest.skip(reason)
+        with pytest.raises(RuntimeError, match='a callback failed'):
+            Fails(api='gles', windowsystem='egl', size=(32, 32))
+        assert render_backend.current().api == 'gl'
+
+
 @pytest.fixture
 def both_apis():
     for api in ('gl', 'gles'):

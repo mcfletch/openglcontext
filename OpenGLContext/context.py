@@ -494,14 +494,14 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         self.backend = self.chooseBackend(definition)
         self.activation = render_backend.Activation(self.backend)
         self.activation.enter()
-        self.windowsystem = self.createWindowSystem(definition)
-        if parent is not None and not self.windowsystem.acceptsParent:
-            raise TypeError(
-                'The %r window system opens windows of its own and takes no '
-                'parent' % (self.windowsystem.name,))
         try:
-            # Inside: an ``open`` that fails after making its window gives
-            # it back through ``abandon`` like any later step.
+            self.windowsystem = self.createWindowSystem(definition)
+            if parent is not None and not self.windowsystem.acceptsParent:
+                raise TypeError(
+                    'The %r window system opens windows of its own and takes no '
+                    'parent' % (self.windowsystem.name,))
+            # An ``open`` that fails after making its window gives it back
+            # through ``abandon`` like any later step.
             ready = self.windowsystem.open(definition, parent)
             self.setupThreading()
             self.setupExtensionManager()
@@ -527,7 +527,10 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             if ready:
                 self.completeInit()
         except BaseException:
-            self.windowsystem.abandon()
+            # The window system is missing when it was the step that failed.
+            opened = self.__dict__.get('windowsystem')
+            if opened is not None:
+                opened.abandon()
             self.activation.close()
             raise
 
