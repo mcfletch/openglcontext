@@ -635,7 +635,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'table', 'world')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'stack', 'table', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -643,6 +643,8 @@ class InstanceGroup:
         self.geometry = geometry
         self.appearance = appearance
         self.members = members
+        #: The members' modelviews as one ``(N,4,4)`` array, where the pass that made the group held them stacked; else None.
+        self.stack: Optional[np.ndarray] = None
         #: What :func:`group_material_table` answered and what it was worked out against.
         self.table: Optional[tuple[Any, tuple[list, list]]] = None
         #: The material blocks of ``table``'s materials packed into one array, with the stamp of the table.
@@ -728,7 +730,8 @@ def per_instance(values: list[Any], counts: list[int]) -> list[Any]:
 
 def instance_matrices(records: list[tuple], index: int = 1,
                       after: Any = None,
-                      visible: Optional[dict] = None) -> np.ndarray:
+                      visible: Optional[dict] = None,
+                      stack: Optional[np.ndarray] = None) -> np.ndarray:
     """Every instance's matrix for a set of records, as an ``(N,4,4)`` f32 array.
 
     ``index`` picks which of the record's own matrices to place within -- 1 for
@@ -736,12 +739,15 @@ def instance_matrices(records: list[tuple], index: int = 1,
     depth pass starts from. ``after`` multiplies on the right of the result,
     which is how the depth pass reaches light space. A record carrying
     placements contributes one matrix per placement, each placed inside its
-    record's own; every other record contributes its own.
+    record's own; every other record contributes its own. ``stack`` is the records'
+    matrices of ``index`` 1 as one array, where the caller holds them, and is read in
+    place of stacking the records'.
     """
     if not records:
         out = np.zeros((0, 4, 4), dtype='f')
     elif not stand_for_sets(records):
-        out = np.array([record[index] for record in records], dtype='f')
+        out = stack if stack is not None and index == 1 and len(stack) == len(records) else np.array(
+            [record[index] for record in records], dtype='f')
     else:
         rows: list[np.ndarray] = []
         for record in records:
@@ -818,13 +824,14 @@ def _winding_sign(mv: Any) -> int:
     return -1 if d < 0 else 1
 
 
-def winding_signs(modelviews: list[Any]) -> list[int]:
+def winding_signs(modelviews: Any) -> list[int]:
     """:func:`_winding_sign` of each of ``modelviews``, worked out together.
 
-    One determinant expression over the stacked upper 3x3s. A list that does
+    One determinant expression over the stacked upper 3x3s. ``modelviews`` is a list of
+    matrices or an ``(N,4,4)`` array, which is read without stacking. A list that does
     not stack into 4x4s is answered one matrix at a time.
     """
-    if not modelviews:
+    if not len(modelviews):
         return []
     try:
         a = np.asarray(modelviews, dtype='d')
@@ -881,11 +888,16 @@ class GroupMemo:
             self.generation = generation
         return True
 
-    def groups_of(self, records: list[tuple]) -> tuple[list[InstanceGroup], list[tuple]]:
-        """The held groups and singles, over ``records``, the held shapes' records of this frame"""
+    def groups_of(self, records: list[tuple], stack: Optional[np.ndarray] = None
+                  ) -> tuple[list[InstanceGroup], list[tuple]]:
+        """The held groups and singles, over ``records``, the held shapes' records of this frame
+
+        ``stack`` is the records' modelviews as one array; each group takes the rows of its members.
+        """
         made = []
         for group, indices in self.groups:
             group.members = [records[i] for i in indices]
+            group.stack = None if stack is None else stack[indices]
             made.append(group)
         return made, [records[i] for i in self.singles]
 
@@ -898,7 +910,7 @@ def build_instance_groups(
     apart: Optional[Callable[[tuple], Any]] = None,
     classify: Optional[Classifier] = None,
     memo: Optional[GroupMemo] = None,
-    prepared: Optional[tuple[list[Any], list[int]]] = None,
+    prepared: Optional[tuple[list[Any], list[int], Optional[np.ndarray]]] = None,
 ) -> tuple[list[InstanceGroup], list[tuple]]:
     """Partition render records into instanced groups and leftover singles.
 
@@ -921,17 +933,17 @@ def build_instance_groups(
             ``instanceable`` (a pass's :meth:`~OpenGLContext.passes._flat.FlatPass.classifier`).
         memo: where the grouping is kept; a later call over the same shapes
             and the same shape states answers it without grouping again.
-        prepared: the records' nodes and their windings, where the caller holds them
-            for these records.
+        prepared: the records' nodes, their windings and their modelviews stacked, where
+            the caller holds them for these records.
 
     Returns:
         (groups, singles). Every input record appears exactly once across the two.
     """
-    shapes, signs = prepared if prepared is not None else (
-        [record[5] for record in records], winding_signs([record[1] for record in records]))
+    shapes, signs, stack = prepared if prepared is not None else (
+        [record[5] for record in records], winding_signs([record[1] for record in records]), None)
     keyed = None if apart is None else [apart(record) for record in records]
     if memo is not None and memo.matches(shapes, min_instances, signs, keyed):
-        return memo.groups_of(records)
+        return memo.groups_of(records, stack)
 
     buckets: "dict[Any, list[int]]" = {}
     singles: list[int] = []
@@ -987,6 +999,8 @@ def build_instance_groups(
         memo.states = [shapestate.state_of(shape) for shape in shapes]
         memo.groups, memo.singles = made, singles
         memo.generation = shapestate.generation()
+    for group, indices in made:
+        group.stack = None if stack is None else stack[indices]
     return [group for group, _indices in made], [records[i] for i in singles]
 
 

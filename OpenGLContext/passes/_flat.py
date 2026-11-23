@@ -274,6 +274,13 @@ def matrixHolder( path: Any ) -> Any:
     return None if found is None else found.get( _MATRIX_KEY )
 
 
+class _Ordered( list ):
+    """``(position, record)`` pairs of a record set in drawing order, with the positions as an array"""
+
+    __slots__ = ('positions',)
+    positions: Any
+
+
 class RenderSet( list ):
     """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
 
@@ -282,7 +289,7 @@ class RenderSet( list ):
     and lasts exactly as long as they do.
     """
 
-    __slots__ = ('blended', 'depths', 'derived', 'rows', 'unbounded', 'walked')
+    __slots__ = ('blended', 'depths', 'derived', 'rows', 'stack', 'unbounded', 'walked')
 
     def __init__( self ) -> None:
         super().__init__()
@@ -295,6 +302,8 @@ class RenderSet( list ):
         self.rows: Any = None
         self.blended: Any = None
         self.depths: Any = None
+        #: Every record's modelview as one ``(N,4,4)`` float32 array, row ``i`` the matrix of record ``i``.
+        self.stack: Any = None
 
     def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
         """What ``make()`` answers for ``key``, worked out once for these records"""
@@ -1223,8 +1232,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     [(i, rec) for i, rec in enumerate(toRender) if not rec[0][0] and not (skip and i in skip)],
                     program)
             records = [rec for _i, rec in pairs]
-            return pairs, records, (([rec[5] for rec in records], winding_signs([rec[1] for rec in records]))
-                                    if instancing else None)
+            if not instancing:
+                return pairs, records, None
+            stack = toRender.stack if isinstance(toRender, RenderSet) else None
+            if stack is not None:
+                found = getattr( pairs, 'positions', None )
+                stack = stack[[at for at, _rec in pairs] if found is None else found]
+            return pairs, records, ([rec[5] for rec in records],
+                                    winding_signs(stack if stack is not None else [rec[1] for rec in records]),
+                                    stack)
         if program is None:
             # The same records are ordered and grouped the same way: what orders them is their
             # states, and what groups them is their shapes and the winding of their matrices.
@@ -2063,8 +2079,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
             keys.append( self._firstSeenRank( table[needs_id[rows]] ) )
         keys.append( moded[rows] )
-        wanted = positions[numpy.lexsort( keys )].tolist()
-        return [(at, toRender[at]) for at in wanted]
+        wanted = positions[numpy.lexsort( keys )]
+        listed = wanted.tolist()
+        ordered = _Ordered( zip( listed, map( toRender.__getitem__, listed ) ) )
+        ordered.positions = wanted
+        return ordered
 
     @staticmethod
     def _firstSeenRank( labels: Any ) -> Any:
@@ -2206,18 +2225,20 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             indices = [indices[at] for at in left]
             keys = [keys[at] for at in left]
         columns = [[column[index] for index in indices] for column in (own, volumes, paths, nodes)]
-        toRender.extend( zip( keys, [modelviews[at] for at in placed], *columns ) )
+        stack = modelviews[placed]
+        toRender.extend( zip( keys, list( stack ), *columns ) )
         rows = keep[placed]
         blended = numpy.array( [bool( key[0] ) for key in keys], dtype=bool )
-        depths = modelviews[placed, 3, 2]
+        depths = stack[:, 3, 2]
         if bool( unbounded.any() ) and unbounded[placed].any():
             toRender.unbounded = True
         if not all( key is plain for key in keys ):
             # The columns follow the records through the sort.
             order = sorted( range( len( keys ) ), key = keys.__getitem__ )
             toRender[:] = [toRender[at] for at in order]
-            rows, blended, depths = rows[order], blended[order], depths[order]
+            rows, blended, depths, stack = rows[order], blended[order], depths[order], stack[order]
         toRender.walked = gathered
+        toRender.stack = stack
         toRender.rows = rows
         toRender.blended = blended
         toRender.depths = depths

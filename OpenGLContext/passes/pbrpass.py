@@ -2019,7 +2019,8 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # A member standing for a whole placement set expands to one
                 # instance per placement; its pick id and its material go to all
                 # of them, since they are one node.
-                modelviews = instance_matrices(members, visible=self.visiblePlacements)
+                modelviews = instance_matrices(members, visible=self.visiblePlacements,
+                                               stack=group.stack if members is group.members else None)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])
