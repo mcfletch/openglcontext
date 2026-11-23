@@ -10,6 +10,7 @@ compile a standalone program from files under :data:`SHADER_DIR`, upload a
 """
 import os
 import logging
+import weakref
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from collections.abc import Callable, Sequence
@@ -304,6 +305,13 @@ class GLLayer:
     A subclass implements :meth:`_init_gl`, which makes its GL objects and sets
     ``_gl`` to something other than None, and calls :meth:`ensure_gl` before
     each draw.
+
+    The objects belong to the context they were made in. :meth:`dispose` is called
+    as that context is lost, while it is current; where the context is lost without
+    being current its objects are dropped without being deleted, since a name deleted
+    in another context is somebody else's. A node drawn in a second context is made
+    there again, and the first context's objects are not deleted until that context
+    is lost.
     """
 
     #: Whether the node draws; the application's switch.
@@ -345,7 +353,33 @@ class GLLayer:
                 log.warning("%s not drawn: GL init failed: %s", type(self).__name__, err,
                             exc_info=err)
                 return False
+            _LAYERS.add(self)
         return True
+
+    def _context_lost(self) -> None:
+        """Delete the node's objects if their context is current, and forget them either way."""
+        if self._gl is not None and contextresources.deletable():
+            try:
+                self.dispose()
+            except Exception as err:
+                log.debug("%s not disposed as its context was lost: %s", type(self).__name__, err, exc_info=err)
+        self._gl = None
+        self._gl_context = None
+
+
+#: The layers holding GL objects, so the loss of their context reaches them.
+_LAYERS: "weakref.WeakSet[GLLayer]" = weakref.WeakSet()
+
+
+def _layers_lost() -> None:
+    """Tell each layer made in the context being lost that it is gone."""
+    gone = contextresources.context_key()
+    for layer in list(_LAYERS):
+        if layer._gl_context == gone:
+            layer._context_lost()
+
+
+contextresources.on_context_lost(_layers_lost)
 
 
 def dispose_subtree(root: Any) -> None:
