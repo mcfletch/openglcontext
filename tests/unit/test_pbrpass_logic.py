@@ -3,6 +3,7 @@
 The instancing/collapse env toggles, the pass's instance predicate and batch-key
 choice, and the material-array chunking that keeps a draw under the UBO capacity.
 """
+from OpenGLContext import renderoptions
 from OpenGLContext.passes import pbrpass
 from OpenGLContext.passes.pbrpass import PBRPass, PBRShaderProgram
 from OpenGLContext.passes import instancing
@@ -44,9 +45,21 @@ class TestPassInstancing:
     def test_instancing_enabled_property_reads_env(self, monkeypatch):
         p = PBRPass.__new__(PBRPass)
         monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '1')
+        renderoptions.reset_env_cache()
         assert p.instancing_enabled is True
         monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', 'false')
+        renderoptions.reset_env_cache()
         assert p.instancing_enabled is False
+
+    def test_instancing_environment_is_read_once(self, monkeypatch):
+        p = PBRPass.__new__(PBRPass)
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', 'false')
+        renderoptions.reset_env_cache()
+        assert p.instancing_enabled is False
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '1')
+        assert p.instancing_enabled is False
+        renderoptions.reset_env_cache()
+        assert p.instancing_enabled is True
 
     def test_get_shader_program_builds_and_caches_pbr_program(self):
         p = PBRPass.__new__(PBRPass)

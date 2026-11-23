@@ -326,6 +326,12 @@ How much work per frame
      - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_SHAPE_RECORDS``
+     - yes/no
+     - on
+     - Draw each opaque shape that is one mesh from a record of what it sets and draws. The picture is the same
+       either way; ``no`` draws every shape through ``Shape.Render``, for A/B timing and for debugging. See
+       :ref:`shape-records`.
    * - ``OPENGLCONTEXT_UPLOAD_MS``
      - number
      - ``0``
