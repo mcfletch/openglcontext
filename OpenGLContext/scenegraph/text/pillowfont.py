@@ -132,6 +132,10 @@ class TextAtlas:
         """Delete the page textures, in the context that made them"""
         for page in self.textures:
             page.delete()
+        self.forget()
+
+    def forget(self) -> None:
+        """Let go of the page textures without deleting them, for a context that cannot be made current"""
         self.textures = []
 
 
@@ -141,10 +145,13 @@ _ATLASES: dict[Optional[contextresources.ContextKey], TextAtlas] = {}
 
 @contextresources.on_context_lost
 def _drop_context_atlas() -> None:
-    """Forget the atlas of the context now being destroyed"""
+    """Forget the atlas of the context now being destroyed, deleting its textures where that context is current"""
     atlas = _ATLASES.pop(contextresources.context_key(), None)
     if atlas is not None:
-        atlas.release()
+        if contextresources.deletable():
+            atlas.release()
+        else:
+            atlas.forget()
 
 
 def text_atlas() -> TextAtlas:
