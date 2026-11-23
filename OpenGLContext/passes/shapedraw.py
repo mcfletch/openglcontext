@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import shapestate
+from OpenGLContext.passes import materialpool, shapestate
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import CullMode, FrontFace, IndexFormat, PrimitiveTopology, TextureKind
 
@@ -185,7 +185,7 @@ class ShapeDraw:
         self.settled = True
         #: The :func:`~OpenGLContext.passes.shapestate.generation` the material's block was last made current at.
         self.packed = -1
-        #: The buffer holding the material's block.
+        #: The material's block: its slot in the pool, or the buffer of its own where materials are not pooled.
         self.ubo: Any = None
         self._pieces: dict[int, Optional[Piece]] = {}
         self._fits: dict[Any, Optional[Fit]] = {}
@@ -433,6 +433,9 @@ class ShapeDrawMixin:
         def set_projection(self, projection: Any, program: int) -> None: ...
         def _set_uniform1i(self, name: str, value: int, program: Optional[int] = None) -> None: ...
         def _material_ubo(self, material: Any) -> Any: ...
+        def material_slot(self, material: Any) -> Any: ...
+        def use_material_slot(self, slot: Any) -> None: ...
+        def use_material_buffer(self, buffer: Any) -> None: ...
         def set_texture_mapping(self, mapping: Any) -> None: ...
         def set_impostor(self, views: int, hemi: bool = True) -> None: ...
         def set_fill_style(self, style: Any) -> None: ...
@@ -605,14 +608,17 @@ class ShapeDrawMixin:
         self.set_texgen(None)
         self.set_wave(None)
 
-    def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit) -> None:
+    def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit, mode: Any = None) -> None:
         """Bind the material block and the maps of ``look``, and note what the program holds"""
-        from OpenGLContext.passes import pbrpass  # noqa: PLC0415 pbrpass imports this module
         generation = shapestate.generation()
-        if draw.packed != generation or draw.ubo is None:
-            draw.ubo = self._material_ubo(look.material)
+        pooled = materialpool.pooling(mode)
+        if draw.packed != generation or draw.ubo is None or pooled is not isinstance(draw.ubo, materialpool.Slot):
+            draw.ubo = self.material_slot(look.material) if pooled else self._material_ubo(look.material)
             draw.packed = generation
-        draw.ubo.bind_base(pbrpass.MATERIAL_UBO_BINDING)
+        if pooled:
+            self.use_material_slot(draw.ubo)
+        else:
+            self.use_material_buffer(draw.ubo)
         if fit.binds:
             trusted = self._boundTextures is _REPLAY
             held: dict[int, int] = (self._unit_binds or {}) if trusted else {}
@@ -639,7 +645,7 @@ class ShapeDrawMixin:
         self._appearance_seen = look.appearance
         self._appearance_tmode = self.transmission_mode
 
-    def set_up_draw(self, draw: ShapeDraw, look: Look, fit: Fit, state: DrawState) -> None:
+    def set_up_draw(self, draw: ShapeDraw, look: Look, fit: Fit, state: DrawState, mode: Any = None) -> None:
         """Leave the program holding what a draw of ``look`` fitted as ``fit`` needs of it: the uniforms of ``state``, the material block and the maps"""
         self.repeatState = None  # a draw through Shape.Render may not rely on what the one before it left
         tmode = self.transmission_mode
@@ -650,7 +656,7 @@ class ShapeDrawMixin:
         if (look.material is not self._appearance_material
                 or look.appearance is not self._appearance_seen
                 or tmode != self._appearance_tmode):
-            self.bind_look(draw, look, fit)
+            self.bind_look(draw, look, fit, mode)
 
     def configure_look(self, shape: Any, mode: Any) -> bool:
         """Set the program up for a draw of ``shape``'s geometry that draws itself, from the shape's record; False where ``Shape.Render`` sets it up
@@ -667,7 +673,7 @@ class ShapeDrawMixin:
         fit = draw.fit(self.texture_units, functools.partial(self.make_fit, draw, mode, False, None))
         if fit is None:
             return False
-        self.set_up_draw(draw, look, fit, state_of(look, fit, False))
+        self.set_up_draw(draw, look, fit, state_of(look, fit, False), mode)
         return True
 
     def draw_planned(self, planned: Planned, row: int, mirrored: bool, mode: Any) -> None:
@@ -686,7 +692,7 @@ class ShapeDrawMixin:
         if queue is not None and queue.slots:
             queue.flush()
         assert planned.fit is not None and planned.piece is not None and planned.state is not None
-        self.set_up_draw(planned.draw, planned.look, planned.fit, planned.state)
+        self.set_up_draw(planned.draw, planned.look, planned.fit, planned.state, mode)
         piece = planned.piece
         program = self.program
         if program not in piece.checked:

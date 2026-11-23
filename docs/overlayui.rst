@@ -320,6 +320,11 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Draw each shape that is one mesh from the record of what it sets and draws, kept while nothing it was made from changes.
        See :ref:`shape-records`.
      - ``OPENGLCONTEXT_SHAPE_RECORDS``
+   * - ``materialPool``
+     - bool
+     - Keep the factors of every material in the pages of one uniform buffer and index them, in place of a buffer for each
+       material. See :ref:`material-pool`.
+     - ``OPENGLCONTEXT_MATERIAL_POOL``
    * - ``uploadMilliseconds``
      - float, 0-33
      - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the

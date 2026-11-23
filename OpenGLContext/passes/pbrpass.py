@@ -24,7 +24,7 @@ from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, frameblocks, shapestate, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, materialpool, shapestate, tonemapping
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import programs, resources, uniforms
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -1158,6 +1158,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
 
     def reset_appearance_cache(self) -> None:
         """Forget the last-configured material (call once per frame/pass)."""
+        self._pool_page = None
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
         self.drawState = None
@@ -1252,6 +1253,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if material is None:
             _repacks += 1
             return
+        materialpool.stale(material)
         held = cache.CACHE.getHolder(material, MATERIAL_BLOCK_KEY)
         if held is not None:
             held.data = None
@@ -1259,12 +1261,45 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if entries and 'block' in entries:
             entries['block'] = (entries['block'][0], None)
 
-    def bind_material_block(self, material: Any) -> None:
+    def material_slot(self, material: Any) -> materialpool.Slot:
+        """The record of ``material``'s factor block in the current context's pool
+
+        Written again where the material has been edited (``factorVersion``) or its
+        blocks invalidated (:meth:`invalidate_material_ubo`); the page is uploaded
+        when a draw next uses it.
+        """
+        owner = _NO_MATERIAL if material is None else material
+        version = (_repacks, int(getattr(material, 'factorVersion', 0)))
+        return materialpool.slot_of(owner, version, lambda: pack_material_block(material))
+
+    #: The page of the pool bound at the material binding, or None where something else may be bound there.
+    _pool_page: Optional[materialpool.Page] = None
+
+    def use_material_slot(self, slot: materialpool.Slot) -> None:
+        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and name the record"""
+        page = slot.page
+        if page is not self._pool_page:
+            page.bind(self.MATERIAL_UBO_BINDING)
+            self._pool_page = page
+        else:
+            page.upload()
+        self._set_uniform1i('materialIndex', slot.index, self.program)
+
+    def use_material_buffer(self, buffer: BufferObject) -> None:
+        """Have the draws that follow read ``buffer``, a block of one material, as record 0"""
+        buffer.bind_base(self.MATERIAL_UBO_BINDING)
+        self._pool_page = None
+        self._set_uniform1i('materialIndex', 0, self.program)
+
+    def bind_material_block(self, material: Any, mode: Any = None) -> None:
         """Bind ``material``'s factor block for the shapes that follow."""
         self.flushDraws()
         if self.program is None:
             return
-        self._material_ubo(material).bind_base(self.MATERIAL_UBO_BINDING)
+        if materialpool.pooling(mode):
+            self.use_material_slot(self.material_slot(material))
+        else:
+            self.use_material_buffer(self._material_ubo(material))
 
     def bind_transmission_backdrop(self, buffer: TransmissionBuffer) -> None:
         """Make the captured opaque backdrop available to the transmission path."""
@@ -1644,7 +1679,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._appearance_tmode = self.transmission_mode
         # Static factors (base color, metallic/roughness, KHR extensions, volume)
         # come from the material's cached UBO -- one bind, no per-shape re-box.
-        self.bind_material_block(material)
+        self.bind_material_block(material, mode)
         alpha_mode, cutoff = appearance_alpha(appearance)
         code = _ALPHA_MODES[alpha_mode]
         alpha = 1.0 - float(getattr(material, 'transparency', 0.0) or 0.0)
@@ -2004,6 +2039,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             # The transient array UBO replaced the single-material binding; force
             # the next single shape to rebind its own material block.
             shader._appearance_material = _APPEARANCE_UNSET
+            shader._pool_page = None
             shader.repeatState = None
             shader.drawState = None
 
