@@ -517,7 +517,9 @@ nothing, writes depth and cuts its texture out where alpha is below one half.
 A look may light its sprites and quads by X3D's Phong equation (``lit``,
 ``material``), transform the texture coordinates (``texture_matrix``) and
 draw lines wider than a pixel (``line_width``) as strips across them. The X3D
-ClipPlanes reaching a system clip it, in eye space.
+ClipPlanes reaching a system clip it, in eye space. Lines of a pixel are drawn
+as lines. On a Radeon 8060S at 1280 by 720, 20,000 line particles take 2.0 ms a
+frame on GL (1.7 ms of it CPU) and 2.0 ms on WebGPU.
 
 .. rst-class:: technical
 

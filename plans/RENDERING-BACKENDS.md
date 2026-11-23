@@ -1396,8 +1396,84 @@ The mirror view itself costs 0.08 ms of GPU time (`stats.mirrorMilliseconds`) on
 - WebGPU crowds draw in Python at about 13 microseconds a figure. At 1000 figures with the GPU skeleton `OnDraw` is 13.3 ms (wall clock, measured on lavapipe, where the Python time is the same): `shape_draws` 7.4 (of which `crowd_batches` 2.8, `static_for` 1.1 for 1000 calls),
   `plan_shadows` 3.4, the rest of the prepare 1.8. GL draws the same crowd in 4.6 ms of CPU, because its walk keeps shape columns that the draw reads as arrays. The WebGPU walk is kept across frames but its draw loop still asks each figure
   for its transform, static, state and joint base. The WebGPU draw of 22.9 ms is that 13 ms and about 10 ms of GPU wait; GL's draw of 7.7 ms is 4.6 ms of `OnDraw` and 4.0 of wait.
-- GL volumes copy the depth buffer to a texture for each volume phase (`VolumePassMixin.opaqueDepth`) where WebGPU reads the frame's depth attachment read-only.
+- GL volumes copy the depth buffer to a texture for each volume phase (`VolumePassMixin.opaqueDepth`) where WebGPU reads the frame's depth attachment read-only. Leaving the copy out takes 0.02 ms off a volume frame (1.12 to 1.10 ms median of 5 alternating runs), so it is not the gap; the section below has the gap.
 - GL draws a blended surface through `Shape.RenderTransparent`, one shape at a time; only self-drawing shapes have records in the blended run.
+
+## Water, mirrors, volumes and splats on GL (gl-water-volume, 2026-11-23)
+
+Branch `gl-water-volume`, cut from `rendering-backends` at `145ae993`. Radeon 8060S, 1280 by 720, offscreen EGL, `OPENGLCONTEXT_WEBGPU_ADAPTER=hardware:vulkan`, `glFinish` or the queue's work-done wait after every frame, 80 frames after 20 of warm-up,
+every run under the bench lock after a check that the GPU is at most 10% busy. A pair is one GL and one WebGPU process (or the old tree and the new one) run one after the other inside one lock hold, the first alternating from pair to pair; a cell is the median
+of the pairs. The ratio is the median of each pair's GL total over its WebGPU total. Total is the median frame in ms and its minimum, CPU the median of `OnDraw`, wait the rest of the frame. The harness is `tests/helpers/_layer_frame_harness.py`.
+
+GL against WebGPU on the tip of the branch (4 pairs each):
+
+| Scene | Runs | GL total, minimum | GL CPU, wait | WebGPU total, minimum | WebGPU CPU, wait | GL over WebGPU |
+|---|---|---|---|---|---|---|
+| water, lake to the horizon | 4 | 1.95, 1.81 | 1.59, 0.37 | 1.49, 1.36 | 1.22, 0.27 | 1.31 |
+| water, river | 4 | 1.56, 1.42 | 1.26, 0.30 | 1.51, 1.34 | 1.19, 0.33 | 1.03 |
+| mirror on a wall, sun shadow | 4 | 2.28, 1.74 | 1.96, 0.32 | 2.03, 1.84 | 1.75, 0.29 | 1.09 |
+| particles, 20,000 lines | 4 | 2.00, 1.87 | 1.72, 0.27 | 1.97, 1.75 | 1.62, 0.29 | 1.01 |
+| volume, default style | 4 | 0.97, 0.89 | 0.63, 0.34 | 0.82, 0.76 | 0.48, 0.34 | 1.16 |
+| volume, tone mapped | 4 | 1.20, 1.14 | 0.72, 0.49 | 0.94, 0.84 | 0.52, 0.42 | 1.28 |
+| volume, shaded | 4 | 1.11, 1.06 | 0.70, 0.41 | 0.93, 0.85 | 0.53, 0.40 | 1.17 |
+| volume, isosurface | 4 | 1.06, 1.00 | 0.69, 0.37 | 0.86, 0.80 | 0.52, 0.34 | 1.25 |
+| volume, maximum projection | 4 | 1.29, 1.14 | 0.59, 0.69 | 0.93, 0.90 | 0.45, 0.48 | 1.39 |
+| splats, 30,000 | 4 | 7.01, 5.81 | 1.39, 5.70 | 5.52, 5.19 | 0.46, 5.06 | 1.27 |
+
+Before and after on GL, the tree at `145ae993` against the tip of the branch (4 pairs each; 10 for lines, shaded and isosurface volumes and splats; 9 for the gallery and the overlay; 3 for the rows after the splats):
+
+| Scene | Runs | Before total, minimum | Before CPU, wait | After total, minimum | After CPU, wait | After over before |
+|---|---|---|---|---|---|---|
+| water, lake to the horizon | 4 | 3.66, 2.53 | 2.25, 1.42 | 1.98, 1.81 | 1.61, 0.36 | 0.54 |
+| water, river | 4 | 3.46, 1.89 | 2.30, 1.18 | 1.56, 1.39 | 1.24, 0.31 | 0.45 |
+| mirror on a wall, sun shadow | 4 | 3.31, 2.28 | 2.40, 0.77 | 1.93, 1.71 | 1.74, 0.19 | 0.58 |
+| particles, 20,000 lines | 10 | 2.18, 1.83 | 1.74, 0.42 | 2.33, 1.86 | 1.75, 0.60 | 1.07 |
+| volume, default style | 4 | 1.16, 1.08 | 0.65, 0.51 | 1.00, 0.89 | 0.65, 0.35 | 0.86 |
+| volume, tone mapped | 4 | 1.35, 1.29 | 0.69, 0.66 | 1.21, 1.09 | 0.69, 0.51 | 0.90 |
+| volume, shaded | 10 | 1.29, 1.18 | 0.69, 0.58 | 1.20, 1.05 | 0.70, 0.49 | 0.93 |
+| volume, isosurface | 10 | 1.06, 1.00 | 0.69, 0.38 | 1.11, 1.00 | 0.72, 0.38 | 1.04 |
+| volume, maximum projection | 4 | 1.52, 1.40 | 0.63, 0.89 | 1.19, 1.13 | 0.60, 0.58 | 0.78 |
+| splats, 30,000 | 10 | 8.08, 5.83 | 1.78, 6.18 | 7.57, 5.96 | 1.52, 6.01 | 0.94 |
+| terrain, 4 layers | 3 | 0.76, 0.66 | 0.60, 0.16 | 0.77, 0.66 | 0.61, 0.16 | 1.02 |
+| forest mix, no shadow | 3 | 1.06, 0.99 | 0.76, 0.30 | 1.03, 0.97 | 0.76, 0.26 | 0.97 |
+| glTF gallery, 150 busts | 9 | 2.31, 1.73 | 1.52, 0.67 | 1.99, 1.71 | 1.29, 0.64 | 0.86 |
+| glass sphere over stripes | 3 | 0.93, 0.83 | 0.71, 0.22 | 0.89, 0.84 | 0.70, 0.20 | 0.95 |
+| particles, 20,000 additive sprites | 3 | 3.19, 2.22 | 1.89, 1.35 | 3.29, 2.18 | 1.76, 1.53 | 1.03 |
+| overlay, HUD and 42 widgets | 9 | 3.21, 2.39 | 2.53, 0.67 | 3.15, 2.49 | 2.54, 0.61 | 0.98 |
+| lake and 150 spheres | 3 | 8.84, 6.77 | 6.99, 1.85 | 6.08, 4.16 | 5.38, 0.70 | 0.69 |
+| mirror and 150 spheres | 3 | 4.34, 4.05 | 3.71, 0.63 | 3.57, 2.84 | 3.13, 0.39 | 0.82 |
+
+Water, the mirror, volumes and 20,000 lines are inside 30 per cent of WebGPU on the median of the pairs, with two exceptions that sit just outside it: the lake (1.31) and the maximum projection volume (1.39). Splats are at 1.27 in the pairs above;
+the GL medians of the before and after runs (7.26 and 7.57 ms) are 1.31 and 1.37 of the WebGPU median of 5.52. The pictures of every scene of the two tables, drawn at 320 by 180 on llvmpipe by the old tree and the new one, are identical (largest difference 0 of 255).
+
+### What was found, in the order it was removed
+
+Each is one commit with its own tests; the numbers are alternating runs of the tree before the commit and the tree after it.
+
+1. The mirror views were left in the driver until the end of the frame (`92aa5320`). A lake frame made its mirror view and then recorded the viewer's view, and radeonsi held both until the frame was finished: the GPU's time for the mirror view
+   serialised is 0.02 ms (a `GL_TIME_ELAPSED` query between two `glFinish` calls: reflections 0.018 ms, the viewer's opaque phase 0.013, its transparent phase 0.23), and the frame still waited 1.4 ms after `OnDraw` returned. `renderReflections` now calls `render.resources.flush()`
+   after the mirror views of a frame that drew any, so that the GPU draws the atlas while the CPU records the viewer's view. Lake 4.03 to 3.02 ms, river 2.82 to 2.03, mirror 3.40 to 2.83 (5 pairs); the lake's wait goes from 1.61 to 0.87 ms.
+   A flush after the viewer's opaque phase as well gives 3.00 and 3.00 ms (3 runs each), and 5 alternating runs without the atlas's mip levels or with order-independent transparency off are within the spread of the runs.
+2. A mirror frame worked out again what the frame before had worked out of the same scene (`e4285565`, `5f4471ed`). `renderSet` kept one set of records, so the viewer's view and the mirror's each evicted the other's every frame; it keeps the last six (and at most 20,000 records, `RECORD_MEMO_ROWS`).
+   Which shapes a mirror view draws apart from a shared draw, where each shape is and how far it reaches, and what the frustum of a camera keeps (the last 8) are kept with the walk (`GatheredPaths.derive`) instead of in the frame's state; a scene with one mirror
+   looks for no mirror in a mirror's view (`ReflectionPlanner._inside` ran every frame); a mirror whose camera, plane and rectangle are those of the frame before keeps its `MirrorView`; its plane and corners in the world are kept while its matrix is the same.
+   CPU of `OnDraw` on the lake 2.85 to 2.27 ms, mirror 2.60 to 2.30, river 1.81 to 1.52 (5 pairs). With the first cause the lake goes from 3.66 to 1.98 ms, the river 3.46 to 1.56 and the mirror 3.31 to 1.93 (4 pairs); the lake and 150 spheres from 8.84 to 6.08 (3 pairs).
+3. The volume march asked the volume's texture for its size at every sample (`73b4499d`). `inside()` called `textureSize(uVolume, 0)` in each iteration of the march, which radeonsi issues as a texture fetch of its own. The size is in the block as `uVoxels`.
+   GPU time of the frame (a `GL_TIME_ELAPSED` query on the whole frame): default style 0.41 to 0.25 ms, tone mapped 0.55 to 0.38, shaded 0.46 to 0.32, maximum projection 0.74 to 0.48, isosurface 0.27 unchanged. Frame totals in the table above: default 1.16 to 1.00, tone mapped 1.35 to 1.21, shaded 1.29 to 1.20, maximum 1.52 to 1.19.
+   `gl_FragDepth` written for every fragment costs nothing measurable (the same frame without it, 0.244 against 0.243 ms), and moving the division of each sample's texture coordinate out of the loop changes the maximum projection by 3 per cent, so neither is in the tree.
+4. Splats (`ea6e002f`). A draw packed all the harmonics (30,000 by 16 floats, clipped) to read their width (0.26 ms of CPU a frame, now 0.01), the vertex stage evaluated the harmonics in all four vertices of a quad where two carry the flat colour, and a large draw
+   waited for the end of the frame to be sent (`SEND_AT`, 4096 splats). The CPU of the splat frame inside `OnDraw` is 0.5 ms shorter measured by wall clock (2.32 to 1.80 ms with the timing wrappers in), the GPU time of the frame 5.6 to 5.5 ms, and the frame total in the
+   harness moves 1 to 6 per cent (7.36 to 7.26 ms in 4 pairs, 8.08 to 7.57 ms in 10): the GPU's 5.5 ms is the fill of 30,000 large quads.
+5. 20,000 line particles are inside the rule without a change (2.00 against 1.97 ms, ratio 1.01 in 4 pairs; the sweep measured 1.32, with a GL wait of 0.77 ms where it is 0.27 here). Drawing them as strips of quads as the wide lines are (`LINEQUAD`, a width of 1.0001 pixels) takes 2.21 against 1.96 ms, so lines of a pixel stay lines.
+
+### What is left, and why it is not in these files
+
+- The lake is 0.5 ms over WebGPU (1.98 against 1.49): CPU 1.61 against 1.22. By wall clock around the calls, per frame: `shaderRenderOpaque` 0.45 ms for the three cylinders drawn in each of the two views, in `shapedraw` and `variantdraw`; `setupViewLighting` 0.31 for two views,
+  of which `configure_light_from_node` and the light block upload are 0.1: the lights block is one buffer that each view writes in its own eye space;
+  the blended phase 0.3 to 0.4, of which OIT's begin and end are 0.13 to 0.17 (only self-drawing shapes are planned in the blended run, `plan_run(own_only=True)`, so the water goes through `Shape.RenderTransparent`). These are the material pool, uniform pooling and records work of another branch, and are left to it.
+- The maximum projection volume is 1.39 of WebGPU: CPU 0.59 against 0.45, which is the base cost of a frame (`prepareViews`, `setupViewLighting`, the pass's own overhead; a terrain frame is 0.6), and wait 0.69 against 0.48 for a GPU time of 0.47 ms.
+- A GPU-bound frame costs the GL harness 1 ms of CPU that the WebGPU one does not pay. Splats at 30,000: GL `OnDraw` 1.67 ms (0.76 with the thread spinning on a fence in place of sleeping in `glFinish`), total 7.68 against 6.35 ms (4 alternating pairs of each, `SPIN`),
+  WebGPU 0.46. The same Python takes 3 to 4 times as long in the splat frame (`Frustum.fromViewingMatrix` 0.035 ms in a terrain frame and 0.144 in the splat frame), and the harness's numbers for GPU-bound GL frames carry it.
 
 ## Spikes (phase 0)
 
