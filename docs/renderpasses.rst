@@ -585,7 +585,8 @@ What a frame keeps
 set is answered again while the walk table, the view matrix, the frustum planes, the layer mask, the
 projection and the viewport are the ones it was made for, and while every record's key is held by its
 state. The last six sets are kept, one for each view a frame draws: the viewer's view and a mirror's each
-find the set the frame before made for them. A frame with a moved camera makes a new set from the walk's columns: the frustum test reads each
+find the set the frame before made for them. Together they keep at most 20,000 records (``RECORD_MEMO_ROWS``), so
+a moving camera over a large scene keeps the sets of a frame or two. A frame with a moved camera makes a new set from the walk's columns: the frustum test reads each
 path's centre and half-extents, which the table holds, and the keys are read from the table. A set holds
 what the stages after it work out from the records alone (``RenderSet.derive``, ``shapestate.derived``):
 the shapes that transmit or scatter, the opaque draw order and the nodes and windings the instance grouping

@@ -304,3 +304,15 @@ def test_records_made_for_another_walk_are_not_answered_for_this_one():
     other = passing._walkPaths()  # noqa: SLF001 as above
     assert other is not walk
     assert passing.renderSet(_eye_at(-1.0), other) is not records
+
+
+def test_the_record_sets_kept_hold_no_more_than_a_bounded_number_of_records(monkeypatch):
+    from OpenGLContext.passes import _flat
+
+    monkeypatch.setattr(_flat, 'RECORD_MEMO_ROWS', 100)
+    passing = _pass([_box(index * 3.0) for index in range(40)])
+    walk = passing._walkPaths()  # noqa: SLF001 the walk is what is culled
+    for step in range(12):
+        passing.renderSet(_eye_at(-1.0 - step * 0.01), walk)
+    held = [len(entry[1]) for entry in passing._recordMemo.values()]  # noqa: SLF001 what is kept is what is measured
+    assert held and sum(held) <= 100

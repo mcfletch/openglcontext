@@ -274,8 +274,10 @@ def matrixHolder( path: Any ) -> Any:
     return None if found is None else found.get( _MATRIX_KEY )
 
 
-#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each.
+#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each. Together they keep at
+#: most :data:`RECORD_MEMO_ROWS` records, so a camera moving over a large scene holds the sets of a frame or two.
 RECORD_MEMOS = 6
+RECORD_MEMO_ROWS = 20000
 
 
 class RenderSet( list ):
@@ -2237,7 +2239,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 memos = self._recordMemo = {}
             for stale in [key for key, held in memos.items() if held[0] is not gathered]:
                 del memos[stale]
-            if len( memos ) >= RECORD_MEMOS:
+            while memos and (len( memos ) >= RECORD_MEMOS
+                             or sum( len( held[1] ) for held in memos.values() ) + len( toRender ) > RECORD_MEMO_ROWS):
                 del memos[next( iter( memos ) )]
             memos[inputs] = (gathered, toRender, seen)
         return toRender
