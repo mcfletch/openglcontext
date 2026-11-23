@@ -25,12 +25,14 @@ column vector by it is the row-vector transform.
 from __future__ import annotations
 
 import weakref
+from collections import deque
 from typing import Any, Optional, Protocol
 
 import numpy as np
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
+from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 __all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
            'RangedPalette', 'api_of', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
@@ -76,16 +78,22 @@ class JointPalette:
 
     A mesh calls :meth:`reserve` once for its joint count and keeps the base it
     is given; :meth:`write` puts that mesh's matrices at the base each frame,
-    and :meth:`bind` makes the whole buffer readable by the shader. Ranges are
-    handed out in order and never moved, so a base stays valid for the life of
-    the context.
+    and :meth:`bind` makes the whole buffer readable by the shader. A range is
+    never moved, so a base stays valid while its owner is alive. When an owner is
+    collected its range is returned, from any thread, and the next :meth:`reserve`
+    can take it, so a crowd streamed in and out holds the buffer to the figures in
+    view.
     """
 
     def __init__(self, capacity: int = INITIAL_JOINTS) -> None:
         self.capacity = int(max(1, capacity))
-        self.used = 0
+        #: The joints that are free.
+        self._ranges = RangeAllocator(self.capacity)
         #: Each owner's first joint index, forgotten with the owner.
         self._reserved: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary()
+        #: The ranges of collected owners, as ``(base, joints)``; a finalizer on any thread appends here and
+        #: :meth:`reserve` gives them back to the allocator.
+        self._returned: "deque[tuple[int, int]]" = deque()
         self._buffer = resources.create_buffer(
             BufferUsage.TEXEL | BufferUsage.STORAGE, self.capacity * MATRIX_FLOATS * 4, hint=BufferHint.DYNAMIC)
         self._texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
@@ -101,23 +109,34 @@ class JointPalette:
         """The GL name of the texture the vertex shader reads the buffer through."""
         return self._texture.id
 
+    @property
+    def used(self) -> int:
+        """The joints in ranges that owners hold"""
+        return self.capacity - self._ranges.free
+
     # -- ranges ------------------------------------------------------------
     def reserve(self, owner: Any, joints: int) -> int:
         """The first joint index of a range of ``joints``, made on first ask.
 
         Keyed by the owner, so a mesh asking again gets the range it already
-        has rather than another one. A collected owner's range is not handed
-        out again.
+        has rather than another one. The range of a collected owner is given
+        out again, and the buffer grows only where no free range is long enough.
         """
         owner = _palette_owner(owner)
         found = self._reserved.get(owner)
         if found is not None:
             return found
-        base = self.used
-        self.used += int(joints)
-        if self.used > self.capacity:
-            self._grow(self.used)
+        joints = int(joints)
+        if joints <= 0:
+            return 0
+        while self._returned:
+            self._ranges.release(*self._returned.popleft())
+        base = self._ranges.allocate(joints)
+        while base is None:
+            self._grow(self.capacity + joints)
+            base = self._ranges.allocate(joints)
         self._reserved[owner] = base
+        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False
         return base
 
     def reserved_base(self, owner: Any) -> Optional[int]:
@@ -136,6 +155,7 @@ class JointPalette:
         while capacity < wanted:
             capacity *= 2
         self.capacity = capacity
+        self._ranges.grow(capacity)
         self._buffer.replace(size=capacity * MATRIX_FLOATS * 4)
         # A texture buffer takes its extent from the buffer object as it stands,
         # so a reallocated buffer has to be attached again for the shader to see

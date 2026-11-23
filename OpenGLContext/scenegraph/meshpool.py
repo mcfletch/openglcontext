@@ -70,6 +70,14 @@ class RangeAllocator:
                 return start
         return None
 
+    def grow(self, capacity: int) -> None:
+        """Make ``capacity`` units the whole, the added units free and joined to a free range that ends at the old end"""
+        if capacity < self.capacity:
+            raise ValueError('an allocator of %d units cannot shrink to %d' % (self.capacity, capacity))
+        old, self.capacity = self.capacity, capacity
+        if capacity > old:
+            self.release(old, capacity - old)
+
     def release(self, start: int, size: int) -> None:
         """Give back the range of ``size`` units from ``start``"""
         i = bisect.bisect_left(self._starts, start)
