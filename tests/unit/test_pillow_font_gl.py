@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.text import pillowfont
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -15,9 +16,9 @@ def text_shape(strings, colour=(1.0, 0.0, 0.0), **style):
             diffuseColor=(0, 0, 0), emissiveColor=colour)))
 
 
-def drawn(*shapes, size=(160, 80)):
+def drawn(*shapes, size=(160, 80), **definition):
     scene = [basenodes.Viewpoint(position=(0, 0, 6))] + list(shapes)
-    with scene_context(scene, size=size) as context:
+    with scene_context(scene, size=size, **definition) as context:
         drawn_image(context)
         image = drawn_image(context).astype(int)
         return image, len(pillowfont.text_atlas().textures)
@@ -30,17 +31,22 @@ def test_the_text_is_its_materials_colour_with_soft_edges(gl_context):
     assert ((red > 30) & (red < 200)).sum() > 20, 'edges are blended'
 
 
-def test_a_texts_lines_are_one_draw(gl_context, monkeypatch):
-    draws = []
-    real = pillowfont.PillowTextFont._draw
+@pytest.mark.parametrize('records', [True, False], ids=['from a record', 'by the node'])
+def test_a_texts_lines_are_one_draw(gl_context, monkeypatch, records):
+    """Three lines of six vertices each reach the driver as one draw of eighteen, drawn
+    from a shape record or by the node."""
+    backend_type = type(render_backend.current_gl())
+    real = backend_type.draw_arrays
+    counts = []
 
-    def counting(mode, drawn_lines):
-        draws.append(drawn_lines.count)
-        return real(mode, drawn_lines)
+    def counting(self, topology, count, *rest, **named):
+        counts.append(count)
+        return real(self, topology, count, *rest, **named)
 
-    monkeypatch.setattr(pillowfont.PillowTextFont, '_draw', staticmethod(counting))
-    drawn(text_shape(['one', 'two', 'three']))
-    assert draws and all(count == 18 for count in draws)
+    monkeypatch.setattr(backend_type, 'draw_arrays', counting)
+    drawn(text_shape(['one', 'two', 'three']), shapeRecords=records)
+    assert 18 in counts
+    assert 6 not in counts
 
 
 def test_many_texts_share_one_page(gl_context):
