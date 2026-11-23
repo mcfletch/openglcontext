@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any, Optional
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu
+from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_attributes
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +32,7 @@ class WgpuSurface(rhi.Surface):
         self.device = device
         self._info = dict(present_info)
         self._context = context if context is not None else _wgpu().gpu.get_canvas_context(self._info)
+        require_attributes(self._context, ('_get_capabilities', '_present_info'), 'the canvas context')
         self._size = (0, 0)
 
     def capabilities(self) -> rhi.SurfaceCapabilities:
@@ -56,8 +57,8 @@ class WgpuSurface(rhi.Surface):
             texture = self._context.get_current_texture()
         except _wgpu().DrawCancelled as err:
             raise rhi.SurfaceOccluded(str(err)) from err
-        except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an outdated or lost surface
-            raise rhi.SurfaceLost(str(err)) from err
+        except Exception as err:  # noqa: BLE001 whatever stops the texture is a lost surface to the presenter, which says so and gives up on a fault that stays
+            raise rhi.SurfaceLost('%s: %s' % (type(err).__name__, err)) from err
         return self.device.wrap_texture(texture, self._size[0], self._size[1], str(texture.format))
 
     def present(self) -> None:

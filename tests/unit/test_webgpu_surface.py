@@ -163,12 +163,22 @@ class TestTheSurface:
         surface.present()
         assert context.last.shape == (6, 8, 4) and (context.last == [255, 0, 0, 255]).all()
 
+    def test_a_context_without_the_names_wgpu_gives_the_surface_is_refused_naming_them(self, device):
+        from OpenGLContext.renderapi.webgpu.surface import WgpuSurface
+
+        class Bare:
+            pass
+
+        with pytest.raises(rhi.DeviceUnavailable, match='_get_capabilities.*_present_info'):
+            WgpuSurface(device, {}, context=Bare())
+
     def test_a_context_that_cannot_give_a_texture_is_a_lost_surface(self, device):
         surface, context = surface_over(device)
         surface.configure('rgba8unorm', (8, 8), 'fifo')
         context.fail_next = RuntimeError('outdated')
-        with pytest.raises(rhi.SurfaceLost, match='outdated'):
+        with pytest.raises(rhi.SurfaceLost, match='outdated') as caught:
             surface.acquire()
+        assert type(caught.value.__cause__) is RuntimeError
 
     def test_a_window_that_shows_nothing_is_an_occluded_surface_and_not_a_lost_one(self, device):
         import wgpu

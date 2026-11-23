@@ -946,8 +946,24 @@ class WebGPUPass:
 
     # -- the frame ----------------------------------------------------------
     def __call__(self, context: Any) -> bool:
+        """Draw the context's frame; False where there was none to draw.
+
+        A device the driver took away is replaced by the window system, and the frame being drawn when it went is dropped.
+        """
+        device = context.windowsystem.liveDevice()
+        if device is None:
+            return False
+        try:
+            return self.draw_frame(context, device)
+        except Exception as err:
+            if device.lost is None:
+                raise
+            log.warning('a frame was dropped as the device was lost: %s', err)
+            return False
+
+    def draw_frame(self, context: Any, device: rhi.Device) -> bool:
+        """The frame of ``context`` drawn on ``device``, the window system's device."""
         system = context.windowsystem
-        device = system.device
         if device is not self._device:
             self._forget(device)
         if device is not self._fitted:
@@ -3388,10 +3404,11 @@ class WebGPUPass:
 
     def skin_palette(self) -> webgpuskin.SkinPalette:
         """The device's joint palette, made when the first skinned mesh is drawn."""
+        # Asked for between frames as well, as a crowd does: the window system's device is the next frame's.
+        device = self.context.windowsystem.liveDevice()
+        if device is not None and device is not self._device:
+            self._forget(device)
         if self._skin is None:
-            if self._device is None:
-                # Asked for before the first frame, as a crowd does; the window system's device is the frame's.
-                self._device = self.context.windowsystem.device
             assert self._device is not None
             self._skin = webgpuskin.SkinPalette(self._device)
         return self._skin

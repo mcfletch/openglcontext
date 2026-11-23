@@ -339,3 +339,50 @@ def test_a_surface_that_cannot_be_made_gives_the_window_and_the_device_back(monk
         system.open(ContextDefinition(api='webgpu'))
     assert fake.destroyed == ['the-window']
     assert system.device is None
+
+
+def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_one(opened):
+    from tests.unit.test_webgpu_device_loss import lose_every_device
+
+    system, _fake, surface, _context = opened
+    lost = system.device
+    lose_every_device()
+    device = system.liveDevice()
+    assert device is not lost and device.lost is None
+    assert surface.closed
+    fresh = system.presenter.surface
+    assert fresh is not surface and fresh.device is device
+    assert fresh.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    assert system.size == (32, 24)
+    frame = device.begin_frame()
+    with frame.render_pass(system.color, system.depth, clear=(0.2, 0.4, 0.6, 1.0)):
+        pass
+    device.submit(frame)
+    system.swap()
+    assert fresh.presented == 1
+
+
+def test_a_swap_after_the_loss_presents_nothing_until_the_device_is_replaced(opened):
+    from tests.unit.test_webgpu_device_loss import lose_every_device
+
+    system, _fake, surface, _context = opened
+    lose_every_device()
+    system.swap()
+    assert surface.presented == 0
+
+
+def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(opened, monkeypatch):
+    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+    from tests.unit.test_webgpu_device_loss import lose_every_device
+
+    system, fake, surface, _context = opened
+
+    def refuse(prefer='', environ=None):
+        raise rhi.DeviceUnavailable('no adapters left')
+
+    monkeypatch.setattr(WebGPUDevice, 'create', staticmethod(refuse))
+    lose_every_device()
+    assert system.liveDevice() is None
+    assert not system.isOpen()
+    assert surface.closed
+    assert fake.destroyed == ['the-window']

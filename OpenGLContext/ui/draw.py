@@ -184,6 +184,9 @@ class OverlayRenderer:
         exactly when that happens.
         """
         renderer = getattr(context, '_overlayRenderer', None)
+        if renderer is not None and renderer.outlived(context):
+            renderer.close()
+            renderer = None
         if renderer is None:
             renderer = cls.createFor(context, font_size)
             # A picture finishing on a worker thread is news: a context that
@@ -207,6 +210,10 @@ class OverlayRenderer:
         from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
 
         return WebGPUOverlayRenderer(font_size, context.windowsystem.device)
+
+    def outlived(self, context: Any) -> bool:
+        """Whether the objects of this renderer belong to a device ``context`` no longer draws on."""
+        return False
 
     def useFontSize(self, font_size: int) -> None:
         """Draw with another atlas from here on.

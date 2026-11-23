@@ -997,6 +997,26 @@ which each pipeline variant would pay again.  ``PipelineDescription.label`` and 
 compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
 turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
 
+Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
+logger.  ``WebGPUDevice`` reads that logger, sets ``lost`` to the reason and raises ``DeviceClosed`` from every call after it.  The records do
+not name a device, so every open device is marked, and an error from ``submit`` that says the device is lost marks it as well.
+``WebGPUTargets.liveDevice()`` (the offscreen and the GLFW window systems) answers the open device, or makes a new one on the same adapter choice
+with targets of the same size, a surface and a presenter for it where the window has one, and closes the lost one.  The pass takes it at the start of a
+frame, finds a device that is not the one its resources were made on and starts them again; a frame that fails on a lost device is dropped
+and logged.  Where no device can be made the window system is closed and ``OnDraw`` returns 0.  The joint palette, the overlay renderer
+and the crowds' skeletons follow the pass to the new device.
+
+Names wgpu-py keeps to itself: a buffer map's promise has no public call that says whether it has finished, and a canvas context has none that lists
+its formats and present modes.  The device reads ``promise._thread_event`` and the surface reads ``_get_capabilities`` and ``_present_info``.
+A wgpu that lacks one raises ``DeviceUnavailable`` naming it, the wgpu version in use and the requirement of the ``webgpu`` extra, when the device or
+the surface is made.  A queue that cannot give its timestamp period leaves ``WebGPUDevice.timestamps`` false and logs a warning, so the GPU timers
+are off rather than scaled by a guess.
+
+A surface that gives no texture is a ``SurfaceLost`` whose message names the error wgpu raised, and ``Presenter`` configures the surface again.  The
+first failure of a run is logged at warning, the rest at debug, and ``Presenter.GIVE_UP`` (10) frames in a row without a texture raise ``RuntimeError``
+with the last error.  A hidden or covered window (``DrawCancelled``, which wgpu also raises for an outdated surface it has already configured again)
+skips the frame and logs nothing.
+
 .. _webgpu-backends:
 
 WebGPU on each backend

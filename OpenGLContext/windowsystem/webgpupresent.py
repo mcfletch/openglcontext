@@ -91,6 +91,8 @@ class Presenter:
     """
 
     SHADER = 'present.wgsl'
+    #: Frames in a row that get no texture before the error is raised: a resize or a lost surface is over in one or two.
+    GIVE_UP = 10
 
     def __init__(self, device: rhi.Device, surface: rhi.Surface, rendered: str = 'rgba8unorm',
                  vsync: bool = True) -> None:
@@ -106,6 +108,7 @@ class Presenter:
         self.presented = 0
         self._pipeline: Optional[rhi.Pipeline] = None
         self._groups: dict[Any, rhi.BindGroup] = {}
+        self._failures = 0
 
     @property
     def decodes(self) -> bool:
@@ -143,10 +146,11 @@ class Presenter:
     def present(self, frame: rhi.Texture) -> bool:
         """Copy ``frame``, a colour target of the surface's size, into the surface and present it.
 
-        False where there was nothing to present to: a surface of no size, a window with nothing to show (the frame is skipped), or a
-        surface the platform has lost, which is configured again for the next frame.
+        False where there was nothing to present to: a surface of no size, a device the driver has taken away (the window
+        system replaces it), a window with nothing to show (the frame is skipped), or a surface the platform has lost,
+        which is configured again for the next frame.
         """
-        if min(self.size) < 1:
+        if min(self.size) < 1 or self.device.lost is not None:
             return False
         if (frame.width, frame.height) != self.size:
             raise ValueError('a frame of %dx%d cannot be presented to a surface of %dx%d'
@@ -155,10 +159,15 @@ class Presenter:
             target = self.surface.acquire()
         except rhi.SurfaceOccluded:
             return False
-        except rhi.SurfaceLost:
-            log.debug('the surface was lost; configuring it again')
+        except rhi.SurfaceLost as err:
+            self._failures += 1
+            if self._failures >= self.GIVE_UP:
+                raise RuntimeError('the surface gave no texture for %d frames in a row: %s' % (self._failures, err)) from err
+            (log.warning if self._failures == 1 else log.debug)(
+                'the surface gave no texture (%s); configuring it again', err)
             self.configure(self.size)
             return False
+        self._failures = 0
         pipeline = self.pipeline()
         group = self._groups.get(frame)
         if group is None:

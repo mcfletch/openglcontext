@@ -129,6 +129,8 @@ class FakeSurface(rhi.Surface):
         self.closed = False
         self.texture = None
         self.lose_next = False
+        #: An error every acquire raises while it is set.
+        self.failure = None
 
     def capabilities(self):
         return self._capabilities
@@ -139,6 +141,8 @@ class FakeSurface(rhi.Surface):
             size[0], size[1], format, rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
 
     def acquire(self):
+        if self.failure is not None:
+            raise self.failure
         if self.lose_next:
             self.lose_next = False
             raise rhi.SurfaceLost('outdated')
@@ -268,3 +272,73 @@ class TestKeepingTheSurfaceInStep:
         shown, fake = self.presenter(device)
         shown.close()
         assert fake.closed
+
+
+class TestASurfaceThatKeepsFailing:
+    def shown(self, device):
+        fake = FakeSurface(device)
+        presenter = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        presenter.configure((16, 12))
+        return presenter, fake
+
+    def failing(self, message='the format is not supported'):
+        error = rhi.SurfaceLost('RuntimeError: ' + message)
+        error.__cause__ = RuntimeError(message)
+        return error
+
+    def test_the_first_failure_is_logged_at_warning_with_the_error(self, device, caplog):
+        import logging
+
+        presenter, fake = self.shown(device)
+        fake.failure = self.failing()
+        with caplog.at_level(logging.DEBUG, logger=present.log.name):
+            assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        warned = [record for record in caplog.records if record.levelno == logging.WARNING]
+        assert len(warned) == 1
+        assert 'the format is not supported' in warned[0].getMessage() and 'RuntimeError' in warned[0].getMessage()
+
+    def test_the_rest_of_a_streak_is_logged_below_warning(self, device, caplog):
+        import logging
+
+        presenter, fake = self.shown(device)
+        fake.failure = self.failing()
+        with caplog.at_level(logging.DEBUG, logger=present.log.name):
+            for _ in range(present.Presenter.GIVE_UP - 1):
+                presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        assert len([record for record in caplog.records if record.levelno == logging.WARNING]) == 1
+
+    def test_a_surface_that_fails_every_frame_is_given_up_with_the_error(self, device):
+        presenter, fake = self.shown(device)
+        fake.failure = self.failing()
+        for _ in range(present.Presenter.GIVE_UP - 1):
+            assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        with pytest.raises(RuntimeError, match='the format is not supported') as caught:
+            presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        assert str(present.Presenter.GIVE_UP) in str(caught.value)
+
+    def test_a_frame_that_gets_a_texture_ends_the_streak(self, device, caplog):
+        import logging
+
+        presenter, fake = self.shown(device)
+        for _ in range(3):
+            fake.failure = self.failing()
+            for _ in range(present.Presenter.GIVE_UP - 1):
+                assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+            fake.failure = None
+            assert presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger=present.log.name):
+            fake.failure = self.failing()
+            presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        assert len(caplog.records) == 1
+
+    def test_an_occluded_window_is_not_a_failure_and_says_nothing(self, device, caplog):
+        import logging
+
+        presenter, fake = self.shown(device)
+        fake.failure = rhi.SurfaceOccluded('Occluded')
+        with caplog.at_level(logging.DEBUG, logger=present.log.name):
+            for _ in range(present.Presenter.GIVE_UP * 3):
+                assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
+        assert not [record for record in caplog.records if record.levelno >= logging.INFO]
+

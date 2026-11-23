@@ -104,6 +104,10 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._groups: 'weakref.WeakKeyDictionary[Any, rhi.BindGroup]' = weakref.WeakKeyDictionary()
 
+    def outlived(self, context: Any) -> bool:
+        """Whether the context's window system has replaced the device this renderer was made on."""
+        return context.windowsystem.device is not self.device
+
     def attach(self, pass_: Any) -> None:
         """Take the frame and the colour target the pass is drawing into, which the overlay is drawn over."""
         self._frame = getattr(pass_, 'overlay_frame', None)

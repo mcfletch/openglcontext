@@ -9,7 +9,10 @@ name, and combines them with ``:`` as in ``hardware:vulkan``.
 """
 from __future__ import annotations
 
+import importlib.metadata
 import logging
+import threading
+import weakref
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
@@ -586,6 +589,101 @@ class _Frame(rhi.Frame):
             encoder.end()
 
 
+def wgpu_requirement() -> str:
+    """The requirement on ``wgpu`` of this package's ``webgpu`` extra, as its metadata gives it; ``wgpu`` where it gives none."""
+    try:
+        for requirement in importlib.metadata.requires('OpenGLContext') or ():
+            name, _, condition = requirement.partition(';')
+            if name.strip().lower().startswith('wgpu') and 'webgpu' in condition:
+                return name.strip()
+    except importlib.metadata.PackageNotFoundError:
+        log.debug('the metadata of OpenGLContext is not installed')
+    return 'wgpu'
+
+
+def require_attributes(thing: Any, names: Sequence[str], what: str) -> None:
+    """``DeviceUnavailable`` naming the attributes of ``thing`` that wgpu-py does not have, and the requirement that names a wgpu that does.
+
+    wgpu-py has no public call for a few things the device needs (whether a buffer map has finished, the formats a
+    surface offers), which are read from the names its classes use inside.  A wgpu that renamed one is refused
+    here, so the device does not wait on a promise that nothing signals.  ``what`` says what ``thing`` is.
+    """
+    missing = [name for name in names if not hasattr(thing, name)]
+    if missing:
+        wgpu = _wgpu()
+        raise rhi.DeviceUnavailable(
+            'wgpu %s has no %s on %s, which WebGPU here reads; install %s (the webgpu extra)'
+            % (getattr(wgpu, '__version__', '?'), ', '.join(missing), what, wgpu_requirement()))
+
+
+def _queue_period(queue: Any) -> Optional[float]:
+    """Nanoseconds a timestamp tick of ``queue`` is; None where this wgpu has no way to ask."""
+    try:
+        from wgpu.backends.wgpu_native._api import libf  # noqa: PLC0415 kept with its use
+
+        return float(libf.wgpuQueueGetTimestampPeriod(queue._internal)) or 1.0
+    except (ImportError, AttributeError):
+        log.debug('the timestamp period of the queue could not be read', exc_info=True)
+        return None
+
+
+def _check_buffer_map(device: Any) -> None:
+    """Map a small buffer of the wgpu ``device``, which shows whether its promises have the event the readbacks poll."""
+    wgpu = _wgpu()
+    buffer = device.create_buffer(size=4, usage=wgpu.BufferUsage.MAP_READ | wgpu.BufferUsage.COPY_DST)
+    promise = buffer.map_async('READ')
+    try:
+        require_attributes(promise, ('_thread_event',), 'a buffer map promise')
+    finally:
+        promise.sync_wait()
+        buffer.unmap()
+        buffer.destroy()
+
+
+#: The devices that are open, which a loss reported in wgpu's log is told to.
+_OPEN: 'weakref.WeakSet[WebGPUDevice]' = weakref.WeakSet()
+_OPEN_LOCK = threading.Lock()
+#: What a device says was the reason where the log gave none.
+_UNSAID = 'the driver reported the device lost'
+_LOST_PREFIX = 'The WGPU device was lost ('
+_WATCH: list['_LossWatch'] = []
+
+
+class _LossWatch(logging.Handler):
+    """Reads wgpu's log for the loss of a device, which wgpu-py reports in no other way.
+
+    wgpu-py's native backend logs ``DEVICE LOST!`` on its ``wgpu`` logger and then a record that holds the reason and the
+    driver's message, from the thread that reached the driver.  Neither record names the device, so every open device is
+    told.  A process has one device in nearly every case, and a device told wrongly is replaced by the window system
+    with another made from the same adapter choice.
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            text = record.getMessage()
+        except Exception:  # noqa: BLE001 a record that cannot be formatted is not about a device
+            return
+        if text == 'DEVICE LOST!':
+            reason = _UNSAID
+        elif text.startswith(_LOST_PREFIX):
+            kind, _, message = text[len(_LOST_PREFIX):].partition('):')
+            reason = '%s: %s' % (kind, message.strip()) if message.strip() else kind
+        else:
+            return
+        with _OPEN_LOCK:
+            devices = list(_OPEN)
+        for device in devices:
+            device.note_lost(reason)
+
+
+def _watch_for_loss() -> None:
+    """Put the loss watch on wgpu's logger, once."""
+    with _OPEN_LOCK:
+        if not _WATCH:
+            _WATCH.append(_LossWatch())
+            logging.getLogger('wgpu').addHandler(_WATCH[0])
+
+
 class WebGPUDevice(rhi.Device):
     """A wgpu device and its queue."""
 
@@ -597,12 +695,25 @@ class WebGPUDevice(rhi.Device):
         self.description = '%s (%s, %s)' % (
             info.get('device'), info.get('adapter_type'), info.get('backend_type'))
         self.software = is_software(adapter)
-        #: Whether the device has timestamp queries, which a GpuTimer needs.
+        #: Whether the device has timestamp queries and a queue that gives their period, which a GpuTimer needs.
         self.timestamps = 'timestamp-query' in adapter.features
         self.wgpu: Any = adapter.request_device_sync(
             required_limits=_wanted_limits(adapter.limits), required_features=['timestamp-query'] if self.timestamps else [])
         self._stamp_target: Optional[_Texture] = None
-        self._timestamp_period: Optional[float] = None
+        self._timestamp_period = 1.0
+        if self.timestamps:
+            period = _queue_period(self.wgpu.queue)
+            if period is None:
+                log.warning('%s has timestamp queries and this wgpu does not give the queue\'s period, which times them; '
+                            'GPU timers are off (install %s)', self.description, wgpu_requirement())
+                self.timestamps = False
+            else:
+                self._timestamp_period = period
+        try:
+            _check_buffer_map(self.wgpu)
+        except BaseException:
+            self.wgpu.destroy()
+            raise
         self.uniform_alignment = int(self.wgpu.limits['min-uniform-buffer-offset-alignment'])
         self.storage_limit = int(self.wgpu.limits['max-storage-buffer-binding-size'])
         self.storage_stage_limit = int(self.wgpu.limits['max-storage-buffers-per-shader-stage'])
@@ -611,6 +722,9 @@ class WebGPUDevice(rhi.Device):
         self.opengl = _info(adapter, 'backend_type') in _GL_BACKENDS
         self.depth_texel_reads = not self.opengl
         self._open = True
+        _watch_for_loss()
+        with _OPEN_LOCK:
+            _OPEN.add(self)
         #: The shader modules made so far, by source: a module holds every entry point, so pipelines of one source share one.
         self._modules: dict[str, Any] = {}
         self._renderable: dict[str, bool] = {}
@@ -642,6 +756,26 @@ class WebGPUDevice(rhi.Device):
     def _alive(self) -> None:
         if not self._open:
             raise rhi.DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
+        if self.lost is not None:
+            raise rhi.DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self.lost))
+
+    def note_lost(self, reason: str) -> None:
+        """Record that the driver took the device away; every call on it then raises :class:`~OpenGLContext.renderapi.rhi.DeviceClosed`.
+
+        The reason of the first report is kept unless a later one says more than the generic one.  A device that was closed
+        stays as it was.
+        """
+        if self._open and (self.lost is None or self.lost == _UNSAID):
+            first = self.lost is None
+            self.lost = reason
+            if first:
+                log.warning('the WebGPU device %s was lost: %s', self.description, reason)
+
+    def _noting_loss(self, err: Exception) -> None:
+        """Record a loss that an error of wgpu says, where the log did not."""
+        text = str(err)
+        if 'device is lost' in text.lower():
+            self.note_lost(next((line.strip() for line in text.splitlines() if 'lost' in line.lower()), text))
 
     # -- resources ----------------------------------------------------------
     def create_buffer(self, usage: rhi.BufferUsage, size: int = 0, data: Any = None) -> rhi.Buffer:
@@ -859,12 +993,20 @@ class WebGPUDevice(rhi.Device):
     # -- frames ---------------------------------------------------------------
     def begin_frame(self) -> rhi.Frame:
         self._alive()
-        return _Frame(self)
+        try:
+            return _Frame(self)
+        except Exception as err:
+            self._noting_loss(err)
+            raise
 
     def submit(self, frame: rhi.Frame) -> None:
         self._alive()
         assert isinstance(frame, _Frame)
-        self.wgpu.queue.submit([frame.encoder.finish()])
+        try:
+            self.wgpu.queue.submit([frame.encoder.finish()])
+        except Exception as err:
+            self._noting_loss(err)
+            raise
         for readback in frame.readbacks:
             readback.start()
         frame.readbacks = []
@@ -891,15 +1033,7 @@ class WebGPUDevice(rhi.Device):
 
     @property
     def timestamp_period(self) -> float:
-        """Nanoseconds a timestamp tick is, as the queue says it; 1 where it cannot say."""
-        if self._timestamp_period is None:
-            self._timestamp_period = 1.0
-            try:
-                from wgpu.backends.wgpu_native._api import libf  # noqa: PLC0415 kept with its use
-
-                self._timestamp_period = float(libf.wgpuQueueGetTimestampPeriod(self.wgpu.queue._internal)) or 1.0
-            except Exception:  # noqa: BLE001 a build of wgpu-native without the call reads its ticks as nanoseconds
-                log.debug('the timestamp period of the queue could not be read', exc_info=True)
+        """Nanoseconds a timestamp tick is, as the queue says it."""
         return self._timestamp_period
 
     def stamp_target(self) -> '_Texture':
@@ -953,6 +1087,8 @@ class WebGPUDevice(rhi.Device):
         if not self._open:
             return
         self._open = False
+        with _OPEN_LOCK:
+            _OPEN.discard(self)
         self._modules.clear()
         pool, self._readback_pool = self._readback_pool, []
         for held in pool:

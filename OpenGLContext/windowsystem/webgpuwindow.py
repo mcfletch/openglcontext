@@ -83,15 +83,27 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             raise RuntimeError('Failed to create a GLFW window')
         self.window = window
         try:
-            self.device = WebGPUDevice.create(prefer=definition.webgpuAdapter)
-            surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, window))
-            self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(definition))
+            self.makeDevice(definition.webgpuAdapter)
             self.makeTargets(*self.drawableSize())
-            self.presenter.configure(self.size)
+            self.bindDevice()
         except BaseException:
             self.abandon()
             raise
         return True
+
+    def bindDevice(self) -> None:
+        """The surface of the window on the device, a presenter for it, and the surface configured at the size of the targets."""
+        assert self.device is not None
+        surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, self.window))
+        self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(self.definition))
+        self.presenter.configure(self.size)
+
+    def replaceDevice(self) -> Optional[WebGPUDevice]:
+        """A new device, with a surface of the window made again for it."""
+        presenter, self.presenter = self.presenter, None
+        if presenter is not None:
+            presenter.close()
+        return super().replaceDevice()
 
     def release(self) -> None:
         """Let the surface, the device and the window go; there is no GL context to tell the caches about."""

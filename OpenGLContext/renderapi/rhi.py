@@ -562,6 +562,9 @@ class Device(abc.ABC):
     description: str
     #: Whether the adapter is a CPU rasteriser.
     software: bool = False
+    #: Why the driver took the device away, or None while it is usable.  Every call on a lost device
+    #: raises :class:`DeviceClosed`; a window system makes another device and the pass starts its resources again.
+    lost: Optional[str] = None
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
