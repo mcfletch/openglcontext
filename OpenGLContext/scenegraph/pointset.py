@@ -254,6 +254,7 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         holder = mode.cache.holder(self, True, key='point_clean')
         holder.depend(self, 'coord')
+        holder.depend(self, 'color')
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
         if self.color:
