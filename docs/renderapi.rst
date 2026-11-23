@@ -1036,6 +1036,9 @@ Shadow arrays: the depth array of the shadow maps (and the one of the point ligh
 leaves the view and comes back, so that a frame has 3 layers and then 4, uses the array it had, with the maps it still holds.  More layers or another resolution make a new array,
 and every map is drawn again.
 
+Texture memory: the pass knows the picture of a texture node by its shape and a 16 byte digest, and remakes the texture where either changes.  It holds no copy of the pixels, so
+the CPU memory of a scene's textures is the nodes' own.
+
 .. _webgpu-backends:
 
 WebGPU on each backend

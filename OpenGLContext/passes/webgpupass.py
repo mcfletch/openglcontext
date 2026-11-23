@@ -347,11 +347,11 @@ class _TextMode:
 
 
 class _Map(NamedTuple):
-    """One material map on the device: its texture and sampler, and the texels it was made from where they are known."""
+    """One material map on the device: its texture and sampler, and the width of the picture it was made from (0 for a texture drawn by the device)."""
 
     texture: rhi.Texture
     sampler: rhi.Sampler
-    texels: Optional[np.ndarray] = None
+    width: int = 0
 
 
 class _Layers(NamedTuple):
@@ -773,7 +773,7 @@ class WebGPUPass:
         self._crowd_used = 0
         #: Each posed geometry's box and the ``skin_version`` of the pose it holds.
         self._posed_boxes: 'weakref.WeakKeyDictionary[Any, tuple[int, np.ndarray]]' = weakref.WeakKeyDictionary()
-        self._textures: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, bool, rhi.Texture]]' = (
+        self._textures: 'weakref.WeakKeyDictionary[Any, tuple[tuple, bool, rhi.Texture]]' = (
             weakref.WeakKeyDictionary())
         #: The texture and sampler sets of lit draws, held for as long as a shape holds one.
         self._resources: 'weakref.WeakValueDictionary[tuple, _Resources]' = weakref.WeakValueDictionary()
@@ -2537,7 +2537,7 @@ class WebGPUPass:
                     continue
                 mesh = _Mesh(device, None, (webgpuscene.face_vertices(name, layout), 4, webgpuscene.FACE_INDICES))
                 texture = self.upload_texture(device, texels, True)
-                made.append((mesh, self.resources_for(device, {'baseColor': _Map(texture, sampler, texels)})))
+                made.append((mesh, self.resources_for(device, {'baseColor': _Map(texture, sampler)})))
             held = self._faces[node] = (layout, pictures, made)
         block = webgpuscene.pack_object(placed, _PLAIN_FACTORS, 1.0, webgpuscene.MAP_BITS['baseColor'], False)
         mapping = webgpuscene.mapping_bytes(texturemapping.IDENTITY)
@@ -3589,7 +3589,7 @@ class WebGPUPass:
         if getattr(geometry, 'waveStyle', None):
             static.wave = geometry
         atlas = maps.get('baseColor') or maps.get('emissive')
-        static.card = webgpustate.card_row(material, 1 if atlas is None or atlas.texels is None else atlas.texels.shape[1])
+        static.card = webgpustate.card_row(material, atlas.width if atlas is not None and atlas.width else 1)
         # Glass draws alone, in the order of its origins; so does water, which each draw moves by a wave of its own.  Shapes of one skinned mesh
         # are in one pose, so they group.
         static.group_key = None if routed.glass or sides or static.wave is not None else (
@@ -3656,8 +3656,7 @@ class WebGPUPass:
                 found[channel] = None
                 continue
             state = webgpuscene.sampler_state(node, (texels.shape[1], texels.shape[0]))
-            found[channel] = _Map(self.texture_for(device, node, texels, state.mips),
-                                  self.sampler_for(device, state), texels)
+            found[channel] = _Map(self.texture_for(device, node, texels, state.mips), self.sampler_for(device, state), texels.shape[1])
             static.pictures.append((node, getattr(node, 'image', None)))
         return found
 
@@ -4058,13 +4057,15 @@ class WebGPUPass:
     def texture_for(self, device: rhi.Device, node: Any, texels: np.ndarray, mips: bool = True) -> rhi.Texture:
         """``node``'s texture on the device, made again when its texels change.
 
-        With ``mips`` the texture has every mip level, made by :func:`~OpenGLContext.passes.webgpuscene.mip_chain`.
+        With ``mips`` the texture has every mip level, made by :func:`~OpenGLContext.passes.webgpuscene.mip_chain`.  The texels are known
+        by their shape and a digest, so the pass holds no copy of the picture.
         """
+        key = (texels.shape, hashlib.blake2b(np.ascontiguousarray(texels), digest_size=16).digest())
         held = self._textures.get(node)
-        if held is not None and held[1] == mips and np.array_equal(held[0], texels):
+        if held is not None and held[1] == mips and held[0] == key:
             return held[2]
         made = self.upload_texture(device, texels, mips)
-        self._textures[node] = (texels.copy(), mips, made)
+        self._textures[node] = (key, mips, made)
         return made
 
     @staticmethod
