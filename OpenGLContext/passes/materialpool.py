@@ -201,7 +201,7 @@ def slot_of(owner: Any, version: Hashable, pack: Callable[[], np.ndarray]) -> Sl
 
 
 def stale(owner: Any) -> None:
-    """Have ``owner``'s record written again at its next :func:`slot_of`"""
-    entries = MATERIAL_SLOTS.entries(owner)
-    if entries and 'slot' in entries:
-        entries['slot'] = (entries['slot'][0], None)
+    """Have ``owner``'s record written again, in every context that holds one, at its next :func:`slot_of`"""
+    for entries in MATERIAL_SLOTS.in_every_context(owner):
+        if 'slot' in entries:
+            entries['slot'] = (entries['slot'][0], None)

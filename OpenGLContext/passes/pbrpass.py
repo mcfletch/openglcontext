@@ -1257,9 +1257,9 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         held = cache.CACHE.getHolder(material, MATERIAL_BLOCK_KEY)
         if held is not None:
             held.data = None
-        entries = _MATERIAL_BLOCKS.entries(material)
-        if entries and 'block' in entries:
-            entries['block'] = (entries['block'][0], None)
+        for entries in _MATERIAL_BLOCKS.in_every_context(material):
+            if 'block' in entries:
+                entries['block'] = (entries['block'][0], None)
 
     def material_slot(self, material: Any) -> materialpool.Slot:
         """The record of ``material``'s factor block in the current context's pool
