@@ -199,7 +199,7 @@ class TestElements:
 
     def test_a_base_vertex_is_refused_where_the_api_lacks_it(self, target, monkeypatch):
         vertex_array(target, TWO, [0, 1, 2])
-        monkeypatch.setitem(target.draw_kit._features, 'glDrawElementsBaseVertex', False)  # noqa: SLF001 states what the context offers
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glDrawElementsBaseVertex', False)
         with pytest.raises(DeviceUnavailable, match='base_vertex'):
             draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3, base_vertex=3)
 
@@ -218,9 +218,9 @@ def multi(request, backend):
     """Whether a multi-draw is one call or several is the backend's; the picture is the same"""
     if request.param == 'looped':
         for name in ('glMultiDrawArrays', 'glMultiDrawElements', 'glMultiDrawElementsBaseVertex'):
-            backend.draw_kit._features[name] = False  # noqa: SLF001 states what the context offers
+            render_backend.memo(backend.draw_kit)[name] = False
     yield request.param
-    backend.draw_kit._features.clear()  # noqa: SLF001 asked again for the next case
+    render_backend.memo(backend.draw_kit).clear()
 
 
 class TestSeveralDraws:
@@ -281,7 +281,7 @@ class TestIndirect:
 
     def test_an_indirect_draw_is_refused_where_the_api_lacks_it(self, target, monkeypatch):
         vertex_array(target, TWO)
-        monkeypatch.setitem(target.draw_kit._features, 'glDrawArraysIndirect', False)  # noqa: SLF001 states what the context offers
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glDrawArraysIndirect', False)
         with pytest.raises(DeviceUnavailable, match='indirect_draw'):
             draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST)
 
@@ -344,7 +344,7 @@ class TestMeshes:
 
     def test_a_base_vertex_where_the_api_has_no_such_draw_moves_the_inputs(self, target, api, monkeypatch):
         mesh = self.mesh(target, TWO, [0, 1, 2])
-        monkeypatch.setitem(target.draw_kit._features, 'glDrawElementsBaseVertex', False)  # noqa: SLF001 states what the context offers
+        monkeypatch.setitem(render_backend.memo(target.draw_kit), 'glDrawElementsBaseVertex', False)
         mesh.draw(base_vertex=3)
         assert covered(target) == {'upper right'}
         # The inputs are put back: the next draw reads from the start of the buffer again.

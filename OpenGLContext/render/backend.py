@@ -37,7 +37,7 @@ from OpenGLContext.render.programs import ProgramBackend
 from OpenGLContext.render.resources import ResourceBackend
 from OpenGLContext.render.targets import TargetBackend
 
-__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'use']
+__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'memo', 'use']
 
 
 class Backend(Protocol):
@@ -158,7 +158,7 @@ class Activation:
     closes with this one.
     """
 
-    __slots__ = ('backend', 'live', '_state', '_derived', '_children', '__weakref__')
+    __slots__ = ('backend', 'live', '_state', '_derived', '_children', '_memos', '__weakref__')
 
     def __init__(self, backend: Backend) -> None:
         self.backend = backend
@@ -166,6 +166,18 @@ class Activation:
         self._state: Any = None
         self._derived = False
         self._children: list[weakref.ref[Activation]] = []
+        self._memos: dict[object, dict[str, Any]] = {}
+
+    def memo(self, owner: object) -> dict[str, Any]:
+        """The table ``owner`` keeps what it learns from this activation's context, made empty at the first ask.
+
+        The table lives and dies with the activation.  ``owner`` is held for as long, so it is an object that
+        lives as long as the process, such as a backend's kit.
+        """
+        table = self._memos.get(owner)
+        if table is None:
+            table = self._memos[owner] = {}
+        return table
 
     def state(self) -> Any:
         """The pipeline state cache of the context that owns this activation, made at the first ask.
@@ -299,6 +311,21 @@ def current() -> Backend:
     if backend is not None:
         return backend
     return _named(default_api())
+
+
+def memo(owner: object) -> Optional[dict[str, Any]]:
+    """The table ``owner`` keeps what it learns from the context the calling thread draws with, or None.
+
+    What a long-lived kit (a binding's draw verbs, its uniform buffers) answers from the context it was
+    asked about, such as which entry points that context has, is remembered here and not in the kit: two
+    contexts of one API can differ.  A thread with no open activation of its own has no table, and the
+    caller works the answer out each time.  See :meth:`Activation.memo`.
+    """
+    activation = getattr(_local, 'activation', None)
+    if activation is None or not activation.live:
+        return None
+    table: dict[str, Any] = activation.memo(owner)
+    return table
 
 
 def current_state() -> Any:
