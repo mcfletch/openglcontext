@@ -317,6 +317,10 @@ class _Layer(NodeDrawer):
     def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         return self.planned(frame, path, view, clip, True)
 
+    def shadow_key(self, path: Any) -> tuple[tuple, tuple]:
+        node = self.node
+        return ((path.transformMatrix(),), (getattr(node, 'generation', 0), bool(getattr(node, 'drawn', True)), bool(getattr(node, 'cull', True)), self.disc()))
+
 
 class BillboardDrawer(_Layer):
     """Draws ``InstancedBillboards``: upright cards that face the camera."""

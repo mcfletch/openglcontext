@@ -146,6 +146,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     # and bounding volumes, so they are recomputed only when a caster moves
     # (detected via _casterSignature), not on every camera move.
     _caster_sig: Optional[tuple] = None
+    #: The ``skin_version`` of each caster whose mesh a joint palette poses, in the pool's order: what a depth map of posed casters was drawn from besides ``_caster_sig``.
+    _caster_poses: tuple = ()
+    _caster_posed: Optional[tuple[list, list]] = None
     #: The caster pool the last walk made, with the layer mask it was made for: ``(walk, mask, records)``.
     _caster_pool: Optional[tuple[Any, Optional[bytes], list]] = None
     _caster_points_raw: Optional[np.ndarray] = None
@@ -517,7 +520,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         memo_key = None
         if interval == 1:
             memo_key = (light_node, direction.tobytes(), camera_view.tobytes(), camera_proj.tobytes(),
-                        occluder_points.tobytes(), self._caster_sig, count, near, far, distance,
+                        occluder_points.tobytes(), self._caster_sig, self._caster_poses, count, near, far, distance,
                         self.shadow_resolution, self._array_layers(), light_depth_bias(light_node))
             remembered = self._directional_memo.get((smap.texture, base_layer))
             if remembered is not None and remembered[0] == memo_key:
@@ -973,6 +976,19 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """
         return tuple((id(r[2]), id(r[3])) for r in records)
 
+    def _casterPoses(self, records: list) -> tuple:
+        """The ``skin_version`` of the pose each caster's mesh holds, for the casters a joint palette poses.
+
+        A pose changes what a depth map shows with no transform or bounding volume moving, so the maps follow it. The
+        casters with a pose are found once for each pool of records.
+        """
+        held = self._caster_posed
+        if held is None or held[0] is not records:
+            posed = [geometry for geometry in (getattr(record[5], 'geometry', None) for record in records)
+                     if getattr(geometry, 'skin_joints', None) is not None]
+            held = self._caster_posed = (records, posed)
+        return tuple([geometry.skin_version for geometry in held[1]])
+
     def _refreshCasterData(self) -> list:
         """Rebuild the caster records and (re)derive their camera-independent
         world geometry, reusing the previous frame's world points / AABB corners
@@ -992,6 +1008,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         # The ClipPlanes are part of what a depth map shows: one that moves
         # or turns makes the maps again.
         planes = getattr(self, 'clipPlanes', None)
+        self._caster_poses = self._casterPoses(records)
         sig = self._casterSignature(records) + (
             (planes, planes.world.tobytes()) if planes else ())
         if sig != self._caster_sig:
@@ -1028,7 +1045,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
         owner = self._depth_map_cache.get(array_key)
-        return owner == (id(light_node), id(transform), self._caster_sig)
+        return owner == (id(light_node), id(transform), self._caster_sig, self._caster_poses)
 
     def _markDepthRendered(self, light_node: Any, transform: Any,
                            array_key: Any) -> None:
@@ -1039,7 +1056,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if self._depth_map_cache is None:
             self._depth_map_cache = {}
         self._depth_map_cache[array_key] = (id(light_node), id(transform),
-                                            self._caster_sig)
+                                            self._caster_sig, self._caster_poses)
 
     def _occluderPoints(self, toRender: list) -> Optional[np.ndarray]:
         """World points of the camera-visible set, for fitting the cascades.

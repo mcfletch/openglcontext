@@ -109,6 +109,44 @@ class TestThePalette:
         assert (stored[:3] == 7.0).all() and (stored[3:6] == 8.0).all()
 
 
+class TestABlockOfPoses:
+    def test_poses_placed_as_a_block_are_written_as_each_would_be_placed(self):
+        owners = [Owner() for _ in range(3)]
+        poses = np.stack([pose(4, value) for value in (1.0, 2.0, 3.0)])
+        alone = webgpuskin.SkinPalette(Device(), capacity=16)
+        for owner, each in zip(owners, poses, strict=True):
+            alone.place(owner, each, 5)
+        alone.flush()
+        block = webgpuskin.SkinPalette(Device(), capacity=16)
+        for owner in owners:
+            block.place(owner, pose(4, 0.0), 1)
+        block.flush()
+        ranges = [block.range_of(owner) for owner in owners]
+        block.place_block(ranges, poses, [5, 5, 5])
+        block.flush()
+        assert np.array_equal(block.buffer.matrices()[:12], alone.buffer.matrices()[:12])
+        assert [held.version for held in ranges] == [5, 5, 5]
+        block.place(owners[1], poses[1], 5)
+        assert block.flush() == 0, 'a pose placed as a block is the version place sees'
+
+    def test_a_range_is_found_by_its_owner_and_a_new_range_moves_the_stamp(self):
+        palette = webgpuskin.SkinPalette(Device(), capacity=16)
+        owner = Owner()
+        assert palette.range_of(owner) is None
+        before = palette.stamp
+        palette.place(owner, pose(3, 1.0), 1)
+        assert palette.range_of(owner).base == 0 and palette.stamp > before
+        steady = palette.stamp
+        palette.place(owner, pose(3, 2.0), 2)
+        assert palette.stamp == steady, 'a pose that is written again moves no range'
+
+    def test_the_boxes_of_a_stack_of_poses_are_those_of_each_pose(self):
+        bars = [scenes.skinned_bar([np.eye(4), scenes.bend(angle)]).geometry for angle in (0.2, 0.7, 1.1)]
+        stack = np.stack([bar.skin_pose()[0] for bar in bars])
+        boxes = webgpuskin.posed_corners_stack(bars[0], stack)
+        assert np.allclose(boxes, np.stack(webgpuskin.posed_corners_of(bars)))
+
+
 class TestThePosesOfAFrame:
     """The poses a frame places are written together, as the GL palette's runs are."""
 
@@ -336,6 +374,7 @@ class TestOnTheDevice:
                 if getattr(getattr(bar, 'geometry', None), 'skin_joints', None) is not None]
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             bars[0].castShadow = False
             planned = webgpu_pass(context).prepare(context)
         assert {d.instances for layer in planned.layer_draws for d in layer if d.skin is not None} == {5}
@@ -351,6 +390,7 @@ class TestOnTheDevice:
 
         with scene_context(scenes.the_shadows_of_skinned_bars_of_their_own(5), size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
         assert planned.layer_draws
         for layer in planned.layer_draws:
@@ -378,6 +418,7 @@ class TestOnTheDevice:
         children = scenes.the_shadow_of_a_skinned_bar()
         with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
         posed = [d for layer in planned.layer_draws for d in layer if d.skin is not None]
         assert posed and len(posed) == len(planned.layer_draws)

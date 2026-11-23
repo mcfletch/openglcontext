@@ -1148,12 +1148,12 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
    * - no shadows
      - 1.65, 0.48
      - 0.64, 0.19
-     - 0.79, 0.16
+     - 0.57, 0.17
      - 0.94, 0.27
    * - sun shadow
      - 4.25, 2.10
      - 0.80, 0.49
-     - 1.63, 0.42
+     - 0.60, 0.21
      - 2.45, 1.52
    * - points, lines, text
      - 2.61, 1.03
@@ -1177,12 +1177,12 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
    * - no shadows
      - 1.40, 0.30
      - 0.84, 0.23
-     - 0.80, 0.18
+     - 0.64, 0.10
      - 1.24, 0.22
    * - sun shadow
      - 3.93, 2.01
      - 1.85, 1.58
-     - 1.63, 0.86
+     - 1.19, 0.18
      - 1.94, 1.57
    * - points, lines, text
      - 2.32, 1.13
@@ -1194,6 +1194,8 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
      - 1.03, 0.59
      - 1.14, 0.37
      - 1.27, 0.36
+
+The "WebGPU on Vulkan" figures of "no shadows" and "sun shadow" are the median of 4 (still) and 3 (moving) runs alternated with GL, in the same scene, with the shadow maps kept between frames and shapes that draw alike drawn from columns (:ref:`webgpu-crowd-columns`); the camera of the moving rows is placed through the view platform. In those runs GL took 0.91, 0.32 (no shadows) and 1.22, 0.55 (sun shadow) with a still camera and 0.64, 0.07 and 1.71, 0.16 with a moving one.
 
 What is left, by measurement:
 
@@ -1209,7 +1211,7 @@ What is left, by measurement:
   (:ref:`shape-records`): 5 microseconds a frame at 1500 shapes with a still camera and 6 with a moving one, and 68 Python calls and 5 GL calls a shape
   where it was 607 and 7. 150 spheres take 1.20 ms, 500 take 2.80 and 1500 take 7.47, against 1.5, 3.8 and 11.2 for WebGPU. A mesh of its own, a box and an
   extrusion draw alike, and a camera that moves every frame adds 12 to 20 per cent.
-- A moving camera over shadows takes 1.85 ms of CPU against 1.56 for WebGPU. The GPU timer puts the depth passes at 0.18 ms and the lit pass
+- A moving camera over shadows takes 1.85 ms of CPU against 1.19 for WebGPU. The GPU timer puts the depth passes at 0.18 ms and the lit pass
   at 0.65 to 0.88 ms where the maps have just been drawn, and 0.16 ms where they have not. A depth array costs a full clear of each layer (0.033 ms
   for 2048 by 2048) where a 2D depth texture takes 0.006, and a driver works over every layer of the array it samples; the array holds the
   layers its lights use. The wait after the frame stays at 1.6 to 1.8 ms.
@@ -1422,6 +1424,17 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 * A ``PBRMesh`` with a normal map and no ``tangents`` is drawn without the map, as GL draws it; the meshes of the procedural geometries and the
   other node types are given estimated tangents, as GL's are.
 
+The shadow maps are kept between frames (``webgpushadow.ShadowMemory``).  A layer of the depth array, or a face of the cube array, is drawn from the light's view and
+projection, the size of the map and the casters; the key of a layer holds the bytes of the two matrices, the size of the part and the set of casters
+(``CasterSet``, one object while each caster's mesh, world matrix, skin version and, for a layer node, ``NodeDrawer.shadow_key`` are the same objects and values).
+A layer whose key is what it was last drawn from, in the texture it is in, is left out of the frame: no pass, no clear, no draws planned.  A frame whose lamps (their nodes,
+world matrices and, through ``webgpushadow.watch_light``, any field set), casters, camera and settings are as the frame before's reuses the plan and the ``Shadows`` block
+as well, so that it fits and culls nothing.  The memory records a frame once the queue has it, so a frame that fails before it is submitted leaves the record of the one before.
+A skinned caster's ``skin_version`` is among the casters' inputs, so its maps follow the pose the processor holds (every frame for figures the processor poses, every ``Crowd.BOUNDS_INTERVAL`` frames
+for figures a compute pass poses).  A clipped or waving caster, or a layer node with no ``shadow_key``, makes the casters' inputs unequal to any other: its maps are drawn in every frame.
+``WebGPUPass.shadow_passes_drawn`` counts the depth passes a frame encoded.
+A directional light's cascades are counted by ``shadowcascades.CascadeCount`` from ``context.frameCounter.recentFps()`` (one, two with sustained headroom), the GL pass's thresholds; ``shadowCascades`` pins the count.
+
 A ``Crowd`` composes its figures' skeletons and palettes in WGSL compute passes (``character/webgpuskeleton.py``, ``skeleton_world.wgsl``, ``skeleton_palette.wgsl``,
 ``pose_blend.wgsl``, each after ``_skeleton_inc.wgsl``), with the dispatches and tables of GL's ``gpuskeleton``: one thread per joint composes the worlds by walking to the root, one thread per
 joint of each skin writes ``inverse_bind * world * inverse(world of the mesh node)`` straight into the joint palette, and the blend samples the clips for every figure.  The palette is the
@@ -1436,6 +1449,17 @@ instancing collapses, are made into one instanced draw from their matrices and m
 worlds, first joints and boxes as arrays) for the shadow maps, whose world points also fit the maps (``webgpushadow.plan_shadows(bounded=...)``).  A frame whose draws
 carry state of their own (a LocalFog, ClipPlanes, zones, picking, the wireframe, a capture) draws each shape as a draw of its own.  The boxes of a crowd's figures whose
 pose has moved are one product over their poses (``webgpuskin.posed_corners_of``).
+
+.. _webgpu-crowd-columns:
+
+The groups are kept as columns (``webgpucrowd.CrowdRows``, one ``CrowdGroup`` for each set of shapes that draw alike and wind alike): the worlds of the figures, the material half of
+each record, each figure's first joint and its palette range.  A frame whose shapes (the walk's, node for node), shape states
+(``shapestate.generation``) and palette ranges (``SkinPalette.stamp``) are those of the frame that made them asks no shape for its static, its state or its joint.
+Each path's matrix is read from the cache holder it was answered from, and a figure whose holder answers another matrix is read again; the records are made again for the
+figures that moved or, as one product, for all of them where the camera has.  The poses of figures the processor poses are one block: the poses that moved are stacked once
+(``SkinPalette.place_block``) and the same stack bounds them (``webgpuskin.posed_corners_stack``).  A group is not kept where a figure's tail is its own (a scoped light), a texture of
+its material is generated, or its figures are posed by both a compute pass and the processor.  A frame is 5 or 6 Python and C calls for each figure of a group
+(``test_webgpu_crowd_rows.py`` holds it to 8 and 9).
 
 The twelve scenes of ``SKIN_SCENES`` (bent at the middle, three joints, not yet posed, at rest, moved and scaled, two meshes in two poses,
 a normal map, a texture, glass, the shadow on a floor, six bars of one build in poses of their own, and their shadows) match desktop GL to 1 of 255, and so do the seven of ``SKIN_PLACEMENT_SCENES`` (a bent bar in wireframe

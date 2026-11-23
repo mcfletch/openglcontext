@@ -416,6 +416,7 @@ class TestInstancing:
         definition = {'ibl': 'off', **definition}
         with scene_context(children, size=(48, 48), api='webgpu', **definition) as context:
             image = drawn_image(context)
+            scenes.shadows_every_frame(context)
             drawn_image(context)
             stats = context._webgpuPass.stats
             counts = list(context._webgpuPass.layer_draw_counts)
@@ -698,6 +699,7 @@ class TestShadowCasters:
 
         with scene_context(children, size=(32, 32), api='webgpu', ibl='off', shadowCascades=2) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             planned = webgpu_pass(context).prepare(context)
             return [(d.kind, d.caster) for d in planned.draws if d.kind in ('mesh', 'line', 'point')], planned
 

@@ -334,6 +334,7 @@ class TestCulling:
 
         with scene_context(children, size=(48, 48), api='webgpu', ibl='off', **definition) as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             drawn_image(context)
             return list(context._webgpuPass.layer_draw_counts)
 
@@ -380,6 +381,7 @@ class TestCulling:
         sphere = children[-1].children[0]
         with scene_context(children, size=(48, 48), api='webgpu', ibl='off') as context:
             drawn_image(context)
+            scenes.shadows_every_frame(context)
             drawn_image(context)
             before = sum(context._webgpuPass.layer_draw_counts)
             sphere.castShadow = False

@@ -205,6 +205,10 @@ class TerrainDrawer(NodeDrawer):
 
         return [NodeDraw(record, depth)]
 
+    def shadow_key(self, path: Any) -> tuple[tuple, tuple]:
+        patch = self.patch()
+        return ((path.transformMatrix(), *((None, None) if patch is None else (patch.vertices, patch.indices))), ())
+
     def shadow_draws(self, frame: NodeFrame, path: Any, view: np.ndarray, clip: np.ndarray, size: int) -> list[NodeDraw]:
         patch = self.patch()
         if patch is None:

@@ -22,7 +22,8 @@ import numpy as np
 
 from OpenGLContext.renderapi import rhi
 
-__all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'scope_joint', 'skin_digest', 'skin_vertex_data']
+__all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'posed_corners_stack', 'scope_joint', 'skin_digest',
+           'skin_vertex_data']
 
 #: A skinned vertex's joints (as floats, which name an index exactly) and weights: locations 7 and 8.
 SKIN_LAYOUT = rhi.VertexLayout(
@@ -104,22 +105,33 @@ def posed_corners_of(geometries: Sequence[Any]) -> list[np.ndarray]:
             together.append(at)
             poses.append(posed[0])
     if len(together) > 1:
-        centres, radii, used = geometries[together[0]].joint_reach()
-        count = min(len(centres), min(len(pose) for pose in poses))
-        live = np.flatnonzero(used[:count])
-        if len(live):
-            matrices = np.stack([pose[:count] for pose in poses])
-            if len(live) < count:
-                matrices = matrices[:, live]
-            # Each joint's centre carried by its matrix: a row of four products, as one product over every joint of every pose.
-            homogeneous = np.concatenate([centres[live], np.ones((len(live), 1))], axis=1)
-            moved = np.einsum('jk,fjkc->fjc', homogeneous, matrices[..., :3], optimize=True)
-            reach = radii[live][None, :, None]
-            lows, highs = (moved - reach).min(axis=1), (moved + reach).max(axis=1)
-            boxes = np.where(_CORNER_ENDS, highs[:, None, :], lows[:, None, :])
+        count = min(len(geometries[together[0]].joint_reach()[0]), min(len(pose) for pose in poses))
+        boxes = posed_corners_stack(geometries[together[0]], np.stack([pose[:count] for pose in poses]))
+        if boxes is not None:
             for row, at in enumerate(together):
                 found[at] = boxes[row]
     return [each if each is not None else posed_corners(geometries[at]) for at, each in enumerate(found)]
+
+
+def posed_corners_stack(geometry: Any, poses: np.ndarray) -> Optional[np.ndarray]:
+    """The ``(f, 8, 3)`` boxes of figures of ``geometry``'s build in the ``(f, joints, 4, 4)`` ``poses``, worked out together; None where no joint reaches a vertex.
+
+    Figures that share their vertices, joints and weights are bounded by the same joint reach, so the boxes are one product over every pose.
+    """
+    centres, radii, used = geometry.joint_reach()
+    count = min(len(centres), poses.shape[1])
+    live = np.flatnonzero(used[:count])
+    if not len(live):
+        return None
+    matrices = poses[:, :count]
+    if len(live) < count:
+        matrices = matrices[:, live]
+    # Each joint's centre carried by its matrix: a row of four products, as one product over every joint of every pose.
+    homogeneous = np.concatenate([centres[live], np.ones((len(live), 1))], axis=1)
+    moved = np.einsum('jk,fjkc->fjc', homogeneous, matrices[..., :3], optimize=True)
+    reach = radii[live][None, :, None]
+    lows, highs = (moved - reach).min(axis=1), (moved + reach).max(axis=1)
+    return np.asarray(np.where(_CORNER_ENDS, highs[:, None, :], lows[:, None, :]))
 
 
 class _Range:
@@ -166,6 +178,8 @@ class SkinPalette:
         self.buffer = device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         #: Counts the times the buffer was made again: a bind group that holds the old one is stale.
         self.generation = 0
+        #: Counts the ranges given out and given back: what a table of first joints was made from is as it was while this is.
+        self.stamp = 0
         self._copy = np.zeros((self.capacity, 16), dtype=np.float32)
         self._ranges: 'weakref.WeakKeyDictionary[Any, _Range]' = weakref.WeakKeyDictionary()
         self._free: list[tuple[int, int]] = []
@@ -220,6 +234,27 @@ class SkinPalette:
                 self._queue.append(held)
         return held.base
 
+    def range_of(self, owner: Any) -> Optional[_Range]:
+        """The range ``owner`` holds, or None if it holds none."""
+        return self._ranges.get(owner)
+
+    def place_block(self, ranges: Sequence[_Range], matrices: np.ndarray, versions: Sequence[int]) -> None:
+        """Queue the poses of figures that share their joint count: ``matrices`` is ``(figures, joints, 4, 4)``, one pose for each of ``ranges``.
+
+        The poses are placed as :meth:`place` places each, with the conversion and the copy made for all of them at once.
+        """
+        count = matrices.shape[1]
+        bases = np.fromiter((held.base for held in ranges), dtype=np.intp, count=len(ranges))
+        rows = (bases[:, None] + np.arange(count)).ravel()
+        self._copy[rows] = matrices.reshape(-1, 16)
+        for held, version in zip(ranges, versions, strict=True):
+            held.version = version
+            held.computed = False
+            held.written = count
+            if not held.queued:
+                held.queued = True
+                self._queue.append(held)
+
     def flush(self) -> int:
         """Write the poses placed since the last flush; the number of writes made.
 
@@ -244,9 +279,11 @@ class SkinPalette:
         """Give ``held``'s joints back, to be handed to a mesh that needs as many."""
         if held.live:
             held.live = False
+            self.stamp += 1
             self._free.append((held.base, held.count))
 
     def _reserve(self, owner: Any, joints: int) -> _Range:
+        self.stamp += 1
         found = self._take(joints)
         self._ranges[owner] = found
         weakref.finalize(owner, _give_back, weakref.ref(self), found)

@@ -38,7 +38,7 @@ __all__ = [
     'pack_depth_object', 'pack_layer_frame', 'object_tail', 'scoped_tail', 'with_pick_id', 'object_heads', 'point_tail',
     'EXTRAS_LAYOUT', 'MAPPING_BYTES', 'MAP_BITS', 'MAP_CHANNELS', 'SamplerState', 'map_bits',
     'mapping_bytes', 'mip_chain', 'sampler_state', 'vertex_extras', 'wants_extras',
-    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'placed_blocks', 'turned_front_face',
+    'CASTER_BYTES', 'caster_groups', 'caster_views', 'content_key', 'mirrored', 'object_head_rows', 'placed_blocks', 'turned_front_face',
     'FACE_INDICES', 'FACE_LAYOUT', 'SKYBOX_INDICES', 'SKYBOX_LAYOUT', 'SKYBOX_POSITIONS', 'face_vertices',
     'half_panorama', 'panorama_tail', 'SceneWalk', 'StructureWatch', 'box_corners', 'cube_face_clip', 'world_corners', 'box_weights',
     'NO_GLASS', 'pack_glass',
@@ -577,14 +577,19 @@ def sampler_state(texture: Any, size: Optional[tuple[int, ...]] = None) -> Sampl
         _WRAP_NAMES.get(found['wrap_r'], 'repeat') if 'wrap_r' in found else '')
 
 
+def object_head_rows(model_views: Any) -> np.ndarray:
+    """The matrices of each ``(n, 4, 4)`` model-view in a stack, as ``(n, 32)`` float32: the model-view, then its normal matrix padded to 4 by 4."""
+    records = DrawRecords.of_stack(model_views)
+    return np.concatenate([records.modelview.reshape(-1, 16), _normal_rows(records.normal)], axis=1)
+
+
 def object_heads(model_views: Any) -> list[bytes]:
     """The matrices of each ``(n, 4, 4)`` model-view in a stack: it and its normal matrix, as upload bytes.
 
     The same bytes :func:`matrix_bytes` and :func:`normal_matrix_bytes` make one
     at a time, from the stack's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`.
     """
-    records = DrawRecords.of_stack(model_views)
-    packed = np.concatenate([records.modelview.reshape(-1, 16), _normal_rows(records.normal)], axis=1)
+    packed = object_head_rows(model_views)
     return [packed[index].tobytes() for index in range(len(packed))]
 
 

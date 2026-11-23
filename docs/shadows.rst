@@ -192,9 +192,26 @@ takes: a slice fitted 10 per cent larger has 10 per cent fewer texels to the met
 caster that moves in the farther slices is drawn where it was until its cascade's turn.
 Captures that must match another run's pixels leave it at ``1``.
 
+A caster whose mesh a joint palette poses (a skinned figure) is drawn into the maps again when the pose its mesh holds changes
+(``PBRMesh.skin_version``), with no transform or bound moving. A figure the processor poses changes it every frame; a figure a
+compute pass poses (:doc:`characters`, ``Crowd``) has the pose the crowd refreshes every ``Crowd.BOUNDS_INTERVAL`` frames, and its shadow is
+drawn from that one.
+
 When the camera moves over casters that do not, the fit and the cull read the pool's boxes and corners made
 for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
 directional light that draw into the same layer each drop the other's claim on it.
+
+The WebGPU pass keeps its maps by what each was drawn from. A map is drawn from its light's view and projection,
+the casters (each one's mesh, world matrix and pose, a layer node's own key) and its size; a map whose key is the one
+it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
+camera and shadow settings are those of the frame before fits and culls nothing and reuses the plan. A spot or point
+light's maps follow the casters and the light alone, so a camera that moves keeps them; a directional light's
+cascades are fitted to the camera and are drawn again where the fit changes. The number of cascades of a directional light on WebGPU follows the frame rate by the rules the GL pass uses
+(``passes/shadowcascades.py``): one cascade, a second once the frame rate has been above 90 for 45 frames, one fewer as soon as it falls to 60 with no
+climbing for the next 600 frames, and no more than two, since a WebGPU device does not report its video memory. ``shadowCascades`` (or
+``OPENGLCONTEXT_SHADOW_CASCADES``) pins the count, up to four, as it does on GL. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
+or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
+in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active

@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_source
@@ -603,6 +603,8 @@ class _CasterBatch(NamedTuple):
     joints: Optional[np.ndarray]
     local: Callable[[], np.ndarray]
     skin: Any
+    #: The ``skin_version`` of each figure's pose, which a shadow map drawn from the poses is kept while it is the same; None for figures that are not posed.
+    poses: Optional[tuple[int, ...]] = None
 
 
 class _Planned:
@@ -620,6 +622,9 @@ class _Planned:
         #: For each map: the ``Frame`` block its pass reads and its casters.
         self.layer_blocks: list[bytes] = []
         self.layer_draws: list[list[_Draw]] = []
+        #: For each map, whether it holds what its draws would draw, so that its pass is left out; and what the memory records once the frame is submitted.
+        self.layer_kept: list[bool] = []
+        self.shadow_pending: Optional[tuple] = None
         #: The draws that cast shadows, whether or not the colour pass draws them instanced.
         self.casters: list[_Draw] = []
         #: The crowds drawn from a table of figures, which have no draws of their own, and the casters among them.
@@ -733,6 +738,7 @@ class WebGPUPass:
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._meshes: 'weakref.WeakKeyDictionary[Any, _Mesh]' = weakref.WeakKeyDictionary()
         #: The draws, the shadow casters and the shapes of the crowds the last ``shape_draws`` drew from tables, and the instances they hold.
+        self._made_crowds: Optional[tuple] = None
         self._crowd_draws: list[_Draw] = []
         self._crowd_casters: list[_CasterBatch] = []
         self._crowd_shapes: set[Any] = set()
@@ -752,6 +758,13 @@ class WebGPUPass:
         #: What the last frame cost, counted as the GL pass counts it, and the draws of each shadow map.
         self.stats = RenderStats()
         self.layer_draw_counts: list[int] = []
+        #: The shadow maps' depth passes the last frame encoded; a map that is as it was drawn is not drawn again.
+        self.shadow_passes_drawn = 0
+        self._shadow_memory = webgpushadow.ShadowMemory()
+        #: The count of cascades the frame rate allows a directional light that no definition pins.
+        self._cascade_count = shadowcascades.CascadeCount()
+        #: The crowds of the last frame's shapes as columns, which a frame with the same shapes in the same state draws from.
+        self._crowd_rows = webgpucrowd.CrowdRows()
         self._skies: 'weakref.WeakKeyDictionary[Any, tuple[np.ndarray, _Mesh]]' = (
             weakref.WeakKeyDictionary())
         #: A Background's image sides (layout, the picture of each side, and a mesh and maps for each that has one),
@@ -943,12 +956,15 @@ class WebGPUPass:
         maps = self.shadow_maps(device, planned.shadows)
         cubes = self.shadow_cubes(device, planned.shadows)
         self.layer_draw_counts = [len(layer_draws) for layer_draws in planned.layer_draws]
+        self.shadow_passes_drawn = planned.layer_kept.count(False) if planned.layer_kept else len(planned.layer_draws)
         mapped = len(planned.shadows.layers) if planned.shadows is not None else 0
         stack = planned.stack or [planned]
         every = planned.generated_plans + stack
         if self._layered:
             self.compute_nodes(frame, [*planned.layer_draws, *(plan.draws for plan in every)])
         for index, layer_draws in enumerate(planned.layer_draws):
+            if planned.layer_kept and planned.layer_kept[index]:
+                continue
             drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
             with begin_pass(frame, None, drawn_into, depth_layer=layer) as rendering:
                 self.encode(device, rendering.encoder, layer_draws, len(every) + index, maps, cubes)
@@ -1066,6 +1082,7 @@ class WebGPUPass:
         self.encode_overlay(context, frame, system.color)
         self._groups = self._used_groups
         device.submit(frame)
+        self.remember_shadows(planned)
         if reading is not None and picks is not None:
             self.queue_picks(context, reading, planned, picks.size)
         elif planned.pick_events:
@@ -1074,6 +1091,21 @@ class WebGPUPass:
         self.deliver_ready_picks(context)
         context.presentFrame()
         return True
+
+    def remember_shadows(self, planned: '_Planned') -> None:
+        """Record what the shadow maps of the frame just submitted hold."""
+        pending = planned.shadow_pending
+        if pending is None:
+            return
+        lit_by, made_of, plan, block, blocks, keys, maps, cubes = pending
+        memory = self._shadow_memory
+        mapped = len(plan.layers)
+        if plan.layers:
+            memory.commit('maps', maps, keys[:mapped])
+        if plan.faces:
+            memory.commit('cubes', cubes, keys[mapped:])
+        memory.last = webgpushadow.KeptShadows(lit_by, made_of, plan, block, blocks, keys)
+        memory.casters = keys[0][0]
 
     @staticmethod
     def part_rect(plan: '_Planned', target: rhi.Texture) -> Optional[tuple[int, int, int, int]]:
@@ -1280,6 +1312,8 @@ class WebGPUPass:
             batch.read.release()
         self._pick_batches = []
         self._device = device
+        self._shadow_memory.forget()
+        self._crowd_rows.forget()
         self._mirror_timer = None
         self._pipelines.clear()
         self._meshes = weakref.WeakKeyDictionary()
@@ -2036,38 +2070,166 @@ class WebGPUPass:
 
     def plan_shadows(self, planned: '_Planned', context: Any, walked: Any, lamps: list,
                      projection: np.ndarray, model_view: np.ndarray) -> None:
-        """Work out the shadow maps of the frame and the draws that fill them; none where shadows are off."""
+        """Work out the shadow maps of the frame and the draws that fill them; none where shadows are off.
+
+        A map whose light, casters and size are those it was last drawn from is not drawn again (:class:`~OpenGLContext.passes.webgpushadow.ShadowMemory`),
+        and a frame whose lights, casters, camera and settings are those of the frame before fits and culls nothing.
+        """
         if not renderoptions.flag(context, 'shadows', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS', True)):
             return
         casting = [node for node, _path, _matrix in lamps if getattr(node, 'shadows', True)]
         if not casting or not (planned.casters or planned.node_casters or planned.crowd_casters):
             return
+        memory = self._shadow_memory
         resolution = shadowmath.per_light_shadow_resolution(casting, webgpushadow.DEFAULT_RESOLUTION)
-        cascades = int(renderoptions.number(
-            context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
-        crowd = planned.crowd_casters
-        crowd_boxes = [webgpuscene.world_corners(each.local(), each.worlds) for each in crowd]
-        loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes] if planned.crowd_shapes else walked.shapes
+        cascades = self.shadow_cascades(context)
+        soft = renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once('OPENGLCONTEXT_SHADOWS_SOFT', False))
+        distance = renderoptions.number(context, 'shadowDistance', 0.0)
+        settings = (resolution, cascades, soft, distance, self.instancing_enabled(), self.instance_minimum())
+        lit_by = self.shadow_lamps(lamps, casting, model_view, projection, settings)
+        made_of = self.shadow_casters(planned)
+        kept = memory.last
+        unchanged = kept is not None and memory.casters is not None and made_of.same(kept.casters)
+        if memory.reuse and kept is not None and unchanged and lit_by.same(kept.lamps):
+            plan, planned.shadow_block, keys = kept.plan, kept.block, kept.keys
+            planned.shadows = plan
+            planned.layer_kept = [True] * len(keys)
+            planned.layer_draws = [[] for _ in keys]
+            planned.layer_blocks = list(kept.layer_blocks)
+            planned.shadow_pending = (lit_by, made_of, plan, kept.block, kept.layer_blocks, keys, *self.shadow_textures(plan))
+            return
+        made = memory.casters if unchanged and memory.casters is not None else webgpushadow.CasterSet(made_of)
+        boxes: list[list[np.ndarray]] = []
+
+        def crowd_boxes() -> list[np.ndarray]:
+            """The world boxes of the crowds' casters, made once and only where the maps are fitted or drawn."""
+            if not boxes:
+                boxes.append([webgpuscene.world_corners(each.local(), each.worlds) for each in planned.crowd_casters])
+            return boxes[0]
+
+        if made.arrays is webgpushadow._UNSET:
+            loose = [each for each in walked.shapes if each[0] not in planned.crowd_shapes] if planned.crowd_shapes else walked.shapes
+            made.arrays = webgpushadow.caster_arrays(
+                webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), crowd_boxes())
         plan = webgpushadow.plan_shadows(
-            lamps, webgpushadow.caster_records([*loose, *planned.layer_casters], _TextMode(context)), model_view, projection,
-            bounded=crowd_boxes,
-            resolution=resolution, cascades=cascades or webgpushadow.DEFAULT_CASCADES,
-            soft=renderoptions.flag(context, 'shadowsSoft', renderoptions.env_flag_once(
-                'OPENGLCONTEXT_SHADOWS_SOFT', False)),
-            distance=renderoptions.number(context, 'shadowDistance', 0.0),
-            view_planes=frustum.Frustum.fromViewingMatrix(
-                np.dot(model_view, projection).astype('f'), normalize=1).planes)
+            lamps, (), model_view, projection, arrays=made.arrays,
+            resolution=resolution, cascades=settings[1], soft=soft, distance=distance,
+            view_planes=lambda: frustum.Frustum.fromViewingMatrix(np.dot(model_view, projection).astype('f'), normalize=1).planes)
         if not plan.layers and not plan.faces:
             return
         planned.shadows = plan
         planned.shadow_block = webgpushadow.pack_shadows(plan, model_view)
-        groups: list[tuple[Any, list[_Draw]]] = []
+        maps, cubes = self.shadow_textures(plan)
+        size = self._part_size
+        keys = [(made, np.asarray(layer.view, dtype=np.float64).tobytes(), np.asarray(layer.projection, dtype=np.float64).tobytes(), size,
+                 faces, plan.cube_resolution if faces else plan.resolution)
+                for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+        mapped = len(plan.layers)
+        planned.layer_kept = memory.kept('maps', maps, keys[:mapped]) + memory.kept('cubes', cubes, keys[mapped:])
+        self.shadow_layer_draws(planned, plan, crowd_boxes, made)
+        planned.shadow_pending = (lit_by, made_of, plan, planned.shadow_block, planned.layer_blocks, keys, maps, cubes)
+
+    def shadow_cascades(self, context: Any) -> int:
+        """The cascades of a directional light this frame: the definition's ``shadowCascades`` where it names a count, else the frame rate's (:class:`~OpenGLContext.passes.shadowcascades.CascadeCount`).
+
+        The frame rate may add a second cascade; the GL pass adds a third and a fourth where the device says it has the memory, which a WebGPU device does not say.
+        """
+        pinned = int(renderoptions.number(context, 'shadowCascades', renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0, integer=True)))
+        if pinned:
+            return max(1, min(pinned, webgpushadow.MAX_CASCADES))
+        counter = getattr(context, 'frameCounter', None)
+        return self._cascade_count.next(counter.recentFps() if counter is not None else 0.0, webgpushadow.DEFAULT_CASCADES)
+
+    def shadow_textures(self, plan: webgpushadow.ShadowPlan) -> tuple[rhi.Texture, rhi.Texture]:
+        """The depth array of the plan's maps and the one of its cubes, made where they are not there."""
+        device = self._device
+        assert device is not None
+        return self.shadow_maps(device, plan), self.shadow_cubes(device, plan)
+
+    def shadow_lamps(self, lamps: list, casting: list, model_view: np.ndarray, projection: np.ndarray, settings: tuple) -> webgpushadow.MapInputs:
+        """What the frame's shadow plan is made from besides its casters: the lamps, the camera that cascades are fitted to, and the settings."""
+        objects: list[Any] = []
+        for node, path, _matrix in lamps:
+            objects.append(node)
+            if getattr(node, 'shadows', True):
+                webgpushadow.watch_light(node)
+                objects.append(path.transformMatrix())
+        return webgpushadow.MapInputs(objects, [webgpushadow.lights_generation(), settings, model_view.tobytes(), projection.tobytes()])
+
+    def shadow_casters(self, planned: '_Planned') -> webgpushadow.MapInputs:
+        """What the frame's shadows are cast from: each caster's mesh, world and pose, the crowds, and each layer node's own key."""
+        objects: list[Any] = []
+        values: list[Any] = [shapestate.generation(), self.instancing_enabled(), self.instance_minimum()]
+        dynamic = False
+        for draw in planned.casters:
+            objects += (draw.mesh, draw.world)
+            if draw.skin is not None:
+                objects.append(draw.skin)
+                values.append(draw.skin.skin_version)
+            if draw.clipped or draw.waved:
+                dynamic = True
+            if draw.placements is not None:
+                values.append(np.asarray(draw.placements, dtype=np.float64).tobytes())
+        for batch in planned.crowd_casters:
+            objects.append(batch.mesh)
+            values += (batch.worlds.tobytes(), None if batch.joints is None else batch.joints.tobytes(), batch.poses)
+        for drawer, path in planned.node_casters:
+            found = drawer.shadow_key(path)
+            if found is None:
+                dynamic = True
+                continue
+            objects.append(drawer)
+            objects.extend(found[0])
+            values.append(found[1])
+        return webgpushadow.MapInputs(objects, values, dynamic)
+
+    @staticmethod
+    def shadow_layer_list(plan: webgpushadow.ShadowPlan) -> list[tuple[bool, webgpushadow.ShadowLayer, np.ndarray]]:
+        """Each of the plan's maps, the layers of the depth array and then the faces of the cubes: whether it is a face, the layer, and its projection in WebGPU's clip space."""
+        return [(faces, layer, webgpuscene.cube_face_clip(layer.projection) if faces else webgpuscene.webgpu_clip(layer.projection))
+                for faces, layers in ((False, plan.layers), (True, plan.faces)) for layer in layers]
+
+    def shadow_layer_draws(self, planned: '_Planned', plan: webgpushadow.ShadowPlan, crowd_boxes: Callable[[], list[np.ndarray]],
+                           made: webgpushadow.CasterSet) -> None:
+        """The draws of each of the plan's maps that is to be drawn, and the block each map's draws read."""
+        kept = planned.layer_kept
+        maps = self.shadow_layer_list(plan)
+        for faces, _layer, clip in maps:
+            planned.layer_blocks.append(webgpuscene.pack_layer_frame(clip, plan.cube_resolution if faces else plan.resolution))
+        planned.layer_draws = [[] for _ in maps]
+        if all(kept):
+            return
+        if made.drawn is webgpushadow._UNSET:
+            made.drawn = self.shadow_casting(planned, crowd_boxes())
+        streams, placed, batches, single_boxes, stream_boxes = made.drawn
+        for (faces, layer, clip), drawn, holds in zip(maps, planned.layer_draws, kept, strict=True):
+            if holds:
+                continue
+            view = np.asarray(layer.view, dtype=np.float64)
+            for mesh, worlds, joints, boxes, skin in batches:
+                seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
+                if seen.any():
+                    drawn.append(_shadow_instances(
+                        mesh, webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen]), int(seen.sum()), skin))
+            visible: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection) if len(placed) else [])
+            drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
+                      for (d, world), seen in zip(placed, visible) if seen]
+            if streams:
+                drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
+                    streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
+            for drawer, path in planned.node_casters:
+                drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip, plan.cube_resolution if faces else plan.resolution)
+
+    def shadow_casting(self, planned: '_Planned', crowd_boxes: list[np.ndarray]) -> tuple:
+        """What the casters of a frame are drawn into every map from: the line and point casters and their boxes, the casters drawn singly and at
+        each placement, with their boxes, and the instanced batches (mesh, worlds, first joints, boxes and the geometry that poses them)."""
         # Lines and points cast too, as vertices drawn singly; triangles may be drawn instanced.
         streams = [d for d in planned.casters if d.kind != 'mesh']
         casters = [d for d in planned.casters if d.kind == 'mesh']
         # A clipped caster reads its planes and a waved one its wave, so each is drawn alone.
         alone = [d for d in casters if d.clipped or d.waved]
         casters = [d for d in casters if not d.clipped and not d.waved]
+        groups: list[tuple[Any, list[_Draw]]] = []
         if self.instancing_enabled():
             groups, casters = webgpuscene.caster_groups(casters, self.instance_minimum())
         # A caster that draws alone is drawn at each of its placements, a skinned or clipped or waved shape of an InstancedShape included.
@@ -2094,29 +2256,7 @@ class WebGPUPass:
         stream_boxes = webgpuscene.world_corners(
             np.asarray([d.mesh.corners() for d in streams]).reshape(-1, 8, 3),
             np.asarray([_world_of(d) for d in streams]).reshape(-1, 4, 4))
-        for faces, layers in ((False, plan.layers), (True, plan.faces)):
-            for layer in layers:
-                view = np.asarray(layer.view, dtype=np.float64)
-                clip = (webgpuscene.cube_face_clip(layer.projection) if faces
-                        else webgpuscene.webgpu_clip(layer.projection))
-                planned.layer_blocks.append(webgpuscene.pack_layer_frame(
-                    clip, plan.cube_resolution if faces else plan.resolution))
-                drawn = []
-                for mesh, worlds, joints, boxes, skin in batches:
-                    seen = webgpushadow.inside_frustum(boxes, view, layer.projection)
-                    if seen.any():
-                        drawn.append(_shadow_instances(
-                            mesh, webgpuscene.caster_views(worlds[seen], view, None if joints is None else joints[seen]), int(seen.sum()), skin))
-                kept: Iterable[bool] = (webgpushadow.inside_frustum(single_boxes, view, layer.projection)
-                                        if len(placed) else [])
-                drawn += [_shadow_draw(d, webgpuscene.pack_depth_object(np.dot(world, view)))
-                          for (d, world), seen in zip(placed, kept) if seen]
-                if streams:
-                    drawn += [_stream_shadow_draw(d, np.dot(_world_of(d), view)) for d, seen in zip(
-                        streams, webgpushadow.inside_frustum(stream_boxes, view, layer.projection)) if seen]
-                for drawer, path in planned.node_casters:
-                    drawn += self.node_shadow_draws(drawer, path, planned.node_frame, view, clip, plan.cube_resolution if faces else plan.resolution)
-                planned.layer_draws.append(drawn)
+        return streams, placed, batches, single_boxes, stream_boxes
 
     def environment(self, context: Any, document: bool, scene_lit: bool, camera: np.ndarray, walked: Any
                     ) -> tuple[tuple[int, float, float, float], np.ndarray]:
@@ -2442,11 +2582,14 @@ class WebGPUPass:
         """
         entries = []
         worlds = []
-        bounded = True
         hidden = self._hidden
         self._node_shapes = []
         self._crowd_draws, self._crowd_casters, self._crowd_shapes, self._crowd_used = [], [], set(), 0
+        drawn = self.crowds_from_columns(device, shapes, camera)
+        bounded = self._crowd_rows.bounded if drawn else True
         for shape, path in shapes:
+            if shape in drawn:
+                continue
             matrix = path.transformMatrix()
             worlds.append(matrix)
             if hidden and any(node in hidden for node in path):
@@ -2480,7 +2623,10 @@ class WebGPUPass:
         depths = stack[:, 3, 2]     # the eye-space z of each shape's origin, which the GL pass orders blended shapes by
         mirrors = webgpuscene.mirrored(stack)
         draws: list[_Draw] = []
+        self._made_crowds = None
         taken = self.crowd_batches(entries, heads, mirrors)
+        if self._made_crowds is not None and not drawn:
+            self.record_crowds(device, shapes)
         for index, (shape, static, matrix, path) in enumerate(entries):
             if index in taken:
                 continue
@@ -2514,10 +2660,10 @@ class WebGPUPass:
         instancing collapses are one instanced draw, whose records are made here from the shapes' matrices and tails, and
         one :class:`_CasterBatch` for the shadow maps.  A frame whose draws carry state per shape (a LocalFog, ClipPlanes, zones,
         picking, the wireframe, a capture) has none.  The draws, the casters and the shapes of the last call are
-        ``self._crowd_draws``, ``self._crowd_casters`` and ``self._crowd_shapes``.
+        ``self._crowd_draws``, ``self._crowd_casters`` and ``self._crowd_shapes``.  The crowds whose figures stand for no state a frame changes
+        are kept as columns (:class:`~OpenGLContext.passes.webgpucrowd.CrowdRows`), which the next frame draws from.
         """
-        if (self._sources or self._picking or self._wire is not None or self._capturing or self._hidden
-                or not self.instancing_enabled()):
+        if not self.crowds_allowed():
             return set()
         wanted: dict[Any, list[int]] = {}
         for index, (_shape, static, _matrix, _path) in enumerate(entries):
@@ -2528,15 +2674,100 @@ class WebGPUPass:
         if not any(len(each) >= minimum for each in wanted.values()):
             return taken
         capacity = max(1, self._device.storage_limit // webgpuscene.OBJECT_BYTES) if self._device is not None else 0
-        used = 0
+        used = self._crowd_used
+        made: list[tuple[list[int], bool]] = []
         for (_key, flipped), indices in wanted.items():
             if len(indices) < minimum or used + len(indices) > capacity:
                 continue
             used += len(indices)
             self.crowd_batch(entries, indices, heads, flipped)
+            made.append((indices, flipped))
             taken.update(indices)
         self._crowd_used = used
+        self._made_crowds = (entries, made, used)
         return taken
+
+    def crowds_allowed(self) -> bool:
+        """Whether this frame may draw its crowds from a table: none of what makes a draw carry state of its own."""
+        return not (self._sources or self._picking or self._wire is not None or self._capturing or self._hidden
+                    or not self.instancing_enabled())
+
+    def crowd_stamp(self, device: rhi.Device) -> tuple:
+        """What the columns of the crowds are made under besides the shapes: the device, the palette's ranges, the winding and the scopes of the lights."""
+        palette = self._skin
+        return webgpucrowd.stamp_of(device, None if palette is None else (palette.stamp, palette.generation), self._flip_winding,
+                                    self.instance_minimum(), bool(self._scopes) or bool(self._environment_scope))
+
+    def crowds_from_columns(self, device: rhi.Device, shapes: list, camera: np.ndarray) -> frozenset:
+        """Draw the crowds of the last frame's columns again where the shapes and their states are the same; the shapes drawn so, none where they are not.
+
+        Each path's matrix is read from the holder it was made from, and the records are made again for the figures that moved or for all of them
+        where the camera has.
+        """
+        rows = self._crowd_rows
+        if not self.crowds_allowed() or not rows.select(shapes, self.crowd_stamp(device)):
+            return frozenset()
+        moved = [group.place() for group in rows.groups]
+        palette = self._skin
+        if not all(group.pose(palette) for group in rows.groups):
+            rows.forget()
+            return frozenset()
+        blocks = [group.blocks(camera, flag) for group, flag in zip(rows.groups, moved, strict=True)]
+        if any(each is None for each in blocks):
+            rows.forget()
+            return frozenset()
+        for group, made in zip(rows.groups, blocks, strict=True):
+            assert made is not None
+            self.crowd_group_draw(group, made)
+        self._crowd_shapes = set(rows.members)
+        self._crowd_used = rows.used
+        return rows.members
+
+    def crowd_group_draw(self, group: webgpucrowd.CrowdGroup, blocks: bytes) -> None:
+        """The instanced draw of ``group``'s figures, with ``blocks`` for their records, and the batch of those that cast shadows."""
+        first = group.first
+        draw = _Draw(first.mesh, b'', first.resources, first.cull,
+                     webgpuscene.turned_front_face(first.front_face, group.flipped != self._flip_winding), False, 0.0,
+                     kind='mesh', mapping=first.mapping, extras=first.extras)
+        draw.instanced, draw.instances = True, len(group)
+        draw.skin = first.skin
+        draw.instance_blocks = blocks
+        self._crowd_draws.append(draw)
+        self.stats.instanceGroups += 1
+        self.stats.instances += len(group)
+        if group.casts:
+            worlds, joints = group.casters()
+            self._crowd_casters.append(_CasterBatch(first.mesh, worlds, joints, group.boxes, first.skin, group.poses()))
+
+    def record_crowds(self, device: rhi.Device, shapes: list) -> None:
+        """Keep the crowds :meth:`crowd_batches` just drew as columns, where every figure of them is one a frame need ask nothing of again.
+
+        Figures are kept whose pose a compute pass writes and whose pose the processor wrote, which each frame places in the palette as one block.
+        """
+        if self._made_crowds is None or self._scopes or self._environment_scope:
+            return      # a scoped light gives each figure a tail of its own
+        entries, made, used = self._made_crowds
+        groups = []
+        for indices, flipped in made:
+            members = [entries[index] for index in indices]
+            statics = [static for _shape, static, _matrix, _path in members]
+            if any(static.generated or static.sources for static in statics):
+                return
+            joints = ranges = None
+            if statics[0].skin is not None:
+                geometries = [static.skin for static in statics]
+                computed = [each.skin_is_computed for each in geometries]
+                if any(computed) and not all(computed):
+                    return
+                joints = [self.joint_base(each) for each in geometries]
+                if not all(computed):
+                    palette = self.skin_palette()
+                    ranges = [palette.range_of(each) for each in geometries]
+                    if any(held is None for held in ranges) or len({held.count for held in ranges if held is not None}) != 1:
+                        return
+            groups.append(webgpucrowd.CrowdGroup([shape for shape, _s, _m, _p in members], [path for _sh, _s, _m, path in members], statics,
+                                                 [matrix for _sh, _s, matrix, _p in members], flipped, joints, ranges))
+        self._crowd_rows.record(shapes, groups, used, self.crowd_stamp(device))
 
     def crowd_batch(self, entries: list, indices: list[int], heads: list[bytes], flipped: bool) -> None:
         """The instanced draw of the figures ``indices`` of ``entries``, and the batch of those that cast shadows."""
@@ -2574,7 +2805,8 @@ class WebGPUPass:
                      else (lambda: np.broadcast_to(first.mesh.corners(), (len(statics), 8, 3))))
             self._crowd_casters.append(_CasterBatch(
                 first.mesh, np.asarray([matrix for _shape, _static, matrix, _path in members], dtype=np.float64),
-                np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin))
+                np.asarray(joints, dtype=np.float32) if first.skin is not None else None, local, first.skin,
+                tuple(static.skin.skin_version for static in statics) if first.skin is not None else None))
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:
