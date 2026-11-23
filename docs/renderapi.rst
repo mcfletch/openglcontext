@@ -284,7 +284,11 @@ through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
 API the same way, and a program that makes its own context calls
 ``render.backend.activate(backends.for_api('gles'))`` for an ES one, and closes the
-activation it returns when it destroys the context.
+activation it returns when it destroys the context. A backend's kit that learns something
+from a context, such as which entry points that context has or the uniform buffer offset
+alignment, keeps it in ``render.backend.memo(kit)``, a table of the calling thread's
+activation, so each context is asked once and two contexts of one API keep separate answers;
+a thread with no activation of its own has no table and the answer is worked out at each ask.
 
 :mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
 buffers, textures, samplers, programs and pipelines, records a ``Frame`` of
