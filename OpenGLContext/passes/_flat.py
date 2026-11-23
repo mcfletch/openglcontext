@@ -281,6 +281,20 @@ RECORD_MEMOS = 6
 RECORD_MEMO_ROWS = 20000
 
 
+def _make_room( memos: dict[Any, Any], walk_of: Callable[[Any], Any], rows_of: Callable[[Any], int],
+                gathered: GatheredPaths, incoming: int ) -> None:
+    """Drop from ``memos``, oldest first, what a set of ``incoming`` records made from ``gathered`` has no room beside
+
+    Everything made from another walk goes, and then the oldest until fewer than :data:`RECORD_MEMOS` sets are
+    held and they and the incoming set hold at most :data:`RECORD_MEMO_ROWS` records.
+    """
+    for stale in [key for key, held in memos.items() if walk_of( held ) is not gathered]:
+        del memos[stale]
+    while memos and (len( memos ) >= RECORD_MEMOS
+                     or sum( rows_of( held ) for held in memos.values() ) + incoming > RECORD_MEMO_ROWS):
+        del memos[next( iter( memos ) )]
+
+
 class _Layout( NamedTuple ):
     """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
 
@@ -2348,11 +2362,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if memos is None:
             memos = self._recordMemo = {}
         memos.pop( inputs, None )
-        for stale in [key for key, held in memos.items() if held[0] is not gathered]:
-            del memos[stale]
-        while memos and (len( memos ) >= RECORD_MEMOS
-                         or sum( len( held[1] ) for held in memos.values() ) + len( records ) > RECORD_MEMO_ROWS):
-            del memos[next( iter( memos ) )]
+        _make_room( memos, lambda held: held[0], lambda held: len( held[1] ), gathered, len( records ) )
         memos[inputs] = (gathered, records, seen)
 
     def _keepLayout( self, layout: '_Layout' ) -> None:
@@ -2364,11 +2374,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if layouts is None:
             layouts = self._layoutMemo = {}
         layouts.pop( layout.inputs, None )
-        for stale in [key for key, held in layouts.items() if held.gathered is not layout.gathered]:
-            del layouts[stale]
-        while layouts and (len( layouts ) >= RECORD_MEMOS
-                           or sum( len( held.keep ) for held in layouts.values() ) + len( layout.keep ) > RECORD_MEMO_ROWS):
-            del layouts[next( iter( layouts ) )]
+        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered, len( layout.keep ) )
         layouts[layout.inputs] = layout
 
     @contextlib.contextmanager
