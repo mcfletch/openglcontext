@@ -37,7 +37,7 @@ from OpenGLContext.render.programs import ProgramBackend
 from OpenGLContext.render.resources import ResourceBackend
 from OpenGLContext.render.targets import TargetBackend
 
-__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'memo', 'use']
+__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'memo', 'scratch_state', 'use']
 
 
 class Backend(Protocol):
@@ -182,10 +182,14 @@ class Activation:
     def state(self) -> Any:
         """The pipeline state cache of the context that owns this activation, made at the first ask.
 
-        See :mod:`OpenGLContext.render.state`.
+        See :mod:`OpenGLContext.render.state`.  :class:`~OpenGLContext.render.device.DeviceUnavailable`
+        where the backend is not a GL-family one, which keeps no pipeline state in a context.
         """
         if self._state is None:
-            self._state = self.backend.make_state_cache()  # type: ignore[attr-defined]  # only the GL-family backends have one
+            make = getattr(self.backend, 'make_state_cache', None)
+            if make is None:
+                raise DeviceUnavailable('the %s backend has no pipeline state cache' % (self.backend.api,))
+            self._state = make()
         return self._state
 
     def derive(self) -> Activation:
@@ -333,12 +337,27 @@ def current_state() -> Any:
 
     A thread with no open activation of its own is given a cache that remembers nothing: the cache
     of a context describes the GL context current on the thread that draws with it, which this
-    thread has none of.
+    thread has none of.  It is one object for the thread, forgotten at each ask.
     """
     activation = getattr(_local, 'activation', None)
     if activation is not None and activation.live:
         return activation.state()
-    return current_gl().make_state_cache()
+    return scratch_state(current_gl())
+
+
+def scratch_state(backend: GLFamilyBackend) -> Any:
+    """A pipeline state cache of ``backend`` that belongs to the calling thread and remembers nothing.
+
+    The same object at each ask of one thread, with what it remembered dropped.  For a thread that
+    has no GL context current, or whose context is another API's, and so has no cache of its own to share.
+    """
+    held = getattr(_local, 'scratch', None)
+    if held is None or held[0] is not backend:
+        held = _local.scratch = (backend, backend.make_state_cache())
+    cache = held[1]
+    cache.forget()
+    cache.forget_framebuffers()
+    return cache
 
 
 def current_gl() -> GLFamilyBackend:

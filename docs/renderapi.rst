@@ -691,7 +691,7 @@ which the shader pass points at its draw queue so that queued draws are made in 
 A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
 application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
 compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
-activation of its own is given a cache that remembers nothing and issues every call. The cache is that of the
+activation of its own is given a cache of its own that remembers nothing and issues every call. The cache is that of the
 GL context current on one thread: the upload thread enters an activation derived from its owner's, with a cache
 of its own.
 

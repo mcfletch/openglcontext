@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Optional
@@ -166,7 +167,8 @@ class TargetKit:
         self.depth_probe = depth_probe
         self.statuses = {int(getattr(api, 'GL_' + name)): name for name in _STATUS_NAMES if hasattr(api, 'GL_' + name)}
         self.timer_target: Optional[int] = getattr(api, 'GL_TIME_ELAPSED', None)
-        self._own = GLStateCache(api)
+        #: The cache each thread uses where its own context is not this API's.
+        self._scratch = threading.local()
 
     # -- the context's state ----------------------------------------------------------------------
 
@@ -175,8 +177,11 @@ class TargetKit:
         found = render_backend.current_state()
         if getattr(found, 'api', None) is self.api:
             return found  # type: ignore[no-any-return]  # the thread's cache is the one the backend made
-        self._own.forget_framebuffers()
-        return self._own
+        own = getattr(self._scratch, 'cache', None)
+        if own is None:
+            own = self._scratch.cache = GLStateCache(self.api)
+        own.forget_framebuffers()
+        return own
 
     def presented_buffer(self, cache: GLStateCache) -> int:
         """The colour buffer of the default framebuffer that holds the finished frame: ``GL_BACK``, or ``GL_FRONT`` where there is no back buffer.

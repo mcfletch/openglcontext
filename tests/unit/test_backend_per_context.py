@@ -158,3 +158,41 @@ class TestDeleting:
         assert buffer._records  # noqa: SLF001 the record table is what the case is about
         buffer.delete()
         assert buffer.name == 0 and not buffer._records  # noqa: SLF001 as above
+
+
+class OtherApiBackend(FakeBackend):
+    """A backend whose state cache belongs to another binding than the kit's."""
+
+    def make_state_cache(self):
+        return type('Cache', (), {'api': object()})()
+
+
+class TestTheTargetKitsFallbackCache:
+    def test_each_thread_has_a_cache_of_its_own(self):
+        import threading
+
+        from OpenGLContext.backends.common.targets import TargetKit
+
+        kit = TargetKit(Binding(), None)
+        found = {}
+
+        def ask(name):
+            render_backend.activate(OtherApiBackend(api='gles'))
+            found[name] = (kit.cache(), kit.cache())
+
+        threads = [threading.Thread(target=ask, args=(name,)) for name in ('a', 'b')]
+        for thread in threads:
+            thread.start()
+            thread.join()
+        assert found['a'][0] is found['a'][1]
+        assert found['a'][0] is not found['b'][0]
+
+
+def test_a_backend_with_no_state_cache_says_so():
+    from OpenGLContext.render.device import DeviceUnavailable
+
+    activation = render_backend.activate(FakeBackend(api='webgpu'))
+    with pytest.raises(DeviceUnavailable, match='webgpu'):
+        activation.state()
+    with pytest.raises(DeviceUnavailable):
+        render_backend.current_state()

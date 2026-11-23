@@ -449,15 +449,21 @@ class TestOwnership:
     def test_the_cache_is_the_same_object_each_ask(self, backend):
         assert render_state.cache() is render_state.cache()
 
-    def test_a_thread_with_no_activation_gets_a_cache_that_knows_nothing(self, backend, spy):
+    def test_a_thread_with_no_activation_gets_a_cache_of_its_own_that_knows_nothing(self, backend):
         import threading
-        found = []
+        found = {}
 
-        def other():
-            cache = render_state.cache()
-            found.append(cache)
-            found.append(render_state.cache())
-        thread = threading.Thread(target=other)
-        thread.start()
-        thread.join()
-        assert found[0] is not found[1]
+        def other(name):
+            first = render_state.cache()
+            first._applied = object()  # noqa: SLF001 stands for what a call through the cache would have remembered
+            second = render_state.cache()
+            found[name] = (first, second, second._applied)  # noqa: SLF001 read as the case states
+
+        threads = [threading.Thread(target=other, args=(name,)) for name in ('a', 'b')]
+        for thread in threads:
+            thread.start()
+            thread.join()
+        assert found['a'][0] is found['a'][1], 'one cache for the thread, not one for each ask'
+        assert found['a'][2] is None, 'what was remembered is forgotten at the next ask'
+        assert found['a'][0] is not found['b'][0]
+        assert found['a'][0] is not render_state.cache()
