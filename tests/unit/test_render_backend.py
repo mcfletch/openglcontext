@@ -259,6 +259,23 @@ class TestTheModulesCallThroughTheCurrentBackend:
         assert caplog.text.count('wireframe is not available') == 2
 
 
+    def test_the_message_names_the_api_of_the_device(self, caplog):
+        from OpenGLContext.render import immediate
+
+        immediate.reset_warnings()
+        immediate.report_once(RenderCapabilities.from_strings('4.6 Mesa'), 'wireframe')
+        assert 'wireframe is not available on OpenGL 4.6' in caplog.text
+        assert 'OpenGL ES' not in caplog.text
+
+    def test_two_renderers_of_one_version_are_each_reported(self, caplog):
+        from OpenGLContext.render import immediate
+
+        immediate.reset_warnings()
+        for renderer in ('llvmpipe', 'Radeon', 'llvmpipe'):
+            immediate.report_once(RenderCapabilities.from_strings('4.6 Mesa', renderer=renderer), 'wireframe')
+        assert caplog.text.count('wireframe is not available') == 2
+
+
 class TestUse:
     def test_the_body_draws_with_the_backend_and_the_previous_one_comes_back(self):
         before, inside = FakeBackend(), FakeBackend()
