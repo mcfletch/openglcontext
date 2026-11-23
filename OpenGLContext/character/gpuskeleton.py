@@ -180,8 +180,8 @@ class _Buffer:
     def release(self) -> None:
         try:
             self.buffer.delete()
-        except Exception:
-            pass
+        except Exception as err:
+            log.debug('Deleting a skeleton buffer failed: %s', err)
 
 
 def _same(had: tuple[np.ndarray, np.ndarray], now: tuple[np.ndarray, np.ndarray]) -> bool:

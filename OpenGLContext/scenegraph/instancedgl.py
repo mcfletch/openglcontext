@@ -397,14 +397,14 @@ def dispose_subtree(root: Any) -> None:
 
 
 def _delete(item: Any, by_name: Any) -> None:
-    """Delete a resource object, or a GL name through ``by_name``; failures are ignored."""
+    """Delete a resource object, or a GL name through ``by_name``; a failure is logged and not raised."""
     try:
         if hasattr(item, 'delete'):
             item.delete()
         else:
             by_name([item])
-    except Exception:
-        pass
+    except Exception as err:
+        log.debug("Deleting %r failed: %s", item, err)
 
 
 def delete_gl(vaos: Iterable[Any] = (), buffers: Iterable[Any] = (),
@@ -421,5 +421,5 @@ def delete_gl(vaos: Iterable[Any] = (), buffers: Iterable[Any] = (),
     for prog in programs:
         try:
             render_programs.delete_program(prog)
-        except Exception:
-            pass
+        except Exception as err:
+            log.debug("Deleting program %r failed: %s", prog, err)

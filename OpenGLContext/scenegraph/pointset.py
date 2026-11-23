@@ -190,32 +190,31 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # it draws with, which this leaves as it is
         pass_blends = bool(getattr(mode, 'transparent', False))
         pipeline = render_state.cache()
-        if not pass_blends:
-            pipeline.set_blend(BLEND_ALPHA)
-        # Keep the packed object-id MRT attachment out of the blend (finding
-        # 4.6): blending it uses the id's own alpha byte as the factor, which
-        # is 0 for most ids, so the id would be multiplied to zero and the
-        # point would be unpickable. Best-effort; drivers without indexed
-        # blend enables (or a single-attachment target) simply skip it. The
-        # transparent phase has done this for the targets it draws into.
-        if not pass_blends:
-            try:
-                immediate.disable_attachment_blend(_OBJECT_ID_ATTACHMENT)
-            except Exception:
-                pass
-
-        vao.bind()
         try:
-            draws.draw_arrays(PrimitiveTopology.POINT_LIST, len(points))
+            if not pass_blends:
+                pipeline.set_blend(BLEND_ALPHA)
+                # Keep the packed object-id MRT attachment out of the blend (finding
+                # 4.6): blending it uses the id's own alpha byte as the factor, which
+                # is 0 for most ids, so the id would be multiplied to zero and the
+                # point would be unpickable. Drivers without indexed blend enables (or
+                # a single-attachment target) skip it. The transparent phase has done
+                # this for the targets it draws into.
+                try:
+                    immediate.disable_attachment_blend(_OBJECT_ID_ATTACHMENT)
+                except Exception as err:
+                    log.debug('the object id attachment keeps its blend: %s', err)
+
+            vao.bind()
+            try:
+                draws.draw_arrays(PrimitiveTopology.POINT_LIST, len(points))
+            finally:
+                vao.unbind()
         finally:
-            vao.unbind()
-
-        if not pass_blends:
-            pipeline.set_blend(None)
-        immediate.set_program_point_size(False)
-
-        # Restore the lit shader
-        shader_program.use(lit=True)
+            if not pass_blends:
+                pipeline.set_blend(None)
+            immediate.set_program_point_size(False)
+            # Restore the lit shader
+            shader_program.use(lit=True)
         return 1
 
     def _point_buffer(self, mode: Any, points: Any, has_colors: bool) -> "_PointGPU":

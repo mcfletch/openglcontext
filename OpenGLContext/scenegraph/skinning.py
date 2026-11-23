@@ -24,6 +24,7 @@ column vector by it is the row-vector transform.
 
 from __future__ import annotations
 
+import logging
 import weakref
 from collections import deque
 from typing import Any, Optional, Protocol
@@ -47,6 +48,8 @@ SKIN_PALETTE_UNIT = 30
 
 #: Joints the palette is made to hold before it has to grow. A crowd of a
 #: hundred fifty-seven-bone figures fits without a reallocation.
+log = logging.getLogger(__name__)
+
 INITIAL_JOINTS = 8192
 
 _PALETTE_ATTR = '_oglc_joint_palette'
@@ -217,8 +220,8 @@ class JointPalette:
         for held in (self._texture, self._buffer):
             try:
                 held.delete()
-            except Exception:
-                pass
+            except Exception as err:
+                log.debug('Deleting the joint palette failed: %s', err)
 
 
 def _palette_owner(mesh: Any) -> Any:
