@@ -1250,6 +1250,155 @@ Open against this table: the moving-camera sun shadow (GPU wait 1.85 ms against 
 maps drawn that frame) and the points, lines and text scene with a moving camera (CPU 1.29 against 1.07).
 The still-camera figures above do not include them.
 
+## Parity sweep on the final tip (2026-11-23)
+
+Branch `final-sweep`, cut from `rendering-backends` at `6a342f9a`. Two suites ran on the CPU rasterisers (llvmpipe for GL, lavapipe for WebGPU), offscreen, with no window.
+
+`tests/unit/test_webgpu_*.py` (42 files): 1717 passed, 78 skipped, 5 xfailed in 18 minutes. The 78 skips are the 26 cases of `test_webgpu_backends.py` for each of the adapters
+`hardware:opengl`, `hardware:metal` and `hardware:d3d12`, which this machine does not have. The 5 xfails are the 4 gaps of wgpu's OpenGL backend on the `software:opengl` pairing (`OPENGL_GAPS`: soft spot shadow, one layer, a rendered texture of its depth, a volume behind an opaque box) and the one driver gap (no 32-bit float colour target in llvmpipe's OpenGL, for the scatter scene).
+`tests/unit/test_es_parity.py`: 21 scenes passed, and each ES picture equals its desktop GL picture (`LIMITS` is empty and the test allows a mean difference of 0).
+
+The table is every scene of the GL against WebGPU parity suites, 578 of them, drawn by the suite's own `render()` under the suite's fixtures
+(`test_webgpu_parity.py`: 447 scenes, `test_webgpu_layers_parity.py`: 80, `test_webgpu_volume.py`: 51). Differences are in levels of 255 over the pictures' 96 by 96 pixels
+(256 by 192 for the overlay, 128 by 128 for the views) and are the numbers the tests assert against. Every scene is inside its limit.
+
+| Class | Scenes | Identical | Largest difference of 255 | Mean difference, average and worst | Limit in the test (largest, mean) |
+|---|---|---|---|---|---|
+| lit meshes | 46 | 46 | 0 (a ball outside a light grid) | 0.000, 0.000 | 2, mean 0.1 |
+| material maps and extensions | 103 | 86 | 13 (extension maps of two sizes) | 0.002, 0.049 | 2, mean 0.1; two map sizes 16, mean 0.3 |
+| document lighting | 28 | 26 | 1 (a document spot light) | 0.000, 0.000 | 2, mean 0.1 |
+| instancing | 10 | 9 | 2 (instanced spheres among glass) | 0.000, 0.002 | 2, mean 0.1 |
+| backgrounds | 13 | 6 | 1 (cube background of part transparent sides) | 0.028, 0.177 | 2, mean 0.1; blended and cube backgrounds mean 1.0 |
+| shadows | 22 | 15 | 154 (a line that casts no shadow) | 0.002, 0.033 | 2, mean 0.1; a line caster 4 to 6 pixels over 2 |
+| IBL | 20 | 9 | 1 (a global environment light in a group) | 0.002, 0.010 | 2, mean 0.1 |
+| transmission | 26 | 22 | 1 (clear glass) | 0.000, 0.000 | 2, mean 0.1 |
+| OIT | 13 | 13 | 0 (veils blended in order) | 0.000, 0.000 | 2, mean 0.1 |
+| bloom | 5 | 1 | 1 (bloom at a stronger exposure) | 0.002, 0.003 | 2, mean 0.1 |
+| lines | 15 | 0 | 255 (lines in front of a box) | 1.515, 7.821 | coverage: each lit pixel has one beside it, counts within 12%, brightness within 10% |
+| points | 8 | 7 | 1 (solid points) | 0.002, 0.019 | 2, mean 0.1 |
+| text | 20 | 17 | 2 (textured sprites) | 0.004, 0.081 | 2, mean 0.1 |
+| terrain | 12 | 0 | 9 (terrain with the hill curve) | 1.370, 1.913 | 10, mean 2.5 (close view 3, mean 0.3) |
+| vegetation | 12 | 0 | 189 (grass cards dissolving by distance) | 0.757, 1.115 | 4, mean 1.2, 100 edge pixels (trees 250, mean 1.5) |
+| particles | 20 | 17 | 255 (streaks cut by a plane) | 0.016, 0.186 | 6, mean 0.2; lines as coverage |
+| overlay UI | 3 | 3 | 0 (overlay of a hud over a lit world) | 0.000, 0.000 | 2, mean 0.5 |
+| splats | 10 | 0 | 1 (splats) | 0.000, 0.001 | 5, mean 1.3 |
+| volumes | 51 | 47 | 1 (volume around an opaque box) | 0.000, 0.009 | 2, mean 0.5 (tone mapped bloom 4, mean 0.3) |
+| skinning and crowds | 16 | 16 | 0 (a moved skinned bar) | 0.000, 0.000 | 2, mean 0.1 |
+| zones | 14 | 8 | 102 (a zone lit by an image light) | 0.033, 0.146 | 2, mean 0.1; hard edges 12 to 16 pixels over 2 |
+| mirrors | 17 | 1 | 132 (a mirror that replaces the surface) | 0.036, 0.072 | 2, mean 0.1; 16 pixels over 2 |
+| water | 17 | 2 | 9 (moving water casts a shadow) | 0.003, 0.020 | 10, 16 pixels over 2, mean 0.6 |
+| LOD and impostors | 22 | 22 | 0 (a coverage lod far) | 0.000, 0.000 | 2, mean 0.1 |
+| layers and views | 28 | 24 | 173 (views ruled by a pinned grid) | 0.008, 0.111 | 2, mean 0.1; grid lines 64 edge pixels; wireframe views as coverage |
+| generated textures | 27 | 12 | 148 (shadows in a generated cube) | 0.195, 1.076 | 2, mean 0.1; cube seams up to 600 pixels over 2, mean up to 2.0 |
+| total | 578 | 409 | | | |
+
+Notes on the table:
+
+- A scene counted as identical has a largest difference of 0. Scenes of lines compare by coverage, so their raw 255 is one end pixel of a segment where GL's diamond-exit rule and Vulkan's differ.
+- Terrain, vegetation and splats differ over most of the picture by a level or two because the two rasterisers choose a different mip level for a minified detail layer, and at the edge of an alpha cutout.
+- The 12 picks of `PICK_SCENES` (25 points each), the 2 `LAYER_PICK_SCENES` (4 points), 8 volume pick scenes and 3 splat pick scenes agree with GL in node and depth to 1e-5 (1e-4 for volumes and splats).
+- The compute skeleton agrees with NumPy to 6e-8 over 57 joints, and the picture of a posed crowd agrees with the processor skeleton to 2 of 255 (`test_webgpu_skeleton.py`, 27 tests).
+
+## Frame time sweep on the final tip (2026-11-23)
+
+Radeon 8060S, 1280 by 720, offscreen EGL for GL and `OPENGLCONTEXT_WEBGPU_ADAPTER=hardware:vulkan` for WebGPU (RADV), `glFinish` or `on_submitted_work_done_sync` after every frame, 80 frames after 20 of warm-up, image-based light off.
+Each cell is the median of 5 processes that alternate GL and WebGPU, each run under the bench lock after a check that the GPU is at most 10% busy; the clock mode (`pp_dpm_sclk` 600 to 1100 MHz) differs from process to process, so the ratio is of
+medians over alternating pairs. Total is the median frame in ms and its minimum, CPU is the median ms of `OnDraw`, wait is the rest of the frame until the GPU is done. The ratio is GL total over WebGPU total.
+The sun shadow rows use `shadows=True` on the light. The harness is `tests/helpers/_layer_frame_harness.py`; its scenes are built from `tests/unit/webgpu_layer_scenes.py`, `webgpu_volume_scenes.py`, `webgpu_water_scenes.py`, `webgpu_mirror_scenes.py` and `tests/gallery/gallery.glb`.
+The three reflection rows are measured after the change of the next section; the others are measured before it, which does not touch them.
+
+Still camera:
+
+| Scene | Runs | GL total, minimum | GL CPU, wait | WebGPU total, minimum | WebGPU CPU, wait | GL over WebGPU |
+|---|---|---|---|---|---|---|
+| terrain, 4 layers | 5 | 0.71, 0.65 | 0.54, 0.17 | 0.57, 0.51 | 0.39, 0.18 | 1.25 |
+| terrain, 4 layers, sun shadow | 5 | 0.89, 0.81 | 0.70, 0.18 | 1.18, 1.12 | 0.83, 0.34 | 0.76 |
+| vegetation, 60,000 cards | 5 | 0.81, 0.73 | 0.61, 0.19 | 0.85, 0.80 | 0.60, 0.25 | 0.96 |
+| vegetation, 20,000 clumps | 5 | 0.79, 0.71 | 0.62, 0.19 | 0.85, 0.79 | 0.59, 0.25 | 0.93 |
+| vegetation, 3,000 trees | 5 | 0.79, 0.73 | 0.60, 0.18 | 0.81, 0.75 | 0.60, 0.21 | 0.97 |
+| vegetation, 3,000 trees, sun shadow | 5 | 1.01, 0.93 | 0.79, 0.21 | 1.62, 1.50 | 1.19, 0.42 | 0.62 |
+| particles, 20,000 additive sprites | 5 | 3.00, 2.13 | 1.62, 1.40 | 3.21, 2.02 | 1.50, 1.75 | 0.93 |
+| particles, 20,000 points | 5 | 3.01, 2.16 | 1.64, 1.41 | 3.12, 2.04 | 1.49, 1.64 | 0.97 |
+| particles, 20,000 lines | 5 | 2.39, 1.82 | 1.61, 0.77 | 1.80, 1.67 | 1.50, 0.28 | 1.32 |
+| particles, 20,000 quads | 5 | 3.02, 2.15 | 1.60, 1.43 | 2.61, 2.02 | 1.49, 1.12 | 1.16 |
+| overlay, HUD and 42 widgets | 5 | 2.85, 2.30 | 2.17, 0.69 | 2.84, 2.33 | 2.21, 0.63 | 1.01 |
+| splats, 30,000 | 5 | 8.38, 5.55 | 1.96, 6.35 | 5.84, 5.10 | 0.52, 5.32 | 1.44 |
+| splats, 200,000 | 5 | 40.23, 37.63 | 5.33, 35.25 | 35.92, 33.37 | 2.67, 33.39 | 1.12 |
+| volume 128 voxels, default style | 5 | 1.09, 1.04 | 0.58, 0.51 | 0.78, 0.73 | 0.43, 0.34 | 1.40 |
+| volume, tone mapped | 5 | 1.30, 1.26 | 0.65, 0.65 | 0.91, 0.83 | 0.49, 0.42 | 1.43 |
+| volume, shaded | 5 | 1.27, 1.18 | 0.67, 0.57 | 0.89, 0.84 | 0.49, 0.40 | 1.42 |
+| volume, isosurface | 5 | 1.08, 1.00 | 0.70, 0.39 | 0.85, 0.79 | 0.52, 0.33 | 1.27 |
+| volume, maximum projection | 5 | 1.53, 1.38 | 0.59, 0.94 | 0.93, 0.86 | 0.43, 0.49 | 1.65 |
+| water, lake to the horizon | 5 | 4.71, 2.62 | 2.94, 1.77 | 1.64, 1.50 | 1.34, 0.30 | 2.87 |
+| water, river | 5 | 3.39, 1.83 | 2.22, 1.16 | 1.53, 1.43 | 1.23, 0.27 | 2.22 |
+| mirror on a wall, sun shadow | 5 | 3.31, 2.26 | 2.34, 0.93 | 2.04, 1.91 | 1.73, 0.31 | 1.62 |
+| glass sphere over stripes | 5 | 1.09, 0.81 | 0.86, 0.20 | 0.96, 0.91 | 0.74, 0.21 | 1.14 |
+| glTF gallery, 150 busts | 5 | 1.98, 1.68 | 1.20, 0.83 | 1.90, 1.75 | 1.32, 0.56 | 1.04 |
+| forest mix with sun shadow | 5 | 1.14, 1.08 | 0.87, 0.25 | 1.61, 1.45 | 1.17, 0.43 | 0.70 |
+| forest mix, no shadow | 5 | 1.00, 0.93 | 0.74, 0.28 | 0.90, 0.87 | 0.61, 0.30 | 1.11 |
+
+Camera moving 0.3 m in a circle each frame (the sun's cascades are fitted again, and GL's depth passes are not skipped); Runs counts the alternating pairs, 6 for the shadow rows and 2 for the rows without one:
+
+| Scene | Runs | GL total, minimum | GL CPU, wait | WebGPU total, minimum | WebGPU CPU, wait | GL over WebGPU |
+|---|---|---|---|---|---|---|
+| terrain, 4 layers | 2 | 0.73, 0.68 | 0.56, 0.17 | 0.57, 0.53 | 0.40, 0.17 | 1.29 |
+| terrain, 4 layers, sun shadow | 6 | 0.93, 0.80 | 0.76, 0.18 | 1.20, 1.11 | 0.86, 0.33 | 0.78 |
+| vegetation, 3,000 trees | 2 | 0.80, 0.76 | 0.62, 0.18 | 0.82, 0.79 | 0.61, 0.21 | 0.98 |
+| vegetation, 3,000 trees, sun shadow | 6 | 1.06, 0.94 | 0.85, 0.22 | 1.79, 1.51 | 1.19, 0.57 | 0.60 |
+| forest mix with sun shadow | 6 | 1.20, 1.10 | 0.92, 0.28 | 1.66, 1.45 | 1.19, 0.42 | 0.72 |
+| forest mix, no shadow | 2 | 1.14, 0.98 | 0.77, 0.37 | 0.93, 0.88 | 0.63, 0.30 | 1.22 |
+
+Crowd of skinned figures (57 joints, 4096 vertices, 640 by 360, `tests/helpers/_crowd_api_perf_harness.py`, `Crowd.update` plus the draw to the end of the GPU's work, median of 5 alternating runs of 60 frames), update + draw in ms:
+
+| Figures, skeleton | GL, update + draw = frame | GL minimum | WebGPU, update + draw = frame | WebGPU minimum | GL over WebGPU |
+|---|---|---|---|---|---|
+| 100, GPU | 0.5 + 2.1 = 2.7 | 2.0 | 0.5 + 4.6 = 5.2 | 4.0 | 0.51 |
+| 100, processor | 2.8 + 3.2 = 6.0 | 5.2 | 2.5 + 5.0 = 7.5 | 7.4 | 0.80 |
+| 1000, GPU | 7.4 + 7.7 = 15.2 | 13.5 | 7.8 + 22.9 = 30.7 | 27.2 | 0.49 |
+| 1000, processor | 21.3 + 10.4 = 31.9 | 31.4 | 22.7 + 29.1 = 52.4 | 50.6 | 0.61 |
+
+Results against the rule (WebGPU not slower than GL on any layer, GL within 30 per cent of WebGPU):
+
+- Equal or inside 30 per cent, both ways: terrain (1.25), vegetation cards, clumps and trees (0.93 to 0.97), additive sprites, points and quads (0.93 to 1.16), the overlay (1.01), 200,000 splats (1.12), isosurface volume (1.27), glass (1.14), the glTF gallery (1.04) and the forest mix without a shadow (1.11).
+  The 200,000 splat cloud is GPU-bound: the wait is 88 and 93 per cent of the frame on GL and WebGPU.
+- GL more than 30 per cent slower: 20,000 line particles (1.32; GL waits 0.77 ms against 0.28 for the same lines), 30,000 splats (1.44; GL's GPU time is 6.35 ms against 5.32, the minimums are 5.55 and 5.10),
+  four volumes (1.40 to 1.65; CPU 0.58 to 0.67 against 0.43 to 0.49 and wait 0.5 to 0.9 against 0.3 to 0.5), and water, river and mirror (2.87, 2.22, 1.62; the next section).
+- WebGPU slower than GL: every scene with a sun shadow (terrain 0.76, trees 0.62, forest mix 0.70, still, and 0.78, 0.60, 0.72 with the camera moving) and every crowd (0.49 to 0.80).
+
+## Reflection frames draw their shapes from records (final-sweep)
+
+A frame with a planar reflection (a mirror, water) drew every shape through `Shape.Render`, in the viewer's view and again in each mirror view, because `shapedraw.frame_allows` refused records where `_reflection_lookups` was not empty.
+A shape costs 100 to 120 microseconds that way and 10 to 20 as a record. The frame now draws from records and leaves only the shapes that read a reflection (the mirrors themselves, `ReflectionsMixin.reflectionLookupOf`) to `Shape.Render`,
+which sets the lookup a mirror reads; a shape drawn from a record sets none where a mirror drawn before it left one.
+
+GL, 1280 by 720, 5 alternating processes of the commit before (`6a342f9a`) and after, instancing off (`OPENGLCONTEXT_INSTANCE_MIN=999`) so that every shape is a draw of its own; total ms, with CPU and wait:
+
+| Scene | Before | After | WebGPU, the same scene |
+|---|---|---|---|
+| lake and 150 spheres | 25.26 (23.80, 1.49) | 8.96 (7.40, 1.50) | 5.11 (3.85, 1.23) |
+| mirror and 150 spheres | 13.49 (12.47, 0.93) | 5.68 (4.99, 0.69) | 4.57 (3.70, 0.72) |
+
+With instancing on, the default, the 150 spheres are one instanced draw and the two scenes do not change (GL 7.96 and 6.08 before, 8.61 and 5.87 after; WebGPU 3.92 and 3.26).
+The lake of the table above, with 3 cylinders and the water, goes from 2.34 to 2.09 ms of `OnDraw` without the per frame `glFinish` (wall clock, 60 frames). The room with a mirror makes 1.3 `Shape.Render` calls a frame where it made 7.3.
+`test_shape_draw.py` holds both: the room draws one shape through `Shape.Render`, and its picture with records on equals the picture with them off. The reflection, water, mirror, zone, shape record and ES parity suites pass (462 and 291 tests).
+
+What is left of the GL reflection cost, measured by wall clock around the pass's calls (ms of a 2.09 ms frame of the lake): `ReflectionPlanner.plan` 0.41 (WebGPU runs the same planner), the lighting set again for each of the two views 0.29,
+the blended water drawn through `Shape.Render` 0.31, and OIT's begin and end 0.13 of CPU; `OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY=0` takes 0.6 to 0.9 ms off the frame of the lake, and `OPENGLCONTEXT_PLANAR_REFLECTIONS=0` takes it from 4.2 and 4.5 ms to 1.3 and 1.5 (frame total with `glFinish`).
+The mirror view itself costs 0.08 ms of GPU time (`stats.mirrorMilliseconds`) on the lake and 0.015 on the mirror room.
+
+## Open against the rule after the sweep
+
+- WebGPU sun shadows cost more CPU than GL's. A sun shadow adds 0.44 ms of CPU to the WebGPU terrain frame, 0.59 to the trees and 0.56 to the forest mix; it adds 0.16, 0.19 and 0.13 to GL's, and 0.20 with the camera moving.
+  `WebGPUPass.plan_shadows` is about a third of the 0.8 ms terrain frame by cProfile share (the cascade fit, `shadowmath.directional_cascade` about 0.07 ms a cascade, the frustum tests and the node casters), and
+  the depth passes add 0.15 to 0.35 ms of wait. GL skips the depth passes of a directional light whose casters and camera are unchanged (`_directional_memo`).
+  A WebGPU frame plans and draws its shadow maps every frame. A key of the camera, the lamps and the casters' bounds and worlds would let a still frame keep the previous maps; the casters of layer nodes (vegetation, terrain, splats) have no
+  version for it yet.
+- WebGPU crowds draw in Python at about 13 microseconds a figure. At 1000 figures with the GPU skeleton `OnDraw` is 13.3 ms (wall clock, measured on lavapipe, where the Python time is the same): `shape_draws` 7.4 (of which `crowd_batches` 2.8, `static_for` 1.1 for 1000 calls),
+  `plan_shadows` 3.4, the rest of the prepare 1.8. GL draws the same crowd in 4.6 ms of CPU, because its walk keeps shape columns that the draw reads as arrays. The WebGPU walk is kept across frames but its draw loop still asks each figure
+  for its transform, static, state and joint base. The WebGPU draw of 22.9 ms is that 13 ms and about 10 ms of GPU wait; GL's draw of 7.7 ms is 4.6 ms of `OnDraw` and 4.0 of wait.
+- GL volumes copy the depth buffer to a texture for each volume phase (`VolumePassMixin.opaqueDepth`) where WebGPU reads the frame's depth attachment read-only.
+- GL draws a blended surface through `Shape.RenderTransparent`, one shape at a time; only self-drawing shapes have records in the blended run.
+
 ## Spikes (phase 0)
 
 | | Question | Done when |
