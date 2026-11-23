@@ -487,6 +487,11 @@ class SplatSet:
         rows[:, 4:10] = self.covariances
         return rows
 
+    @property
+    def harmonic_texels(self) -> int:
+        """Texels of four values each that one splat's coefficients take: the width of :meth:`harmonic_rows` over four"""
+        return -(-int(self.harmonics.shape[1]) * 3 // 4)
+
     def harmonic_rows(self) -> np.ndarray:
         """(N, 4T) float32: each splat's coefficients r, g, b in turn, padded to whole texels
 

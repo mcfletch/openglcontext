@@ -487,6 +487,13 @@ def test_a_set_packs_its_harmonics_by_the_texel():
     assert np.allclose(rows[0], [1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3])
 
 
+def test_the_texels_of_a_splats_harmonics_are_known_without_packing_them():
+    fields = _fields(harmonics=[np.ones((3, 3))] + [np.full((3, 3), k) for k in (1, 2, 3)])
+    found = splatmath.SplatSet.from_fields(**fields)
+    assert found.harmonic_texels == found.harmonic_rows().shape[1] // 4 == 3
+    assert splatmath.SplatSet.from_fields(**_fields()).harmonic_texels == 1
+
+
 def test_degree_zero_harmonics_pad_to_a_texel():
     found = splatmath.SplatSet.from_fields(**_fields())
     assert found.harmonic_rows().shape == (3, 4)

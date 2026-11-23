@@ -1563,7 +1563,10 @@ for the half-float coefficients of degree 0 to 3, uploaded when a field
 changes; a sort linear in N (about 15 ms for a million splats) and an upload
 of 4 bytes a splat when the camera moves far enough to change the order;
 one instanced draw of four vertices a splat. A shadow map draws the cores
-without sorting.
+without sorting. The vertex stage evaluates the harmonics in the two vertices
+of the quad that carry its flat colour, and a draw of ``SEND_AT`` (4096)
+splats or more is sent to the GPU as soon as it is issued, so the GPU draws
+it while the CPU finishes the frame.
 
 A glTF primitive carrying ``KHR_gaussian_splatting`` is read as the same
 node, by ``Loader``, ``Inline`` and ``oglc-view`` alike, and
