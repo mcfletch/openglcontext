@@ -92,6 +92,26 @@ def fixed_function_calls(tree: ast.AST) -> list[str]:
     return found
 
 
+#: The backend packages that belong to one API.  Code outside ``backends/`` reaches them through
+#: ``OpenGLContext.render.backend.current`` and the ``render/`` protocols; ``common`` and ``windowing``
+#: hold nothing of one API's and are open to every module.
+API_BACKENDS = ('gl', 'gles', 'webgpu')
+
+#: The WebGPU pass modules.  Each builds its pipelines with ``backends.webgpu.pipelines`` (and the larger
+#: ones draw through ``backends.webgpu.draws`` and ``backends.webgpu.targets``), which have no GL
+#: counterpart, since a GL pass draws through ``render/``.  The paths are relative to ``OpenGLContext/``.
+WEBGPU_PASSES = 'a WebGPU pass module: it builds its pipelines with backends.webgpu'
+
+#: The modules outside ``backends/`` that may import a backend package of one API, each with its reason.
+#: A module that stops importing one is taken off the list, and one that starts is refused until it is
+#: listed or reaches the backend through ``render/``.
+BACKEND_IMPORTERS: dict[str, str] = {
+    'passes/webgpu%s.py' % name: WEBGPU_PASSES for name in (
+        'generated', 'glass', 'grid', 'ibl', 'mirrors', 'oit', 'overlay', 'particles', 'pass', 'splats',
+        'terrain', 'text', 'vegetation', 'volume')
+}
+
+
 def _backend_of(module: str) -> str | None:
     """The backend package ``OpenGLContext.backends.<name>`` names, or None for any other module."""
     parts = module.split('.')
@@ -100,12 +120,45 @@ def _backend_of(module: str) -> str | None:
     return None
 
 
+def api_backend_imports(tree: ast.AST) -> list[str]:
+    """The backend packages of one API (:data:`API_BACKENDS`) that ``tree`` imports, each named once per statement."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            if _backend_of(node.module) in API_BACKENDS:
+                found.append(node.module)
+            elif node.module == 'OpenGLContext.backends':
+                found.extend('OpenGLContext.backends.%s' % alias.name for alias in node.names
+                             if alias.name in API_BACKENDS)
+        elif isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names if _backend_of(alias.name) in API_BACKENDS)
+    return found
+
+
+def backend_importers(root: Path = ROOT) -> list[str]:
+    """The paths under ``root``, outside ``backends/``, of the modules that import a backend package of one API."""
+    found = []
+    for path in sorted(root.rglob('*.py')):
+        relative = path.relative_to(root)
+        if relative.parts[0] == 'backends':
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        if api_backend_imports(tree):
+            found.append(relative.as_posix())
+    return found
+
+
 def boundary_violations(root: Path = ROOT) -> list[str]:
     """What the tree imports that the layering forbids, one sentence each.
 
     ``render/`` and ``backends/common/`` import no graphics API, ``render/`` imports no
     backend, a backend imports no other backend but ``common``, ``backends/gles`` imports
-    no desktop binding, and nothing outside ``backends/gl/compat`` calls a fixed-function entry point.
+    no desktop binding, nothing outside ``backends/gl/compat`` calls a fixed-function entry point,
+    and a module outside ``backends/`` imports a backend package of one API only where
+    :data:`BACKEND_IMPORTERS` lists it.
     """
     problems: list[str] = []
     for path in sorted(root.rglob('*.py')):
@@ -120,6 +173,9 @@ def boundary_violations(root: Path = ROOT) -> list[str]:
         if parts[:3] != ('backends', 'gl', 'compat'):
             problems.extend('%s calls %s: only backends/gl/compat calls a fixed-function entry point' % (where, name)
                             for name in sorted(set(fixed_function_calls(tree))))
+        if parts[0] != 'backends' and parts[0] != 'render' and relative.as_posix() not in BACKEND_IMPORTERS:
+            problems.extend('%s imports %s: code outside backends/ reaches an API backend through render/' % (where, m)
+                            for m in api_backend_imports(tree))
         if parts[0] == 'render':
             problems.extend('%s imports %s: render/ names no API' % (where, m)
                             for m in modules if m.split('.')[0] in API_MODULES)

@@ -8,7 +8,9 @@ A backend imports its own API binding and ``common``, and never another backend.
 
 :func:`for_api` answers the one backend object of an API, made at its first use.
 Code outside this package reaches a backend through
-:func:`OpenGLContext.render.backend.current`; it does not import a backend package.
+:func:`OpenGLContext.render.backend.current`; it does not import the ``gl``, ``gles`` or
+``webgpu`` package.  The WebGPU pass modules are the listed exception (``BACKEND_IMPORTERS``
+in ``tools/gl_surface.py``), and ``tests/unit/test_backend_boundary.py`` holds the rule.
 """
 from __future__ import annotations
 

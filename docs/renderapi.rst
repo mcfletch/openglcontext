@@ -244,8 +244,15 @@ and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fail
 a module off the list imports an API or a module on it no longer does, when the OGC171
 configuration stops covering a new module, when ``render/`` or ``backends/common``
 imports an API, when a backend imports another backend, when a module outside
-``backends/gl/compat`` calls a fixed-function entry point, and when ``backends/gles``
-imports a desktop binding. Tests and tutorials that are about desktop OpenGL keep
+``backends/gl/compat`` calls a fixed-function entry point, when ``backends/gles``
+imports a desktop binding, and when a module outside ``backends/`` imports a backend
+package of one API (``backends.gl``, ``backends.gles``, ``backends.webgpu``). Code
+outside ``backends/`` reaches a backend through ``render.backend.current`` and the
+``render/`` protocols; ``backends.common`` and ``backends.windowing`` are open to every
+module. The only importers of a backend package are the WebGPU pass modules in
+``passes/webgpu*.py``, which build their pipelines with ``backends.webgpu.pipelines``;
+they are listed in ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with its reason,
+and a new WebGPU pass module is added there. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
