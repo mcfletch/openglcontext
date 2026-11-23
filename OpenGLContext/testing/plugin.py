@@ -71,7 +71,7 @@ import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.testing import drivercull, gl_env, glfwteardown
-from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl
+from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl, refusal_message
 
 # Before anything here imports OpenGL, because the platform module is chosen at
 # import and cannot be changed afterwards.  This is why no test module needs to
@@ -409,26 +409,24 @@ def pytest_make_collect_report(collector: Any) -> Generator[None, Any, Any]:
     """
     before = _refusals(collector)
     report = yield
-    if report.failed and _stopped_by_a_refusal(report) and _refused_for_desktop_gl(collector, before, str(collector.path.parent)):
+    guard = getattr(collector.config, '_desktop_gl_guard', None)
+    if (report.failed and guard is not None and _stopped_by_a_refusal(report, guard.refused[before:])
+            and _refused_for_desktop_gl(collector, before, str(collector.path.parent))):
         report.outcome = 'skipped'
         report.longrepr = (str(collector.path), 0, 'Skipped: imports desktop OpenGL, which this run refuses')
         _count_a_desktop_skip(collector.config)
     return report
 
 
-def _stopped_by_a_refusal(report: Any) -> bool:
-    """Whether a failed collection ended in a refused desktop import, by the type of the last exception it names.
+def _stopped_by_a_refusal(report: Any, refused: list[tuple[str, str]]) -> bool:
+    """Whether a failed collection's report carries the message of one of the imports the guard ``refused``.
 
-    A module that cannot be imported is reported as text whose ``E`` lines are the exception's; other
-    collectors report a record that names the exception.
+    A refusal that was raised, or wrapped by the code that imported it, is in the report's text
+    as the guard worded it, with the place that asked; a report that only mentions the guard's
+    name is not one.
     """
-    crash = getattr(report.longrepr, 'reprcrash', None)
-    if crash is not None:
-        message = str(getattr(crash, 'message', ''))
-    else:
-        raised = [line[1:].strip() for line in str(report.longrepr).splitlines() if line.startswith('E ')]
-        message = raised[-1] if raised else ''
-    return message.partition(':')[0].rpartition('.')[2] == DesktopGLImported.__name__
+    text = str(report.longrepr)
+    return any(refusal_message(*each) in text for each in refused)
 
 
 def _count_a_desktop_skip(config: Any) -> None:

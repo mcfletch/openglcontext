@@ -66,7 +66,12 @@ class UploadThread:
         started: Future[None] = Future()
         self.thread = threading.Thread(target=self._work, args=(started,), name=name, daemon=True)
         self.thread.start()
-        started.result()
+        try:
+            started.result()
+        except BaseException:
+            self.thread.join()
+            shared.destroy()
+            raise
 
     def submit(self, job: Callable[[], T]) -> Future[T]:
         """Give ``job`` to the upload thread and answer at once with the future of what it returns
@@ -136,8 +141,10 @@ class UploadThread:
         if not future.set_running_or_notify_cancel():
             return
         try:
-            result = job()
-            resources.finish()
+            try:
+                result = job()
+            finally:
+                resources.finish()
         except BaseException as error:
             future.set_exception(error)
         else:

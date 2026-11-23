@@ -72,6 +72,11 @@ class DesktopGLImported(ImportError):
     """A desktop OpenGL module was imported where only OpenGL ES is allowed."""
 
 
+def refusal_message(fullname: str, who: str) -> str:
+    """The message of the :class:`DesktopGLImported` raised for ``fullname`` imported from ``who``."""
+    return '%s is desktop OpenGL and this process is OpenGL ES only (imported from %s)' % (fullname, who)
+
+
 def is_forbidden(name: str) -> bool:
     """Whether ``name`` is a desktop OpenGL module or a submodule of one, other than a :data:`SHARED` one."""
     if name in SHARED:
@@ -108,10 +113,7 @@ class DesktopGLGuard(importlib.abc.MetaPathFinder):
         if is_forbidden(fullname):
             who = _importer()
             self.refused.append((fullname, who))
-            raise DesktopGLImported(
-                '%s is desktop OpenGL and this process is OpenGL ES only (imported from %s)'
-                % (fullname, who)
-            )
+            raise DesktopGLImported(refusal_message(fullname, who))
         return None
 
     def install(self, *, hide_loaded: bool = False) -> None:
