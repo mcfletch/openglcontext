@@ -11,8 +11,10 @@ Nothing here touches a device except :class:`SkinPalette`, which holds the buffe
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import operator
+import queue
 import struct
 import weakref
 from collections.abc import Sequence
@@ -153,18 +155,25 @@ class _Range:
 
 
 def _give_back(palette: 'weakref.ref[SkinPalette]', held: _Range) -> None:
-    """Return ``held`` to the palette's free ranges, as the mesh that had it is collected."""
+    """Hand ``held`` back to the palette, as the mesh that had it is collected.
+
+    The collector runs this on whichever thread dropped the last reference to the mesh, so it only puts the range in the palette's
+    queue; the render thread takes the range into the free ranges (:meth:`SkinPalette.drain`).
+    """
     found = palette()
     if found is not None:
-        found.release(held)
+        found._returned.put(held)
 
 
 class SkinPalette:
     """The joint matrices of a device's skinned meshes, in one storage buffer.
 
     A mesh is given a range of ``joints`` matrices the first time it is posed, and keeps it while it
-    lives.  A range whose mesh has been collected is given to the next mesh that needs that many
-    joints.  :meth:`place` is the interface a frame uses for a pose the CPU holds, and :meth:`reserve` the one
+    lives.  A range whose mesh has been collected joins the free ranges: the first free range that holds
+    a mesh's joints is split for it, ranges that touch are one, and the end of the palette is given back
+    to ``used`` where it is free, so meshes of any joint counts that come and go reuse one another's space.
+    The collector may run on another thread, so a range is queued as its mesh is collected and joins the free ranges
+    on the render thread (:meth:`drain`).  :meth:`place` is the interface a frame uses for a pose the CPU holds, and :meth:`reserve` the one
     for a range a compute pass fills (``character/webgpuskeleton.py``).  Poses placed in a frame are held in a copy
     of the matrices and written by :meth:`flush`, each run of neighbouring ranges in one write.  The copy
     fills the new buffer where the palette outgrows its first; the ranges a compute
@@ -178,11 +187,13 @@ class SkinPalette:
         self.buffer = device.create_buffer(self._USAGE, size=self.capacity * MATRIX_BYTES)
         #: Counts the times the buffer was made again: a bind group that holds the old one is stale.
         self.generation = 0
-        #: Counts the ranges given out and given back: what a table of first joints was made from is as it was while this is.
-        self.stamp = 0
+        self._stamp = 0
         self._copy = np.zeros((self.capacity, 16), dtype=np.float32)
         self._ranges: 'weakref.WeakKeyDictionary[Any, _Range]' = weakref.WeakKeyDictionary()
+        #: The free ranges as ``(first joint, joints)``, in order of first joint, none of them touching another or the end of the used part.
         self._free: list[tuple[int, int]] = []
+        #: The ranges of meshes that have been collected, which may be put in from any thread.
+        self._returned: 'queue.SimpleQueue[_Range]' = queue.SimpleQueue()
         #: The ranges whose placed pose is not yet in the buffer.
         self._queue: list[_Range] = []
 
@@ -192,6 +203,18 @@ class SkinPalette:
     def device(self) -> rhi.Device:
         """The device the buffer is on."""
         return self._device
+
+    @property
+    def stamp(self) -> int:
+        """Counts the ranges given out and given back: what a table of first joints was made from is as it was while this is."""
+        self.drain()
+        return self._stamp
+
+    def drain(self) -> None:
+        """Take the ranges of meshes that were collected into the free ranges; called on the render thread."""
+        returned = self._returned
+        while not returned.empty():
+            self.release(returned.get_nowait())
 
     def reserve(self, owner: Any, joints: int) -> int:
         """The first joint of ``owner``'s range of ``joints``, for a compute pass to fill; made on the first ask.
@@ -261,9 +284,10 @@ class SkinPalette:
         Ranges that follow one another are one write.  A range a compute pass has filled since its pose was
         placed, or that has been given back, is left out.
         """
-        queue, self._queue = self._queue, []
+        self.drain()
+        queued, self._queue = self._queue, []
         runs: list[list[int]] = []
-        for held in sorted(queue, key=operator.attrgetter('base')):
+        for held in sorted(queued, key=operator.attrgetter('base')):
             held.queued = False
             if not held.live or held.computed:
                 continue
@@ -276,25 +300,43 @@ class SkinPalette:
         return len(runs)
 
     def release(self, held: _Range) -> None:
-        """Give ``held``'s joints back, to be handed to a mesh that needs as many."""
-        if held.live:
-            held.live = False
-            self.stamp += 1
-            self._free.append((held.base, held.count))
+        """Give ``held``'s joints back, to be handed to a mesh that needs no more than they are with the ranges next to them."""
+        if not held.live:
+            return
+        held.live = False
+        self._stamp += 1
+        free = self._free
+        base, count = held.base, held.count
+        at = bisect.bisect_left(free, (base, 0))
+        if at and free[at - 1][0] + free[at - 1][1] == base:
+            at -= 1
+            base, count = free[at][0], free[at][1] + count
+            del free[at]
+        if at < len(free) and base + count == free[at][0]:
+            count += free[at][1]
+            del free[at]
+        if base + count == self.used:
+            self.used = base
+        else:
+            free.insert(at, (base, count))
 
     def _reserve(self, owner: Any, joints: int) -> _Range:
-        self.stamp += 1
+        self._stamp += 1
         found = self._take(joints)
         self._ranges[owner] = found
         weakref.finalize(owner, _give_back, weakref.ref(self), found)
         return found
 
     def _take(self, joints: int) -> _Range:
-        """A range of ``joints`` matrices: a freed one of that size, else a new one at the end of the used part."""
+        """A range of ``joints`` matrices: the start of the first free range that holds them, else a new one at the end of the used part."""
+        self.drain()
         for index, (base, count) in enumerate(self._free):
-            if count == joints:
-                del self._free[index]
-                return _Range(base, count)
+            if count >= joints:
+                if count == joints:
+                    del self._free[index]
+                else:
+                    self._free[index] = (base + joints, count - joints)
+                return _Range(base, joints)
         base = self.used
         self.used += joints
         if self.used > self.capacity:

@@ -89,11 +89,15 @@ class TestThePalette:
         palette = webgpuskin.SkinPalette(Device(), capacity=32)
         grown, neighbour = Owner(), Owner()
         palette.place(grown, pose(2, 1.0), 1)
+        palette.place(neighbour, pose(2, 5.0), 1)
         palette.place(grown, pose(4, 1.0), 2)
-        assert palette.place(neighbour, pose(2, 5.0), 1) == 0, 'the range the mesh left'
         del grown
         gc.collect()
-        assert palette.place(Owner(), pose(2, 6.0), 1) != 0, 'the neighbour still holds it'
+        owners = [Owner() for _ in range(4)]
+        taken = [(palette.place(each, pose(2, 6.0), 1), 2) for each in owners]
+        taken.append((palette.range_of(neighbour).base, 2))
+        spans = sorted(taken)
+        assert all(first[0] + first[1] <= second[0] for first, second in zip(spans, spans[1:])), 'two meshes hold the same joints: %s' % spans
 
     def test_a_palette_that_outgrows_its_buffer_fills_the_new_one_from_what_was_written(self):
         device = Device()
@@ -446,3 +450,144 @@ class TestOnTheDevice:
         _, bent = frames(scenes.a_skinned_bar_bent_at_the_middle(), shading='point')
         _, rest = frames(scenes.a_skinned_bar_in_the_rest_pose(), shading='point')
         assert np.abs(bent - rest).max() > 60
+
+
+class TestFreedRanges:
+    """A range given back is reused for any mesh it can hold, joins the free ranges next to it, and gives the top of the palette back."""
+
+    def palette(self):
+        return webgpuskin.SkinPalette(Device(), capacity=64)
+
+    def placed(self, palette, joints):
+        """An owner placed with ``joints`` joints, and where."""
+        owner = Owner()
+        return owner, palette.place(owner, pose(joints, 1.0), 1)
+
+    def test_a_range_is_split_for_a_mesh_with_fewer_joints(self):
+        palette = self.palette()
+        big, _at = self.placed(palette, 8)
+        keep, _at = self.placed(palette, 2)
+        del big
+        gc.collect()
+        small, at = self.placed(palette, 3)
+        assert at == 0
+        medium, at = self.placed(palette, 5)
+        assert at == 3
+        assert palette.used == 10, 'the palette grew past what the freed range held'
+        assert keep is not None and small is not None and medium is not None
+
+    def test_free_ranges_that_touch_are_one_range(self):
+        palette = self.palette()
+        owners = [self.placed(palette, 4)[0] for _ in range(4)]
+        owners[0] = owners[1] = None
+        gc.collect()
+        wide, at = self.placed(palette, 8)
+        assert at == 0
+        assert palette.used == 16
+        assert owners[2] is not None and wide is not None
+
+    def test_free_ranges_that_touch_are_one_range_whichever_is_freed_last(self):
+        palette = self.palette()
+        owners = [self.placed(palette, 3)[0] for _ in range(4)]
+        for index in (1, 0, 2):
+            owners[index] = None
+            gc.collect()
+        wide, at = self.placed(palette, 9)
+        assert at == 0
+        assert owners[3] is not None and wide is not None
+
+    def test_the_top_of_the_palette_is_given_back(self):
+        palette = self.palette()
+        first, _at = self.placed(palette, 4)
+        second, _at = self.placed(palette, 4)
+        del second
+        gc.collect()
+        palette.drain()
+        assert palette.used == 4
+        third, at = self.placed(palette, 2)
+        assert at == 4
+        assert first is not None and third is not None
+
+    def test_a_free_range_that_is_too_small_is_left_for_a_smaller_mesh(self):
+        palette = self.palette()
+        small, _at = self.placed(palette, 2)
+        keep, _at = self.placed(palette, 2)
+        del small
+        gc.collect()
+        wide, at = self.placed(palette, 5)
+        assert at == 4
+        narrow, at = self.placed(palette, 2)
+        assert at == 0
+        assert keep is not None and wide is not None and narrow is not None
+
+    def test_characters_of_many_sizes_streamed_in_and_out_do_not_grow_the_palette_without_limit(self):
+        import random
+
+        chooser = random.Random(7)
+        palette = webgpuskin.SkinPalette(Device(), capacity=16)
+        alive = []
+        for _step in range(400):
+            alive.append(self.placed(palette, chooser.randint(2, 40))[0])
+            if len(alive) > 4:
+                alive.pop(0)
+        assert palette.generation <= 4, 'the buffer was made again %d times' % palette.generation
+        assert palette.capacity <= 256
+
+
+class TestARangeGivenBackOnAnotherThread:
+    def test_the_free_ranges_are_changed_on_the_thread_that_flushes(self):
+        import threading
+
+        palette = webgpuskin.SkinPalette(Device(), capacity=16)
+        owner = Owner()
+        palette.place(owner, pose(4, 1.0), 1)
+        keep = Owner()
+        palette.place(keep, pose(4, 1.0), 1)
+
+        def drop():
+            nonlocal owner
+            owner = None
+            gc.collect()
+
+        thread = threading.Thread(target=drop)
+        thread.start()
+        thread.join()
+        assert palette._free == [], 'the finalizer changed the free ranges from its own thread'
+        palette.flush()
+        assert palette._free == [(0, 4)]
+
+    def test_a_range_given_back_elsewhere_is_taken_by_the_next_mesh_without_a_flush(self):
+        import threading
+
+        palette = webgpuskin.SkinPalette(Device(), capacity=16)
+        holder = [Owner()]
+        palette.place(holder[0], pose(4, 1.0), 1)
+        keep = Owner()
+        palette.place(keep, pose(4, 1.0), 1)
+
+        def drop():
+            holder.clear()
+            gc.collect()
+
+        thread = threading.Thread(target=drop)
+        thread.start()
+        thread.join()
+        assert palette.place(Owner(), pose(4, 2.0), 1) == 0
+
+    def test_the_stamp_counts_a_range_given_back_elsewhere_once_it_is_read(self):
+        import threading
+
+        palette = webgpuskin.SkinPalette(Device(), capacity=16)
+        holder = [Owner()]
+        palette.place(holder[0], pose(4, 1.0), 1)
+        before = palette.stamp
+
+        def drop():
+            holder.clear()
+            gc.collect()
+
+        thread = threading.Thread(target=drop)
+        thread.start()
+        thread.join()
+        assert palette.stamp == before + 1
+

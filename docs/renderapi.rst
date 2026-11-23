@@ -1022,6 +1022,11 @@ dropped, and so is the memory of the last shadow maps (``ShadowMemory``) after 3
 and matrices.  A ``NodeDrawer`` holds its node weakly, and the resources the terrain shares for a ``GroundShading`` do not refer to it, because the pass keeps
 both under the node as a weak key.
 
+Joint palette: ``SkinPalette`` gives each skinned mesh a range of joints in one storage buffer.  A range whose mesh was collected joins the free ranges,
+the first free range that holds a mesh's joints is split for it, ranges that touch are one, and the end of the palette is given back to ``used`` where it is free,
+so characters of different joint counts that come and go reuse one another's space.  The collector runs on whichever thread dropped the mesh, so it queues the
+range, and ``flush``, ``stamp`` and a new reservation put the queued ranges in the free ranges on the render thread.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
