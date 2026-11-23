@@ -275,8 +275,10 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
     """Whether a pass's run of opaque shapes may be drawn from records
 
     The run needs a lit program that can, no picking, and nothing for a draw to be told per shape:
-    no zones, scoped lights, local fog, clip planes, planar reflections or baked light grid, no
+    no zones, scoped lights, local fog, clip planes or baked light grid, no
     views drawn together, no tessellated patches and a frame that has not spent its time for making GL objects.
+    The shapes of a frame with planar reflections that are not mirrors are drawn from records;
+    :func:`plan_run` leaves the mirrors to ``Shape.Render``.
     """
     if (id_map is not None or not hasattr(shader, 'draw_planned') or not shader.program
             or not records_enabled(owner)):
@@ -286,7 +288,7 @@ def frame_allows(owner: Any, shader: Any, id_map: Optional[dict]) -> bool:
         (uploads is not None and uploads.over)
         or getattr(owner, '_zones', None) or getattr(owner, 'lightScopes', None)
         or getattr(owner, 'localFogs', None) or getattr(owner, 'clipPlanes', None)
-        or getattr(owner, '_reflection_lookups', None) or getattr(owner, '_lightGrid', None) is not None
+        or getattr(owner, '_lightGrid', None) is not None
         or getattr(owner, 'viewCopies', 0) or getattr(owner, 'patchVertices', None)
         or getattr(owner, 'culledFaces', None) is not None or getattr(owner, 'castProjectors', None))
 
@@ -314,6 +316,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
     ``records`` are the run's :class:`~OpenGLContext.passes.drawrecords.DrawRecords`, whose rows are the
     shapes' in order. The level of detail of the shapes that have one is worked out together. With
     ``own_only`` only the shapes whose geometry draws itself (:mod:`~OpenGLContext.passes.selfdraw`) are planned.
+    A shape that reads a planar reflection (a mirror) is left to ``Shape.Render``, which sets the lookup it reads.
     """
     from OpenGLContext.scenegraph import tessellationlod  # noqa: PLC0415 kept with its use
 
@@ -329,9 +332,12 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
     draws: list[Optional[ShapeDraw]] = [None] * count
     stepping: list[int] = []
     radii_of: list[float] = []
+    reflecting = bool(getattr(owner, '_reflection_lookups', None))
     for at, (_index, record) in enumerate(singles):
         node = record[5]
         if not shapestate.has_state(node):
+            continue
+        if reflecting and owner.reflectionLookupOf(record) is not None:
             continue
         found_draw = draw_of(owner, node, shader.make_shape_draw)
         if found_draw.look is None:

@@ -636,11 +636,16 @@ The shapes drawn this way are those whose geometry says it is one draw of a mesh
 ``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
 texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
 names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
-local fog, clip planes, planar reflections, baked light grid, views drawn together or tessellated patches,
+local fog, clip planes, baked light grid, views drawn together or tessellated patches,
 and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
 those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
 shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
 of it.
+
+A frame with planar reflections (a mirror, water) draws its shapes from records too, in the viewer's view and in each
+mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMixin.reflectionLookupOf``) is drawn through
+``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
+drawn before it left one set.
 
 A shape whose geometry draws itself and that has no record of its own is set up from its record (``ShapeDrawMixin.configure_look``) and then
 draws through its geometry.

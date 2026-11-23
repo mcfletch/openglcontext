@@ -1330,6 +1330,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         replaying = False
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
+        reflecting = bool(self._reflection_lookups)
         try:
             for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
@@ -1344,6 +1345,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                             shader.set_matrices(mvmatrix, self.projection, program=prog)
                             self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                             self.applyZones(shader, path, tmatrix, bvolume, prog)
+                            self.applyPlanarReflection(shader, record, prog)
+                        elif reflecting:
+                            # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
                             self.applyPlanarReflection(shader, record, prog)
                         planner.draw_planned(found, index, mirrored, self)
                         replaying = True

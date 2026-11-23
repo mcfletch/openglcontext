@@ -131,6 +131,39 @@ def test_shapes_the_record_does_not_take_are_drawn_among_those_it_does(monkeypat
     assert len(asked) == 1
 
 
+def _mirror_room():
+    from tests.unit import webgpu_mirror_scenes as mirrors
+    return mirrors.a_mirror_on_the_wall()
+
+
+def test_a_frame_with_a_mirror_draws_the_shapes_that_are_not_mirrors_from_records(monkeypatch):
+    """The room has a mirror and three shapes; the mirror is the one ``Shape.Render`` draws in the viewer's frame"""
+    with scene_context(_mirror_room(), size=(96, 96), instancing=False, shadows=False) as context:
+        for _ in range(4):
+            context.OnDraw(force=1)
+        asked = counting(monkeypatch, Shape, 'Render')
+        context.OnDraw(force=1)
+        assert len(asked) == 1, 'only the mirror is drawn through Shape.Render'
+        context.contextDefinition.shapeRecords = False
+        asked.clear()
+        context.OnDraw(force=1)
+        assert len(asked) > 4, 'the room and the mirror view are drawn through Shape.Render without records'
+
+
+def test_a_room_with_a_mirror_is_drawn_as_it_is_without_records():
+    with scene_context(_mirror_room(), size=(96, 96), instancing=False, shadows=False) as context:
+        context.contextDefinition.shapeRecords = False
+        for _ in range(4):
+            context.OnDraw(force=1)
+        slow = drawn_image(context)
+        context.contextDefinition.shapeRecords = True
+        for _ in range(4):
+            context.OnDraw(force=1)
+        fast = drawn_image(context)
+    assert slow.std() > 5
+    assert np.array_equal(slow, fast)
+
+
 # -- every input the record is made from ----------------------------------------------
 
 def _ball():

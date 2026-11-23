@@ -577,24 +577,33 @@ class ReflectionsMixin(PassResources):
             if active is not None:
                 self.applyViewFrame(active)
 
-    def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
-        """Have the shape about to be drawn read its reflection, or none.
+    def reflectionLookupOf(self, record: Any) -> Optional["Lookup"]:
+        """The reflection the shape of ``record`` reads in the view being drawn, or None
 
         A mirror's lookup is the one for the view being drawn. A mirror seen
         in a mirror view with none of its own yet reads the one for the view
         that mirror is seen from, and so on to the viewer's: a reflection from
         a little way off, where the probe would read as a flash. Every other
-        shape reads none, and a run of them sets nothing.
+        shape reads none.
         """
         from OpenGLContext.passes.reflectionplanner import ReflectedView, lookup_key
         lookups = self._reflection_lookups
-        lookup = None
-        if lookups:
-            view, path = self.view, record[4]
+        if not lookups:
+            return None
+        view, path = self.view, record[4]
+        lookup = lookups.get(lookup_key(view, path))
+        while lookup is None and isinstance(view, ReflectedView):
+            view = view.source
             lookup = lookups.get(lookup_key(view, path))
-            while lookup is None and isinstance(view, ReflectedView):
-                view = view.source
-                lookup = lookups.get(lookup_key(view, path))
+        return lookup
+
+    def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
+        """Have the shape about to be drawn read its reflection, or none.
+
+        What the shape reads is :meth:`reflectionLookupOf`. A run of shapes that
+        read none sets nothing.
+        """
+        lookup = self.reflectionLookupOf(record)
         if lookup is self._reflection_applied:
             return
         apply = getattr(shader, 'set_planar_reflection', None)
