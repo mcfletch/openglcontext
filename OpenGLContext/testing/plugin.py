@@ -65,13 +65,13 @@ import contextlib
 import os
 import warnings
 from collections.abc import Callable, Generator, Iterator, Mapping
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Optional, get_args
 
 import pytest
 
 from OpenGLContext import renderoptions
 from OpenGLContext.testing import drivercull, gl_env, glfwteardown
-from OpenGLContext.testing.desktopgl import desktop_gl_forbidden, forbid_desktop_gl
+from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl
 
 # Before anything here imports OpenGL, because the platform module is chosen at
 # import and cannot be changed afterwards.  This is why no test module needs to
@@ -407,12 +407,39 @@ def pytest_make_collect_report(collector: Any) -> Generator[None, Any, Any]:
     Such a module is a test of desktop OpenGL, which an ES run has nothing to
     say about; see :mod:`OpenGLContext.testing.desktopgl`.
     """
+    before = _refusals(collector)
     report = yield
-    if (report.failed and getattr(collector.config, '_desktop_gl_guard', None) is not None
-            and 'DesktopGLImported' in str(report.longrepr)):
+    if report.failed and _stopped_by_a_refusal(report) and _refused_for_desktop_gl(collector, before, str(collector.path.parent)):
         report.outcome = 'skipped'
         report.longrepr = (str(collector.path), 0, 'Skipped: imports desktop OpenGL, which this run refuses')
+        _count_a_desktop_skip(collector.config)
     return report
+
+
+def _stopped_by_a_refusal(report: Any) -> bool:
+    """Whether a failed collection ended in a refused desktop import, by the type of the last exception it names.
+
+    A module that cannot be imported is reported as text whose ``E`` lines are the exception's; other
+    collectors report a record that names the exception.
+    """
+    crash = getattr(report.longrepr, 'reprcrash', None)
+    if crash is not None:
+        message = str(getattr(crash, 'message', ''))
+    else:
+        raised = [line[1:].strip() for line in str(report.longrepr).splitlines() if line.startswith('E ')]
+        message = raised[-1] if raised else ''
+    return message.partition(':')[0].rpartition('.')[2] == DesktopGLImported.__name__
+
+
+def _count_a_desktop_skip(config: Any) -> None:
+    config._desktop_gl_skips = getattr(config, '_desktop_gl_skips', 0) + 1
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: Any) -> None:
+    """Say how many tests and modules were skipped for importing desktop OpenGL."""
+    skipped = getattr(config, '_desktop_gl_skips', 0)
+    if skipped:
+        terminalreporter.write_line('%d skipped because they import desktop OpenGL, which this run refuses' % skipped)
 
 
 def pytest_unconfigure(config: Any) -> None:
@@ -436,8 +463,8 @@ def pytest_runtest_call(item: Any) -> Iterator[None]:
         return (yield)
     except GLUnavailable as err:
         pytest.skip(str(err))
-    except Exception:
-        _skip_a_desktop_test(item, before)
+    except Exception as err:
+        _skip_a_desktop_test(item, before, err)
         raise
 
 
@@ -447,8 +474,8 @@ def pytest_runtest_setup(item: Any) -> Iterator[None]:
     before = _refusals(item)
     try:
         return (yield)
-    except Exception:
-        _skip_a_desktop_test(item, before)
+    except Exception as err:
+        _skip_a_desktop_test(item, before, err)
         raise
 
 
@@ -478,20 +505,41 @@ def _is_desktop_import(chain: str, tests: str) -> bool:
     return bool(own) and os.path.dirname(own[0]) == tests.replace(os.sep, '/')
 
 
-def _skip_a_desktop_test(item: Any, before: int) -> None:
-    """Skip ``item`` where every import the guard refused since ``before`` was made for desktop OpenGL's own sake.
+def _refused_for_desktop_gl(holder: Any, before: int, tests: str) -> bool:
+    """Whether the guard refused an import since ``before`` and every one it refused was made for desktop OpenGL's own sake."""
+    guard = getattr(holder.config, '_desktop_gl_guard', None)
+    if guard is None or len(guard.refused) <= before:
+        return False
+    return all(_is_desktop_import(chain, tests) for _, chain in guard.refused[before:])
+
+
+def _caused_by_a_refusal(error: BaseException) -> bool:
+    """Whether ``error``, or an exception it was raised from or while handling, is a refused import."""
+    seen: list[BaseException] = []
+    pending: list[Optional[BaseException]] = [error]
+    while pending:
+        found = pending.pop()
+        if found is None or any(found is each for each in seen):
+            continue
+        seen.append(found)
+        if isinstance(found, DesktopGLImported):
+            return True
+        pending.extend((found.__cause__, found.__context__))
+    return False
+
+
+def _skip_a_desktop_test(item: Any, before: int, error: BaseException) -> None:
+    """Skip ``item`` where ``error`` came from an import the guard refused, and every refusal since ``before`` was made for desktop OpenGL's own sake.
 
     Such a test is about desktop OpenGL and a run that refuses it has nothing to
     say about it. An import made from the engine or from PyOpenGL is the defect
-    the run is looking for, and the test stays a failure.
+    the run is looking for, and the test stays a failure, as does one that
+    failed for another reason after a refusal it caught.
     """
-    guard = getattr(item.config, '_desktop_gl_guard', None)
-    if guard is None or len(guard.refused) <= before:
-        return
-    new = guard.refused[before:]
-    tests = str(item.path.parent)
-    if all(_is_desktop_import(chain, tests) for _, chain in new):
-        pytest.skip('imports desktop OpenGL, which this run refuses (%s)' % new[0][1].split(' <- ')[0])
+    if _caused_by_a_refusal(error) and _refused_for_desktop_gl(item, before, str(item.path.parent)):
+        _count_a_desktop_skip(item.config)
+        new = item.config._desktop_gl_guard.refused[before]
+        pytest.skip('imports desktop OpenGL, which this run refuses (%s)' % new[1].split(' <- ')[0])
 
 
 def glfw_teardown() -> str:
