@@ -961,6 +961,12 @@ class WebGPUPass:
             log.warning('a frame was dropped as the device was lost: %s', err)
             return False
 
+    def _begin_encoding(self) -> None:
+        """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
+        self._hdr = self._scattering = False
+        self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
+        self._shadow_slot = self._shadow_off_slot
+
     def draw_frame(self, context: Any, device: rhi.Device) -> bool:
         """The frame of ``context`` drawn on ``device``, the window system's device."""
         system = context.windowsystem
@@ -969,6 +975,7 @@ class WebGPUPass:
         if device is not self._fitted:
             self._fit(device)
         self._layered = False
+        self._begin_encoding()
         planned = self.prepare(context)
         self.upload(device, planned)
         self._used_groups = {}
@@ -1051,9 +1058,11 @@ class WebGPUPass:
             if plan.scatter_draws:
                 scattered = self.scatter_targets(device, target.width, target.height)
                 self._scattering = True
-                with begin_pass(frame, scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0), rect=rect) as rendering:
-                    self.encode(device, rendering.encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
-                self._scattering = False
+                try:
+                    with begin_pass(frame, scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0), rect=rect) as rendering:
+                        self.encode(device, rendering.encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
+                finally:
+                    self._scattering = False
                 self._reading_scatter = scattered
             for step in plan.steps:
                 if step.kind == 'backdrop':
@@ -1070,10 +1079,12 @@ class WebGPUPass:
                 else:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = system.depth if sampling else None
-                    with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
-                                    keep_depth=not first, rect=rect, depth_read_only=sampling) as rendering:
-                        self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
-                    self._reading_depth = None
+                    try:
+                        with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
+                                        keep_depth=not first, rect=rect, depth_read_only=sampling) as rendering:
+                            self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                    finally:
+                        self._reading_depth = None
                 first = False
         self._reading_backdrop = None
         self._reading_scatter = None
