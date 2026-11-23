@@ -1148,12 +1148,12 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
    * - no shadows
      - 1.65, 0.48
      - 0.64, 0.19
-     - 0.79, 0.16
+     - 0.57, 0.17
      - 0.94, 0.27
    * - sun shadow
      - 4.25, 2.10
      - 0.80, 0.49
-     - 1.63, 0.42
+     - 0.60, 0.21
      - 2.45, 1.52
    * - points, lines, text
      - 2.61, 1.03
@@ -1177,12 +1177,12 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
    * - no shadows
      - 1.40, 0.30
      - 0.84, 0.23
-     - 0.80, 0.18
+     - 0.64, 0.10
      - 1.24, 0.22
    * - sun shadow
      - 3.93, 2.01
      - 1.85, 1.58
-     - 1.63, 0.86
+     - 1.19, 0.18
      - 1.94, 1.57
    * - points, lines, text
      - 2.32, 1.13
@@ -1194,6 +1194,8 @@ five lines of text, and "bloom" turns the glow on. The engine's GL passes keep w
      - 1.03, 0.59
      - 1.14, 0.37
      - 1.27, 0.36
+
+The "WebGPU on Vulkan" figures of "no shadows" and "sun shadow" are the median of 4 (still) and 3 (moving) runs alternated with GL, in the same scene, with the shadow maps kept between frames and shapes that draw alike drawn from columns (:ref:`webgpu-crowd-columns`); the camera of the moving rows is placed through the view platform. In those runs GL took 0.91, 0.32 (no shadows) and 1.22, 0.55 (sun shadow) with a still camera and 0.64, 0.07 and 1.71, 0.16 with a moving one.
 
 What is left, by measurement:
 
@@ -1209,7 +1211,7 @@ What is left, by measurement:
   (:ref:`shape-records`): 5 microseconds a frame at 1500 shapes with a still camera and 6 with a moving one, and 68 Python calls and 5 GL calls a shape
   where it was 607 and 7. 150 spheres take 1.20 ms, 500 take 2.80 and 1500 take 7.47, against 1.5, 3.8 and 11.2 for WebGPU. A mesh of its own, a box and an
   extrusion draw alike, and a camera that moves every frame adds 12 to 20 per cent.
-- A moving camera over shadows takes 1.85 ms of CPU against 1.56 for WebGPU. The GPU timer puts the depth passes at 0.18 ms and the lit pass
+- A moving camera over shadows takes 1.85 ms of CPU against 1.19 for WebGPU. The GPU timer puts the depth passes at 0.18 ms and the lit pass
   at 0.65 to 0.88 ms where the maps have just been drawn, and 0.16 ms where they have not. A depth array costs a full clear of each layer (0.033 ms
   for 2048 by 2048) where a 2D depth texture takes 0.006, and a driver works over every layer of the array it samples; the array holds the
   layers its lights use. The wait after the frame stays at 1.6 to 1.8 ms.

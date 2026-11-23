@@ -1386,16 +1386,84 @@ What is left of the GL reflection cost, measured by wall clock around the pass's
 the blended water drawn through `Shape.Render` 0.31, and OIT's begin and end 0.13 of CPU; `OPENGLCONTEXT_ORDER_INDEPENDENT_TRANSPARENCY=0` takes 0.6 to 0.9 ms off the frame of the lake, and `OPENGLCONTEXT_PLANAR_REFLECTIONS=0` takes it from 4.2 and 4.5 ms to 1.3 and 1.5 (frame total with `glFinish`).
 The mirror view itself costs 0.08 ms of GPU time (`stats.mirrorMilliseconds`) on the lake and 0.015 on the mirror room.
 
+## WebGPU sun shadows and crowds against the rule (branch `wgpu-shadow-crowd`, cut from `rendering-backends` at `145ae993`, 2026-11-23)
+
+The rule: WebGPU is not slower than GL on any layer. The sweep above left every scene with a sun shadow (a WebGPU frame 1.3 to 1.7 times GL's) and every crowd (1.25 to 2.0 times) on the wrong side of it. Ratios in this section are WebGPU's time over GL's, so below 1 is faster.
+Radeon 8060S, 1280 by 720 for the layer scenes and 640 by 360 for the crowds, offscreen EGL for GL and `hardware:vulkan` for WebGPU, the harnesses of the sweep (`tests/helpers/_layer_frame_harness.py`, `_crowd_api_perf_harness.py`), every process under the bench lock
+with the GPU at most 10% busy, GL, WebGPU of `145ae993` ("before") and WebGPU of the branch ("now") run in turn in each repetition. The camera of the "moving" rows is placed 0.3 m round a circle each frame through the view platform
+(`platform.setPosition`); the sweep's harness set the position of the `Viewpoint` node, which moves nothing after the first frame, so its moving rows were still-camera rows.
+
+### What cost what, in the order it was removed
+
+1. A WebGPU frame planned its shadow maps and drew every depth pass in every frame. `WebGPUPass.plan_shadows` was 30 per cent of a still terrain frame by cProfile (38 of 128 ms over 40 frames) and the passes another 10;
+   now 4 of 87 ms. A layer of the depth array is drawn from its light's view and projection, its size and the casters; the key of the casters is each caster's mesh, world matrix and `skin_version`, a layer node's
+   `NodeDrawer.shadow_key`, and `shapestate.generation()`. A layer whose key is what it was last drawn from, in the texture it is in, is left out of the frame, and a frame whose lamps, casters, camera and settings are the frame before's keeps the plan.
+   `ShadowMemory` records a frame once it is submitted.
+2. A camera that moves over still casters made the casters' world points, boxes and instanced groups again each frame. They are kept on the `CasterSet`; what a moving camera redoes is the fit of each cascade and the cull of each map.
+3. A crowd was drawn by asking each figure for its matrix (1.4 microseconds), its static (1.5), its state and its joint (1.3) and by joining a record for each: 13 microseconds a figure, 8.1 ms of a 13.4 ms frame at 1000 figures (lavapipe, where the Python time is the same).
+   `CrowdRows` keeps each group as columns; a frame whose shapes, shape states and palette ranges are as they were reads each path's matrix from its cache holder and makes the records as arrays: 0.34 ms for 1000 figures posed on the GPU, 2.5 for
+   1000 posed by the processor (the poses that moved are one block of the palette and one product for the boxes). Python and C calls a frame for each figure: 33 to 5 (instanced spheres), 43 to 6 (figures the GPU poses).
+4. GL's shadows of a skinned caster never changed once drawn while the camera stood still: the caster signature is the identity of each caster's matrix and volume, and a pose moves neither. A crowd of 1000 figures, still camera, drew its depth passes in the first frame and in no other (`_renderDepth` called 1, 0, 0, ...;
+   `renderShadowMaps` 0.5 ms with a `glFinish` round it). `ShadowMapMixin._casterPoses` adds each skinned caster's `skin_version` to the directional memo's key and to the owner of a spot or point map. The WebGPU pass keys the same way.
+   A figure the processor poses is drawn into the maps every frame, a figure a compute pass poses at each `Crowd.BOUNDS_INTERVAL`, which is when the crowd gives its mesh the pose its bounds are made from.
+5. A WebGPU directional light had two cascades in every frame; GL's controller starts with one and adds a second after 45 frames above 90 a second. The depth passes of 1000 figures cost 5.8 ms (the near cascade) and 3.1 ms on the GPU (timestamps of each pass),
+   2.6 ms for one cascade over the same figures; the time does not change with the map size (1024 or 2048), so it is the 1.4 million triangles of the figures, a triangle a texel or less in a cascade, and not the pixels. `shadowcascades.CascadeCount` counts as GL's does, capped at 2 where no video memory is reported.
+
+### Sun shadows, still camera (4 runs; total ms of a frame with its minimum, CPU of `OnDraw`, wait)
+
+| Scene | GL total, CPU, wait | WebGPU before | WebGPU now | Now over GL | Before over GL |
+|---|---|---|---|---|---|
+| terrain, 4 layers, sun shadow | 0.89 (0.82), 0.70, 0.17 | 1.18 (1.10), 0.84, 0.33 | 0.62 (0.56), 0.44, 0.17 | 0.70 | 1.33 |
+| 3,000 trees, sun shadow | 1.03 (0.96), 0.81, 0.23 | 1.72 (1.57), 1.22, 0.44 | 0.90 (0.83), 0.66, 0.24 | 0.87 | 1.67 |
+| forest mix, sun shadow | 1.21 (1.10), 0.91, 0.29 | 1.65 (1.46), 1.18, 0.45 | 0.99 (0.96), 0.68, 0.31 | 0.82 | 1.37 |
+| 150 spheres, sun shadow | 1.73 (1.38), 1.22, 0.55 | 2.27 (1.86), 1.60, 0.64 | 0.81 (0.74), 0.60, 0.21 | 0.47 | 1.31 |
+| 150 spheres, no shadow | 1.23 (1.08), 0.91, 0.32 | 0.99 (0.94), 0.80, 0.18 | 0.74 (0.69), 0.57, 0.17 | 0.60 | 0.80 |
+| terrain, 4 layers, no shadow | 0.72 (0.67), 0.55, 0.17 | 0.57 (0.52), 0.40, 0.18 | 0.58 (0.53), 0.41, 0.18 | 0.80 | 0.79 |
+| forest mix, no shadow | 1.03 (0.97), 0.75, 0.28 | 0.94 (0.90), 0.64, 0.30 | 0.95 (0.88), 0.64, 0.30 | 0.92 | 0.92 |
+
+The ratio of each of the four alternating pairs of a shadow row: terrain 0.54 to 0.73, trees 0.81 to 0.89, forest 0.68 to 0.87, spheres 0.40 to 0.50.
+
+### Sun shadows, camera moved 0.3 m in a circle each frame (3 runs)
+
+| Scene | GL total, CPU, wait | WebGPU before | WebGPU now | Now over GL | Before over GL |
+|---|---|---|---|---|---|
+| terrain, 4 layers, sun shadow | 1.55 (1.26), 1.29, 0.26 | 1.13 (1.03), 0.86, 0.24 | 1.00 (0.80), 0.77, 0.22 | 0.65 | 0.73 |
+| 3,000 trees, sun shadow | 2.14 (1.44), 1.56, 0.58 | 1.52 (1.43), 1.18, 0.32 | 1.35 (1.06), 1.09, 0.27 | 0.63 | 0.71 |
+| forest mix, sun shadow | 2.10 (1.67), 1.68, 0.42 | 1.58 (1.39), 1.28, 0.43 | 1.49 (1.15), 1.14, 0.34 | 0.71 | 0.75 |
+| 150 spheres, sun shadow | 1.88 (1.38), 1.71, 0.16 | 1.78 (1.66), 1.55, 0.23 | 1.36 (1.07), 1.19, 0.18 | 0.73 | 0.95 |
+| 150 spheres, no shadow | 0.72 (0.68), 0.64, 0.07 | 0.89 (0.87), 0.79, 0.10 | 0.74 (0.70), 0.64, 0.10 | 1.03 | 1.24 |
+
+A camera that really moves costs GL 1.3 to 1.7 ms of CPU in these scenes, where the sweep's moving rows (a `Viewpoint` field set, which moved nothing) had it at 0.7 to 0.9.
+
+### Crowds (57 joints, 4096 vertices, 640 by 360, 3 runs), `Crowd.update` + draw = frame, ms
+
+"GL before" is GL of `145ae993`, whose shadows of a posed figure were drawn once (cause 4); "GL" is GL with the pose in the signature, which is the GL these figures are drawn by now.
+
+| Figures, skeleton | GL | GL before | WebGPU before | WebGPU now | Now over GL | Now over GL before |
+|---|---|---|---|---|---|---|
+| 100, GPU | 0.6 + 2.3 = 2.8 (2.7) | 0.6 + 2.4 = 3.2 (2.0) | 1.0 + 4.5 = 5.5 (4.5) | 0.5 + 1.0 = 1.5 (1.3) | 0.54 | 0.47 |
+| 100, processor | 3.6 + 4.8 = 8.3 (8.3) | 2.9 + 3.1 = 6.1 (6.0) | 3.0 + 6.1 = 9.1 (8.1) | 2.8 + 4.4 = 7.7 (7.0) | 0.93 | 1.26 |
+| 1000, GPU | 7.0 + 7.7 = 14.8 (13.5) | 6.5 + 7.6 = 13.9 (13.9) | 7.3 + 22.0 = 29.3 (28.9) | 5.1 + 4.9 = 10.4 (9.0) | 0.70 | 0.75 |
+| 1000, processor | 21.7 + 16.4 = 38.2 (37.6) | 21.4 + 10.7 = 32.1 (31.8) | 21.7 + 28.6 = 50.3 (50.0) | 22.1 + 14.8 = 37.3 (35.9) | 0.98 | 1.16 |
+
+Stages of the WebGPU frame at 1000 figures with the GPU skeleton (ms of update + draw, medians): 29.3 before, 21.1 with the columns, 10.4 with the pose key and the frame rate's cascades. `OnDraw` of the same frame, as lavapipe's Python time: 13.4 ms before, 5.9 with the columns, 3.5 now;
+on the Radeon, with the columns and not the pose key, 5.0 ms (`prepare` 4.7 of it, `plan_shadows` 2.8, `shape_draws` 0.3).
+
+### GPU time of the depth passes of 1000 figures (timestamps of each pass, two cascades)
+
+Near cascade 5.77 ms, far cascade 3.05, colour pass 1.44; one cascade over the same figures 2.63. Without the polygon offset 8.85 for both, at a 1024 map 8.93 (2048: 9.05). GL's `renderShadowMaps` for the same crowd posed by the processor, which it draws every frame since cause 4: 12.3 ms of wall time round a `glFinish`.
+
+### What is left
+
+- 150 spheres, no shadow, camera moving: 1.03 of GL (CPU 0.64 against 0.64 ms, wait 0.10 against 0.07). Not a shadow or a crowd row; the records of the instanced group are made again each frame (`CrowdGroup.blocks`, about 15 NumPy calls).
+- The crowds against GL as the sweep measured it, with shadows that never follow a pose: 1.26 (100, processor) and 1.16 (1000, processor). A WebGPU frame draws the shadows of figures the processor poses in every frame, as it must; the 100 and 1000 figure GPU rows are below GL either way.
+- The shadow of figures a compute pass poses follows the pose the crowd gives their meshes at each `Crowd.BOUNDS_INTERVAL` (6) frames, on GL and on WebGPU. A shadow that follows the GPU's pose in every frame needs the depth pass to read the palette the compute pass wrote, 2.6 ms of GPU time for 1000 figures in one cascade.
+- The depth pass of a crowd is 1.4 million triangles of a texel or less: its time does not follow the size of the map. A coarser mesh for the shadows (the level of detail the figures have) is the lever.
+- The fit of each cascade is 0.11 ms of NumPy calls (`shadowmath.directional_cascade`), GL's as well; a moving camera pays it in both.
+
 ## Open against the rule after the sweep
 
-- WebGPU sun shadows cost more CPU than GL's. A sun shadow adds 0.44 ms of CPU to the WebGPU terrain frame, 0.59 to the trees and 0.56 to the forest mix; it adds 0.16, 0.19 and 0.13 to GL's, and 0.20 with the camera moving.
-  `WebGPUPass.plan_shadows` is about a third of the 0.8 ms terrain frame by cProfile share (the cascade fit, `shadowmath.directional_cascade` about 0.07 ms a cascade, the frustum tests and the node casters), and
-  the depth passes add 0.15 to 0.35 ms of wait. GL skips the depth passes of a directional light whose casters and camera are unchanged (`_directional_memo`).
-  A WebGPU frame plans and draws its shadow maps every frame. A key of the camera, the lamps and the casters' bounds and worlds would let a still frame keep the previous maps; the casters of layer nodes (vegetation, terrain, splats) have no
-  version for it yet.
-- WebGPU crowds draw in Python at about 13 microseconds a figure. At 1000 figures with the GPU skeleton `OnDraw` is 13.3 ms (wall clock, measured on lavapipe, where the Python time is the same): `shape_draws` 7.4 (of which `crowd_batches` 2.8, `static_for` 1.1 for 1000 calls),
-  `plan_shadows` 3.4, the rest of the prepare 1.8. GL draws the same crowd in 4.6 ms of CPU, because its walk keeps shape columns that the draw reads as arrays. The WebGPU walk is kept across frames but its draw loop still asks each figure
-  for its transform, static, state and joint base. The WebGPU draw of 22.9 ms is that 13 ms and about 10 ms of GPU wait; GL's draw of 7.7 ms is 4.6 ms of `OnDraw` and 4.0 of wait.
+- WebGPU sun shadows and crowds: the section above. A WebGPU frame with a sun shadow is 0.47 to 0.87 of GL's still and 0.63 to 0.73 moving; the four crowd rows are 0.54 to 0.98 of GL.
 - GL volumes copy the depth buffer to a texture for each volume phase (`VolumePassMixin.opaqueDepth`) where WebGPU reads the frame's depth attachment read-only.
 - GL draws a blended surface through `Shape.RenderTransparent`, one shape at a time; only self-drawing shapes have records in the blended run.
 
