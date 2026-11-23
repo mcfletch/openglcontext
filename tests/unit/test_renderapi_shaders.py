@@ -81,6 +81,22 @@ class TestOnEs:
         with pytest.raises(gles_shaders.ShaderLinkError, match='Link failure'):
             shaders.compileProgram(fragment, validate=False)
 
+    def test_a_program_that_does_not_link_is_deleted_with_its_shaders(self, es_context, monkeypatch):
+        made = []
+        real = gles_shaders.GLES3.glCreateProgram
+
+        def spy():
+            made.append(int(real()))
+            return made[-1]
+
+        monkeypatch.setattr(gles_shaders.GLES3, 'glCreateProgram', spy)
+        fragment = shaders.compileShader(DESKTOP_FRAGMENT, GL.GL_FRAGMENT_SHADER)
+        with pytest.raises(gles_shaders.ShaderLinkError):
+            shaders.compileProgram(fragment, validate=False)
+        assert len(made) == 1
+        assert not gles_shaders.GLES3.glIsProgram(made[0])
+        assert not gles_shaders.GLES3.glIsShader(fragment)
+
     def test_the_program_is_a_with_block_that_has_it_in_use(self, es_context):
         vertex = shaders.compileShader(
             '#version 330 core\nlayout(location = 0) in vec2 p;\n'
