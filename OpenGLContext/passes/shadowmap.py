@@ -25,8 +25,8 @@ from typing import Any, Optional
 
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render.device import (
-    CompareFunction, DepthOps, FilterMode, MipmapMode, SamplerDescription, TargetIncomplete, TextureDescription,
-    TextureFormat, TextureTarget, TextureUsage, WrapMode,
+    ALL_LAYERS, CompareFunction, DepthOps, FilterMode, LoadOp, MipmapMode, SamplerDescription, TargetIncomplete,
+    TextureDescription, TextureFormat, TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.targets import RenderPass, RenderTarget
@@ -79,11 +79,13 @@ class _ShadowMaps:
         self._initialized = True
         return self._names()
 
-    def _begin(self, depth: TextureTarget) -> bool:
+    def _begin(self, depth: TextureTarget, keep: bool = False) -> bool:
         """Begin a pass that clears ``depth``, or continue the one open on the next layer or face; False where the target is incomplete.
 
         A run of layers or faces is one pass, which puts the framebuffer and viewport back once, at :meth:`unbind`.
+        With ``keep`` the pass keeps what ``depth`` holds.
         """
+        ops = DepthOps(load=LoadOp.LOAD) if keep else DepthOps()
         names = self._names()
         if names is None:
             return False
@@ -92,9 +94,9 @@ class _ShadowMaps:
         viewport = (0, 0, self.size, self.size)
         try:
             if self._pass is None:
-                self._pass = target.begin([], DepthOps(), viewport=viewport)
+                self._pass = target.begin([], ops, viewport=viewport)
             else:
-                self._pass.switch(target, [], DepthOps(), viewport=viewport)
+                self._pass.switch(target, [], ops, viewport=viewport)
         except TargetIncomplete as err:
             log.warning("%s FBO incomplete: %s", self.KIND, err)
             return False
@@ -159,6 +161,19 @@ class ShadowMapArray(_ShadowMaps):
             self.cleanup()
             return None
 
+    def clear_all(self, size: Optional[int] = None, layers: Optional[int] = None) -> bool:
+        """Begin a depth pass that clears every layer in one call; :meth:`keep_layer` draws into each.
+
+        A driver that clears an array one layer at a time expands the depth of the whole array before the next
+        pass samples it, which an array cleared as a whole does not need. The layers hold no depth afterwards,
+        so only a light that draws every layer it owns this frame may call it. False where the driver cannot
+        attach every layer to a target (OpenGL ES before 3.2), when :meth:`bind_layer` clears each layer.
+        """
+        names = self._ensure(size or self.size, layers or self.layers)
+        if names is None:
+            return False
+        return self._begin(TextureTarget(names[1], 0, ALL_LAYERS))
+
     def bind_layer(self, layer: int, size: Optional[int] = None,
                    layers: Optional[int] = None) -> bool:
         """Begin a depth pass on one cascade layer, clearing it, or continue the pass on it; :meth:`unbind` ends it."""
@@ -166,6 +181,14 @@ class ShadowMapArray(_ShadowMaps):
         if names is None:
             return False
         return self._begin(TextureTarget(names[1], 0, int(layer)))
+
+    def keep_layer(self, layer: int, size: Optional[int] = None,
+                   layers: Optional[int] = None) -> bool:
+        """:meth:`bind_layer` without the clear, for a layer :meth:`clear_all` cleared."""
+        names = self._ensure(size or self.size, layers or self.layers)
+        if names is None:
+            return False
+        return self._begin(TextureTarget(names[1], 0, int(layer)), keep=True)
 
 
 class ShadowMapCubeArray(_ShadowMaps):

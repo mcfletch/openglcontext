@@ -454,7 +454,13 @@ lights use: slot ``s`` of a directional light takes layers ``s * 4`` up to its c
 pinned or VRAM-budgeted count) and a spot light takes layer ``s * 4``, so a scene with one sun and two
 cascades allocates two layers where the shader's slot arithmetic could address sixteen. A driver works
 over every layer of an array it samples after drawing into it, and the array grows, with the maps made
-again, when a light that needs more is added. The depth textures use hardware
+again, when a light that needs more is added. A driver that clears an array one layer at a time also
+expands the depth of the whole array before the next pass samples it. When one light is the only one
+drawing into the array and every one of its cascades is drawn, ``ShadowMapArray.clear_all`` clears every
+layer in one ``glClearBufferfv`` on an attachment of the whole array and each layer is then drawn with its
+contents kept. On a Radeon 8060S that took the two depth passes of a moving camera from 0.62 to 0.36 ms of
+GPU time. A scene with two casting lights, kept far cascades (``shadowFarInterval`` above 1) or an OpenGL ES
+3.0 or 3.1 context (no ``glFramebufferTexture``) clears each layer as it is drawn. The depth textures use hardware
 comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
 sampler does the 2×2 PCF tap and the shader adds only the extra taps. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each

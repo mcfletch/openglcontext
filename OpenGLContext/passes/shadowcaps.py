@@ -71,6 +71,7 @@ class ShadowCapabilities:
         max_texture_units: int = 16,
         total_vram_mb: int = 0,
         detected: bool = False,
+        has_layered_clear: bool = False,
     ) -> None:
         self.gl_version = gl_version
         self.has_texture_gather = has_texture_gather   # shadowmixin: PCSS gather hint
@@ -78,6 +79,7 @@ class ShadowCapabilities:
         self.has_cube_array = has_cube_array           # shaderpass: packed cube-array path
         self.has_depth_clamp = has_depth_clamp         # shadowmixin: depth-pass clamp
         self.max_texture_units = max_texture_units     # max_shadow_lights budget
+        self.has_layered_clear = has_layered_clear     # shadowmap: every layer of the depth array cleared in one call
         self.total_vram_mb = total_vram_mb  # 0 = unknown (no NVX/ATI meminfo); cascade cap
         #: Whether this came from a real GL context rather than the fallback.
         #: Only a real answer is worth remembering; see :meth:`detect`.
@@ -120,6 +122,7 @@ class ShadowCapabilities:
             has_cube_array=caps.has('cube_map_array'),
             has_depth_clamp=caps.has('depth_clamp'),
             max_texture_units=int(caps.limit('max_texture_units', 16) or 16),
+            has_layered_clear=caps.has('framebuffer_texture'),
         )
 
     @classmethod

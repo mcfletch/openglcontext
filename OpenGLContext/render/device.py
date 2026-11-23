@@ -33,7 +33,7 @@ import numpy as np
 from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = [
-    'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
+    'ALL_LAYERS', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
@@ -957,9 +957,18 @@ class Attachment(Protocol):
     height: int
 
 
+#: The ``layer`` of a :class:`TextureTarget` that attaches every layer of an array at once.
+ALL_LAYERS = -1
+
+
 @dataclass(frozen=True)
 class TextureTarget:
-    """One level of one layer of a texture or renderbuffer, which a pass draws into or a read takes texels from."""
+    """One level of one layer of a texture or renderbuffer, which a pass draws into or a read takes texels from.
+
+    ``layer`` is :data:`ALL_LAYERS` for a target of every layer of an array, which a clear takes in one
+    operation. The GL family makes it where the API has ``glFramebufferTexture`` (the
+    ``framebuffer_texture`` feature) and raises :class:`DeviceUnavailable` otherwise.
+    """
 
     texture: Attachment
     level: int = 0

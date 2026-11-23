@@ -27,7 +27,7 @@ from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.depthprobe import decode_depth
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, ColorOps, DeviceUnavailable, DepthOps, FilterMode, LoadOp, Readback, StoreOp,
+    ALL_LAYERS, BufferHint, BufferUsage, ColorOps, DeviceUnavailable, DepthOps, FilterMode, LoadOp, Readback, StoreOp,
     TargetIncomplete, TextureFormat, TextureKind, TextureTarget,
 )
 
@@ -429,7 +429,11 @@ class Target:
             kind, name, level, layer = texture.kind, texture.id, target.level, target.layer
             found = (kind, name, level, layer)
             if attached.get(point) != found:
-                if kind is TextureKind.CUBE:
+                if layer == ALL_LAYERS:
+                    if not getattr(api, 'glFramebufferTexture', None):
+                        raise DeviceUnavailable('this API cannot attach every layer of a texture to a target')
+                    api.glFramebufferTexture(api.GL_FRAMEBUFFER, point, name, level)
+                elif kind is TextureKind.CUBE:
                     api.glFramebufferTexture2D(api.GL_FRAMEBUFFER, point, api.GL_TEXTURE_CUBE_MAP_POSITIVE_X + layer, name, level)
                 elif kind in (TextureKind.TEXTURE_2D_ARRAY, TextureKind.CUBE_ARRAY, TextureKind.TEXTURE_3D):
                     api.glFramebufferTextureLayer(api.GL_FRAMEBUFFER, point, name, level, layer)

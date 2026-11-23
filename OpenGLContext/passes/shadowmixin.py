@@ -179,6 +179,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
     #: answered again. Dropped with the maps; a layer another light draws into is dropped from it.
     _directional_held: Optional[dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]] = None
 
+    #: How many casting lights draw into the shared depth array this frame at most; set by the shadow pass.
+    _array_lights: int = 0
+
     @property
     def _directional_memo(self) -> dict[tuple[Any, int], tuple[tuple[Any, ...], dict]]:
         """What each depth layer was last drawn from, made on first use"""
@@ -251,7 +254,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             self._caster_points = occluder_points
 
         max_slots = min(caps.max_shadow_lights(), shader.MAX_SHADOW_LIGHTS)
-        self._reserveLayers(self._layersNeeded(caps, max_slots))
+        needed, self._array_lights = self._arrayUse(caps, max_slots)
+        self._reserveLayers(needed)
         # A light zones confine to their shapes has no shadow to draw while
         # none of those shapes is in view.
         zoned = getattr(self, 'zoneLightSeen', None)
@@ -297,8 +301,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         rows = cast(Any, toRender).rows      # a record set that has a walk has its rows in it
         return [toRender[at] for at in np.flatnonzero(casts[rows]).tolist()]
 
-    def _layersNeeded(self, caps: ShadowCapabilities, max_slots: int) -> int:
-        """The layers of the shared depth array the lights that cast a shadow use
+    def _arrayUse(self, caps: ShadowCapabilities, max_slots: int) -> tuple[int, int]:
+        """The layers of the shared depth array the lights that cast a shadow use, and how many lights use it
 
         Slot ``s`` of a directional light uses the layers ``s * MAX_CASCADES`` up to its cascades, which are
         at most :meth:`_cascadeCeiling`, and that of a spot light the layer ``s * MAX_CASCADES``. Every light
@@ -308,6 +312,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         assert shader is not None  # a pass that draws shadows has its program
         ceiling = self._cascadeCeiling()
         needed = 0
+        lights = 0
         slot = 0
         light_index = -1
         for path in self.layerPaths(nodetypes.Light):
@@ -325,9 +330,10 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                 used = 1
             else:
                 used = 0
+            lights += 1 if used else 0
             needed = max(needed, slot * shader.MAX_CASCADES + used)
             slot += 1
-        return needed
+        return needed, lights
 
     def _visibleCasters(self, toRender: list) -> tuple[list, Optional[np.ndarray]]:
         """The camera-visible records that cast a shadow, and their world points for fitting the cascades
@@ -470,7 +476,9 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if not self._depthMapFresh(light_node, raw_transform, (smap.texture, layer)):
             # What a directional light left in the layer is gone.
             self._directional_memo.pop((smap.texture, layer), None)
-            if not smap.bind_layer(layer, self.shadow_resolution, self._array_layers()):
+            whole = self._clearsWholeArray(smap)
+            bind = smap.keep_layer if whole else smap.bind_layer
+            if not bind(layer, self.shadow_resolution, self._array_layers()):
                 return None
             occluders = self._cullOccluders(self._toRender_cache, view, proj)
             try:
@@ -577,9 +585,11 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
             # What a spot or another light left in the layers is gone.
             if self._depth_map_cache:
                 self._depth_map_cache.pop((smap.texture, base_layer), None)
+            whole = not any(reused for _view, _proj, _far, reused in cascades) and self._clearsWholeArray(smap)
             for c, (view, proj, far_d, reused) in enumerate(cascades):
                 if not reused:
-                    if not smap.bind_layer(base_layer + c, self.shadow_resolution, self._array_layers()):
+                    bind = smap.keep_layer if whole else smap.bind_layer
+                    if not bind(base_layer + c, self.shadow_resolution, self._array_layers()):
                         return None
                     reaching = next(reach_iter)
                     if len(reaching) == len(occluders):
@@ -602,6 +612,25 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         if memo_key is not None:
             self._directional_memo[(smap.texture, base_layer)] = (memo_key, binding)
         return binding
+
+    def _clearsWholeArray(self, smap: Any) -> bool:
+        """Whether the light about to draw owns the whole depth array and has cleared it in one call
+
+        The only light drawing into the array has every layer it holds to draw, so the layers clear together.
+        What other lights or earlier frames left in the array is gone, and the caches that say otherwise are
+        dropped. False where another light shares the array or the driver clears one layer at a time; the
+        caller then clears each layer as it draws it.
+        """
+        caps = self._shadow_caps
+        if self._array_lights != 1 or caps is None or not caps.has_layered_clear:
+            return False
+        if not smap.clear_all(self.shadow_resolution, self._array_layers()):
+            return False
+        for cache in (self._depth_map_cache, self._directional_held):
+            if cache:
+                for key in [key for key in cache if key[0] == smap.texture]:
+                    del cache[key]
+        return True
 
     def _cascadeDue(self, cascade: int, interval: int) -> bool:
         """Whether ``cascade``, beyond the nearest, is drawn in this frame's turn.

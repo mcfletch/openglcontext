@@ -13,8 +13,9 @@ import pytest
 
 from OpenGL.GL import (
     GL_DRAW_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER, GL_FRAMEBUFFER_COMPLETE, GL_MAX_TEXTURE_IMAGE_UNITS, GL_VERSION,
-    GL_VIEWPORT, glCheckFramebufferStatus, glGetIntegerv, glGetString, glViewport,
+    GL_VIEWPORT, GL_DEPTH, glCheckFramebufferStatus, glClearBufferfv, glGetIntegerv, glGetString, glViewport,
 )
+from OpenGLContext.render.device import DeviceUnavailable
 
 from OpenGLContext.backends.common import resources as common_resources
 from OpenGLContext.render import backend as render_backend
@@ -71,6 +72,18 @@ def test_binding_another_layer_ends_the_pass_before():
 # --------------------------------------------------------------------------- #
 # ShadowMapArray (directional CSM)
 # --------------------------------------------------------------------------- #
+def _desktop():
+    from OpenGL import GL  # noqa: PLC0415 the desktop binding, which an ES context does not use
+    return GL
+
+
+def _depth_of(array):
+    """The depth at texel (3, 3) of the layer the array's open pass draws into; a test that reads a layer is skipped on ES, whose depth probe reads 2D textures"""
+    if render_backend.current_gl().resource_kit.api is not _desktop():
+        pytest.skip('the depth probe of OpenGL ES reads 2D textures, not the layers of an array')
+    return float(array.target.read_depth(3, 3).reshape(-1)[0])
+
+
 class TestShadowMapArray:
     @pytest.mark.usefixtures('gl_context')
     def test_bind_layer_creates_complete_fbo(self):
@@ -84,6 +97,43 @@ class TestShadowMapArray:
         arr.unbind()
         arr.cleanup()
         assert arr.target is None and arr.depth_texture is None
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_clear_all_clears_every_layer_in_one_call_and_layers_keep_it(self):
+        arr = ShadowMapArray(size=64, layers=3)
+        for layer in range(3):
+            assert arr.bind_layer(layer) is True
+            glClearBufferfv(GL_DEPTH, 0, [0.25])
+        arr.unbind()
+        assert arr.clear_all() is True
+        assert arr.unbind() is None
+        for layer in range(3):
+            assert arr.keep_layer(layer) is True
+            assert _depth_of(arr) == 1.0
+        arr.unbind()
+        arr.cleanup()
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_a_layer_bound_without_clearing_keeps_what_it_held(self):
+        arr = ShadowMapArray(size=64, layers=2)
+        assert arr.bind_layer(1) is True
+        glClearBufferfv(GL_DEPTH, 0, [0.25])
+        arr.unbind()
+        assert arr.keep_layer(1) is True
+        assert abs(_depth_of(arr) - 0.25) < 1e-4
+        arr.unbind()
+        assert arr.bind_layer(1) is True
+        assert _depth_of(arr) == 1.0
+        arr.unbind()
+        arr.cleanup()
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_clear_all_is_refused_where_the_api_cannot_attach_every_layer(self, monkeypatch):
+        monkeypatch.setattr(_api(), 'glFramebufferTexture', None, raising=False)
+        arr = ShadowMapArray(size=64, layers=2)
+        with pytest.raises(DeviceUnavailable):
+            arr.clear_all()
+        arr.cleanup()
 
     @pytest.mark.usefixtures('gl_context')
     def test_resize_recreates_storage(self):

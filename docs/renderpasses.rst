@@ -36,7 +36,8 @@ number of views; the steps after them run once for each view.
   the event happened in.
 
 - Shadow maps - when shadows are on, render each shadow-casting light's depth
-  into its map, once, for every view to read (see :doc:`Shadows <shadows>`).
+  into its map, once, for every view to read (see :doc:`Shadows <shadows>`). The only light drawing into the
+  shared depth array clears every layer in one call.
   Shadows are on by default in the core profile.
 
 - Environment - prepare the image-based lighting probe, building it the first

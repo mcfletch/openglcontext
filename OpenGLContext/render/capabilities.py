@@ -97,6 +97,10 @@ _RULES: dict[str, dict[str, Rule]] = {
         'gl': ((4, 0), ('GL_ARB_texture_cube_map_array',)),
         'gles': ((3, 2), ('GL_EXT_texture_cube_map_array', 'GL_OES_texture_cube_map_array')),
     },
+    'framebuffer_texture': {
+        'gl': ((3, 2), ()),
+        'gles': ((3, 2), ()),
+    },
     'texture_buffer': {
         'gl': ((3, 1), ('GL_ARB_texture_buffer_object',)),
         'gles': ((3, 2), ('GL_EXT_texture_buffer', 'GL_OES_texture_buffer')),

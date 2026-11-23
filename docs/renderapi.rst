@@ -165,6 +165,9 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
    * - ``immutable_storage``
      - 4.2
      - 3.0
+   * - ``framebuffer_texture``
+     - 3.2
+     - 3.2
    * - ``float_render_target``
      - 3.0
      - 3.2 or ``EXT_color_buffer_float``
@@ -685,7 +688,8 @@ Render targets and passes
 :mod:`OpenGLContext.render.targets` is what the engine draws into. A ``RenderTarget`` is a set of
 attachments: colour textures or renderbuffers in the order a fragment shader writes them, and one depth
 attachment. Each attachment is a ``TextureTarget`` of ``render.device``, a level and a layer (or a cube face) of
-a texture or renderbuffer. ``render.targets.create_target(colors, depth, label)`` makes one on the current backend,
+a texture or renderbuffer; a layer of ``ALL_LAYERS`` (-1) attaches every layer of an array, which a clear takes in one operation
+(the ``framebuffer_texture`` feature; a backend without it raises ``DeviceUnavailable``). ``render.targets.create_target(colors, depth, label)`` makes one on the current backend,
 ``create_renderbuffer(width, height, format, samples)`` makes storage that a pass draws into and no shader samples,
 and ``window_target()`` is the context's window.
 
