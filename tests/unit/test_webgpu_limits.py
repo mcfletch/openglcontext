@@ -170,8 +170,8 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         real = WebGPUDevice.create.__func__
 
         def make(unrenderable=(), **attributes):
-            def create(cls, prefer='', environ=None):
-                device = real(cls, prefer, environ)
+            def create(cls, prefer='', environ=None, canvas=None):
+                device = real(cls, prefer, environ, canvas)
                 for name, value in attributes.items():
                     setattr(device, name, value)
                 device.can_render_to = lambda format: format not in unrenderable
