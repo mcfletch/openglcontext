@@ -16,6 +16,7 @@ from OpenGLContext.passes._flat import FlatPass, opaqueDrawOrder
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.scenegraph import basenodes, boundingvolume
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+from OpenGLContext.testing.memo import check_memo_inputs
 from tests.unit.frame_costs import counting as _counting
 
 
@@ -190,3 +191,34 @@ def test_a_grid_answers_the_one_volume_until_it_is_asked_to_change():
     first = grid.boundingVolume(None)
     assert grid.boundingVolume(None) is first
     assert type(first) is boundingvolume.BoundingVolume
+
+
+# --- what the held walk is made from --------------------------------------------------
+
+def _described(walk):
+    """What a walk answers: each path's node, matrix, whether it has corners and whether it draws"""
+    return tuple((type(path[-1]).__name__, tuple(np.round(np.asarray(matrix).ravel(), 4)), bool(bounded), bool(drawing))
+                 for path, matrix, bounded, drawing in zip(walk.paths, walk.matrices, walk.bounded, walk.drawing))
+
+
+def test_the_walk_with_neutral_nodes_follows_every_input_it_is_made_from():
+    marker, grid = Marker(), Grid()
+    moving = basenodes.Transform(translation=(0, 0, 0), children=[marker])
+    boxes = [_box(index * 3.0) for index in range(4)]
+    scene = basenodes.sceneGraph(children=[moving, grid, *boxes])
+    passing = FlatPass(scene, [])
+    passing.frustum = frustum.Frustum(planes=np.zeros((0, 4), 'f'))
+
+    def asked():
+        return _described(passing._walkPaths())  # noqa: SLF001 the walk is the memo
+
+    def fresh():
+        passing._walk = None  # noqa: SLF001 the answer with no memo to read
+        return _described(passing._walkPaths())  # noqa: SLF001 as above
+    check_memo_inputs(asked, [
+        ('a neutral node moved', lambda: setattr(moving, 'translation', (5, 0, 0))),
+        ('a shape moved', lambda: setattr(boxes[1], 'translation', (40, 0, 0))),
+        ('a shape given no geometry', lambda: setattr(boxes[2].children[0], 'geometry', None)),
+        ('a neutral node taken out', lambda: setattr(moving, 'children', [])),
+        ('a neutral node put back', lambda: setattr(moving, 'children', [Marker()])),
+    ], fresh=fresh)
