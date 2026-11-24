@@ -121,7 +121,9 @@ def choose(
     probe -- answers None for a name that imports, else the error
     api -- the graphics API the context is for; ``''`` asks nothing of the window system
     systems -- answers the :class:`WindowSystem` class a name that imports
-        names, whose ``apis`` and ``offscreen`` say what it serves
+        names, whose ``apis`` and ``offscreen`` say what it serves; :func:`load`
+        where it is None.  A name it cannot answer is taken as a window that
+        serves every API.
 
     A name that was asked for -- by the definition or by the environment --
     has to be usable, and :class:`WindowSystemUnavailable` says why it is not;
@@ -150,8 +152,8 @@ def choose(
         if error is not None:
             failures.append('%s (%s)' % (name, error))
             continue
-        if systems is not None:
-            made = systems(name)
+        made = _class_of(systems, name)
+        if made is not None:
             if made.offscreen:
                 continue
             if api and api not in made.apis:
@@ -164,6 +166,14 @@ def choose(
         % (' for api=%r' % (api,) if api else '', ', '.join(registered) or 'none',
            '; '.join(failures) or 'none',
            '; not making %s contexts: %s' % (api, ', '.join(passed_over)) if passed_over else ''))
+
+
+def _class_of(systems: Optional[Systems], name: str) -> Optional[type[WindowSystem]]:
+    """The class ``name`` names, or None where it cannot be loaded."""
+    try:
+        return (systems or load)(name)
+    except WindowSystemUnavailable:
+        return None
 
 
 def _not_registered(name: str, registered: Sequence[str]) -> WindowSystemUnavailable:
@@ -206,8 +216,9 @@ def _usable(name: str, platform: Optional[str], registered: Sequence[str],
     if error is not None:
         raise WindowSystemImportFailed(
             'The %r window system will not import: %s' % (name, error))
-    if api and systems is not None and api not in systems(name).apis:
-        raise _cannot(name, api, _serving(api, registered, systems))
+    made = _class_of(systems, name) if api else None
+    if made is not None and api not in made.apis:
+        raise _cannot(name, api, _serving(api, registered, systems or load))
     return name
 
 
