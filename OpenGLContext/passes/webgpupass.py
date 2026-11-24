@@ -906,6 +906,8 @@ class WebGPUPass:
         #: The planner of the mirror views and the atlas they are drawn into; the lookups the frame's mirrors read and the last frame's (which
         #: the mirrors seen in mirror views read), the view the plan being made is of, the lookups its draws read, and the levels they may blur to.
         self._mirror_planner: Optional[Any] = None
+        #: Whether the note that WebGPU does not read mirror probes has been logged.
+        self._probes_noted = False
         self._mirror_guard: Optional[Any] = None
         self._atlas: Optional[webgpumirrors.Atlas] = None
         self._mirror_lookups: dict[Any, Any] = {}
@@ -2969,6 +2971,20 @@ class WebGPUPass:
             'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 4, integer=True)))
         return (width, height), Budget(views=views if views > 0 else 2, separate_views=separate, texels=int(width * height * FILL))
 
+    def note_mirror_probes(self, mirrors: list[Any]) -> None:
+        """Log once that a mirror naming a probe is drawn a view of the scene, which is all a WebGPU frame does for it.
+
+        The planner's ``probes`` stays off, so a probed mirror is planned a view like any other.
+        """
+        from OpenGLContext.passes import mirrorprobe  # noqa: PLC0415 kept with its use
+        from OpenGLContext.passes.reflection import shape_reflector  # noqa: PLC0415 kept with its use
+
+        if self._probes_noted or not mirrorprobe.PROBES:
+            return
+        if any(mirrorprobe.is_probed(shape_reflector(shape)) for shape, _path in mirrors):
+            self._probes_noted = True
+            log.warning('a mirror names a probe of its surroundings, which a WebGPU frame does not read; the mirror is drawn a view of the scene')
+
     def plan_mirrors(self, context: Any, scene: Any, walked: Any, parts: Optional[list[webgpuparts.Part]],
                      window: tuple[int, int]) -> list['_Planned']:
         from OpenGLContext.multiview.strategy import ViewFrame  # noqa: PLC0415 the GL pass's module
@@ -2983,6 +2999,7 @@ class WebGPUPass:
         self._reading_lookups = self._mirror_lookups
         self._incomplete = set()
         mirrors = self.scene_mirrors(walked) if self.mirrors_enabled() else []
+        self.note_mirror_probes(mirrors)
         if self._mirror_planner is None:
             self._mirror_planner = ReflectionPlanner()
         planner = self._mirror_planner

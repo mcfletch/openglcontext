@@ -213,6 +213,36 @@ class TestOnTheDevice:
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
+class TestAMirrorWithAProbe:
+    """A WebGPU frame does not read a mirror's probe: the mirror is drawn a view of the scene, and the pass says so once."""
+
+    @pytest.fixture(autouse=True)
+    def _probes(self):
+        from OpenGLContext.passes import mirrorprobe
+
+        mirrorprobe.PROBES.clear()
+        yield
+        mirrorprobe.PROBES.clear()
+
+    def probed(self):
+        from OpenGLContext.passes import mirrorprobe
+        from OpenGLContext.scenegraph.reflector import PlanarReflector
+
+        key = mirrorprobe.register(np.zeros((6, 4, 4, 3), np.float32))
+        return [*scenes.room(), scenes.mirror((0, 0.3, -1.0), reflector=PlanarReflector(interval=1, probe=key))]
+
+    def test_it_is_drawn_a_view_of_the_scene(self):
+        pass_, _image, atlas, found = drawn(self.probed())
+        assert found == 1 and atlas is not None
+
+    def test_the_pass_says_once_that_the_probe_is_not_read(self, caplog):
+        with caplog.at_level('WARNING', logger='OpenGLContext.passes.webgpupass'):
+            drawn(self.probed(), count=4)
+        said = [record for record in caplog.records if 'probe' in record.getMessage()]
+        assert len(said) == 1
+
+
+@pytest.mark.usefixtures('webgpu_is_available')
 class TestTheMillisecondBudget:
     """``reflectionMilliseconds`` moves the time scale of the planner by what the mirror views cost on the GPU."""
 
