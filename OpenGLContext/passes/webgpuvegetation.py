@@ -22,8 +22,9 @@ from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
-    TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, ComputePipelineDescription, CullMode, DepthState,
+    FrontFace, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -101,7 +102,7 @@ class _Culler:
 
     def __init__(self, device: rhi.Device) -> None:
         self.device = device
-        self.pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(cull_source(), 'cull_rows', (_CULL_GROUP,)))
+        self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(cull_source(), compute='cull_rows'), (_CULL_GROUP,)))
         self.ring = UniformRing(device, CULL_BYTES)
 
     def block(self, planes: Optional[np.ndarray], disc: Optional[tuple[float, float, float]], extent: tuple[float, float, float],
@@ -184,7 +185,7 @@ class _Texture:
         texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels)
-        self.texture = device.create_texture(width, height, 'rgba8unorm-srgb', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_SRGB, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=len(levels))
         for level, data in enumerate(levels):
             self.texture.write(data, level=level)

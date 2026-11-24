@@ -4,6 +4,7 @@ import pytest
 
 from OpenGLContext.passes import shadersource
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import ComputePipelineDescription, PipelineDescription, SourceProgram, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 SHADER = """
@@ -41,9 +42,7 @@ class CountedModules:
 
 
 def pipeline_of(device, source, fragment='red', constants=None, label=''):
-    return device.create_pipeline(rhi.PipelineDescription(
-        shader=source, vertex_entry='vs', fragment_entry=fragment, color_format='rgba8unorm',
-        label=label, constants=constants or {}))
+    return device.create_pipeline(PipelineDescription(program=SourceProgram.of(source, 'vs', fragment, label=label), color_formats=(TextureFormat.RGBA8_UNORM,), constants=constants or {}))
 
 
 class TestOneModuleForEachSource:
@@ -70,7 +69,7 @@ class TestOneModuleForEachSource:
         source = SHADER + '@compute @workgroup_size(1) fn run() {}\n'
         made = CountedModules(device)
         pipeline_of(device, source)
-        device.create_compute_pipeline(rhi.ComputePipelineDescription(shader=source, entry='run'))
+        device.create_compute_pipeline(ComputePipelineDescription(program=SourceProgram.of(source, compute='run')))
         assert len(made.labels) == 1
 
     def test_a_source_that_does_not_compile_is_refused_every_time_it_is_asked_for(self, device):

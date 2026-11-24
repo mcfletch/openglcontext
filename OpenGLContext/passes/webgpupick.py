@@ -18,14 +18,14 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 
 __all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
 
-ID_FORMAT = 'r32uint'
+ID_FORMAT = TextureFormat.R32_UINT
 #: The window depth of each pixel's surface, and the depth buffer that chooses the nearest.
-DEPTH_FORMAT = 'r32float'
-Z_FORMAT = 'depth32float'
+DEPTH_FORMAT = TextureFormat.R32_FLOAT
+Z_FORMAT = TextureFormat.DEPTH32_FLOAT
 #: The id of no surface, which is what the id target is cleared to; the depth target is cleared to 0, which no
 #: surface has, and a pixel with that depth is one nothing was drawn at.  A surface that cannot be picked is drawn
 #: with the id 0, so that it hides what is behind it.

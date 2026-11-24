@@ -21,11 +21,11 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureFormat, TextureUsage
 
 __all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
 
-FORMAT = 'rgba16float'
+FORMAT = TextureFormat.RGBA16_FLOAT
 
 #: Bytes of one mirror state, the shader's ``MirrorState``: a matrix and four vectors.
 MIRROR_BYTES = 64 + 4 * 16
@@ -85,7 +85,7 @@ class Atlas:
     #: What one pass of the atlas reads: a texture and a sampler.
     READS = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str) -> None:
+    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: TextureFormat) -> None:
         self.device = device
         self.size = (width, height)
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC

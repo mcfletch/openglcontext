@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.windowsystem.base import WindowSystem
 
@@ -27,8 +27,8 @@ __all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'WebGPUTargets', 'WebGPUWindowSystem'
 
 #: The formats of the targets every frame is drawn into.  The colour target is
 #: not sRGB: the shaders write display-referred values, as the GL passes do.
-COLOR_FORMAT = 'rgba8unorm'
-DEPTH_FORMAT = 'depth24plus'
+COLOR_FORMAT = TextureFormat.RGBA8_UNORM
+DEPTH_FORMAT = TextureFormat.DEPTH24
 
 
 class WebGPUTargets:

@@ -11,7 +11,7 @@ import pytest
 
 from OpenGLContext import windowsystem
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BufferUsage, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from tests.unit.test_webgpu_present import FakeSurface
 
@@ -114,7 +114,7 @@ def opened(monkeypatch):
     surfaces = []
 
     def make_surface(device, info):
-        made = FakeSurface(device, formats=('bgra8unorm',))
+        made = FakeSurface(device, formats=(TextureFormat.BGRA8_UNORM,))
         made.info = info
         surfaces.append(made)
         return made
@@ -222,7 +222,7 @@ def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkey
 
 def test_the_surface_is_configured_at_the_framebuffer_when_the_window_opens(opened):
     _system, _fake, surface, _context = opened
-    assert surface.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    assert surface.configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
 
 
 def test_the_swap_presents_the_frame_just_drawn(opened):
@@ -245,7 +245,7 @@ def test_a_resize_of_the_framebuffer_reaches_the_context_and_remakes_the_targets
     assert context.resized == [(48, 36)]
     assert system.size == (48, 36)
     assert (system.color.width, system.color.height) == (48, 36)
-    assert surface.configurations[-1] == ('bgra8unorm', (48, 36), 'fifo')
+    assert surface.configurations[-1] == (TextureFormat.BGRA8_UNORM, (48, 36), 'fifo')
 
 
 def test_a_minimised_window_keeps_its_targets_and_presents_nothing(opened):
@@ -353,7 +353,7 @@ def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_on
     assert surface.closed
     fresh = system.presenter.surface
     assert fresh is not surface and fresh.device is device
-    assert fresh.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    assert fresh.configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
     assert system.size == (32, 24)
     frame = device.begin_frame()
     with frame.render_pass(system.color, system.depth, clear=(0.2, 0.4, 0.6, 1.0)):

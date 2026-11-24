@@ -3,7 +3,10 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferUsage, ComputePipelineDescription, PipelineDescription, ShaderStages,
+    SourceProgram, TextureFormat, TextureUsage,
+)
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 DOUBLE = """
@@ -46,7 +49,7 @@ def test_a_compute_pass_writes_a_buffer_and_counts_in_an_atomic(device):
     source = device.create_buffer(BufferUsage.STORAGE, data=np.arange(10, dtype=np.uint32))
     result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=40)
     counter = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, data=np.zeros(1, np.uint32))
-    pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(DOUBLE, 'double', (GROUP,)))
+    pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(DOUBLE, compute='double'), (GROUP,)))
     group = device.create_bind_group(pipeline, 0, [
         rhi.BufferBinding(0, source), rhi.BufferBinding(1, result), rhi.BufferBinding(2, counter)])
     frame = device.begin_frame()
@@ -67,8 +70,8 @@ override scale: f32 = 1.0;
 fn fill() { result[0] = scale; }
 """
     result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=4)
-    pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'fill', ((BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),), {'scale': 2.5}))
+    pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+        SourceProgram.of(shader, compute='fill'), ((BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),), {'scale': 2.5}))
     group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(1, result)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
@@ -96,11 +99,11 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
 @fragment fn fs(input: Out) -> @location(0) vec4<f32> { return vec4<f32>(input.shade, 0.0, 0.0, 1.0); }
 """
     command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT, size=16)
-    compute = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'command_writer', ((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
+    compute = device.create_compute_pipeline(ComputePipelineDescription(
+        SourceProgram.of(shader, compute='command_writer'), ((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
     group = device.create_bind_group(compute, 0, [rhi.BufferBinding(0, command)])
-    draw = device.create_pipeline(rhi.PipelineDescription(shader, 'vs', 'fs', color_format='rgba8unorm'))
-    target = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    draw = device.create_pipeline(PipelineDescription(SourceProgram.of(shader, 'vs', 'fs'), color_formats=(TextureFormat.RGBA8_UNORM,)))
+    target = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(compute)

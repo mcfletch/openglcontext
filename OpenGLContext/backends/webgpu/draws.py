@@ -104,7 +104,7 @@ class Mesh:
             encoder.set_vertex_buffer(slot, buffer)
         if self.index_buffer is not None:
             assert self.index_format is not None
-            encoder.set_index_buffer(self.index_buffer, self.index_format.value)
+            encoder.set_index_buffer(self.index_buffer, self.index_format)
 
     def draw(self, instances: int = 1, first: int = 0, count: Optional[int] = None, base_vertex: int = 0,
              first_instance: int = 0, keep_bound: bool = False) -> None:

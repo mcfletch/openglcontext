@@ -9,6 +9,7 @@ from OpenGLContext.scenegraph.zone import placed_zones
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_zone_scenes as zone_scenes
+from OpenGLContext.render.device import TextureFormat
 
 
 def placed(*zones):
@@ -325,7 +326,7 @@ class TestOnTheDevice:
             assert layers is not None and layers.schedule.layers == 2 and pass_._probe.layers == 2
             (layer, (kind, held)) = next(iter(layers.sources.items()))
             assert layer == 1 and kind == 'capture'
-            assert held.color.format == 'rgba16float' and held.color.mip_levels == 8
+            assert held.color.format == TextureFormat.RGBA16_FLOAT and held.color.mip_levels == 8
             assert layers.schedule.captured(next(iter(pass_._zone_cubes))) == 2, 'two captures when it is first lit'
 
     def test_a_zone_lit_by_an_image_light_has_it_in_a_layer(self):

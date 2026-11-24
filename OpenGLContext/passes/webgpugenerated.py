@@ -20,7 +20,7 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureFormat, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ __all__ = ['CubeTarget', 'FixedCamera', 'PictureTarget', 'capture_cameras', 'dep
 _USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 #: The depth of a picture is read as a grey picture of 16-bit floats, which a sampler filters.
-DEPTH_PICTURE_FORMAT = 'rgba16float'
+DEPTH_PICTURE_FORMAT = TextureFormat.RGBA16_FLOAT
 
 _SHADER: Optional[str] = None
 
@@ -68,7 +68,7 @@ class CubeTarget:
     #: The level above, as the layers of a 2D array, and the sampler that reads it.
     GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, size: int, depth_format: str, color_format: str = 'rgba8unorm') -> None:
+    def __init__(self, device: rhi.Device, size: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = size
         self.device = device
         self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True,
@@ -113,7 +113,7 @@ class PictureTarget:
     grey picture (near is dark, far is white) with no mip levels, which is what GL's depth texture is.
     """
 
-    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str, color_format: str = 'rgba8unorm') -> None:
+    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = (width, height)
         self.device = device
         self.color = device.create_texture(width, height, color_format, _USAGE)

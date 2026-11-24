@@ -21,7 +21,7 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
-    TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -65,7 +65,7 @@ def _array_texture(device: rhi.Device, images: list[np.ndarray]) -> rhi.Texture:
     """The pictures as the layers of one array texture, each with its mip levels."""
     size = images[0].shape[0]
     chains = [webgpuscene.mip_chain(image) for image in images]
-    made = device.create_texture(size, size, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+    made = device.create_texture(size, size, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                  layers=len(images), mip_levels=len(chains[0]))
     for layer, chain in enumerate(chains):
         for level, texels in enumerate(chain):
@@ -84,9 +84,9 @@ class _Ground:
         self.colors = _array_texture(device, ground.layer_images('color', shading.layers, shading.material_fn))
         self.normals = _array_texture(device, ground.layer_images('normal', shading.layers, shading.material_fn))
         control = np.ascontiguousarray(np.asarray(rgba_image(shading.control)), dtype=np.uint8)
-        self.control = self._picture(control, 'rgba8unorm')
+        self.control = self._picture(control, TextureFormat.RGBA8_UNORM)
         lit = ground.shading_texels(shading.shading)
-        self.sun = self._picture(lit[..., None], 'r8unorm')
+        self.sun = self._picture(lit[..., None], TextureFormat.R8_UNORM)
         self.layer_sampler = device.create_sampler(filter='linear', wrap='repeat', mipmap='linear')
         self.map_sampler = device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
         self.ring = UniformRing(device, TERRAIN_BYTES)
@@ -94,7 +94,7 @@ class _Ground:
         self._pipelines: dict[tuple, rhi.Pipeline] = {}
         self._groups: dict[tuple, rhi.BindGroup] = {}
 
-    def _picture(self, texels: np.ndarray, format: str) -> rhi.Texture:
+    def _picture(self, texels: np.ndarray, format: TextureFormat) -> rhi.Texture:
         height, width = texels.shape[:2]
         made = self.device.create_texture(width, height, format, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         made.write(texels)

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureUsage
+from OpenGLContext.render.device import BufferUsage, TextureFormat, TextureUsage
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -52,7 +52,7 @@ class TestTheDeviceHearsOfTheLoss:
     def test_a_lost_device_raises_device_closed_naming_the_loss(self, device):
         lose_every_device('Unknown', 'the GPU was reset')
         for use in (lambda: device.create_buffer(BufferUsage.VERTEX, size=16),
-                    lambda: device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED),
+                    lambda: device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED),
                     device.begin_frame):
             with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
                 use()

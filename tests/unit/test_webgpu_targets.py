@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from OpenGLContext.backends.webgpu.targets import begin_pass
-from OpenGLContext.render.device import TargetIncomplete, TextureUsage
+from OpenGLContext.render.device import (
+    PipelineDescription, SourceProgram, TargetIncomplete, TextureFormat, TextureUsage,
+)
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -36,7 +38,7 @@ def device():
     made.close()
 
 
-def texture(device, size=8, format='rgba8unorm', **shape):
+def texture(device, size=8, format=TextureFormat.RGBA8_UNORM, **shape):
     return device.create_texture(size, size, format, RENDER, **shape)
 
 
@@ -78,13 +80,13 @@ class TestClearing:
             (255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255)]
 
     def test_a_mip_level_is_drawn_into_at_its_own_size(self, device):
-        mips = device.create_texture(8, 8, 'rgba8unorm', RENDER, mip_levels=3)
+        mips = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, RENDER, mip_levels=3)
         run(device, mips, clear=BLUE, color_level=2)
         assert device.read_texture(mips, level=2).shape == (2, 2, 4)
         assert at(device, mips, level=2) == (0, 0, 255, 255)
 
     def test_a_depth_texture_alone_is_cleared_and_kept_where_asked(self, device):
-        depth = texture(device, 4, 'depth32float')
+        depth = texture(device, 4, TextureFormat.DEPTH32_FLOAT)
         run(device, None, depth)
         assert np.all(device.read_texture(depth) == 1.0)
         run(device, None, depth, keep_depth=True)
@@ -94,8 +96,7 @@ class TestClearing:
 class TestTheRect:
     def draw(self, device, rect, size=4):
         colour = texture(device, size)
-        pipeline = device.create_pipeline(rhi.PipelineDescription(
-            shader=FILL, vertex_entry='screen', fragment_entry='blue', color_format='rgba8unorm'))
+        pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(FILL, 'screen', 'blue'), color_formats=(TextureFormat.RGBA8_UNORM,)))
 
         def fill(encoder):
             encoder.set_pipeline(pipeline)
@@ -123,7 +124,7 @@ class TestIncompletePasses:
 
     def test_a_depth_texture_as_colour_is_incomplete(self, device):
         with pytest.raises(TargetIncomplete) as raised:
-            begin_pass(device.begin_frame(), texture(device, 4, 'depth32float'))
+            begin_pass(device.begin_frame(), texture(device, 4, TextureFormat.DEPTH32_FLOAT))
         assert raised.value.status == 'INCOMPLETE_ATTACHMENT'
 
     def test_a_colour_texture_as_depth_is_incomplete(self, device):
@@ -133,5 +134,5 @@ class TestIncompletePasses:
 
     def test_attachments_of_different_sizes_are_incomplete(self, device):
         with pytest.raises(TargetIncomplete) as raised:
-            begin_pass(device.begin_frame(), texture(device, 4), texture(device, 8, 'depth32float'))
+            begin_pass(device.begin_frame(), texture(device, 4), texture(device, 8, TextureFormat.DEPTH32_FLOAT))
         assert raised.value.status == 'INCOMPLETE_DIMENSIONS'

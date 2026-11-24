@@ -18,12 +18,12 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureFormat, TextureUsage
 
 __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
 
 #: The backdrop is 8 bits a channel, as the GL pass's is.
-BACKDROP_FORMAT = 'rgba8unorm'
+BACKDROP_FORMAT = TextureFormat.RGBA8_UNORM
 #: The opacity under which the blended stand-in for glass does not go.
 GLASS_MIN_OPACITY = 0.08
 

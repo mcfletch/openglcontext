@@ -23,7 +23,9 @@ from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpuskin import SkinPalette
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferUsage, ComputePipelineDescription, ShaderStages, SourceProgram,
+)
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +135,7 @@ class WebGPUSkeleton(SkeletonCompute):
             for name in names:
                 entry, files, group = _PIPELINES[name]
                 self._pipelines[name] = self.device.create_compute_pipeline(
-                    rhi.ComputePipelineDescription(wgsl_source(*files), entry, (group,)))
+                    ComputePipelineDescription(SourceProgram.of(wgsl_source(*files), compute=entry), (group,)))
             for table in {each for name in names for each in _BOUND[name]} - {'palette'}:
                 self._tables[table] = _Table(self.device)
             self._stride = -(-RECORD_BYTES // self.device.uniform_alignment) * self.device.uniform_alignment

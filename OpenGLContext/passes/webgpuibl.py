@@ -30,7 +30,9 @@ from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferUsage, ShaderStages, TextureFormat, TextureUsage,
+)
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +51,7 @@ BRDF_SIZE = 256
 #: The rows of spherical-harmonic coefficients, l <= 2, an image-based light's irradiance is made from.
 IRRADIANCE_COEFFICIENTS = 9
 
-FORMAT = 'rgba16float'
+FORMAT = TextureFormat.RGBA16_FLOAT
 #: The most a half float holds.
 HALF_MAX = float(np.finfo(np.float16).max)
 

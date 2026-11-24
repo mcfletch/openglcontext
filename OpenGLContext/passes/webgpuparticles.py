@@ -25,8 +25,8 @@ from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, ShaderStages, TextureUsage,
-    VertexAttribute, VertexFormat, VertexLayout, VertexStep,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, ShaderStages, TextureFormat,
+    TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -66,7 +66,7 @@ class _Picture:
     def __init__(self, device: rhi.Device, texels: np.ndarray, sampler: webgpuscene.SamplerState) -> None:
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if sampler.mips else [texels]
-        self.texture = device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=len(levels))
         for level, data in enumerate(levels):
             self.texture.write(data, level=level)

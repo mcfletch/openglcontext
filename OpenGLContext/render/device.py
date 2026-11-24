@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import enum
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol
 
 import numpy as np
@@ -35,11 +35,11 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 __all__ = [
     'ALL_LAYERS', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
-    'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
+    'ComputePassEncoder', 'ComputePipelineDescription', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
     'MipmapMode', 'Pipeline', 'PipelineDescription', 'PolygonMode', 'PrimitiveTopology', 'Program',
     'ProgramDescription', 'Readback', 'Renderbuffer', 'RenderPassDescription', 'RenderPassEncoder', 'Sampler',
-    'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages',
+    'SamplerBinding', 'SamplerDescription', 'ShaderStage', 'ShaderStageSource', 'ShaderStages', 'SourceProgram',
     'StoreOp', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'Swizzle', 'TargetIncomplete', 'Texture', 'TextureBinding',
     'TextureDescription', 'TextureDimension', 'TextureFormat', 'TextureKind', 'TextureTarget', 'TextureUsage',
     'UniformBlockLayout', 'UniformField', 'UniformSlot', 'UniformStruct', 'UniformType', 'VertexAttribute', 'VertexFormat',
@@ -919,6 +919,29 @@ class ProgramDescription:
 
 
 @dataclass(frozen=True)
+class SourceProgram:
+    """A program that is its sources: the :class:`Program` of a device that compiles when it makes a pipeline.
+
+    WebGPU compiles a module for each distinct source text when a pipeline names it, so its
+    program holds the text and the entry points and nothing more.  :meth:`of` makes one from a
+    text that holds every entry point.
+    """
+
+    description: ProgramDescription
+
+    @classmethod
+    def of(cls, text: str, vertex: Optional[str] = None, fragment: Optional[str] = None,
+           compute: Optional[str] = None, label: str = '') -> SourceProgram:
+        """The program of ``text``, whose entry points are named for the stages it has: ``vertex`` and ``fragment`` for a draw, ``compute`` for a dispatch.
+
+        ``label`` names the text in a compile error.  ``ValueError`` where the stages are not a program (see :class:`ProgramDescription`).
+        """
+        stages = [(ShaderStage.VERTEX, vertex), (ShaderStage.FRAGMENT, fragment), (ShaderStage.COMPUTE, compute)]
+        return cls(ProgramDescription(
+            tuple(ShaderStageSource(stage, text, entry) for stage, entry in stages if entry is not None), label))
+
+
+@dataclass(frozen=True)
 class BindingLayout:
     """One slot of a bind group a pipeline reads.
 
@@ -944,7 +967,9 @@ class PipelineDescription:
     ``bind_groups`` declares each group's slots in group order.  ``color_formats`` and
     ``depth_format`` are the formats of the render pass the pipeline is used in; a pipeline with no
     colour formats writes depth alone, and a ``depth_format`` of None is a pass with no depth buffer.
-    ``blend`` applies to every colour target.
+    ``blend`` applies to every colour target.  ``constants`` are the values of the shader's pipeline-overridable
+    constants (WGSL ``override``) by name, which the stages are compiled with, so a branch on one that is not
+    taken costs the draw nothing.
     """
 
     program: Program
@@ -958,6 +983,7 @@ class PipelineDescription:
     color_formats: tuple[TextureFormat, ...] = (TextureFormat.RGBA8_UNORM,)
     depth_format: Optional[TextureFormat] = None
     samples: int = 1
+    constants: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for colour in self.color_formats:
@@ -969,6 +995,22 @@ class PipelineDescription:
             raise ValueError('a depth test needs a depth_format')
         if not self.color_formats and self.depth_format is None:
             raise ValueError('a pipeline writes a target: a colour format, a depth format, or both')
+
+
+@dataclass(frozen=True)
+class ComputePipelineDescription:
+    """A compute shader's pipeline: its ``program`` (a compute stage alone) and the slots of each bind group.
+
+    ``constants`` are the values of the shader's pipeline-overridable constants (WGSL ``override``), by name.
+    """
+
+    program: Program
+    bind_groups: Sequence[Sequence[BindingLayout]] = ()
+    constants: Mapping[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.program.description.stage(ShaderStage.COMPUTE) is None:
+            raise ValueError('a compute pipeline needs a program with a compute stage')
 
 
 class Attachment(Protocol):
@@ -1176,7 +1218,9 @@ class Sampler(Protocol):
 class Program(Protocol):
     """Compiled shader stages; made from a :class:`ProgramDescription` and shared by any pipelines."""
 
-    description: ProgramDescription
+    @property
+    def description(self) -> ProgramDescription:
+        """The stages the program was made from."""
 
 
 class Pipeline(Protocol):

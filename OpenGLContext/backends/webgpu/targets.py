@@ -48,9 +48,9 @@ def _check(color: Optional[rhi.Texture], depth: Optional[rhi.Texture], extra_col
     if depth is not None:
         sizes.append((depth.width, depth.height))
     for texture in (*((color,) if color is not None else ()), *extra_colors):
-        if texture.format.startswith('depth'):
+        if texture.format.is_depth:
             raise TargetIncomplete('a depth texture is a colour attachment', 'INCOMPLETE_ATTACHMENT')
-    if depth is not None and not depth.format.startswith('depth'):
+    if depth is not None and not depth.format.is_depth:
         raise TargetIncomplete('a colour texture is the depth attachment', 'INCOMPLETE_ATTACHMENT')
     if not sizes:
         raise TargetIncomplete('the pass has no attachment', 'MISSING_ATTACHMENT')

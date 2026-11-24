@@ -79,7 +79,7 @@ from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BlendState, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace,
-    IndexFormat, PrimitiveTopology, ShaderStages, TextureUsage, VertexLayout,
+    IndexFormat, PrimitiveTopology, ShaderStages, TextureFormat, TextureUsage, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -220,12 +220,12 @@ SHADOW_GROUP = (
 )
 
 #: What a shadow map's depth pass adds to a fragment's depth: GL's polygon offset.
-SHADOW_FORMAT = 'depth32float'
+SHADOW_FORMAT = TextureFormat.DEPTH32_FLOAT
 SHADOW_DEPTH_BIAS = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 
 
 #: The linear HDR format the scene is drawn in while bloom is on, and the bloom chain's.
-HDR_FORMAT = 'rgba16float'
+HDR_FORMAT = TextureFormat.RGBA16_FLOAT
 
 POST_UNIFORM_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT, dynamic=True),)
 POST_IMAGE_GROUP = (
@@ -260,7 +260,7 @@ class _Bloom:
                      device.create_texture(*self.half, HDR_FORMAT, usage))
 
 
-def color_format_of(texture: rhi.Texture) -> str:
+def color_format_of(texture: rhi.Texture) -> TextureFormat:
     """The format of a colour target."""
     return texture.format
 
@@ -1349,7 +1349,7 @@ class WebGPUPass:
         self._can_pick = device.can_render_to(webgpupick.DEPTH_FORMAT)
         self._scatter_fits = device.can_render_to(webgpuscatter.COLOR_FORMAT)
         if not self._can_pick:
-            log.warning('%s cannot render to %s: a pointer event finds no object', device.description, webgpupick.DEPTH_FORMAT)
+            log.warning('%s cannot render to %s: a pointer event finds no object', device.description, webgpupick.DEPTH_FORMAT.value)
         if not self._layers_bound:
             log.warning('%s binds %d sampled textures to a stage: a surface with texture layers is drawn as its material alone',
                         device.description, device.texture_stage_limit)
@@ -1827,7 +1827,7 @@ class WebGPUPass:
         planned.scatter_draws = [each for each in opaque + glass if each.scatters]
         if planned.scatter_draws and not self._scatter_fits:
             self.note('scatter', 'the device cannot render to %s: materials that scatter light beneath their surface are drawn without it'
-                      % (webgpuscatter.COLOR_FORMAT,), logging.WARNING)
+                      % (webgpuscatter.COLOR_FORMAT.value,), logging.WARNING)
             planned.scatter_draws = []
         self.stats.shapes += len(draws) + len(crowd_shapes)
         self.stats.opaque += len(opaque)
@@ -1943,7 +1943,7 @@ class WebGPUPass:
         """Stretch ``texels``, the picture of texture ``node``, into layer ``slot`` of the projectors' array, unless it holds them."""
         if self._projector_images is None:
             self._projector_images = device.create_texture(
-                webgpulayers.PICTURE_SIZE, webgpulayers.PICTURE_SIZE, 'rgba8unorm',
+                webgpulayers.PICTURE_SIZE, webgpulayers.PICTURE_SIZE, TextureFormat.RGBA8_UNORM,
                 TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=webgpulayers.MAX_PROJECTORS)
             self._groups.clear()
         held = self._projector_pictures[slot]
@@ -2556,7 +2556,7 @@ class WebGPUPass:
             texels = webgpuscene.half_panorama(radiance)
             height, width = texels.shape[:2]
             texture = device.create_texture(
-                width, height, 'rgba16float', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+                width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             texture.write(texels)
             sampler = self.sampler_for(device, webgpuscene.SamplerState('linear', 'linear', 'linear', 'repeat', 'clamp', False))
             mesh = _Mesh(device, None, (webgpuscene.SKYBOX_POSITIONS.tobytes(), 8, webgpuscene.SKYBOX_INDICES))
@@ -3689,9 +3689,9 @@ class WebGPUPass:
         """The textures of a draw with no texture layers: one white texel of each kind."""
         if self._no_layers is None:
             white, plain = self.white(device), self.sampler_for(device, None)
-            cube = device.create_texture(1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            cube = device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                          layers=6, cube=True)
-            volume = device.create_texture(1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=1)
+            volume = device.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=1)
             for layer in range(6):
                 cube.write(np.full((1, 1, 4), 255, dtype=np.uint8), layer=layer)
             volume.write(np.full((1, 1, 4), 255, dtype=np.uint8))
@@ -3815,7 +3815,7 @@ class WebGPUPass:
             return held[1]
         chains = [webgpuscene.mip_chain(face) if mips else [face] for face in rgba]
         side = rgba[0].shape[0]
-        made = device.create_texture(side, side, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+        made = device.create_texture(side, side, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                      layers=6, mip_levels=len(chains[0]), cube=True)
         for layer, chain in enumerate(chains):
             for level, data in enumerate(chain):
@@ -3831,7 +3831,7 @@ class WebGPUPass:
         if held is not None and held[0] == key:
             return held[1]
         depth, height, width = rgba.shape[:3]
-        made = device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
+        made = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         self._layer_textures[node] = (key, made)
@@ -3841,7 +3841,7 @@ class WebGPUPass:
         """The one-layer array of one white texel an extension-less draw binds."""
         if self._white_array is None:
             self._white_array = device.create_texture(
-                1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
+                1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             self._white_array.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white_array
 
@@ -3881,7 +3881,7 @@ class WebGPUPass:
             chains = [webgpuscene.mip_chain(picture) for picture in pictures]
             height, width = pictures[0].shape[:2]
             made = device.create_texture(
-                width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+                width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                 layers=len(pictures), mip_levels=len(chains[0]))
             for layer, chain in enumerate(chains):
                 for level, data in enumerate(chain):
@@ -4052,7 +4052,7 @@ class WebGPUPass:
         """The 1x1 white texture an untextured draw binds."""
         if self._white is None:
             self._white = device.create_texture(
-                1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+                1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             self._white.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white
 
@@ -4076,7 +4076,7 @@ class WebGPUPass:
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if mips else [texels]
         made = device.create_texture(
-            width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=len(levels))
         for level, data in enumerate(levels):
             made.write(data, level=level)
@@ -4104,7 +4104,7 @@ class WebGPUPass:
             lit = False
             depth = DepthState(write=not draw.blended, compare=CompareFunction.LESS)
             groups: tuple[Any, ...] = (FRAME_GROUP, PLAIN_GROUP)
-            color: Optional[str] = HDR_FORMAT if self._hdr else COLOR_FORMAT
+            color: Optional[TextureFormat] = HDR_FORMAT if self._hdr else COLOR_FORMAT
             depth_format = DEPTH_FORMAT
             if draw.kind == 'background':
                 entries: tuple[str, Optional[str]] = ('background_vertex', 'background_fragment')
@@ -4181,7 +4181,7 @@ class WebGPUPass:
                     topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
 
             blend = BlendState.alpha_over() if draw.blended else None
-            extra: tuple[str, ...] = ()
+            extra: tuple[TextureFormat, ...] = ()
             if self._scattering:
                 # The light the scattering draws take in, and their distance, into the 32-bit buffer.
                 entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
@@ -4408,7 +4408,7 @@ class WebGPUPass:
             self._groups.clear()
         return self._bloom
 
-    def post_pipeline(self, device: rhi.Device, name: str, entry: str, target: str) -> rhi.Pipeline:
+    def post_pipeline(self, device: rhi.Device, name: str, entry: str, target: TextureFormat) -> rhi.Pipeline:
         key = ('post', name)
         if key not in self._pipelines:
             self._pipelines[key] = device.create_pipeline(pipelines.description(

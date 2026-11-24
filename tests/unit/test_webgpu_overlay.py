@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.ui.geometry import Rect
 
@@ -25,7 +25,7 @@ def device():
 
 @pytest.fixture
 def target(device):
-    return device.create_texture(*SIZE, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC | TextureUsage.SAMPLED)
+    return device.create_texture(*SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC | TextureUsage.SAMPLED)
 
 
 @pytest.fixture

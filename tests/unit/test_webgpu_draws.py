@@ -9,8 +9,8 @@ import pytest
 
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.render.device import (
-    BufferUsage, DeviceUnavailable, IndexFormat, PrimitiveTopology, TextureUsage, VertexAttribute, VertexFormat,
-    VertexLayout, VertexStep,
+    BufferUsage, DeviceUnavailable, IndexFormat, PipelineDescription, PrimitiveTopology, SourceProgram,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.renderapi import rhi
 
@@ -83,9 +83,8 @@ def covered(picture):
 
 def drawn(device, layouts, record):
     """The quadrants ``record(draws)`` covers, drawn with a pipeline reading ``layouts``"""
-    pipeline = device.create_pipeline(rhi.PipelineDescription(
-        shader=SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=layouts, color_format='rgba8unorm'))
-    color = device.create_texture(SIZE, SIZE, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(SHADER, 'vs', 'fs'), vertex_layouts=layouts, color_formats=(TextureFormat.RGBA8_UNORM,)))
+    color = device.create_texture(SIZE, SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.render_pass(color, None, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
         pass_.set_pipeline(pipeline)

@@ -11,6 +11,7 @@ from OpenGLContext.scenegraph.fog import FOG_LINEAR, LocalFog
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.render.device import ShaderStage
 
 
 class TestPackedState:
@@ -177,6 +178,11 @@ def emissive_ball(radius=1.5):
 
 def seen_from_six():
     return basenodes.Viewpoint(position=(0, 0, 6), fieldOfView=0.8)
+
+def entry_of(description, stage):
+    """The entry point of ``stage`` in the program of a pipeline description, or None where it has no such stage."""
+    found = description.program.description.stage(stage)
+    return None if found is None else found.entry
 
 
 @pytest.mark.usefixtures('webgpu_is_available')
@@ -349,7 +355,7 @@ class TestPipelinesAreMadeForWhatTheirDrawsRead:
             webgpu_pass(context)._pipelines.clear()
             drawn_image(context)
         return {description.constants['FEATURES'] for description in made
-                if description.fragment_entry in ('fragment_main', 'fragment_instanced')}
+                if entry_of(description, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_instanced')}
 
     def test_a_plain_scene_is_drawn_with_none(self):
         assert self.lit_features([seen_from_six(), emissive_ball()]) == {0}

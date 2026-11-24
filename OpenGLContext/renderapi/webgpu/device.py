@@ -22,7 +22,8 @@ import numpy as np
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BlendFactor, BufferUsage, CompareFunction, DepthState, ShaderStages, TextureUsage,
+    BindingKind, BindingLayout, BlendFactor, BufferUsage, CompareFunction, ComputePipelineDescription, DepthState,
+    IndexFormat, PipelineDescription, PrimitiveTopology, Program, ShaderStage, ShaderStages, TextureFormat, TextureUsage,
 )
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,10 @@ _BINDING_ENTRY: dict[BindingKind, tuple[str, dict[str, Any]]] = {
 _VIEW_DIMENSION = {kind: entry['view_dimension'] for kind, (key, entry) in _BINDING_ENTRY.items() if key == 'texture'}
 _STAGE_NAMES = ((ShaderStages.VERTEX, 'VERTEX'), (ShaderStages.FRAGMENT, 'FRAGMENT'), (ShaderStages.COMPUTE, 'COMPUTE'))
 _STAGE_FLAGS: dict[ShaderStages, int] = {}
+#: The texture formats of the interface that WebGPU has no name for: it has no 3-channel formats.
+_NO_FORMAT = (TextureFormat.RGB8_UNORM, TextureFormat.RGB16_FLOAT)
+#: The topologies of the interface that WebGPU has none of.
+_NO_TOPOLOGY = (PrimitiveTopology.LINE_LOOP, PrimitiveTopology.TRIANGLE_FAN, PrimitiveTopology.PATCH_LIST)
 
 
 #: The per-stage limit on sampled textures that the lit surface's bind groups need beyond the 16 each WebGPU guarantees: the maps of a
@@ -247,7 +252,7 @@ class _Buffer(rhi.Buffer):
 
 class _Texture(rhi.Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
-                 width: int, height: int, format: str, layers: int = 0, mip_levels: int = 1,
+                 width: int, height: int, format: TextureFormat, layers: int = 0, mip_levels: int = 1,
                  cube: bool = False, depth: int = 0) -> None:
         self._device = device
         self.wgpu = wgpu_texture
@@ -324,13 +329,13 @@ class _Texture(rhi.Texture):
         if not 0 <= layer < max(self.layers, self.depth, 1):
             raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(self.layers, self.depth, 1)))
         height, width, channels = array.shape
-        pixel = rhi.bytes_per_pixel(self.format)
+        pixel = self.format.texel_bytes
         level_width, level_height = max(self.width >> level, 1), max(self.height >> level, 1)
         if channels * array.dtype.itemsize != pixel or x < 0 or y < 0 \
                 or x + width > level_width or y + height > level_height:
             raise ValueError('an array of shape %s written at (%d, %d) goes past the %dx%d texture '
                              'or does not match its %s texels'
-                             % (array.shape, x, y, level_width, level_height, self.format))
+                             % (array.shape, x, y, level_width, level_height, self.format.value))
         self._device.wgpu.queue.write_texture(
             {'texture': self.wgpu, 'origin': (x, y, layer), 'mip_level': level},
             array,
@@ -388,9 +393,9 @@ class _RenderPass(rhi.RenderPassEncoder):
         assert isinstance(buffer, _Buffer)
         self._pass.set_vertex_buffer(slot, buffer.wgpu)
 
-    def set_index_buffer(self, buffer: rhi.Buffer, format: str = 'uint32') -> None:
+    def set_index_buffer(self, buffer: rhi.Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, _Buffer)
-        self._pass.set_index_buffer(buffer.wgpu, format)
+        self._pass.set_index_buffer(buffer.wgpu, 'uint16' if format is IndexFormat.UINT16 else 'uint32')
 
     def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
              first_vertex: int = 0) -> None:
@@ -409,13 +414,14 @@ class _RenderPass(rhi.RenderPassEncoder):
             self._pass.draw_indirect(buffer.wgpu, offset)
 
 
-def _dtype_of(format: str) -> Any:
+def _dtype_of(format: TextureFormat) -> Any:
     """The NumPy type a texel of ``format`` reads as."""
-    if format.endswith(('unorm', 'unorm-srgb')):
+    name = format.value
+    if name.endswith(('unorm', 'unorm-srgb')):
         return np.uint8
-    if format.endswith('16float'):
+    if name.endswith('16float'):
         return np.float16
-    if format.endswith('uint'):
+    if name.endswith('uint'):
         return np.uint32
     return np.float32
 
@@ -433,7 +439,7 @@ def _transferred(promise: Any) -> bool:
 class _Readback(rhi.Readback):
     """Single texels copied into a pooled staging buffer, mapped for reading once the frame is submitted."""
 
-    def __init__(self, device: 'WebGPUDevice', buffer: Any, reads: list[tuple[str, int]]) -> None:
+    def __init__(self, device: 'WebGPUDevice', buffer: Any, reads: list[tuple[TextureFormat, int]]) -> None:
         self._device = device
         self._buffer: Optional[Any] = buffer
         #: The format and texel count of each read, in the order of the copies.
@@ -568,11 +574,11 @@ class _Frame(rhi.Frame):
         total = sum(4 * len(points) for _texture, points in reads)
         buffer = self._device.take_readback(max(total, 4))
         at = 0
-        described: list[tuple[str, int]] = []
+        described: list[tuple[TextureFormat, int]] = []
         for texture, points in reads:
             assert isinstance(texture, _Texture)
-            if rhi.bytes_per_pixel(texture.format) != 4:
-                raise ValueError('a texel of %s is not 4 bytes, which a readback takes' % (texture.format,))
+            if texture.format.texel_bytes != 4:
+                raise ValueError('a texel of %s is not 4 bytes, which a readback takes' % (texture.format.value,))
             for x, y in points:
                 if not (0 <= x < texture.width and 0 <= y < texture.height):
                     raise ValueError('the texel (%d, %d) is not in a %dx%d texture' % (x, y, texture.width, texture.height))
@@ -602,7 +608,7 @@ class _Frame(rhi.Frame):
                      source_level: int = 0, destination_level: int = 0) -> None:
         assert isinstance(source, _Texture) and isinstance(destination, _Texture)
         if source.format != destination.format:
-            raise ValueError('a copy needs the same format: %s to %s' % (source.format, destination.format))
+            raise ValueError('a copy needs the same format: %s to %s' % (source.format.value, destination.format.value))
         for texture, (x, y), level in ((source, source_origin, source_level), (destination, destination_origin, destination_level)):
             if x < 0 or y < 0 or x + width > max(texture.width >> level, 1) or y + height > max(texture.height >> level, 1):
                 raise ValueError('a %dx%d copy at (%d, %d) is outside the %dx%d level'
@@ -800,7 +806,7 @@ class WebGPUDevice(rhi.Device):
             _OPEN.add(self)
         #: The shader modules made so far, by source: a module holds every entry point, so pipelines of one source share one.
         self._modules: dict[str, Any] = {}
-        self._renderable: dict[str, bool] = {}
+        self._renderable: dict[TextureFormat, bool] = {}
         self._readback_pool: list[Any] = []
         log.info('WebGPU device on %s', self.description)
 
@@ -814,13 +820,13 @@ class WebGPUDevice(rhi.Device):
             raise rhi.DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
         return cls(choose_adapter(adapters, prefer, environ))
 
-    def can_render_to(self, format: str) -> bool:
+    def can_render_to(self, format: TextureFormat) -> bool:
         """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver determines it."""
         if format not in self._renderable:
             try:
                 self.create_texture(1, 1, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
             except Exception as err:  # noqa: BLE001 wgpu raises its own validation error types for a format the driver cannot render to
-                log.debug('%s cannot render to %s: %s', self.description, format, err)
+                log.debug('%s cannot render to %s: %s', self.description, format.value, err)
                 self._renderable[format] = False
             else:
                 self._renderable[format] = True
@@ -864,7 +870,7 @@ class WebGPUDevice(rhi.Device):
         size = size + (-size) % 4
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
-    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
+    def create_texture(self, width: int, height: int, format: TextureFormat, usage: TextureUsage,
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> rhi.Texture:
         self._alive()
         if cube and (layers < 6 or layers % 6):
@@ -872,10 +878,12 @@ class WebGPUDevice(rhi.Device):
         if depth and (layers or cube or mip_levels != 1):
             raise ValueError('a 3D texture has one mip level and no layers')
         flags = _texture_flags(usage)
+        if format in _NO_FORMAT:
+            raise rhi.DeviceUnavailable('WebGPU has no %s texture format' % (format.value,))
         if not 1 <= mip_levels <= max(width, height).bit_length():
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         allocated = gl_layers(layers, cube) if self.opengl else layers
-        texture = self.wgpu.create_texture(size=(width, height, max(allocated, depth, 1)), format=format, usage=flags,
+        texture = self.wgpu.create_texture(size=(width, height, max(allocated, depth, 1)), format=format.value, usage=flags,
                                            mip_level_count=mip_levels, dimension='3d' if depth else '2d')
         return _Texture(self, texture, width, height, format, layers, mip_levels, cube, depth)
 
@@ -929,20 +937,41 @@ class WebGPUDevice(rhi.Device):
             module = self._modules[code] = self.wgpu.create_shader_module(code=code, label=label)
         return module
 
-    def create_compute_pipeline(self, description: rhi.ComputePipelineDescription) -> rhi.Pipeline:
+    def _stage(self, program: Program, stage: ShaderStage) -> Optional[tuple[Any, str]]:
+        """The module and the entry point of ``stage`` of ``program``, or None where the program has no such stage."""
+        found = program.description.stage(stage)
+        if found is None:
+            return None
+        return self.shader_module(found.text, program.description.label), found.entry
+
+    def create_compute_pipeline(self, description: ComputePipelineDescription) -> rhi.Pipeline:
         self._alive()
-        module = self.shader_module(description.shader, description.label)
+        stage = self._stage(description.program, ShaderStage.COMPUTE)
+        assert stage is not None
+        module, entry = stage
         group_layouts = self._group_layouts(description.bind_groups)
-        compute: dict[str, Any] = {'module': module, 'entry_point': description.entry}
+        compute: dict[str, Any] = {'module': module, 'entry_point': entry}
         if description.constants:
             compute['constants'] = dict(description.constants)
         pipeline = self.wgpu.create_compute_pipeline(
             layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
         return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
 
-    def create_pipeline(self, description: rhi.PipelineDescription) -> rhi.Pipeline:
+    def create_pipeline(self, description: PipelineDescription) -> rhi.Pipeline:
         self._alive()
-        module = self.shader_module(description.shader, description.label)
+        if description.topology in _NO_TOPOLOGY:
+            raise rhi.DeviceUnavailable('WebGPU has no %s topology' % (description.topology.value,))
+        if description.samples != 1:
+            raise rhi.DeviceUnavailable('this WebGPU device draws one sample a pixel, not %d' % (description.samples,))
+        program = description.program
+        for unsupported in (ShaderStage.GEOMETRY, ShaderStage.TESS_CONTROL, ShaderStage.TESS_EVALUATION, ShaderStage.COMPUTE):
+            if program.description.stage(unsupported) is not None:
+                raise rhi.DeviceUnavailable('a WebGPU draw has a vertex and a fragment stage, not %s' % (unsupported.value,))
+        shading = self._stage(program, ShaderStage.VERTEX)
+        if shading is None:
+            raise ValueError('a pipeline needs a program with a vertex stage')
+        module, vertex_entry = shading
+        fragment_stage = self._stage(program, ShaderStage.FRAGMENT)
         group_layouts = self._group_layouts(description.bind_groups)
         layout = self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts)
         buffers = [
@@ -956,50 +985,45 @@ class WebGPUDevice(rhi.Device):
             }
             for vertex_layout in description.vertex_layouts
         ]
-        targets: list[dict[str, Any]] = []
-        target: dict[str, Any] = {'format': description.color_format}
-        extras: list[dict[str, Any]] = [{'format': name} for name in description.extra_color_formats]
+        targets: list[dict[str, Any]] = [{'format': name.value} for name in description.color_formats]
         if description.blend is not None:
             blend = description.blend
             for factor in (blend.source, blend.destination, blend.alpha_source, blend.alpha_destination):
                 if factor in _NO_FACTOR:
                     raise rhi.DeviceUnavailable('WebGPU has no %s blend factor' % (factor.value,))
-            target['blend'] = {
-                'color': {'src_factor': blend.source.value, 'dst_factor': blend.destination.value,
-                          'operation': blend.operation.value},
-                'alpha': {'src_factor': blend.alpha_source.value, 'dst_factor': blend.alpha_destination.value,
-                          'operation': blend.alpha_operation.value},
-            }
-            for extra in extras:
-                extra['blend'] = target['blend']
+            for target in targets:
+                target['blend'] = {
+                    'color': {'src_factor': blend.source.value, 'dst_factor': blend.destination.value,
+                              'operation': blend.operation.value},
+                    'alpha': {'src_factor': blend.alpha_source.value, 'dst_factor': blend.alpha_destination.value,
+                              'operation': blend.alpha_operation.value},
+                }
         depth_stencil = None
         if description.depth_format is not None:
             state = description.depth or DepthState(write=False, compare=CompareFunction.ALWAYS)
             if state.bias != int(state.bias):
                 raise rhi.DeviceUnavailable('WebGPU offsets depth by a whole number of steps, not %r' % (state.bias,))
             depth_stencil = {
-                'format': description.depth_format,
+                'format': description.depth_format.value,
                 'depth_write_enabled': state.write,
                 'depth_compare': state.compare.value,
                 'depth_bias': int(state.bias),
                 'depth_bias_slope_scale': state.slope_bias,
             }
-        vertex: dict[str, Any] = {'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers}
+        vertex: dict[str, Any] = {'module': module, 'entry_point': vertex_entry, 'buffers': buffers}
         if description.constants:
             vertex['constants'] = dict(description.constants)
         fragment = None
-        if description.fragment_entry is not None:
-            # A fragment stage that only discards writes no colour.
-            if description.color_format is not None:
-                targets.extend([target, *extras])
-            fragment = {'module': module, 'entry_point': description.fragment_entry, 'targets': targets}
+        if fragment_stage is not None:
+            # A fragment stage that only discards has no colour target.
+            fragment = {'module': fragment_stage[0], 'entry_point': fragment_stage[1], 'targets': targets}
             if description.constants:
                 fragment['constants'] = dict(description.constants)
         pipeline = self.wgpu.create_render_pipeline(
             layout=layout,
             vertex=vertex,
-            primitive={'topology': description.topology, 'cull_mode': description.cull,
-                       'front_face': description.front_face},
+            primitive={'topology': description.topology.value, 'cull_mode': description.cull.value,
+                       'front_face': description.front_face.value},
             depth_stencil=depth_stencil,
             multisample={'count': 1},
             fragment=fragment,
@@ -1061,7 +1085,7 @@ class WebGPUDevice(rhi.Device):
             timer.start()
         frame.timers = []
 
-    def wrap_texture(self, texture: Any, width: int, height: int, format: str) -> rhi.Texture:
+    def wrap_texture(self, texture: Any, width: int, height: int, format: TextureFormat) -> rhi.Texture:
         """A texture some other object owns (a surface's) as a render target of this device.
 
         The wrapper does not own the texture: it is used for the one frame it was acquired for.
@@ -1086,7 +1110,7 @@ class WebGPUDevice(rhi.Device):
     def stamp_target(self) -> '_Texture':
         """The one texel an empty pass that writes a timestamp has as its attachment."""
         if self._stamp_target is None:
-            made = self.create_texture(1, 1, 'rgba8unorm', TextureUsage.RENDER)
+            made = self.create_texture(1, 1, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER)
             assert isinstance(made, _Texture)
             self._stamp_target = made
         return self._stamp_target
@@ -1118,7 +1142,7 @@ class WebGPUDevice(rhi.Device):
             raise ValueError('mip level %d is not in a texture of %d levels' % (level, texture.mip_levels))
         if not 0 <= layer < max(texture.layers, 1):
             raise ValueError('layer %d is not in a texture of %d layers' % (layer, max(texture.layers, 1)))
-        pixel = rhi.bytes_per_pixel(texture.format)
+        pixel = texture.format.texel_bytes
         level_width, level_height = max(texture.width >> level, 1), max(texture.height >> level, 1)
         x, y, width, height = (0, 0, level_width, level_height) if region is None else region
         if x < 0 or y < 0 or width < 1 or height < 1 or x + width > level_width or y + height > level_height:

@@ -17,7 +17,9 @@ from typing import Any, Optional
 
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, PipelineDescription, ShaderStages, SourceProgram, TextureFormat,
+)
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +31,7 @@ _WAITING = ('fifo', 'mailbox')
 _FREE = ('immediate', 'mailbox', 'fifo')
 
 
-def choose_format(supported: Sequence[str], rendered: str = 'rgba8unorm') -> str:
+def choose_format(supported: Sequence[TextureFormat], rendered: TextureFormat = TextureFormat.RGBA8_UNORM) -> TextureFormat:
     """The surface format a frame drawn in ``rendered`` is presented in, of the ``supported`` ones.
 
     The frame holds display values, so a format that does not encode what is written to it comes first:
@@ -39,10 +41,10 @@ def choose_format(supported: Sequence[str], rendered: str = 'rgba8unorm') -> str
     """
     if not supported:
         raise ValueError('the surface supports no format')
-    for wanted in (rendered, 'bgra8unorm'):
+    for wanted in (rendered, TextureFormat.BGRA8_UNORM):
         if wanted in supported:
             return wanted
-    plain = [name for name in supported if not name.endswith('srgb')]
+    plain = [name for name in supported if not name.is_srgb]
     return plain[0] if plain else supported[0]
 
 
@@ -95,7 +97,7 @@ class Presenter:
     #: Frames in a row that get no texture before the error is raised: a resize or a lost surface is over in one or two.
     GIVE_UP = 10
 
-    def __init__(self, device: rhi.Device, surface: rhi.Surface, rendered: str = 'rgba8unorm',
+    def __init__(self, device: rhi.Device, surface: rhi.Surface, rendered: TextureFormat = TextureFormat.RGBA8_UNORM,
                  vsync: bool = True) -> None:
         self.device = device
         self.surface = surface
@@ -114,7 +116,7 @@ class Presenter:
     @property
     def decodes(self) -> bool:
         """Whether the copy takes display values to linear light, because the surface's format encodes them."""
-        return self.format.endswith('srgb')
+        return self.format.is_srgb
 
     def configure(self, size: tuple[int, int]) -> bool:
         """Configure the surface at ``size``; False, and nothing done, where a side is 0."""
@@ -187,11 +189,7 @@ class Presenter:
     def pipeline(self) -> rhi.Pipeline:
         """The pipeline of the copy into this surface's format, made on first use."""
         if self._pipeline is None:
-            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=wgsl_source(self.SHADER), vertex_entry='present_vertex',
-                fragment_entry='present_srgb_fragment' if self.decodes else 'present_fragment',
-                bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),),
-                color_format=self.format))
+            self._pipeline = self.device.create_pipeline(PipelineDescription(program=SourceProgram.of(wgsl_source(self.SHADER), 'present_vertex', 'present_srgb_fragment' if self.decodes else 'present_fragment'), bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),), color_formats=(self.format,)))
         return self._pipeline
 
     def close(self) -> None:

@@ -13,7 +13,7 @@ import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, ShaderStages, TextureUsage
+from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 
 
 def textures_of(groups):
@@ -138,11 +138,11 @@ class TestTheLayersOfAnOpenGLTexture:
     def test_an_opengl_device_makes_the_arrays_it_reads_as_arrays(self):
         device = a_device_on('opengl')
         try:
-            made = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
+            made = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             assert made.layers == 1 and made.wgpu.size[2] == 2
-            cubes = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=6, cube=True)
+            cubes = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=6, cube=True)
             assert cubes.layers == 6 and cubes.wgpu.size[2] == 12
-            plain = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+            plain = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             assert plain.wgpu.size[2] == 1
         finally:
             device.close()
@@ -150,7 +150,7 @@ class TestTheLayersOfAnOpenGLTexture:
     def test_a_vulkan_device_makes_the_layers_it_was_asked_for(self):
         device = a_device_on('vulkan')
         try:
-            made = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
+            made = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             assert made.wgpu.size[2] == 1
         finally:
             device.close()
@@ -194,7 +194,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
         return picture, [record.getMessage() for record in caplog.records if record.levelname == 'WARNING']
 
     def test_scattering_without_a_float_target_is_drawn_without_the_scatter(self, limited, caplog):
-        limited(unrenderable=('rgba32float',))
+        limited(unrenderable=(TextureFormat.RGBA32_FLOAT,))
         _picture, warnings = self.draw('two spheres that scatter', caplog)
         assert sum('cannot render to rgba32float' in each for each in warnings) == 1
 
@@ -229,7 +229,7 @@ class TestADeviceThatLacksWhatTheScenesAskFor:
     def test_a_click_on_a_device_that_cannot_make_the_pick_targets_finds_nothing(self, limited, caplog):
         from tests.unit import webgpu_picks, webgpu_scenes as scenes
 
-        limited(unrenderable=('r32float',))
+        limited(unrenderable=(TextureFormat.R32_FLOAT,))
         caplog.set_level('WARNING')
         found = webgpu_picks.picked('webgpu', scenes.PICK_SCENES['a row of shapes'](), points=[(48, 48)], webgpuAdapter='software:vulkan')
         assert found == {(48, 48): (None, 1.0)}

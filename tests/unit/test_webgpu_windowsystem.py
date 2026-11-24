@@ -6,7 +6,7 @@ import pytest
 from OpenGLContext import windowsystem
 from OpenGLContext.context import Context
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BufferUsage, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -84,7 +84,7 @@ def test_the_window_system_owns_a_device_and_targets(context):
     system = context.windowsystem
     assert system.device.api == 'webgpu'
     assert (system.color.width, system.color.height) == (32, 24)
-    assert system.depth.format == 'depth24plus'
+    assert system.depth.format == TextureFormat.DEPTH24
 
 
 def test_releasing_closes_the_device(context):

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuoit as oit
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
@@ -41,12 +41,12 @@ def device():
 
 
 class TestTheComposite:
-    def composed(self, device, accumulated, weights, base=(0.0, 0.0, 1.0, 1.0), format_='rgba16float'):
+    def composed(self, device, accumulated, weights, base=(0.0, 0.0, 1.0, 1.0), format_=TextureFormat.RGBA16_FLOAT):
         targets = oit.Targets(device, 2, 2)
         targets.accumulated.write(np.full((2, 2, 4), accumulated, np.float16))
         targets.weights.write(np.full((2, 2, 1), weights, np.float16))
         color = device.create_texture(2, 2, format_, TextureUsage.RENDER | TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
-        color.write(np.full((2, 2, 4), base, np.float16 if format_ == 'rgba16float' else np.uint8))
+        color.write(np.full((2, 2, 4), base, np.float16 if format_ == TextureFormat.RGBA16_FLOAT else np.uint8))
         frame = device.begin_frame()
         targets.compose(frame, color)
         device.submit(frame)
@@ -69,13 +69,13 @@ class TestTheComposite:
         assert got[3] == pytest.approx(1.0)
 
     def test_the_composite_is_laid_over_a_frame_of_eight_bit_channels_too(self, device):
-        got = self.composed(device, (1 * 0.5 * 4, 0, 0, 0.5), 0.5 * 4, base=(0, 0, 255, 255), format_='rgba8unorm')
+        got = self.composed(device, (1 * 0.5 * 4, 0, 0, 0.5), 0.5 * 4, base=(0, 0, 255, 255), format_=TextureFormat.RGBA8_UNORM)
         assert got.tolist()[:2] == [128, 0] and got[2] in (127, 128) and got[3] == 255
 
     def test_a_pipeline_is_made_once_for_each_colour_format(self, device):
         targets = oit.Targets(device, 2, 2)
-        assert targets.pipeline('rgba8unorm') is targets.pipeline('rgba8unorm')
-        assert targets.pipeline('rgba8unorm') is not targets.pipeline('rgba16float')
+        assert targets.pipeline(TextureFormat.RGBA8_UNORM) is targets.pipeline(TextureFormat.RGBA8_UNORM)
+        assert targets.pipeline(TextureFormat.RGBA8_UNORM) is not targets.pipeline(TextureFormat.RGBA16_FLOAT)
 
 
 @pytest.fixture(autouse=True)

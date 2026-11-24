@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpupass
-from OpenGLContext.render.device import BindingKind, ShaderStages, TextureUsage
+from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -25,7 +25,7 @@ class TestASubmitThatFails:
         timer = device.create_timer()
         if timer is None:
             pytest.skip('the adapter has no timestamp queries')
-        target = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        target = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         frame.stamp(timer, 0)
         with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0)):
@@ -48,7 +48,7 @@ class TestASubmitThatFails:
         assert again.reading == 1
 
     def test_the_staging_buffer_of_a_read_goes_back_to_the_pool(self, device, monkeypatch):
-        target = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        target = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None, clear=(1.0, 0.0, 0.0, 1.0)):
             pass

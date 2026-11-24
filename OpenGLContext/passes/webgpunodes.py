@@ -26,7 +26,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BufferUsage, TextureFormat
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
@@ -74,15 +74,15 @@ def drawer_class_of(cls: type) -> Optional[type]:
 class NodeTarget:
     """The formats of the render pass a node draw is recorded into; ``color_format`` is None for a shadow map's depth pass."""
 
-    color_format: Optional[str]
-    depth_format: str
+    color_format: Optional[TextureFormat]
+    depth_format: TextureFormat
     shadow: bool = False
     #: The pass's depth texture where the pass binds it read-only (:attr:`NodeDraw.reads_depth`), else None.
     depth: Optional[rhi.Texture] = None
     #: Whether the pass is the pick's, which draws an id into ``color_format`` and a window depth into ``extra_formats``, tested
     #: against ``depth_format``; its ``depth`` is then the colour pass's depth buffer, sampled.
     pick: bool = False
-    extra_formats: tuple[str, ...] = ()
+    extra_formats: tuple[TextureFormat, ...] = ()
 
 
 @dataclass

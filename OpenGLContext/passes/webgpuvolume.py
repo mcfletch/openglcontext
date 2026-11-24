@@ -24,7 +24,7 @@ from OpenGLContext.passes import volumemath, volumewgsl, webgpunodes, webgpuscen
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
     BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
-    TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.render.uniforms import UniformValues
@@ -133,7 +133,7 @@ class VolumeDrawer(NodeDrawer):
         """``(depth, height, width, channels)`` uint8 voxels as a 3D RGBA texture, a luminance volume as (L, L, L, 1)."""
         rgba = np.stack([webgpuscene.rgba_of(each) for each in data])
         depth, height, width = rgba.shape[:3]
-        made = self.device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
+        made = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         return made
@@ -141,7 +141,7 @@ class VolumeDrawer(NodeDrawer):
     def stand_in(self) -> rhi.Texture:
         """A depth texture for a pass that does not hold the frame's depth, which the march does not read."""
         if self._no_depth is None:
-            self._no_depth = self.device.create_texture(1, 1, 'depth24plus', TextureUsage.SAMPLED | TextureUsage.RENDER)
+            self._no_depth = self.device.create_texture(1, 1, TextureFormat.DEPTH24, TextureUsage.SAMPLED | TextureUsage.RENDER)
         return self._no_depth
 
     def textures(self, plan: volumestyles.Plan) -> Optional[list[_Held]]:

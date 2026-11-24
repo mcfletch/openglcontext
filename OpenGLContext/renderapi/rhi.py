@@ -14,117 +14,24 @@ not written against this interface.
 from __future__ import annotations
 
 import abc
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
 
 from OpenGLContext.render.device import (
-    BindingLayout, BlendState, BufferUsage, DepthState, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage, VertexLayout,
+    BufferUsage, ComputePipelineDescription, DeviceClosed, DeviceUnavailable, IndexFormat, PipelineDescription, SurfaceLost,
+    TextureFormat, TextureUsage,
 )
 
 __all__ = [
     'BindGroup', 'Buffer', 'BufferBinding',
     'Device', 'DeviceClosed', 'DeviceUnavailable',
-    'ComputePassEncoder', 'ComputePipelineDescription', 'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
+    'ComputePassEncoder', 'Frame', 'GpuTimer', 'Pipeline', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding',
-    'bytes_per_pixel',
 ]
-
-
-#: Bytes a pixel of each texture format takes.  Only ``depth32float`` of the depth formats
-#: is readable and has an entry.
-_PIXEL_BYTES = {
-    'r8unorm': 1,
-    'rg8unorm': 2,
-    'rgba8unorm': 4,
-    'rgba8unorm-srgb': 4,
-    'bgra8unorm': 4,
-    'bgra8unorm-srgb': 4,
-    'r16float': 2,
-    'rg16float': 4,
-    'rgba16float': 8,
-    'r32float': 4,
-    'rg32float': 8,
-    'rgba32float': 16,
-    'r32uint': 4,
-    'depth32float': 4,
-}
-
-
-def bytes_per_pixel(format: str) -> int:
-    """The bytes one pixel of a colour ``format`` takes; ``ValueError`` for one not listed."""
-    try:
-        return _PIXEL_BYTES[format]
-    except KeyError:
-        raise ValueError('no pixel size is known for the texture format %r' % (format,)) from None
-
-
-_TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
-_CULLS = ('none', 'front', 'back')
-
-
-@dataclass(frozen=True)
-class PipelineDescription:
-    """Everything a draw fixes before it starts: shaders, vertex inputs, state, targets.
-
-    ``shader`` is the source of one module holding both entry points, in the
-    language the device takes (WGSL for WebGPU).  A pipeline with a
-    ``color_format`` of ``None`` writes depth only, and has a ``fragment_entry`` where its fragments may be discarded.  ``bind_groups`` declares each
-    group's slots, in group order, so the layout does not depend on which of
-    them an entry point happens to read.  ``color_format`` and ``depth_format``
-    are the formats of the render pass the pipeline is used in; a
-    ``depth_format`` of ``None`` is a pass with no depth buffer.  The pipeline writes
-    ``color_format`` and ``extra_color_formats`` as its pass's colour targets, in that order.
-    """
-
-    shader: str
-    vertex_entry: str
-    fragment_entry: Optional[str]
-    vertex_layouts: Sequence[VertexLayout] = ()
-    bind_groups: Sequence[Sequence[BindingLayout]] = ()
-    topology: str = 'triangle-list'
-    cull: str = 'none'
-    front_face: str = 'ccw'
-    blend: Optional[BlendState] = None
-    depth: Optional[DepthState] = None
-    color_format: Optional[str] = 'rgba8unorm'
-    depth_format: Optional[str] = None
-    #: The formats of further colour targets, which the fragment entry writes to locations 1 and up
-    #: and which blend as the first does.
-    extra_color_formats: Sequence[str] = ()
-    #: The values of the shader's pipeline-overridable constants (WGSL ``override``), by name.  The fragment stage is
-    #: compiled with them, so a branch on one that is not taken costs the draw nothing.
-    constants: Mapping[str, float] = field(default_factory=dict)
-    #: Names the shader module in a compile error: the files it joins and the line each starts at.
-    label: str = ''
-
-    def __post_init__(self) -> None:
-        if self.topology not in _TOPOLOGIES:
-            raise ValueError('topology %r is not one of %s'
-                             % (self.topology, ', '.join(map(repr, _TOPOLOGIES))))
-        if self.cull not in _CULLS:
-            raise ValueError('cull mode %r is not one of %s'
-                             % (self.cull, ', '.join(map(repr, _CULLS))))
-        if self.front_face not in ('ccw', 'cw'):
-            raise ValueError("front_face %r is not 'ccw' or 'cw'" % (self.front_face,))
-
-
-@dataclass(frozen=True)
-class ComputePipelineDescription:
-    """A compute shader's pipeline: the module's ``entry`` point and the slots of each bind group.
-
-    ``constants`` are the values of the shader's pipeline-overridable constants (WGSL ``override``), by name.
-    ``label`` names the shader module in a compile error.
-    """
-
-    shader: str
-    entry: str
-    bind_groups: Sequence[Sequence[BindingLayout]] = ()
-    constants: Mapping[str, float] = field(default_factory=dict)
-    label: str = ''
 
 
 @dataclass(frozen=True)
@@ -178,7 +85,7 @@ class Texture(abc.ABC):
 
     width: int
     height: int
-    format: str
+    format: TextureFormat
     #: The array layers, or 0 for a plain 2D texture.
     layers: int
     #: Whether a bind group presents the layers as cube maps, six to a cube, in the order +x, -x, +y, -y, +z, -z.
@@ -246,8 +153,8 @@ class RenderPassEncoder(abc.ABC):
         """Read vertex buffer ``slot`` from ``buffer``."""
 
     @abc.abstractmethod
-    def set_index_buffer(self, buffer: Buffer, format: str = 'uint32') -> None:
-        """Read indices of ``format`` (``uint16`` or ``uint32``) from ``buffer``."""
+    def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
+        """Read indices of ``format`` from ``buffer``."""
 
     @abc.abstractmethod
     def draw(self, vertex_count: int, instance_count: int = 1, first_instance: int = 0, *,
@@ -419,7 +326,7 @@ class SurfaceOccluded(RuntimeError):
 class SurfaceCapabilities:
     """What a surface can be configured with: its texture ``formats`` and the ``present_modes`` it offers."""
 
-    formats: tuple[str, ...]
+    formats: tuple[TextureFormat, ...]
     present_modes: tuple[str, ...]
 
 
@@ -437,7 +344,7 @@ class Surface(abc.ABC):
         """The formats and present modes this surface supports."""
 
     @abc.abstractmethod
-    def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
+    def configure(self, format: TextureFormat, size: tuple[int, int], present_mode: str) -> None:
         """Make the textures the surface hands out ``format``, ``size`` pixels, presented in ``present_mode``."""
 
     @abc.abstractmethod
@@ -476,7 +383,7 @@ class Device(abc.ABC):
     #: Whether a shader can read one texel of a depth texture without a sampler, which wgpu's OpenGL backend cannot.
     depth_texel_reads: bool = True
 
-    def can_render_to(self, format: str) -> bool:
+    def can_render_to(self, format: TextureFormat) -> bool:
         """Whether a texture of ``format`` can be a colour target of a pass and be sampled."""
         return True
 
@@ -489,7 +396,7 @@ class Device(abc.ABC):
         """A buffer of ``size`` bytes, or of ``data``'s size holding ``data``."""
 
     @abc.abstractmethod
-    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
+    def create_texture(self, width: int, height: int, format: TextureFormat, usage: TextureUsage,
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> Texture:
         """A 2D texture; with ``layers`` of 1 or more, an array of that many, which a bind group binds whole.
 

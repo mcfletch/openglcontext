@@ -11,12 +11,12 @@ from __future__ import annotations
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 
 __all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'SAMPLES_BYTES', 'ScatterTargets', 'empty_buffer', 'samples_block']
 
-COLOR_FORMAT = 'rgba32float'
-DEPTH_FORMAT = 'depth32float'
+COLOR_FORMAT = TextureFormat.RGBA32_FLOAT
+DEPTH_FORMAT = TextureFormat.DEPTH32_FLOAT
 #: The samples of :func:`~OpenGLContext.passes.scatter.scatter_samples` as vectors of four, then one vector of the least radius.
 SAMPLES_BYTES = 56 * 16
 

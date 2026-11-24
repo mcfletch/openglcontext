@@ -21,8 +21,8 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, PrimitiveTopology, ShaderStages, TextureUsage, VertexAttribute,
-    VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, BufferUsage, PrimitiveTopology, ShaderStages, TextureFormat, TextureUsage,
+    VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
@@ -70,7 +70,7 @@ class WebGPUFont(ShaderTextRenderer):
         image = Image.open(io.BytesIO(self._atlas_module.get_png_data())).convert('RGBA')
         texels = np.ascontiguousarray(np.array(image, dtype=np.uint8))
         self.picture = self.device.create_texture(
-            self._atlas_width, self._atlas_height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+            self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self.picture.write(texels)
         return True
 
@@ -153,7 +153,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._groups = weakref.WeakKeyDictionary()
 
     def _uploadTexture(self, width: int, height: int, data: bytes) -> Any:  # type: ignore[override]  # the GL renderer's is a static method answering a name
-        texture = self.device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
+        texture = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4))
         return texture
 
@@ -205,7 +205,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             self._batches, self._chunks, self._offset = [], [], 0
             self._frame = self._target = None
 
-    def pipeline(self, color_format: str, additive: bool) -> rhi.Pipeline:
+    def pipeline(self, color_format: TextureFormat, additive: bool) -> rhi.Pipeline:
         key = (color_format, additive)
         found = self._pipelines.get(key)
         if found is None:

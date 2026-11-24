@@ -15,15 +15,15 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, ShaderStages, TextureUsage,
+    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, ShaderStages, TextureFormat, TextureUsage,
 )
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets', 'WEIGHT_FORMAT', 'runs_of']
 
 #: The first target holds the weighted colour and the coverage; the second the sum of the weights.
-ACCUMULATED_FORMAT = 'rgba16float'
-WEIGHT_FORMAT = 'r16float'
+ACCUMULATED_FORMAT = TextureFormat.RGBA16_FLOAT
+WEIGHT_FORMAT = TextureFormat.R16_FLOAT
 #: A fragment adds its colour and weight, and takes the product of what its opacity lets through in alpha.
 ACCUMULATE_BLEND = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
 #: The composite is premultiplied: its colour is already times its coverage.
@@ -71,10 +71,10 @@ class Targets:
         self.size = (width, height)
         self.accumulated = device.create_texture(width, height, ACCUMULATED_FORMAT, usage)
         self.weights = device.create_texture(width, height, WEIGHT_FORMAT, usage)
-        self._pipelines: dict[str, rhi.Pipeline] = {}
+        self._pipelines: dict[TextureFormat, rhi.Pipeline] = {}
         self._group: Optional[rhi.BindGroup] = None
 
-    def pipeline(self, color_format: str) -> rhi.Pipeline:
+    def pipeline(self, color_format: TextureFormat) -> rhi.Pipeline:
         """The composite into a colour target of ``color_format``."""
         if color_format not in self._pipelines:
             self._pipelines[color_format] = self.device.create_pipeline(pipelines.description(
