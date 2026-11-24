@@ -25,11 +25,11 @@ from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, ShaderStages, TextureFormat,
-    TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
+    Device, Pipeline, RenderPassEncoder, SamplerBinding, ShaderStages, TextureBinding, TextureFormat, TextureUsage,
+    VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import rgba_image
 from OpenGLContext.scenegraph.particles import (
     CORNERS, DRAWS, WIDE_LINE, BLENDED_CUTOFF, MAX_FRAMES, OPAQUE_CUTOFF, SHAPES, ParticleLook, blend_factors)
@@ -63,7 +63,7 @@ def shader_source() -> str:
 class _Picture:
     """A particle texture on the device with its mip levels, and the sampler that reads it."""
 
-    def __init__(self, device: rhi.Device, texels: np.ndarray, sampler: webgpuscene.SamplerState) -> None:
+    def __init__(self, device: Device, texels: np.ndarray, sampler: webgpuscene.SamplerState) -> None:
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if sampler.mips else [texels]
         self.texture = device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
@@ -78,16 +78,16 @@ class _Picture:
 class ParticleDrawer(NodeDrawer):
     """Draws a system's living particles in one instanced draw."""
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self.ring = UniformRing(device, PARTICLE_BYTES)
         self.corners = device.create_buffer(BufferUsage.VERTEX, data=CORNERS)
-        self._rows: Optional[rhi.Buffer] = None
+        self._rows: Optional[Buffer] = None
         self._capacity = 0
         self._uploaded = -1
         self._count = 0
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: dict[tuple, BindGroup] = {}
         self._held: Any = None
         self._picture: Optional[_Picture] = None
         self._blank: Optional[_Picture] = None
@@ -179,7 +179,7 @@ class ParticleDrawer(NodeDrawer):
         return (webgpuscene.matrix_bytes(view) + webgpuscene.matrix_bytes(frame.clip) + rows.tobytes()
                 + webgpuscene.matrix_bytes(normal) + lit.tobytes() + self.clip_rows(frame, path).tobytes() + held.tobytes() + lights)
 
-    def pipeline(self, target: NodeTarget, shape: int, wide: bool, blend_name: str) -> rhi.Pipeline:
+    def pipeline(self, target: NodeTarget, shape: int, wide: bool, blend_name: str) -> Pipeline:
         factors = blend_factors(blend_name)
         key = (target.color_format, target.depth_format, shape, wide, blend_name)
         found = self._pipelines.get(key)
@@ -197,13 +197,13 @@ class ParticleDrawer(NodeDrawer):
                 depth_format=target.depth_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, buffer: rhi.Buffer, picture: _Picture) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, buffer: Buffer, picture: _Picture) -> BindGroup:
         key = (pipeline, buffer, picture)
         found = self._groups.get(key)
         if found is None:
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, buffer, size=PARTICLE_BYTES), rhi.TextureBinding(1, picture.texture),
-                rhi.SamplerBinding(2, picture.sampler)])
+                BufferBinding(0, buffer, size=PARTICLE_BYTES), TextureBinding(1, picture.texture),
+                SamplerBinding(2, picture.sampler)])
         return found
 
     def upload(self, frame: NodeFrame, rows: np.ndarray) -> None:
@@ -237,10 +237,10 @@ class ParticleDrawer(NodeDrawer):
         else:
             _primitive, first, vertices = WIDE_LINE if wide else DRAWS[shape]
         count = self._count
-        instances = cast(rhi.Buffer, self._rows)
+        instances = cast(Buffer, self._rows)
         blended = blend_factors(look.blending) is not None
 
-        def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = self.pipeline(target, shape, wide, look.blending)
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self.group(pipeline, buffer, picture), offsets=(offset,))

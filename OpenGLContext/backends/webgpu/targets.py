@@ -11,23 +11,22 @@ from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Optional
 
-from OpenGLContext.render.device import TargetIncomplete
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import Frame, RenderPassEncoder, TargetIncomplete, Texture
 
 __all__ = ['begin_pass']
 
 Rect = tuple[int, int, int, int]
 
 
-class _InRect(AbstractContextManager[rhi.RenderPassEncoder]):
+class _InRect(AbstractContextManager[RenderPassEncoder]):
     """A render pass whose viewport and scissor are ``rect``, counted from the lower left of a target ``height`` texels high."""
 
-    def __init__(self, manager: AbstractContextManager[rhi.RenderPassEncoder], height: int, rect: Rect) -> None:
+    def __init__(self, manager: AbstractContextManager[RenderPassEncoder], height: int, rect: Rect) -> None:
         self._manager = manager
         self._height = height
         self._rect = rect
 
-    def __enter__(self) -> rhi.RenderPassEncoder:
+    def __enter__(self) -> RenderPassEncoder:
         encoder = self._manager.__enter__()
         x, y, width, height = self._rect
         encoder.set_area(x, self._height - y - height, width, height)
@@ -38,7 +37,7 @@ class _InRect(AbstractContextManager[rhi.RenderPassEncoder]):
         return self._manager.__exit__(kind, error, trace)
 
 
-def _check(color: Optional[rhi.Texture], depth: Optional[rhi.Texture], extra_colors: Sequence[rhi.Texture],
+def _check(color: Optional[Texture], depth: Optional[Texture], extra_colors: Sequence[Texture],
            level: int) -> tuple[int, int]:
     """The ``(width, height)`` of the pass; ``TargetIncomplete`` where its attachments are not one size or hold the wrong kind of texel."""
     sizes = []
@@ -60,11 +59,11 @@ def _check(color: Optional[rhi.Texture], depth: Optional[rhi.Texture], extra_col
 
 
 def begin_pass(
-    frame: rhi.Frame, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None, *,
+    frame: Frame, color: Optional[Texture], depth: Optional[Texture] = None, *,
     clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), keep_depth: bool = False,
-    extra_colors: Sequence[rhi.Texture] = (), color_layer: int = 0, color_level: int = 0, depth_layer: int = 0,
+    extra_colors: Sequence[Texture] = (), color_layer: int = 0, color_level: int = 0, depth_layer: int = 0,
     rect: Optional[Rect] = None, depth_read_only: bool = False,
-) -> AbstractContextManager[rhi.RenderPassEncoder]:
+) -> AbstractContextManager[RenderPassEncoder]:
     """A render pass in ``frame`` on device textures, as a ``with`` block that yields the pass's encoder.
 
     ``clear`` None keeps the colour (every colour attachment starts as ``clear`` says), ``keep_depth`` keeps the depth, and

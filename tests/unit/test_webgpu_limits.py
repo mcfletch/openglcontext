@@ -12,8 +12,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
+from OpenGLContext.render.device import BindingKind, DeviceUnavailable, ShaderStages, TextureFormat, TextureUsage
 
 
 def textures_of(groups):
@@ -38,7 +37,7 @@ def a_device_on(backend):
     for kind in ('software', 'hardware'):
         try:
             return WebGPUDevice.create(prefer='%s:%s' % (kind, backend))
-        except rhi.DeviceUnavailable:
+        except DeviceUnavailable:
             continue
     pytest.skip('no %s adapter' % (backend,))
 
@@ -104,7 +103,7 @@ class TestTheDevicesLimit:
         assert webgpupass.layers_fit(limit) is fits
 
     def test_a_device_with_fewer_than_16_cannot_make_the_lit_pipelines(self):
-        with pytest.raises(rhi.DeviceUnavailable, match=r'16 sampled textures.*allows 15.*max-sampled-textures-per-shader-stage'):
+        with pytest.raises(DeviceUnavailable, match=r'16 sampled textures.*allows 15.*max-sampled-textures-per-shader-stage'):
             webgpupass.layers_fit(15)
 
     def test_the_device_reports_the_limit(self):

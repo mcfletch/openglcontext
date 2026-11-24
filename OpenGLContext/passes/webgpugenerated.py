@@ -19,8 +19,10 @@ from OpenGLContext.passes import shadowmath, webgpuglass, webgpuoit
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureFormat, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, Texture, TextureBinding,
+    TextureFormat, TextureUsage,
+)
 
 log = logging.getLogger(__name__)
 
@@ -68,14 +70,14 @@ class CubeTarget:
     #: The level above, as the layers of a 2D array, and the sampler that reads it.
     GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, size: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
+    def __init__(self, device: Device, size: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = size
         self.device = device
         self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True,
                                            mip_levels=webgpuglass.levels_of(size, size))
         self.depth = device.create_texture(size, size, depth_format, TextureUsage.RENDER)
         self._sampler = device.create_sampler(filter='linear', wrap='clamp')
-        self._pipeline: Optional[rhi.Pipeline] = None
+        self._pipeline: Optional[Pipeline] = None
         self._groups: dict[int, Any] = {}
         self._oit: Optional[webgpuoit.Targets] = None
 
@@ -85,7 +87,7 @@ class CubeTarget:
             self._oit = webgpuoit.Targets(self.device, self.size, self.size)
         return self._oit
 
-    def record(self, frame: rhi.Frame) -> None:
+    def record(self, frame: Frame) -> None:
         """Make the levels under level 0 of every face, after the six faces have been drawn."""
         if self.color.mip_levels < 2:
             return
@@ -97,7 +99,7 @@ class CubeTarget:
             group = self._groups.get(level)
             if group is None:
                 group = self._groups[level] = self.device.create_bind_group(self._pipeline, 0, [
-                    rhi.TextureBinding(0, self.color, levels=(level - 1, 1)), rhi.SamplerBinding(1, self._sampler)])
+                    TextureBinding(0, self.color, levels=(level - 1, 1)), SamplerBinding(1, self._sampler)])
             for face in range(6):
                 with frame.render_pass(self.color, None, color_level=level, color_layer=face) as encoder:
                     encoder.set_pipeline(self._pipeline)
@@ -113,7 +115,7 @@ class PictureTarget:
     grey picture (near is dark, far is white) with no mip levels, which is what GL's depth texture is.
     """
 
-    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
+    def __init__(self, device: Device, width: int, height: int, depth_format: TextureFormat, color_format: TextureFormat = TextureFormat.RGBA8_UNORM) -> None:
         self.size = (width, height)
         self.device = device
         self.color = device.create_texture(width, height, color_format, _USAGE)
@@ -124,8 +126,8 @@ class PictureTarget:
         #: Whether the picture has been drawn, so that its depth buffer holds a drawing's depth, and whether the grey picture is made from it.
         self.drawn = False
         self._grey_made = False
-        self._grey: Optional[rhi.Texture] = None
-        self._pipeline: Optional[rhi.Pipeline] = None
+        self._grey: Optional[Texture] = None
+        self._pipeline: Optional[Pipeline] = None
         self._group: Any = None
         self._oit: Optional[webgpuoit.Targets] = None
 
@@ -135,25 +137,25 @@ class PictureTarget:
             self._oit = webgpuoit.Targets(self.device, *self.size)
         return self._oit
 
-    def grey(self) -> rhi.Texture:
+    def grey(self) -> Texture:
         """The depth as a picture, made when it is first read."""
         if self._grey is None:
             self._grey = self.device.create_texture(self.size[0], self.size[1], DEPTH_PICTURE_FORMAT, _USAGE)
         return self._grey
 
     @property
-    def texture(self) -> rhi.Texture:
+    def texture(self) -> Texture:
         """The picture as shaders read it: the colour with its mip levels, or the depth's grey picture."""
         return self.grey() if self.depth_map else self.copy.texture
 
-    def record(self, frame: rhi.Frame) -> None:
+    def record(self, frame: Frame) -> None:
         """Make the readable copy and its levels from the picture, and the depth's picture where it is read, after the picture has been drawn."""
         self.copy.record(frame, self.color)
         self.drawn = True
         self._grey_made = False
         self.refresh(frame)
 
-    def refresh(self, frame: rhi.Frame) -> None:
+    def refresh(self, frame: Frame) -> None:
         """Make the depth's grey picture from the depth buffer, where the picture is read as the depth and the picture has not got it.
 
         A picture that is not drawn again (``update`` of ``NONE``) keeps its depth buffer, so a ``depthMap`` set after its last drawing is
@@ -172,7 +174,7 @@ class PictureTarget:
             self._pipeline = self.device.create_pipeline(pipelines.description(
                 PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
                 bind_groups=((BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),), color_format=DEPTH_PICTURE_FORMAT))
-            self._group = self.device.create_bind_group(self._pipeline, 0, [rhi.TextureBinding(2, self.depth)])
+            self._group = self.device.create_bind_group(self._pipeline, 0, [TextureBinding(2, self.depth)])
         with frame.render_pass(self.grey(), None) as encoder:
             encoder.set_pipeline(self._pipeline)
             encoder.set_bind_group(0, self._group)

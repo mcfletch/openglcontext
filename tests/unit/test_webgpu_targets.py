@@ -10,7 +10,6 @@ from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     PipelineDescription, SourceProgram, TargetIncomplete, TextureFormat, TextureUsage,
 )
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 RENDER = TextureUsage.SAMPLED | TextureUsage.RENDER | TextureUsage.COPY_SRC

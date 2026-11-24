@@ -15,9 +15,9 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, ShaderStages, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, Device, Frame, Pipeline,
+    ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
-from OpenGLContext.renderapi import rhi
 
 __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets', 'WEIGHT_FORMAT', 'runs_of']
 
@@ -64,17 +64,17 @@ class Targets:
 
     GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int) -> None:
         usage = (TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
                  | TextureUsage.COPY_DST)
         self.device = device
         self.size = (width, height)
         self.accumulated = device.create_texture(width, height, ACCUMULATED_FORMAT, usage)
         self.weights = device.create_texture(width, height, WEIGHT_FORMAT, usage)
-        self._pipelines: dict[TextureFormat, rhi.Pipeline] = {}
-        self._group: Optional[rhi.BindGroup] = None
+        self._pipelines: dict[TextureFormat, Pipeline] = {}
+        self._group: Optional[BindGroup] = None
 
-    def pipeline(self, color_format: TextureFormat) -> rhi.Pipeline:
+    def pipeline(self, color_format: TextureFormat) -> Pipeline:
         """The composite into a colour target of ``color_format``."""
         if color_format not in self._pipelines:
             self._pipelines[color_format] = self.device.create_pipeline(pipelines.description(
@@ -82,12 +82,12 @@ class Targets:
                 bind_groups=(self.GROUP,), color_format=color_format))
         return self._pipelines[color_format]
 
-    def compose(self, frame: rhi.Frame, color: rhi.Texture, layer: int = 0) -> None:
+    def compose(self, frame: Frame, color: Texture, layer: int = 0) -> None:
         """Lay the targets over ``color``, or over its layer ``layer`` (a face of a cube), which keeps what it holds."""
         pipeline = self.pipeline(color.format)
         if self._group is None:
             self._group = self.device.create_bind_group(pipeline, 0, [
-                rhi.TextureBinding(0, self.accumulated), rhi.TextureBinding(1, self.weights)])
+                TextureBinding(0, self.accumulated), TextureBinding(1, self.weights)])
         with frame.render_pass(color, None, clear=None, color_layer=layer) as encoder:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self._group)

@@ -22,8 +22,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, VertexAttribute, VertexFormat, VertexLayout
+from OpenGLContext.render.device import BufferUsage, Device, VertexAttribute, VertexFormat, VertexLayout
 
 __all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'posed_corners_stack', 'scope_joint', 'skin_digest',
            'skin_vertex_data']
@@ -181,7 +180,7 @@ class SkinPalette:
     pass fills are copied from the old buffer on the device.
     """
 
-    def __init__(self, device: rhi.Device, capacity: int = INITIAL_JOINTS) -> None:
+    def __init__(self, device: Device, capacity: int = INITIAL_JOINTS) -> None:
         self._device = device
         self.capacity = max(1, int(capacity))
         self.used = 0
@@ -201,7 +200,7 @@ class SkinPalette:
     _USAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
     @property
-    def device(self) -> rhi.Device:
+    def device(self) -> Device:
         """The device the buffer is on."""
         return self._device
 

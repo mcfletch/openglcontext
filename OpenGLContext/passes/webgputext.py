@@ -24,10 +24,10 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, PrimitiveTopology, ShaderStages, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, Device, Pipeline, PrimitiveTopology, RenderPassEncoder,
+    SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import meshdata
 from OpenGLContext.scenegraph.text import pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
@@ -85,11 +85,11 @@ def layout_quads(placed: Sequence[Placed], size: float, page_size: int
 class TextPages:
     """A device's atlas of drawn lines: where each is, and the page textures"""
 
-    def __init__(self, device: rhi.Device, page_size: int = PAGE_SIZE) -> None:
+    def __init__(self, device: Device, page_size: int = PAGE_SIZE) -> None:
         self.device = device
         self.page_size = page_size
         self.packing = SnippetAtlas(page_size)
-        self.textures: list[rhi.Texture] = []
+        self.textures: list[Texture] = []
         self._frame: Optional[int] = None
 
     def begin(self, frame: Optional[int]) -> None:
@@ -123,7 +123,7 @@ class TextPages:
         self.texture(placed.page).write(texels, x=placed.x, y=placed.y)
         return placed, box
 
-    def texture(self, page: int) -> rhi.Texture:
+    def texture(self, page: int) -> Texture:
         """The texture of ``page``, made the first time it is asked for."""
         while len(self.textures) <= page:
             made = self.device.create_texture(
@@ -184,13 +184,13 @@ class BitmapText:
     alpha blended, in the part's viewport.
     """
 
-    def __init__(self, device: rhi.Device) -> None:
+    def __init__(self, device: Device) -> None:
         self.device = device
         self.fonts: dict[int, Any] = {}
         self.ring = webgpunodes.UniformRing(device, 16)
         self._sampler = device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: dict[tuple, BindGroup] = {}
         self.vertices = webgpunodes.VertexRing(device)
 
     def font(self, height: int) -> Optional[Any]:
@@ -205,7 +205,7 @@ class BitmapText:
             found = self.fonts[height] = made
         return found
 
-    def pipeline(self, target: webgpunodes.NodeTarget) -> rhi.Pipeline:
+    def pipeline(self, target: webgpunodes.NodeTarget) -> Pipeline:
         key = (target.color_format, target.depth_format)
         found = self._pipelines.get(key)
         if found is None:
@@ -218,14 +218,14 @@ class BitmapText:
                 depth_format=target.depth_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, picture: rhi.Texture) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, picture: Texture) -> BindGroup:
         key = (pipeline, self.ring.buffer, picture)
         found = self._groups.get(key)
         if found is None:
             if len(self._groups) > 32:
                 self._groups.clear()
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, self.ring.buffer, size=16), rhi.TextureBinding(1, picture), rhi.SamplerBinding(2, self._sampler)])
+                BufferBinding(0, self.ring.buffer, size=16), TextureBinding(1, picture), SamplerBinding(2, self._sampler)])
         return found
 
     def draw(self, serial: int, font: Any, text: str, anchor: tuple[float, float], viewport: tuple[int, int],
@@ -243,7 +243,7 @@ class BitmapText:
         count = len(data)
         picture = atlas.texture
 
-        def record(encoder: rhi.RenderPassEncoder, target: webgpunodes.NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: webgpunodes.NodeTarget) -> None:
             pipeline = self.pipeline(target)
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self.group(pipeline, picture), offsets=(offset,))

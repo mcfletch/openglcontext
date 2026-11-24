@@ -22,12 +22,12 @@ from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, CompareFunction, ComputePipelineDescription, CullMode, DepthState,
-    FrontFace, ShaderStages, SourceProgram, TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
-    VertexStep,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, ComputePassEncoder,
+    ComputePipelineDescription, CullMode, DepthState, Device, FrontFace, Pipeline, RenderPassEncoder, SamplerBinding,
+    ShaderStages, SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute, VertexFormat,
+    VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
 from OpenGLContext.scenegraph.vegetation.base import LOD_FAR, LOD_NEAR
 
@@ -100,7 +100,7 @@ def cull_source() -> str:
 class _Culler:
     """The cull's pipeline and uniform blocks, which every set on a device shares."""
 
-    def __init__(self, device: rhi.Device) -> None:
+    def __init__(self, device: Device) -> None:
         self.device = device
         self.pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(cull_source(), compute='cull_rows'), (_CULL_GROUP,)))
         self.ring = UniformRing(device, CULL_BYTES)
@@ -121,10 +121,10 @@ class _Culler:
 class _Slot:
     """One draw's rows kept by the cull, and the command that counts them."""
 
-    def __init__(self, device: rhi.Device, capacity: int, fresh: np.ndarray) -> None:
+    def __init__(self, device: Device, capacity: int, fresh: np.ndarray) -> None:
         self.visible = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, size=max(capacity, INSTANCE_FLOATS * 4))
         self.command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_SRC, data=fresh)
-        self.groups: dict[Any, rhi.BindGroup] = {}
+        self.groups: dict[Any, BindGroup] = {}
 
 
 class _Rows:
@@ -165,12 +165,12 @@ class _Rows:
         group = slot.groups.get(key)
         if group is None:
             group = slot.groups[key] = self.device.create_bind_group(self.culler.pipeline, 0, [
-                rhi.BufferBinding(0, buffer, size=CULL_BYTES), rhi.BufferBinding(1, self.source),
-                rhi.BufferBinding(2, slot.visible), rhi.BufferBinding(3, slot.command)])
+                BufferBinding(0, buffer, size=CULL_BYTES), BufferBinding(1, self.source),
+                BufferBinding(2, slot.visible), BufferBinding(3, slot.command)])
         groups = (self.count + GROUP - 1) // GROUP
         pipeline = self.culler.pipeline
 
-        def dispatch(encoder: rhi.ComputePassEncoder) -> None:
+        def dispatch(encoder: ComputePassEncoder) -> None:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, group, offsets=(offset,))
             encoder.dispatch(groups)
@@ -181,7 +181,7 @@ class _Rows:
 class _Texture:
     """A vegetation picture on the device: an sRGB texture with its mip levels, and the sampler that repeats it or clamps it to its edges."""
 
-    def __init__(self, device: rhi.Device, source: Any, wrap: str = 'repeat') -> None:
+    def __init__(self, device: Device, source: Any, wrap: str = 'repeat') -> None:
         texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels)
@@ -195,7 +195,7 @@ class _Texture:
 class _Mesh:
     """Triangles on the device: vertex data of one layout and its indices, where it has them."""
 
-    def __init__(self, device: rhi.Device, vertices: np.ndarray, indices: Optional[np.ndarray]) -> None:
+    def __init__(self, device: Device, vertices: np.ndarray, indices: Optional[np.ndarray]) -> None:
         self.vertices = device.create_buffer(BufferUsage.VERTEX, data=np.ascontiguousarray(vertices, np.float32))
         self.indices = None if indices is None else device.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
         self.count = len(vertices) if indices is None else len(indices)
@@ -209,11 +209,11 @@ class _Layer(NodeDrawer):
     kind = 'mesh'
     sun_color = MESH_SUN_COLOR
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self.ring = UniformRing(device, VEG_BYTES)
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: dict[tuple, BindGroup] = {}
 
     # -- what a subclass says ------------------------------------------------------
     def sets(self) -> list[tuple[_Rows, list[tuple[_Mesh, _Texture]]]]:
@@ -242,7 +242,7 @@ class _Layer(NodeDrawer):
         return (webgpuscene.matrix_bytes(model_view) + webgpuscene.matrix_bytes(clip) + rows.tobytes()
                 + webgpunodes.display_block(frame))
 
-    def pipeline(self, target: NodeTarget, kind: str, front_face: str) -> rhi.Pipeline:
+    def pipeline(self, target: NodeTarget, kind: str, front_face: str) -> Pipeline:
         key = (kind, target.color_format, target.depth_format, front_face)
         found = self._pipelines.get(key)
         if found is None:
@@ -257,12 +257,12 @@ class _Layer(NodeDrawer):
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, buffer: rhi.Buffer, picture: _Texture) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, buffer: Buffer, picture: _Texture) -> BindGroup:
         key = (pipeline, buffer, picture)
         found = self._groups.get(key)
         if found is None:
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, buffer, size=VEG_BYTES), rhi.TextureBinding(1, picture.texture), rhi.SamplerBinding(2, picture.sampler)])
+                BufferBinding(0, buffer, size=VEG_BYTES), TextureBinding(1, picture.texture), SamplerBinding(2, picture.sampler)])
         return found
 
     # -- the draws ---------------------------------------------------------------------
@@ -292,11 +292,11 @@ class _Layer(NodeDrawer):
             draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), float(model_view[3, 2]), compute=compute))
         return draws
 
-    def recorder(self, rows: _Rows, meshes: list[tuple[_Mesh, _Texture]], slot: Optional[_Slot], buffer: rhi.Buffer, offset: int,
+    def recorder(self, rows: _Rows, meshes: list[tuple[_Mesh, _Texture]], slot: Optional[_Slot], buffer: Buffer, offset: int,
                  front: str, shadow: bool) -> Any:
         kind = 'depth' if shadow else self.kind
 
-        def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = self.pipeline(target, kind, front)
             encoder.set_pipeline(pipeline)
             instances = slot.visible if slot is not None else rows.source
@@ -332,7 +332,7 @@ class BillboardDrawer(_Layer):
     kind = 'card'
     sun_color = CARD_SUN_COLOR
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self._held: Optional[tuple] = None
         self._set: Optional[_Rows] = None
@@ -360,7 +360,7 @@ class ClumpDrawer(_Layer):
 
     kind = 'clump'
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self._held: Any = None
         self._set: Optional[_Rows] = None
@@ -392,7 +392,7 @@ class MeshDrawer(_Layer):
     kind = 'mesh'
     casts = True
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self._generation = -1
         self._species: list[tuple[list[tuple[_Mesh, _Texture]], Optional[_Rows]]] = []

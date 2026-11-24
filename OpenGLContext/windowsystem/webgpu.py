@@ -16,8 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 import numpy as np
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureFormat, TextureUsage
+from OpenGLContext.render.device import Texture, TextureFormat, TextureUsage
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.windowsystem.base import WindowSystem
 
@@ -39,8 +38,8 @@ class WebGPUTargets:
     """
 
     device: Optional[WebGPUDevice] = None
-    color: Optional[rhi.Texture] = None
-    depth: Optional[rhi.Texture] = None
+    color: Optional[Texture] = None
+    depth: Optional[Texture] = None
     size: tuple[int, int] = (0, 0)
     window: Any = None
     #: The adapter choice the device was made with, which a device made after a loss is made with too.

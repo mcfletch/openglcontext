@@ -5,8 +5,7 @@ import pytest
 
 from OpenGLContext import windowsystem
 from OpenGLContext.context import Context
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureFormat
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -91,7 +90,7 @@ def test_releasing_closes_the_device(context):
     device = context.windowsystem.device
     context.releaseWindow()
     assert not context.windowsystem.isOpen()
-    with pytest.raises(rhi.DeviceClosed):
+    with pytest.raises(DeviceClosed):
         device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
 
 

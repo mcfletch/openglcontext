@@ -2,10 +2,9 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, ComputePipelineDescription, PipelineDescription, ShaderStages,
-    SourceProgram, TextureFormat, TextureUsage,
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, DeviceUnavailable, Frame,
+    PipelineDescription, ShaderStages, SourceProgram, TextureFormat, TextureUsage,
 )
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -51,7 +50,7 @@ def test_a_compute_pass_writes_a_buffer_and_counts_in_an_atomic(device):
     counter = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, data=np.zeros(1, np.uint32))
     pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(DOUBLE, compute='double'), (GROUP,)))
     group = device.create_bind_group(pipeline, 0, [
-        rhi.BufferBinding(0, source), rhi.BufferBinding(1, result), rhi.BufferBinding(2, counter)])
+        BufferBinding(0, source), BufferBinding(1, result), BufferBinding(2, counter)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(pipeline)
@@ -72,7 +71,7 @@ fn fill() { result[0] = scale; }
     result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=4)
     pipeline = device.create_compute_pipeline(ComputePipelineDescription(
         SourceProgram.of(shader, compute='fill'), ((BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),), {'scale': 2.5}))
-    group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(1, result)])
+    group = device.create_bind_group(pipeline, 0, [BufferBinding(1, result)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(pipeline)
@@ -101,7 +100,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
     command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT, size=16)
     compute = device.create_compute_pipeline(ComputePipelineDescription(
         SourceProgram.of(shader, compute='command_writer'), ((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
-    group = device.create_bind_group(compute, 0, [rhi.BufferBinding(0, command)])
+    group = device.create_bind_group(compute, 0, [BufferBinding(0, command)])
     draw = device.create_pipeline(PipelineDescription(SourceProgram.of(shader, 'vs', 'fs'), color_formats=(TextureFormat.RGBA8_UNORM,)))
     target = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
@@ -118,7 +117,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
 
 
 def test_a_device_without_compute_says_so():
-    class Bare(rhi.Frame):
+    class Bare(Frame):
         def stamp(self, timer, index):
             pass
 
@@ -134,7 +133,7 @@ def test_a_device_without_compute_says_so():
         def render_pass(self, *arguments, **named):
             pass
 
-    with pytest.raises(rhi.DeviceUnavailable):
+    with pytest.raises(DeviceUnavailable):
         Bare().compute_pass()
 
 

@@ -20,10 +20,11 @@ from typing import Any, Iterator, Optional
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BlendFactor, BufferUsage, CompareFunction, ComputePipelineDescription, DepthState,
-    IndexFormat, PipelineDescription, PrimitiveTopology, Program, ShaderStage, ShaderStages, TextureFormat, TextureUsage,
+    BindGroup, BindingKind, BindingLayout, BlendFactor, Buffer, BufferBinding, BufferUsage, CompareFunction,
+    ComputePassEncoder, ComputePipelineDescription, DepthState, Device, DeviceClosed, DeviceUnavailable, Frame,
+    GpuTimer, IndexFormat, Pipeline, PipelineDescription, PrimitiveTopology, Program, Readback, RenderPassEncoder,
+    Sampler, SamplerBinding, ShaderStage, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 
 log = logging.getLogger(__name__)
@@ -83,7 +84,7 @@ def _wgpu() -> Any:
     try:
         import wgpu
     except ImportError as err:
-        raise rhi.DeviceUnavailable(
+        raise DeviceUnavailable(
             'WebGPU needs the wgpu package (pip install OpenGLContext[webgpu]): %s' % (err,)) from err
     return wgpu
 
@@ -158,7 +159,7 @@ def choose_adapter(
     if not pool:
         listed = '; '.join('%s (%s, %s)' % (a.info.get('device'), _info(a, 'adapter_type'), _info(a, 'backend_type'))
                            for a in adapters) or 'none'
-        raise rhi.DeviceUnavailable(
+        raise DeviceUnavailable(
             'no WebGPU adapter matches %r; adapters: %s.  Name software or hardware, a backend '
             '(vulkan, opengl, metal, d3d12) or text in a device name, joined by ":"' % (asked or 'hardware', listed))
     return pool[0]
@@ -200,7 +201,7 @@ def _usage_flags(usage: Any, table: Sequence[tuple[Any, str]], found: dict[Any, 
                 flags |= getattr(usages, name)
                 rest &= ~flag
         if rest:
-            raise rhi.DeviceUnavailable('WebGPU has no %s usage %s' % (kind, rest.name))
+            raise DeviceUnavailable('WebGPU has no %s usage %s' % (kind, rest.name))
         found[usage] = flags
     return flags
 
@@ -218,7 +219,7 @@ def _stage_flags(stages: ShaderStages) -> int:
     flags = _STAGE_FLAGS.get(stages)
     if flags is None:
         if ShaderStages.GEOMETRY in stages:
-            raise rhi.DeviceUnavailable('WebGPU has no geometry stage')
+            raise DeviceUnavailable('WebGPU has no geometry stage')
         stage = _wgpu().ShaderStage
         flags = _STAGE_FLAGS[stages] = sum(getattr(stage, name) for flag, name in _STAGE_NAMES if flag in stages)
     return flags
@@ -235,7 +236,7 @@ def _bytes_of(data: Any) -> bytes:
     return np.ascontiguousarray(data).tobytes()
 
 
-class _Buffer(rhi.Buffer):
+class _Buffer(Buffer):
     def __init__(self, device: 'WebGPUDevice', wgpu_buffer: Any, size: int) -> None:
         self._device = device
         self.wgpu = wgpu_buffer
@@ -250,7 +251,7 @@ class _Buffer(rhi.Buffer):
         self._device.wgpu.queue.write_buffer(self.wgpu, offset, payload)
 
 
-class _Texture(rhi.Texture):
+class _Texture(Texture):
     def __init__(self, device: 'WebGPUDevice', wgpu_texture: Any,
                  width: int, height: int, format: TextureFormat, layers: int = 0, mip_levels: int = 1,
                  cube: bool = False, depth: int = 0) -> None:
@@ -343,7 +344,7 @@ class _Texture(rhi.Texture):
             (width, height, 1))
 
 
-class _Pipeline(rhi.Pipeline):
+class _Pipeline(Pipeline):
     def __init__(self, wgpu_pipeline: Any, layouts: list[Any], views: list[dict[int, Optional[str]]]) -> None:
         self.wgpu = wgpu_pipeline
         self.layouts = layouts
@@ -351,15 +352,15 @@ class _Pipeline(rhi.Pipeline):
         self.views = views
 
 
-class _ComputePass(rhi.ComputePassEncoder):
+class _ComputePass(ComputePassEncoder):
     def __init__(self, encoder: Any) -> None:
         self._pass = encoder
 
-    def set_pipeline(self, pipeline: rhi.Pipeline) -> None:
+    def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _Pipeline)
         self._pass.set_pipeline(pipeline.wgpu)
 
-    def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
+    def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _BindGroupHandle)
         self._pass.set_bind_group(index, group.group, [int(o) for o in offsets])
 
@@ -367,11 +368,11 @@ class _ComputePass(rhi.ComputePassEncoder):
         self._pass.dispatch_workgroups(int(x), int(y), int(z))
 
 
-class _RenderPass(rhi.RenderPassEncoder):
+class _RenderPass(RenderPassEncoder):
     def __init__(self, encoder: Any) -> None:
         self._pass = encoder
 
-    def set_pipeline(self, pipeline: rhi.Pipeline) -> None:
+    def set_pipeline(self, pipeline: Pipeline) -> None:
         assert isinstance(pipeline, _Pipeline)
         self._pass.set_pipeline(pipeline.wgpu)
 
@@ -385,15 +386,15 @@ class _RenderPass(rhi.RenderPassEncoder):
     def set_scissor(self, x: int, y: int, width: int, height: int) -> None:
         self._pass.set_scissor_rect(int(x), int(y), int(width), int(height))
 
-    def set_bind_group(self, index: int, group: rhi.BindGroup, offsets: Sequence[int] = ()) -> None:
+    def set_bind_group(self, index: int, group: BindGroup, offsets: Sequence[int] = ()) -> None:
         assert isinstance(group, _BindGroupHandle)
         self._pass.set_bind_group(index, group.group, [int(o) for o in offsets])
 
-    def set_vertex_buffer(self, slot: int, buffer: rhi.Buffer) -> None:
+    def set_vertex_buffer(self, slot: int, buffer: Buffer) -> None:
         assert isinstance(buffer, _Buffer)
         self._pass.set_vertex_buffer(slot, buffer.wgpu)
 
-    def set_index_buffer(self, buffer: rhi.Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
+    def set_index_buffer(self, buffer: Buffer, format: IndexFormat = IndexFormat.UINT32) -> None:
         assert isinstance(buffer, _Buffer)
         self._pass.set_index_buffer(buffer.wgpu, 'uint16' if format is IndexFormat.UINT16 else 'uint32')
 
@@ -406,7 +407,7 @@ class _RenderPass(rhi.RenderPassEncoder):
         self._pass.draw_indexed(index_count, instance_count, first_index=first_index, base_vertex=base_vertex,
                                 first_instance=first_instance)
 
-    def draw_indirect(self, buffer: rhi.Buffer, offset: int = 0, indexed: bool = False) -> None:
+    def draw_indirect(self, buffer: Buffer, offset: int = 0, indexed: bool = False) -> None:
         assert isinstance(buffer, _Buffer)
         if indexed:
             self._pass.draw_indexed_indirect(buffer.wgpu, offset)
@@ -436,7 +437,7 @@ def _transferred(promise: Any) -> bool:
     return True if event is None else bool(event.is_set())
 
 
-class _Readback(rhi.Readback):
+class _Readback(Readback):
     """Single texels copied into a pooled staging buffer, mapped for reading once the frame is submitted."""
 
     def __init__(self, device: 'WebGPUDevice', buffer: Any, reads: list[tuple[TextureFormat, int]]) -> None:
@@ -483,7 +484,7 @@ class _Readback(rhi.Readback):
         self._device.pool_readback(buffer)
 
 
-class _Timer(rhi.GpuTimer):
+class _Timer(GpuTimer):
     """Two timestamps in a query set, resolved into a buffer and copied into a staging buffer that is mapped once the frame is submitted."""
 
     def __init__(self, device: 'WebGPUDevice') -> None:
@@ -537,7 +538,7 @@ class _Timer(rhi.GpuTimer):
             self.tag = self._tag
 
 
-class _Frame(rhi.Frame):
+class _Frame(Frame):
     def __init__(self, device: 'WebGPUDevice') -> None:
         self._device = device
         self.encoder = device.wgpu.create_command_encoder()
@@ -548,14 +549,14 @@ class _Frame(rhi.Frame):
         self.timers: list[_Timer] = []
 
     @contextmanager
-    def compute_pass(self) -> Iterator[rhi.ComputePassEncoder]:
+    def compute_pass(self) -> Iterator[ComputePassEncoder]:
         encoder = self.encoder.begin_compute_pass()
         try:
             yield _ComputePass(encoder)
         finally:
             encoder.end()
 
-    def stamp(self, timer: rhi.GpuTimer, index: int) -> None:
+    def stamp(self, timer: GpuTimer, index: int) -> None:
         """An empty pass on a texel of the device's own, which writes its end timestamp: the GPU reaches it after the passes recorded before it."""
         assert isinstance(timer, _Timer)
         target = self._device.stamp_target()
@@ -564,12 +565,12 @@ class _Frame(rhi.Frame):
             timestamp_writes={'query_set': timer.queries, 'end_of_pass_write_index': index})
         encoder.end()
 
-    def resolve(self, timer: rhi.GpuTimer, tag: Any = None) -> None:
+    def resolve(self, timer: GpuTimer, tag: Any = None) -> None:
         assert isinstance(timer, _Timer)
         timer.record(self.encoder, tag)
         self.timers.append(timer)
 
-    def read_texels(self, reads: Sequence[tuple[rhi.Texture, Sequence[tuple[int, int]]]]) -> rhi.Readback:
+    def read_texels(self, reads: Sequence[tuple[Texture, Sequence[tuple[int, int]]]]) -> Readback:
         self._device._alive()
         total = sum(4 * len(points) for _texture, points in reads)
         buffer = self._device.take_readback(max(total, 4))
@@ -592,7 +593,7 @@ class _Frame(rhi.Frame):
         self.readbacks.append(found)
         return found
 
-    def copy_buffer(self, source: rhi.Buffer, destination: rhi.Buffer, size: int, source_offset: int = 0,
+    def copy_buffer(self, source: Buffer, destination: Buffer, size: int, source_offset: int = 0,
                     destination_offset: int = 0) -> None:
         assert isinstance(source, _Buffer) and isinstance(destination, _Buffer)
         for buffer, offset in ((source, source_offset), (destination, destination_offset)):
@@ -603,7 +604,7 @@ class _Frame(rhi.Frame):
             raise ValueError('a buffer copy is a multiple of 4 bytes, not %d' % (size,))
         self.encoder.copy_buffer_to_buffer(source.wgpu, source_offset, destination.wgpu, destination_offset, size)
 
-    def copy_texture(self, source: rhi.Texture, destination: rhi.Texture, width: int, height: int,
+    def copy_texture(self, source: Texture, destination: Texture, width: int, height: int,
                      source_origin: tuple[int, int] = (0, 0), destination_origin: tuple[int, int] = (0, 0),
                      source_level: int = 0, destination_level: int = 0) -> None:
         assert isinstance(source, _Texture) and isinstance(destination, _Texture)
@@ -620,12 +621,12 @@ class _Frame(rhi.Frame):
 
     @contextmanager
     def render_pass(
-        self, color: Optional[rhi.Texture], depth: Optional[rhi.Texture] = None,
+        self, color: Optional[Texture], depth: Optional[Texture] = None,
         clear: Optional[Sequence[float]] = (0.0, 0.0, 0.0, 1.0), depth_layer: int = 0,
         color_layer: int = 0, color_level: int = 0, keep_depth: bool = False,
-        extra_colors: Sequence[rhi.Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
+        extra_colors: Sequence[Texture] = (), extra_clears: Sequence[Optional[Sequence[float]]] = (),
         depth_clear: float = 1.0, depth_read_only: bool = False,
-    ) -> Iterator[rhi.RenderPassEncoder]:
+    ) -> Iterator[RenderPassEncoder]:
         if color is None and depth is None:
             raise ValueError('a render pass needs a colour or a depth target')
         attachments: list[dict[str, Any]] = []
@@ -690,7 +691,7 @@ def require_attributes(thing: Any, names: Sequence[str], what: str) -> None:
     missing = [name for name in names if not hasattr(thing, name)]
     if missing:
         wgpu = _wgpu()
-        raise rhi.DeviceUnavailable(
+        raise DeviceUnavailable(
             'wgpu %s has no %s on %s, which WebGPU here reads; install %s (the webgpu extra)'
             % (getattr(wgpu, '__version__', '?'), ', '.join(missing), what, wgpu_requirement()))
 
@@ -763,7 +764,7 @@ def _watch_for_loss() -> None:
             logging.getLogger('wgpu').addHandler(_WATCH[0])
 
 
-class WebGPUDevice(rhi.Device):
+class WebGPUDevice(Device):
     """A wgpu device and its queue."""
 
     api = 'webgpu'
@@ -817,7 +818,7 @@ class WebGPUDevice(rhi.Device):
         try:
             adapters = wgpu.gpu.enumerate_adapters_sync()
         except Exception as err:  # noqa: BLE001 wgpu raises its own errors for a missing loader or driver
-            raise rhi.DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
+            raise DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
         return cls(choose_adapter(adapters, prefer, environ))
 
     def can_render_to(self, format: TextureFormat) -> bool:
@@ -834,12 +835,12 @@ class WebGPUDevice(rhi.Device):
 
     def _alive(self) -> None:
         if not self._open:
-            raise rhi.DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
+            raise DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
         if self.lost is not None:
-            raise rhi.DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self.lost))
+            raise DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self.lost))
 
     def note_lost(self, reason: str) -> None:
-        """Record that the driver took the device away; every call on it then raises :class:`~OpenGLContext.renderapi.rhi.DeviceClosed`.
+        """Record that the driver took the device away; every call on it then raises :class:`~OpenGLContext.render.device.DeviceClosed`.
 
         The reason of the first report is kept unless a later one says more than the generic one.  A device that was closed
         stays as it was.
@@ -857,7 +858,7 @@ class WebGPUDevice(rhi.Device):
             self.note_lost(next((line.strip() for line in text.splitlines() if 'lost' in line.lower()), text))
 
     # -- resources ----------------------------------------------------------
-    def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> rhi.Buffer:
+    def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> Buffer:
         self._alive()
         flags = _buffer_flags(usage)
         wgpu = _wgpu()
@@ -871,7 +872,7 @@ class WebGPUDevice(rhi.Device):
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
     def create_texture(self, width: int, height: int, format: TextureFormat, usage: TextureUsage,
-                       layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> rhi.Texture:
+                       layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> Texture:
         self._alive()
         if cube and (layers < 6 or layers % 6):
             raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
@@ -879,7 +880,7 @@ class WebGPUDevice(rhi.Device):
             raise ValueError('a 3D texture has one mip level and no layers')
         flags = _texture_flags(usage)
         if format in _NO_FORMAT:
-            raise rhi.DeviceUnavailable('WebGPU has no %s texture format' % (format.value,))
+            raise DeviceUnavailable('WebGPU has no %s texture format' % (format.value,))
         if not 1 <= mip_levels <= max(width, height).bit_length():
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         allocated = gl_layers(layers, cube) if self.opengl else layers
@@ -890,7 +891,7 @@ class WebGPUDevice(rhi.Device):
     def create_sampler(self, filter: str = 'linear', wrap: str = 'repeat',
                        compare: Optional[str] = None, *, min_filter: Optional[str] = None,
                        mipmap: Optional[str] = None, wrap_t: Optional[str] = None,
-                       mip_levels: Optional[int] = None, wrap_r: Optional[str] = None) -> rhi.Sampler:
+                       mip_levels: Optional[int] = None, wrap_r: Optional[str] = None) -> Sampler:
         self._alive()
         for name, value in (('filter', filter), ('min_filter', min_filter or filter), ('mipmap', mipmap or filter)):
             if value not in ('nearest', 'linear'):
@@ -916,7 +917,7 @@ class WebGPUDevice(rhi.Device):
             entries = []
             for slot in group:
                 if slot.kind not in _BINDING_ENTRY:
-                    raise rhi.DeviceUnavailable('WebGPU has no %s binding, only cube arrays' % (slot.kind.value,))
+                    raise DeviceUnavailable('WebGPU has no %s binding, only cube arrays' % (slot.kind.value,))
                 key, description = _BINDING_ENTRY[slot.kind]
                 entry: dict[str, Any] = {'binding': slot.index, 'visibility': _stage_flags(slot.visibility),
                                          key: dict(description)}
@@ -944,7 +945,7 @@ class WebGPUDevice(rhi.Device):
             return None
         return self.shader_module(found.text, program.description.label), found.entry
 
-    def create_compute_pipeline(self, description: ComputePipelineDescription) -> rhi.Pipeline:
+    def create_compute_pipeline(self, description: ComputePipelineDescription) -> Pipeline:
         self._alive()
         stage = self._stage(description.program, ShaderStage.COMPUTE)
         assert stage is not None
@@ -957,16 +958,16 @@ class WebGPUDevice(rhi.Device):
             layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
         return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
 
-    def create_pipeline(self, description: PipelineDescription) -> rhi.Pipeline:
+    def create_pipeline(self, description: PipelineDescription) -> Pipeline:
         self._alive()
         if description.topology in _NO_TOPOLOGY:
-            raise rhi.DeviceUnavailable('WebGPU has no %s topology' % (description.topology.value,))
+            raise DeviceUnavailable('WebGPU has no %s topology' % (description.topology.value,))
         if description.samples != 1:
-            raise rhi.DeviceUnavailable('this WebGPU device draws one sample a pixel, not %d' % (description.samples,))
+            raise DeviceUnavailable('this WebGPU device draws one sample a pixel, not %d' % (description.samples,))
         program = description.program
         for unsupported in (ShaderStage.GEOMETRY, ShaderStage.TESS_CONTROL, ShaderStage.TESS_EVALUATION, ShaderStage.COMPUTE):
             if program.description.stage(unsupported) is not None:
-                raise rhi.DeviceUnavailable('a WebGPU draw has a vertex and a fragment stage, not %s' % (unsupported.value,))
+                raise DeviceUnavailable('a WebGPU draw has a vertex and a fragment stage, not %s' % (unsupported.value,))
         shading = self._stage(program, ShaderStage.VERTEX)
         if shading is None:
             raise ValueError('a pipeline needs a program with a vertex stage')
@@ -990,7 +991,7 @@ class WebGPUDevice(rhi.Device):
             blend = description.blend
             for factor in (blend.source, blend.destination, blend.alpha_source, blend.alpha_destination):
                 if factor in _NO_FACTOR:
-                    raise rhi.DeviceUnavailable('WebGPU has no %s blend factor' % (factor.value,))
+                    raise DeviceUnavailable('WebGPU has no %s blend factor' % (factor.value,))
             for target in targets:
                 target['blend'] = {
                     'color': {'src_factor': blend.source.value, 'dst_factor': blend.destination.value,
@@ -1002,7 +1003,7 @@ class WebGPUDevice(rhi.Device):
         if description.depth_format is not None:
             state = description.depth or DepthState(write=False, compare=CompareFunction.ALWAYS)
             if state.bias != int(state.bias):
-                raise rhi.DeviceUnavailable('WebGPU offsets depth by a whole number of steps, not %r' % (state.bias,))
+                raise DeviceUnavailable('WebGPU offsets depth by a whole number of steps, not %r' % (state.bias,))
             depth_stencil = {
                 'format': description.depth_format.value,
                 'depth_write_enabled': state.write,
@@ -1030,24 +1031,24 @@ class WebGPUDevice(rhi.Device):
         )
         return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
 
-    def create_bind_group(self, pipeline: rhi.Pipeline, index: int, entries: Sequence[Any]) -> rhi.BindGroup:
+    def create_bind_group(self, pipeline: Pipeline, index: int, entries: Sequence[Any]) -> BindGroup:
         self._alive()
         assert isinstance(pipeline, _Pipeline)
         made = []
         for entry in entries:
-            if isinstance(entry, rhi.BufferBinding):
+            if isinstance(entry, BufferBinding):
                 buffer = entry.buffer
                 assert isinstance(buffer, _Buffer)
                 made.append({'binding': entry.index,
                              'resource': {'buffer': buffer.wgpu, 'offset': 0,
                                           'size': entry.size or buffer.wgpu.size}})
-            elif isinstance(entry, rhi.TextureBinding):
+            elif isinstance(entry, TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, _Texture)
                 dimension = pipeline.views[index].get(entry.index, '2d')
                 made.append({'binding': entry.index,
                              'resource': texture.view_as(dimension or texture.view_dimension(), entry.levels)})
-            elif isinstance(entry, rhi.SamplerBinding):
+            elif isinstance(entry, SamplerBinding):
                 sampler = entry.sampler
                 assert isinstance(sampler, _SamplerHandle)
                 made.append({'binding': entry.index, 'resource': sampler.wgpu})
@@ -1056,7 +1057,7 @@ class WebGPUDevice(rhi.Device):
         return _BindGroupHandle(self.wgpu.create_bind_group(layout=pipeline.layouts[index], entries=made))
 
     # -- frames ---------------------------------------------------------------
-    def begin_frame(self) -> rhi.Frame:
+    def begin_frame(self) -> Frame:
         self._alive()
         try:
             return _Frame(self)
@@ -1064,7 +1065,7 @@ class WebGPUDevice(rhi.Device):
             self._noting_loss(err)
             raise
 
-    def submit(self, frame: rhi.Frame) -> None:
+    def submit(self, frame: Frame) -> None:
         self._alive()
         assert isinstance(frame, _Frame)
         try:
@@ -1085,7 +1086,7 @@ class WebGPUDevice(rhi.Device):
             timer.start()
         frame.timers = []
 
-    def wrap_texture(self, texture: Any, width: int, height: int, format: TextureFormat) -> rhi.Texture:
+    def wrap_texture(self, texture: Any, width: int, height: int, format: TextureFormat) -> Texture:
         """A texture some other object owns (a surface's) as a render target of this device.
 
         The wrapper does not own the texture: it is used for the one frame it was acquired for.
@@ -1115,7 +1116,7 @@ class WebGPUDevice(rhi.Device):
             self._stamp_target = made
         return self._stamp_target
 
-    def create_timer(self) -> Optional[rhi.GpuTimer]:
+    def create_timer(self) -> Optional[GpuTimer]:
         self._alive()
         return _Timer(self) if self.timestamps else None
 
@@ -1134,7 +1135,7 @@ class WebGPUDevice(rhi.Device):
             return
         self._readback_pool.append(buffer)
 
-    def read_texture(self, texture: rhi.Texture, layer: int = 0, level: int = 0,
+    def read_texture(self, texture: Texture, layer: int = 0, level: int = 0,
                      region: Optional[tuple[int, int, int, int]] = None) -> np.ndarray:
         self._alive()
         assert isinstance(texture, _Texture)
@@ -1174,12 +1175,12 @@ class WebGPUDevice(rhi.Device):
             log.debug('destroying the WebGPU device failed', exc_info=True)
 
 
-class _SamplerHandle(rhi.Sampler):
+class _SamplerHandle(Sampler):
     def __init__(self, sampler: Any) -> None:
         self.wgpu = sampler
 
 
-class _BindGroupHandle(rhi.BindGroup):
+class _BindGroupHandle(BindGroup):
     """The wgpu bind group, which the pass hands to ``set_bind_group`` as it is."""
 
     def __init__(self, group: Any) -> None:

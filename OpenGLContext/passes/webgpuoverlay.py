@@ -21,11 +21,11 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BufferUsage, PrimitiveTopology, ShaderStages, TextureFormat, TextureUsage,
-    VertexAttribute, VertexFormat, VertexLayout,
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Pipeline, PrimitiveTopology,
+    Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
 from OpenGLContext.ui.draw import DISC_SIZE, STRIDE, OverlayRenderer, disc_coverage
 from OpenGLContext.ui.geometry import Rect
@@ -58,10 +58,10 @@ def shader_source() -> str:
 class WebGPUFont(ShaderTextRenderer):
     """The shader font's atlas as a device texture, with the measurements and glyph coordinates of :class:`ShaderTextRenderer`."""
 
-    def __init__(self, device: rhi.Device, font_size: int = 16) -> None:
+    def __init__(self, device: Device, font_size: int = 16) -> None:
         super().__init__(font_size)
         self.device = device
-        self.picture: Optional[rhi.Texture] = None
+        self.picture: Optional[Texture] = None
 
     def _create_font_texture(self) -> bool:
         assert self._atlas_module is not None
@@ -93,19 +93,19 @@ class WebGPUOverlayRenderer(OverlayRenderer):
 
     api = 'webgpu'
 
-    def __init__(self, font_size: int, device: rhi.Device) -> None:
+    def __init__(self, font_size: int, device: Device) -> None:
         super().__init__(font_size)
         self.device = device
         self._frame: Any = None
-        self._target: Optional[rhi.Texture] = None
+        self._target: Optional[Texture] = None
         self._batches: list[tuple[int, int, Any, str, Optional[Rect]]] = []
         self._chunks: list[np.ndarray] = []
         self._offset = 0
-        self._buffer: Optional[rhi.Buffer] = None
-        self._uniform: Optional[rhi.Buffer] = None
-        self._sampler: Optional[rhi.Sampler] = None
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: 'weakref.WeakKeyDictionary[Any, rhi.BindGroup]' = weakref.WeakKeyDictionary()
+        self._buffer: Optional[Buffer] = None
+        self._uniform: Optional[Buffer] = None
+        self._sampler: Optional[Sampler] = None
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: 'weakref.WeakKeyDictionary[Any, BindGroup]' = weakref.WeakKeyDictionary()
 
     def outlived(self, context: Any) -> bool:
         """Whether the context's window system has replaced the device this renderer was made on."""
@@ -205,7 +205,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             self._batches, self._chunks, self._offset = [], [], 0
             self._frame = self._target = None
 
-    def pipeline(self, color_format: TextureFormat, additive: bool) -> rhi.Pipeline:
+    def pipeline(self, color_format: TextureFormat, additive: bool) -> Pipeline:
         key = (color_format, additive)
         found = self._pipelines.get(key)
         if found is None:
@@ -215,12 +215,12 @@ class WebGPUOverlayRenderer(OverlayRenderer):
                 vertex_layouts=(VERTEX_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, texture: rhi.Texture) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, texture: Texture) -> BindGroup:
         found = self._groups.get(texture)
         if found is None:
             assert self._uniform is not None and self._sampler is not None
             found = self._groups[texture] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, self._uniform), rhi.TextureBinding(1, texture), rhi.SamplerBinding(2, self._sampler)])
+                BufferBinding(0, self._uniform), TextureBinding(1, texture), SamplerBinding(2, self._sampler)])
         return found
 
     def _record(self) -> None:

@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureFormat, TextureUsage
+from OpenGLContext.render.device import Device, Texture, TextureFormat, TextureUsage
 
 __all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'SAMPLES_BYTES', 'ScatterTargets', 'empty_buffer', 'samples_block']
 
@@ -35,13 +34,13 @@ def samples_block() -> bytes:
 class ScatterTargets:
     """The scatter buffer and its depth, for a target of one size."""
 
-    def __init__(self, device: rhi.Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int) -> None:
         self.size = (width, height)
         self.color = device.create_texture(width, height, COLOR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
         self.depth = device.create_texture(width, height, DEPTH_FORMAT, TextureUsage.RENDER)
 
 
-def empty_buffer(device: rhi.Device) -> rhi.Texture:
+def empty_buffer(device: Device) -> Texture:
     """A one-texel buffer of no light and no distance, which a draw that does not read the scatter buffer is bound to."""
     made = device.create_texture(1, 1, COLOR_FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
     made.write(np.zeros((1, 1, 4), np.float32))

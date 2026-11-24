@@ -9,11 +9,11 @@ is read back and compared with what the pixels have to be.
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import (
-    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, BufferUsage, CompareFunction, CullMode,
-    DepthState, FrontFace, PipelineDescription, PrimitiveTopology, ShaderStages, SourceProgram, TextureFormat,
-    TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, BufferBinding, BufferUsage, CompareFunction,
+    CullMode, DepthState, DeviceClosed, DeviceUnavailable, FrontFace, PipelineDescription, PrimitiveTopology,
+    SamplerBinding, ShaderStages, SourceProgram, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
 )
 
 SHADER = """
@@ -99,7 +99,7 @@ def webgpu_unavailable():
 
     try:
         webgpudevice.WebGPUDevice.create(prefer='software').close()
-    except rhi.DeviceUnavailable as err:
+    except DeviceUnavailable as err:
         return str(err)
     return None
 
@@ -135,7 +135,7 @@ def draw(device, meshes, size=(8, 8), clear=(0.0, 0.0, 0.0, 1.0)):
 
 def tint_group(device, pipeline, tint=(1, 1, 1, 1)):
     buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(tint, np.float32))
-    return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
+    return device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)])
 
 
 def texture_group(device, pipeline, texels):
@@ -143,7 +143,7 @@ def texture_group(device, pipeline, texels):
     texture.write(texels)
     sampler = device.create_sampler(filter='nearest', wrap='clamp')
     return device.create_bind_group(
-        pipeline, 1, [rhi.TextureBinding(0, texture), rhi.SamplerBinding(1, sampler)])
+        pipeline, 1, [TextureBinding(0, texture), SamplerBinding(1, sampler)])
 
 
 def flat_pipeline(device, **overrides):
@@ -157,7 +157,7 @@ class TestDepthBias:
         assert flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS, bias=2.0, slope_bias=1.5))
 
     def test_a_bias_of_part_of_a_step_is_unavailable(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='whole number'):
+        with pytest.raises(DeviceUnavailable, match='whole number'):
             flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS, bias=0.5))
 
 
@@ -240,7 +240,7 @@ class TestDynamicOffsets:
         blocks[0:16] = np.array([1, 0, 0, 1], np.float32).tobytes()
         blocks[alignment:alignment + 16] = np.array([0, 1, 0, 1], np.float32).tobytes()
         buffer = device.create_buffer(BufferUsage.UNIFORM, data=bytes(blocks))
-        group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer, size=16)])
+        group = device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer, size=16)])
         color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         depth = device.create_texture(8, 8, TextureFormat.DEPTH24, TextureUsage.RENDER)
         left = vertices((-1, -1, 0.5, 1, 1, 1, 1, 0, 0), (0, -1, 0.5, 1, 1, 1, 1, 0, 0),
@@ -307,7 +307,7 @@ class TestTheDeviceItself:
             pytest.skip(reason)
         made = webgpudevice.WebGPUDevice.create(prefer='software')
         made.close()
-        with pytest.raises(rhi.DeviceClosed):
+        with pytest.raises(DeviceClosed):
             made.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
 
 
@@ -354,11 +354,11 @@ class TestAdapterChoice:
         assert choose(only_gl, prefer='hardware', environ={}) is only_gl[0]
 
     def test_nothing_matching_names_what_was_asked_and_what_exists(self, choose):
-        with pytest.raises(rhi.DeviceUnavailable, match=r"'warp'.*llvmpipe"):
+        with pytest.raises(DeviceUnavailable, match=r"'warp'.*llvmpipe"):
             choose(ADAPTERS, prefer='warp', environ={})
 
     def test_no_cpu_adapter_for_software_is_an_error(self, choose):
-        with pytest.raises(rhi.DeviceUnavailable, match="software"):
+        with pytest.raises(DeviceUnavailable, match="software"):
             choose([ADAPTERS[0]], prefer='software', environ={})
 
 
@@ -420,7 +420,7 @@ class TestAdapterBackends:
 
     def test_a_backend_with_only_a_cpu_adapter_is_refused_without_software(self, choose):
         only_cpu = [a for a in ALL_BACKENDS if named(a).startswith('Microsoft')]
-        with pytest.raises(rhi.DeviceUnavailable, match='d3d12.*Microsoft Basic'):
+        with pytest.raises(DeviceUnavailable, match='d3d12.*Microsoft Basic'):
             choose('d3d12', only_cpu)
 
     def test_the_environment_variable_takes_the_same_spellings(self, choose):
@@ -445,7 +445,7 @@ class TestAdapterBackends:
         assert is_software(ALL_BACKENDS[1])
 
     def test_an_unknown_backend_word_is_a_name_and_names_the_adapters_when_nothing_has_it(self, choose):
-        with pytest.raises(rhi.DeviceUnavailable) as raised:
+        with pytest.raises(DeviceUnavailable) as raised:
             choose('hardware:directfb')
         message = str(raised.value)
         assert "'hardware:directfb'" in message
@@ -455,7 +455,7 @@ class TestAdapterBackends:
 
     def test_a_backend_no_adapter_has_is_refused_by_name(self, choose):
         vulkan_only = ALL_BACKENDS[:2]
-        with pytest.raises(rhi.DeviceUnavailable, match="'metal'"):
+        with pytest.raises(DeviceUnavailable, match="'metal'"):
             choose('metal', vulkan_only)
 
 
@@ -497,7 +497,7 @@ class TestMipChains:
     def sampled(self, device, texture, sampler, vertices=None):
         pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(SHADER, 'vs', 'sampled'), vertex_layouts=(LAYOUT,), bind_groups=GROUPS, depth_format=TextureFormat.DEPTH24, color_formats=(TextureFormat.RGBA8_UNORM,)))
         group = device.create_bind_group(
-            pipeline, 1, [rhi.TextureBinding(0, texture), rhi.SamplerBinding(1, sampler)])
+            pipeline, 1, [TextureBinding(0, texture), SamplerBinding(1, sampler)])
         return draw(device, [(pipeline, QUAD(0.5, (1, 1, 1, 1)) if vertices is None else vertices,
                               QUAD_INDICES, [tint_group(device, pipeline), group])])
 
@@ -666,8 +666,8 @@ class TestDepthCubes:
         buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(
             (*direction, reference, cube, 0, 0, 0), np.float32))
         sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
-        groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
-                  device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, cubes), rhi.SamplerBinding(1, sampler)])]
+        groups = [device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)]),
+                  device.create_bind_group(pipeline, 1, [TextureBinding(0, cubes), SamplerBinding(1, sampler)])]
         color = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
@@ -711,7 +711,7 @@ class TestInstanceDraws:
 
     def instanced(self, device, drawing):
         pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(INSTANCE_SHADER, 'vs', 'fs'), vertex_layouts=(INSTANCE_LAYOUT,), bind_groups=((BindingLayout(0, BindingKind.STORAGE, ShaderStages.VERTEX),),), color_formats=(TextureFormat.RGBA8_UNORM,)))
-        group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(
+        group = device.create_bind_group(pipeline, 0, [BufferBinding(
             0, device.create_buffer(BufferUsage.STORAGE, data=self.TINTS))])
         color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         corners = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], np.float32)
@@ -770,9 +770,9 @@ class TestDepthArrays:
         buffer = device.create_buffer(BufferUsage.UNIFORM,
                                       data=np.array((reference, layer, 0, 0), np.float32))
         sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
-        groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
-                  device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, maps),
-                                                         rhi.SamplerBinding(1, sampler)])]
+        groups = [device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)]),
+                  device.create_bind_group(pipeline, 1, [TextureBinding(0, maps),
+                                                         SamplerBinding(1, sampler)])]
         color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM,
                                       TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
@@ -853,7 +853,7 @@ class TestColourCubes:
 
     def block(self, device, pipeline, colour=(0, 0, 0, 0), direction=(0, 0, 0, 0)):
         buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((*colour, *direction), np.float32))
-        return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
+        return device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)])
 
     def fill(self, device, cube, layer, level, colour):
         pipeline = self.pipeline(device, 'fill')
@@ -869,8 +869,8 @@ class TestColourCubes:
         pipeline = self.pipeline(device, 'along')
         sampler = device.create_sampler(filter='linear', wrap='clamp')
         group = device.create_bind_group(pipeline, 1, [
-            rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, sampler),
-            rhi.TextureBinding(2, cube)])
+            TextureBinding(0, cube), SamplerBinding(1, sampler),
+            TextureBinding(2, cube)])
         target = device.create_texture(2, 2, TextureFormat.RGBA16_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None) as pass_:
@@ -906,8 +906,8 @@ class TestColourCubes:
         self.fill(device, cube, 1, 1, (0, 1, 0, 1))
         pipeline = self.pipeline(device, 'loaded')
         group = device.create_bind_group(pipeline, 1, [
-            rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
-            rhi.TextureBinding(2, cube, levels=(1, 1))])
+            TextureBinding(0, cube), SamplerBinding(1, device.create_sampler()),
+            TextureBinding(2, cube, levels=(1, 1))])
         target = device.create_texture(2, 2, TextureFormat.RGBA16_FLOAT, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None) as pass_:
@@ -930,8 +930,8 @@ class TestColourCubes:
         pipeline = self.pipeline(device, 'loaded')
         with pytest.raises(ValueError, match='mip levels 2 to 3.*3 levels'):
             device.create_bind_group(pipeline, 1, [
-                rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
-                rhi.TextureBinding(2, cube, levels=(2, 2))])
+                TextureBinding(0, cube), SamplerBinding(1, device.create_sampler()),
+                TextureBinding(2, cube, levels=(2, 2))])
 
 
 class TestKeepingDepth:
@@ -1009,7 +1009,7 @@ class TestSeveralTargets:
             pass_.set_pipeline(pipeline)
             for colour in colours:
                 buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(colour, np.float32))
-                pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]))
+                pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)]))
                 pass_.draw(3)
         device.submit(frame)
 
@@ -1046,7 +1046,7 @@ class TestSeveralTargets:
 
     def test_a_blend_factor_webgpu_has_no_name_for_is_unavailable(self, device):
         blend = BlendState.same(BlendFactor.CONSTANT_ALPHA, BlendFactor.ZERO)
-        with pytest.raises(rhi.DeviceUnavailable, match='constant-alpha'):
+        with pytest.raises(DeviceUnavailable, match='constant-alpha'):
             self.pipeline(device, blend)
 
 
@@ -1076,7 +1076,7 @@ class TestReadingTexels:
         frame = device.begin_frame()
         with frame.render_pass(ids, depth, clear=(0, 0, 0, 0)) as pass_:
             pass_.set_pipeline(pipeline)
-            pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]))
+            pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer)]))
             pass_.draw(3)
         device.submit(frame)
         return ids, depth
@@ -1222,7 +1222,7 @@ class TestVolumes:
     def across(self, device, volume, wrap_r='clamp'):
         pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(VOLUME_SHADER, 'vs', 'fs'), vertex_layouts=(LAYOUT,), bind_groups=((BindingLayout(0, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),), color_formats=(TextureFormat.RGBA8_UNORM,)))
         sampler = device.create_sampler(filter='linear', wrap='clamp', wrap_r=wrap_r)
-        group = device.create_bind_group(pipeline, 0, [rhi.TextureBinding(0, volume), rhi.SamplerBinding(1, sampler)])
+        group = device.create_bind_group(pipeline, 0, [TextureBinding(0, volume), SamplerBinding(1, sampler)])
         color = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
@@ -1338,11 +1338,11 @@ class TestBindings:
         return device.create_pipeline(PipelineDescription(program=SourceProgram.of(SHADER, 'vs', 'flat'), vertex_layouts=(LAYOUT,), bind_groups=(group,)))
 
     def test_a_geometry_stage_is_unavailable(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='geometry'):
+        with pytest.raises(DeviceUnavailable, match='geometry'):
             self.pipeline(device, (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GEOMETRY),))
 
     def test_a_single_cube_binding_is_unavailable(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='texture-cube'):
+        with pytest.raises(DeviceUnavailable, match='texture-cube'):
             self.pipeline(device, (BindingLayout(0, BindingKind.TEXTURE_CUBE, ShaderStages.FRAGMENT),))
 
     def test_a_uniform_in_the_stages_of_a_draw_makes_the_pipeline(self, device):
@@ -1351,15 +1351,15 @@ class TestBindings:
 
 class TestUsages:
     def test_a_texture_format_webgpu_has_no_name_for_is_unavailable(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='rgb8unorm'):
+        with pytest.raises(DeviceUnavailable, match='rgb8unorm'):
             device.create_texture(2, 2, TextureFormat.RGB8_UNORM, TextureUsage.SAMPLED)
 
     def test_a_buffer_usage_with_no_wgpu_flag_is_refused_by_name(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='PIXEL_PACK'):
+        with pytest.raises(DeviceUnavailable, match='PIXEL_PACK'):
             device.create_buffer(BufferUsage.VERTEX | BufferUsage.PIXEL_PACK, size=16)
 
     def test_a_texture_usage_with_no_wgpu_flag_is_refused_by_name(self, device):
-        with pytest.raises(rhi.DeviceUnavailable, match='STORAGE'):
+        with pytest.raises(DeviceUnavailable, match='STORAGE'):
             device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.STORAGE)
 
     def test_a_usage_with_wgpu_flags_makes_the_resource_again_from_the_cache(self, device):

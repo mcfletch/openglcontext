@@ -3,7 +3,6 @@
 import pytest
 
 from OpenGLContext.passes import shadersource
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import ComputePipelineDescription, PipelineDescription, SourceProgram, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 

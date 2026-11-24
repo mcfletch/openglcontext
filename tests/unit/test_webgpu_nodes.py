@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpunodes
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context

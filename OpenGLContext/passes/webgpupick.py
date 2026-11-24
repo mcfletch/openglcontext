@@ -17,8 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureFormat, TextureUsage
+from OpenGLContext.render.device import Device, Frame, Readback, TextureFormat, TextureUsage
 
 __all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
 
@@ -58,7 +57,7 @@ class PickRead:
     :meth:`result` is the ``(id, depth)`` under each point, ``(0, 1)`` for a point outside the targets.
     """
 
-    def __init__(self, readback: Optional[rhi.Readback], inside: list[bool]) -> None:
+    def __init__(self, readback: Optional[Readback], inside: list[bool]) -> None:
         self._readback = readback
         self._inside = inside
 
@@ -87,7 +86,7 @@ class PickRead:
 class Targets:
     """The id and depth targets of a frame's size, and the depth buffer the pass tests against."""
 
-    def __init__(self, device: rhi.Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int) -> None:
         usage = TextureUsage.RENDER | TextureUsage.COPY_SRC
         self.device = device
         self.size = (width, height)
@@ -95,7 +94,7 @@ class Targets:
         self.depth = device.create_texture(width, height, DEPTH_FORMAT, usage)
         self.z = device.create_texture(width, height, Z_FORMAT, TextureUsage.RENDER)
 
-    def copy_out(self, frame: rhi.Frame, points: Sequence[tuple[int, int]]) -> PickRead:
+    def copy_out(self, frame: Frame, points: Sequence[tuple[int, int]]) -> PickRead:
         """Record the copies of the id and depth under each of ``points`` (window coordinates) into ``frame``.
 
         The copies run when the frame does, and nothing waits for them: the :class:`PickRead` is read on a

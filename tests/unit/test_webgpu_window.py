@@ -10,8 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext import windowsystem
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureFormat
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from tests.unit.test_webgpu_present import FakeSurface
 
@@ -297,7 +296,7 @@ def test_releasing_destroys_the_window_and_closes_the_surface_and_the_device(ope
     assert fake.destroyed == ['the-window']
     assert surface.closed
     assert not system.isOpen()
-    with pytest.raises(rhi.DeviceClosed):
+    with pytest.raises(DeviceClosed):
         device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
     system.release()
     assert fake.destroyed == ['the-window']
@@ -379,7 +378,7 @@ def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(ope
     system, fake, surface, _context = opened
 
     def refuse(prefer='', environ=None):
-        raise rhi.DeviceUnavailable('no adapters left')
+        raise DeviceUnavailable('no adapters left')
 
     monkeypatch.setattr(WebGPUDevice, 'create', staticmethod(refuse))
     lose_every_device()

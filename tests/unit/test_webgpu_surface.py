@@ -14,8 +14,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureFormat, TextureUsage
+from OpenGLContext.render.device import DeviceUnavailable, SurfaceLost, SurfaceOccluded, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
@@ -185,14 +184,14 @@ class TestTheSurface:
         class Bare:
             pass
 
-        with pytest.raises(rhi.DeviceUnavailable, match='_get_capabilities.*_present_info'):
+        with pytest.raises(DeviceUnavailable, match='_get_capabilities.*_present_info'):
             WgpuSurface(device, {}, context=Bare())
 
     def test_a_context_that_cannot_give_a_texture_is_a_lost_surface(self, device):
         surface, context = surface_over(device)
         surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')
         context.fail_next = RuntimeError('outdated')
-        with pytest.raises(rhi.SurfaceLost, match='outdated') as caught:
+        with pytest.raises(SurfaceLost, match='outdated') as caught:
             surface.acquire()
         assert type(caught.value.__cause__) is RuntimeError
 
@@ -202,7 +201,7 @@ class TestTheSurface:
         surface, context = surface_over(device)
         surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')
         context.fail_next = wgpu.DrawCancelled('Occluded')
-        with pytest.raises(rhi.SurfaceOccluded):
+        with pytest.raises(SurfaceOccluded):
             surface.acquire()
 
     def test_closing_unconfigures_the_context_and_survives_one_that_is_gone(self, device):

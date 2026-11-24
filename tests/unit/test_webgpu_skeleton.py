@@ -399,22 +399,23 @@ class TestWhatTheDeviceAllows:
 
     def test_a_pose_of_more_joints_than_a_dispatch_reaches_is_left_to_the_processor(self, device):
         from OpenGLContext.character import webgpuskeleton
+        from OpenGLContext.render.device import BufferUsage
 
         skeleton = webgpuskeleton.WebGPUSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
         skeleton.describe_skins([(np.array([0, 1], dtype=np.int32), np.tile(np.eye(4, dtype=np.float32), (2, 1, 1)))])
         count = webgpuskeleton.MAX_GROUPS * webgpuskeleton.GROUP
-        assert not skeleton.run(None, [(0, 0, -1, 0)], device.create_buffer(webgpuskeleton.rhi.BufferUsage.STORAGE, size=128),
+        assert not skeleton.run(None, [(0, 0, -1, 0)], device.create_buffer(BufferUsage.STORAGE, size=128),
                                 count=count)
 
     def test_a_context_with_no_compute_is_not_given_a_skeleton(self, device):
         from OpenGLContext.character import webgpuskeleton
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import DeviceUnavailable
 
         class Bare:
             uniform_alignment = 256
 
             def create_compute_pipeline(self, description):
-                raise rhi.DeviceUnavailable('this device has no compute pipelines')
+                raise DeviceUnavailable('this device has no compute pipelines')
 
         assert not webgpuskeleton.WebGPUSkeleton(Bare(), np.array([-1], dtype=np.int32), 1).ok
 

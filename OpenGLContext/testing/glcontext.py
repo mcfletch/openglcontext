@@ -966,12 +966,12 @@ def webgpu_unavailable() -> str | None:
     One probe device for the process, on the adapter the environment chooses.
     """
     if not _WEBGPU_REFUSAL:
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import DeviceUnavailable
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         try:
             WebGPUDevice.create().close()
-        except rhi.DeviceUnavailable as err:
+        except DeviceUnavailable as err:
             _WEBGPU_REFUSAL.append('no WebGPU device here: %s' % (err,))
         except Exception as err:               # pragma: no cover - driver-specific
             _WEBGPU_REFUSAL.append('asking for a WebGPU device here failed: %s' % (err,))

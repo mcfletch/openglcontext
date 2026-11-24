@@ -17,8 +17,10 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureFormat, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, Texture, TextureBinding,
+    TextureFormat, TextureUsage,
+)
 
 __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
 
@@ -86,7 +88,7 @@ class Backdrop:
     #: The picture read, and for a level the sampler that reads it.
     GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, width: int, height: int) -> None:
+    def __init__(self, device: Device, width: int, height: int) -> None:
         self.device = device
         self.size = (width, height)
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
@@ -94,17 +96,17 @@ class Backdrop:
             width, height, BACKDROP_FORMAT,
             TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
             mip_levels=levels_of(width, height))
-        self._pipelines: dict[str, rhi.Pipeline] = {}
+        self._pipelines: dict[str, Pipeline] = {}
         self._groups: dict[tuple, Any] = {}
 
-    def pipeline(self, entry: str) -> rhi.Pipeline:
+    def pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
                 PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry=entry,
                 bind_groups=(self.GROUP[:1] if entry == 'copy_fragment' else self.GROUP,), color_format=BACKDROP_FORMAT))
         return self._pipelines[entry]
 
-    def record(self, frame: rhi.Frame, scene: rhi.Texture) -> None:
+    def record(self, frame: Frame, scene: Texture) -> None:
         """Copy ``scene``, which is this backdrop's size, into level 0 and make the levels under it.
 
         A level is one bilinear read of the level above at the middle of each of its texels, as a GPU
@@ -116,9 +118,9 @@ class Backdrop:
             key = (entry, level, scene)
             group = self._groups.get(key)
             if group is None:
-                bindings = ([rhi.TextureBinding(0, scene)] if level == 0
-                            else [rhi.TextureBinding(0, self.texture, levels=(level - 1, 1)),
-                                  rhi.SamplerBinding(1, self.sampler)])
+                bindings = ([TextureBinding(0, scene)] if level == 0
+                            else [TextureBinding(0, self.texture, levels=(level - 1, 1)),
+                                  SamplerBinding(1, self.sampler)])
                 group = self._groups[key] = self.device.create_bind_group(pipeline, 0, bindings)
             with frame.render_pass(self.texture, None, color_level=level) as encoder:
                 encoder.set_pipeline(pipeline)

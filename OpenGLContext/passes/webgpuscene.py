@@ -538,7 +538,7 @@ def mip_chain(texels: np.ndarray) -> list[np.ndarray]:
 
 
 class SamplerState(NamedTuple):
-    """How a texture is sampled, in the terms of :meth:`~OpenGLContext.renderapi.rhi.Device.create_sampler`."""
+    """How a texture is sampled, in the terms of :meth:`~OpenGLContext.render.device.Device.create_sampler`."""
 
     filter: str
     min_filter: str

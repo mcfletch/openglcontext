@@ -12,7 +12,6 @@ from OpenGLContext.render.device import (
     BufferUsage, DeviceUnavailable, IndexFormat, PipelineDescription, PrimitiveTopology, SourceProgram,
     TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
-from OpenGLContext.renderapi import rhi
 
 SIZE = 16
 
@@ -49,7 +48,7 @@ def webgpu_unavailable():
 
     try:
         webgpudevice.WebGPUDevice.create(prefer='software').close()
-    except rhi.DeviceUnavailable as err:
+    except DeviceUnavailable as err:
         return str(err)
     return None
 

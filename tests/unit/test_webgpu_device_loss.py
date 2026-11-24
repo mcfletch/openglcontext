@@ -9,8 +9,7 @@ import logging
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureFormat, TextureUsage
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, TextureFormat, TextureUsage
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -54,14 +53,14 @@ class TestTheDeviceHearsOfTheLoss:
         for use in (lambda: device.create_buffer(BufferUsage.VERTEX, size=16),
                     lambda: device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED),
                     device.begin_frame):
-            with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
+            with pytest.raises(DeviceClosed, match='lost.*the GPU was reset'):
                 use()
 
     def test_a_lost_device_can_still_be_closed(self, device):
         lose_every_device()
         device.close()
         device.close()
-        with pytest.raises(rhi.DeviceClosed, match='closed'):
+        with pytest.raises(DeviceClosed, match='closed'):
             device.begin_frame()
 
     def test_a_device_closed_before_the_loss_is_left_as_it_was(self):
@@ -165,7 +164,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
             context.OnDraw(force=1)
 
             def refuse(prefer='', environ=None):
-                raise rhi.DeviceUnavailable('no adapters left')
+                raise DeviceUnavailable('no adapters left')
 
             monkeypatch.setattr(WebGPUDevice, 'create', staticmethod(refuse))
             lose_every_device()

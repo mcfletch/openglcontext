@@ -10,8 +10,9 @@ run on a display.
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureFormat, TextureUsage
+from OpenGLContext.render.device import (
+    Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, TextureFormat, TextureUsage,
+)
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
@@ -119,12 +120,12 @@ def device():
     made.close()
 
 
-class FakeSurface(rhi.Surface):
+class FakeSurface(Surface):
     """A surface that is a texture of the configured size, with a count of what was asked of it."""
 
     def __init__(self, device, formats=(TextureFormat.RGBA8_UNORM,), modes=('fifo', 'immediate')):
         self.device = device
-        self._capabilities = rhi.SurfaceCapabilities(tuple(formats), tuple(modes))
+        self._capabilities = SurfaceCapabilities(tuple(formats), tuple(modes))
         self.configurations = []
         self.presented = 0
         self.closed = False
@@ -146,7 +147,7 @@ class FakeSurface(rhi.Surface):
             raise self.failure
         if self.lose_next:
             self.lose_next = False
-            raise rhi.SurfaceLost('outdated')
+            raise SurfaceLost('outdated')
         assert self.texture is not None, 'a surface is configured before a frame is acquired'
         return self.texture
 
@@ -283,7 +284,7 @@ class TestASurfaceThatKeepsFailing:
         return presenter, fake
 
     def failing(self, message='the format is not supported'):
-        error = rhi.SurfaceLost('RuntimeError: ' + message)
+        error = SurfaceLost('RuntimeError: ' + message)
         error.__cause__ = RuntimeError(message)
         return error
 
@@ -337,7 +338,7 @@ class TestASurfaceThatKeepsFailing:
         import logging
 
         presenter, fake = self.shown(device)
-        fake.failure = rhi.SurfaceOccluded('Occluded')
+        fake.failure = SurfaceOccluded('Occluded')
         with caplog.at_level(logging.DEBUG, logger=present.log.name):
             for _ in range(present.Presenter.GIVE_UP * 3):
                 assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))
