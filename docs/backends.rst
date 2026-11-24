@@ -5,12 +5,13 @@ Window Systems
 
 .. rst-class:: introduction
 
-OpenGLContext draws into a window belonging to one of six GUI toolkits, or into
-a pbuffer with no window at all.  With three of the toolkits the scene fills the
-window; the other three put a GL view inside an interface built from ordinary
-widgets, for a tool with menus and panels around the view.  Every window system
-creates a core-profile or a compatibility-profile context, and every one
-provides the :ref:`window-level methods <backend-capabilities>` listed below.
+OpenGLContext draws into a window belonging to one of six GUI toolkits, into
+a pbuffer with no window at all, or through WebGPU.  With three of the toolkits
+the scene fills the window; the other three put a GL view inside an interface
+built from ordinary widgets, for a tool with menus and panels around the view.
+Every window system that makes OpenGL contexts creates a core-profile or a
+compatibility-profile one, and every one provides the :ref:`window-level methods
+<backend-capabilities>` listed below.
 
 A :py:class:`~OpenGLContext.context.Context` *holds* its window system rather
 than being one: ``context.windowsystem`` is a
@@ -19,9 +20,10 @@ the toolkit's own window or widget.  Which window system is a field of the
 context's definition.
 
 The window system is one choice and the graphics API is another. Every window
-system makes desktop OpenGL contexts; ``egl`` and ``glfw`` also make OpenGL ES
-contexts (``api='gles'``), and the ``webgpu`` and ``webgpu-glfw`` window systems
-make WebGPU contexts (``api='webgpu'``). :doc:`rendering-apis` says how to
+system except ``webgpu`` and ``webgpu-glfw`` makes desktop OpenGL contexts;
+``egl`` and ``glfw`` also make OpenGL ES contexts (``api='gles'``), and the
+``webgpu`` and ``webgpu-glfw`` window systems make WebGPU contexts
+(``api='webgpu'``) and nothing else. :doc:`rendering-apis` says how to
 choose the API, with ``--api`` on the command line, ``OPENGLCONTEXT_API`` or the
 definition's ``api`` field.
 
@@ -287,8 +289,8 @@ context's ``frameCount`` frames and returns, as the ``egl`` window system does.
 ``OPENGLCONTEXT_API=webgpu`` makes it the default.  ``Context(api='webgpu', windowsystem='glfw')`` opens a window
 instead (:ref:`webgpu-window`).  The definition takes the
 core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
-error.  Only the ``webgpu`` window system makes WebGPU contexts, and it makes
-nothing else.
+error.  Only the ``webgpu`` and ``webgpu-glfw`` window systems make WebGPU
+contexts, and they make nothing else.
 
 The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, then the definition's
 ``webgpuAdapter`` field, and with both empty by ``LIBGL_ALWAYS_SOFTWARE``, so one
@@ -346,8 +348,9 @@ the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
 draw (:ref:`instancing-webgpu`), glass (``transmission``, :ref:`webgpu-transmission`) and shadows.  Spot,
 directional and point lights cast shadows from depth maps drawn before the
 colour pass: a perspective map for a spot, ``shadowCascades`` orthographic
-cascades fitted to the view for a sun (2 where the field is 0, since the frame-rate
-adaptation of the count is GL's), each with the GL pass's bias, 3 by 3 filtering,
+cascades fitted to the view for a sun (where the field is 0, one, and a second once the
+frame rate holds above 90 frames a second; GL adds a third and a fourth where the device
+reports the memory, which a WebGPU device does not), each with the GL pass's bias, 3 by 3 filtering,
 normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
 (contact-hardening for a spot, a wider kernel for a sun); a point light, and a spot whose cone is wider than one perspective map
 can hold, have a cube of six faces (:ref:`webgpu-point-shadows`); lines and points cast too, and the slots go to the lights that reach the view (:ref:`webgpu-shadow-casters`).  Up to four lights cast
