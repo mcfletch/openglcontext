@@ -9,15 +9,8 @@ from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
 @pytest.fixture
-def device():
-    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device):
+    return webgpu_device
 
 
 class TestASubmitThatFails:

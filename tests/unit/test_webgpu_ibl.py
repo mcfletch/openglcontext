@@ -14,7 +14,6 @@ import pytest
 from OpenGLContext.passes import webgpuibl as probes
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight, face_directions
-from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
 def faces(value, size=4):
@@ -123,15 +122,8 @@ class TestTheBlocks:
 
 
 @pytest.fixture(scope='module')
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device_shared):
+    return webgpu_device_shared
 
 
 def read(device, texture, layer=0, level=0):

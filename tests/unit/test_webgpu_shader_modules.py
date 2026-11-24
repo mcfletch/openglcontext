@@ -4,7 +4,6 @@ import pytest
 
 from OpenGLContext.passes import shadersource
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 SHADER = """
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -16,15 +15,8 @@ SHADER = """
 
 
 @pytest.fixture
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device):
+    return webgpu_device
 
 
 class CountedModules:
