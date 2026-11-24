@@ -53,7 +53,7 @@ TOLERANCE.update({name: Tolerance(4, 1.5, 0.25, 250) for name in scenes.VEGETATI
 @pytest.fixture(autouse=True)
 def both_apis_are_available():
     for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api)
+        reason = api_unavailable(api, software=True)
         if reason:
             pytest.skip(reason)
 
@@ -64,8 +64,8 @@ def test_the_picture_matches_desktop_gl(name):
     size = scenes.SIZES.get(name, scenes.SIZE)
     made = scenes.CONTEXTS.get(name)
     where = {'size': size, 'base': made() if made is not None else None}
-    desktop, desktop_errors = render('gl', scenes.SCENES[name](), **where, **definition)
-    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), **where, **definition)
+    desktop, desktop_errors = render('gl', scenes.SCENES[name](), **where, software=True, **definition)
+    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), **where, software=True, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert desktop.any(), 'the desktop picture is empty'

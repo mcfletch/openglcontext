@@ -2492,3 +2492,53 @@ Lavapipe: 9 alternated runs of 200 frames each. Radeon: 14 alternated runs of 30
 ### Tests
 
 The device-interface set (`tests/unit/test_webgpu_*.py`, `test_rhi_webgpu.py`, `test_render_*.py`, `test_device_interface_duplicates.py`, `test_backend_boundary.py`, `test_es_parity.py`, `test_webgpu_parity.py`, `test_wheel_contents.py`, `test_optional_dependencies.py`) on llvmpipe and lavapipe offscreen: 3198 passed, 86 skipped, 5 xfailed at `e8be8cc2`, and 3209 passed, 86 skipped, 5 xfailed at the tip. The set was run whole on the interim states of this branch; the commits between were run on the files they touched and the files that import them, so a commit in the middle of the table can have a test of another file that fails there and passes at the next commit. `mypy` over `OpenGLContext` (842 files), `ruff` and `oglc-check` on the touched files pass at the tip.
+
+## Parity suites on a machine with a GPU (branch `preflight-webgpu`, cut from `develop` at `1f6fdce7`, 2026-11-24)
+
+### The failures
+
+The full preflight of `develop` on Wayland with a hidden GLFW window on the Radeon 8060S (desktop GL is radeonsi, the WebGPU default adapter is RADV) failed 58 cases: 36 of `test_webgpu_parity.py`, 17 of `test_webgpu_layers_parity.py`,
+`TestGlass::test_a_software_adapter_blends_glass_by_default` and the maximum-projection pick of `test_webgpu_volume.py`.  The suites passed on llvmpipe and lavapipe, the pair their tolerances were measured on (2 of 255, a mean of 0.1).
+
+### Which picture differs
+
+527 scenes of the parity and layer suites drawn on desktop GL on radeonsi, on llvmpipe, and on WebGPU on RADV, lavapipe and wgpu's OpenGL backend on radeonsi.  Scenes with a largest difference over 2:
+
+| pair | scenes |
+|---|---|
+| llvmpipe GL against lavapipe | 89 (most carry a tolerance of their own: lines, wireframes, mirrors, cube seams, water) |
+| radeonsi GL against RADV | 96 |
+| radeonsi GL against llvmpipe GL | 138 |
+| radeonsi GL against lavapipe | 151 |
+| radeonsi GL against wgpu's OpenGL backend on radeonsi | 101 |
+| RADV against lavapipe | 126 |
+
+On the scenes named below WebGPU on RADV, lavapipe and wgpu's OpenGL backend agree with each other and with llvmpipe GL, except the noise scene and `point light in a room` (RADV is the odd one there); radeonsi's desktop GL is the odd one, and wgpu's OpenGL backend on the same radeonsi agrees with it.  The differences are the driver's:
+
+- Points and the shadow of points: 11 to 24 pixels differ by up to 255, a sprite a pixel away from where the other rasterisers put it.
+- A hard edge: `a clipped shadow` 2 pixels by 255; nine zone scenes 2 pixels (6 in one) by 69 to 105 (the sign of an interpolated distance one ulp from zero); solid and extruded text 1 pixel by 147 and 171; a skinned bar 1 pixel by 149; ten terrain scenes 1 pixel by 119 to 213; four water scenes 1 to 2 pixels by 60 to 161; `a scoped light` 6 pixels by 27; `instanced shadows of a spot` 1 pixel by 11; `splats casting shadows` 1 pixel by 12.
+- A mean: `terrain close to the ground` 0.38 against 0.26 between llvmpipe and lavapipe (a minified detail texture).
+- Rounding: the HDR backgrounds 2 to 25 pixels by 4 to 7, the LOD and glass scenes 1 to 2 pixels by 3, `point light in a room` 12 pixels by 14 on RADV only.
+
+A tolerance of 2 of 255 is a statement about two CPU rasterisers that share a compiler lineage; it does not describe radeonsi.  The tolerance is unchanged.  Each parity comparison draws both sides on CPU rasterisers.
+
+Two causes were the engine's:
+
+- Noise generators: the hash of a lattice cell was `fract(sin(dot(cell, k)) * 43758.5453)`, so the pattern is the device's rounding of a sine.  `noise generators` differs between radeonsi GL and llvmpipe GL by 225 of 255 on 1142 pixels (mean 12.1) and between RADV and lavapipe alike, while radeonsi GL and RADV differ by 87 on 3.  The volume march started each pixel's ray at `fract(sin(dot(pixel, k)) * 43758.5453)` of a step, which put the first sample that is half opaque at another place on radeonsi: the pick of `volume with a maximum projection` at (30, 30) answered the volume on lavapipe, RADV and llvmpipe and nothing on radeonsi.
+- The EGL window system took the first config `eglChooseConfig` returned.  EGL lists wider channels first, so the colour buffer of a context asked for 8 bits was 10 bits on both the radeonsi device and the software device (`GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE` 10), and bytes read from it are rounded differently from a window's 8-bit buffer (`the shadow of points` mean 0.104 against 0.1, `a clipped glass ball` 0.16 against 0.1 between the same two software rasterisers).  The llvmpipe offscreen run had 8 bits because its display is the surfaceless platform's.
+
+### What changed
+
+- `scene_context(..., software=True)` and `glcontext.software_settings`, `software_unavailable`, `api_unavailable(api, software=True)`: desktop GL on the software device of an EGL display (`windowsystem='egl'`, `LIBGL_ALWAYS_SOFTWARE` for the block) and WebGPU on the software adapter (`OPENGLCONTEXT_WEBGPU_ADAPTER=software` for the block); nothing changes where the run's GL is a CPU rasteriser.   A machine whose desktop GL is a GPU and which has no CPU device for it (Windows, macOS) skips the parity comparisons with that reason.
+- `test_webgpu_parity.py`, `test_webgpu_layers_parity.py` and `test_webgpu_volume.py` draw both sides with `software=True`.  `test_webgpu_backends.py` pairs `hardware:opengl` with the GPU's own desktop GL and every other adapter with the CPU one, so `hardware:vulkan` and `software:vulkan` run on this machine (77 passed, 4 xfailed, 78 skipped for lack of an adapter) where 52 skipped before.
+- `TestGlass::test_a_software_adapter_blends_glass_by_default` and the software-sky test name `webgpuAdapter='software'`: the test was written for lavapipe and asked for the default adapter, which is RADV here (`transmission_mode()` was `full`).
+- `chooseConfig` of `windowsystem/egl.py` reads up to 64 configs and takes the first whose colour channels are the widths asked for.
+- `texGenHash` of `_texgen_inc.glsl`, `tex_gen_hash` of `pbr_lit.wgsl`, `pixelJitter` of `volume.frag` and `pixel_jitter` of `volume.wgsl` hash with 32-bit integer arithmetic (a multiplicative combine of the cell's integers and a two-round xorshift-multiply finaliser, the top 24 bits as a float).  `noise generators` drawn on radeonsi GL and on llvmpipe GL differ by at most 1 (mean 0.06, 225 and 1142 pixels before); radeonsi GL and RADV are identical; the pick of the maximum projection is the same node at all 25 points on both GL devices and both WebGPU adapters.
+- `tests/unit/test_webgpu_device_agreement.py`: the noise scene and the pick drawn on the GPU and on the CPU rasteriser, and every shader scanned for a hash made of a sine.  `tests/unit/test_scene_software.py`: the settings and the keyword.  `tests/unit/test_eglcontext.py`: the channel widths of a config on each device.
+
+Red and green: the agreement tests failed on the four sine hashes (`noise generators` on GL and on WebGPU, the GL pick, four shader scans) and pass with the integer hashes; the EGL widths failed with `[10, 10, 10]` on both devices and pass with `[8, 8, 8]`; `test_scene_software.py` fails 9 of 9 without the keyword.  The preflight's 58 failures pass on the GPU machine (916 passed in the parity, layer, volume, pass, EGL and agreement files, and the same files pass on llvmpipe and lavapipe offscreen).
+
+### Left
+
+- The suites compare CPU rasterisers on a GPU machine.  What the GPU draws is compared by `test_webgpu_backends.py` with the slack it carries (`hardware:vulkan` against llvmpipe GL, `hardware:opengl` against radeonsi GL).  No comparison holds radeonsi GL and RADV to a measured tolerance of their own; the 96 scenes that differ between them are the table above.
+- `test_pick`, `test_parts`, `test_splats` and `test_generated` compare picks and one picture with desktop GL on the machine's own GL; they pass and are not changed.

@@ -9,12 +9,12 @@ skinned meshes, text, terrain, vegetation, the overlay, volumes) and each is com
 the desktop GL picture by the tolerance its parity suite gives it, widened for the pairings whose
 rasterisers round differently from lavapipe, the one the suites were measured on.
 
-Which adapters exist depends on the environment.  ``LIBGL_ALWAYS_SOFTWARE`` makes wgpu's
-OpenGL backend find llvmpipe and no GPU, and makes desktop GL llvmpipe too, so the pairings
-other than ``hardware:opengl`` run with it set.  ``hardware:opengl`` runs with it unset,
-against the same GPU's desktop GL, and the other pairings skip there: a GPU's own GL differs from
-every other rasteriser by up to 175 of 255 on a few pixels of a minified texture or a zone's edge.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` outranks the adapter a
-case asks for, so the fixture clears it.
+Desktop GL is the CPU rasteriser (llvmpipe) for every pairing but one, wherever the machine's own GL is a GPU
+(``scene_context(software=True)``), because a GPU's own GL differs from every other rasteriser by up to
+175 of 255 on a few pixels of a minified texture or a zone's edge.  ``hardware:opengl`` is the exception: the OpenGL backend of wgpu on the GPU
+draws as the GPU's own desktop GL does, so it is compared with that and skips where desktop GL is a CPU rasteriser.
+``LIBGL_ALWAYS_SOFTWARE`` makes wgpu's OpenGL backend find llvmpipe and no GPU, so a run with it set has no ``hardware:opengl``.
+``OPENGLCONTEXT_WEBGPU_ADAPTER`` outranks the adapter a case asks for, so the fixture clears it.
 """
 from typing import NamedTuple, Optional
 
@@ -190,16 +190,15 @@ def the_environment_names_no_adapter(monkeypatch):
 
 @pytest.fixture(scope='module')
 def desktop_pictures():
-    """The desktop GL picture of each scene, drawn once for every adapter that is compared with it."""
+    """The desktop GL picture of each scene on each kind of rasteriser, drawn once for every adapter that is compared with it."""
     reason = api_unavailable('gl')
     if reason:
         pytest.skip(reason)
     return {}
 
 
-@pytest.fixture(scope='module')
-def reference_is_software():
-    """Whether desktop GL rasterises on the CPU here, as lavapipe does, or on a GPU."""
+def desktop_is_software():
+    """Whether desktop GL rasterises on the CPU here without being asked to, as lavapipe does, or on a GPU."""
     from OpenGLContext.testing.glcontext import describe_gl
 
     found = describe_gl()
@@ -236,22 +235,26 @@ def test_the_scenes_have_a_tolerance_this_module_reads():
 
 @pytest.mark.parametrize('suite, name', SCENES, ids=['%s: %s' % each for each in SCENES])
 @pytest.mark.parametrize('spec', BACKENDS)
-def test_the_picture_matches_desktop_gl(spec, suite, name, desktop_pictures, reference_is_software, request):
+def test_the_picture_matches_desktop_gl(spec, suite, name, desktop_pictures, request):
     reason = refusal(spec)
     if reason:
         pytest.skip(reason)
-    if not reference_is_software and spec != 'hardware:opengl':
-        pytest.skip('desktop GL is rasterised by a GPU here, which only the OpenGL backend of wgpu on the same GPU draws as; '
-                    'run with LIBGL_ALWAYS_SOFTWARE=1 for the other pairings')
+    software = spec != 'hardware:opengl'
+    if software:
+        reason = api_unavailable('gl', software=True)
+        if reason:
+            pytest.skip(reason)
+    elif desktop_is_software():
+        pytest.skip('desktop GL is rasterised by the CPU here, and hardware:opengl is the same GPU\'s own GL: nothing to compare it with')
     if (spec, name) in GAPS:
         request.applymarker(pytest.mark.xfail(reason=GAPS[spec, name], strict=True, raises=AssertionError))
     if (spec, name) in DRIVER_GAPS:
         request.applymarker(pytest.mark.xfail(reason=DRIVER_GAPS[spec, name], strict=False, raises=AssertionError))
     cases = SUITES[suite][0]
-    key = (suite, name)
+    key = (suite, name, software)
     if key not in desktop_pictures:
         place, definition = where(suite, name)
-        desktop, errors = parity.render('gl', cases[name](), **place, **definition)
+        desktop, errors = parity.render('gl', cases[name](), **place, software=software, **definition)
         assert not errors, 'the desktop render logged errors: %s' % (errors,)
         desktop_pictures[key] = desktop
     place, definition = where(suite, name)

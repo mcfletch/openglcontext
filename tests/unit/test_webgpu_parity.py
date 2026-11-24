@@ -96,14 +96,16 @@ class _Errors(logging.Handler):
         self.messages.append('%s: %s' % (record.name, record.getMessage()[:400]))
 
 
-def render(api, children, size=scenes.SIZE, base=None, **definition):
-    """The last of three frames as ints, and the errors the engine logged drawing them."""
+def render(api, children, size=scenes.SIZE, base=None, software=False, **definition):
+    """The last of three frames as ints, and the errors the engine logged drawing them.
+
+    ``software`` draws on a CPU rasteriser (``scene_context``'s), which every picture a parity test compares is made on."""
     errors = _Errors()
     root = logging.getLogger('OpenGLContext')
     root.addHandler(errors)
     definition = {'ibl': 'off', 'shadowCascades': 2, **definition}
     try:
-        with scene_context(children, size=size, api=api, base=base, **definition) as context:
+        with scene_context(children, size=size, api=api, base=base, software=software, **definition) as context:
             image = None
             for _ in range(3):
                 image = drawn_image(context)
@@ -124,7 +126,7 @@ def no_environment_is_left_registered():
 @pytest.fixture(autouse=True)
 def both_apis_are_available():
     for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api)
+        reason = api_unavailable(api, software=True)
         if reason:
             pytest.skip(reason)
 
@@ -141,8 +143,8 @@ def test_the_picture_matches_desktop_gl(name):
     definition = scenes.DEFINITIONS.get(name, {})
     made = scenes.CONTEXTS.get(name)
     where = {'size': scenes.SIZES.get(name, scenes.SIZE), 'base': made() if made is not None else None}
-    desktop, desktop_errors = render('gl', CASES[name](), **where, **definition)
-    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, **definition)
+    desktop, desktop_errors = render('gl', CASES[name](), **where, software=True, **definition)
+    webgpu, webgpu_errors = render('webgpu', CASES[name](), **where, software=True, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert_the_pictures_match(name, desktop, webgpu)
@@ -220,10 +222,10 @@ def test_a_face_set_lights_the_scene_as_it_does_on_desktop_gl(tmp_path, monkeypa
         Image.fromarray(pixels).save(str(tmp_path / ('sky_%s.png' % suffix)))
     monkeypatch.setenv('OPENGLCONTEXT_ENV_CUBEMAP', str(tmp_path / 'sky_'))
     name = 'probe of the studio and a sun'
-    desktop, desktop_errors = render('gl', scenes.SCENES[name](), ibl='full')
-    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), ibl='full')
+    desktop, desktop_errors = render('gl', scenes.SCENES[name](), ibl='full', software=True)
+    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), ibl='full', software=True)
     assert not desktop_errors and not webgpu_errors
     assert_the_pictures_match(name, desktop, webgpu)
     monkeypatch.delenv('OPENGLCONTEXT_ENV_CUBEMAP')
-    plain, _ = render('webgpu', scenes.SCENES[name](), ibl='full')
+    plain, _ = render('webgpu', scenes.SCENES[name](), ibl='full', software=True)
     assert np.abs(plain - webgpu).max() > 20, 'the face set changed what the probe lights'

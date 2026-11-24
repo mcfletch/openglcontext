@@ -105,9 +105,10 @@ class TestWhatItCannotDraw:
         assert np.abs(sky.astype(int) - plain.astype(int)).max() > 20
         assert not [r for r in caplog.records if 'prefiltered' in r.getMessage()]
 
-    def test_the_default_environment_on_a_software_adapter_is_the_analytic_sky(self):
-        auto = drawn(scenes.sphere(), ibl='auto')
-        assert (auto == drawn(scenes.sphere(), ibl='analytic')).all()
+    def test_the_default_environment_on_a_software_adapter_is_the_analytic_sky(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
+        auto = drawn(scenes.sphere(), ibl='auto', webgpuAdapter='software')
+        assert (auto == drawn(scenes.sphere(), ibl='analytic', webgpuAdapter='software')).all()
 
     def test_the_default_environment_on_a_hardware_adapter_is_the_probe(self):
         with scene_context(scenes.probe_of_the_studio(), size=(48, 48), api='webgpu', ibl='auto',
@@ -163,8 +164,9 @@ class TestGlass:
     def glass_scene(self, **fields):
         return [*scenes.stripes(), scenes.glass(**fields)]
 
-    def test_a_software_adapter_blends_glass_by_default(self):
-        with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off') as context:
+    def test_a_software_adapter_blends_glass_by_default(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
+        with scene_context(self.glass_scene(), size=(48, 48), api='webgpu', ibl='off', webgpuAdapter='software') as context:
             drawn_image(context)
             assert context._webgpuPass.transmission_mode() == 'blend'
             assert context._webgpuPass._backdrop is None
