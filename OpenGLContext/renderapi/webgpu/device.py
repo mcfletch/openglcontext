@@ -733,9 +733,10 @@ class _LossWatch(logging.Handler):
     """Reads wgpu's log for the loss of a device, which wgpu-py reports in no other way.
 
     wgpu-py's native backend logs ``DEVICE LOST!`` on its ``wgpu`` logger and then a record that holds the reason and the
-    driver's message, from the thread that reached the driver.  Neither record names the device, so every open device is
-    told.  A process has one device in nearly every case, and a device told wrongly is replaced by the window system
-    with another made from the same adapter choice.
+    driver's message, from the thread that reached the driver.  Neither record names the device, so each open device is
+    made a suspect with the reason and finds out for itself: a call on a lost device raises ``Parent device is lost``, and
+    the device makes one small call the first time it is used after the report (:meth:`WebGPUDevice._verify`).  The device
+    that was lost is the one that raises; the others go on.
     """
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -753,7 +754,7 @@ class _LossWatch(logging.Handler):
         with _OPEN_LOCK:
             devices = list(_OPEN)
         for device in devices:
-            device.note_lost(reason)
+            device.suspect(reason)
 
 
 def _watch_for_loss() -> None:
@@ -802,6 +803,11 @@ class WebGPUDevice(Device):
         self.opengl = _info(adapter, 'backend_type') in _GL_BACKENDS
         self.depth_texel_reads = not self.opengl
         self._open = True
+        self._lost: Optional[str] = None
+        #: The reason a loss was reported in wgpu's log, until this device has found out whether it is the one that was lost.
+        self._suspect: Optional[str] = None
+        #: Whether :meth:`_alive` has anything to say: the device is closed, lost or a suspect.
+        self._blocked = False
         _watch_for_loss()
         with _OPEN_LOCK:
             _OPEN.add(self)
@@ -834,22 +840,61 @@ class WebGPUDevice(Device):
         return self._renderable[format]
 
     def _alive(self) -> None:
+        if self._blocked:
+            self._refuse()
+
+    def _refuse(self) -> None:
+        """Raise :class:`~OpenGLContext.render.device.DeviceClosed` for a device that is closed or lost, after a suspect has found out which."""
+        if self._suspect is not None:
+            self._verify()
         if not self._open:
             raise DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
-        if self.lost is not None:
-            raise DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self.lost))
+        if self._lost is not None:
+            raise DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self._lost))
+        self._blocked = self._suspect is not None
 
-    def note_lost(self, reason: str) -> None:
-        """Record that the driver took the device away; every call on it then raises :class:`~OpenGLContext.render.device.DeviceClosed`.
+    @property
+    def lost(self) -> Optional[str]:
+        """Why the driver took the device away, or None while it is usable; a device that was reported lost is asked first."""
+        if self._suspect is not None:
+            self._verify()
+        return self._lost
+
+    def suspect(self, reason: str) -> None:
+        """Record that wgpu's log reported a loss, which may be this device's; the next use asks the device.
 
         The reason of the first report is kept unless a later one says more than the generic one.  A device that was closed
         stays as it was.
         """
-        if self._open and (self.lost is None or self.lost == _UNSAID):
-            first = self.lost is None
-            self.lost = reason
-            if first:
-                log.warning('the WebGPU device %s was lost: %s', self.description, reason)
+        if self._open and self._lost is None and (self._suspect is None or self._suspect == _UNSAID):
+            self._suspect = reason
+            self._blocked = True
+
+    def _verify(self) -> None:
+        """Find out whether the loss that was reported is this device's by making a small buffer, which a lost device refuses."""
+        reason, self._suspect = self._suspect, None
+        if reason is None or not self._open or self._lost is not None:
+            return
+        try:
+            probe = self.wgpu.create_buffer(size=4, usage=_wgpu().BufferUsage.COPY_DST)
+        except Exception as err:  # noqa: BLE001 wgpu raises its own validation error types, which say the device is lost
+            if 'device is lost' in str(err).lower():
+                self.note_lost(reason)
+            else:
+                log.debug('the check of %s after a reported loss failed otherwise', self.description, exc_info=True)
+            return
+        probe.destroy()
+
+    def note_lost(self, reason: str) -> None:
+        """Record that the driver took this device away; every call on it then raises :class:`~OpenGLContext.render.device.DeviceClosed`.
+
+        A device that was closed stays as it was.
+        """
+        if self._open and self._lost is None:
+            self._lost = reason
+            self._suspect = None
+            self._blocked = True
+            log.warning('the WebGPU device %s was lost: %s', self.description, reason)
 
     def _noting_loss(self, err: Exception) -> None:
         """Record a loss that an error of wgpu says, where the log did not."""
@@ -1160,6 +1205,7 @@ class WebGPUDevice(Device):
         if not self._open:
             return
         self._open = False
+        self._blocked = True
         with _OPEN_LOCK:
             _OPEN.discard(self)
         self._modules.clear()

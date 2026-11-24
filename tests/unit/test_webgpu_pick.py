@@ -279,14 +279,14 @@ class TestWithoutWaiting:
 
     def test_a_pick_in_flight_when_the_device_is_lost_is_answered_with_no_surface(self, context, monkeypatch):
         from OpenGLContext.passes import webgpupick
-        from tests.unit.test_webgpu_device_loss import lose_every_device
+        from tests.unit.test_webgpu_device_loss import lose
 
         monkeypatch.setattr(webgpupick.PickRead, 'ready', lambda self: False)
         found = self.click(context)
         context.OnDraw(force=1)
         pass_ = context._webgpuPass
         assert not found and len(pass_._pick_batches) == 1
-        lose_every_device()
+        lose(context.windowsystem.device)
         context.OnDraw(force=1)
         context.DoEventCascade()
         assert len(found) == 1 and found[0].getObjectPaths() == [[]]

@@ -1058,13 +1058,17 @@ buffers, textures, bind groups and the uniform bytes.
 
 Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every
 pipeline of that source, since a module holds all of its entry points.  Parsing the lit surface's 2,600 lines takes about 7 ms on lavapipe,
-which each pipeline variant would pay again.  ``PipelineDescription.label`` and ``ComputePipelineDescription.label`` name the module in a
+which each pipeline variant would pay again.  ``ProgramDescription.label`` names the module in a
 compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
 turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
 
 Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
-logger.  ``WebGPUDevice`` reads that logger, sets ``lost`` to the reason and raises ``DeviceClosed`` from every call after it.  The records do
-not name a device, so every open device is marked, and an error from ``submit`` that says the device is lost marks it as well.
+logger.  ``WebGPUDevice`` reads that logger.  The records name no device, so each open device treats a report as a suspicion and, at its next call
+or read of ``lost``, makes a 4-byte buffer: a lost device refuses it with ``Parent device is lost``, and that device sets ``lost`` to the reason and
+raises ``DeviceClosed`` from every call after it, while a device that makes the buffer is not lost.  A suspect asks once for each report, and the
+check comes before ``submit``, since wgpu-native aborts the process for a ``queue.submit`` on a lost device.  The one gap is a loss that
+happens between that check and the submit.  An error from ``submit`` that says the device is lost marks it as well.  Tests make a real loss with
+``GPUDevice.destroy``, which wgpu logs the same way.
 ``WebGPUTargets.liveDevice()`` (the offscreen and the GLFW window systems) answers the open device, or makes a new one on the same adapter choice
 with targets of the same size, a surface and a presenter for it where the window has one, and closes the lost one.  The pass takes it at the start of a
 frame, finds a device that is not the one its resources were made on and starts them again; a frame that fails on a lost device is dropped

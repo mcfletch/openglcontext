@@ -1467,9 +1467,6 @@ class Device(abc.ABC):
     description: str
     #: Whether the adapter is a CPU rasteriser.
     software: bool = False
-    #: Why the driver took the device away, or None while it is usable.  Every call on a lost device
-    #: raises :class:`DeviceClosed`; a window system makes another device and the pass starts its resources again.
-    lost: Optional[str] = None
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.
@@ -1480,6 +1477,15 @@ class Device(abc.ABC):
     texture_stage_limit: int = 16
     #: Whether a shader can read one texel of a depth texture without a sampler, which wgpu's OpenGL backend cannot.
     depth_texel_reads: bool = True
+
+    @property
+    def lost(self) -> Optional[str]:
+        """Why the driver took the device away, or None while it is usable.
+
+        Every call on a lost device raises :class:`DeviceClosed`; a window system makes another device and the pass
+        starts its resources again.
+        """
+        return None
 
     def can_render_to(self, format: TextureFormat) -> bool:
         """Whether a texture of ``format`` can be a colour target of a pass and be sampled."""
