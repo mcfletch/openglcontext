@@ -17,6 +17,10 @@ from OpenGLContext.scenegraph.transform import Transform
 pytest.importorskip('pyjoltphysics')
 
 TICK = 1.0 / 60.0
+#: Seconds after which a run that has not seen what it waits for gives up.
+PATIENCE = 60.0
+#: Metres a pose must be from both ticks' to count as between them: the node holds float32.
+MARGIN = 1e-4
 
 
 def moving_body(mode='inline'):
@@ -58,24 +62,35 @@ def test_a_restored_state_is_drawn_without_a_blend_from_where_the_bodies_were():
         physics.close()
 
 
-@pytest.mark.serial  # frames paced by the wall clock against a world thread paced by it too
-def test_thread_mode_draws_each_frame_between_the_last_two_ticks():
+def test_thread_mode_draws_frames_between_the_last_two_ticks():
+    """Frames shorter than a tick show poses between the ticks' own, and never move a body back.
+
+    The world thread ticks in real time, so the test draws frames until it has
+    seen enough of them between ticks rather than for a fixed time. The rule
+    for where each frame lands, and how it treats a late tick, is in
+    ``tests/unit/test_tickblend.py``.
+    """
+    wanted = 20
     physics, node, body = moving_body('thread')
     try:
         physics.frame(1.0 / 240.0)
-        seen = []
+        ends = time.monotonic() + PATIENCE
+        between, drawn = 0, [float(node.translation[0])]
+        ticks = [float(body.step_position[0])]
         last = time.perf_counter()
-        for _ in range(240):
+        while between < wanted and time.monotonic() < ends:
             target = last + 1.0 / 240.0
-            while time.perf_counter() < target:
-                pass
+            time.sleep(max(0.0, target - time.perf_counter()))
             now = time.perf_counter()
             physics.frame(now - last)
             last = now
-            seen.append(float(node.translation[0]))
-        repeated = sum(1 for first, second in zip(seen, seen[1:]) if first == second)
-        assert repeated < 0.05 * len(seen)
-        steps = [second - first for first, second in zip(seen, seen[1:])]
-        assert min(steps) >= 0.0
+            drawn.append(float(node.translation[0]))
+            tick = float(body.step_position[0])
+            if tick != ticks[-1]:
+                ticks.append(tick)
+            if len(ticks) > 1 and ticks[-2] + MARGIN < drawn[-1] < ticks[-1] - MARGIN:
+                between += 1
+        assert between >= wanted
+        assert min(second - first for first, second in zip(drawn, drawn[1:])) >= 0.0
     finally:
         physics.close()

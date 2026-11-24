@@ -291,7 +291,11 @@ stall does not hand the simulation one step as long as the stall.
 ``step`` seconds: ``owed(dt)`` answers how many are due and carries the part
 step to the next frame, ``alpha`` is how far through the next step that part
 is, from 0 to 1, and ``drop()`` forgets it. The physics service counts the
-world's steps and its characters' this way. ``cap`` is
+world's steps and its characters' this way. ``TickBlend(step)`` is the other
+direction, for a world that steps on a thread of its own: ``advance(snapshot,
+dt)`` takes the newest snapshot (anything with a ``tick`` and a ``time``) and
+the frame's time, and answers how far between the snapshot before it and that
+one to draw the frame (see :doc:`physicsthread`). ``cap`` is
 the shortest frame in seconds (None for none), ``wait(now)`` is how long to
 wait to keep to it, and ``toggle_cap(seconds)`` sets or lifts it.
 

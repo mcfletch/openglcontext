@@ -56,6 +56,18 @@ A frame shorter than a tick draws each moving body between the last two ticks,
 at the frame's point in the next one. ``physics.poses(bodies,
 interpolated=False)`` and ``body.step_position`` change once a tick.
 
+A free-running world publishes its ticks at times the frames do not choose, so
+``OpenGLContext.events.framestep.TickBlend`` places each frame between the two
+newest snapshots the frames have read. Its clock advances by each frame's time
+and is held between the newest snapshot's time and one tick after it. A frame
+is therefore drawn at most at the newest snapshot, and a tick that arrives
+late leaves the frames until it arrives drawn at the pose before: a tick that
+arrives 9 frames after it was due repeats the pose for 8 frames. The frames
+after it continue from that pose with no catch-up and never move a body
+backward. ``TickBlend.advance(snapshot, dt)`` reads no clock, so the rule is
+tested with snapshots and frame times given by the test
+(``tests/unit/test_tickblend.py``).
+
 Changes the world thread makes to the scene (a node removed by a handler, a
 call that must run on the render thread) go through
 ``OpenGLContext.events.handoff.Updates``, applied once a frame before the
