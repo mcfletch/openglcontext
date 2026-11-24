@@ -266,5 +266,5 @@ def view_block_registry(views: int) -> BlockRegistry:
     registry = _VIEW_REGISTRIES.get(views)
     if registry is None:
         registry = _VIEW_REGISTRIES[views] = BlockRegistry()
-        registry.define('ViewBlock', VIEW_BINDING, [UniformField('views', _VIEW_DATA, count=views)])
+        registry.define('ViewBlock', VIEW_BINDING, [UniformField('views', _VIEW_DATA, count=views, array=True)])
     return registry

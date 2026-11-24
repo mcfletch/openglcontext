@@ -77,6 +77,30 @@ class TestDetectThroughTheBackend:
         render_backend.activate(FakeBackend(api='gles', key=5, version='OpenGL ES 3.2'))
         assert RenderCapabilities.detect() is not desktop
 
+    def test_a_context_that_is_lost_is_forgotten_so_a_reused_handle_is_read_again(self):
+        from OpenGLContext import contextresources
+
+        fake = FakeBackend(key=9, version='4.6')
+        render_backend.activate(fake)
+        RenderCapabilities.detect()
+        contextresources.context_lost()
+        fake.version = 'OpenGL ES 3.0'
+        again = RenderCapabilities.detect()
+        assert (again.api, again.version) == ('gles', (3, 0))
+        assert fake.reads == 2
+
+    def test_losing_one_context_keeps_the_answers_of_the_others(self):
+        from OpenGLContext import contextresources
+
+        fake = FakeBackend(key=1)
+        render_backend.activate(fake)
+        first = RenderCapabilities.detect()
+        fake.key = 2
+        RenderCapabilities.detect()
+        contextresources.context_lost()
+        fake.key = 1
+        assert RenderCapabilities.detect() is first
+
     def test_with_no_context_the_answer_is_not_remembered(self):
         fake = FakeBackend(key=None)
         render_backend.activate(fake)
@@ -113,14 +137,15 @@ class TestTheCurrentBackend:
         render_backend.activate(fake)
         assert render_backend.current() is fake
 
-    def test_a_thread_that_activated_none_takes_the_api_the_environment_names(self, monkeypatch):
+    def test_a_thread_that_activated_none_takes_the_api_of_the_newest_activation_not_the_environment(self, monkeypatch):
         monkeypatch.setenv('OPENGLCONTEXT_API', 'gles')
-        render_backend.activate(FakeBackend(api='gl'))
+        main = FakeBackend(api='gl')
+        render_backend.activate(main)
         seen = []
-        thread = threading.Thread(target=lambda: seen.append(render_backend.current().api))
+        thread = threading.Thread(target=lambda: seen.append(render_backend.current()))
         thread.start()
         thread.join()
-        assert seen == ['gles']
+        assert seen == [main]
 
     def test_a_thread_keeps_its_own_activation(self):
         main = FakeBackend(api='gl')
@@ -234,6 +259,23 @@ class TestTheModulesCallThroughTheCurrentBackend:
         assert caplog.text.count('wireframe is not available') == 2
 
 
+    def test_the_message_names_the_api_of_the_device(self, caplog):
+        from OpenGLContext.render import immediate
+
+        immediate.reset_warnings()
+        immediate.report_once(RenderCapabilities.from_strings('4.6 Mesa'), 'wireframe')
+        assert 'wireframe is not available on OpenGL 4.6' in caplog.text
+        assert 'OpenGL ES' not in caplog.text
+
+    def test_two_renderers_of_one_version_are_each_reported(self, caplog):
+        from OpenGLContext.render import immediate
+
+        immediate.reset_warnings()
+        for renderer in ('llvmpipe', 'Radeon', 'llvmpipe'):
+            immediate.report_once(RenderCapabilities.from_strings('4.6 Mesa', renderer=renderer), 'wireframe')
+        assert caplog.text.count('wireframe is not available') == 2
+
+
 class TestUse:
     def test_the_body_draws_with_the_backend_and_the_previous_one_comes_back(self):
         before, inside = FakeBackend(), FakeBackend()
@@ -255,3 +297,24 @@ class TestForApi:
     def test_an_api_with_no_backend_is_refused(self):
         with pytest.raises(ValueError, match='vulkan'):
             backends.for_api('vulkan')
+
+
+class TestForApiWhileABackendImports:
+    def test_a_backend_that_asks_for_another_while_it_is_made_does_not_deadlock(self, monkeypatch):
+        """A backend package that calls ``for_api`` or ``bindings`` as it imports holds the lock the call takes."""
+        monkeypatch.setattr(backends, '_BACKENDS', {})
+        made = []
+
+        def make(api):
+            if api == 'outer':
+                backends.bindings()
+                made.append(backends.for_api('inner'))
+            return FakeBackend(api=api)
+
+        monkeypatch.setattr(backends, '_make', make)
+        answered = []
+        thread = threading.Thread(target=lambda: answered.append(backends.for_api('outer')), daemon=True)
+        thread.start()
+        thread.join(5)
+        assert not thread.is_alive(), 'for_api deadlocked on its own lock'
+        assert answered[0].api == 'outer' and made[0].api == 'inner'

@@ -22,6 +22,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render.device import DeviceClosed, DeviceUnavailable, SurfaceLost
+
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
     'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
@@ -29,14 +31,6 @@ __all__ = [
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
-
-
-class DeviceUnavailable(RuntimeError):
-    """No device of the kind asked for can be made on this machine."""
-
-
-class DeviceClosed(RuntimeError):
-    """A device was used after :meth:`Device.close`."""
 
 
 class BufferUsage(enum.Flag):
@@ -501,10 +495,6 @@ class Frame(abc.ABC):
         the depth keeps what it held, is tested against and not written, and a draw of the pass may bind the same texture
         as a sampled texture.  Use as a ``with`` block; the pass ends when it does.
         """
-
-
-class SurfaceLost(RuntimeError):
-    """A surface could not hand out a texture: it is outdated by a resize, or the platform has lost it."""
 
 
 class SurfaceOccluded(RuntimeError):

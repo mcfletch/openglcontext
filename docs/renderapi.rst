@@ -244,8 +244,15 @@ and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fail
 a module off the list imports an API or a module on it no longer does, when the OGC171
 configuration stops covering a new module, when ``render/`` or ``backends/common``
 imports an API, when a backend imports another backend, when a module outside
-``backends/gl/compat`` calls a fixed-function entry point, and when ``backends/gles``
-imports a desktop binding. Tests and tutorials that are about desktop OpenGL keep
+``backends/gl/compat`` calls a fixed-function entry point, when ``backends/gles``
+imports a desktop binding, and when a module outside ``backends/`` imports a backend
+package of one API (``backends.gl``, ``backends.gles``, ``backends.webgpu``). Code
+outside ``backends/`` reaches a backend through ``render.backend.current`` and the
+``render/`` protocols; ``backends.common`` and ``backends.windowing`` are open to every
+module. The only importers of a backend package are the WebGPU pass modules in
+``passes/webgpu*.py``, which build their pipelines with ``backends.webgpu.pipelines``;
+they are listed in ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py``, each with its reason,
+and a new WebGPU pass module is added there. Tests and tutorials that are about desktop OpenGL keep
 importing ``OpenGL.GL``; the rule covers the engine's package only.
 
 :func:`OpenGLContext.render.backend.current` answers the backend the calling
@@ -254,10 +261,15 @@ holds a context asks it. ``current()`` is GL's own "current context" model: the
 context makes an :class:`~OpenGLContext.render.backend.Activation` when it is made,
 enters it on each thread that makes the context current (``setCurrent``) and closes
 it when it is destroyed, on whichever thread destroys it. A closed activation answers
-nothing, and a thread never answers another thread's. A thread with no open activation
-(a loader thread) takes the backend ``OPENGLCONTEXT_API`` names. A thread that draws
-through a context made elsewhere, such as the upload thread, enters that context's
-activation first. ``context.capabilities`` is the
+nothing. A thread with no open activation of its own (a loader thread) takes the backend of
+the activation a context entered most recently in the process and has not closed, so the
+buffers and textures it builds are made on the binding that context draws with; where no
+activation is open, it takes the backend ``OPENGLCONTEXT_API`` names. A process drawing
+with contexts of two APIs at once gives such a thread the API of the one entered last.
+A thread that draws through a context made elsewhere enters that context's activation
+first. The upload thread has a GL context of its own and enters ``activation.derive()``,
+an activation of the same backend with a state cache of its own that closes with the
+context's. ``context.capabilities`` is the
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the context's
 driver, read at the first ask while the context is current; a WebGPU context raises
 ``DeviceUnavailable``, since it has no GL-family driver to read.
@@ -272,7 +284,11 @@ through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
 API the same way, and a program that makes its own context calls
 ``render.backend.activate(backends.for_api('gles'))`` for an ES one, and closes the
-activation it returns when it destroys the context.
+activation it returns when it destroys the context. A backend's kit that learns something
+from a context, such as which entry points that context has or the uniform buffer offset
+alignment, keeps it in ``render.backend.memo(kit)``, a table of the calling thread's
+activation, so each context is asked once and two contexts of one API keep separate answers;
+a thread with no activation of its own has no table and the answer is worked out at each ask.
 
 :mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
 buffers, textures, samplers, programs and pipelines, records a ``Frame`` of
@@ -311,7 +327,11 @@ registers each block by its GLSL name, with one binding point for every program,
 buffer bound once at a binding serves every program that declares the block. A program is
 pointed at the binding points once, when ``render.shading.compileProgram`` links it, and the
 backend checks each block's size against the driver then: a GLSL declaration whose members or
-order differ from the ``UniformField`` list raises ``RuntimeError`` at the link.
+order differ from the ``UniformField`` list raises ``RuntimeError`` at the link. A driver
+may report a block's size as the end of its last member; a size less than 16 bytes under the
+layout's, which std140 rounds up to 16, is accepted. A ``UniformField`` with ``count`` above 1
+is an array; ``count=1`` is a single value, and ``count=1, array=True`` is a GLSL array of one
+element (``float x[1]``), whose elements lie 16 bytes apart and are named ``x[0]``.
 
 ``UniformValues`` is one record of a block in memory. ``values.set('lights[1].position', p)``
 writes a member by name; a matrix is written in the order ``glUniformMatrix*`` takes with no
@@ -675,8 +695,9 @@ which the shader pass points at its draw queue so that queued draws are made in 
 A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
 application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
 compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
-activation is given a cache that remembers nothing and issues every call. The cache is that of one context: the
-upload thread, which draws through a context that shares objects, makes no state calls.
+activation of its own is given a cache of its own that remembers nothing and issues every call. The cache is that of the
+GL context current on one thread: the upload thread enters an activation derived from its owner's, with a cache
+of its own.
 
 The GL and GLES backends share one implementation, ``backends/common/state.py``, over their own binding.
 

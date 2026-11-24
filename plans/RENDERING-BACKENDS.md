@@ -9,7 +9,8 @@ remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's 
 Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
 device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
 `backends/{gl,gles,webgpu,common}` exist and OGC171 holds the list.
-Seams 2 to 9 are open. Phase 11 (the GLES-only backend) is done and checked on Linux with Mesa
+Seams 1 to 9 are landed; the open items of a seam are in its entry under "Seams, in order".
+Phase 11 (the GLES-only backend) is done and checked on Linux with Mesa
 on branch `gles-only` (2026-11-22): an ES process imports no desktop module and maps no desktop
 library. ANGLE on Windows and Android are not checked (spike S1).
 
@@ -1617,6 +1618,64 @@ Each is one commit with its own tests; the numbers are alternating runs of the t
 - The maximum projection volume is 1.39 of WebGPU: CPU 0.59 against 0.45, which is the base cost of a frame (`prepareViews`, `setupViewLighting`, the pass's own overhead; a terrain frame is 0.6), and wait 0.69 against 0.48 for a GPU time of 0.47 ms.
 - A GPU-bound frame costs the GL harness 1 ms of CPU that the WebGPU one does not pay. Splats at 30,000: GL `OnDraw` 1.67 ms (0.76 with the thread spinning on a fence in place of sleeping in `glFinish`), total 7.68 against 6.35 ms (4 alternating pairs of each, `SPIN`),
   WebGPU 0.46. The same Python takes 3 to 4 times as long in the splat frame (`Frustum.fromViewingMatrix` 0.035 ms in a terrain frame and 0.144 in the splat frame), and the harness's numbers for GPU-bound GL frames carry it.
+
+## Interface review fixes (branch `fix-interface`, cut from `rendering-backends` at `9fd6ad9d`, 2026-11-23)
+
+An independent review of the interface and the GL and GLES backends gave 25 findings. What changed,
+by the review's numbers:
+
+- 1: a thread with no activation answers the backend of the activation a context entered last in the
+  process and has not closed, then `OPENGLCONTEXT_API`. The list of entered activations is weak and
+  ordered; `close()` drops an entry. A loader thread of an ES process whose context came from its
+  definition no longer imports `OpenGL.GL` (`tests/unit/test_loader_thread_backend.py`). A process
+  drawing with contexts of two APIs at once gives such a thread the API of the one entered last.
+- 2, 5, 17: `GLStateCache.clear_buffers` with a stencil value forgets the applied state; `set_scissor`, the
+  scissor scope and `bind_read_framebuffer` call `before_change` before the call that changes state.
+- 3: the upload thread enters `Activation.derive()`, an activation of the same backend with a state cache of
+  its own that closes with the owner. `Activation.state()` is made at the first ask without a lock; each
+  activation is entered by one thread at a time.
+- 4: `RenderCapabilities.detect` drops the answers of a context that is torn down.
+- 6, 7: `DrawKit.has` and the uniform buffer offset alignment are kept in `render.backend.memo(owner)`, a table
+  of the calling thread's activation, so each context is asked once. `Mesh` keeps its own base-vertex answer.
+- 8: `FlatPass.__call__` clears the pipeline cache's `before_change` when the frame ends. The thread-local
+  keeps its activation strongly: `activate()` returns the activation for its caller to close and callers drop
+  the result, so a weak thread-local would end claims early.
+- 9: the `try` in `Context.__init__` covers the window system's creation.
+- 10: `DeviceUnavailable`, `DeviceClosed` and `SurfaceLost` are the `render.device` classes; `renderapi.rhi`
+  re-exports them.
+- 11: `UniformBuffer`, `UniformKit`, the depth probe, `read_buffer`, `read_pixels_rgb` and `read_texture_rgba` are
+  written once in `backends/common` over a binding that `gl` and `gles` name.
+- 12: `tools/gl_surface.py` `BACKEND_IMPORTERS` lists the 14 WebGPU pass modules that import
+  `backends.webgpu`; `test_backend_boundary.py` refuses any other module outside `backends/` that imports
+  `backends.gl`, `backends.gles` or `backends.webgpu`.
+- 13, 14, 15, 16, 18, 19, 20, 22, 23: the tolerance of `check_block_size`; a deleted `Buffer` binds buffer 0;
+  the ES `compile_program` deletes a failed program and its shaders; `report_once` names the API and keys on the
+  renderer; `UniformField(array=True)`; a target's attachment includes the object; a scratch state cache for each
+  thread; `geometry_stage` on `gl` without `GL_ARB_geometry_shader4`; `for_api` takes an `RLock`.
+- 21: the viewport is remembered for reads until `forget_framebuffers()`; the `render.state` docstring says so.
+- 25: the status line above.
+
+Left open, with the reason:
+
+- One device interface. `render.device` and `renderapi.rhi` define 23 classes under the same names
+  (`tests/unit/test_device_interface_duplicates.py` lists them). `rhi` speaks WebGPU's string formats and its
+  `BufferUsage` and `TextureUsage` have other members; `render.device.Device` (with `create_program`) has no
+  implementer, since `WebGPUDevice` implements `rhi.Device` and every `passes/webgpu*.py` is written against `rhi`.
+  Making them one means choosing the vocabulary (enums or strings), moving `renderapi/webgpu` and the 14 pass
+  modules onto it, and deleting the `rhi` copies; `BACKEND_IMPORTERS` shrinks as passes move behind `render/`.
+  It touches every WebGPU module and is the WebGPU workstream's change.
+- A rule for backend-package imports in `openglcontext-checks`: OGC171 names APIs, not packages of this
+  project, and the check lives in `tools/gl_surface.py` and its test.
+- PyOpenGL's `compileShader` and `compileProgram` leave a failed shader and program in the driver, which the desktop
+  path uses. The fix is in PyOpenGL.
+- 24: `OpenGLContext.context` no longer re-exports `OpenGL.GL` names, which an ES process cannot import. Nothing in
+  the workspace reads them from there.
+
+Cost, llvmpipe, 320 by 180, 150 spheres and a floor, `OnDraw` CPU in thread time, median of runs against
+`9fd6ad9d` (alternating, 3 runs; 9 for shadows): no shadows 6.95 ms before and 6.87 after, sun shadows 7.45 and 7.64,
+points, lines and text 7.69 and 7.65. A cProfile of 60 shadow frames makes the same number of calls before and
+after, 275,821 and 275,881, the 60 extra being `Activation.enter` once a frame. The hot paths are unchanged:
+`DrawKit.has` is not called in these scenes except once a frame for `glMultiDrawArrays` in the third.
 
 ## Spikes (phase 0)
 

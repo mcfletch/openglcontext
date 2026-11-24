@@ -45,7 +45,7 @@ __all__ = [
 ]
 
 
-#: What has been reported already, as ``(api, version, what)``.
+#: What has been reported already, as ``(api, version, renderer, what)``.
 _REPORTED: set[tuple] = set()
 
 
@@ -55,14 +55,14 @@ def reset_warnings() -> None:
 
 
 def report_once(device: RenderCapabilities, what: str) -> None:
-    """Log once per device that ``what`` is not available and the draw goes without it.  For backends."""
-    key = (device.api, device.version, what)
+    """Log once for each API, version and renderer that ``what`` is not available and the draw goes without it.  For backends."""
+    key = (device.api, device.version, device.renderer, what)
     if key in _REPORTED:
         return
     _REPORTED.add(key)
     log.warning(
-        '%s is not available on OpenGL ES %d.%d; drawing without it',
-        what, device.version[0], device.version[1])
+        '%s is not available on %s %d.%d; drawing without it',
+        what, 'OpenGL ES' if device.api == 'gles' else 'OpenGL', device.version[0], device.version[1])
 
 
 def compatibility_context() -> bool:

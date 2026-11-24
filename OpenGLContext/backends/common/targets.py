@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Optional
@@ -166,7 +167,8 @@ class TargetKit:
         self.depth_probe = depth_probe
         self.statuses = {int(getattr(api, 'GL_' + name)): name for name in _STATUS_NAMES if hasattr(api, 'GL_' + name)}
         self.timer_target: Optional[int] = getattr(api, 'GL_TIME_ELAPSED', None)
-        self._own = GLStateCache(api)
+        #: The cache each thread uses where its own context is not this API's.
+        self._scratch = threading.local()
 
     # -- the context's state ----------------------------------------------------------------------
 
@@ -175,8 +177,11 @@ class TargetKit:
         found = render_backend.current_state()
         if getattr(found, 'api', None) is self.api:
             return found  # type: ignore[no-any-return]  # the thread's cache is the one the backend made
-        self._own.forget_framebuffers()
-        return self._own
+        own = getattr(self._scratch, 'cache', None)
+        if own is None:
+            own = self._scratch.cache = GLStateCache(self.api)
+        own.forget_framebuffers()
+        return own
 
     def presented_buffer(self, cache: GLStateCache) -> int:
         """The colour buffer of the default framebuffer that holds the finished frame: ``GL_BACK``, or ``GL_FRONT`` where there is no back buffer.
@@ -360,7 +365,8 @@ class Target:
         self._measure()
         #: The framebuffer's GL name; 0 until the first pass.
         self._fbo = 0
-        #: ``{attachment point: what is attached}``, to attach only what changed.
+        #: ``{attachment point: what is attached}``, to attach only what changed.  The object is part of it: a name
+        #: the driver hands out again names another image.
         self._attached: dict[int, tuple[Any, ...]] = {}
         self._dirty = True
         #: Draw buffers in use, and the colour attachment read from (-1 for none); a new framebuffer has one of each.
@@ -420,14 +426,14 @@ class Target:
             return
         texture = target.texture
         if isinstance(texture, Renderbuffer):
-            found: tuple[Any, ...] = ('renderbuffer', texture.id)
+            found: tuple[Any, ...] = ('renderbuffer', texture.id, texture)
             if attached.get(point) != found:
                 api.glFramebufferRenderbuffer(api.GL_FRAMEBUFFER, point, api.GL_RENDERBUFFER, texture.id)
         else:
             if not isinstance(texture, Texture):
                 raise TypeError('%r is not a texture of this backend' % (texture,))
             kind, name, level, layer = texture.kind, texture.id, target.level, target.layer
-            found = (kind, name, level, layer)
+            found = (kind, name, level, layer, texture)
             if attached.get(point) != found:
                 if layer == ALL_LAYERS:
                     if not getattr(api, 'glFramebufferTexture', None):

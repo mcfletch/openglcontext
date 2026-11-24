@@ -9,7 +9,7 @@ backend imports the other.  This module imports no graphics API.
 A verb the API cannot do is made from ones it can where the result is the same (several draws in
 place of a multi-draw call) and raises :class:`~OpenGLContext.render.device.DeviceUnavailable`
 where it is not (a first instance on ES, an indirect draw without the capability).  The
-capabilities are read from the binding once, the first time one is asked for.
+capabilities are read from the binding once for each context, the first time one is asked for.
 
 The protocols are in :mod:`OpenGLContext.render.draws`.
 """
@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.draws import IntRows
 from OpenGLContext.render.device import (
     DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexAttribute, VertexLayout, VertexStep,
@@ -63,20 +64,24 @@ class DrawKit:
         self.index_types = {fmt: int(getattr(api, name)) for fmt, name in _INDEX_NAMES.items()}
         #: Each index format's binding type and size, which a draw reads in one lookup.
         self._indices = {fmt: (self.index_types[fmt], fmt.size) for fmt in _INDEX_NAMES}
-        self._features: dict[str, bool] = {}
 
     # -- what the binding has -----------------------------------------------------------------
     def has(self, name: str) -> bool:
-        """Whether the binding's entry point ``name`` exists and the context offers it; answered once"""
-        found = self._features.get(name)
+        """Whether the binding's entry point ``name`` exists and the current context offers it; asked once per context"""
+        table = render_backend.memo(self)
+        if table is None:
+            return self._offered(name)
+        found = table.get(name)
         if found is None:
-            function = getattr(self.api, name, None)
-            try:
-                found = function is not None and bool(function)
-            except Exception:  # noqa: BLE001 a binding that cannot say is taken not to have the call
-                found = False
-            self._features[name] = found
-        return found
+            found = table[name] = self._offered(name)
+        return bool(found)
+
+    def _offered(self, name: str) -> bool:
+        function = getattr(self.api, name, None)
+        try:
+            return function is not None and bool(function)
+        except Exception:  # noqa: BLE001 a binding that cannot say is taken not to have the call
+            return False
 
     def _mode(self, topology: PrimitiveTopology) -> int:
         try:
@@ -221,7 +226,8 @@ class Mesh:
     indexed (``index_format`` is then the format of its indices, and None otherwise).
     """
 
-    __slots__ = ('_bind', '_kit', '_mode', '_unbind', 'count', 'index_format', 'topology', 'vao', 'vertex_buffers')
+    __slots__ = ('_base_vertex', '_bind', '_kit', '_mode', '_unbind', 'count', 'index_format', 'topology', 'vao',
+                 'vertex_buffers')
 
     def __init__(self, kit: DrawKit, vao: Any, topology: PrimitiveTopology,
                  vertex_buffers: Sequence[tuple[Any, VertexLayout]], count: int,
@@ -231,6 +237,8 @@ class Mesh:
         self._bind: Callable[[], None] = vao.bind
         self._unbind: Callable[[], None] = vao.unbind
         self._mode = kit._mode(topology)  # noqa: SLF001 the kit and its mesh are one module's two halves
+        #: Whether the context the vertex array belongs to has a base-vertex draw, once a draw has asked.
+        self._base_vertex: Optional[bool] = None
         self.topology = topology
         self.vertex_buffers = tuple(vertex_buffers)
         self.count = int(count)
@@ -261,13 +269,20 @@ class Mesh:
         try:
             if self.index_format is None:
                 kit.draw_arrays(self.topology, use, first, instances, first_instance)
-            elif base_vertex and not kit.has('glDrawElementsBaseVertex'):
+            elif base_vertex and not self._can_offset_vertices():
                 self._draw_after_moving_inputs(use, first, instances, base_vertex, first_instance)
             else:
                 kit.draw_elements(self.topology, use, self.index_format, first, instances, base_vertex, first_instance)
         finally:
             if not keep_bound:
                 self._unbind()
+
+    def _can_offset_vertices(self) -> bool:
+        """Whether a draw of this mesh can add a base vertex: the vertex array's context has the call, asked once."""
+        supported = self._base_vertex
+        if supported is None:
+            supported = self._base_vertex = self._kit.has('glDrawElementsBaseVertex')
+        return supported
 
     def _draw_after_moving_inputs(self, count: int, first: int, instances: int, base_vertex: int,
                                   first_instance: int) -> None:

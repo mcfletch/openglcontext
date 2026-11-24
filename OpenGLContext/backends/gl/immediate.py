@@ -64,29 +64,12 @@ def draw_to_attachments(*attachments: int) -> None:
 
 def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
     """``nbytes`` of the buffer bound to ``target`` from ``offset``, copied out of a mapping of the range."""
-    common.check_range(int(GL.glGetBufferParameteriv(target, GL.GL_BUFFER_SIZE)), offset, nbytes)
-    if nbytes == 0:
-        return b''
-    address = GL.glMapBufferRange(target, offset, nbytes, GL.GL_MAP_READ_BIT)
-    if not address:
-        raise RuntimeError(
-            'the driver mapped no memory for bytes %d to %d of the buffer'
-            % (offset, offset + nbytes))
-    try:
-        return ctypes.string_at(address, nbytes)
-    finally:
-        GL.glUnmapBuffer(target)
+    return common.read_buffer(GL, target, offset, nbytes)
 
 
 def read_pixels_rgb(x: int, y: int, width: int, height: int) -> np.ndarray:
     """The colour buffer's pixels as a ``(height, width, 3)`` uint8 array, bottom row first."""
-    alignment = int(GL.glGetIntegerv(GL.GL_PACK_ALIGNMENT))
-    GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
-    try:
-        raw = GL.glReadPixels(x, y, width, height, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE)
-    finally:
-        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, alignment)
-    return common.rgba_to_rgb(raw, width, height)
+    return common.read_pixels_rgb(GL, x, y, width, height)
 
 
 def read_depth_pixel(x: int, y: int) -> float:
@@ -99,38 +82,8 @@ def read_texture_rgba(
     target: Optional[int] = None, layer: Optional[int] = None, floats: bool = True,
 ) -> np.ndarray:
     """One level of a texture as ``(height, width, 4)``, read through a framebuffer of its own."""
-    if target is None:
-        target = int(GL.GL_TEXTURE_2D)
-    saved_read = int(GL.glGetIntegerv(GL.GL_READ_FRAMEBUFFER_BINDING))
-    framebuffer = int(GL.glGenFramebuffers(1))
-    try:
-        GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, framebuffer)
-        if layer is None:
-            GL.glFramebufferTexture2D(
-                GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, target, texture, level)
-        else:
-            GL.glFramebufferTextureLayer(
-                GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, texture, level, layer)
-        if GL.glCheckFramebufferStatus(GL.GL_READ_FRAMEBUFFER) != GL.GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError(
-                'the texture cannot be drawn to on this device, so it cannot be read back')
-        GL.glReadBuffer(GL.GL_COLOR_ATTACHMENT0)
-        stored_as_float = int(GL.glGetFramebufferAttachmentParameteriv(
-            GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0,
-            GL.GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE)) == int(GL.GL_FLOAT)
-        read_floats = floats and stored_as_float
-        alignment = int(GL.glGetIntegerv(GL.GL_PACK_ALIGNMENT))
-        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
-        try:
-            raw = GL.glReadPixels(
-                0, 0, width, height, GL.GL_RGBA,
-                GL.GL_FLOAT if read_floats else GL.GL_UNSIGNED_BYTE)
-        finally:
-            GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, alignment)
-        return common.pixels_to_float(raw, width, height, read_floats, floats)
-    finally:
-        GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, saved_read)
-        GL.glDeleteFramebuffers(1, np.array([framebuffer], dtype=np.uint32))
+    return common.read_texture_rgba(
+        GL, texture, width, height, level=level, target=target, layer=layer, floats=floats)
 
 
 def polygon_mode(mode: Union[PolygonMode, int]) -> bool:

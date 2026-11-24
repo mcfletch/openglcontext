@@ -87,15 +87,21 @@ def compile_program(*shaders: int, **named: Any) -> ShaderProgram:
     validates, as ``OpenGL.GL.shaders.compileProgram`` does.  Raises
     :class:`ShaderLinkError` where the program does not link, and ``RuntimeError`` where
     a uniform block's size is not its layout's.  The program's blocks are pointed at their
-    binding points.
+    binding points.  A program that does not link or validate is deleted with the shaders.
     """
     program = ShaderProgram(GLES3.glCreateProgram())
-    for shader in shaders:
-        GLES3.glAttachShader(program, shader)
-    GLES3.glLinkProgram(program)
-    program.check_linked()
-    if named.get('validate', True):
-        program.check_validate()
+    try:
+        for shader in shaders:
+            GLES3.glAttachShader(program, shader)
+        GLES3.glLinkProgram(program)
+        program.check_linked()
+        if named.get('validate', True):
+            program.check_validate()
+    except BaseException:
+        GLES3.glDeleteProgram(program)
+        for shader in shaders:
+            GLES3.glDeleteShader(shader)
+        raise
     for shader in shaders:
         GLES3.glDeleteShader(shader)
     uniforms.bind_blocks(program)

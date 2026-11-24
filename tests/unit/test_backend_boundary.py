@@ -5,7 +5,8 @@ if it is on the list in pyproject.toml: the OGC171 ``per-file-ignores`` lines be
 ``graphics-api imports`` markers, which ``oglc-check`` reads.  The list is what
 ``python tools/gl_surface.py --ignores`` prints, so a module that starts to import an
 API, or one that stops, makes this test fail until the list says so.  Each backend
-imports its own binding and ``backends/common`` only.  Ruff's banned-api rule names no
+imports its own binding and ``backends/common`` only, and a module outside ``backends/`` imports no
+backend package of one API unless ``BACKEND_IMPORTERS`` in ``tools/gl_surface.py`` lists it.  Ruff's banned-api rule names no
 API, so its other checks (``os.environ``, ``urllib`` and the rest) run on every module.
 No graphics context is opened.
 """
@@ -128,6 +129,51 @@ class TestTheRuleThatHoldsIt:
 class TestTheLayering:
     def test_the_tree_keeps_it(self, surface):
         assert surface.boundary_violations() == []
+
+    def test_the_modules_that_reach_an_api_backend_are_the_modules_listed(self, surface):
+        found = surface.backend_importers()
+        listed = sorted(surface.BACKEND_IMPORTERS)
+        assert [name for name in found if name not in listed] == [], (
+            'these modules import a backend package of one API; reach it through render/, or list the module '
+            'with its reason in BACKEND_IMPORTERS in tools/gl_surface.py')
+        assert [name for name in listed if name not in found] == [], (
+            'these modules no longer import a backend package; take them off BACKEND_IMPORTERS')
+
+    def test_every_listed_importer_is_a_webgpu_pass_with_a_reason(self, surface):
+        assert all(name.startswith('passes/webgpu') and surface.BACKEND_IMPORTERS[name]
+                   for name in surface.BACKEND_IMPORTERS)
+
+    @pytest.mark.parametrize('source', [
+        'from OpenGLContext.backends.gl import shaders\n',
+        'from OpenGLContext.backends.gles.draws import KIT\n',
+        'import OpenGLContext.backends.webgpu.pipelines\n',
+        'from OpenGLContext.backends import gles\n',
+        'def f():\n    from OpenGLContext.backends.webgpu import targets\n',
+    ])
+    def test_a_module_off_the_list_that_imports_an_api_backend_is_refused(self, surface, tmp_path, source):
+        write(tmp_path, 'scenegraph/x.py', source)
+        problems = surface.boundary_violations(tmp_path)
+        assert len(problems) == 1 and 'scenegraph/x.py' in problems[0] and 'through render/' in problems[0]
+
+    @pytest.mark.parametrize('source', [
+        'from OpenGLContext import backends\n',
+        'from OpenGLContext.backends import binding, for_api\n',
+        'from OpenGLContext.backends.common import immediate\n',
+        'from OpenGLContext.backends.windowing import available\n',
+        'from OpenGLContext.render import backend\n',
+    ])
+    def test_the_backends_package_common_and_windowing_are_open(self, surface, tmp_path, source):
+        write(tmp_path, 'windowsystem/x.py', source)
+        assert surface.boundary_violations(tmp_path) == []
+
+    def test_a_listed_module_may_import_one(self, surface, tmp_path):
+        name = sorted(surface.BACKEND_IMPORTERS)[0]
+        write(tmp_path, name, 'from OpenGLContext.backends.webgpu import pipelines\n')
+        assert surface.boundary_violations(tmp_path) == []
+
+    def test_a_backend_module_is_not_looked_at(self, surface, tmp_path):
+        write(tmp_path, 'backends/webgpu/x.py', 'from OpenGLContext.backends.webgpu import pipelines\n')
+        assert surface.backend_importers(tmp_path) == []
 
     def test_render_imports_no_api(self, surface, tmp_path):
         write(tmp_path, 'render/x.py', 'from OpenGL import GL\nimport wgpu\n')

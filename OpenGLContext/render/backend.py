@@ -11,13 +11,17 @@ which answer through :func:`current`.
 A context owns its backend (``context.backend``) and code that holds a context asks it.  The
 thread-local :func:`current` answers is GL's own "current context" model: it names the API of the
 context the calling thread made current, through an :class:`Activation` the context closes when it
-is destroyed, on whichever thread destroys it.  A thread with no open activation takes the API
+is destroyed, on whichever thread destroys it.  A thread that has entered none, such as a loader
+thread that builds buffers and textures for a context's thread to bind, answers the API of the
+activation most recently entered by a context anywhere in the process, so it builds objects on the
+binding that context draws with.  With no activation open in the process the answer is the API
 ``OPENGLCONTEXT_API`` names.
 """
 from __future__ import annotations
 
 import importlib
 import threading
+import weakref
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Callable, Optional, Protocol, Union
@@ -33,7 +37,7 @@ from OpenGLContext.render.programs import ProgramBackend
 from OpenGLContext.render.resources import ResourceBackend
 from OpenGLContext.render.targets import TargetBackend
 
-__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'use']
+__all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'current_gl', 'current_state', 'default_api', 'deactivate', 'memo', 'scratch_state', 'use']
 
 
 class Backend(Protocol):
@@ -129,6 +133,13 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
 
 _local = threading.local()
 
+#: The activations entered by a context and not yet closed, oldest first, held weakly so a context
+#: dropped without being released does not stay reachable through this list.
+_entered: list[weakref.ref[Activation]] = []
+_entered_lock = threading.Lock()
+#: The newest of :data:`_entered`, read without the lock by threads that have no activation of their own.
+_newest: Optional[weakref.ref[Activation]] = None
+
 
 def default_api() -> str:
     """The API a context uses where its definition names none: ``OPENGLCONTEXT_API``, else ``gl``."""
@@ -141,33 +152,120 @@ class Activation:
     A :class:`~OpenGLContext.context.Context` makes one and enters it each time it becomes current
     on a thread.  :meth:`close` ends the claim from any thread, so a context destroyed by a thread
     other than the one that drew with it leaves no thread answering its API afterwards.
+
+    A thread of the context's that has a GL context of its own (the upload thread) enters
+    :meth:`derive`, an activation with the same backend and a pipeline state cache of its own that
+    closes with this one.
     """
 
-    __slots__ = ('backend', 'live', '_state')
+    __slots__ = ('backend', 'live', '_state', '_derived', '_children', '_memos', '__weakref__')
 
     def __init__(self, backend: Backend) -> None:
         self.backend = backend
         self.live = True
         self._state: Any = None
+        self._derived = False
+        self._children: list[weakref.ref[Activation]] = []
+        self._memos: dict[object, dict[str, Any]] = {}
+
+    def memo(self, owner: object) -> dict[str, Any]:
+        """The table ``owner`` keeps what it learns from this activation's context, made empty at the first ask.
+
+        The table lives and dies with the activation.  ``owner`` is held for as long, so it is an object that
+        lives as long as the process, such as a backend's kit.
+        """
+        table = self._memos.get(owner)
+        if table is None:
+            table = self._memos[owner] = {}
+        return table
 
     def state(self) -> Any:
         """The pipeline state cache of the context that owns this activation, made at the first ask.
 
-        See :mod:`OpenGLContext.render.state`.
+        See :mod:`OpenGLContext.render.state`.  :class:`~OpenGLContext.render.device.DeviceUnavailable`
+        where the backend is not a GL-family one, which keeps no pipeline state in a context.
         """
         if self._state is None:
-            self._state = self.backend.make_state_cache()  # type: ignore[attr-defined]  # only the GL-family backends have one
+            make = getattr(self.backend, 'make_state_cache', None)
+            if make is None:
+                raise DeviceUnavailable('the %s backend has no pipeline state cache' % (self.backend.api,))
+            self._state = make()
         return self._state
+
+    def derive(self) -> Activation:
+        """An activation of this backend for a thread with a GL context of its own, closed when this one closes.
+
+        Its :meth:`state` is a cache of its own: the cache describes the GL context its thread has
+        current, which is not the owner's.  Entering it does not change which API threads with no
+        activation answer.
+        """
+        child = Activation(self.backend)
+        child._derived = True  # noqa: SLF001 the same class
+        with _entered_lock:
+            self._children = [ref for ref in self._children if ref() is not None]
+            self._children.append(weakref.ref(child))
+            child.live = self.live
+        return child
 
     def enter(self) -> None:
         """Make the backend the one the calling thread draws with, until another activation is entered."""
         _local.activation = self
+        if not self._derived:
+            _enter_process(self)
 
     def close(self) -> None:
         """End the claim: no thread answers this backend through it, and the calling thread forgets it."""
         self.live = False
         if getattr(_local, 'activation', None) is self:
             _local.activation = None
+        if not self._derived:
+            _leave_process(self)
+        with _entered_lock:
+            children, self._children = self._children, []
+        for ref in children:
+            child = ref()
+            if child is not None:
+                child.close()
+
+
+def _enter_process(activation: Activation) -> None:
+    """Record ``activation`` as the newest one entered in the process."""
+    global _newest
+    newest = _newest
+    if newest is not None and newest() is activation:
+        return
+    ref = weakref.ref(activation)
+    with _entered_lock:
+        _entered[:] = [entry for entry in _entered if entry() not in (None, activation)]
+        _entered.append(ref)
+        _newest = ref
+
+
+def _leave_process(activation: Activation) -> None:
+    """Forget ``activation``; the newest of those left answers for threads with none of their own."""
+    global _newest
+    with _entered_lock:
+        _entered[:] = [entry for entry in _entered if entry() not in (None, activation)]
+        _newest = _entered[-1] if _entered else None
+
+
+def _process_backend() -> Optional[Backend]:
+    """The backend of the newest activation still open in the process, or None."""
+    global _newest
+    ref = _newest
+    if ref is None:
+        return None
+    activation = ref()
+    if activation is None or not activation.live:
+        # The newest was collected without being closed; the entries that are left decide.
+        with _entered_lock:
+            _entered[:] = [entry for entry in _entered if (held := entry()) is not None and held.live]
+            _newest = _entered[-1] if _entered else None
+            ref = _newest
+        activation = ref() if ref is not None else None
+        if activation is None:
+            return None
+    return activation.backend
 
 
 def activate(backend: Backend) -> Activation:
@@ -200,27 +298,66 @@ def use(backend: Backend) -> Iterator[Backend]:
 def current() -> Backend:
     """The backend the calling thread draws with.
 
-    That is the backend of the activation this thread entered last and that is still open.  A thread
-    with none, such as a loader thread that makes no GL calls, takes the backend ``OPENGLCONTEXT_API``
-    names.  Another thread's activation never answers: a thread that draws through a context another
-    thread made enters that context's activation first (a context does it in ``setCurrent``).
-    Code that holds a context asks ``context.backend`` instead.
+    That is the backend of the activation this thread entered last and that is still open.  A
+    thread with none, such as a loader thread, takes the backend of the activation a context most
+    recently entered anywhere in the process and has not closed: the thread builds objects for a
+    context's thread to bind, so it builds them on that context's binding.  Where the process has
+    no open activation the backend is the one ``OPENGLCONTEXT_API`` names.  A process that draws
+    with contexts of two APIs at once has no single answer for such a thread; it gets the API of
+    the context entered last.  A thread that draws through a context another thread made enters that
+    context's activation first (a context does it in ``setCurrent``).  Code that holds a context
+    asks ``context.backend`` instead.
     """
     activation = getattr(_local, 'activation', None)
     if activation is not None and activation.live:
         return activation.backend  # type: ignore[no-any-return]  # a threading.local attribute is Any
+    backend = _process_backend()
+    if backend is not None:
+        return backend
     return _named(default_api())
+
+
+def memo(owner: object) -> Optional[dict[str, Any]]:
+    """The table ``owner`` keeps what it learns from the context the calling thread draws with, or None.
+
+    What a long-lived kit (a binding's draw verbs, its uniform buffers) answers from the context it was
+    asked about, such as which entry points that context has, is remembered here and not in the kit: two
+    contexts of one API can differ.  A thread with no open activation of its own has no table, and the
+    caller works the answer out each time.  See :meth:`Activation.memo`.
+    """
+    activation = getattr(_local, 'activation', None)
+    if activation is None or not activation.live:
+        return None
+    table: dict[str, Any] = activation.memo(owner)
+    return table
 
 
 def current_state() -> Any:
     """The pipeline state cache of the context the calling thread draws with.
 
-    A thread with no open activation is given a cache that remembers nothing.
+    A thread with no open activation of its own is given a cache that remembers nothing: the cache
+    of a context describes the GL context current on the thread that draws with it, which this
+    thread has none of.  It is one object for the thread, forgotten at each ask.
     """
     activation = getattr(_local, 'activation', None)
     if activation is not None and activation.live:
         return activation.state()
-    return current_gl().make_state_cache()
+    return scratch_state(current_gl())
+
+
+def scratch_state(backend: GLFamilyBackend) -> Any:
+    """A pipeline state cache of ``backend`` that belongs to the calling thread and remembers nothing.
+
+    The same object at each ask of one thread, with what it remembered dropped.  For a thread that
+    has no GL context current, or whose context is another API's, and so has no cache of its own to share.
+    """
+    held = getattr(_local, 'scratch', None)
+    if held is None or held[0] is not backend:
+        held = _local.scratch = (backend, backend.make_state_cache())
+    cache = held[1]
+    cache.forget()
+    cache.forget_framebuffers()
+    return cache
 
 
 def current_gl() -> GLFamilyBackend:

@@ -395,7 +395,7 @@ def glsl_block(name: str, layout: UniformBlockLayout) -> str:
         if not isinstance(item.type, UniformType):
             raise ValueError('%s: a struct member is declared by hand' % (item.name,))
         lines.append('    %s %s%s;' % (item.type.value, item.name,
-                                       '[%d]' % item.count if item.count > 1 else ''))
+                                       '[%d]' % item.count if item.is_array else ''))
     lines.append('};')
     return '\n'.join(lines) + '\n'
 

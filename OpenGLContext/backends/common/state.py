@@ -424,8 +424,8 @@ class GLStateCache:
             self._scissor_on = False
             return
         x, y, width, height = box
-        api.glScissor(int(x), int(y), max(0, int(width)), max(0, int(height)))
         self._flush()
+        api.glScissor(int(x), int(y), max(0, int(width)), max(0, int(height)))
         api.glEnable(api.GL_SCISSOR_TEST)
         self._scissor_on = True
 
@@ -458,6 +458,7 @@ class GLStateCache:
 
     def bind_read_framebuffer(self, read: int) -> None:
         if self._read_fbo != read:
+            self._flush()
             self.api.glBindFramebuffer(self.api.GL_READ_FRAMEBUFFER, read)
             self._read_fbo = read
 
@@ -529,6 +530,8 @@ class GLStateCache:
         if stencil is not None:
             self.api.glStencilMask(0xFF)
             self._stencil_state = None
+            # The state last applied no longer describes the context: its write mask is open.
+            self._applied = None
         self.clear_attachments(colors, depth, stencil, everything)
         if colors and masked and mask is not None and overrides is not None:
             self._set_masks(mask, tuple(sorted(overrides.items())))

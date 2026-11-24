@@ -530,10 +530,11 @@ class Buffer:
         return self._kit.read_buffer(api.GL_COPY_READ_BUFFER, offset, nbytes)
 
     def delete(self) -> None:
-        """Delete the GL buffer; calling it again does nothing."""
+        """Delete the GL buffer; calling it again does nothing.  :meth:`bind` then binds no buffer, since the name may be another buffer's."""
         if self.id:
             self._kit.delete_buffers([self.id])
             self.id = 0
+            self.bind = functools.partial(self._kit.api.glBindBuffer, self.target, 0)
 
 
 class Sampler:

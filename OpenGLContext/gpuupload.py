@@ -47,8 +47,8 @@ class UploadThread:
     from the render thread, and the other way round.
 
     ``activation`` is the :class:`~OpenGLContext.render.backend.Activation` of the context that owns the
-    window: the upload thread draws with that context's API, and stops answering it when the context
-    closes.
+    window: the upload thread enters one derived from it, so it draws with that context's API with a
+    pipeline state cache of its own, and stops answering the API when the context closes.
 
     :meth:`run` is called from any thread but the upload thread's own. Jobs run
     one at a time in the order they arrive. :meth:`close` is called by the
@@ -101,15 +101,19 @@ class UploadThread:
 
     def _work(self, started: Future[None]) -> None:
         handle: Optional[Hashable] = None
+        own: Optional[Activation] = None
         try:
             self._shared.make_current()
             if self._activation is not None:
-                self._activation.enter()
+                own = self._activation.derive()
+                own.enter()
             handle = contextresources.current_handle()
             if self._parent is not None and handle is not None:
                 resources.share_context(handle, self._parent)
         except BaseException as error:
             started.set_exception(error)
+            if own is not None:
+                own.close()
             self._shared.release_current()
             return
         started.set_result(None)
@@ -123,6 +127,8 @@ class UploadThread:
         finally:
             if handle is not None:
                 resources.forget_context(handle)
+            if own is not None:
+                own.close()
             self._shared.release_current()
 
     @staticmethod

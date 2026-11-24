@@ -92,6 +92,17 @@ class TestBuffers:
         buffer.unbind()
         assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == 0
 
+    def test_a_deleted_buffer_binds_nothing(self, backend, api):
+        """Its name may name another buffer by now, which a bind through the old name would take over."""
+        buffer = backend.create_buffer(BufferUsage.UNIFORM, size=16)
+        deleted = buffer.id
+        buffer.delete()
+        other = backend.create_buffer(BufferUsage.UNIFORM, size=16)
+        other.bind()
+        assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == other.id
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_UNIFORM_BUFFER_BINDING)) == 0, 'the deleted name %d was bound' % deleted
+
     def test_a_buffer_name_is_bound_to_a_binding_point_without_an_object(self, backend, api):
         buffer = backend.create_buffer(BufferUsage.UNIFORM, size=64)
         backend.bind_buffer_base(BufferUsage.UNIFORM, 2, buffer.id)

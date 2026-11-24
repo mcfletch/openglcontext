@@ -121,6 +121,7 @@ class TestFeatures:
             ('4.1', ['GL_ARB_texture_cube_map_array'], 'cube_map_array', True),
             ('4.1', ['GL_ARB_texture_storage'], 'immutable_storage', True),
             ('3.3', ['GL_EXT_texture_cube_map_array'], 'cube_map_array', False),
+            ('3.1', ['GL_ARB_geometry_shader4'], 'geometry_stage', False),
             # ES: by version
             ('OpenGL ES 3.0', (), 'compute', False),
             ('OpenGL ES 3.1', (), 'compute', True),
