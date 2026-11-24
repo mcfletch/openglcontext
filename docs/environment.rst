@@ -85,9 +85,11 @@ Choosing the renderer
        :ref:`OpenGL core profile support <core-profile>` and
        :doc:`Core-profile rendering <renderpasses>`.
    * - ``OPENGLCONTEXT_API``
-     - ``gl``, ``gles``, ``webgpu``
+     - a registered API: ``gl``, ``gles``, ``webgpu``, or one a package registers
      - ``gl``
      - The graphics API a definition's ``api`` field names where it names none.
+       Either case is accepted, the variable is read once, and a value that names no
+       registered API is logged once and ignored.
        ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
        ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
        window system. Neither has a compatibility profile. See

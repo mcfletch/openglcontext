@@ -24,8 +24,9 @@ Choosing an API
    definition = ContextDefinition(api='gles', size=(1280, 720))
 
 ``OPENGLCONTEXT_API`` names the default for a run, and the field outranks it.
-The window system and the API are separate choices on one definition: the
-window system supplies the surface and the API draws into it.
+Both name an API in the registry (:ref:`renderapi-registry`). The window system and
+the API are separate choices on one definition: the window system supplies the
+surface and the API draws into it.
 
 .. list-table::
    :header-rows: 1
@@ -36,7 +37,7 @@ window system supplies the surface and the API draws into it.
      - Window systems that make it
    * - ``gl``
      - Desktop OpenGL, core or compatibility profile.
-     - every one except ``webgpu`` and ``webgpu-glfw``
+     - every one that does not list another API in its ``apis``
    * - ``gles``
      - OpenGL ES 3.0, 3.1 or 3.2, on the shader path.
      - ``egl`` and ``glfw``
@@ -44,8 +45,72 @@ window system supplies the surface and the API draws into it.
      - WebGPU through wgpu, with no GL context. See :ref:`webgpu-window-system`.
      - ``webgpu`` (offscreen) and ``webgpu-glfw`` (a GLFW window)
 
-A definition that names a window system which cannot make its API is refused
-when the context is made, with a message naming both.
+A window system class lists the APIs it makes contexts for in ``apis``
+(``frozenset({'gl'})`` unless it says otherwise; ``glfw`` and ``egl`` add
+``'gles'``, ``webgpu`` and ``webgpu-glfw`` are ``{'webgpu'}``). A definition that names a
+window system which does not list its API is refused when the context is made,
+with a message naming both and the window systems that can. With no window
+system named, ``windowsystem.choose(..., api=api, systems=windowsystem.load)``
+tries the windowed systems in the platform order and skips those that do not list
+the API, and never falls back to a windowless one (``offscreen = True``).
+
+.. _renderapi-registry:
+
+The API registry
+~~~~~~~~~~~~~~~~
+
+:mod:`OpenGLContext.render.api` holds the registered APIs. Each is a
+:class:`~OpenGLContext.plugins.RenderAPI`: a name and the dotted path of a
+:class:`~OpenGLContext.render.backend.Backend` class, with these keywords for what
+must be known before the class is imported:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - Keyword
+     - Meaning
+   * - ``install``
+     - The instruction appended to the error where the backend's package, or a
+       package it imports, will not import.
+   * - ``compatibility``
+     - True for an API with a fixed-function profile (``gl``). ``settle`` puts every
+       other API on the core profile and refuses ``profile='compatibility'`` for it.
+   * - ``windowsystem``
+     - The window system opened for this API where the definition and
+       ``OPENGLCONTEXT_BACKEND`` name none (``webgpu`` for ``webgpu``); ``''`` for an API
+       that GL toolkits serve, where the platform order decides.
+   * - ``windowsystems``
+     - The window system opened in place of one the definition or the environment
+       names: ``{'glfw': 'webgpu-glfw', 'egl': 'webgpu', ...}``.
+
+The functions: ``names()`` (registered names, entry points read once without
+importing), ``registration(name)`` (the ``RenderAPI``, or ``ValueError`` listing the
+names), ``canonical(name)``, ``for_api(name)`` (the one backend object of an API,
+imported and made at the first ask; ``DeviceUnavailable`` carrying ``install`` where
+the import fails), ``made()``, ``default_api()`` and ``environment_api()`` (the one
+reader of ``OPENGLCONTEXT_API``, read once), and ``forget(name)``. ``render.backend.current()``
+and ``context.backend`` answer a backend from it; ``backends.for_api`` is the same function.
+
+A backend object provides ``api``, ``drives_current_context``, ``context_key()``,
+``read_driver()``, ``bind_context(handle)``, ``release_current_context()``,
+``forget_context(handle)`` and ``drawing_pass(context, create=True)``. The three
+lifecycle calls are what a context makes when it binds, releases and forgets its
+handle; a device-driven API makes them no-ops, and ``context_key()`` answers None.
+``drives_current_context`` is True for ``gl`` and ``gles`` and False for ``webgpu``:
+where it is False, ``context.capabilities`` and ``render.backend.current_gl()`` raise
+``DeviceUnavailable``, and the context is drawn by ``backend.drawing_pass(context)``
+rather than the engine's GL pass cache. A device-driven backend may also provide
+``gpu_skeleton(mode, parents, joints)``; without it a crowd composes its skeletons on the
+processor. A third party registers an API with the ``openglcontext.renderapis``
+entry-point group, or by constructing ``plugins.RenderAPI`` at import
+(:ref:`rendering-apis-registering`); ``tests/unit/fake_render_api.py`` registers a
+fourth API this way and makes a context with it, with no GPU.
+
+Errors where an API cannot run derive from ``render.device.APIUnavailable``
+(``DeviceUnavailable`` and ``WindowSystemUnavailable``). ``ContextDefinition.apiFallback``
+lists the APIs a context tries, in order, where ``api`` raises one
+(:ref:`rendering-apis-fallback`).
 
 OpenGL ES
 ~~~~~~~~~
@@ -221,7 +286,7 @@ calls: :mod:`~OpenGLContext.render.capabilities` (the device description above),
 :mod:`~OpenGLContext.render.immediate` (the calls the APIs spell differently),
 :mod:`~OpenGLContext.render.compat` (the fixed-function pipeline, desktop OpenGL only),
 :mod:`~OpenGLContext.render.depthprobe` and
-:mod:`~OpenGLContext.render.device` (the device interface).
+:mod:`~OpenGLContext.render.device` (the device interface) and :mod:`~OpenGLContext.render.api` (the registry of APIs).
 ``OpenGLContext.backends`` holds the code that names an API's own calls and
 constants, one package for each API: ``gl`` imports ``OpenGL.GL``, ``gles``
 imports ``OpenGL.GLES3`` and loads no desktop binding, ``webgpu`` makes the WebGPU
@@ -290,17 +355,20 @@ it when it is destroyed, on whichever thread destroys it. A closed activation an
 nothing. A thread with no open activation of its own (a loader thread) takes the backend of
 the activation a context entered most recently in the process and has not closed, so the
 buffers and textures it builds are made on the binding that context draws with; where no
-activation is open, it takes the backend ``OPENGLCONTEXT_API`` names. A process drawing
+activation is open, it takes the backend ``OPENGLCONTEXT_API`` names (read once; see
+``render.api.default_api``). A process drawing
 with contexts of two APIs at once gives such a thread the API of the one entered last.
 A thread that draws through a context made elsewhere enters that context's activation
 first. The upload thread has a GL context of its own and enters ``activation.derive()``,
 an activation of the same backend with a state cache of its own that closes with the
 context's. ``context.capabilities`` is the
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` of the context's
-driver, read at the first ask while the context is current; a WebGPU context raises
-``DeviceUnavailable``, since it has no GL-family driver to read.
-``context.drawingPass()`` is the pass that draws the context. A WebGPU context keeps its
-pass on itself, since it has no GL context to key one on.
+driver, read at the first ask while the context is current; a context of an API with
+``drives_current_context`` False (WebGPU) raises ``DeviceUnavailable``, since it has no
+driver report to read.
+``context.drawingPass()`` is the pass that draws the context. A device-driven context's
+pass is kept by its backend (``backend.drawing_pass(context)``), since there is no GL
+context to key one on.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
 ``render.backend.current_gl()`` answers the current backend as one driven by
 calls on the current context (``gl`` and ``gles``), and raises for ``webgpu``,
