@@ -122,10 +122,9 @@ OpenGLContext/
 │   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
 │   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
 │   │                 # swapcontrol import them here and name no OpenGL package
-│   └── webgpu/       # The WebGPU backend object; makes the renderapi.webgpu device
-│                     # and wraps it in the shared resource protocols; its
-│                     # draws record into a render pass; pipelines.py makes the
-│                     # device's pipeline description from a PipelineState
+│   └── webgpu/       # The WebGPU backend object; its draws record into a render
+│                     # pass (draws.py), targets.py begins one, and pipelines.py
+│                     # makes the device's PipelineDescription from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -522,11 +521,10 @@ OpenGLContext/
 │   │                 # plans/RENDERING-BACKENDS.md
 │   ├── contexts.py   # The api field's values, the ES versions to try, which
 │   │                 # window systems make which API's contexts -- no GL
-│   ├── rhi.py        # The WebGPU device's interface: buffers, textures, pipelines,
-│   │                 # bind groups, render passes, with WebGPU's format names -- no GL
-│   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
-│                     # and WgpuSurface, a window's surface; presentable.py: which
-│                     # adapters can present to a window -- docs/renderapi.rst#webgpu-window
+│   └── webgpu/       # WebGPUDevice: render/device.py's Device over wgpu-py, its
+│                     # adapter choice, and WgpuSurface, a window's surface;
+│                     # presentable.py: which adapters can present to a window
+│                     # -- docs/renderapi.rst#webgpu-window
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
 │   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
 │   │                 # a thread draws with
@@ -540,7 +538,8 @@ OpenGLContext/
 │   │                 # -- docs/renderapi.rst#render-compat
 │   ├── depthprobe.py # Depth read where the API cannot read it: the byte
 │   │                 # encoding and the probe's interface
-│   ├── device.py     # The device interface: enums, descriptions, protocols
+│   ├── device.py     # The device interface, the only one: enums, descriptions and
+│   │                 # the abstract classes a device implements (Device, Frame, Buffer ...)
 │   ├── draws.py      # draw_arrays, draw_elements, multi_draw_*, draw_indirect and
 │   │                 # create_mesh (a vertex array or vertex buffers with a
 │   │                 # topology), on the current backend -- docs/renderapi.rst#draws
@@ -765,7 +764,7 @@ OpenGLContext/
 │   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
-│                     # keeping it configured: a plain object over rhi.Surface, no device
+│                     # keeping it configured: a plain object over device.Surface, no device
 ├── apioption.py      # The --api option: add_api_argument, apply_api and the
 │                     # definition fields that name the graphics API -- docs/viewer.rst
 ├── atomicfiles.py    # A file or directory written whole or not at all:

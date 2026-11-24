@@ -1,11 +1,11 @@
 """Putting a drawn WebGPU frame into a window's surface, with the decisions apart from the surface.
 
 A WebGPU window system draws every frame into a colour target of its own and then, as the swap, copies
-that target into the texture its :class:`~OpenGLContext.renderapi.rhi.Surface` hands out and presents it.
+that target into the texture its :class:`~OpenGLContext.render.device.Surface` hands out and presents it.
 :class:`Presenter` holds that step: which of the surface's formats and present modes to use
 (:func:`choose_format`, :func:`choose_present_mode`), when to configure the surface again (a new size, a new
 vsync choice, a surface the platform has lost), and the copy itself.  It reaches the surface only through
-the :class:`~OpenGLContext.renderapi.rhi.Surface` interface, so a test gives it a surface made of an
+the :class:`~OpenGLContext.render.device.Surface` interface, so a test gives it a surface made of an
 offscreen texture.  :func:`present_info` reads the native handles of a GLFW window.
 """
 from __future__ import annotations
@@ -16,7 +16,10 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Device, Pipeline, PipelineDescription, ShaderStages, SourceProgram,
+    Surface, SurfaceLost, SurfaceOccluded, Texture, TextureBinding, TextureFormat,
+)
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +31,7 @@ _WAITING = ('fifo', 'mailbox')
 _FREE = ('immediate', 'mailbox', 'fifo')
 
 
-def choose_format(supported: Sequence[str], rendered: str = 'rgba8unorm') -> str:
+def choose_format(supported: Sequence[TextureFormat], rendered: TextureFormat = TextureFormat.RGBA8_UNORM) -> TextureFormat:
     """The surface format a frame drawn in ``rendered`` is presented in, of the ``supported`` ones.
 
     The frame holds display values, so a format that does not encode what is written to it comes first:
@@ -38,10 +41,10 @@ def choose_format(supported: Sequence[str], rendered: str = 'rgba8unorm') -> str
     """
     if not supported:
         raise ValueError('the surface supports no format')
-    for wanted in (rendered, 'bgra8unorm'):
+    for wanted in (rendered, TextureFormat.BGRA8_UNORM):
         if wanted in supported:
             return wanted
-    plain = [name for name in supported if not name.endswith('srgb')]
+    plain = [name for name in supported if not name.is_srgb]
     return plain[0] if plain else supported[0]
 
 
@@ -94,7 +97,7 @@ class Presenter:
     #: Frames in a row that get no texture before the error is raised: a resize or a lost surface is over in one or two.
     GIVE_UP = 10
 
-    def __init__(self, device: rhi.Device, surface: rhi.Surface, rendered: str = 'rgba8unorm',
+    def __init__(self, device: Device, surface: Surface, rendered: TextureFormat = TextureFormat.RGBA8_UNORM,
                  vsync: bool = True) -> None:
         self.device = device
         self.surface = surface
@@ -106,14 +109,14 @@ class Presenter:
         self.size = (0, 0)
         self.configured = 0
         self.presented = 0
-        self._pipeline: Optional[rhi.Pipeline] = None
-        self._groups: dict[Any, rhi.BindGroup] = {}
+        self._pipeline: Optional[Pipeline] = None
+        self._groups: dict[Any, BindGroup] = {}
         self._failures = 0
 
     @property
     def decodes(self) -> bool:
         """Whether the copy takes display values to linear light, because the surface's format encodes them."""
-        return self.format.endswith('srgb')
+        return self.format.is_srgb
 
     def configure(self, size: tuple[int, int]) -> bool:
         """Configure the surface at ``size``; False, and nothing done, where a side is 0."""
@@ -143,7 +146,7 @@ class Presenter:
             self.configure(self.size)
         return True
 
-    def present(self, frame: rhi.Texture) -> bool:
+    def present(self, frame: Texture) -> bool:
         """Copy ``frame``, a colour target of the surface's size, into the surface and present it.
 
         False where there was nothing to present to: a surface of no size, a device the driver has taken away (the window
@@ -157,9 +160,9 @@ class Presenter:
                              % (frame.width, frame.height, *self.size))
         try:
             target = self.surface.acquire()
-        except rhi.SurfaceOccluded:
+        except SurfaceOccluded:
             return False
-        except rhi.SurfaceLost as err:
+        except SurfaceLost as err:
             self._failures += 1
             if self._failures >= self.GIVE_UP:
                 raise RuntimeError('the surface gave no texture for %d frames in a row: %s' % (self._failures, err)) from err
@@ -172,7 +175,7 @@ class Presenter:
         group = self._groups.get(frame)
         if group is None:
             self._groups.clear()
-            group = self._groups[frame] = self.device.create_bind_group(pipeline, 0, [rhi.TextureBinding(0, frame)])
+            group = self._groups[frame] = self.device.create_bind_group(pipeline, 0, [TextureBinding(0, frame)])
         render = self.device.begin_frame()
         with render.render_pass(target, None, clear=None) as encoder:
             encoder.set_pipeline(pipeline)
@@ -183,14 +186,10 @@ class Presenter:
         self.presented += 1
         return True
 
-    def pipeline(self) -> rhi.Pipeline:
+    def pipeline(self) -> Pipeline:
         """The pipeline of the copy into this surface's format, made on first use."""
         if self._pipeline is None:
-            self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
-                shader=wgsl_source(self.SHADER), vertex_entry='present_vertex',
-                fragment_entry='present_srgb_fragment' if self.decodes else 'present_fragment',
-                bind_groups=((rhi.BindingLayout(0, 'texture', 'fragment'),),),
-                color_format=self.format))
+            self._pipeline = self.device.create_pipeline(PipelineDescription(program=SourceProgram.of(wgsl_source(self.SHADER), 'present_vertex', 'present_srgb_fragment' if self.decodes else 'present_fragment'), bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),), color_formats=(self.format,)))
         return self._pipeline
 
     def close(self) -> None:

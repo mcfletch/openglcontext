@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuglass as glass
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureFormat, TextureUsage
+from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
 class TestRouting:
@@ -53,10 +54,10 @@ def device(webgpu_device_shared):
     return webgpu_device_shared
 
 
-def picture(device, texels, format_='rgba8unorm'):
+def picture(device, texels, format_=TextureFormat.RGBA8_UNORM):
     """A target holding ``texels`` as the picture of a frame."""
     height, width = texels.shape[:2]
-    texture = device.create_texture(width, height, format_, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+    texture = device.create_texture(width, height, format_, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
     texture.write(texels)
     return texture
 
@@ -97,7 +98,7 @@ class TestTheBackdrop:
     def test_a_linear_hdr_picture_is_clamped_to_what_eight_bits_hold(self, device):
         texels = np.zeros((2, 2, 4), np.float16)
         texels[..., 0], texels[..., 1], texels[..., 2], texels[..., 3] = 4.0, 0.5, -1.0, 1.0
-        made = backdrop_of(device, picture(device, texels, 'rgba16float'))
+        made = backdrop_of(device, picture(device, texels, TextureFormat.RGBA16_FLOAT))
         assert device.read_texture(made.texture)[0, 0].tolist() == [255, 128, 0, 255]
 
     def test_a_side_that_is_odd_is_read_between_its_texels_as_a_gpu_blit_reads_it(self, device):

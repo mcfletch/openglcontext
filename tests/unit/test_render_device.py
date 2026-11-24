@@ -11,34 +11,11 @@ import pytest
 
 from OpenGLContext.render import device
 from OpenGLContext.render.device import (
-    BindingKind,
-    BindingLayout,
-    BlendFactor,
-    BlendOperation,
-    BlendState,
-    BufferUsage,
-    ColorAttachment,
-    CompareFunction,
-    DepthAttachment,
-    DepthState,
-    PipelineDescription,
-    PrimitiveTopology,
-    ProgramDescription,
-    RenderPassDescription,
-    SamplerDescription,
-    ShaderStage,
-    ShaderStages,
-    ShaderStageSource,
-    TextureDescription,
-    TextureDimension,
-    TextureFormat,
-    TextureUsage,
-    UniformBlockLayout,
-    UniformField,
-    UniformType,
-    VertexAttribute,
-    VertexFormat,
-    VertexLayout,
+    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, BufferUsage, ColorAttachment,
+    CompareFunction, ComputePipelineDescription, DepthAttachment, DepthState, PipelineDescription, PrimitiveTopology,
+    ProgramDescription, RenderPassDescription, SamplerDescription, ShaderStage, ShaderStageSource, ShaderStages,
+    SourceProgram, TextureDescription, TextureDimension, TextureFormat, TextureUsage, UniformBlockLayout,
+    UniformField, UniformType, VertexAttribute, VertexFormat, VertexLayout,
 )
 
 
@@ -241,6 +218,36 @@ class TestProgramDescription:
         assert description.stage(ShaderStage.FRAGMENT) is None
 
 
+class TestSourceProgram:
+    def test_a_draw_has_a_vertex_stage_and_a_fragment_stage_of_one_text(self):
+        program = SourceProgram.of('module', 'vs', 'fs', label='joined')
+        assert program.description.label == 'joined'
+        assert program.description.stage(ShaderStage.VERTEX).entry == 'vs'
+        assert program.description.stage(ShaderStage.FRAGMENT).text == 'module'
+
+    def test_a_depth_only_draw_has_no_fragment_stage(self):
+        assert SourceProgram.of('module', 'vs').description.stage(ShaderStage.FRAGMENT) is None
+
+    def test_a_dispatch_has_a_compute_stage_alone(self):
+        program = SourceProgram.of('module', compute='main')
+        assert [each.stage for each in program.description.stages] == [ShaderStage.COMPUTE]
+
+    def test_a_fragment_stage_with_no_vertex_stage_is_refused(self):
+        with pytest.raises(ValueError, match='vertex'):
+            SourceProgram.of('module', fragment='fs')
+
+
+class TestComputePipelineDescription:
+    def test_it_holds_a_compute_program_its_groups_and_its_constants(self):
+        program = SourceProgram.of('module', compute='main')
+        description = ComputePipelineDescription(program, constants={'SCALE': 2.0})
+        assert description.program is program and dict(description.constants) == {'SCALE': 2.0}
+
+    def test_a_program_with_no_compute_stage_is_refused(self):
+        with pytest.raises(ValueError, match='compute'):
+            ComputePipelineDescription(SourceProgram.of('module', 'vs', 'fs'))
+
+
 class TestPipelineDescription:
     def test_the_defaults_draw_triangles_into_one_rgba8_target(self):
         pipeline = PipelineDescription(FakeProgram())
@@ -254,6 +261,10 @@ class TestPipelineDescription:
             PipelineDescription(FakeProgram(), depth=DepthState())
         PipelineDescription(FakeProgram(), depth=DepthState(compare=CompareFunction.LESS_EQUAL),
                             depth_format=TextureFormat.DEPTH32_FLOAT)
+
+    def test_the_constants_are_none_unless_given(self):
+        assert dict(PipelineDescription(FakeProgram()).constants) == {}
+        assert dict(PipelineDescription(FakeProgram(), constants={'A': 1.0}).constants) == {'A': 1.0}
 
     def test_the_depth_format_is_a_depth_format(self):
         with pytest.raises(ValueError, match='depth format'):

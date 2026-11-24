@@ -22,7 +22,10 @@ from OpenGLContext.character import gpuskeleton
 from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpuskin import SkinPalette
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, ComputePipelineDescription, Device,
+    Pipeline, ShaderStages, SourceProgram,
+)
 
 log = logging.getLogger(__name__)
 
@@ -43,15 +46,15 @@ MIN_BYTES = 64
 #: Where each dispatch's record is: the blend, the worlds, the palettes.
 BLEND_RECORD, WORLD_RECORD, PALETTE_RECORD = 0, 1, 2
 
-_UNIFORM = rhi.BindingLayout(0, 'uniform', 'compute', dynamic=True)
+_UNIFORM = BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE, dynamic=True)
 
 #: Tables can be copied out, which a test or a diagnostic reads the pose through.
-_STORAGE = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+_STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
 
-def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[rhi.BindingLayout, ...]:
+def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[BindingLayout, ...]:
     """A bind group of the record and storage buffers 1 to ``reads`` (each a write where ``writes`` names it)."""
-    return (_UNIFORM, *(rhi.BindingLayout(index, 'storage-write' if index in writes else 'storage', 'compute')
+    return (_UNIFORM, *(BindingLayout(index, BindingKind.STORAGE_READ_WRITE if index in writes else BindingKind.STORAGE, ShaderStages.COMPUTE)
                         for index in range(1, reads + 1)))
 
 
@@ -78,7 +81,7 @@ class _Table:
     the other tables are written once and held at the size they were written.
     """
 
-    def __init__(self, device: rhi.Device) -> None:
+    def __init__(self, device: Device) -> None:
         self._device = device
         self.buffer = device.create_buffer(_STORAGE, size=MIN_BYTES)
 
@@ -100,13 +103,13 @@ class WebGPUSkeleton(SkeletonCompute):
     leaves the palettes on the device.
     """
 
-    def __init__(self, device: rhi.Device, parents: np.ndarray, joints_per_figure: int) -> None:
+    def __init__(self, device: Device, parents: np.ndarray, joints_per_figure: int) -> None:
         super().__init__(joints_per_figure)
         self.device = device
-        self._pipelines: dict[str, rhi.Pipeline] = {}
+        self._pipelines: dict[str, Pipeline] = {}
         self._tables: dict[str, _Table] = {}
-        self._groups: dict[str, tuple[tuple[Any, ...], rhi.BindGroup]] = {}
-        self._records: Optional[rhi.Buffer] = None
+        self._groups: dict[str, tuple[tuple[Any, ...], BindGroup]] = {}
+        self._records: Optional[Buffer] = None
         self._stride = 0
         self.ok = self._build(parents)
 
@@ -132,11 +135,11 @@ class WebGPUSkeleton(SkeletonCompute):
             for name in names:
                 entry, files, group = _PIPELINES[name]
                 self._pipelines[name] = self.device.create_compute_pipeline(
-                    rhi.ComputePipelineDescription(wgsl_source(*files), entry, (group,)))
+                    ComputePipelineDescription(SourceProgram.of(wgsl_source(*files), compute=entry), (group,)))
             for table in {each for name in names for each in _BOUND[name]} - {'palette'}:
                 self._tables[table] = _Table(self.device)
             self._stride = -(-RECORD_BYTES // self.device.uniform_alignment) * self.device.uniform_alignment
-            self._records = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=self._stride * 3)
+            self._records = self.device.create_buffer(BufferUsage.UNIFORM, size=self._stride * 3)
             self._tables['hierarchy'].write(np.ascontiguousarray(parents, dtype=np.int32))
         except Exception as err:
             log.warning('WebGPU skeleton unavailable (%s); staying on the CPU', err)
@@ -220,15 +223,15 @@ class WebGPUSkeleton(SkeletonCompute):
                 encoder.dispatch(groups)
         self.device.submit(frame)
 
-    def _group(self, name: str, palette: Any) -> rhi.BindGroup:
+    def _group(self, name: str, palette: Any) -> BindGroup:
         """The bind group of pipeline ``name``, made again where a table has been replaced by a larger one."""
         buffers = tuple(palette if each == 'palette' else self._tables[each].buffer for each in _BOUND[name])
         held = self._groups.get(name)
         if held is not None and len(held[0]) == len(buffers) and all(a is b for a, b in zip(held[0], buffers)):
             return held[1]
         assert self._records is not None
-        entries: list[Any] = [rhi.BufferBinding(0, self._records, RECORD_BYTES)]
-        entries.extend(rhi.BufferBinding(index, buffer) for index, buffer in enumerate(buffers, start=1))
+        entries: list[Any] = [BufferBinding(0, self._records, RECORD_BYTES)]
+        entries.extend(BufferBinding(index, buffer) for index, buffer in enumerate(buffers, start=1))
         group = self.device.create_bind_group(self._pipelines[name], 0, entries)
         self._groups[name] = (buffers, group)
         return group

@@ -8,12 +8,10 @@ import numpy as np
 import pytest
 
 from OpenGLContext.backends.webgpu.draws import PassDraws
-from OpenGLContext.backends.webgpu.resources import WebGPUResources
 from OpenGLContext.render.device import (
-    BufferUsage, DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexAttribute, VertexFormat,
-    VertexLayout, VertexStep,
+    BufferUsage, DeviceUnavailable, IndexFormat, PipelineDescription, PrimitiveTopology, SourceProgram,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
-from OpenGLContext.renderapi import rhi
 
 SIZE = 16
 
@@ -50,7 +48,7 @@ def webgpu_unavailable():
 
     try:
         webgpudevice.WebGPUDevice.create(prefer='software').close()
-    except rhi.DeviceUnavailable as err:
+    except DeviceUnavailable as err:
         return str(err)
     return None
 
@@ -58,11 +56,6 @@ def webgpu_unavailable():
 @pytest.fixture(scope='module')
 def device(webgpu_device_shared):
     return webgpu_device_shared
-
-
-@pytest.fixture(scope='module')
-def resources(device):
-    return WebGPUResources(device)
 
 
 def floats(rows):
@@ -82,9 +75,8 @@ def covered(picture):
 
 def drawn(device, layouts, record):
     """The quadrants ``record(draws)`` covers, drawn with a pipeline reading ``layouts``"""
-    pipeline = device.create_pipeline(rhi.PipelineDescription(
-        shader=SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=layouts, color_format='rgba8unorm'))
-    color = device.create_texture(SIZE, SIZE, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+    pipeline = device.create_pipeline(PipelineDescription(program=SourceProgram.of(SHADER, 'vs', 'fs'), vertex_layouts=layouts, color_formats=(TextureFormat.RGBA8_UNORM,)))
+    color = device.create_texture(SIZE, SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.render_pass(color, None, clear=(0.0, 0.0, 0.0, 1.0)) as pass_:
         pass_.set_pipeline(pipeline)
@@ -93,30 +85,24 @@ def drawn(device, layouts, record):
     return covered(device.read_texture(color))
 
 
-def rhi_layouts(*layouts):
-    return tuple(rhi.VertexLayout(
-        layout.stride, tuple(rhi.VertexAttribute(a.format.value, a.offset, a.location) for a in layout.attributes),
-        'instance' if layout.step is VertexStep.INSTANCE else 'vertex') for layout in layouts)
-
-
 @pytest.fixture
-def pair(resources):
+def pair(device):
     """The position buffer of ``TWO`` and the shift buffer of one entry, with the layouts a pipeline reads them by"""
     def make(rows, shifts=(0.0, 0.0, 0.0)):
-        positions = resources.create_buffer(BufferUsage.VERTEX, data=floats(rows))
-        shifted = resources.create_buffer(BufferUsage.VERTEX, data=floats(shifts))
+        positions = device.create_buffer(BufferUsage.VERTEX, data=floats(rows))
+        shifted = device.create_buffer(BufferUsage.VERTEX, data=floats(shifts))
         return positions, shifted
     return make
 
 
-LAYOUTS = rhi_layouts(POSITIONS, SHIFTS)
+LAYOUTS = (POSITIONS, SHIFTS)
 
 
 def bound(pass_, positions, shifted, indices=None, format='uint32'):
-    pass_.set_vertex_buffer(0, positions.native)
-    pass_.set_vertex_buffer(1, shifted.native)
+    pass_.set_vertex_buffer(0, positions)
+    pass_.set_vertex_buffer(1, shifted)
     if indices is not None:
-        pass_.set_index_buffer(indices.native, format)
+        pass_.set_index_buffer(indices, format)
 
 
 class TestArrays:
@@ -165,27 +151,27 @@ class TestArrays:
 
 
 class TestElements:
-    def test_indices_choose_the_vertices(self, device, pair, resources):
+    def test_indices_choose_the_vertices(self, device, pair):
         positions, shifted = pair(TWO)
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.array([3, 4, 5], dtype=np.uint32))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.array([3, 4, 5], dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted, indices)
             draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
 
-    def test_a_first_index_skips_the_indices_before_it(self, device, pair, resources):
+    def test_a_first_index_skips_the_indices_before_it(self, device, pair):
         positions, shifted = pair(TWO)
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.arange(6, dtype=np.uint32))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.arange(6, dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted, indices)
             draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3, first_index=3)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
 
-    def test_a_base_vertex_is_added_to_every_index(self, device, pair, resources):
+    def test_a_base_vertex_is_added_to_every_index(self, device, pair):
         positions, shifted = pair(TWO)
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted, indices)
@@ -202,9 +188,9 @@ class TestSeveralDraws:
             draws.multi_draw_arrays(PrimitiveTopology.TRIANGLE_LIST, [0, 6], [3, 6])
         assert drawn(device, LAYOUTS, record) == {'lower left', 'upper left', 'upper right'}
 
-    def test_each_range_has_its_own_base_vertex(self, device, pair, resources):
+    def test_each_range_has_its_own_base_vertex(self, device, pair):
         positions, shifted = pair(ALL)
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted, indices)
@@ -222,19 +208,19 @@ class TestSeveralDraws:
 
 
 class TestIndirect:
-    def test_the_arguments_come_from_the_buffer(self, device, pair, resources):
+    def test_the_arguments_come_from_the_buffer(self, device, pair):
         positions, shifted = pair(TWO)
-        command = resources.create_buffer(BufferUsage.INDIRECT, data=np.array([3, 1, 3, 0], dtype=np.uint32))
+        command = device.create_buffer(BufferUsage.INDIRECT, data=np.array([3, 1, 3, 0], dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted)
             draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, buffer=command)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
 
-    def test_an_indexed_command_has_a_first_index_and_a_base_vertex(self, device, pair, resources):
+    def test_an_indexed_command_has_a_first_index_and_a_base_vertex(self, device, pair):
         positions, shifted = pair(TWO)
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
-        command = resources.create_buffer(BufferUsage.INDIRECT, data=np.array([3, 1, 0, 3, 0], dtype=np.uint32))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+        command = device.create_buffer(BufferUsage.INDIRECT, data=np.array([3, 1, 0, 3, 0], dtype=np.uint32))
 
         def record(draws, pass_):
             bound(pass_, positions, shifted, indices)
@@ -252,9 +238,9 @@ class TestIndirect:
 
 
 class TestMeshes:
-    def test_a_mesh_draws_all_its_vertices_and_gives_its_pipeline_its_layouts(self, device, resources):
-        positions = resources.create_buffer(BufferUsage.VERTEX, data=floats(ALL))
-        shifts = resources.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
+    def test_a_mesh_draws_all_its_vertices_and_gives_its_pipeline_its_layouts(self, device):
+        positions = device.create_buffer(BufferUsage.VERTEX, data=floats(ALL))
+        shifts = device.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
 
         def record(draws, pass_):
             mesh = draws.create_mesh(PrimitiveTopology.TRIANGLE_LIST,
@@ -263,10 +249,10 @@ class TestMeshes:
             mesh.draw()
         assert drawn(device, LAYOUTS, record) == set(CENTRES)
 
-    def test_an_indexed_mesh_draws_a_range_of_sixteen_bit_indices(self, device, resources):
-        positions = resources.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
-        shifts = resources.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.arange(6, dtype=np.uint16))
+    def test_an_indexed_mesh_draws_a_range_of_sixteen_bit_indices(self, device):
+        positions = device.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
+        shifts = device.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.arange(6, dtype=np.uint16))
 
         def record(draws, pass_):
             mesh = draws.create_mesh(PrimitiveTopology.TRIANGLE_LIST, [(positions, POSITIONS), (shifts, SHIFTS)],
@@ -274,10 +260,10 @@ class TestMeshes:
             mesh.draw(first=3, count=3)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
 
-    def test_a_mesh_draws_instances_with_a_base_vertex(self, device, resources):
-        positions = resources.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
-        shifts = resources.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
-        indices = resources.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+    def test_a_mesh_draws_instances_with_a_base_vertex(self, device):
+        positions = device.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
+        shifts = device.create_buffer(BufferUsage.VERTEX, data=floats([0.0, 0.0, 0.0]))
+        indices = device.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
 
         def record(draws, pass_):
             mesh = draws.create_mesh(PrimitiveTopology.TRIANGLE_LIST, [(positions, POSITIONS), (shifts, SHIFTS)],
@@ -285,8 +271,8 @@ class TestMeshes:
             mesh.draw(instances=2, base_vertex=3)
         assert drawn(device, LAYOUTS, record) == {'upper right'}
 
-    def test_a_mesh_of_a_topology_webgpu_does_not_have_is_refused(self, device, resources):
-        positions = resources.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
+    def test_a_mesh_of_a_topology_webgpu_does_not_have_is_refused(self, device):
+        positions = device.create_buffer(BufferUsage.VERTEX, data=floats(TWO))
 
         def record(draws, pass_):
             with pytest.raises(DeviceUnavailable, match='triangle-fan'):

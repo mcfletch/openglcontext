@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 import numpy as np
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import Texture, TextureFormat, TextureUsage
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.renderapi.webgpu.presentable import NotPresentable
 from OpenGLContext.windowsystem.base import WindowSystem
@@ -27,8 +27,8 @@ __all__ = ['COLOR_FORMAT', 'DEPTH_FORMAT', 'WebGPUTargets', 'WebGPUWindowSystem'
 
 #: The formats of the targets every frame is drawn into.  The colour target is
 #: not sRGB: the shaders write display-referred values, as the GL passes do.
-COLOR_FORMAT = 'rgba8unorm'
-DEPTH_FORMAT = 'depth24plus'
+COLOR_FORMAT = TextureFormat.RGBA8_UNORM
+DEPTH_FORMAT = TextureFormat.DEPTH24
 
 
 class WebGPUTargets:
@@ -39,8 +39,8 @@ class WebGPUTargets:
     """
 
     device: Optional[WebGPUDevice] = None
-    color: Optional[rhi.Texture] = None
-    depth: Optional[rhi.Texture] = None
+    color: Optional[Texture] = None
+    depth: Optional[Texture] = None
     size: tuple[int, int] = (0, 0)
     window: Any = None
     #: The adapter choice the device was made with, which a device made after a loss is made with too.
@@ -104,9 +104,9 @@ class WebGPUTargets:
         device = self.device
         assert device is not None, 'the targets are made on an open device'
         self.color = device.create_texture(
-            width, height, COLOR_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+            width, height, COLOR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
         self.depth = device.create_texture(
-            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
+            width, height, DEPTH_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
         self.size = (width, height)
 
     def readFrame(self) -> np.ndarray:

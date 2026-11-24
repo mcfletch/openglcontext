@@ -1,140 +1,88 @@
 """A WebGPU device the driver loses: the device says so, frames stop failing, and the window system draws on a new one.
 
-wgpu-py reports a lost device as two error records on its ``wgpu`` logger.  The device watches that logger, so
-the cases here send those records the way wgpu does.
+wgpu-py reports a lost device as two error records on its ``wgpu`` logger, which name no device.  Each open device
+treats a report as a suspicion and asks wgpu itself, with one small call that only a lost device refuses.  A loss
+here is wgpu's own: ``GPUDevice.destroy`` takes a device away as a driver reset does and wgpu logs the same records
+when the device is next used.
 """
 
+import contextlib
 import logging
 
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, TextureFormat, TextureUsage
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 
 
-def lose_every_device(reason='Unknown', message='the GPU was reset'):
-    """What wgpu logs when a device is lost."""
+def lose(device):
+    """Take ``device`` away as a driver does, and make wgpu report it: it logs the records when the device is next used."""
+    device.wgpu.destroy()
+    with contextlib.suppress(Exception):
+        device.wgpu.create_command_encoder()
+
+
+def report_loss(reason='Unknown', message='the GPU was reset'):
+    """The records wgpu logs when a device is lost, for a device that is not."""
     log = logging.getLogger('wgpu')
     log.error('DEVICE LOST!')
     log.error('The WGPU device was lost (%s):\n%s', reason, message)
 
 
-@pytest.fixture
-def device():
+def make():
     from OpenGLContext.renderapi.webgpu import device as webgpudevice
 
     reason = webgpu_unavailable()
     if reason:
         pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
+    return webgpudevice.WebGPUDevice.create(prefer='software')
+
+
+@pytest.fixture
+def device():
+    made = make()
     yield made
     made.close()
 
 
 class TestTheDeviceHearsOfTheLoss:
-    def test_a_device_is_usable_until_wgpu_reports_it_lost(self, device):
+    def test_a_device_is_usable_until_it_is_lost(self, device):
         assert device.lost is None
-        device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+        device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
 
-    def test_the_log_records_of_the_loss_name_the_reason_and_the_message(self, device):
-        lose_every_device('Unknown', 'the GPU was reset')
-        assert 'Unknown' in device.lost
-        assert 'the GPU was reset' in device.lost
-
-    def test_the_first_record_alone_marks_the_device_lost(self, device):
-        logging.getLogger('wgpu').error('DEVICE LOST!')
-        assert device.lost is not None
+    def test_a_lost_device_says_why_with_the_reason_wgpu_logged(self, device):
+        lose(device)
+        assert 'destroyed' in device.lost
 
     def test_a_lost_device_raises_device_closed_naming_the_loss(self, device):
-        lose_every_device('Unknown', 'the GPU was reset')
-        for use in (lambda: device.create_buffer(rhi.BufferUsage.VERTEX, size=16),
-                    lambda: device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED),
+        lose(device)
+        for use in (lambda: device.create_buffer(BufferUsage.VERTEX, size=16),
+                    lambda: device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED),
                     device.begin_frame):
-            with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
+            with pytest.raises(DeviceClosed, match='lost.*destroyed'):
                 use()
 
+    def test_a_submit_after_the_report_raises_where_wgpu_would_abort_the_process(self, device):
+        frame = device.begin_frame()
+        lose(device)
+        with pytest.raises(DeviceClosed, match='lost'):
+            device.submit(frame)
+
     def test_a_lost_device_can_still_be_closed(self, device):
-        lose_every_device()
+        lose(device)
         device.close()
         device.close()
-        with pytest.raises(rhi.DeviceClosed, match='closed'):
+        with pytest.raises(DeviceClosed, match='closed'):
             device.begin_frame()
 
     def test_a_device_closed_before_the_loss_is_left_as_it_was(self):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        reason = webgpu_unavailable()
-        if reason:
-            pytest.skip(reason)
-        made = webgpudevice.WebGPUDevice.create(prefer='software')
+        made = make()
         made.close()
-        lose_every_device()
+        report_loss()
         assert made.lost is None
-
-    def test_with_two_devices_open_the_one_that_fails_its_check_is_lost(self, device, monkeypatch):
-        """wgpu's records name no device: each is asked, with a call of its own, on its next use."""
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        other = webgpudevice.WebGPUDevice.create(prefer='software')
-
-        def gone():
-            raise RuntimeError('Parent device is lost')
-
-        monkeypatch.setattr(device, '_probe', gone)
-        try:
-            lose_every_device('Unknown', 'the GPU was reset')
-            with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
-                device.begin_frame()
-            assert 'the GPU was reset' in device.lost
-            assert other.lost is None
-            other.create_buffer(rhi.BufferUsage.VERTEX, size=16)
-            assert other.lost is None
-        finally:
-            other.close()
-
-    def test_a_device_the_driver_did_not_take_is_not_marked_by_anothers_record(self, device):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        other = webgpudevice.WebGPUDevice.create(prefer='software')
-        try:
-            lose_every_device()
-            for each in (device, other):
-                each.create_buffer(rhi.BufferUsage.VERTEX, size=16)
-                assert each.lost is None
-                assert each.usable
-        finally:
-            other.close()
-
-    def test_a_failed_check_that_does_not_say_lost_leaves_the_device_usable(self, device, monkeypatch):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        other = webgpudevice.WebGPUDevice.create(prefer='software')
-
-        def other_error():
-            raise RuntimeError('out of memory')
-
-        monkeypatch.setattr(device, '_probe', other_error)
-        try:
-            lose_every_device()
-            device.create_buffer(rhi.BufferUsage.VERTEX, size=16)
-            assert device.lost is None
-        finally:
-            other.close()
-
-    def test_a_device_checks_for_a_suspected_loss_when_asked_if_it_is_usable(self, device, monkeypatch):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        other = webgpudevice.WebGPUDevice.create(prefer='software')
-        monkeypatch.setattr(device, '_probe', lambda: (_ for _ in ()).throw(RuntimeError('device is lost')))
-        try:
-            lose_every_device()
-            assert not device.usable
-            assert other.usable
-        finally:
-            other.close()
 
     def test_wgpu_still_words_a_loss_as_the_watch_reads_it(self):
         """The watch matches wgpu's text; a wording change in the pinned wgpu fails here, where it would otherwise turn detection off."""
@@ -150,20 +98,101 @@ class TestTheDeviceHearsOfTheLoss:
         assert webgpudevice._LOST_PREFIX == 'The WGPU device was lost ('
 
     def test_a_device_made_after_the_loss_is_usable(self, device):
-        from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-        lose_every_device()
-        later = webgpudevice.WebGPUDevice.create(prefer='software')
+        lose(device)
+        later = make()
         try:
             assert later.lost is None
-            later.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+            later.create_buffer(BufferUsage.VERTEX, size=16)
         finally:
             later.close()
 
     def test_wgpus_log_stays_what_it_was(self, device, caplog):
         with caplog.at_level(logging.ERROR, logger='wgpu'):
-            lose_every_device()
+            lose(device)
         assert 'DEVICE LOST!' in caplog.text
+
+
+class TestWhichDeviceWasLost:
+    """The records name no device, and only the device that was lost takes them for its own."""
+
+    def test_the_device_that_is_gone_is_lost_and_the_other_is_not(self, device):
+        other = make()
+        try:
+            lose(device)
+            assert device.lost is not None
+            assert other.lost is None
+            other.create_buffer(BufferUsage.VERTEX, size=16)
+            with pytest.raises(DeviceClosed, match='lost'):
+                device.create_buffer(BufferUsage.VERTEX, size=16)
+        finally:
+            other.close()
+
+    def test_a_device_that_answers_is_not_lost_by_a_report_that_names_no_device(self, device):
+        report_loss('Unknown', 'the GPU was reset')
+        assert device.lost is None
+        device.create_buffer(BufferUsage.VERTEX, size=16)
+
+    def test_a_report_that_is_the_first_record_alone_leaves_a_device_that_answers(self, device):
+        logging.getLogger('wgpu').error('DEVICE LOST!')
+        assert device.lost is None
+        device.begin_frame()
+
+    def test_a_device_that_answers_is_asked_once_for_each_report(self, device, monkeypatch):
+        asked = []
+        real = device.wgpu.create_buffer
+        monkeypatch.setattr(device.wgpu, 'create_buffer', lambda **kw: asked.append(kw) or real(**kw), raising=False)
+        report_loss()
+        device.create_buffer(BufferUsage.VERTEX, size=16)
+        device.create_buffer(BufferUsage.VERTEX, size=16)
+        probes = [kw for kw in asked if kw.get('size') == 4]
+        assert len(probes) == 1
+
+    def test_the_reason_and_message_of_the_detailed_record_are_the_reason_of_the_loss(self, device):
+        device.wgpu.destroy()
+        report_loss('Unknown', 'the GPU was reset')
+        assert device.lost == 'Unknown: the GPU was reset'
+
+    def test_the_first_record_alone_gives_the_generic_reason(self, device):
+        device.wgpu.destroy()
+        logging.getLogger('wgpu').error('DEVICE LOST!')
+        assert device.lost == 'the driver reported the device lost'
+
+
+class TestTheRecordsWgpuLogs:
+    """The wording the device reads, checked against the wgpu that is installed.
+
+    wgpu logs the first ten reports of a loss in full and then only the first record of each, so the full wording
+    is read from a process of its own.
+    """
+
+    CODE = """
+import contextlib, logging, sys
+logging.basicConfig(level=logging.ERROR, stream=sys.stdout, format='%(name)s|%(message)r')
+from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+device = WebGPUDevice.create(prefer='software')
+device.wgpu.destroy()
+with contextlib.suppress(Exception):
+    device.wgpu.create_command_encoder()
+print('lost=%r' % (device.lost,))
+"""
+
+    def test_wgpu_logs_the_two_records_when_a_device_is_used_after_it_is_lost(self):
+        import subprocess
+        import sys
+
+        reason = webgpu_unavailable()
+        if reason:
+            pytest.skip(reason)
+        done = subprocess.run([sys.executable, '-c', self.CODE], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        assert "wgpu|'DEVICE LOST!'" in done.stdout
+        assert "wgpu|'The WGPU device was lost (destroyed):\\nDevice lost'" in done.stdout
+        assert "lost='destroyed: Device lost'" in done.stdout
+
+    def test_a_lost_device_refuses_a_buffer_in_words_the_check_reads(self, device):
+        device.wgpu.destroy()
+        with pytest.raises(Exception, match='(?i)device is lost'):
+            device.wgpu.create_buffer(size=4, usage=1 << 3)
 
 
 def scene():
@@ -180,7 +209,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
         with scene_context(scene(), size=(48, 48), api='webgpu', ibl='off') as context:
             before = drawn_image(context)
             lost = context.windowsystem.device
-            lose_every_device()
+            lose(lost)
             after = drawn_image(context)
             now = context.windowsystem.device
             assert now is not lost and now.lost is None
@@ -192,7 +221,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
             webgpu_pass = context._webgpuPass
-            lose_every_device()
+            lose(context.windowsystem.device)
             context.OnDraw(force=1)
             assert webgpu_pass._device is context.windowsystem.device
 
@@ -202,7 +231,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
             device = context.windowsystem.device
 
             def fail(frame):
-                lose_every_device()
+                lose(device)
                 raise RuntimeError('Parent device is lost')
 
             device.submit = fail
@@ -228,11 +257,11 @@ class TestTheOffscreenWindowSystemAfterALoss:
         with scene_context(scene(), size=(32, 32), api='webgpu', ibl='off') as context:
             context.OnDraw(force=1)
 
-            def refuse(prefer='', environ=None):
-                raise rhi.DeviceUnavailable('no adapters left')
+            def refuse(prefer='', environ=None, canvas=None):
+                raise DeviceUnavailable('no adapters left')
 
             monkeypatch.setattr(WebGPUDevice, 'create', staticmethod(refuse))
-            lose_every_device()
+            lose(context.windowsystem.device)
             assert context.OnDraw(force=1) == 0
             assert not context.windowsystem.isOpen()
             assert context.windowsystem.device is None
@@ -244,7 +273,7 @@ class TestTheOffscreenWindowSystemAfterALoss:
             context.OnDraw(force=1)
             old = ranges_for(context)
             assert old.device is context.windowsystem.device
-            lose_every_device()
+            lose(old.device)
             fresh = ranges_for(context)
             assert fresh is not old
             assert fresh.device is context.windowsystem.device

@@ -225,7 +225,7 @@ simulation packages update.
      - :doc:`Rendering APIs <renderapi>`, :doc:`Core vs. Compatibility Contexts <profiles>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's
-       contexts, and the WebGPU device (``rhi.py`` and ``webgpu/``).
+       contexts, and the WebGPU device (``webgpu/``).
      - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,

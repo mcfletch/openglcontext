@@ -1,4 +1,4 @@
-"""A window's surface through wgpu: the :class:`~OpenGLContext.renderapi.rhi.Surface` of a native window.
+"""A window's surface through wgpu: the :class:`~OpenGLContext.render.device.Surface` of a native window.
 
 wgpu makes a surface from the platform's window and display handles (:func:`OpenGLContext.windowsystem.webgpupresent.present_info`
 reads them from GLFW).  The surface is configured with a format, a size and a present mode, hands out the
@@ -14,7 +14,9 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, Texture, TextureFormat,
+)
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_attributes
 
 log = logging.getLogger(__name__)
@@ -22,7 +24,7 @@ log = logging.getLogger(__name__)
 __all__ = ['WgpuSurface', 'canvas_context']
 
 #: A surface every platform offers: the formats wgpu guarantees, and the one present mode that waits for the refresh.
-_GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo',))
+_GUARANTEED = SurfaceCapabilities((TextureFormat.BGRA8_UNORM, TextureFormat.BGRA8_SRGB), ('fifo',))
 
 
 def vsync_for(present_mode: str, supported: Sequence[str]) -> bool:
@@ -49,7 +51,7 @@ def canvas_context(present_info: Mapping[str, Any]) -> Any:
     return _wgpu().gpu.get_canvas_context(dict(present_info))
 
 
-class WgpuSurface(rhi.Surface):
+class WgpuSurface(Surface):
     """The surface of the window ``present_info`` names, drawn to by ``device``, or of the canvas ``context`` answers for."""
 
     def __init__(self, device: WebGPUDevice, present_info: Mapping[str, Any], context: Optional[Any] = None) -> None:
@@ -59,31 +61,33 @@ class WgpuSurface(rhi.Surface):
         require_attributes(self._context, ('_get_capabilities', '_present_info'), 'the canvas context')
         self._size = (0, 0)
 
-    def capabilities(self) -> rhi.SurfaceCapabilities:
+    def capabilities(self) -> SurfaceCapabilities:
         """The formats and present modes the adapter supports for this surface; wgpu's guaranteed ones where it will not say."""
         try:
             found = self._context._get_capabilities(self.device.adapter)  # noqa: SLF001 wgpu-py offers no public way to list them
-            return rhi.SurfaceCapabilities(tuple(found['formats']), tuple(found['present_modes']))
+            known = {each.value: each for each in TextureFormat}
+            return SurfaceCapabilities(
+                tuple(known[name] for name in found['formats'] if name in known), tuple(found['present_modes']))
         except Exception:  # noqa: BLE001 whatever stops the query leaves the guaranteed set
             log.debug('the surface capabilities could not be read', exc_info=True)
             return _GUARANTEED
 
-    def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
+    def configure(self, format: TextureFormat, size: tuple[int, int], present_mode: str) -> None:
         # wgpu-py chooses a mode from this flag and the surface's capabilities at configure time.
         self._info['vsync'] = vsync_for(present_mode, self.capabilities().present_modes)
         self._context._present_info['vsync'] = self._info['vsync']  # noqa: SLF001 the flag is read from the context's own copy
         self._size = (int(size[0]), int(size[1]))
         self._context.set_physical_size(*self._size)
-        self._context.configure(device=self.device.wgpu, format=format)
+        self._context.configure(device=self.device.wgpu, format=format.value)
 
-    def acquire(self) -> rhi.Texture:
+    def acquire(self) -> Texture:
         try:
             texture = self._context.get_current_texture()
         except _wgpu().DrawCancelled as err:
-            raise rhi.SurfaceOccluded(str(err)) from err
+            raise SurfaceOccluded(str(err)) from err
         except Exception as err:  # noqa: BLE001 whatever stops the texture is a lost surface to the presenter, which says so and gives up on a fault that stays
-            raise rhi.SurfaceLost('%s: %s' % (type(err).__name__, err)) from err
-        return self.device.wrap_texture(texture, self._size[0], self._size[1], str(texture.format))
+            raise SurfaceLost('%s: %s' % (type(err).__name__, err)) from err
+        return self.device.wrap_texture(texture, self._size[0], self._size[1], TextureFormat(str(texture.format)))
 
     def present(self) -> None:
         self._context.present()

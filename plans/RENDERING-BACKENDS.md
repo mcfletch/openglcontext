@@ -17,7 +17,7 @@ import of an API binding is inside `backends/` apart from two listed modules.
   (2026-11-22): an ES process imports no desktop module and maps no desktop library. ANGLE on
   Windows and Android were not checked (spike S1).
 - Not started: phase 9, a native Vulkan backend. Open: the items under "Open against the rule
-  after the sweep"; `rhi.Device` has WebGPU-shaped strings and no second implementation.
+  after the sweep". The device interface is one: `render/device.py` (section "One device interface").
 
 ## Decision
 
@@ -97,8 +97,8 @@ reads them through the stub's `__getattr__` as `Any`.
 - `OpenGLContext/backends/` holds everything that names one API, one package for each
   (`gl`, `gles`, `webgpu`), with `common` for what the OpenGL backends share and `windowing`
   for the windowing libraries. `OpenGLContext/render/` is what the engine calls.
-  `OpenGLContext/renderapi/` holds `contexts.py`, the WebGPU device interface (`rhi.py`)
-  and its implementation (`webgpu/`). A backend is chosen by name through
+  `OpenGLContext/renderapi/` holds `contexts.py` and the WebGPU device (`webgpu/`), which
+  implements the device interface of `render/device.py`. A backend is chosen by name through
   `backends.for_api`; there is no plug-in kind or entry-point group for backends.
 - `OPENGLCONTEXT_API` is the start-up default, read once through
   `renderoptions` like the other switches. The field outranks it.
@@ -1665,13 +1665,6 @@ by the review's numbers:
 
 Left open, with the reason:
 
-- One device interface. `render.device` and `renderapi.rhi` define 23 classes under the same names
-  (`tests/unit/test_device_interface_duplicates.py` lists them). `rhi` speaks WebGPU's string formats and its
-  `BufferUsage` and `TextureUsage` have other members; `render.device.Device` (with `create_program`) has no
-  implementer, since `WebGPUDevice` implements `rhi.Device` and every `passes/webgpu*.py` is written against `rhi`.
-  Making them one means choosing the vocabulary (enums or strings), moving `renderapi/webgpu` and the 14 pass
-  modules onto it, and deleting the `rhi` copies; `BACKEND_IMPORTERS` shrinks as passes move behind `render/`.
-  It touches every WebGPU module and is the WebGPU workstream's change.
 - A rule for backend-package imports in `openglcontext-checks`: OGC171 names APIs, not packages of this
   project, and the check lives in `tools/gl_surface.py` and its test.
 - PyOpenGL's `compileShader` and `compileProgram` leave a failed shader and program in the driver, which the desktop
@@ -2417,3 +2410,57 @@ Found while running the real-window file: `glfw.terminate()` segfaults in `wl_di
 | default (RADV) | window opens, 3 frames presented |
 | `opengl` | `NotPresentable` naming the adapter and the two that can present |
 
+## One device interface (branch `device-unify`, cut from `rendering-backends` at `e8be8cc2`, 2026-11-24)
+
+`render/device.py` is the one device interface. `renderapi/rhi.py` is deleted. `tests/unit/test_device_interface_duplicates.py` fails when a module of `render`, `renderapi` or `backends/webgpu` defines a class that `render/device.py` defines (23 names shared before).
+
+### Which interface survived
+
+- Vocabulary (enums and frozen descriptions): `render.device`. It is API-free, validates on construction, is used by the GL, GLES and WebGPU backends (`PrimitiveTopology` is imported in 41 places) and has the members `rhi` lacked (`BindingKind`, `ShaderStages`, `VertexStep`, `BlendOperation` for alpha, `IndexFormat`). Its enum values are WebGPU's strings, so `WebGPUDevice` passes `.value` to wgpu and a misspelled `'triangle-lst'` is a `ValueError` in the enum, not a wgpu validation error at a pipeline.
+- Abstract classes (`Device`, `Frame`, the two encoders, `Buffer`, `Texture`, `Sampler`, `Pipeline`, `BindGroup`, `Readback`, `GpuTimer`, `Surface`): those of `rhi`, moved into `render/device.py` in place of the protocols. The protocol `Device` had no implementer; `WebGPUDevice` implements the abstract one, and 28 production modules (22 of them passes, window systems and the character code) and 21 test files import it. Implementing the protocol's description-taking calls would rewrite 205 production and 270 test call sites, and `create_texture`, `create_buffer`, `create_bind_group` and `Frame.render_pass` are called many times a frame. Those calls keep plain arguments; `create_pipeline`, which runs once for a pipeline, takes a `PipelineDescription`.
+- `Device.capabilities` (`RenderCapabilities`) was in the protocol and in no device. It is not in the abstract class; WebGPU reports its limits as attributes of the device (`uniform_alignment`, `storage_limit`, `texture_stage_limit`).
+
+### Commits, one class or group each
+
+| commit | classes |
+| --- | --- |
+| `5eb5b30f` | `BufferUsage`, `TextureUsage` |
+| `24224973` | `VertexAttribute`, `VertexLayout`, `BlendState`, `DepthState` |
+| `ccb58a04` | `backends/webgpu/resources.py`, `WebGPUTarget` and the rest of `targets.py` but `begin_pass`, `WebGPUBackend.resources` |
+| `aa093fce` | `BindingLayout` |
+| `4a95940f` | `PipelineDescription`, `ComputePipelineDescription`, `TextureFormat` and `IndexFormat` in the device's calls |
+| `f0888fe1` | the abstract classes, `BufferBinding`, `TextureBinding`, `SamplerBinding`, `SurfaceCapabilities`; `rhi.py` deleted |
+| `3ec6b6d9` | `_LossWatch` |
+
+`24224973` has four classes in one commit because `DepthState` and `BlendState` are fields of `PipelineDescription` and the passes build the layouts and the states together.
+
+### Behaviour that changed
+
+- Review finding A10: `BlendState.alpha_operation` reaches wgpu as the alpha channel's own operation (the device used the colour operation for both); a blend with MAX for alpha and ADD for colour is made. A fractional `DepthState.bias` raises `DeviceUnavailable`; it was truncated by `int()`.
+- A16: `backends/webgpu/resources.py` (189 lines) and 270 of the 333 lines of `targets.py` are deleted with `WebGPUBackend.resources` and `create_device`. `begin_pass` stays, because every colour, scatter, weighted, pick and shadow pass of `WebGPUPass` begins through it; it yields the encoder, sets the rect with `set_area` and refuses attachments of different sizes or of the wrong kind of texel. `test_render_resources_shared.py` ran the shared resource tests on WebGPU through that adapter; it now runs on `gl` and `gles`.
+- A20: the docstring of the duplicates test said `render.device` was used by the GL-family backends; the module is the enums and descriptions they use, and now also the classes `WebGPUDevice` implements. The GL-family `PointRead` is a `Readback`.
+- `_LossWatch` (review finding A14). wgpu logs `DEVICE LOST!` and `The WGPU device was lost (<reason>):` with no device in either record. The thread name is not a handle: wgpu calls the callback on the thread that made the failing call, which is any thread of the process. Each open device is now a suspect with the reason, and at its next call or read of `lost` it makes a 4-byte buffer; a lost device refuses it with `Parent device is lost` and is marked, a device that makes it is not. Measured with wgpu 0.33.0: after `GPUDevice.destroy`, `create_buffer` and `queue.write_buffer` raise `GPUValidationError`, and `queue.submit` aborts the process (`Error in wgpuQueueSubmit ... Parent device is lost`, exit 134). The check runs in `_alive`, which `submit` calls first, so a reported loss raises `DeviceClosed` there. The gap is a loss between the check and the submit, and a loss that wgpu does not log before the submit. `tests/unit/test_webgpu_device_loss.py` makes real losses with `destroy`, shows that of two open devices only the destroyed one is marked, and checks the two records' wording against the installed wgpu in a process of its own: wgpu logs the reason record in full for the first ten losses of a process and then only its first line, and `DEVICE LOST!` every time, which is why the first record alone makes a device a suspect. `_alive` tests one flag where it tested two attributes.
+
+### Cost
+
+`OnDraw` CPU of a WebGPU context, 150 spheres and a floor at 320 by 180, ms, median of alternated runs (base `e8be8cc2`, then this branch).
+
+| scene | lavapipe before | after | Radeon 8060S (RADV) before | after |
+| --- | --- | --- | --- | --- |
+| plain | 1.717 | 1.630 | 0.570 | 0.557 |
+| shadows, 2 cascades | 1.791 | 1.772 | 0.606 | 0.586 |
+| 16 by 16 texture on every sphere | 4.845 | 4.824 | 2.216 | 2.161 |
+
+Lavapipe: 9 alternated runs of 200 frames each. Radeon: 14 alternated runs of 300 frames each, the process pinned to two cores (`taskset -c 6,7`), under the bench lock with the quiet check. Unpinned, the textured scene on the Radeon is bimodal in both trees (2.1 to 3.6 ms a run); 38 runs of each gave medians of 2.441 before and 2.606 after, first quartiles of 2.253 and 2.272, minima of 2.089 and 2.025. A `cProfile` of 150 frames of that scene on the Radeon shows the same call counts in both trees (2.79 and 2.78 million calls) and no function that grew. `OnDraw` makes no more calls than before: `_alive` is one flag test, a usage flag is found once per combination (seven flag tests cost 0.48 us a buffer, one lookup costs 0.08 us), `begin_pass` no longer builds a target object and `Mesh.layouts` copies nothing.
+
+### Left
+
+- `Device.create_sampler(filter, wrap, compare, ...)` takes WebGPU's strings (`'clamp'`) where the GL family's `SamplerDescription` has `FilterMode` and `WrapMode`; 30 production and 22 test call sites. The classes are not duplicated; the spelling is.
+- `Device.create_texture(width, height, format, usage, ...)`, `create_buffer` and `Frame.render_pass(color, depth, ...)` take plain arguments where the GL family's `render.resources` and `render.targets` take `TextureDescription` and `RenderPassDescription`. A caller written for one cannot be pointed at the other.
+- `WebGPUDevice` has no `RenderCapabilities`; `RenderCapabilities.detect()` under the WebGPU backend still answers the desktop baseline (review finding A8).
+- `PassDraws.draw_elements(format=...)` ignores `format` (review finding A11).
+- `begin_pass` and `PassDraws` are imported by the pass modules from `backends/webgpu`; `BACKEND_IMPORTERS` and the two OGC171 exceptions stay until the passes move.
+
+### Tests
+
+The device-interface set (`tests/unit/test_webgpu_*.py`, `test_rhi_webgpu.py`, `test_render_*.py`, `test_device_interface_duplicates.py`, `test_backend_boundary.py`, `test_es_parity.py`, `test_webgpu_parity.py`, `test_wheel_contents.py`, `test_optional_dependencies.py`) on llvmpipe and lavapipe offscreen: 3198 passed, 86 skipped, 5 xfailed at `e8be8cc2`, and 3209 passed, 86 skipped, 5 xfailed at the tip. The set was run whole on the interim states of this branch; the commits between were run on the files they touched and the files that import them, so a commit in the middle of the table can have a test of another file that fails there and passes at the next commit. `mypy` over `OpenGLContext` (842 files), `ruff` and `oglc-check` on the touched files pass at the tip.

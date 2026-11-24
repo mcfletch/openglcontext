@@ -15,17 +15,19 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, CompareFunction, DepthState, Device, Pipeline,
+    PrimitiveTopology, RenderPassEncoder, ShaderStages, VertexAttribute, VertexFormat, VertexLayout,
+)
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
 
 __all__ = ['GridDrawer']
 
 #: The bytes of ``GridBlock`` in ``grid.wgsl``: the model-view, the clip matrix and the display.
 GRID_BYTES = 2 * 64 + webgpunodes.DISPLAY_BYTES
-_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
+_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A vertex: a position and a colour.
-_LAYOUT = rhi.VertexLayout(24, (rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)))
+_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 
 _SHADER: Optional[str] = None
 
@@ -41,14 +43,14 @@ def shader_source() -> str:
 class GridDrawer(NodeDrawer):
     """Draws a ``Grid`` node in the views whose style asks for one."""
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self.ring = UniformRing(device, GRID_BYTES)
         self.vertices = webgpunodes.VertexRing(device)
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: dict[tuple, BindGroup] = {}
 
-    def pipeline(self, target: NodeTarget) -> rhi.Pipeline:
+    def pipeline(self, target: NodeTarget) -> Pipeline:
         key = (target.color_format, target.depth_format)
         found = self._pipelines.get(key)
         if found is None:
@@ -58,11 +60,11 @@ class GridDrawer(NodeDrawer):
                 bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, buffer: rhi.Buffer) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, buffer: Buffer) -> BindGroup:
         key = (pipeline, buffer)
         found = self._groups.get(key)
         if found is None:
-            found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer, size=GRID_BYTES)])
+            found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [BufferBinding(0, buffer, size=GRID_BYTES)])
         return found
 
     def draws(self, frame: NodeFrame, path: Any) -> list[NodeDraw]:
@@ -75,7 +77,7 @@ class GridDrawer(NodeDrawer):
         block, offset = self.ring.add(webgpuscene.matrix_bytes(frame.model_view) + webgpuscene.matrix_bytes(frame.clip) + webgpunodes.display_block(frame, scene_fog_only=True))
         count = len(rows)
 
-        def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = self.pipeline(target)
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self.group(pipeline, block), offsets=(offset,))

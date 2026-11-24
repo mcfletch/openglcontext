@@ -25,7 +25,9 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.passes import webgpuscene
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    Buffer, BufferUsage, ComputePassEncoder, Device, RenderPassEncoder, Texture, TextureFormat,
+)
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
@@ -73,15 +75,15 @@ def drawer_class_of(cls: type) -> Optional[type]:
 class NodeTarget:
     """The formats of the render pass a node draw is recorded into; ``color_format`` is None for a shadow map's depth pass."""
 
-    color_format: Optional[str]
-    depth_format: str
+    color_format: Optional[TextureFormat]
+    depth_format: TextureFormat
     shadow: bool = False
     #: The pass's depth texture where the pass binds it read-only (:attr:`NodeDraw.reads_depth`), else None.
-    depth: Optional[rhi.Texture] = None
+    depth: Optional[Texture] = None
     #: Whether the pass is the pick's, which draws an id into ``color_format`` and a window depth into ``extra_formats``, tested
     #: against ``depth_format``; its ``depth`` is then the colour pass's depth buffer, sampled.
     pick: bool = False
-    extra_formats: tuple[str, ...] = ()
+    extra_formats: tuple[TextureFormat, ...] = ()
 
 
 @dataclass
@@ -99,7 +101,7 @@ class NodeFrame:
     frame's whole window) and ``fog_bound`` whether the scene binds a Fog, which ``fog`` is where it is and the engine's haze where it is not.
     """
 
-    device: rhi.Device
+    device: Device
     model_view: np.ndarray
     projection: np.ndarray
     clip: np.ndarray
@@ -144,10 +146,10 @@ class NodeDraw:
     it into the pick pass (``pick(encoder, target, ident)``), writing the id ``ident`` where the node is hit.
     """
 
-    def __init__(self, record: Callable[[rhi.RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
-                 blended: bool = False, compute: Optional[Callable[[rhi.ComputePassEncoder], None]] = None,
+    def __init__(self, record: Callable[[RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
+                 blended: bool = False, compute: Optional[Callable[[ComputePassEncoder], None]] = None,
                  reads_depth: bool = False,
-                 pick: Optional[Callable[[rhi.RenderPassEncoder, NodeTarget, int], None]] = None) -> None:
+                 pick: Optional[Callable[[RenderPassEncoder, NodeTarget, int], None]] = None) -> None:
         self.record = record
         self.pick = pick
         self.depth = depth
@@ -183,7 +185,7 @@ class NodeDrawer:
     #: Whether the node casts shadows, as ``shadow_draws`` answers.
     casts = False
 
-    def __init__(self, device: rhi.Device, node: Any, shared: SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: SharedResources) -> None:
         self.device = device
         self._node = weakref.ref(node)
         self.shared = shared
@@ -225,13 +227,13 @@ class UniformRing:
     the one they hold, so nothing already recorded changes.
     """
 
-    def __init__(self, device: rhi.Device, block_bytes: int, blocks: int = 8) -> None:
+    def __init__(self, device: Device, block_bytes: int, blocks: int = 8) -> None:
         self.device = device
         self.block_bytes = block_bytes
         align = device.uniform_alignment
         self.stride = -(-block_bytes // align) * align
         self._blocks = blocks
-        self.buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=self.stride * blocks)
+        self.buffer = device.create_buffer(BufferUsage.UNIFORM, size=self.stride * blocks)
         self._used = 0
         self._serial = -1
 
@@ -241,13 +243,13 @@ class UniformRing:
             self._serial = serial
             self._used = 0
 
-    def add(self, block: bytes) -> tuple[rhi.Buffer, int]:
+    def add(self, block: bytes) -> tuple[Buffer, int]:
         """Write ``block`` (at most ``block_bytes`` long) and answer ``(buffer, offset)`` of it."""
         if len(block) > self.block_bytes:
             raise ValueError('a %d byte block does not fit a ring of %d byte blocks' % (len(block), self.block_bytes))
         if self._used == self._blocks:
             self._blocks *= 2
-            self.buffer = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=self.stride * self._blocks)
+            self.buffer = self.device.create_buffer(BufferUsage.UNIFORM, size=self.stride * self._blocks)
             self._used = 0
         offset = self._used * self.stride
         self._used += 1
@@ -262,21 +264,21 @@ class VertexRing:
     fills is replaced by a larger one, and the draws already staged keep the one they were written to.  A new frame starts over.
     """
 
-    def __init__(self, device: rhi.Device) -> None:
+    def __init__(self, device: Device) -> None:
         self.device = device
-        self._buffer: Optional[rhi.Buffer] = None
+        self._buffer: Optional[Buffer] = None
         self._capacity = 0
         self._used = 0
         self._serial = -1
 
-    def add(self, serial: int, rows: np.ndarray) -> tuple[rhi.Buffer, int]:
+    def add(self, serial: int, rows: np.ndarray) -> tuple[Buffer, int]:
         if serial != self._serial:
             self._serial, self._used = serial, 0
         rows = np.ascontiguousarray(rows, np.float32)
         stride = rows.shape[1] * 4
         if self._buffer is None or self._used + len(rows) > self._capacity:
             self._capacity = max(2 * self._capacity, self._used + len(rows), 512)
-            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
+            self._buffer = self.device.create_buffer(BufferUsage.VERTEX, size=self._capacity * stride)
             self._used = 0
         first = self._used
         self._buffer.write(rows, first * stride)

@@ -21,9 +21,12 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
+    Device, Pipeline, PrimitiveTopology, RenderPassEncoder, ShaderStages, VertexAttribute, VertexFormat,
+    VertexLayout, VertexStep,
+)
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import splatmath
 from OpenGLContext.scenegraph.gaussiansplats import PREMULTIPLIED, SORT_TOLERANCE
 
@@ -32,11 +35,11 @@ __all__ = ['SplatDrawer']
 #: The bytes of ``Splats`` in ``splats.wgsl``: three matrices, two vectors and the display.
 SPLAT_BYTES = 3 * 64 + 2 * 16 + webgpunodes.DISPLAY_BYTES
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'storage', 'vertex'),
-    rhi.BindingLayout(2, 'storage', 'vertex'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.STORAGE, ShaderStages.VERTEX),
+    BindingLayout(2, BindingKind.STORAGE, ShaderStages.VERTEX),
 )
-_ORDER_LAYOUT = rhi.VertexLayout(4, (rhi.VertexAttribute('uint32', 0, 0),), step='instance')
+_ORDER_LAYOUT = VertexLayout(4, (VertexAttribute(VertexFormat.UINT32, 0, 0),), step=VertexStep.INSTANCE)
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 #: Where the pick's id goes in the block: the third float of ``viewport``.
 _ID_OFFSET = 3 * 64 + 8
@@ -58,8 +61,8 @@ def shader_source() -> str:
 class _Order:
     """One draw's instance order: a buffer of splat indices and the sort that made it."""
 
-    def __init__(self, device: rhi.Device, count: int) -> None:
-        self.buffer = device.create_buffer(rhi.BufferUsage.VERTEX | rhi.BufferUsage.COPY_SRC, size=max(4 * count, 4))
+    def __init__(self, device: Device, count: int) -> None:
+        self.buffer = device.create_buffer(BufferUsage.VERTEX | BufferUsage.COPY_SRC, size=max(4 * count, 4))
         self.keeper = splatmath.DepthOrder(SORT_TOLERANCE)
         #: The frame that last drew from it, and when (the order of use the oldest is recycled by).
         self.frame = -1
@@ -71,19 +74,19 @@ class SplatDrawer(NodeDrawer):
 
     casts = True
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self.ring = UniformRing(device, SPLAT_BYTES)
         self._generation = -1
         self._count = 0
-        self._geometry: Optional[rhi.Buffer] = None
-        self._harmonics: Optional[rhi.Buffer] = None
+        self._geometry: Optional[Buffer] = None
+        self._harmonics: Optional[Buffer] = None
         self._harmonic_texels = 0
         self._degree = 0
         self._orders: list[_Order] = []
-        self._unordered: Optional[rhi.Buffer] = None
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: dict[tuple, rhi.BindGroup] = {}
+        self._unordered: Optional[Buffer] = None
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: dict[tuple, BindGroup] = {}
 
     # -- the set ---------------------------------------------------------------------------
     def upload(self) -> Optional[splatmath.SplatSet]:
@@ -98,11 +101,11 @@ class SplatDrawer(NodeDrawer):
             self._count = min(packed.count, limit // 3, limit // max(self._harmonic_texels, 1))
             geometry = np.ascontiguousarray(packed.geometry_rows()[:self._count], np.float32)
             harmonics = np.ascontiguousarray(packed.harmonic_rows()[:self._count].astype(np.float16).astype(np.float32))
-            self._geometry = self.device.create_buffer(rhi.BufferUsage.STORAGE, data=geometry)
-            self._harmonics = self.device.create_buffer(rhi.BufferUsage.STORAGE, data=harmonics)
+            self._geometry = self.device.create_buffer(BufferUsage.STORAGE, data=geometry)
+            self._harmonics = self.device.create_buffer(BufferUsage.STORAGE, data=harmonics)
             self._degree = packed.degree
             self._orders = []
-            self._unordered = self.device.create_buffer(rhi.BufferUsage.VERTEX, data=np.arange(self._count, dtype=np.uint32))
+            self._unordered = self.device.create_buffer(BufferUsage.VERTEX, data=np.arange(self._count, dtype=np.uint32))
             self._groups = {}
         return cast(splatmath.SplatSet, packed)
 
@@ -126,7 +129,7 @@ class SplatDrawer(NodeDrawer):
         return chosen
 
     # -- pipelines ---------------------------------------------------------------------------
-    def pipeline(self, target: NodeTarget) -> rhi.Pipeline:
+    def pipeline(self, target: NodeTarget) -> Pipeline:
         key = (target.color_format, target.depth_format, target.shadow, target.pick)
         found = self._pipelines.get(key)
         if found is None:
@@ -152,13 +155,13 @@ class SplatDrawer(NodeDrawer):
             self._pipelines[key] = found
         return found
 
-    def group(self, pipeline: rhi.Pipeline, buffer: rhi.Buffer) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, buffer: Buffer) -> BindGroup:
         key = (pipeline, buffer)
         found = self._groups.get(key)
         if found is None:
             assert self._geometry is not None and self._harmonics is not None
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, buffer, size=SPLAT_BYTES), rhi.BufferBinding(1, self._geometry), rhi.BufferBinding(2, self._harmonics)])
+                BufferBinding(0, buffer, size=SPLAT_BYTES), BufferBinding(1, self._geometry), BufferBinding(2, self._harmonics)])
         return found
 
     # -- the draws -----------------------------------------------------------------------------
@@ -179,7 +182,7 @@ class SplatDrawer(NodeDrawer):
         modelview = np.asarray(path.transformMatrix(), dtype=np.float64) @ view
         shadow = size is not None
         if shadow:
-            instances = cast(rhi.Buffer, self._unordered)
+            instances = cast(Buffer, self._unordered)
             viewport = (float(size or 0), float(size or 0))
         else:
             instances = self.order(packed, modelview, bool(projection[3, 3] == 0.0), frame).buffer
@@ -189,14 +192,14 @@ class SplatDrawer(NodeDrawer):
             frame, modelview, clip, viewport, (1.0 if node.colorSpace == 'LIN_REC709_DISPLAY' else 0.0, 1.0 if frame.hdr and not shadow else 0.0)))
         count = self._count
 
-        def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = self.pipeline(target)
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, self.group(pipeline, buffer), offsets=(offset,))
-            encoder.set_vertex_buffer(0, cast(rhi.Buffer, self._unordered) if target.pick else instances)
+            encoder.set_vertex_buffer(0, cast(Buffer, self._unordered) if target.pick else instances)
             encoder.draw(4, count)
 
-        def pick(encoder: rhi.RenderPassEncoder, target: NodeTarget, ident: int) -> None:
+        def pick(encoder: RenderPassEncoder, target: NodeTarget, ident: int) -> None:
             buffer.write(np.array([ident], np.float32).tobytes(), offset + _ID_OFFSET)
             record(encoder, target)
 

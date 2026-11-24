@@ -10,6 +10,7 @@ from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.render.device import TextureFormat
 
 
 class TestTheSamples:
@@ -70,7 +71,7 @@ class TestInAFrame:
         context, pass_, _planned = planned_frame(scenes.sphere_that_scatters())
         assert pass_._scatter is not None
         assert pass_._scatter.size == (48, 48)
-        assert pass_._scatter.color.format == 'rgba32float' and pass_._scatter.depth.format == 'depth32float'
+        assert pass_._scatter.color.format == TextureFormat.RGBA32_FLOAT and pass_._scatter.depth.format == TextureFormat.DEPTH32_FLOAT
 
     def test_twelve_scattering_spheres_of_one_radius_are_one_instanced_draw_that_is_a_scatter_draw(self):
         spheres = b''.join(

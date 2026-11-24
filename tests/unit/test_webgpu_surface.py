@@ -14,7 +14,8 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import DeviceUnavailable, SurfaceLost, SurfaceOccluded, TextureFormat, TextureUsage
+from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
 
@@ -80,8 +81,8 @@ def device(webgpu_device_shared):
 
 def frame_of(device, size, texels=None, colour=(0.2, 0.4, 0.6, 1.0)):
     """A colour target of ``size``: ``texels`` (``(h, w, 4)`` uint8, top row first) where given, else cleared to ``colour``."""
-    usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
-    target = device.create_texture(size[0], size[1], 'rgba8unorm', usage)
+    usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
+    target = device.create_texture(size[0], size[1], TextureFormat.RGBA8_UNORM, usage)
     if texels is not None:
         target.write(texels)
         return target
@@ -113,7 +114,11 @@ class TestTheSurface:
     def test_it_offers_the_formats_and_present_modes_of_the_context(self, device):
         surface, _context = surface_over(device, modes=('fifo', 'immediate'))
         found = surface.capabilities()
-        assert 'rgba8unorm' in found.formats and found.present_modes == ('fifo', 'immediate')
+        assert TextureFormat.RGBA8_UNORM in found.formats and found.present_modes == ('fifo', 'immediate')
+
+    def test_a_format_the_interface_has_no_name_for_is_not_offered(self, device):
+        surface, _context = surface_over(device, formats=('rgb10a2unorm', 'bgra8unorm'))
+        assert surface.capabilities().formats == (TextureFormat.BGRA8_UNORM,)
 
     def test_a_context_that_will_not_say_gives_the_guaranteed_formats_and_fifo(self, device):
         surface, context = surface_over(device)
@@ -123,41 +128,41 @@ class TestTheSurface:
 
         context._get_capabilities = refuse
         found = surface.capabilities()
-        assert found.formats == ('bgra8unorm', 'bgra8unorm-srgb') and found.present_modes == ('fifo',)
+        assert found.formats == (TextureFormat.BGRA8_UNORM, TextureFormat.BGRA8_SRGB) and found.present_modes == ('fifo',)
 
     def test_it_is_configured_at_a_size_in_a_format(self, device):
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (40, 30), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (40, 30), 'fifo')
         assert context.sizes == [(40, 30)] and context.configurations[0][0] == 'rgba8unorm'
         assert context.canvas.get_physical_size() == (40, 30)
 
     def test_the_present_mode_is_the_vsync_flag_the_context_reads_when_it_configures(self, device):
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (16, 16), 'immediate')
-        surface.configure('rgba8unorm', (16, 16), 'mailbox')
-        surface.configure('rgba8unorm', (16, 16), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'immediate')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'mailbox')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'fifo')
         assert [found[1]['vsync'] for found in context.configurations] == [False, True, True]
 
     def test_the_flag_makes_wgpu_pick_the_mode_that_was_asked_for(self, device):
         surface, context = surface_over(device, modes=('fifo', 'mailbox'))
-        surface.configure('rgba8unorm', (16, 16), 'mailbox')
-        surface.configure('rgba8unorm', (16, 16), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'mailbox')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'fifo')
         assert [found[1]['vsync'] for found in context.configurations] == [False, True]
 
     def test_immediate_is_picked_by_the_flag_that_does_not_wait(self, device):
         surface, context = surface_over(device, modes=('fifo', 'mailbox', 'immediate'))
-        surface.configure('rgba8unorm', (16, 16), 'immediate')
+        surface.configure(TextureFormat.RGBA8_UNORM, (16, 16), 'immediate')
         assert [found[1]['vsync'] for found in context.configurations] == [False]
 
     def test_the_texture_it_hands_out_is_the_size_and_format_configured(self, device):
         surface, _context = surface_over(device)
-        surface.configure('rgba8unorm', (40, 30), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (40, 30), 'fifo')
         texture = surface.acquire()
-        assert (texture.width, texture.height, texture.format) == (40, 30, 'rgba8unorm')
+        assert (texture.width, texture.height, texture.format) == (40, 30, TextureFormat.RGBA8_UNORM)
 
     def test_what_is_drawn_into_the_texture_is_what_is_presented(self, device):
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (8, 6), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (8, 6), 'fifo')
         target = surface.acquire()
         frame = device.begin_frame()
         with frame.render_pass(target, None, clear=(1.0, 0.0, 0.0, 1.0)):
@@ -172,14 +177,14 @@ class TestTheSurface:
         class Bare:
             pass
 
-        with pytest.raises(rhi.DeviceUnavailable, match='_get_capabilities.*_present_info'):
+        with pytest.raises(DeviceUnavailable, match='_get_capabilities.*_present_info'):
             WgpuSurface(device, {}, context=Bare())
 
     def test_a_context_that_cannot_give_a_texture_is_a_lost_surface(self, device):
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (8, 8), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')
         context.fail_next = RuntimeError('outdated')
-        with pytest.raises(rhi.SurfaceLost, match='outdated') as caught:
+        with pytest.raises(SurfaceLost, match='outdated') as caught:
             surface.acquire()
         assert type(caught.value.__cause__) is RuntimeError
 
@@ -187,14 +192,14 @@ class TestTheSurface:
         import wgpu
 
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (8, 8), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')
         context.fail_next = wgpu.DrawCancelled('Occluded')
-        with pytest.raises(rhi.SurfaceOccluded):
+        with pytest.raises(SurfaceOccluded):
             surface.acquire()
 
     def test_closing_unconfigures_the_context_and_survives_one_that_is_gone(self, device):
         surface, context = surface_over(device)
-        surface.configure('rgba8unorm', (8, 8), 'fifo')
+        surface.configure(TextureFormat.RGBA8_UNORM, (8, 8), 'fifo')
         surface.close()
         assert context.unconfigured == 1
 
@@ -208,7 +213,7 @@ class TestTheSurface:
 class TestPresentingIntoIt:
     def shown(self, device, size=(32, 24), **named):
         surface, context = surface_over(device, size=size, **named)
-        presenter = present.Presenter(device, surface, 'rgba8unorm', vsync=True)
+        presenter = present.Presenter(device, surface, TextureFormat.RGBA8_UNORM, vsync=True)
         assert presenter.configure(size)
         return presenter, context
 
@@ -272,7 +277,7 @@ class TestPresentingIntoIt:
 
     def test_a_surface_of_only_srgb_formats_is_given_linear_light_and_shows_the_frame(self, device):
         presenter, context = self.shown(device, formats=('rgba8unorm-srgb',))
-        assert presenter.decodes and presenter.format == 'rgba8unorm-srgb'
+        assert presenter.decodes and presenter.format == TextureFormat.RGBA8_SRGB
         texels = gradient((32, 24))
         presenter.present(frame_of(device, (32, 24), texels))
         assert np.abs(context.last.astype(int) - texels.astype(int)).max() <= 1

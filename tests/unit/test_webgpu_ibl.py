@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuibl as probes
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import Texture
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight, face_directions
 
 
@@ -312,7 +312,7 @@ class TestWithNoProbe:
         cube, table = probes.dummy_probe_textures(device)
         assert (cube.width, cube.layers, cube.cube) == (1, 6, True)
         assert (table.width, table.height) == (1, 1)
-        assert isinstance(cube, rhi.Texture)
+        assert isinstance(cube, Texture)
 
 
 from tests.unit import webgpu_scenes as scenes  # noqa: E402 beside the tests that use it

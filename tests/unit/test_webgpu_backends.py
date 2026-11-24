@@ -170,7 +170,7 @@ def the_adapters():
 def refusal(spec):
     """Why this machine has no adapter for ``spec``, naming the adapters it does have, or ``None``."""
     from OpenGLContext.renderapi.webgpu.device import choose_adapter
-    from OpenGLContext.renderapi.rhi import DeviceUnavailable
+    from OpenGLContext.render.device import DeviceUnavailable
 
     try:
         import wgpu

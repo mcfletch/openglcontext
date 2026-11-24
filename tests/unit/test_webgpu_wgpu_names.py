@@ -6,7 +6,7 @@ that needs it is left off, so a renamed attribute never shows up as a render thr
 
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi.webgpu import device as webgpudevice
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -30,14 +30,14 @@ class TestTheRequirement:
     def test_a_name_wgpu_lacks_is_refused_with_the_requirement_and_the_version(self):
         import wgpu
 
-        with pytest.raises(rhi.DeviceUnavailable) as caught:
+        with pytest.raises(DeviceUnavailable) as caught:
             webgpudevice.require_attributes(object(), ('_thread_event',), 'a buffer map promise')
         message = str(caught.value)
         assert '_thread_event' in message and 'a buffer map promise' in message
         assert webgpudevice.wgpu_requirement() in message and wgpu.__version__ in message
 
     def test_every_name_that_is_missing_is_listed(self):
-        with pytest.raises(rhi.DeviceUnavailable, match='_a.*_b'):
+        with pytest.raises(DeviceUnavailable, match='_a.*_b'):
             webgpudevice.require_attributes(object(), ('_a', '_b'), 'a thing')
 
     def test_names_that_are_there_pass(self):
@@ -108,5 +108,5 @@ class TestAMissingName:
             def create_buffer(self, **arguments):
                 return Buffer()
 
-        with pytest.raises(rhi.DeviceUnavailable, match='_thread_event'):
+        with pytest.raises(DeviceUnavailable, match='_thread_event'):
             webgpudevice._check_buffer_map(Device())

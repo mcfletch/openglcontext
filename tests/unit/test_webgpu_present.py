@@ -10,22 +10,25 @@ run on a display.
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    Surface, SurfaceCapabilities, SurfaceLost, SurfaceOccluded, TextureFormat, TextureUsage,
+)
+from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
 
 class TestChoosingAFormat:
     def test_the_format_the_frame_is_drawn_in_comes_first(self):
-        assert present.choose_format(['bgra8unorm', 'rgba8unorm', 'bgra8unorm-srgb'], 'rgba8unorm') == 'rgba8unorm'
+        assert present.choose_format([TextureFormat.BGRA8_UNORM, TextureFormat.RGBA8_UNORM, TextureFormat.BGRA8_SRGB], TextureFormat.RGBA8_UNORM) == TextureFormat.RGBA8_UNORM
 
     def test_bgra_is_next(self):
-        assert present.choose_format(['bgra8unorm-srgb', 'bgra8unorm'], 'rgba8unorm') == 'bgra8unorm'
+        assert present.choose_format([TextureFormat.BGRA8_SRGB, TextureFormat.BGRA8_UNORM], TextureFormat.RGBA8_UNORM) == TextureFormat.BGRA8_UNORM
 
     def test_a_format_that_is_not_srgb_comes_before_one_that_is(self):
-        assert present.choose_format(['rgba8unorm-srgb', 'rgb10a2unorm'], 'rgba8unorm') == 'rgb10a2unorm'
+        assert present.choose_format([TextureFormat.RGBA8_SRGB, TextureFormat.RGBA16_FLOAT], TextureFormat.RGBA8_UNORM) == TextureFormat.RGBA16_FLOAT
 
     def test_a_surface_with_only_srgb_formats_gets_the_first(self):
-        assert present.choose_format(['bgra8unorm-srgb', 'rgba8unorm-srgb']) == 'bgra8unorm-srgb'
+        assert present.choose_format([TextureFormat.BGRA8_SRGB, TextureFormat.RGBA8_SRGB]) == TextureFormat.BGRA8_SRGB
 
     def test_a_surface_with_no_format_is_an_error(self):
         with pytest.raises(ValueError, match='no format'):
@@ -110,12 +113,12 @@ def device(webgpu_device_shared):
     return webgpu_device_shared
 
 
-class FakeSurface(rhi.Surface):
+class FakeSurface(Surface):
     """A surface that is a texture of the configured size, with a count of what was asked of it."""
 
-    def __init__(self, device, formats=('rgba8unorm',), modes=('fifo', 'immediate')):
+    def __init__(self, device, formats=(TextureFormat.RGBA8_UNORM,), modes=('fifo', 'immediate')):
         self.device = device
-        self._capabilities = rhi.SurfaceCapabilities(tuple(formats), tuple(modes))
+        self._capabilities = SurfaceCapabilities(tuple(formats), tuple(modes))
         self.configurations = []
         self.presented = 0
         self.closed = False
@@ -130,14 +133,14 @@ class FakeSurface(rhi.Surface):
     def configure(self, format, size, present_mode):
         self.configurations.append((format, size, present_mode))
         self.texture = self.device.create_texture(
-            size[0], size[1], format, rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+            size[0], size[1], format, TextureUsage.RENDER | TextureUsage.COPY_SRC)
 
     def acquire(self):
         if self.failure is not None:
             raise self.failure
         if self.lose_next:
             self.lose_next = False
-            raise rhi.SurfaceLost('outdated')
+            raise SurfaceLost('outdated')
         assert self.texture is not None, 'a surface is configured before a frame is acquired'
         return self.texture
 
@@ -150,8 +153,8 @@ class FakeSurface(rhi.Surface):
 
 def frame_of(device, size, colour):
     """A colour target of ``size`` cleared to ``colour``."""
-    target = device.create_texture(size[0], size[1], 'rgba8unorm',
-                                   rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+    target = device.create_texture(size[0], size[1], TextureFormat.RGBA8_UNORM,
+                                   TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.render_pass(target, None, clear=colour):
         pass
@@ -162,13 +165,13 @@ def frame_of(device, size, colour):
 class TestPresenting:
     def presenter(self, device, size=(16, 12), **surface):
         fake = FakeSurface(device, **surface)
-        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
         shown.configure(size)
         return shown, fake
 
     def test_the_surface_is_configured_at_the_size_in_the_format_and_mode_chosen(self, device):
         _shown, fake = self.presenter(device)
-        assert fake.configurations == [('rgba8unorm', (16, 12), 'fifo')]
+        assert fake.configurations == [(TextureFormat.RGBA8_UNORM, (16, 12), 'fifo')]
 
     def test_a_frame_lands_in_the_surfaces_texture_and_is_presented(self, device):
         shown, fake = self.presenter(device)
@@ -179,21 +182,21 @@ class TestPresenting:
         assert fake.presented == shown.presented == 1
 
     def test_a_bgra_surface_is_given_the_colours_in_its_own_order(self, device):
-        shown, fake = self.presenter(device, formats=('bgra8unorm',))
+        shown, fake = self.presenter(device, formats=(TextureFormat.BGRA8_UNORM,))
         shown.present(frame_of(device, (16, 12), (0.2, 0.4, 0.6, 1.0)))
         blue, green, red, _alpha = device.read_texture(fake.texture)[5, 7].tolist()
         assert (red, green, blue) == pytest.approx((51, 102, 153), abs=1)
 
     def test_an_srgb_surface_is_given_linear_light_so_that_what_it_encodes_is_the_frame(self, device):
-        shown, fake = self.presenter(device, formats=('rgba8unorm-srgb',))
+        shown, fake = self.presenter(device, formats=(TextureFormat.RGBA8_SRGB,))
         assert shown.decodes
         shown.present(frame_of(device, (16, 12), (0.5, 0.5, 0.5, 1.0)))
         assert device.read_texture(fake.texture)[5, 7, 0] == pytest.approx(128, abs=1)
 
     def test_the_frame_is_copied_texel_for_texel(self, device):
         shown, fake = self.presenter(device, size=(8, 8))
-        frame = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
-                                      | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        frame = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.SAMPLED
+                                      | TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
         texels = np.zeros((8, 8, 4), np.uint8)
         texels[..., 0] = np.arange(8)[None, :] * 30
         texels[..., 1] = np.arange(8)[:, None] * 30
@@ -211,7 +214,7 @@ class TestPresenting:
 class TestKeepingTheSurfaceInStep:
     def presenter(self, device, size=(16, 12)):
         fake = FakeSurface(device)
-        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
         shown.configure(size)
         return shown, fake
 
@@ -223,7 +226,7 @@ class TestKeepingTheSurfaceInStep:
     def test_a_new_size_configures_again_at_it(self, device):
         shown, fake = self.presenter(device)
         assert shown.resize((20, 10))
-        assert fake.configurations[-1] == ('rgba8unorm', (20, 10), 'fifo')
+        assert fake.configurations[-1] == (TextureFormat.RGBA8_UNORM, (20, 10), 'fifo')
         assert shown.size == (20, 10)
 
     def test_a_minimised_window_configures_nothing_and_presents_nothing(self, device):
@@ -246,7 +249,7 @@ class TestKeepingTheSurfaceInStep:
         shown, fake = self.presenter(device)
         assert shown.set_vsync(False)
         assert shown.mode == 'immediate'
-        assert fake.configurations[-1] == ('rgba8unorm', (16, 12), 'immediate')
+        assert fake.configurations[-1] == (TextureFormat.RGBA8_UNORM, (16, 12), 'immediate')
 
     def test_a_vsync_that_changes_no_mode_configures_nothing(self, device):
         shown, fake = self.presenter(device)
@@ -255,7 +258,7 @@ class TestKeepingTheSurfaceInStep:
 
     def test_a_surface_with_no_immediate_mode_stays_on_fifo(self, device):
         fake = FakeSurface(device, modes=('fifo',))
-        shown = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        shown = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
         shown.configure((8, 8))
         assert not shown.set_vsync(False)
         assert shown.mode == 'fifo'
@@ -269,12 +272,12 @@ class TestKeepingTheSurfaceInStep:
 class TestASurfaceThatKeepsFailing:
     def shown(self, device):
         fake = FakeSurface(device)
-        presenter = present.Presenter(device, fake, 'rgba8unorm', vsync=True)
+        presenter = present.Presenter(device, fake, TextureFormat.RGBA8_UNORM, vsync=True)
         presenter.configure((16, 12))
         return presenter, fake
 
     def failing(self, message='the format is not supported'):
-        error = rhi.SurfaceLost('RuntimeError: ' + message)
+        error = SurfaceLost('RuntimeError: ' + message)
         error.__cause__ = RuntimeError(message)
         return error
 
@@ -328,7 +331,7 @@ class TestASurfaceThatKeepsFailing:
         import logging
 
         presenter, fake = self.shown(device)
-        fake.failure = rhi.SurfaceOccluded('Occluded')
+        fake.failure = SurfaceOccluded('Occluded')
         with caplog.at_level(logging.DEBUG, logger=present.log.name):
             for _ in range(present.Presenter.GIVE_UP * 3):
                 assert not presenter.present(frame_of(device, (16, 12), (0, 0, 0, 1)))

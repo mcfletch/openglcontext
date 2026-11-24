@@ -20,9 +20,12 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.render.device import PrimitiveTopology
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, Device, Pipeline, PrimitiveTopology,
+    Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
+)
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
 from OpenGLContext.ui.draw import DISC_SIZE, STRIDE, OverlayRenderer, disc_coverage
 from OpenGLContext.ui.geometry import Rect
@@ -32,14 +35,14 @@ log = logging.getLogger(__name__)
 __all__ = ['VERTEX_LAYOUT', 'WebGPUFont', 'WebGPUOverlayRenderer']
 
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'vertex'),
-    rhi.BindingLayout(1, 'texture', 'fragment'),
-    rhi.BindingLayout(2, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX),
+    BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 #: A vertex: position, texture coordinate, colour and mask.
-VERTEX_LAYOUT = rhi.VertexLayout(STRIDE * 4, (
-    rhi.VertexAttribute('float32x2', 0, 0), rhi.VertexAttribute('float32x2', 8, 1),
-    rhi.VertexAttribute('float32x4', 16, 2), rhi.VertexAttribute('float32', 32, 3)))
+VERTEX_LAYOUT = VertexLayout(STRIDE * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X2, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 8, 1),
+    VertexAttribute(VertexFormat.FLOAT32X4, 16, 2), VertexAttribute(VertexFormat.FLOAT32, 32, 3)))
 
 _SHADER: Optional[str] = None
 
@@ -55,10 +58,10 @@ def shader_source() -> str:
 class WebGPUFont(ShaderTextRenderer):
     """The shader font's atlas as a device texture, with the measurements and glyph coordinates of :class:`ShaderTextRenderer`."""
 
-    def __init__(self, device: rhi.Device, font_size: int = 16) -> None:
+    def __init__(self, device: Device, font_size: int = 16) -> None:
         super().__init__(font_size)
         self.device = device
-        self.picture: Optional[rhi.Texture] = None
+        self.picture: Optional[Texture] = None
 
     def _create_font_texture(self) -> bool:
         assert self._atlas_module is not None
@@ -67,7 +70,7 @@ class WebGPUFont(ShaderTextRenderer):
         image = Image.open(io.BytesIO(self._atlas_module.get_png_data())).convert('RGBA')
         texels = np.ascontiguousarray(np.array(image, dtype=np.uint8))
         self.picture = self.device.create_texture(
-            self._atlas_width, self._atlas_height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self.picture.write(texels)
         return True
 
@@ -90,19 +93,19 @@ class WebGPUOverlayRenderer(OverlayRenderer):
 
     api = 'webgpu'
 
-    def __init__(self, font_size: int, device: rhi.Device) -> None:
+    def __init__(self, font_size: int, device: Device) -> None:
         super().__init__(font_size)
         self.device = device
         self._frame: Any = None
-        self._target: Optional[rhi.Texture] = None
+        self._target: Optional[Texture] = None
         self._batches: list[tuple[int, int, Any, str, Optional[Rect]]] = []
         self._chunks: list[np.ndarray] = []
         self._offset = 0
-        self._buffer: Optional[rhi.Buffer] = None
-        self._uniform: Optional[rhi.Buffer] = None
-        self._sampler: Optional[rhi.Sampler] = None
-        self._pipelines: dict[tuple, rhi.Pipeline] = {}
-        self._groups: 'weakref.WeakKeyDictionary[Any, rhi.BindGroup]' = weakref.WeakKeyDictionary()
+        self._buffer: Optional[Buffer] = None
+        self._uniform: Optional[Buffer] = None
+        self._sampler: Optional[Sampler] = None
+        self._pipelines: dict[tuple, Pipeline] = {}
+        self._groups: 'weakref.WeakKeyDictionary[Any, BindGroup]' = weakref.WeakKeyDictionary()
 
     def outlived(self, context: Any) -> bool:
         """Whether the context's window system has replaced the device this renderer was made on."""
@@ -117,7 +120,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
     def _buildProgram(self) -> bool:
         try:
             self._sampler = self.device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
-            self._uniform = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=16)
+            self._uniform = self.device.create_buffer(BufferUsage.UNIFORM, size=16)
             self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
             self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE, disc_coverage(DISC_SIZE))
             self._program = True
@@ -150,7 +153,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._groups = weakref.WeakKeyDictionary()
 
     def _uploadTexture(self, width: int, height: int, data: bytes) -> Any:  # type: ignore[override]  # the GL renderer's is a static method answering a name
-        texture = self.device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        texture = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4))
         return texture
 
@@ -202,7 +205,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             self._batches, self._chunks, self._offset = [], [], 0
             self._frame = self._target = None
 
-    def pipeline(self, color_format: str, additive: bool) -> rhi.Pipeline:
+    def pipeline(self, color_format: TextureFormat, additive: bool) -> Pipeline:
         key = (color_format, additive)
         found = self._pipelines.get(key)
         if found is None:
@@ -212,12 +215,12 @@ class WebGPUOverlayRenderer(OverlayRenderer):
                 vertex_layouts=(VERTEX_LAYOUT,), bind_groups=(_GROUP,), color_format=color_format))
         return found
 
-    def group(self, pipeline: rhi.Pipeline, texture: rhi.Texture) -> rhi.BindGroup:
+    def group(self, pipeline: Pipeline, texture: Texture) -> BindGroup:
         found = self._groups.get(texture)
         if found is None:
             assert self._uniform is not None and self._sampler is not None
             found = self._groups[texture] = self.device.create_bind_group(pipeline, 0, [
-                rhi.BufferBinding(0, self._uniform), rhi.TextureBinding(1, texture), rhi.SamplerBinding(2, self._sampler)])
+                BufferBinding(0, self._uniform), TextureBinding(1, texture), SamplerBinding(2, self._sampler)])
         return found
 
     def _record(self) -> None:
@@ -225,12 +228,11 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         assert target is not None and frame is not None
         data = np.concatenate(self._chunks)
         if self._buffer is None or self._buffer.size < data.nbytes:
-            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=max(int(data.nbytes * 1.5), 4096))
+            self._buffer = self.device.create_buffer(BufferUsage.VERTEX, size=max(int(data.nbytes * 1.5), 4096))
             self._groups = weakref.WeakKeyDictionary()
         self._buffer.write(data)
         width, height = target.width, target.height
-        with begin_pass(frame, target, None, clear=None) as rendering:
-            encoder = rendering.encoder
+        with begin_pass(frame, target, None, clear=None) as encoder:
             encoder.set_vertex_buffer(0, self._buffer)
             current = None
             for first, count, texture, mode, scissor in self._batches:

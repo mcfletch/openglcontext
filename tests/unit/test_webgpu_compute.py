@@ -2,7 +2,10 @@
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BufferBinding, BufferUsage, ComputePipelineDescription, DeviceUnavailable, Frame,
+    PipelineDescription, ShaderStages, SourceProgram, TextureFormat, TextureUsage,
+)
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 DOUBLE = """
@@ -19,9 +22,9 @@ fn double(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 GROUP = (
-    rhi.BindingLayout(0, 'storage', 'compute'),
-    rhi.BindingLayout(1, 'storage-write', 'compute'),
-    rhi.BindingLayout(2, 'storage-write', 'compute'),
+    BindingLayout(0, BindingKind.STORAGE, ShaderStages.COMPUTE),
+    BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
+    BindingLayout(2, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
 )
 
 
@@ -42,12 +45,12 @@ def read(device, buffer, count):
 
 
 def test_a_compute_pass_writes_a_buffer_and_counts_in_an_atomic(device):
-    source = device.create_buffer(rhi.BufferUsage.STORAGE, data=np.arange(10, dtype=np.uint32))
-    result = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC, size=40)
-    counter = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC, data=np.zeros(1, np.uint32))
-    pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(DOUBLE, 'double', (GROUP,)))
+    source = device.create_buffer(BufferUsage.STORAGE, data=np.arange(10, dtype=np.uint32))
+    result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=40)
+    counter = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, data=np.zeros(1, np.uint32))
+    pipeline = device.create_compute_pipeline(ComputePipelineDescription(SourceProgram.of(DOUBLE, compute='double'), (GROUP,)))
     group = device.create_bind_group(pipeline, 0, [
-        rhi.BufferBinding(0, source), rhi.BufferBinding(1, result), rhi.BufferBinding(2, counter)])
+        BufferBinding(0, source), BufferBinding(1, result), BufferBinding(2, counter)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(pipeline)
@@ -65,10 +68,10 @@ override scale: f32 = 1.0;
 @compute @workgroup_size(1)
 fn fill() { result[0] = scale; }
 """
-    result = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC, size=4)
-    pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'fill', ((rhi.BindingLayout(1, 'storage-write', 'compute'),),), {'scale': 2.5}))
-    group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(1, result)])
+    result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=4)
+    pipeline = device.create_compute_pipeline(ComputePipelineDescription(
+        SourceProgram.of(shader, compute='fill'), ((BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),), {'scale': 2.5}))
+    group = device.create_bind_group(pipeline, 0, [BufferBinding(1, result)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(pipeline)
@@ -94,12 +97,12 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
 }
 @fragment fn fs(input: Out) -> @location(0) vec4<f32> { return vec4<f32>(input.shade, 0.0, 0.0, 1.0); }
 """
-    command = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.INDIRECT, size=16)
-    compute = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'command_writer', ((rhi.BindingLayout(0, 'storage-write', 'compute'),),)))
-    group = device.create_bind_group(compute, 0, [rhi.BufferBinding(0, command)])
-    draw = device.create_pipeline(rhi.PipelineDescription(shader, 'vs', 'fs', color_format='rgba8unorm'))
-    target = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+    command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT, size=16)
+    compute = device.create_compute_pipeline(ComputePipelineDescription(
+        SourceProgram.of(shader, compute='command_writer'), ((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
+    group = device.create_bind_group(compute, 0, [BufferBinding(0, command)])
+    draw = device.create_pipeline(PipelineDescription(SourceProgram.of(shader, 'vs', 'fs'), color_formats=(TextureFormat.RGBA8_UNORM,)))
+    target = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
         encoder.set_pipeline(compute)
@@ -114,7 +117,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
 
 
 def test_a_device_without_compute_says_so():
-    class Bare(rhi.Frame):
+    class Bare(Frame):
         def stamp(self, timer, index):
             pass
 
@@ -130,12 +133,12 @@ def test_a_device_without_compute_says_so():
         def render_pass(self, *arguments, **named):
             pass
 
-    with pytest.raises(rhi.DeviceUnavailable):
+    with pytest.raises(DeviceUnavailable):
         Bare().compute_pass()
 
 
 def test_a_frame_copies_a_range_of_one_buffer_to_another(device):
-    usage = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+    usage = BufferUsage.STORAGE | BufferUsage.COPY_SRC
     source = device.create_buffer(usage, data=np.arange(8, dtype=np.uint32))
     destination = device.create_buffer(usage, data=np.zeros(8, dtype=np.uint32))
     frame = device.begin_frame()
@@ -146,7 +149,7 @@ def test_a_frame_copies_a_range_of_one_buffer_to_another(device):
 
 @pytest.mark.parametrize('size, source_offset, destination_offset', [(6, 0, 0), (8, 2, 0), (8, 0, 28), (64, 0, 0)])
 def test_a_buffer_copy_outside_the_buffers_or_off_a_word_is_refused(device, size, source_offset, destination_offset):
-    usage = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+    usage = BufferUsage.STORAGE | BufferUsage.COPY_SRC
     source = device.create_buffer(usage, size=32)
     destination = device.create_buffer(usage, size=32)
     frame = device.begin_frame()

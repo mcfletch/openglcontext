@@ -7,6 +7,7 @@ from OpenGLContext.scenegraph.water import CHOPPY, FLOWING, STILL
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_water_scenes as water
+from OpenGLContext.render.device import ShaderStage
 
 SIZE = (48, 48)
 
@@ -85,6 +86,11 @@ def choppy():
     mesh = water.sheet(CHOPPY, when=0.0)
     return mesh, [water.seen_from(), water.sun(), water.bed(), water.body(mesh)]
 
+def entry_of(description, stage):
+    """The entry point of ``stage`` in the program of a pipeline description, or None where it has no such stage."""
+    found = description.program.description.stage(stage)
+    return None if found is None else found.entry
+
 
 @pytest.mark.usefixtures('webgpu_is_available')
 class TestEditingAnInput:
@@ -140,14 +146,14 @@ class TestWhatThePipelinesAreMadeFor:
         return made
 
     def test_water_is_drawn_by_a_pipeline_with_the_wave_and_the_ground_beside_it_by_one_without(self):
-        found = {d.constants['FEATURES'] for d in self.pipelines(choppy()[1]) if d.fragment_entry in ('fragment_main', 'fragment_weighted')}
+        found = {d.constants['FEATURES'] for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) in ('fragment_main', 'fragment_weighted')}
         assert found == {0, webgpustate.READS_STATE | webgpustate.MIRRORS | webgpustate.WAVES}, 'water mirrors the scene as well'
 
     def test_water_casts_through_the_vertex_stage_that_moves_it(self):
-        entries = {d.vertex_entry for d in self.pipelines(choppy()[1]) if d.fragment_entry is None}
+        entries = {entry_of(d, ShaderStage.VERTEX) for d in self.pipelines(choppy()[1]) if entry_of(d, ShaderStage.FRAGMENT) is None}
         assert 'shadow_waved_vertex' in entries
 
     def test_water_is_never_an_instanced_draw(self):
         sheets = [water.body(water.sheet(CHOPPY, when=0.0, extent=1.0 + index)) for index in range(6)]
-        entries = {d.vertex_entry for d in self.pipelines([water.seen_from(), water.sun(), *sheets])}
+        entries = {entry_of(d, ShaderStage.VERTEX) for d in self.pipelines([water.seen_from(), water.sun(), *sheets])}
         assert not any('instanced' in entry for entry in entries)

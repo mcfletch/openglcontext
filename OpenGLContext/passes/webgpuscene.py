@@ -20,8 +20,7 @@ import numpy as np
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial
 from OpenGLContext.passes.drawrecords import DrawRecords
-from OpenGLContext.render.device import MipmapMode, WrapMode
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import MipmapMode, VertexAttribute, VertexFormat, VertexLayout, VertexStep, WrapMode
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.layering import Placed
@@ -51,36 +50,36 @@ MAX_LIGHTS = 8
 #: Position, normal, texture coordinates and colour of a vertex, in floats.
 VERTEX_FLOATS = 12
 
-VERTEX_LAYOUT = rhi.VertexLayout(
+VERTEX_LAYOUT = VertexLayout(
     stride=VERTEX_FLOATS * 4,
     attributes=(
-        rhi.VertexAttribute('float32x3', 0, 0),
-        rhi.VertexAttribute('float32x3', 12, 1),
-        rhi.VertexAttribute('float32x2', 24, 2),
-        rhi.VertexAttribute('float32x4', 32, 3),
+        VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),
+        VertexAttribute(VertexFormat.FLOAT32X3, 12, 1),
+        VertexAttribute(VertexFormat.FLOAT32X2, 24, 2),
+        VertexAttribute(VertexFormat.FLOAT32X4, 32, 3),
     ),
 )
 
 #: A background's vertex: position and colour.
-BACKGROUND_LAYOUT = rhi.VertexLayout(
+BACKGROUND_LAYOUT = VertexLayout(
     stride=24,
-    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
+    attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)),
 )
 
 #: A point's or line's vertex: position and colour, one per point for an instanced quad.
-POINT_LAYOUT = rhi.VertexLayout(
+POINT_LAYOUT = VertexLayout(
     stride=24,
-    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)),
-    step='instance',
+    attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)),
+    step=VertexStep.INSTANCE,
 )
 
 #: A mesh's second vertex buffer: the tangent (xyz, then the handedness), the second texture coordinate set,
 #: a 3D texture's coordinates (s, t, r, q) and the depth of a FogCoordinate, bound for a draw whose material has a normal
 #: map or reads TEXCOORD_1 or a texture layer reads the geometry's 3D coordinates, or whose geometry has a FogCoordinate.
-EXTRAS_LAYOUT = rhi.VertexLayout(
+EXTRAS_LAYOUT = VertexLayout(
     stride=44,
-    attributes=(rhi.VertexAttribute('float32x4', 0, 4), rhi.VertexAttribute('float32x2', 16, 5),
-                rhi.VertexAttribute('float32x4', 24, 6), rhi.VertexAttribute('float32', 40, 9)),
+    attributes=(VertexAttribute(VertexFormat.FLOAT32X4, 0, 4), VertexAttribute(VertexFormat.FLOAT32X2, 16, 5),
+                VertexAttribute(VertexFormat.FLOAT32X4, 24, 6), VertexAttribute(VertexFormat.FLOAT32, 40, 9)),
 )
 
 #: The material maps a lit draw reads, in the order the shader numbers them (``CH_*`` in pbr.frag).
@@ -202,15 +201,15 @@ def scoped_tail(tail: bytes, lights_off: int, environment_off: bool = False) -> 
 
 
 #: A Background side's vertex: its corner on the cube and the corner of its image.
-FACE_LAYOUT = rhi.VertexLayout(
+FACE_LAYOUT = VertexLayout(
     stride=20,
-    attributes=(rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x2', 12, 1)),
+    attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 12, 1)),
 )
 #: The two triangles of a side's quad.
 FACE_INDICES = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
 
 #: A panorama's cube: positions only, which are also the directions the panorama is read in.
-SKYBOX_LAYOUT = rhi.VertexLayout(stride=12, attributes=(rhi.VertexAttribute('float32x3', 0, 0),))
+SKYBOX_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),))
 SKYBOX_POSITIONS = np.array(
     [(-1, 1, 1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, -1), (-1, -1, -1), (1, -1, -1), (1, 1, -1)],
     dtype=np.float32)
@@ -539,7 +538,7 @@ def mip_chain(texels: np.ndarray) -> list[np.ndarray]:
 
 
 class SamplerState(NamedTuple):
-    """How a texture is sampled, in the terms of :meth:`~OpenGLContext.renderapi.rhi.Device.create_sampler`."""
+    """How a texture is sampled, in the terms of :meth:`~OpenGLContext.render.device.Device.create_sampler`."""
 
     filter: str
     min_filter: str

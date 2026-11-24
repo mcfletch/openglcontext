@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.ui.geometry import Rect
 
@@ -25,7 +25,7 @@ def device():
 
 @pytest.fixture
 def target(device):
-    return device.create_texture(*SIZE, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.SAMPLED)
+    return device.create_texture(*SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC | TextureUsage.SAMPLED)
 
 
 @pytest.fixture
@@ -152,7 +152,7 @@ class TestAContextOnWebGPU:
     def test_after_a_device_loss_the_renderer_is_made_again_on_the_new_device(self):
         from OpenGLContext.context import Context
         from OpenGLContext.ui.draw import OverlayRenderer
-        from tests.unit.test_webgpu_device_loss import lose_every_device
+        from tests.unit.test_webgpu_device_loss import lose
 
         reason = webgpu_unavailable()
         if reason:
@@ -161,7 +161,7 @@ class TestAContextOnWebGPU:
         try:
             first = OverlayRenderer.forContext(context, context.overlayFontSize())
             assert first is OverlayRenderer.forContext(context, context.overlayFontSize())
-            lose_every_device()
+            lose(context.windowsystem.device)
             context.windowsystem.liveDevice()
             second = OverlayRenderer.forContext(context, context.overlayFontSize())
             assert second is not first

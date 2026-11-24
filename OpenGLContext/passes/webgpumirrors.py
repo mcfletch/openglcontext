@@ -20,11 +20,14 @@ from OpenGLContext.passes.reflectiontiles import GUTTER
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, Device, Frame, Pipeline, SamplerBinding, ShaderStages, TextureBinding, TextureFormat,
+    TextureUsage,
+)
 
 __all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
 
-FORMAT = 'rgba16float'
+FORMAT = TextureFormat.RGBA16_FLOAT
 
 #: Bytes of one mirror state, the shader's ``MirrorState``: a matrix and four vectors.
 MIRROR_BYTES = 64 + 4 * 16
@@ -82,24 +85,24 @@ class Atlas:
     """
 
     #: What one pass of the atlas reads: a texture and a sampler.
-    READS = (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'))
+    READS = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
-    def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str) -> None:
+    def __init__(self, device: Device, width: int, height: int, depth_format: TextureFormat) -> None:
         self.device = device
         self.size = (width, height)
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
         levels = max(1, min(LEVELS, max(width, height).bit_length()))
         self.color = device.create_texture(width, height, FORMAT, usage, mip_levels=levels)
-        self.depth = device.create_texture(width, height, depth_format, rhi.TextureUsage.RENDER)
+        self.depth = device.create_texture(width, height, depth_format, TextureUsage.RENDER)
         self.kept = device.create_texture(width, height, FORMAT, usage)
         self.depth_format = depth_format
         self._sampler = device.create_sampler(filter='linear', wrap='clamp')
-        self._pipelines: dict[str, rhi.Pipeline] = {}
+        self._pipelines: dict[str, Pipeline] = {}
         self._groups: dict[tuple, Any] = {}
         #: Whether the blurred levels hold what level 0 holds.
         self.mipmapped = False
 
-    def _pipeline(self, entry: str) -> rhi.Pipeline:
+    def _pipeline(self, entry: str) -> Pipeline:
         if entry not in self._pipelines:
             clearing = entry == 'clear_fragment'
             self._pipelines[entry] = self.device.create_pipeline(pipelines.description(
@@ -115,7 +118,7 @@ class Atlas:
         x1, y1 = min(self.size[0], x + width + GUTTER), min(self.size[1], y + height + GUTTER)
         return x0, y0, max(0, x1 - x0), max(0, y1 - y0)
 
-    def clear(self, frame: rhi.Frame, rect: tuple[int, int, int, int]) -> None:
+    def clear(self, frame: Frame, rect: tuple[int, int, int, int]) -> None:
         """Clear one tile and its gutter to nothing: alpha 0, the far plane."""
         x, y, width, height = self.slot(rect)
         if not (width and height):
@@ -125,20 +128,20 @@ class Atlas:
             encoder.set_pipeline(self._pipeline('clear_fragment'))
             encoder.draw(3)
 
-    def keep(self, frame: rhi.Frame) -> None:
+    def keep(self, frame: Frame) -> None:
         """Copy the atlas aside, for the mirror views about to be drawn to read: a draw may not read the texture it draws into."""
         pipeline = self._pipeline('copy_fragment')
         key = ('copy',)
         group = self._groups.get(key)
         if group is None:
             group = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                rhi.TextureBinding(0, self.color, levels=(0, 1)), rhi.SamplerBinding(1, self._sampler)])
+                TextureBinding(0, self.color, levels=(0, 1)), SamplerBinding(1, self._sampler)])
         with frame.render_pass(self.kept, None, clear=None) as encoder:
             encoder.set_pipeline(pipeline)
             encoder.set_bind_group(0, group)
             encoder.draw(3)
 
-    def mipmap(self, frame: rhi.Frame) -> None:
+    def mipmap(self, frame: Frame) -> None:
         """Make each blurred level the bilinear read of the one above it, once the frame's tiles are drawn."""
         pipeline = self._pipeline('downsample_fragment')
         for level in range(1, self.color.mip_levels):
@@ -146,7 +149,7 @@ class Atlas:
             group = self._groups.get(key)
             if group is None:
                 group = self._groups[key] = self.device.create_bind_group(pipeline, 0, [
-                    rhi.TextureBinding(0, self.color, levels=(level - 1, 1)), rhi.SamplerBinding(1, self._sampler)])
+                    TextureBinding(0, self.color, levels=(level - 1, 1)), SamplerBinding(1, self._sampler)])
             with frame.render_pass(self.color, None, clear=None, color_level=level) as encoder:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, group)

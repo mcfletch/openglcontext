@@ -841,7 +841,7 @@ class ExternalTarget(Target):
         return None
 
 
-class PointRead:
+class PointRead(Readback):
     """Texels copied into staging buffers, readable once a fence says the GPU has finished the copy."""
 
     def __init__(self, target: Target, fence: Fence, reads: list[tuple[Any, str, int]]) -> None:

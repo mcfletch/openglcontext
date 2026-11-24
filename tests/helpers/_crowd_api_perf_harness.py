@@ -63,9 +63,9 @@ def _children(figures, options):
 def _synchroniser(api, context):
     """A call that returns once the GPU has finished what it was given."""
     if api == 'webgpu':
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import BufferUsage
         device = context.windowsystem.device
-        probe = device.create_buffer(rhi.BufferUsage.COPY_SRC, size=4)
+        probe = device.create_buffer(BufferUsage.COPY_SRC, size=4)
         return lambda: device.wgpu.queue.read_buffer(probe.wgpu, 0, 4)
     from OpenGL.GL import glFinish
     return glFinish

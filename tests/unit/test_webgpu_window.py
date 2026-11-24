@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext import windowsystem
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from tests.unit.test_webgpu_present import FakeSurface
 
@@ -120,7 +120,7 @@ def opened(monkeypatch):
     surfaces = []
 
     def make_surface(device, info, canvas):
-        made = FakeSurface(device, formats=('bgra8unorm',))
+        made = FakeSurface(device, formats=(TextureFormat.BGRA8_UNORM,))
         made.info = info
         surfaces.append(made)
         return made
@@ -236,7 +236,7 @@ def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkey
 
 def test_the_surface_is_configured_at_the_framebuffer_when_the_window_opens(opened):
     _system, _fake, surface, _context = opened
-    assert surface.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    assert surface.configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
 
 
 def test_the_swap_presents_the_frame_just_drawn(opened):
@@ -259,7 +259,7 @@ def test_a_resize_of_the_framebuffer_reaches_the_context_and_remakes_the_targets
     assert context.resized == [(48, 36)]
     assert system.size == (48, 36)
     assert (system.color.width, system.color.height) == (48, 36)
-    assert surface.configurations[-1] == ('bgra8unorm', (48, 36), 'fifo')
+    assert surface.configurations[-1] == (TextureFormat.BGRA8_UNORM, (48, 36), 'fifo')
 
 
 def test_a_minimised_window_keeps_its_targets_and_presents_nothing(opened):
@@ -311,8 +311,8 @@ def test_releasing_destroys_the_window_and_closes_the_surface_and_the_device(ope
     assert fake.destroyed == ['the-window']
     assert surface.closed
     assert not system.isOpen()
-    with pytest.raises(rhi.DeviceClosed):
-        device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+    with pytest.raises(DeviceClosed):
+        device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
     system.release()
     assert fake.destroyed == ['the-window']
 
@@ -358,17 +358,17 @@ def test_a_surface_that_cannot_be_made_gives_the_window_and_the_device_back(monk
 
 
 def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_one(opened):
-    from tests.unit.test_webgpu_device_loss import lose_every_device
+    from tests.unit.test_webgpu_device_loss import lose
 
     system, _fake, surface, _context = opened
     lost = system.device
-    lose_every_device()
+    lose(lost)
     device = system.liveDevice()
     assert device is not lost and device.lost is None
     assert surface.closed
     fresh = system.presenter.surface
     assert fresh is not surface and fresh.device is device
-    assert fresh.configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    assert fresh.configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
     assert system.size == (32, 24)
     frame = device.begin_frame()
     with frame.render_pass(system.color, system.depth, clear=(0.2, 0.4, 0.6, 1.0)):
@@ -379,25 +379,25 @@ def test_a_lost_device_is_replaced_with_a_surface_and_a_presenter_for_the_new_on
 
 
 def test_a_swap_after_the_loss_presents_nothing_until_the_device_is_replaced(opened):
-    from tests.unit.test_webgpu_device_loss import lose_every_device
+    from tests.unit.test_webgpu_device_loss import lose
 
     system, _fake, surface, _context = opened
-    lose_every_device()
+    lose(system.device)
     system.swap()
     assert surface.presented == 0
 
 
 def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(opened, monkeypatch):
     from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-    from tests.unit.test_webgpu_device_loss import lose_every_device
+    from tests.unit.test_webgpu_device_loss import lose
 
     system, fake, surface, _context = opened
 
     def refuse(prefer='', environ=None):
-        raise rhi.DeviceUnavailable('no adapters left')
+        raise DeviceUnavailable('no adapters left')
 
     monkeypatch.setattr(WebGPUDevice, 'create', staticmethod(refuse))
-    lose_every_device()
+    lose(system.device)
     assert system.liveDevice() is None
     assert not system.isOpen()
     assert surface.closed
@@ -414,7 +414,7 @@ def refusing_window(monkeypatch, request):
     surfaces = []
 
     def make_surface(device, info, canvas):
-        made = FakeSurface(device, formats=('bgra8unorm',))
+        made = FakeSurface(device, formats=(TextureFormat.BGRA8_UNORM,))
         surfaces.append(made)
         return made
 
@@ -445,7 +445,7 @@ def test_an_adapter_that_cannot_present_to_the_window_is_refused_before_any_surf
     system, fake, surfaces = refusing_window(monkeypatch, lambda canvas, backend, fallback, power: None)
     with pytest.raises(NotPresentable, match='cannot present to a webgpu-glfw window') as raised:
         system.open(ContextDefinition(api='webgpu', size=(32, 24), webgpuAdapter='software', vsync=True))
-    assert isinstance(raised.value, rhi.DeviceUnavailable)
+    assert isinstance(raised.value, DeviceUnavailable)
     assert surfaces == []
     assert fake.destroyed == ['the-window']
     assert system.device is None and system.canvas is None and not system.isOpen()
@@ -470,7 +470,7 @@ def test_an_adapter_that_can_present_to_the_window_opens_it_and_is_asked_about_t
     try:
         assert asked and set(asked) == {'a canvas'}
         assert system.isOpen() and len(surfaces) == 1
-        assert surfaces[0].configurations == [('bgra8unorm', (32, 24), 'fifo')]
+        assert surfaces[0].configurations == [(TextureFormat.BGRA8_UNORM, (32, 24), 'fifo')]
     finally:
         system.release()
 
@@ -478,7 +478,7 @@ def test_an_adapter_that_can_present_to_the_window_opens_it_and_is_asked_about_t
 def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_system_closed(monkeypatch):
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.renderapi.webgpu import presentable
-    from tests.unit.test_webgpu_device_loss import lose_every_device
+    from tests.unit.test_webgpu_device_loss import lose
 
     reason = webgpu_unavailable('software')
     if reason:
@@ -496,7 +496,7 @@ def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_syst
     system.open(ContextDefinition(api='webgpu', size=(32, 24), webgpuAdapter='software', vsync=True))
     try:
         assert presentable.request_for is request
-        lose_every_device()
+        lose(system.device)
         answering[0] = False
         assert system.liveDevice() is None
         assert len(surfaces) == 1 and not system.isOpen()

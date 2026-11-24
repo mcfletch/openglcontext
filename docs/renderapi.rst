@@ -392,7 +392,7 @@ context to key one on.
 ``render.backend.use(backend)`` activates one for the body of a ``with`` block.
 ``render.backend.current_gl()`` answers the current backend as one driven by
 calls on the current context (``gl`` and ``gles``), and raises for ``webgpu``,
-whose backend makes a device (``backends.for_api('webgpu').create_device()``).
+whose device is a ``WebGPUDevice`` (``renderapi.webgpu.device``), made by its window system.
 ``RenderCapabilities.detect()``, ``render.shading`` and ``render.immediate`` act
 through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
@@ -404,34 +404,46 @@ alignment, keeps it in ``render.backend.memo(kit)``, a table of the calling thre
 activation, so each context is asked once and two contexts of one API keep separate answers;
 a thread with no activation of its own has no table and the answer is worked out at each ask.
 
-:mod:`OpenGLContext.render.device` is the device interface. A ``Device`` makes
-buffers, textures, samplers, programs and pipelines, records a ``Frame`` of
+:mod:`OpenGLContext.render.device` is the device interface, and the only one: no other
+module defines a class of the same name (``tests/unit/test_device_interface_duplicates.py``
+holds that). A ``Device`` makes buffers, textures, samplers and pipelines, records a ``Frame`` of
 render and compute passes, and submits it. The module holds:
 
 - enums for what every API names differently: ``TextureFormat``,
   ``VertexFormat``, ``FilterMode``, ``MipmapMode``, ``WrapMode``,
   ``CompareFunction``, ``BlendFactor``, ``BlendOperation``,
   ``PrimitiveTopology``, ``CullMode``, ``FrontFace``, ``IndexFormat``,
-  ``LoadOp``, ``StoreOp`` and ``ShaderStage``. A backend maps each member to its
-  API's constant; no description holds an API constant;
+  ``BindingKind``, ``LoadOp``, ``StoreOp`` and ``ShaderStage``, and the flags
+  ``BufferUsage``, ``TextureUsage`` and ``ShaderStages``. A backend maps each member to its
+  API's constant, and no description holds an API constant. A member's string value is WebGPU's
+  spelling, which is what ``WebGPUDevice`` hands to wgpu;
 - frozen descriptions that check themselves when they are made:
-  ``TextureDescription``, ``SamplerDescription``, ``ProgramDescription``,
-  ``PipelineDescription`` (with ``VertexLayout``, ``BlendState``, ``DepthState``
-  and ``BindingLayout``) and ``RenderPassDescription`` (with
-  ``ColorAttachment`` and ``DepthAttachment``);
+  ``TextureDescription``, ``SamplerDescription``, ``ProgramDescription`` (and
+  ``SourceProgram``, the program of a device that compiles when it makes a pipeline),
+  ``PipelineDescription`` (with ``VertexLayout``, ``VertexAttribute``, ``BlendState``,
+  ``DepthState`` and ``BindingLayout``), ``ComputePipelineDescription`` and
+  ``RenderPassDescription`` (with ``ColorAttachment`` and ``DepthAttachment``);
 - ``UniformBlockLayout.std140``, the byte offset, array stride and size of each
   field of a uniform block under the std140 rules;
-- protocols for the resources and commands: ``Buffer``, ``Texture``,
-  ``Sampler``, ``Program``, ``Pipeline``, ``BindGroup``, ``Readback``,
-  ``RenderPassEncoder``, ``ComputePassEncoder``, ``Frame``, ``Surface`` and
-  ``Device``.
+- the classes a device-driven backend implements: ``Device``, ``Frame``,
+  ``RenderPassEncoder``, ``ComputePassEncoder``, ``Buffer``, ``Texture``, ``Sampler``,
+  ``Pipeline``, ``BindGroup``, ``Readback``, ``GpuTimer`` and ``Surface``, with the
+  ``BufferBinding``, ``TextureBinding`` and ``SamplerBinding`` a bind group is made from.
+
+``WebGPUDevice`` (``OpenGLContext.renderapi.webgpu``) implements ``Device``. Its calls take
+plain arguments where a frame makes many of them (``create_buffer``, ``create_texture``,
+``create_bind_group``, ``Frame.render_pass``) and a description where a pipeline is made once
+(``create_pipeline(PipelineDescription)``). A ``BlendState`` has an operation for the colour
+channels and one for alpha, and a ``DepthState`` offsets depth by ``bias`` steps of the format, which
+WebGPU takes as a whole number: a fractional bias raises ``DeviceUnavailable``, as do a blend factor, a
+topology, a texture format, a shader stage or a sample count WebGPU does not have. A
+``TextureUsage`` or ``BufferUsage`` flag with no WebGPU counterpart (``PIXEL_PACK``, ``TEXEL``,
+``STORAGE`` on a texture) raises ``DeviceUnavailable`` when the resource is made.
 
 The GL and ES render passes draw through the ``render`` protocols for programs, draws,
-state and targets, which take this module's enums and which the ``gl`` and ``gles``
-backends implement; no backend implements the ``Device`` protocol itself. The WebGPU
-implementation in ``OpenGLContext.renderapi.webgpu`` is written against
-``OpenGLContext.renderapi.rhi``, which names WebGPU's formats as strings.
-
+state and targets, which take this module's enums and descriptions and which the ``gl`` and ``gles``
+backends implement; they do not implement ``Device``, whose frame-and-encoder model is the
+explicit APIs'.
 
 Uniform blocks
 ~~~~~~~~~~~~~~
@@ -622,10 +634,10 @@ keeps an array beside its buffer.
 
 The GL and GLES backends share one implementation, ``backends/common/resources.py``, which takes
 its binding module (``OpenGL.GL`` or ``OpenGL.GLES3``) from the backend that builds it; the ES
-backend imports no desktop binding. WebGPU's ``backends.for_api('webgpu').resources(device)`` wraps
-a ``WebGPUDevice`` in the same ``create_*`` calls; the object's ``native`` is the device's own
-object, which a bind group takes. WebGPU has no 3-channel formats, clamp-to-border, or buffer usages
-for pixel transfers and texel views; a description that needs one raises ``DeviceUnavailable``.
+backend imports no desktop binding. A WebGPU device makes its buffers, textures and samplers through
+``Device.create_buffer``, ``create_texture`` and ``create_sampler``, which are not these calls. WebGPU has no
+3-channel formats, clamp-to-border, or buffer usages for pixel transfers and texel views; a device call that
+needs one raises ``DeviceUnavailable``.
 
 ``OpenGLContext.texture`` keeps one backend texture in ``Texture.gpu`` (``Texture.texture`` is its
 GL name, ``Texture.kind`` its ``TextureKind``) and describes a source image as an ``ImageLayout``
@@ -1202,20 +1214,25 @@ attachment formats; a colour write mask or a stencil state raises ``DeviceUnavai
 model-view and normal matrices are the rows of a :class:`~OpenGLContext.passes.drawrecords.DrawRecords` (``DrawRecords.of_stack``), so a
 singular matrix has the normal matrix the GL passes give it, its upper 3 by 3 itself.  Whether a shape draws and casts a shadow is the
 shape state's (``passes/shapestate.py``).  The colour, scatter, weighted, pick and shadow depth passes begin through
-``backends/webgpu/targets.begin_pass``, which makes a :class:`~OpenGLContext.backends.webgpu.targets.WebGPUTarget` of the
-device's textures and begins on it, with the viewport and scissor counted from the lower left; mesh draws record through
+``backends/webgpu/targets.begin_pass``, which begins a render pass in the frame on the device's textures and yields its
+encoder, with the viewport and scissor of its ``rect`` counted from the lower left and a ``TargetIncomplete`` for attachments of different sizes
+or of the wrong kind of texel; mesh draws record through
 :class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
 buffers, textures, bind groups and the uniform bytes.
 
 Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every
 pipeline of that source, since a module holds all of its entry points.  Parsing the lit surface's 2,600 lines takes about 7 ms on lavapipe,
-which each pipeline variant would pay again.  ``PipelineDescription.label`` and ``ComputePipelineDescription.label`` name the module in a
+which each pipeline variant would pay again.  ``ProgramDescription.label`` names the module in a
 compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
 turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
 
 Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
-logger.  ``WebGPUDevice`` reads that logger, sets ``lost`` to the reason and raises ``DeviceClosed`` from every call after it.  The records do
-not name a device, so every open device is marked, and an error from ``submit`` that says the device is lost marks it as well.
+logger.  ``WebGPUDevice`` reads that logger.  The records name no device, so each open device treats a report as a suspicion and, at its next call
+or read of ``lost``, makes a 4-byte buffer: a lost device refuses it with ``Parent device is lost``, and that device sets ``lost`` to the reason and
+raises ``DeviceClosed`` from every call after it, while a device that makes the buffer is not lost.  A suspect asks once for each report, and the
+check comes before ``submit``, since wgpu-native aborts the process for a ``queue.submit`` on a lost device.  The one gap is a loss that
+happens between that check and the submit.  An error from ``submit`` that says the device is lost marks it as well.  Tests make a real loss with
+``GPUDevice.destroy``, which wgpu logs the same way.
 ``WebGPUTargets.liveDevice()`` (the offscreen and the GLFW window systems) answers the open device, or makes a new one on the same adapter choice
 with targets of the same size, a surface and a presenter for it where the window has one, and closes the lost one.  The pass takes it at the start of a
 frame, finds a device that is not the one its resources were made on and starts them again; a frame that fails on a lost device is dropped
@@ -1769,7 +1786,7 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
 * The budget is the definition's (:doc:`reflections`): ``reflectionViews`` mirror views a frame, 2 where it is 0 (each view is a pass, as under GL's ``sequential`` strategy),
   ``reflectionBounces``, ``reflectionSeparateViews``, ``reflectionAtlas``.  A frame that cannot draw every reflection draws the rest in the frames after, in the planner's
   order.  ``planarReflections`` switches every mirror to the probe.  ``reflectionMilliseconds`` adjusts the planner's time scale by the GPU time of the frame's mirror views, as on GL
-  (``measure_mirror_views``): the views are bracketed by two timestamps (``rhi.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
+  (``measure_mirror_views``): the views are bracketed by two timestamps (``render.device.GpuTimer``, ``Frame.stamp``, ``Frame.resolve``; wgpu's ``timestamp-query`` feature, which the device asks the
   adapter for), the measurement is read a frame or two later with no wait, and a frame is not timed while a measurement is outstanding.  An adapter with no timestamp queries measures
   nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
@@ -1860,8 +1877,9 @@ ends its colours with ``ld_finish`` of ``shaders/layer_display.wgsl``: the aeria
 curve, a gamma of 2.2, and X3D's Fog mixed into the colour as displayed, in the order the GL layer shaders have them.
 
 The device has compute passes for a renderer that needs one: ``Frame.compute_pass()`` yields a ``ComputePassEncoder`` (``set_pipeline``,
-``set_bind_group``, ``dispatch``), ``Device.create_compute_pipeline(ComputePipelineDescription(shader, entry, bind_groups, constants))`` makes the
-pipeline, and the binding kinds ``storage`` (read only) and ``storage-write`` with the ``compute`` stage declare its buffers.  A buffer a compute
+``set_bind_group``, ``dispatch``), ``Device.create_compute_pipeline(ComputePipelineDescription(program, bind_groups, constants))`` makes the
+pipeline from a ``SourceProgram.of(text, compute=entry)``, and the binding kinds ``BindingKind.STORAGE`` (read only) and ``STORAGE_READ_WRITE``
+with ``ShaderStages.COMPUTE`` declare its buffers.  A buffer a compute
 pass writes can be read by a render pass recorded after it, as vertex data or as an indirect draw command.  A renderer's compute work is a
 ``NodeDraw.compute`` function, which the frame calls inside one compute pass that comes before every render pass.
 
@@ -2524,9 +2542,9 @@ none stay offscreen, as the suite needs them to.
 * A resize makes new targets and configures the surface at the new size; a window with a side of 0 (a
   minimised one) draws and presents nothing and keeps its targets, and a surface the platform reports outdated or
   lost is configured again and the frame skipped; a window with nothing to show (wgpu's ``DrawCancelled``, which a hidden or covered
-  window raises from ``get_current_texture``) skips the frame with the surface left as it is (``rhi.SurfaceOccluded``).
+  window raises from ``get_current_texture``) skips the frame with the surface left as it is (``render.device.SurfaceOccluded``).
 * ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
-  ``rhi.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
+  ``render.device.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
   is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
   GLFW gives (X11, Wayland, Windows, macOS).
 * The adapter must be able to present to the window.  The window system makes the canvas context first and

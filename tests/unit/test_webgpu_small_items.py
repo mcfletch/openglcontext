@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpupass
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BindingKind, ShaderStages, TextureFormat, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -18,7 +18,7 @@ class TestASubmitThatFails:
         timer = device.create_timer()
         if timer is None:
             pytest.skip('the adapter has no timestamp queries')
-        target = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        target = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         frame.stamp(timer, 0)
         with frame.render_pass(target, None, clear=(0.0, 0.0, 0.0, 1.0)):
@@ -41,7 +41,7 @@ class TestASubmitThatFails:
         assert again.reading == 1
 
     def test_the_staging_buffer_of_a_read_goes_back_to_the_pool(self, device, monkeypatch):
-        target = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        target = device.create_texture(8, 8, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None, clear=(1.0, 0.0, 0.0, 1.0)):
             pass
@@ -68,7 +68,7 @@ class TestTheSamplersOfTheLitSurface:
         from OpenGLContext.renderapi.webgpu.device import GUARANTEED_STAGE_LIMIT
 
         groups = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIRONMENT_GROUP)
-        samplers = sum(1 for group in groups for slot in group if 'sampler' in slot.kind and slot.visibility in ('fragment', 'both'))
+        samplers = sum(1 for group in groups for slot in group if slot.kind in (BindingKind.SAMPLER, BindingKind.COMPARISON_SAMPLER) and ShaderStages.FRAGMENT in slot.visibility)
         assert samplers == 13 <= GUARANTEED_STAGE_LIMIT
 
     def test_the_device_asks_for_more_textures_alone(self):
@@ -78,14 +78,14 @@ class TestTheSamplersOfTheLitSurface:
         assert not hasattr(webgpudevice, 'STAGE_SAMPLERS')
 
 
-class TestTheBackendsDevice:
+class TestTheDevice:
     def test_it_is_made_on_the_adapter_asked_for(self):
-        from OpenGLContext.backends.webgpu import WebGPUBackend
+        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        made = WebGPUBackend().create_device(prefer='software')
+        made = WebGPUDevice.create(prefer='software')
         try:
             assert made.software
         finally:

@@ -969,12 +969,12 @@ def webgpu_unavailable(prefer: str = '') -> str | None:
     outranks it, and with neither the adapter is the one the environment chooses.
     """
     if prefer not in _WEBGPU_REFUSAL:
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import DeviceUnavailable
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         try:
             WebGPUDevice.create(prefer).close()
-        except rhi.DeviceUnavailable as err:
+        except DeviceUnavailable as err:
             _WEBGPU_REFUSAL[prefer] = 'no WebGPU device here: %s' % (err,)
         except Exception as err:               # pragma: no cover - driver-specific
             _WEBGPU_REFUSAL[prefer] = 'asking for a WebGPU device here failed: %s' % (err,)
@@ -989,7 +989,7 @@ def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
 
     ``prefer`` is the adapter, as :func:`webgpu_unavailable` takes it: the CPU rasteriser unless
     ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Raises
-    :class:`~OpenGLContext.renderapi.rhi.DeviceUnavailable` where there is none; a test asks
+    :class:`~OpenGLContext.render.device.DeviceUnavailable` where there is none; a test asks
     :func:`webgpu_unavailable` first or takes the ``webgpu_device`` fixture, which skips.
     """
     from OpenGLContext.renderapi.webgpu.device import WebGPUDevice

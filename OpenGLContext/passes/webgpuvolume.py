@@ -22,15 +22,18 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import volumemath, volumewgsl, webgpunodes, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.device import (
+    BindGroup, BindingKind, BindingLayout, Buffer, BufferBinding, BufferUsage, CompareFunction, CullMode, DepthState,
+    Device, FrontFace, Pipeline, RenderPassEncoder, Sampler, SamplerBinding, ShaderStages, Texture, TextureBinding,
+    TextureFormat, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+)
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.render.uniforms import UniformValues
-from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import volumestyles
 
 __all__ = ['VolumeDrawer']
 
-_BOX_LAYOUT = rhi.VertexLayout(12, (rhi.VertexAttribute('float32x3', 0, 0),))
+_BOX_LAYOUT = VertexLayout(12, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),))
 #: The bytes after a plan's members: the display, the lights' count and mask, and the lights.
 _TAIL_BYTES = webgpunodes.DISPLAY_BYTES + 16 + volumemath.MAX_LIGHTS * volumewgsl.LIGHT_BYTES
 #: The plans a drawer keeps programs for.
@@ -41,7 +44,7 @@ _ONE = np.array([1], np.uint32).tobytes()
 class _Program:
     """What one plan signature draws with: its layout, its module, the ring of its blocks and its pipelines."""
 
-    def __init__(self, device: rhi.Device, plan: volumestyles.Plan) -> None:
+    def __init__(self, device: Device, plan: volumestyles.Plan) -> None:
         self.layout = volumewgsl.block_layout(plan)
         self.values = UniformValues(self.layout)
         #: Whether the march reads the frame's depth to stop at opaque surfaces, which a device that cannot read a depth texture texel by texel does not.
@@ -49,16 +52,16 @@ class _Program:
         self.shader = volumewgsl.source(plan, self.scene_depth)
         self.ring = UniformRing(device, self.layout.size + _TAIL_BYTES)
         self.group = (
-            rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-            rhi.BindingLayout(1, 'texture-3d', 'fragment'), rhi.BindingLayout(2, 'sampler', 'fragment'),
-            *((rhi.BindingLayout(3, 'depth-texture', 'fragment'),) if self.scene_depth else ()),
-            *(rhi.BindingLayout(binding, kind, 'fragment')
+            BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+            BindingLayout(1, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT), BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+            *((BindingLayout(3, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),) if self.scene_depth else ()),
+            *(BindingLayout(binding, kind, ShaderStages.FRAGMENT)
               for _name, texture, sampler in volumewgsl.texture_bindings(plan)
-              for binding, kind in ((texture, 'texture-3d'), (sampler, 'sampler'))))
+              for binding, kind in ((texture, BindingKind.TEXTURE_3D), (sampler, BindingKind.SAMPLER))))
         self.bindings = volumewgsl.texture_bindings(plan)
-        self.pipelines: dict[tuple, rhi.Pipeline] = {}
+        self.pipelines: dict[tuple, Pipeline] = {}
 
-    def pipeline(self, device: rhi.Device, target: NodeTarget, front_face: str) -> rhi.Pipeline:
+    def pipeline(self, device: Device, target: NodeTarget, front_face: str) -> Pipeline:
         key = (target.color_format, target.depth_format, front_face, target.pick)
         found = self.pipelines.get(key)
         if found is None:
@@ -80,7 +83,7 @@ class _Program:
 class _Held:
     """A texture on the device and the sampler that reads it, made from ``source`` and kept while the node's pixels are it."""
 
-    def __init__(self, source: Any, texture: rhi.Texture, sampler: rhi.Sampler) -> None:
+    def __init__(self, source: Any, texture: Texture, sampler: Sampler) -> None:
         self.source = source
         self.texture = texture
         self.sampler = sampler
@@ -89,14 +92,14 @@ class _Held:
 class VolumeDrawer(NodeDrawer):
     """Draws a volume data node."""
 
-    def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
+    def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
-        self._box = device.create_buffer(rhi.BufferUsage.VERTEX, data=volumemath.CUBE)
+        self._box = device.create_buffer(BufferUsage.VERTEX, data=volumemath.CUBE)
         self._programs: dict[tuple, _Program] = {}
         self._held: 'weakref.WeakKeyDictionary[Any, _Held]' = weakref.WeakKeyDictionary()
-        self._groups: dict[tuple, rhi.BindGroup] = {}
-        self._table_sampler: Optional[rhi.Sampler] = None
-        self._no_depth: Optional[rhi.Texture] = None
+        self._groups: dict[tuple, BindGroup] = {}
+        self._table_sampler: Optional[Sampler] = None
+        self._no_depth: Optional[Texture] = None
 
     # -- textures -----------------------------------------------------------------------------
     def volume(self, texture: Any) -> Optional[_Held]:
@@ -126,19 +129,19 @@ class VolumeDrawer(NodeDrawer):
             held = self._held[texture] = _Held(source, self.upload(pixels if pixels.ndim == 4 else pixels[None]), self._table_sampler)
         return held
 
-    def upload(self, data: np.ndarray) -> rhi.Texture:
+    def upload(self, data: np.ndarray) -> Texture:
         """``(depth, height, width, channels)`` uint8 voxels as a 3D RGBA texture, a luminance volume as (L, L, L, 1)."""
         rgba = np.stack([webgpuscene.rgba_of(each) for each in data])
         depth, height, width = rgba.shape[:3]
-        made = self.device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=depth)
+        made = self.device.create_texture(width, height, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         return made
 
-    def stand_in(self) -> rhi.Texture:
+    def stand_in(self) -> Texture:
         """A depth texture for a pass that does not hold the frame's depth, which the march does not read."""
         if self._no_depth is None:
-            self._no_depth = self.device.create_texture(1, 1, 'depth24plus', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.RENDER)
+            self._no_depth = self.device.create_texture(1, 1, TextureFormat.DEPTH24, TextureUsage.SAMPLED | TextureUsage.RENDER)
         return self._no_depth
 
     def textures(self, plan: volumestyles.Plan) -> Optional[list[_Held]]:
@@ -193,19 +196,19 @@ class VolumeDrawer(NodeDrawer):
         return (bytes(values.data) + webgpunodes.display_block(frame, scene_fog_only=True)
                 + np.array([len(records), mask & 0xFFFFFFFF, 0, 0], np.uint32).tobytes() + lights)
 
-    def group(self, program: _Program, pipeline: rhi.Pipeline, buffer: rhi.Buffer, voxels: _Held, depth: rhi.Texture,
-              held: list[_Held]) -> rhi.BindGroup:
+    def group(self, program: _Program, pipeline: Pipeline, buffer: Buffer, voxels: _Held, depth: Texture,
+              held: list[_Held]) -> BindGroup:
         key = (pipeline, buffer, voxels.texture, voxels.sampler, depth, *(each.texture for each in held), *(each.sampler for each in held))
         found = self._groups.get(key)
         if found is None:
             if len(self._groups) > 16:
                 self._groups.clear()
-            entries: list[Any] = [rhi.BufferBinding(0, buffer, size=program.layout.size + _TAIL_BYTES),
-                                  rhi.TextureBinding(1, voxels.texture), rhi.SamplerBinding(2, voxels.sampler)]
+            entries: list[Any] = [BufferBinding(0, buffer, size=program.layout.size + _TAIL_BYTES),
+                                  TextureBinding(1, voxels.texture), SamplerBinding(2, voxels.sampler)]
             if program.scene_depth:
-                entries.append(rhi.TextureBinding(3, depth))
+                entries.append(TextureBinding(3, depth))
             for (_name, texture, sampler), each in zip(program.bindings, held):
-                entries.extend((rhi.TextureBinding(texture, each.texture), rhi.SamplerBinding(sampler, each.sampler)))
+                entries.extend((TextureBinding(texture, each.texture), SamplerBinding(sampler, each.sampler)))
             found = self._groups[key] = self.device.create_bind_group(pipeline, 0, entries)
         return found
 
@@ -232,7 +235,7 @@ class VolumeDrawer(NodeDrawer):
         flag = program.layout.offset('uHasSceneDepth')
         front = webgpunodes.front_face_of(model_view, frame)
 
-        def record(encoder: rhi.RenderPassEncoder, target: NodeTarget) -> None:
+        def record(encoder: RenderPassEncoder, target: NodeTarget) -> None:
             pipeline = program.pipeline(self.device, target, front)
             if target.depth is not None and program.scene_depth:
                 # A pass that holds the frame's depth read-only, or the pick's, which samples it: the rays stop at the opaque surfaces in it.
@@ -242,7 +245,7 @@ class VolumeDrawer(NodeDrawer):
             encoder.set_vertex_buffer(0, self._box)
             encoder.draw(len(volumemath.CUBE))
 
-        def pick(encoder: rhi.RenderPassEncoder, target: NodeTarget, ident: int) -> None:
+        def pick(encoder: RenderPassEncoder, target: NodeTarget, ident: int) -> None:
             buffer.write(np.array([ident], np.uint32).tobytes(), offset + program.layout.offset('objectId'))
             record(encoder, target)
 
