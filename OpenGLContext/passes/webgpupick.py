@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 
 __all__ = ['DEPTH_FORMAT', 'ID_FORMAT', 'NOTHING', 'Pick', 'PickRead', 'Targets', 'Z_FORMAT', 'pick_point', 'resolve', 'row_of']
 
@@ -87,12 +88,12 @@ class Targets:
     """The id and depth targets of a frame's size, and the depth buffer the pass tests against."""
 
     def __init__(self, device: rhi.Device, width: int, height: int) -> None:
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC
+        usage = TextureUsage.RENDER | TextureUsage.COPY_SRC
         self.device = device
         self.size = (width, height)
         self.ids = device.create_texture(width, height, ID_FORMAT, usage)
         self.depth = device.create_texture(width, height, DEPTH_FORMAT, usage)
-        self.z = device.create_texture(width, height, Z_FORMAT, rhi.TextureUsage.RENDER)
+        self.z = device.create_texture(width, height, Z_FORMAT, TextureUsage.RENDER)
 
     def copy_out(self, frame: rhi.Frame, points: Sequence[tuple[int, int]]) -> PickRead:
         """Record the copies of the id and depth under each of ``points`` (window coordinates) into ``frame``.

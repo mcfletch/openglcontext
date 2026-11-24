@@ -19,21 +19,20 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription,
-    TextureDescription, TextureDimension, TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
+    BufferHint, BufferUsage, DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription, TextureDescription,
+    TextureDimension, TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
 )
 from OpenGLContext.backends.webgpu.targets import WebGPUTarget
-from OpenGLContext.renderapi import rhi
 
 __all__ = ['WebGPUBuffer', 'WebGPUResources', 'WebGPUSampler', 'WebGPUTexture']
 
 _UNSUPPORTED_FORMATS = (TextureFormat.RGB8_UNORM, TextureFormat.RGB16_FLOAT)
 
 _BUFFER_USAGES = (
-    (BufferUsage.VERTEX, rhi.BufferUsage.VERTEX), (BufferUsage.INDEX, rhi.BufferUsage.INDEX),
-    (BufferUsage.UNIFORM, rhi.BufferUsage.UNIFORM), (BufferUsage.STORAGE, rhi.BufferUsage.STORAGE),
-    (BufferUsage.COPY_SRC, rhi.BufferUsage.COPY_SRC), (BufferUsage.COPY_DST, rhi.BufferUsage.COPY_DST),
-    (BufferUsage.INDIRECT, rhi.BufferUsage.INDIRECT),
+    (BufferUsage.VERTEX, BufferUsage.VERTEX), (BufferUsage.INDEX, BufferUsage.INDEX),
+    (BufferUsage.UNIFORM, BufferUsage.UNIFORM), (BufferUsage.STORAGE, BufferUsage.STORAGE),
+    (BufferUsage.COPY_SRC, BufferUsage.COPY_SRC), (BufferUsage.COPY_DST, BufferUsage.COPY_DST),
+    (BufferUsage.INDIRECT, BufferUsage.INDIRECT),
 )
 
 _WRAPS = {WrapMode.REPEAT: 'repeat', WrapMode.CLAMP_TO_EDGE: 'clamp', WrapMode.MIRROR_REPEAT: 'mirror'}
@@ -137,11 +136,11 @@ class WebGPUResources:
         unsupported = usage & (BufferUsage.PIXEL_PACK | BufferUsage.PIXEL_UNPACK | BufferUsage.TEXEL)
         if unsupported:
             raise DeviceUnavailable('WebGPU has no buffer usage %s' % (unsupported,))
-        flags = rhi.BufferUsage(0)
+        flags = BufferUsage(0)
         for ours, theirs in _BUFFER_USAGES:
             if ours in usage:
                 flags |= theirs
-        return WebGPUBuffer(self, self.device.create_buffer(flags | rhi.BufferUsage.COPY_SRC, size, data))
+        return WebGPUBuffer(self, self.device.create_buffer(flags | BufferUsage.COPY_SRC, size, data))
 
     def create_texture(self, description: TextureDescription) -> WebGPUTexture:
         """A texture of the described shape, writable and readable."""
@@ -149,11 +148,11 @@ class WebGPUResources:
             raise DeviceUnavailable('WebGPU has no %s texture format' % (description.format.value,))
         if description.samples > 1:
             raise DeviceUnavailable('this WebGPU device makes no multisampled textures to sample')
-        flags = rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC
+        flags = TextureUsage.COPY_DST | TextureUsage.COPY_SRC
         if TextureUsage.SAMPLED in description.usage:
-            flags |= rhi.TextureUsage.SAMPLED
+            flags |= TextureUsage.SAMPLED
         if TextureUsage.RENDER in description.usage:
-            flags |= rhi.TextureUsage.RENDER
+            flags |= TextureUsage.RENDER
         d3 = description.dimension is TextureDimension.D3
         native = self.device.create_texture(
             description.width, description.height, description.format.value, flags,

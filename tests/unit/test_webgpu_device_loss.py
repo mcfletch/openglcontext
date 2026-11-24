@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, TextureUsage
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -37,7 +38,7 @@ def device():
 class TestTheDeviceHearsOfTheLoss:
     def test_a_device_is_usable_until_wgpu_reports_it_lost(self, device):
         assert device.lost is None
-        device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+        device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
 
     def test_the_log_records_of_the_loss_name_the_reason_and_the_message(self, device):
         lose_every_device('Unknown', 'the GPU was reset')
@@ -50,8 +51,8 @@ class TestTheDeviceHearsOfTheLoss:
 
     def test_a_lost_device_raises_device_closed_naming_the_loss(self, device):
         lose_every_device('Unknown', 'the GPU was reset')
-        for use in (lambda: device.create_buffer(rhi.BufferUsage.VERTEX, size=16),
-                    lambda: device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED),
+        for use in (lambda: device.create_buffer(BufferUsage.VERTEX, size=16),
+                    lambda: device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED),
                     device.begin_frame):
             with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
                 use()
@@ -91,7 +92,7 @@ class TestTheDeviceHearsOfTheLoss:
         later = webgpudevice.WebGPUDevice.create(prefer='software')
         try:
             assert later.lost is None
-            later.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+            later.create_buffer(BufferUsage.VERTEX, size=16)
         finally:
             later.close()
 

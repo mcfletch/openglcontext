@@ -20,7 +20,7 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.render.device import PrimitiveTopology
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, TextureUsage
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
@@ -67,7 +67,7 @@ class WebGPUFont(ShaderTextRenderer):
         image = Image.open(io.BytesIO(self._atlas_module.get_png_data())).convert('RGBA')
         texels = np.ascontiguousarray(np.array(image, dtype=np.uint8))
         self.picture = self.device.create_texture(
-            self._atlas_width, self._atlas_height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            self._atlas_width, self._atlas_height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         self.picture.write(texels)
         return True
 
@@ -117,7 +117,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
     def _buildProgram(self) -> bool:
         try:
             self._sampler = self.device.create_sampler(filter='linear', wrap='clamp', mip_levels=1)
-            self._uniform = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=16)
+            self._uniform = self.device.create_buffer(BufferUsage.UNIFORM, size=16)
             self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
             self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE, disc_coverage(DISC_SIZE))
             self._program = True
@@ -150,7 +150,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         self._groups = weakref.WeakKeyDictionary()
 
     def _uploadTexture(self, width: int, height: int, data: bytes) -> Any:  # type: ignore[override]  # the GL renderer's is a static method answering a name
-        texture = self.device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        texture = self.device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4))
         return texture
 
@@ -225,7 +225,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
         assert target is not None and frame is not None
         data = np.concatenate(self._chunks)
         if self._buffer is None or self._buffer.size < data.nbytes:
-            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=max(int(data.nbytes * 1.5), 4096))
+            self._buffer = self.device.create_buffer(BufferUsage.VERTEX, size=max(int(data.nbytes * 1.5), 4096))
             self._groups = weakref.WeakKeyDictionary()
         self._buffer.write(data)
         width, height = target.width, target.height

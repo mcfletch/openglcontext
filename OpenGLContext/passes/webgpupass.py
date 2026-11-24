@@ -78,7 +78,9 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
-    BlendState, CompareFunction, CullMode, DepthState, FrontFace, IndexFormat, PrimitiveTopology)
+    BlendState, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, IndexFormat, PrimitiveTopology,
+    TextureUsage,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.passes import webgputext
@@ -250,7 +252,7 @@ class _Bloom:
     """The scene's HDR target and the two half-size targets the glow is blurred between."""
 
     def __init__(self, device: rhi.Device, width: int, height: int) -> None:
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
         self.size = (width, height)
         self.half = (max(1, width // 2), max(1, height // 2))
         self.scene = device.create_texture(width, height, HDR_FORMAT, usage)
@@ -284,9 +286,9 @@ class _Mesh:
         data, self.vertex_count, self.indices = packed or webgpuscene.vertex_data(arrays)
         self.index_count = 0 if self.indices is None else len(self.indices)
         # The triangles are also read as storage by a draw of lines or points.
-        self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=data)
+        self.vertices = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, data=data)
         self.index_buffer = (None if self.indices is None else device.create_buffer(
-            rhi.BufferUsage.INDEX | rhi.BufferUsage.STORAGE, data=self.indices))
+            BufferUsage.INDEX | BufferUsage.STORAGE, data=self.indices))
         self._device = device
         self._extras: Optional[rhi.Buffer] = None
         self._corners: Optional[np.ndarray] = None
@@ -308,14 +310,14 @@ class _Mesh:
         """The tangents and second coordinate set, made when a draw first reads them."""
         if self._extras is None:
             self._extras = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
+                BufferUsage.VERTEX, data=webgpuscene.vertex_extras(self.arrays, self.fog, self.estimate))
         return self._extras
 
     def skin_buffer(self) -> rhi.Buffer:
         """The joints and weights of every vertex, made when a draw first reads them."""
         if self._skin_buffer is None:
             self._skin_buffer = self._device.create_buffer(
-                rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, data=self.skin_data)
+                BufferUsage.VERTEX | BufferUsage.STORAGE, data=self.skin_data)
         return self._skin_buffer
 
     def matches(self, arrays: Any, fog: Optional[np.ndarray] = None, estimate: bool = True, skin: Optional[bytes] = None) -> bool:
@@ -1191,7 +1193,7 @@ class WebGPUPass:
         if self._reading_atlas is not None:
             return self._reading_atlas
         if self._no_atlas is None:
-            self._no_atlas = device.create_texture(1, 1, webgpumirrors.FORMAT, rhi.TextureUsage.SAMPLED)
+            self._no_atlas = device.create_texture(1, 1, webgpumirrors.FORMAT, TextureUsage.SAMPLED)
             self._groups.clear()
         return self._no_atlas
 
@@ -1942,7 +1944,7 @@ class WebGPUPass:
         if self._projector_images is None:
             self._projector_images = device.create_texture(
                 webgpulayers.PICTURE_SIZE, webgpulayers.PICTURE_SIZE, 'rgba8unorm',
-                rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=webgpulayers.MAX_PROJECTORS)
+                TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=webgpulayers.MAX_PROJECTORS)
             self._groups.clear()
         held = self._projector_pictures[slot]
         if held is not None and held[0] is node and np.array_equal(held[1], texels):
@@ -2432,7 +2434,7 @@ class WebGPUPass:
     def scatter_sample_buffer(self, device: rhi.Device) -> rhi.Buffer:
         """The uniform of the offsets the scatter buffer is read at, made once."""
         if self._scatter_samples is None:
-            self._scatter_samples = device.create_buffer(rhi.BufferUsage.UNIFORM, data=webgpuscatter.samples_block())
+            self._scatter_samples = device.create_buffer(BufferUsage.UNIFORM, data=webgpuscatter.samples_block())
             self._groups.clear()
         return self._scatter_samples
 
@@ -2442,7 +2444,7 @@ class WebGPUPass:
             return self._reading_backdrop.texture
         if self._no_backdrop is None:
             self._no_backdrop = device.create_texture(
-                1, 1, webgpuglass.BACKDROP_FORMAT, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                1, 1, webgpuglass.BACKDROP_FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             self._groups.clear()
         return self._no_backdrop
 
@@ -2554,7 +2556,7 @@ class WebGPUPass:
             texels = webgpuscene.half_panorama(radiance)
             height, width = texels.shape[:2]
             texture = device.create_texture(
-                width, height, 'rgba16float', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                width, height, 'rgba16float', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             texture.write(texels)
             sampler = self.sampler_for(device, webgpuscene.SamplerState('linear', 'linear', 'linear', 'repeat', 'clamp', False))
             mesh = _Mesh(device, None, (webgpuscene.SKYBOX_POSITIONS.tobytes(), 8, webgpuscene.SKYBOX_INDICES))
@@ -3687,9 +3689,9 @@ class WebGPUPass:
         """The textures of a draw with no texture layers: one white texel of each kind."""
         if self._no_layers is None:
             white, plain = self.white(device), self.sampler_for(device, None)
-            cube = device.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+            cube = device.create_texture(1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                          layers=6, cube=True)
-            volume = device.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=1)
+            volume = device.create_texture(1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=1)
             for layer in range(6):
                 cube.write(np.full((1, 1, 4), 255, dtype=np.uint8), layer=layer)
             volume.write(np.full((1, 1, 4), 255, dtype=np.uint8))
@@ -3813,7 +3815,7 @@ class WebGPUPass:
             return held[1]
         chains = [webgpuscene.mip_chain(face) if mips else [face] for face in rgba]
         side = rgba[0].shape[0]
-        made = device.create_texture(side, side, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+        made = device.create_texture(side, side, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                      layers=6, mip_levels=len(chains[0]), cube=True)
         for layer, chain in enumerate(chains):
             for level, data in enumerate(chain):
@@ -3829,7 +3831,7 @@ class WebGPUPass:
         if held is not None and held[0] == key:
             return held[1]
         depth, height, width = rgba.shape[:3]
-        made = device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=depth)
+        made = device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         self._layer_textures[node] = (key, made)
@@ -3839,7 +3841,7 @@ class WebGPUPass:
         """The one-layer array of one white texel an extension-less draw binds."""
         if self._white_array is None:
             self._white_array = device.create_texture(
-                1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=1)
+                1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             self._white_array.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white_array
 
@@ -3879,7 +3881,7 @@ class WebGPUPass:
             chains = [webgpuscene.mip_chain(picture) for picture in pictures]
             height, width = pictures[0].shape[:2]
             made = device.create_texture(
-                width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+                width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                 layers=len(pictures), mip_levels=len(chains[0]))
             for layer, chain in enumerate(chains):
                 for level, data in enumerate(chain):
@@ -4050,7 +4052,7 @@ class WebGPUPass:
         """The 1x1 white texture an untextured draw binds."""
         if self._white is None:
             self._white = device.create_texture(
-                1, 1, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                1, 1, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             self._white.write(np.full((1, 1, 4), 255, dtype=np.uint8))
         return self._white
 
@@ -4074,7 +4076,7 @@ class WebGPUPass:
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if mips else [texels]
         made = device.create_texture(
-            width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+            width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=len(levels))
         for level, data in enumerate(levels):
             made.write(data, level=level)
@@ -4242,7 +4244,7 @@ class WebGPUPass:
         if total:
             if self._objects is None or self._objects.size < needed:
                 capacity = max(needed, 2 * (self._objects.size if self._objects else 0))
-                self._objects = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
+                self._objects = device.create_buffer(BufferUsage.UNIFORM, size=capacity)
                 self._groups.clear()
             blocks = bytearray(needed)
             at = 0
@@ -4256,17 +4258,17 @@ class WebGPUPass:
         self.upload_states(device)
         self._instances = self.upload_instances(
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
-            rhi.BufferUsage.STORAGE)
+            BufferUsage.STORAGE)
         self._caster_views = self.upload_instances(
             device, self._caster_views, [d for each in planned.layer_draws for d in each], webgpuscene.CASTER_BYTES,
-            rhi.BufferUsage.STORAGE)
+            BufferUsage.STORAGE)
         frames = [plan.frame_block for plan in stack] + planned.layer_blocks
         for slot, plan in enumerate(stack):
             plan.frame_slot = slot
         self._frame_stride = -(-webgpuscene.FRAME_BYTES // align) * align
         wanted = self._frame_stride * len(frames)
         if self._frame_buffer is None or self._frame_buffer.size < wanted:
-            self._frame_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=max(wanted, 2 * (
+            self._frame_buffer = device.create_buffer(BufferUsage.UNIFORM, size=max(wanted, 2 * (
                 self._frame_buffer.size if self._frame_buffer else 0)))
             self._groups.clear()
         packed = bytearray(wanted)
@@ -4277,7 +4279,7 @@ class WebGPUPass:
         self._shadow_stride = -(-webgpushadow.SHADOWS_BYTES // align) * align
         blocks_wanted = self._shadow_stride * (len(stack) + 1)
         if self._shadow_buffer is None or self._shadow_buffer.size < blocks_wanted:
-            self._shadow_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=blocks_wanted)
+            self._shadow_buffer = device.create_buffer(BufferUsage.UNIFORM, size=blocks_wanted)
             self._groups.clear()
         blocks_packed = bytearray(blocks_wanted)
         for slot, plan in enumerate(stack):
@@ -4294,27 +4296,27 @@ class WebGPUPass:
         data = self._states.data()
         if self._state_buffer is None or self._state_buffer.size < len(data):
             held = 0 if self._state_buffer is None else self._state_buffer.size
-            self._state_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(data), 2 * held))
+            self._state_buffer = device.create_buffer(BufferUsage.STORAGE, size=max(len(data), 2 * held))
             self._groups.clear()
         if len(self._states) > 1:
             self._state_buffer.write(data)
         mirrors = self._mirror_states.data()
         if self._mirror_buffer is None or self._mirror_buffer.size < len(mirrors):
             held = 0 if self._mirror_buffer is None else self._mirror_buffer.size
-            self._mirror_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(mirrors), 2 * held))
+            self._mirror_buffer = device.create_buffer(BufferUsage.STORAGE, size=max(len(mirrors), 2 * held))
             self._groups.clear()
         if len(self._mirror_states) > 1:
             self._mirror_buffer.write(mirrors)
         zones = self._zone_states.data()
         if self._zone_buffer is None or self._zone_buffer.size < len(zones):
             held = 0 if self._zone_buffer is None else self._zone_buffer.size
-            self._zone_buffer = device.create_buffer(rhi.BufferUsage.STORAGE, size=max(len(zones), 2 * held))
+            self._zone_buffer = device.create_buffer(BufferUsage.STORAGE, size=max(len(zones), 2 * held))
             self._groups.clear()
         if len(self._zone_states) > 1:
             self._zone_buffer.write(zones)
 
     def upload_instances(self, device: rhi.Device, held: Optional[rhi.Buffer], draws: list[_Draw], record: int,
-                         usage: rhi.BufferUsage) -> Optional[rhi.Buffer]:
+                         usage: BufferUsage) -> Optional[rhi.Buffer]:
         """Write the records of ``draws``' instances into one table, ``record`` bytes each, and give each draw its first.
 
         Returns the buffer the table is in, ``held`` while it is large enough and a larger one when it is not;
@@ -4355,7 +4357,7 @@ class WebGPUPass:
         needed = stride * len(offsets)
         if self._mappings is None or self._mappings.size < needed:
             capacity = max(needed, 2 * (self._mappings.size if self._mappings else 0), 4 * stride)
-            self._mappings = device.create_buffer(rhi.BufferUsage.UNIFORM, size=capacity)
+            self._mappings = device.create_buffer(BufferUsage.UNIFORM, size=capacity)
             self._groups.clear()
         packed = bytearray(needed)
         for block, at in offsets.items():
@@ -4368,7 +4370,7 @@ class WebGPUPass:
         An array holds the layers of the largest frame at its resolution, so a light that leaves the view and comes back does not make it
         again and every map with it.
         """
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED
         if plan is None or not plan.layers:
             if self._no_maps is None:
                 self._no_maps = device.create_texture(1, 1, SHADOW_FORMAT, usage, layers=1)
@@ -4384,7 +4386,7 @@ class WebGPUPass:
 
     def shadow_cubes(self, device: rhi.Device, plan: Optional[webgpushadow.ShadowPlan]) -> rhi.Texture:
         """The depth array of cubes the point lights' faces are drawn into, or a one-cube one where there are none; kept as :meth:`shadow_maps` keeps its array."""
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED
         if plan is None or not plan.faces:
             if self._no_cubes is None:
                 self._no_cubes = device.create_texture(
@@ -4438,7 +4440,7 @@ class WebGPUPass:
             packed[index * stride:index * stride + POST_BYTES] = block.tobytes()
         post = self._post_buffer
         if post is None or post.size < len(packed):
-            post = self._post_buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
+            post = self._post_buffer = device.create_buffer(BufferUsage.UNIFORM, size=len(packed))
             self._groups.clear()
         post.write(bytes(packed))
         if 'post' not in self._samplers:

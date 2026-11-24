@@ -21,7 +21,7 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, PrimitiveTopology
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import splatmath
@@ -59,7 +59,7 @@ class _Order:
     """One draw's instance order: a buffer of splat indices and the sort that made it."""
 
     def __init__(self, device: rhi.Device, count: int) -> None:
-        self.buffer = device.create_buffer(rhi.BufferUsage.VERTEX | rhi.BufferUsage.COPY_SRC, size=max(4 * count, 4))
+        self.buffer = device.create_buffer(BufferUsage.VERTEX | BufferUsage.COPY_SRC, size=max(4 * count, 4))
         self.keeper = splatmath.DepthOrder(SORT_TOLERANCE)
         #: The frame that last drew from it, and when (the order of use the oldest is recycled by).
         self.frame = -1
@@ -98,11 +98,11 @@ class SplatDrawer(NodeDrawer):
             self._count = min(packed.count, limit // 3, limit // max(self._harmonic_texels, 1))
             geometry = np.ascontiguousarray(packed.geometry_rows()[:self._count], np.float32)
             harmonics = np.ascontiguousarray(packed.harmonic_rows()[:self._count].astype(np.float16).astype(np.float32))
-            self._geometry = self.device.create_buffer(rhi.BufferUsage.STORAGE, data=geometry)
-            self._harmonics = self.device.create_buffer(rhi.BufferUsage.STORAGE, data=harmonics)
+            self._geometry = self.device.create_buffer(BufferUsage.STORAGE, data=geometry)
+            self._harmonics = self.device.create_buffer(BufferUsage.STORAGE, data=harmonics)
             self._degree = packed.degree
             self._orders = []
-            self._unordered = self.device.create_buffer(rhi.BufferUsage.VERTEX, data=np.arange(self._count, dtype=np.uint32))
+            self._unordered = self.device.create_buffer(BufferUsage.VERTEX, data=np.arange(self._count, dtype=np.uint32))
             self._groups = {}
         return cast(splatmath.SplatSet, packed)
 

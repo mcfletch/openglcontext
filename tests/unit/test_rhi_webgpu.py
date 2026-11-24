@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, TextureUsage
 
 SHADER = """
 struct Frame { tint: vec4<f32>, };
@@ -68,9 +69,9 @@ class TestDescriptors:
             rhi.BindingLayout(0, 'uniform', 'geometry')
 
     def test_a_buffer_usage_is_a_set_of_flags(self):
-        usage = rhi.BufferUsage.VERTEX | rhi.BufferUsage.COPY_DST
-        assert rhi.BufferUsage.VERTEX in usage
-        assert rhi.BufferUsage.INDEX not in usage
+        usage = BufferUsage.VERTEX | BufferUsage.COPY_DST
+        assert BufferUsage.VERTEX in usage
+        assert BufferUsage.INDEX not in usage
 
     def test_a_vertex_layout_knows_its_stride_and_locations(self):
         assert LAYOUT.stride == 36
@@ -130,28 +131,28 @@ def device():
 
 def draw(device, meshes, size=(8, 8), clear=(0.0, 0.0, 0.0, 1.0)):
     """Each ``(pipeline, vertices, indices, groups)`` drawn in order; the picture read back."""
-    color = device.create_texture(*size, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
-    depth = device.create_texture(*size, 'depth24plus', rhi.TextureUsage.RENDER)
+    color = device.create_texture(*size, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+    depth = device.create_texture(*size, 'depth24plus', TextureUsage.RENDER)
     frame = device.begin_frame()
     with frame.render_pass(color, depth, clear=clear) as pass_:
         for pipeline, verts, indices, groups in meshes:
             pass_.set_pipeline(pipeline)
             for index, group in enumerate(groups):
                 pass_.set_bind_group(index, group)
-            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=verts))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=indices))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=verts))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=indices))
             pass_.draw_indexed(len(indices))
     device.submit(frame)
     return device.read_texture(color)
 
 
 def tint_group(device, pipeline, tint=(1, 1, 1, 1)):
-    buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(tint, np.float32))
+    buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(tint, np.float32))
     return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
 
 
 def texture_group(device, pipeline, texels):
-    texture = device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+    texture = device.create_texture(2, 2, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
     texture.write(texels)
     sampler = device.create_sampler(filter='nearest', wrap='clamp')
     return device.create_bind_group(
@@ -246,10 +247,10 @@ class TestDynamicOffsets:
         blocks = bytearray(alignment * 2)
         blocks[0:16] = np.array([1, 0, 0, 1], np.float32).tobytes()
         blocks[alignment:alignment + 16] = np.array([0, 1, 0, 1], np.float32).tobytes()
-        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=bytes(blocks))
+        buffer = device.create_buffer(BufferUsage.UNIFORM, data=bytes(blocks))
         group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer, size=16)])
-        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
-        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', TextureUsage.RENDER)
         left = vertices((-1, -1, 0.5, 1, 1, 1, 1, 0, 0), (0, -1, 0.5, 1, 1, 1, 1, 0, 0),
                         (0, 1, 0.5, 1, 1, 1, 1, 0, 0), (-1, 1, 0.5, 1, 1, 1, 1, 0, 0))
         right = vertices((0, -1, 0.5, 1, 1, 1, 1, 0, 0), (1, -1, 0.5, 1, 1, 1, 1, 0, 0),
@@ -259,8 +260,8 @@ class TestDynamicOffsets:
             pass_.set_pipeline(pipeline)
             for offset, mesh in ((0, left), (alignment, right)):
                 pass_.set_bind_group(0, group, offsets=(offset,))
-                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=mesh))
-                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=mesh))
+                pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
                 pass_.draw_indexed(6)
         device.submit(frame)
         picture = device.read_texture(color)
@@ -278,22 +279,22 @@ class TestTheDeviceItself:
         assert device.api == 'webgpu'
 
     def test_a_buffer_remembers_its_size(self, device):
-        buffer = device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(10, np.float32))
+        buffer = device.create_buffer(BufferUsage.VERTEX, data=np.zeros(10, np.float32))
         assert buffer.size == 40
 
     def test_a_texture_remembers_its_size_and_format(self, device):
-        texture = device.create_texture(5, 3, 'rgba8unorm', rhi.TextureUsage.SAMPLED)
+        texture = device.create_texture(5, 3, 'rgba8unorm', TextureUsage.SAMPLED)
         assert (texture.width, texture.height, texture.format) == (5, 3, 'rgba8unorm')
 
     def test_a_texture_upload_of_the_wrong_shape_is_refused(self, device):
         texture = device.create_texture(2, 2, 'rgba8unorm',
-                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                                        TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         with pytest.raises(ValueError, match=r'\(3, 3, 4\).*2x2 texture'):
             texture.write(np.zeros((3, 3, 4), np.uint8))
 
     def test_a_region_of_a_texture_can_be_written(self, device):
         texture = device.create_texture(4, 4, 'rgba8unorm',
-                                        rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC)
+                                        TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
         texture.write(np.zeros((4, 4, 4), np.uint8))
         texture.write(np.full((2, 3, 4), 200, np.uint8), x=1, y=2)
         picture = device.read_texture(texture)
@@ -302,7 +303,7 @@ class TestTheDeviceItself:
 
     def test_a_region_past_the_texture_edge_is_refused(self, device):
         texture = device.create_texture(4, 4, 'rgba8unorm',
-                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                                        TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         with pytest.raises(ValueError, match='past the 4x4 texture'):
             texture.write(np.zeros((2, 2, 4), np.uint8), x=3, y=0)
 
@@ -315,7 +316,7 @@ class TestTheDeviceItself:
         made = webgpudevice.WebGPUDevice.create(prefer='software')
         made.close()
         with pytest.raises(rhi.DeviceClosed):
-            made.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+            made.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
 
 
 class FakeAdapter:
@@ -514,7 +515,7 @@ class TestMipChains:
     def chain(self, device):
         """16 texels square, red; the 8 texel level is green, the 4 texel level blue."""
         texture = device.create_texture(16, 16, 'rgba8unorm',
-                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, mip_levels=3)
+                                        TextureUsage.SAMPLED | TextureUsage.COPY_DST, mip_levels=3)
         for level, colour in enumerate(((255, 0, 0, 255), (0, 255, 0, 255), (0, 0, 255, 255))):
             side = 16 >> level
             texture.write(np.full((side, side, 4), colour, np.uint8), level=level)
@@ -524,11 +525,11 @@ class TestMipChains:
         assert chain.mip_levels == 3
 
     def test_a_texture_has_one_level_unless_it_is_given_more(self, device):
-        assert device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED).mip_levels == 1
+        assert device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED).mip_levels == 1
 
     def test_more_levels_than_the_size_allows_are_refused(self, device):
         with pytest.raises(ValueError, match='4 mip levels do not fit a 4x4 texture'):
-            device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED, mip_levels=4)
+            device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED, mip_levels=4)
 
     def test_a_level_past_the_chain_is_refused(self, device, chain):
         with pytest.raises(ValueError, match='mip level 3 is not in a texture of 3 levels'):
@@ -553,7 +554,7 @@ class TestMipChains:
         columns[:, 0::2] = (255, 0, 0, 255)
         columns[:, 1::2] = (0, 255, 0, 255)
         texture = device.create_texture(32, 32, 'rgba8unorm',
-                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                                        TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(columns)
         # Four texels to the pixel and one level: the minification filter picks.
         smooth = device.create_sampler(filter='linear', wrap='clamp')
@@ -563,7 +564,7 @@ class TestMipChains:
 
     def edge_rows(self, device, **wraps):
         texture = device.create_texture(2, 1, 'rgba8unorm',
-                                        rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+                                        TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         texture.write(np.array([[[255, 0, 0, 255], [0, 255, 0, 255]]], np.uint8))
         wide = vertices(
             (-1, -1, 0.5, 1, 1, 1, 1, 0, 1), (1, -1, 0.5, 1, 1, 1, 1, 2, 1),
@@ -651,7 +652,7 @@ class TestDepthCubes:
     @pytest.fixture
     def cubes(self, device):
         """Two cubes with every face cleared to the far depth, as a frame's passes clear them."""
-        made = device.create_texture(8, 8, 'depth32float', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED,
+        made = device.create_texture(8, 8, 'depth32float', TextureUsage.RENDER | TextureUsage.SAMPLED,
                                      layers=12, cube=True)
         frame = device.begin_frame()
         for layer in range(12):
@@ -669,8 +670,8 @@ class TestDepthCubes:
         frame = device.begin_frame()
         with frame.render_pass(None, cubes, depth_layer=layer) as pass_:
             pass_.set_pipeline(pipeline)
-            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
             pass_.draw_indexed(6)
         device.submit(frame)
 
@@ -678,19 +679,19 @@ class TestDepthCubes:
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=CUBE_SHADER, vertex_entry='vs', fragment_entry='lit', vertex_layouts=(LAYOUT,),
             bind_groups=CUBE_GROUPS, color_format='rgba8unorm'))
-        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(
+        buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(
             (*direction, reference, cube, 0, 0, 0), np.float32))
         sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
         groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
                   device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, cubes), rhi.SamplerBinding(1, sampler)])]
-        color = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        color = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
             pass_.set_pipeline(pipeline)
             for index, group in enumerate(groups):
                 pass_.set_bind_group(index, group)
-            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
             pass_.draw_indexed(6)
         device.submit(frame)
         return int(device.read_texture(color)[2, 2, 0])
@@ -700,7 +701,7 @@ class TestDepthCubes:
 
     def test_layers_that_are_not_whole_cubes_are_refused(self, device):
         with pytest.raises(ValueError, match='multiple of 6 layers, not 8'):
-            device.create_texture(8, 8, 'depth32float', rhi.TextureUsage.RENDER, layers=8, cube=True)
+            device.create_texture(8, 8, 'depth32float', TextureUsage.RENDER, layers=8, cube=True)
 
     def test_a_face_holds_the_depth_drawn_into_it_and_is_read_along_its_axis(self, device, cubes):
         self.write_face(device, cubes, 6 + 0, 0.25)          # the +x face of the second cube
@@ -729,17 +730,17 @@ class TestInstanceDraws:
             shader=INSTANCE_SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=(INSTANCE_LAYOUT,),
             bind_groups=((rhi.BindingLayout(0, 'storage', 'vertex'),),), color_format='rgba8unorm'))
         group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(
-            0, device.create_buffer(rhi.BufferUsage.STORAGE, data=self.TINTS))])
-        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+            0, device.create_buffer(BufferUsage.STORAGE, data=self.TINTS))])
+        color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         corners = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], np.float32)
         quad = corners[QUAD_INDICES]
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
             pass_.set_pipeline(pipeline)
             pass_.set_bind_group(0, group)
-            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=quad))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=quad))
             pass_.set_index_buffer(device.create_buffer(
-                rhi.BufferUsage.INDEX, data=np.arange(6, dtype=np.uint32)))
+                BufferUsage.INDEX, data=np.arange(6, dtype=np.uint32)))
             drawing(pass_)
         device.submit(frame)
         return device.read_texture(color)
@@ -767,7 +768,7 @@ class TestDepthArrays:
     @pytest.fixture
     def maps(self, device):
         return device.create_texture(
-            8, 8, 'depth32float', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED, layers=2)
+            8, 8, 'depth32float', TextureUsage.RENDER | TextureUsage.SAMPLED, layers=2)
 
     def write_depth(self, device, maps, layer, depth):
         """A quad at ``depth`` drawn into one layer by a pass with no colour target."""
@@ -781,8 +782,8 @@ class TestDepthArrays:
         with frame.render_pass(None, maps, depth_layer=layer) as pass_:
             pass_.set_pipeline(pipeline)
             pass_.set_vertex_buffer(0, device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                BufferUsage.VERTEX, data=QUAD(depth, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
             pass_.draw_indexed(6)
         device.submit(frame)
 
@@ -790,22 +791,22 @@ class TestDepthArrays:
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=DEPTH_SHADER, vertex_entry='vs', fragment_entry='lit',
             vertex_layouts=(LAYOUT,), bind_groups=DEPTH_GROUPS, color_format='rgba8unorm'))
-        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM,
+        buffer = device.create_buffer(BufferUsage.UNIFORM,
                                       data=np.array((reference, layer, 0, 0), np.float32))
         sampler = device.create_sampler(filter='linear', wrap='clamp', compare='less-equal')
         groups = [device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]),
                   device.create_bind_group(pipeline, 1, [rhi.TextureBinding(0, maps),
                                                          rhi.SamplerBinding(1, sampler)])]
         color = device.create_texture(8, 8, 'rgba8unorm',
-                                      rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+                                      TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
             pass_.set_pipeline(pipeline)
             for index, group in enumerate(groups):
                 pass_.set_bind_group(index, group)
             pass_.set_vertex_buffer(0, device.create_buffer(
-                rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
             pass_.draw_indexed(6)
         device.submit(frame)
         return device.read_texture(color)
@@ -865,7 +866,7 @@ class TestColourCubes:
     """A float texture of cubes and mip levels: drawn into a face and level at a time, written by layer, read by direction."""
 
     SIZE = 4
-    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
+    USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
     @pytest.fixture
     def cube(self, device):
@@ -877,7 +878,7 @@ class TestColourCubes:
             bind_groups=CUBE_FLOAT_GROUPS[:1] if entry == 'fill' else CUBE_FLOAT_GROUPS, color_format=format_))
 
     def block(self, device, pipeline, colour=(0, 0, 0, 0), direction=(0, 0, 0, 0)):
-        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array((*colour, *direction), np.float32))
+        buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((*colour, *direction), np.float32))
         return device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)])
 
     def fill(self, device, cube, layer, level, colour):
@@ -896,7 +897,7 @@ class TestColourCubes:
         group = device.create_bind_group(pipeline, 1, [
             rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, sampler),
             rhi.TextureBinding(2, cube)])
-        target = device.create_texture(2, 2, 'rgba16float', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        target = device.create_texture(2, 2, 'rgba16float', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None) as pass_:
             pass_.set_pipeline(pipeline)
@@ -933,7 +934,7 @@ class TestColourCubes:
         group = device.create_bind_group(pipeline, 1, [
             rhi.TextureBinding(0, cube), rhi.SamplerBinding(1, device.create_sampler()),
             rhi.TextureBinding(2, cube, levels=(1, 1))])
-        target = device.create_texture(2, 2, 'rgba16float', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        target = device.create_texture(2, 2, 'rgba16float', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(target, None) as pass_:
             pass_.set_pipeline(pipeline)
@@ -964,15 +965,15 @@ class TestKeepingDepth:
 
     def test_a_pass_that_keeps_the_depth_is_tested_against_it(self, device):
         pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
-        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
-        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', TextureUsage.RENDER)
 
         def quad(frame, z, colour, **options):
             with frame.render_pass(color, depth, **options) as pass_:
                 pass_.set_pipeline(pipeline)
                 pass_.set_bind_group(0, tint_group(device, pipeline))
-                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(z, colour)))
-                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=QUAD(z, colour)))
+                pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
                 pass_.draw_indexed(6)
 
         frame = device.begin_frame()
@@ -983,15 +984,15 @@ class TestKeepingDepth:
 
     def test_a_pass_that_does_not_keep_the_depth_starts_it_again(self, device):
         pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
-        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
-        depth = device.create_texture(8, 8, 'depth24plus', rhi.TextureUsage.RENDER)
+        color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        depth = device.create_texture(8, 8, 'depth24plus', TextureUsage.RENDER)
         frame = device.begin_frame()
         for z, colour, options in ((0.25, (1, 0, 0, 1), {}), (0.5, (0, 1, 0, 1), {'clear': None})):
             with frame.render_pass(color, depth, **options) as pass_:
                 pass_.set_pipeline(pipeline)
                 pass_.set_bind_group(0, tint_group(device, pipeline))
-                pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(z, colour)))
-                pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+                pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=QUAD(z, colour)))
+                pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
                 pass_.draw_indexed(6)
         device.submit(frame)
         assert (device.read_texture(color) == [0, 255, 0, 255]).all()
@@ -1020,7 +1021,7 @@ struct Out { @location(0) first: vec4<f32>, @location(1) second: vec4<f32>, };
 class TestSeveralTargets:
     """A pass that draws into more than one colour target, blending into each."""
 
-    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC
+    USAGE = TextureUsage.RENDER | TextureUsage.COPY_SRC
 
     def targets(self, device):
         return (device.create_texture(4, 4, 'rgba16float', self.USAGE), device.create_texture(4, 4, 'r16float', self.USAGE))
@@ -1035,7 +1036,7 @@ class TestSeveralTargets:
         with frame.render_pass(first, None, clear=clear, extra_colors=(second,)) as pass_:
             pass_.set_pipeline(pipeline)
             for colour in colours:
-                buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array(colour, np.float32))
+                buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array(colour, np.float32))
                 pass_.set_bind_group(0, device.create_bind_group(pipeline, 0, [rhi.BufferBinding(0, buffer)]))
                 pass_.draw(3)
         device.submit(frame)
@@ -1078,7 +1079,7 @@ struct Block { id: vec4<u32>, };
 class TestReadingTexels:
     """The texels of a texture, all of them or a region: integers, depths and floats."""
 
-    USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC
+    USAGE = TextureUsage.RENDER | TextureUsage.COPY_SRC
 
     def drawn_ids(self, device, ident):
         ids = device.create_texture(4, 4, 'r32uint', self.USAGE)
@@ -1087,7 +1088,7 @@ class TestReadingTexels:
             shader=ID_SHADER, vertex_entry='screen', fragment_entry='write_id',
             bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),), color_format='r32uint',
             depth_format='depth32float', depth=rhi.DepthState(write=True, compare='less')))
-        buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, data=np.array((ident, 0, 0, 0), np.uint32))
+        buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((ident, 0, 0, 0), np.uint32))
         frame = device.begin_frame()
         with frame.render_pass(ids, depth, clear=(0, 0, 0, 0)) as pass_:
             pass_.set_pipeline(pipeline)
@@ -1108,7 +1109,7 @@ class TestReadingTexels:
         assert got.shape == (4, 4, 1) and (got == 0.25).all()
 
     def test_a_region_is_read_where_it_is(self, device):
-        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        texture = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
         texels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
         texture.write(texels)
         got = device.read_texture(texture, region=(2, 3, 3, 2))
@@ -1116,13 +1117,13 @@ class TestReadingTexels:
         assert (got == texels[3:5, 2:5]).all()
 
     def test_a_single_texel_is_a_region(self, device):
-        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        texture = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
         texels = np.arange(8 * 8 * 4, dtype=np.uint8).reshape(8, 8, 4)
         texture.write(texels)
         assert device.read_texture(texture, region=(7, 7, 1, 1))[0, 0].tolist() == texels[7, 7].tolist()
 
     def test_a_region_past_the_level_is_refused(self, device):
-        texture = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.COPY_SRC)
+        texture = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.COPY_SRC)
         with pytest.raises(ValueError, match='region.*8x8'):
             device.read_texture(texture, region=(6, 0, 3, 1))
 
@@ -1130,7 +1131,7 @@ class TestReadingTexels:
 class TestReadingTexelsWithoutWaiting:
     """A frame copies single texels into a staging buffer, and the CPU reads them when the GPU has finished."""
 
-    USAGE = rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
+    USAGE = TextureUsage.COPY_SRC | TextureUsage.COPY_DST
 
     def made(self, device, format_='r32uint', dtype=np.uint32):
         texture = device.create_texture(8, 8, format_, self.USAGE)
@@ -1158,7 +1159,7 @@ class TestReadingTexelsWithoutWaiting:
         assert second.dtype == np.float32 and second[:, 0].tolist() == [float_texels[3, 2, 0], float_texels[4, 4, 0]]
 
     def test_the_copies_are_of_what_the_frame_drew_before_them(self, device):
-        texture = device.create_texture(8, 8, 'r32uint', self.USAGE | rhi.TextureUsage.RENDER)
+        texture = device.create_texture(8, 8, 'r32uint', self.USAGE | TextureUsage.RENDER)
         frame = device.begin_frame()
         with frame.render_pass(texture, None, clear=(9, 0, 0, 0)):
             pass
@@ -1229,7 +1230,7 @@ class TestVolumes:
     """A 3D texture is written a slice at a time and read at (s, t, r) by a 3D binding."""
 
     def volume(self, device):
-        made = device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=2)
+        made = device.create_texture(2, 2, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=2)
         made.write(np.full((2, 2, 4), (255, 0, 0, 255), np.uint8), layer=0)
         made.write(np.full((2, 2, 4), (0, 0, 255, 255), np.uint8), layer=1)
         return made
@@ -1241,13 +1242,13 @@ class TestVolumes:
             color_format='rgba8unorm'))
         sampler = device.create_sampler(filter='linear', wrap='clamp', wrap_r=wrap_r)
         group = device.create_bind_group(pipeline, 0, [rhi.TextureBinding(0, volume), rhi.SamplerBinding(1, sampler)])
-        color = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         frame = device.begin_frame()
         with frame.render_pass(color, None) as pass_:
             pass_.set_pipeline(pipeline)
             pass_.set_bind_group(0, group)
-            pass_.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
-            pass_.set_index_buffer(device.create_buffer(rhi.BufferUsage.INDEX, data=QUAD_INDICES))
+            pass_.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=QUAD(0.0, (0, 0, 0, 0))))
+            pass_.set_index_buffer(device.create_buffer(BufferUsage.INDEX, data=QUAD_INDICES))
             pass_.draw_indexed(6)
         device.submit(frame)
         return device.read_texture(color)
@@ -1257,7 +1258,7 @@ class TestVolumes:
         assert made.depth == 2 and made.layers == 0
 
     def test_a_texture_that_is_not_a_volume_has_no_depth(self, device):
-        assert device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED).depth == 0
+        assert device.create_texture(2, 2, 'rgba8unorm', TextureUsage.SAMPLED).depth == 0
 
     def test_the_slices_are_read_along_r(self, device):
         picture = self.across(device, self.volume(device))
@@ -1268,9 +1269,9 @@ class TestVolumes:
 
     def test_a_volume_has_one_mip_level_and_no_layers(self, device):
         with pytest.raises(ValueError, match='one mip level and no layers'):
-            device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED, depth=2, layers=2)
+            device.create_texture(2, 2, 'rgba8unorm', TextureUsage.SAMPLED, depth=2, layers=2)
         with pytest.raises(ValueError, match='one mip level'):
-            device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED, depth=2, mip_levels=2)
+            device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED, depth=2, mip_levels=2)
 
     def test_a_slice_past_the_depth_is_refused(self, device):
         with pytest.raises(ValueError, match='layer 2 is not in a texture of 2 layers'):
@@ -1304,7 +1305,7 @@ class TestTheGpuTimer:
     """Two timestamps a frame writes, read back as milliseconds once the GPU has finished it."""
 
     def target(self, device):
-        return device.create_texture(64, 64, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+        return device.create_texture(64, 64, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
 
     def test_a_timer_measures_what_the_passes_between_the_stamps_cost(self, device):
         timer = device.create_timer()
@@ -1349,3 +1350,17 @@ class TestTheGpuTimer:
         for _ in range(3):
             timer.poll()
         assert timer.reading == 1
+
+
+class TestUsages:
+    def test_a_buffer_usage_with_no_wgpu_flag_is_refused_by_name(self, device):
+        with pytest.raises(rhi.DeviceUnavailable, match='PIXEL_PACK'):
+            device.create_buffer(BufferUsage.VERTEX | BufferUsage.PIXEL_PACK, size=16)
+
+    def test_a_texture_usage_with_no_wgpu_flag_is_refused_by_name(self, device):
+        with pytest.raises(rhi.DeviceUnavailable, match='STORAGE'):
+            device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.STORAGE)
+
+    def test_a_usage_with_wgpu_flags_makes_the_resource_again_from_the_cache(self, device):
+        usage = BufferUsage.UNIFORM | BufferUsage.COPY_DST
+        assert device.create_buffer(usage, size=16).size == device.create_buffer(usage, size=16).size == 16

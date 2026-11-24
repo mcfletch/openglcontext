@@ -20,12 +20,13 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 
 log = logging.getLogger(__name__)
 
 __all__ = ['CubeTarget', 'FixedCamera', 'PictureTarget', 'capture_cameras', 'depth_range', 'wears']
 
-_USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
 
 #: The depth of a picture is read as a grey picture of 16-bit floats, which a sampler filters.
 DEPTH_PICTURE_FORMAT = 'rgba16float'
@@ -72,7 +73,7 @@ class CubeTarget:
         self.device = device
         self.color = device.create_texture(size, size, color_format, _USAGE, layers=6, cube=True,
                                            mip_levels=webgpuglass.levels_of(size, size))
-        self.depth = device.create_texture(size, size, depth_format, rhi.TextureUsage.RENDER)
+        self.depth = device.create_texture(size, size, depth_format, TextureUsage.RENDER)
         self._sampler = device.create_sampler(filter='linear', wrap='clamp')
         self._pipeline: Optional[rhi.Pipeline] = None
         self._groups: dict[int, Any] = {}
@@ -116,7 +117,7 @@ class PictureTarget:
         self.size = (width, height)
         self.device = device
         self.color = device.create_texture(width, height, color_format, _USAGE)
-        self.depth = device.create_texture(width, height, depth_format, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
+        self.depth = device.create_texture(width, height, depth_format, TextureUsage.RENDER | TextureUsage.SAMPLED)
         self.copy = webgpuglass.Backdrop(device, width, height)
         #: Whether the picture that is read is the depth's, which the node's ``depthMap`` says.
         self.depth_map = False

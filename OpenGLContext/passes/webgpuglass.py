@@ -18,6 +18,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 
 __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
 
@@ -91,7 +92,7 @@ class Backdrop:
         self.sampler = device.create_sampler(filter='linear', wrap='clamp')
         self.texture = device.create_texture(
             width, height, BACKDROP_FORMAT,
-            rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC,
+            TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
             mip_levels=levels_of(width, height))
         self._pipelines: dict[str, rhi.Pipeline] = {}
         self._groups: dict[tuple, Any] = {}

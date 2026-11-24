@@ -13,6 +13,7 @@ import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 
 
 def textures_of(groups):
@@ -136,11 +137,11 @@ class TestTheLayersOfAnOpenGLTexture:
     def test_an_opengl_device_makes_the_arrays_it_reads_as_arrays(self):
         device = a_device_on('opengl')
         try:
-            made = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=1)
+            made = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             assert made.layers == 1 and made.wgpu.size[2] == 2
-            cubes = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=6, cube=True)
+            cubes = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=6, cube=True)
             assert cubes.layers == 6 and cubes.wgpu.size[2] == 12
-            plain = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+            plain = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST)
             assert plain.wgpu.size[2] == 1
         finally:
             device.close()
@@ -148,7 +149,7 @@ class TestTheLayersOfAnOpenGLTexture:
     def test_a_vulkan_device_makes_the_layers_it_was_asked_for(self):
         device = a_device_on('vulkan')
         try:
-            made = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, layers=1)
+            made = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, layers=1)
             assert made.wgpu.size[2] == 1
         finally:
             device.close()

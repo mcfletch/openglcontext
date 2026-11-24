@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
@@ -88,7 +89,7 @@ def device():
 
 def frame_of(device, size, texels=None, colour=(0.2, 0.4, 0.6, 1.0)):
     """A colour target of ``size``: ``texels`` (``(h, w, 4)`` uint8, top row first) where given, else cleared to ``colour``."""
-    usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST
+    usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC | TextureUsage.COPY_DST
     target = device.create_texture(size[0], size[1], 'rgba8unorm', usage)
     if texels is not None:
         target.write(texels)

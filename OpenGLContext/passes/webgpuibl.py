@@ -30,6 +30,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -185,7 +186,7 @@ class _Block(NamedTuple):
 
 #: Bytes of one ``Params`` block.
 PARAMS_BYTES = 96
-_USAGE = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC
+_USAGE = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC
 
 
 class Probe:
@@ -219,8 +220,8 @@ class Probe:
 
 def dummy_probe_textures(device: rhi.Device) -> tuple[rhi.Texture, rhi.Texture]:
     """A one-texel cube and a one-texel table: what a draw binds in a frame with no probe."""
-    cube = device.create_texture(1, 1, FORMAT, rhi.TextureUsage.SAMPLED, layers=6, cube=True)
-    table = device.create_texture(1, 1, FORMAT, rhi.TextureUsage.SAMPLED)
+    cube = device.create_texture(1, 1, FORMAT, TextureUsage.SAMPLED, layers=6, cube=True)
+    table = device.create_texture(1, 1, FORMAT, TextureUsage.SAMPLED)
     return cube, table
 
 
@@ -273,7 +274,7 @@ class _Recorder:
         packed = bytearray(self.stride * max(len(self.blocks), 1))
         for index, block in enumerate(self.blocks):
             packed[index * self.stride:index * self.stride + len(block)] = block
-        buffer = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=len(packed))
+        buffer = self.device.create_buffer(BufferUsage.UNIFORM, size=len(packed))
         buffer.write(bytes(packed))
         for entry, target, layer, level, offset, bindings in self.draws:
             pipeline = self.pipeline(entry)
@@ -361,7 +362,7 @@ def _environment_cube(recorder: _Recorder, device: rhi.Device, source: Environme
     if source.kind == 'equirect':
         chain = float_mip_chain(source.data)
         panorama = device.create_texture(
-            chain[0].shape[1], chain[0].shape[0], FORMAT, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+            chain[0].shape[1], chain[0].shape[0], FORMAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
             mip_levels=len(chain))
         for level, pixels in enumerate(chain):
             panorama.write(half_faces(pixels), level=level)

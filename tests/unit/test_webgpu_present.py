@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from OpenGLContext.windowsystem import webgpupresent as present
 
@@ -138,7 +139,7 @@ class FakeSurface(rhi.Surface):
     def configure(self, format, size, present_mode):
         self.configurations.append((format, size, present_mode))
         self.texture = self.device.create_texture(
-            size[0], size[1], format, rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
+            size[0], size[1], format, TextureUsage.RENDER | TextureUsage.COPY_SRC)
 
     def acquire(self):
         if self.failure is not None:
@@ -159,7 +160,7 @@ class FakeSurface(rhi.Surface):
 def frame_of(device, size, colour):
     """A colour target of ``size`` cleared to ``colour``."""
     target = device.create_texture(size[0], size[1], 'rgba8unorm',
-                                   rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+                                   TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
     frame = device.begin_frame()
     with frame.render_pass(target, None, clear=colour):
         pass
@@ -200,8 +201,8 @@ class TestPresenting:
 
     def test_the_frame_is_copied_texel_for_texel(self, device):
         shown, fake = self.presenter(device, size=(8, 8))
-        frame = device.create_texture(8, 8, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED
-                                      | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        frame = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.SAMPLED
+                                      | TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
         texels = np.zeros((8, 8, 4), np.uint8)
         texels[..., 0] = np.arange(8)[None, :] * 30
         texels[..., 1] = np.arange(8)[:, None] * 30

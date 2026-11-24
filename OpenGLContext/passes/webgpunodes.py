@@ -26,6 +26,7 @@ import numpy as np
 
 from OpenGLContext.passes import webgpuscene
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage
 
 __all__ = [
     'DISPLAY_BYTES', 'NodeDraw', 'NodeDrawer', 'NodeFrame', 'NodeTarget', 'SharedResources', 'UniformRing', 'VertexRing', 'clip_of',
@@ -231,7 +232,7 @@ class UniformRing:
         align = device.uniform_alignment
         self.stride = -(-block_bytes // align) * align
         self._blocks = blocks
-        self.buffer = device.create_buffer(rhi.BufferUsage.UNIFORM, size=self.stride * blocks)
+        self.buffer = device.create_buffer(BufferUsage.UNIFORM, size=self.stride * blocks)
         self._used = 0
         self._serial = -1
 
@@ -247,7 +248,7 @@ class UniformRing:
             raise ValueError('a %d byte block does not fit a ring of %d byte blocks' % (len(block), self.block_bytes))
         if self._used == self._blocks:
             self._blocks *= 2
-            self.buffer = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=self.stride * self._blocks)
+            self.buffer = self.device.create_buffer(BufferUsage.UNIFORM, size=self.stride * self._blocks)
             self._used = 0
         offset = self._used * self.stride
         self._used += 1
@@ -276,7 +277,7 @@ class VertexRing:
         stride = rows.shape[1] * 4
         if self._buffer is None or self._used + len(rows) > self._capacity:
             self._capacity = max(2 * self._capacity, self._used + len(rows), 512)
-            self._buffer = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity * stride)
+            self._buffer = self.device.create_buffer(BufferUsage.VERTEX, size=self._capacity * stride)
             self._used = 0
         first = self._used
         self._buffer.write(rows, first * stride)

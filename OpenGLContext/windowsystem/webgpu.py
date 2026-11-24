@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Optional
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 from OpenGLContext.windowsystem.base import WindowSystem
 
@@ -93,9 +94,9 @@ class WebGPUTargets:
         device = self.device
         assert device is not None, 'the targets are made on an open device'
         self.color = device.create_texture(
-            width, height, COLOR_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC)
+            width, height, COLOR_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC)
         self.depth = device.create_texture(
-            width, height, DEPTH_FORMAT, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
+            width, height, DEPTH_FORMAT, TextureUsage.RENDER | TextureUsage.SAMPLED)
         self.size = (width, height)
 
     def readFrame(self) -> np.ndarray:

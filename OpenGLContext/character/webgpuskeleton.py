@@ -23,6 +23,7 @@ from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpuskin import SkinPalette
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ BLEND_RECORD, WORLD_RECORD, PALETTE_RECORD = 0, 1, 2
 _UNIFORM = rhi.BindingLayout(0, 'uniform', 'compute', dynamic=True)
 
 #: Tables can be copied out, which a test or a diagnostic reads the pose through.
-_STORAGE = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+_STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
 
 def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[rhi.BindingLayout, ...]:
@@ -136,7 +137,7 @@ class WebGPUSkeleton(SkeletonCompute):
             for table in {each for name in names for each in _BOUND[name]} - {'palette'}:
                 self._tables[table] = _Table(self.device)
             self._stride = -(-RECORD_BYTES // self.device.uniform_alignment) * self.device.uniform_alignment
-            self._records = self.device.create_buffer(rhi.BufferUsage.UNIFORM, size=self._stride * 3)
+            self._records = self.device.create_buffer(BufferUsage.UNIFORM, size=self._stride * 3)
             self._tables['hierarchy'].write(np.ascontiguousarray(parents, dtype=np.int32))
         except Exception as err:
             log.warning('WebGPU skeleton unavailable (%s); staying on the CPU', err)

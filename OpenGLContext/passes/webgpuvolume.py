@@ -22,7 +22,7 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import volumemath, volumewgsl, webgpunodes, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.render.uniforms import UniformValues
 from OpenGLContext.renderapi import rhi
@@ -91,7 +91,7 @@ class VolumeDrawer(NodeDrawer):
 
     def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
-        self._box = device.create_buffer(rhi.BufferUsage.VERTEX, data=volumemath.CUBE)
+        self._box = device.create_buffer(BufferUsage.VERTEX, data=volumemath.CUBE)
         self._programs: dict[tuple, _Program] = {}
         self._held: 'weakref.WeakKeyDictionary[Any, _Held]' = weakref.WeakKeyDictionary()
         self._groups: dict[tuple, rhi.BindGroup] = {}
@@ -130,7 +130,7 @@ class VolumeDrawer(NodeDrawer):
         """``(depth, height, width, channels)`` uint8 voxels as a 3D RGBA texture, a luminance volume as (L, L, L, 1)."""
         rgba = np.stack([webgpuscene.rgba_of(each) for each in data])
         depth, height, width = rgba.shape[:3]
-        made = self.device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST, depth=depth)
+        made = self.device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST, depth=depth)
         for index in range(depth):
             made.write(rgba[index], layer=index)
         return made
@@ -138,7 +138,7 @@ class VolumeDrawer(NodeDrawer):
     def stand_in(self) -> rhi.Texture:
         """A depth texture for a pass that does not hold the frame's depth, which the march does not read."""
         if self._no_depth is None:
-            self._no_depth = self.device.create_texture(1, 1, 'depth24plus', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.RENDER)
+            self._no_depth = self.device.create_texture(1, 1, 'depth24plus', TextureUsage.SAMPLED | TextureUsage.RENDER)
         return self._no_depth
 
     def textures(self, plan: volumestyles.Plan) -> Optional[list[_Held]]:

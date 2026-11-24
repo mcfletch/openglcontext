@@ -14,7 +14,7 @@ from typing import Optional
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, TextureUsage
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets', 'WEIGHT_FORMAT', 'runs_of']
@@ -63,8 +63,8 @@ class Targets:
     GROUP = (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'texture', 'fragment'))
 
     def __init__(self, device: rhi.Device, width: int, height: int) -> None:
-        usage = (rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
-                 | rhi.TextureUsage.COPY_DST)
+        usage = (TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+                 | TextureUsage.COPY_DST)
         self.device = device
         self.size = (width, height)
         self.accumulated = device.create_texture(width, height, ACCUMULATED_FORMAT, usage)

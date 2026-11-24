@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuoit as oit
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
@@ -45,7 +45,7 @@ class TestTheComposite:
         targets = oit.Targets(device, 2, 2)
         targets.accumulated.write(np.full((2, 2, 4), accumulated, np.float16))
         targets.weights.write(np.full((2, 2, 1), weights, np.float16))
-        color = device.create_texture(2, 2, format_, rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC | rhi.TextureUsage.COPY_DST)
+        color = device.create_texture(2, 2, format_, TextureUsage.RENDER | TextureUsage.COPY_SRC | TextureUsage.COPY_DST)
         color.write(np.full((2, 2, 4), base, np.float16 if format_ == 'rgba16float' else np.uint8))
         frame = device.begin_frame()
         targets.compose(frame, color)

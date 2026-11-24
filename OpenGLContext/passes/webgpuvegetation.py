@@ -21,7 +21,7 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
@@ -118,8 +118,8 @@ class _Slot:
     """One draw's rows kept by the cull, and the command that counts them."""
 
     def __init__(self, device: rhi.Device, capacity: int, fresh: np.ndarray) -> None:
-        self.visible = device.create_buffer(rhi.BufferUsage.VERTEX | rhi.BufferUsage.STORAGE, size=max(capacity, INSTANCE_FLOATS * 4))
-        self.command = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.INDIRECT | rhi.BufferUsage.COPY_SRC, data=fresh)
+        self.visible = device.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, size=max(capacity, INSTANCE_FLOATS * 4))
+        self.command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT | BufferUsage.COPY_SRC, data=fresh)
         self.groups: dict[Any, rhi.BindGroup] = {}
 
 
@@ -133,7 +133,7 @@ class _Rows:
         self.extent = extent
         self.parts = parts
         flat = np.ascontiguousarray(rows, np.float32).reshape(-1, INSTANCE_FLOATS)
-        self.source = self.device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.VERTEX, data=flat)
+        self.source = self.device.create_buffer(BufferUsage.STORAGE | BufferUsage.VERTEX, data=flat)
         self.capacity = int(flat.nbytes * HEADROOM)
         #: The command of a draw as it starts: each part's vertex or index count, and no instances.
         self.fresh = np.zeros((len(parts), 5), np.uint32)
@@ -181,7 +181,7 @@ class _Texture:
         texels = np.ascontiguousarray(np.asarray(rgba_image(source)), dtype=np.uint8)
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels)
-        self.texture = device.create_texture(width, height, 'rgba8unorm-srgb', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, 'rgba8unorm-srgb', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=len(levels))
         for level, data in enumerate(levels):
             self.texture.write(data, level=level)
@@ -192,8 +192,8 @@ class _Mesh:
     """Triangles on the device: vertex data of one layout and its indices, where it has them."""
 
     def __init__(self, device: rhi.Device, vertices: np.ndarray, indices: Optional[np.ndarray]) -> None:
-        self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX, data=np.ascontiguousarray(vertices, np.float32))
-        self.indices = None if indices is None else device.create_buffer(rhi.BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
+        self.vertices = device.create_buffer(BufferUsage.VERTEX, data=np.ascontiguousarray(vertices, np.float32))
+        self.indices = None if indices is None else device.create_buffer(BufferUsage.INDEX, data=np.ascontiguousarray(indices, np.uint32))
         self.count = len(vertices) if indices is None else len(indices)
 
 

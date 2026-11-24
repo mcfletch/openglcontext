@@ -14,7 +14,6 @@ not written against this interface.
 from __future__ import annotations
 
 import abc
-import enum
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -22,7 +21,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.render.device import DeviceClosed, DeviceUnavailable, SurfaceLost
+from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage
 
 __all__ = [
     'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
@@ -31,27 +30,6 @@ __all__ = [
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding', 'TextureUsage',
     'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
 ]
-
-
-class BufferUsage(enum.Flag):
-    """What a buffer is used for."""
-
-    VERTEX = enum.auto()
-    INDEX = enum.auto()
-    UNIFORM = enum.auto()
-    STORAGE = enum.auto()
-    COPY_SRC = enum.auto()
-    COPY_DST = enum.auto()
-    INDIRECT = enum.auto()
-
-
-class TextureUsage(enum.Flag):
-    """What a texture is used for."""
-
-    SAMPLED = enum.auto()
-    RENDER = enum.auto()
-    COPY_SRC = enum.auto()
-    COPY_DST = enum.auto()
 
 
 #: Bytes a pixel of each texture format takes.  Only ``depth32float`` of the depth formats

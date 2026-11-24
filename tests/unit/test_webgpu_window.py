@@ -11,6 +11,7 @@ import pytest
 
 from OpenGLContext import windowsystem
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 from tests.unit.test_webgpu_present import FakeSurface
 
@@ -297,7 +298,7 @@ def test_releasing_destroys_the_window_and_closes_the_surface_and_the_device(ope
     assert surface.closed
     assert not system.isOpen()
     with pytest.raises(rhi.DeviceClosed):
-        device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(4, np.float32))
+        device.create_buffer(BufferUsage.VERTEX, data=np.zeros(4, np.float32))
     system.release()
     assert fake.destroyed == ['the-window']
 

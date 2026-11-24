@@ -21,6 +21,7 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 
 __all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
 
@@ -87,10 +88,10 @@ class Atlas:
     def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str) -> None:
         self.device = device
         self.size = (width, height)
-        usage = rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_SRC
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
         levels = max(1, min(LEVELS, max(width, height).bit_length()))
         self.color = device.create_texture(width, height, FORMAT, usage, mip_levels=levels)
-        self.depth = device.create_texture(width, height, depth_format, rhi.TextureUsage.RENDER)
+        self.depth = device.create_texture(width, height, depth_format, TextureUsage.RENDER)
         self.kept = device.create_texture(width, height, FORMAT, usage)
         self.depth_format = depth_format
         self._sampler = device.create_sampler(filter='linear', wrap='clamp')

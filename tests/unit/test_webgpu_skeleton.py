@@ -317,7 +317,7 @@ class TestTheArithmeticOfAPose:
     @pytest.mark.parametrize('mesh_slot', [3, -1])
     def test_a_palette_is_the_inverse_bind_the_joint_and_the_inverse_of_the_mesh_node(self, device, mesh_slot):
         from OpenGLContext.character import webgpuskeleton
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import BufferUsage
 
         parents = np.array([-1, 0, 1, 1], dtype=np.int32)
         slots = np.array([1, 2, -1], dtype=np.int32)
@@ -326,7 +326,7 @@ class TestTheArithmeticOfAPose:
         inverse_bind[:, 3, :3] = rng.normal(size=(3, 3))
         skeleton = webgpuskeleton.WebGPUSkeleton(device, parents, 4)
         skeleton.describe_skins([(slots, inverse_bind.astype(np.float32))])
-        palette = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC, size=self.FIGURES * 3 * MATRIX_BYTES)
+        palette = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=self.FIGURES * 3 * MATRIX_BYTES)
         pose = self.pose()
         targets = [(figure, 0, mesh_slot, figure * 3) for figure in range(self.FIGURES)]
         assert skeleton.run(pose, targets, palette)
@@ -335,11 +335,11 @@ class TestTheArithmeticOfAPose:
 
     def test_a_joint_scaled_to_nothing_has_the_identity_for_the_inverse_of_a_mesh_node(self, device):
         from OpenGLContext.character import webgpuskeleton
-        from OpenGLContext.renderapi import rhi
+        from OpenGLContext.render.device import BufferUsage
 
         skeleton = webgpuskeleton.WebGPUSkeleton(device, np.array([-1, 0], dtype=np.int32), 2)
         skeleton.describe_skins([(np.array([0], dtype=np.int32), np.eye(4, dtype=np.float32).reshape(1, 4, 4))])
-        palette = device.create_buffer(rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC, size=MATRIX_BYTES)
+        palette = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=MATRIX_BYTES)
         translation = np.zeros((1, 2, 3), dtype=np.float32)
         rotation = np.tile(np.array([0, 0, 0, 1], dtype=np.float32), (1, 2, 1))
         scale = np.ones((1, 2, 3), dtype=np.float32)

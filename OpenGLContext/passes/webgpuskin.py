@@ -23,6 +23,7 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage
 
 __all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'posed_corners_stack', 'scope_joint', 'skin_digest',
            'skin_vertex_data']
@@ -197,7 +198,7 @@ class SkinPalette:
         #: The ranges whose placed pose is not yet in the buffer.
         self._queue: list[_Range] = []
 
-    _USAGE = rhi.BufferUsage.STORAGE | rhi.BufferUsage.COPY_SRC
+    _USAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
     @property
     def device(self) -> rhi.Device:

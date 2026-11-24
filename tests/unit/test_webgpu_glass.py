@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpuglass as glass
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import TextureUsage
 from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
@@ -64,7 +64,7 @@ def device():
 def picture(device, texels, format_='rgba8unorm'):
     """A target holding ``texels`` as the picture of a frame."""
     height, width = texels.shape[:2]
-    texture = device.create_texture(width, height, format_, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+    texture = device.create_texture(width, height, format_, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
     texture.write(texels)
     return texture
 

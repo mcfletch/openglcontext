@@ -21,6 +21,7 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -153,6 +154,41 @@ def gl_layers(layers: int, cube: bool) -> int:
     if cube:
         return layers + 6 if layers == 6 else layers
     return layers + 1 if layers == 1 or layers % 6 == 0 else layers
+
+
+#: The wgpu usage flag of each usage this device has; the others of the interface's flags are the GL family's.
+_BUFFER_USAGES = (
+    (BufferUsage.VERTEX, 'VERTEX'), (BufferUsage.INDEX, 'INDEX'), (BufferUsage.UNIFORM, 'UNIFORM'),
+    (BufferUsage.STORAGE, 'STORAGE'), (BufferUsage.COPY_SRC, 'COPY_SRC'), (BufferUsage.COPY_DST, 'COPY_DST'),
+    (BufferUsage.INDIRECT, 'INDIRECT'))
+_TEXTURE_USAGES = (
+    (TextureUsage.SAMPLED, 'TEXTURE_BINDING'), (TextureUsage.RENDER, 'RENDER_ATTACHMENT'),
+    (TextureUsage.COPY_SRC, 'COPY_SRC'), (TextureUsage.COPY_DST, 'COPY_DST'))
+_BUFFER_FLAGS: dict[BufferUsage, int] = {}
+_TEXTURE_FLAGS: dict[TextureUsage, int] = {}
+
+
+def _usage_flags(usage: Any, table: Sequence[tuple[Any, str]], found: dict[Any, int], names: str, kind: str) -> int:
+    """The wgpu flags of ``usage``, worked out once for each combination; ``DeviceUnavailable`` for a usage the device has no flag for."""
+    flags = found.get(usage)
+    if flags is None:
+        usages, flags, rest = getattr(_wgpu(), names), 0, usage
+        for flag, name in table:
+            if flag in usage:
+                flags |= getattr(usages, name)
+                rest &= ~flag
+        if rest:
+            raise rhi.DeviceUnavailable('WebGPU has no %s usage %s' % (kind, rest.name))
+        found[usage] = flags
+    return flags
+
+
+def _buffer_flags(usage: BufferUsage) -> int:
+    return _usage_flags(usage, _BUFFER_USAGES, _BUFFER_FLAGS, 'BufferUsage', 'buffer')
+
+
+def _texture_flags(usage: TextureUsage) -> int:
+    return _usage_flags(usage, _TEXTURE_USAGES, _TEXTURE_FLAGS, 'TextureUsage', 'texture')
 
 
 def _bytes_of(data: Any) -> bytes:
@@ -749,7 +785,7 @@ class WebGPUDevice(rhi.Device):
         """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver determines it."""
         if format not in self._renderable:
             try:
-                self.create_texture(1, 1, format, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)
+                self.create_texture(1, 1, format, TextureUsage.RENDER | TextureUsage.SAMPLED)
             except Exception as err:  # noqa: BLE001 wgpu raises its own validation error types for a format the driver cannot render to
                 log.debug('%s cannot render to %s: %s', self.description, format, err)
                 self._renderable[format] = False
@@ -782,16 +818,10 @@ class WebGPUDevice(rhi.Device):
             self.note_lost(next((line.strip() for line in text.splitlines() if 'lost' in line.lower()), text))
 
     # -- resources ----------------------------------------------------------
-    def create_buffer(self, usage: rhi.BufferUsage, size: int = 0, data: Any = None) -> rhi.Buffer:
+    def create_buffer(self, usage: BufferUsage, size: int = 0, data: Any = None) -> rhi.Buffer:
         self._alive()
+        flags = _buffer_flags(usage)
         wgpu = _wgpu()
-        flags = 0
-        for flag, name in ((rhi.BufferUsage.VERTEX, 'VERTEX'), (rhi.BufferUsage.INDEX, 'INDEX'),
-                           (rhi.BufferUsage.UNIFORM, 'UNIFORM'), (rhi.BufferUsage.STORAGE, 'STORAGE'),
-                           (rhi.BufferUsage.COPY_SRC, 'COPY_SRC'), (rhi.BufferUsage.COPY_DST, 'COPY_DST'),
-                           (rhi.BufferUsage.INDIRECT, 'INDIRECT')):
-            if flag in usage:
-                flags |= getattr(wgpu.BufferUsage, name)
         if data is not None:
             payload = _bytes_of(data)
             padded = len(payload) + (-len(payload)) % 4
@@ -801,21 +831,14 @@ class WebGPUDevice(rhi.Device):
         size = size + (-size) % 4
         return _Buffer(self, self.wgpu.create_buffer(size=size, usage=flags | wgpu.BufferUsage.COPY_DST), size)
 
-    def create_texture(self, width: int, height: int, format: str, usage: rhi.TextureUsage,
+    def create_texture(self, width: int, height: int, format: str, usage: TextureUsage,
                        layers: int = 0, mip_levels: int = 1, cube: bool = False, depth: int = 0) -> rhi.Texture:
         self._alive()
         if cube and (layers < 6 or layers % 6):
             raise ValueError('a texture of cubes has a multiple of 6 layers, not %d' % (layers,))
         if depth and (layers or cube or mip_levels != 1):
             raise ValueError('a 3D texture has one mip level and no layers')
-        wgpu = _wgpu()
-        flags = 0
-        for flag, name in ((rhi.TextureUsage.SAMPLED, 'TEXTURE_BINDING'),
-                           (rhi.TextureUsage.RENDER, 'RENDER_ATTACHMENT'),
-                           (rhi.TextureUsage.COPY_SRC, 'COPY_SRC'),
-                           (rhi.TextureUsage.COPY_DST, 'COPY_DST')):
-            if flag in usage:
-                flags |= getattr(wgpu.TextureUsage, name)
+        flags = _texture_flags(usage)
         if not 1 <= mip_levels <= max(width, height).bit_length():
             raise ValueError('%d mip levels do not fit a %dx%d texture' % (mip_levels, width, height))
         allocated = gl_layers(layers, cube) if self.opengl else layers
@@ -1049,7 +1072,7 @@ class WebGPUDevice(rhi.Device):
     def stamp_target(self) -> '_Texture':
         """The one texel an empty pass that writes a timestamp has as its attachment."""
         if self._stamp_target is None:
-            made = self.create_texture(1, 1, 'rgba8unorm', rhi.TextureUsage.RENDER)
+            made = self.create_texture(1, 1, 'rgba8unorm', TextureUsage.RENDER)
             assert isinstance(made, _Texture)
             self._stamp_target = made
         return self._stamp_target

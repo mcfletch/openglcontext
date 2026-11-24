@@ -24,7 +24,7 @@ from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState
+from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, TextureUsage
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import rgba_image
@@ -63,7 +63,7 @@ class _Picture:
     def __init__(self, device: rhi.Device, texels: np.ndarray, sampler: webgpuscene.SamplerState) -> None:
         height, width = texels.shape[:2]
         levels = webgpuscene.mip_chain(texels) if sampler.mips else [texels]
-        self.texture = device.create_texture(width, height, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+        self.texture = device.create_texture(width, height, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                              mip_levels=len(levels))
         for level, data in enumerate(levels):
             self.texture.write(data, level=level)
@@ -78,7 +78,7 @@ class ParticleDrawer(NodeDrawer):
     def __init__(self, device: rhi.Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
         self.ring = UniformRing(device, PARTICLE_BYTES)
-        self.corners = device.create_buffer(rhi.BufferUsage.VERTEX, data=CORNERS)
+        self.corners = device.create_buffer(BufferUsage.VERTEX, data=CORNERS)
         self._rows: Optional[rhi.Buffer] = None
         self._capacity = 0
         self._uploaded = -1
@@ -212,7 +212,7 @@ class ParticleDrawer(NodeDrawer):
         self._count = len(flat)
         if self._rows is None or self._capacity < flat.nbytes:
             self._capacity = max(int(flat.nbytes * 1.5), INSTANCE_FLOATS * 4 * 64)
-            self._rows = self.device.create_buffer(rhi.BufferUsage.VERTEX, size=self._capacity)
+            self._rows = self.device.create_buffer(BufferUsage.VERTEX, size=self._capacity)
         self._rows.write(flat)
 
     # -- the draw --------------------------------------------------------------------------

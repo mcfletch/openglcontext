@@ -23,7 +23,7 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.render.device import PrimitiveTopology
+from OpenGLContext.render.device import PrimitiveTopology, TextureUsage
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import meshdata
@@ -126,7 +126,7 @@ class TextPages:
         while len(self.textures) <= page:
             made = self.device.create_texture(
                 self.page_size, self.page_size, 'rgba8unorm',
-                rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC)
+                TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
             made.write(np.zeros((self.page_size, self.page_size, 4), np.uint8))
             self.textures.append(made)
         return self.textures[page]

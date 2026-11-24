@@ -19,7 +19,7 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace
+from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import rgba_image
@@ -62,7 +62,7 @@ def _array_texture(device: rhi.Device, images: list[np.ndarray]) -> rhi.Texture:
     """The pictures as the layers of one array texture, each with its mip levels."""
     size = images[0].shape[0]
     chains = [webgpuscene.mip_chain(image) for image in images]
-    made = device.create_texture(size, size, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST,
+    made = device.create_texture(size, size, 'rgba8unorm', TextureUsage.SAMPLED | TextureUsage.COPY_DST,
                                  layers=len(images), mip_levels=len(chains[0]))
     for layer, chain in enumerate(chains):
         for level, texels in enumerate(chain):
@@ -93,7 +93,7 @@ class _Ground:
 
     def _picture(self, texels: np.ndarray, format: str) -> rhi.Texture:
         height, width = texels.shape[:2]
-        made = self.device.create_texture(width, height, format, rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        made = self.device.create_texture(width, height, format, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         made.write(texels)
         return made
 
@@ -136,8 +136,8 @@ class _Mesh:
     """One patch's triangles on the device."""
 
     def __init__(self, device: rhi.Device, patch: ground.GroundPatch) -> None:
-        self.vertices = device.create_buffer(rhi.BufferUsage.VERTEX, data=patch.vertices)
-        self.indices = device.create_buffer(rhi.BufferUsage.INDEX, data=patch.indices)
+        self.vertices = device.create_buffer(BufferUsage.VERTEX, data=patch.vertices)
+        self.indices = device.create_buffer(BufferUsage.INDEX, data=patch.indices)
         self.count = len(patch.indices)
         self.source = (patch.vertices, patch.indices)
 
