@@ -155,7 +155,6 @@ class ProgramKit:
         self.delete_program = api.glDeleteProgram
         self.uniform_location = api.glGetUniformLocation
         self.attribute_location = api.glGetAttribLocation
-        self.dispatch_compute = api.glDispatchCompute
         self._masks: dict[MemoryBarrier, int] = {}
 
     def info_log(self, program: int) -> str:
@@ -182,6 +181,10 @@ class ProgramKit:
         api.glGetActiveUniformsiv(
             program, len(present), np.array([index for _name, index in present], np.uint32), api.GL_UNIFORM_OFFSET, offsets)
         return {name: int(offset) for (name, _index), offset in zip(present, offsets)}
+
+    def dispatch_compute(self, x: int, y: int = 1, z: int = 1) -> None:
+        """Run the compute program in use over ``x`` by ``y`` by ``z`` work groups."""
+        self.api.glDispatchCompute(x, y, z)
 
     def memory_barrier(self, barriers: MemoryBarrier) -> None:
         """Make what compute programs wrote visible to the commands ``barriers`` names."""
