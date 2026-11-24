@@ -295,6 +295,23 @@ def test_the_same_wall_is_left_undrawn_where_every_shape_is_a_record_and_where_n
         assert np.array_equal(image, plain), records
 
 
+def test_shapes_drawn_in_an_instanced_group_are_drawn_and_not_counted_as_left_out(core):
+    shared = _quad(z=-5.0, half=0.25)
+    shared.static = True
+    look = Appearance(material=PhysicalMaterial(baseColor=(0.2, 0.8, 0.2)))
+    group = [basenodes.Transform(translation=(x * 0.6 - 2.0, 0, 0), children=[
+        basenodes.Shape(geometry=shared, appearance=look)]) for x in range(8)]
+    wall = _shape(_quad(half=3.0), (0.8, 0.2, 0.2))
+    environment = {**ENVIRONMENT, 'OPENGLCONTEXT_INSTANCING': '1'}
+    with scene_context([basenodes.Viewpoint(position=(0, 0, 8)), wall, *group], size=(128, 96), environment=environment,
+                       temporalVisibility=True) as context:
+        for _ in range(14):
+            context.OnDraw(force=1)
+        stats = renderpass.FLAT.stats
+        assert stats.instances == 8
+        assert stats.skipped + stats.opaque == 1 and stats.skipped <= 1
+
+
 def test_shapes_of_geometry_that_is_not_static_are_all_drawn(core):
     image, opaque, skipped = _frames(True, static=False)
     plain, _, _ = _frames(False, static=False)

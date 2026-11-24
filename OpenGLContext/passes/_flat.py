@@ -1355,7 +1355,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 groups = selection.grouped(groups)
                 singles = selection.ordered(singles)
             if temporal is not None:
-                singles = temporal.keep(singles)
+                singles = self._leaveOut(temporal, singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1376,7 +1376,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
 
         if not getattr(self, 'instancing_enabled', False):
             if temporal is not None:
-                singles = temporal.keep(singles)
+                singles = self._leaveOut(temporal, singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1417,6 +1417,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 if queried is not None and ring is not None and not ring.begin(queried):
                     queried = None
                 if queried is not None:
+                    self.stats.tested += 1
                     waiting = self.uploads.deferred
                 if planned is not None and (found := planned[index]) is not None:
                     try:
@@ -3076,6 +3077,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 self.shaderRenderOpaque(toRender, id_map, skip=transmissive)
                 self.shaderRenderTransmissive(toRender, transmissive, id_map)
             finally:
+                self._tv_plan = None
                 if scattering:
                     self.endScatter()
             self.shaderRenderTransparent(toRender, id_map)

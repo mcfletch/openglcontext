@@ -37,7 +37,7 @@ class TemporalPlan(NamedTuple):
 
     frame: int
     ring: QueryRing
-    #: How many of the view's shapes the plan leaves undrawn
+    #: How many of the view's shapes the plan marks as left out; those drawn in an instanced group are drawn all the same
     left_out: int
 
     def leaves_out(self, record: Any) -> bool:
@@ -96,6 +96,12 @@ class TemporalVisibilityMixin(PassResources):
             renderoptions.env_number('OPENGLCONTEXT_TEMPORAL_FRAMES', 6, integer=True)))
         return VisibilityPolicy(period=max(2, period), retest=max(2, period))
 
+    def _leaveOut(self, plan: TemporalPlan, singles: list) -> list:
+        """The ``(index, record)`` pairs of `singles` the plan draws, with those it leaves out counted"""
+        kept = plan.keep(singles)
+        self.stats.skipped += len(singles) - len(kept)
+        return kept
+
     def _tvSelectable(self, frame: Any, toRender: Any, id_map: Any, shared: Any) -> bool:
         return (id_map is None and not shared and frame.part is None
                 and getattr(toRender, 'rows', None) is not None
@@ -151,9 +157,7 @@ class TemporalVisibilityMixin(PassResources):
                 states.append(state)
                 places.append(position)
         near = self._tvNear(toRender.rows, gathered, states, places, eye, policy) if states and not everything else None
-        left, tested = tracker.plan(policy, states, everything, near)
-        self.stats.skipped += left
-        self.stats.tested += tested
+        left, _tested = tracker.plan(policy, states, everything, near)
         return TemporalPlan(tracker.frame, ring, left)
 
     @staticmethod
