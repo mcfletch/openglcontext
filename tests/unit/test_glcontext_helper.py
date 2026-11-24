@@ -565,7 +565,7 @@ class TestWhetherAWindowlessContextCanBeHad:
 class TestPyOpenGLIsToldTheContext:
     """A window system names each context it makes current to PyOpenGL, and the test windows do the same."""
 
-    def test_a_window_is_bound_as_it_opens_and_forgotten_as_it_closes(self, monkeypatch):
+    def test_a_window_is_bound_as_it_opens_and_forgotten_as_it_closes(self, monkeypatch, desktop_gl):
         _require('core')
         backend = backends.for_api('gl')
         told = []
@@ -586,7 +586,7 @@ class TestPyOpenGLIsToldTheContext:
             assert handle
         assert told == [('bind', handle), ('forget', handle)]
 
-    def test_a_context_made_current_by_hand_is_bound(self, monkeypatch):
+    def test_a_context_made_current_by_hand_is_bound(self, monkeypatch, desktop_gl):
         _require('core')
         backend = backends.for_api('gl')
         told = []
