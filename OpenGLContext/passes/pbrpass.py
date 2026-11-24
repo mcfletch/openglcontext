@@ -38,7 +38,7 @@ from OpenGLContext.passes.shapedraw import ShapeDrawMixin
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
-    preprocess_shader,
+    preprocess_shader, _NOT_SET,
 )
 from OpenGLContext.scenegraph.materialextensions import extension_of
 from OpenGLContext.passes.scatter import (
@@ -1415,6 +1415,20 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if self._active_program not in (None, self.program):
             return
         self._set_uniform1i('hasVertexColor', 1 if enabled else 0, self.program)
+
+    def holdsPlainMeshState(self, has_colors: bool) -> bool:
+        """Whether the program already holds what an unskinned mesh without fog depths is drawn in
+
+        Skinning off, the vertex colour switch `has_colors` and no fog depths, which
+        :meth:`set_skinning`, :meth:`set_vertex_color` and :meth:`set_fog_depths` would set
+        and leave unchanged.
+        """
+        if not self.skinning_supported or self._active_program not in (None, self.program):
+            return False
+        held = self._uniform_value_cache.get(self.program)
+        return (held is not None and held.get('skinningEnabled', _NOT_SET) == 0
+                and held.get('hasVertexColor', _NOT_SET) == (1 if has_colors else 0)
+                and held.get('hasFogDepths', _NOT_SET) == 0)
 
     #: What :meth:`set_impostor` last set, and on which program.
     _impostor: tuple[Optional[int], int, bool] = (None, 0, True)

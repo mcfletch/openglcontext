@@ -196,6 +196,8 @@ class TestSetUniformCollapse(unittest.TestCase):
 
     def _prog(self):
         sp = VRML97ShaderProgram.__new__(VRML97ShaderProgram)
+        sp._uniform_value_cache = {}  # noqa: SLF001 a program made with __new__, or a private helper under test
+        sp.program = 1
         calls = []
         sp._set_uniform = lambda name, value, program, upload: calls.append(  # noqa: SLF001 a program made with __new__, or a private helper under test
             (name, value, program, upload))
@@ -209,6 +211,16 @@ class TestSetUniformCollapse(unittest.TestCase):
         self.assertIs(type(value), int)
         self.assertIs(upload, sp.setters.int)
         self.assertIsNone(program)
+
+    def test_an_int_or_float_the_cache_holds_is_not_passed_on(self) -> None:
+        sp, calls = self._prog()
+        sp._uniform_value_cache[1] = {'flag': 3, 'scale': 0.5}  # noqa: SLF001 a program made with __new__, or a private helper under test
+        sp._set_uniform1i('flag', 3.9)  # noqa: SLF001 a program made with __new__, or a private helper under test
+        sp._set_uniform1f('scale', 0.5)  # noqa: SLF001 as above
+        self.assertEqual(calls, [])
+        sp._set_uniform1i('flag', 4)  # noqa: SLF001 as above
+        sp._set_uniform1f('scale', 0.25)  # noqa: SLF001 as above
+        self.assertEqual([call[:2] for call in calls], [('flag', 4), ('scale', 0.25)])
 
     def test_vec_wrapper_normalizes_to_float_tuple(self) -> None:
         sp, calls = self._prog()

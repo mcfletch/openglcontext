@@ -1147,20 +1147,27 @@ class PBRMesh(x3d.X3DGeometryNode):
             self._resolve_skin_path(mode, sp)
         gpu = self._gpu(mode)      # re-uploads morph-deformed buffers if stale
         self._apply_draw_state(mode)
-        if sp is not None and hasattr(sp, 'set_skinning'):
-            # Every mesh says whether it is skinned, not only the skinned ones:
-            # the uniform outlives the draw that set it, and an unskinned shape
-            # after a figure would otherwise be posed by the figure's joints.
-            sp.set_skinning(self._skin_palette_base(mode))
+        shadow = getattr(mode, 'shadow_pass', False)
+        # A run of unskinned meshes without fog depths finds the program holding the state
+        # the three setters below would give it, which one question answers.
+        holds = getattr(sp, 'holdsPlainMeshState', None)
+        if (holds is None or shadow or self.fog_depths is not None
+                or (self.skin_on_gpu and (self._skin_matrices is not None or self._skin_from_gpu))
+                or not holds(self.colors is not None)):
+            if sp is not None and hasattr(sp, 'set_skinning'):
+                # Every mesh says whether it is skinned, not only the skinned ones:
+                # the uniform outlives the draw that set it, and an unskinned shape
+                # after a figure would otherwise be posed by the figure's joints.
+                sp.set_skinning(self._skin_palette_base(mode))
 
-        # Tell the shader whether this mesh carries per-vertex colors. Skipped in
-        # the shadow depth pass: the depth program has no such uniform (and is the
-        # bound program), so setting it would target the wrong program.
-        if not getattr(mode, 'shadow_pass', False):
-            if sp is not None and hasattr(sp, 'set_vertex_color'):
-                sp.set_vertex_color(self.colors is not None)
-            if sp is not None and hasattr(sp, 'set_fog_depths'):
-                sp.set_fog_depths(self, self.fog_depths)
+            # Tell the shader whether this mesh carries per-vertex colors. Skipped in
+            # the shadow depth pass: the depth program has no such uniform (and is the
+            # bound program), so setting it would target the wrong program.
+            if not shadow:
+                if sp is not None and hasattr(sp, 'set_vertex_color'):
+                    sp.set_vertex_color(self.colors is not None)
+                if sp is not None and hasattr(sp, 'set_fog_depths'):
+                    sp.set_fog_depths(self, self.fog_depths)
 
         self.checkInputs(gpu, sp, mode)
         gpu.draw(mode)
@@ -1394,7 +1401,7 @@ class PBRMesh(x3d.X3DGeometryNode):
         every figure's range and upload the lot in one go, which is one call
         rather than one a body.
         """
-        if not self.skin_on_gpu:
+        if not self.skin_on_gpu or (self._skin_matrices is None and not self._skin_from_gpu):
             return None
         from OpenGLContext.scenegraph.skinning import palette_for
         palette = palette_for(mode)

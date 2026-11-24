@@ -723,6 +723,34 @@ GPU wait than binding a buffer for each, because a uniform set for each draw cos
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
 
+.. _draw-cost:
+
+Work per Shape
+--------------
+
+A frame of several hundred shapes spends most of its main-thread time in Python, so what each shape costs is
+counted in Python function calls and held to a budget (``tests/unit/test_python_calls_per_shape.py``). One more
+opaque shape adds, with shadows off, instancing off and a scene of unchanging appearances:
+
+- 25 calls to a frame whose camera has not moved: the record of the shape is drawn from, compared with what the program
+  holds, and a call is made for each difference (:ref:`shape-records`). Budget 29.
+- 32 calls to a frame whose camera has moved: the records, the order and the draws are made again from the walk's
+  columns and the state each shape holds. Budget 37.
+- 53 calls to a frame whose shapes are drawn through ``Shape.Render``, which is the case for every shape of a frame with
+  zones, scoped lights, local fog, clip planes, a baked light grid or picking, and for a shape that is not one mesh. A
+  frame of that kind with none of them in play, and a draw that is not picking, asks the pass for none of them.
+  Budget 62.
+
+The first two do not depend on what else the scene holds. A renderable that is no shape (a grid, a splat cloud, a
+volume) and has no appearance or geometry is *neutral* (:ref:`shape-state`), and a scene with one has the same cost for
+its shapes as a scene without; the same scene with a grid cost 46 and 51 calls a shape where its shapes alone cost 25
+and 34, because the walk, the order, the casters, the scan for glass and the grouping each fell back to asking every
+record.
+
+Where an answer is asked of every shape of a frame, it is asked once for each appearance (``rendermodes.mode_memo``
+answers whether an appearance names a blend or depth mode) or once for each record (the draw order asks each record its
+program once). ``tests/unit/test_frame_cost_order.py`` counts both.
+
 .. _temporal-visibility:
 
 Temporal Visibility

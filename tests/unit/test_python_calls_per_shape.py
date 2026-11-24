@@ -26,11 +26,11 @@ from tests.unit.test_depth_prepass import _quad
 
 ENVIRONMENT = {'OPENGLCONTEXT_RENDERER': 'pbr', 'OPENGLCONTEXT_DEPTH_PREPASS': '0', 'OPENGLCONTEXT_INSTANCING': '0'}
 
-#: Calls one more shape adds, by what the frame is. The counts are 25, 32 and 86; the budgets are about
+#: Calls one more shape adds, by what the frame is. The counts are 25, 32 and 53; the budgets are about
 #: a seventh above them, and a change that puts a per-shape question back into a frame is more than that.
 STILL_BUDGET = 29
 MOVING_BUDGET = 37
-RENDER_BUDGET = 99
+RENDER_BUDGET = 62
 
 
 @pytest.fixture

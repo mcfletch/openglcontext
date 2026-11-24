@@ -1410,6 +1410,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         mirrored = bool(getattr(self, 'mirroredDraw', False))
         reflecting = bool(self._reflection_lookups)
         ring = temporal.ring if temporal is not None else None
+        idle = self.shapeStateIdle(picking=id_map is not None)
         try:
             for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
@@ -1466,8 +1467,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 # persistent map is maintained by _objectIdFor, not rebuilt here).
                 # A non-pickable shape masks the id attachment instead, reading
                 # through to whatever is behind it.
-                masked = self._writeShapeId(shader, path, node, prog, id_map)
-                if not own:
+                masked = self._writeShapeId(shader, path, node, prog, id_map) if id_map is not None else False
+                if not own and not idle:
                     self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
                     self.applyPlanarReflection(shader, record, prog)
@@ -1482,7 +1483,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 finally:
                     if queried is not None and ring is not None:
                         ring.end(keep=self.uploads.deferred == waiting)
-                    self._restoreShapeId(masked)
+                    if masked:
+                        self._restoreShapeId(masked)
         finally:
             if replaying:
                 planner.end_planned()
@@ -1699,6 +1701,22 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         apply = getattr(self.shader_program, 'set_light_grid', None)
         if apply is not None and self._lightGrid is None:
             apply()
+
+    def shapeStateIdle(self, picking: bool = False) -> bool:
+        """Whether the draws that follow set no state of their own for each shape.
+
+        The light grid, the zones, the scoped lights, the clip planes, the local fog
+        and the planar reflections each hand a draw what reaches that shape. With none
+        of them in the frame, and the program holding the state a draw with none of
+        them leaves, a draw has nothing to hand over and the loop does not ask.
+        ``picking`` is a pass writing object ids, which every draw sets.
+        """
+        return not (
+            picking or self._lightGrid is not None or self._zones or self.lightScopes
+            or self.clipPlanes or self._clipApplied
+            or self.localFogs or self._localFogApplied is not None
+            or self._reflection_lookups or self._reflection_applied is not None
+            or self._lightsOffApplied != 0)
 
     def applyLightGrid(self, shader: Any, node: Any, tmatrix: Any,
                        bvolume: Any, program: Any = None) -> None:
