@@ -237,7 +237,8 @@ class WalkedPath( NamedTuple ):
     volume: Any
     bounded: bool
     drawing: bool
-    #: Whether the entry is read again from the matrix and the volume alone.
+    #: Whether the entry is read again from the matrix and the volume alone. A neutral node has no state, and its
+    #: entry is kept while its volume is the one it had.
     kept: bool
     #: The corners ``volume`` answered, which it answers as the same object until its extent changes.
     corners: Any
@@ -249,7 +250,7 @@ class WalkedPath( NamedTuple ):
 
     def unchanged( self ) -> bool:
         """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
-        if not self.kept or shapestate.state_of( self.node ) is not self.state:
+        if not self.kept or (self.state is not None and shapestate.state_of( self.node ) is not self.state):
             return False
         volume = boundingvolume.getCachedVolume( self.node )
         if volume is not self.volume:
@@ -2137,7 +2138,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
         """
         walked = getattr( toRender, 'walked', None )
-        if walked is None or not shapestate.all_shapes( toRender ):
+        if walked is None or not shapestate.all_columnar( toRender ):
             return None
         looks = walked.derive( 'looks', functools.partial( self._looksOf, walked ) )
         if looks is None:
@@ -2561,6 +2562,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         if state is not None and shapestate.sorts_by_state( node ):
             fixed = state.sort_fixed if state.sort_fixed is not None else (
                 shapestate.BY_VIEW if state.by_view else None )
+        elif shapestate.neutral( node ):
+            fixed = getattr( node, 'fixedSortKey', None )
         if nothing:
             return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
         if origin is not None:
@@ -2581,7 +2584,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             points[index] = corners
         # Only a shape drawn from its own coordinates with a volume it holds is read again from its
         # matrix: a volume that is asked for each frame answers for the frame.
-        kept = stateful and origin is None and not nothing and boundingvolume.getCachedVolume( node ) is volume
+        kept = ((stateful or shapestate.neutral( node )) and origin is None and not nothing
+                and boundingvolume.getCachedVolume( node ) is volume)
         return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state, fixed )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:

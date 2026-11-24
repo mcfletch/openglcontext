@@ -451,6 +451,16 @@ image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the
 read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
 may answer differently: equal values at two moments mean the states held are the same.
 
+A node that is drawn by the pass and is no shape, such as the grid of a multi-view editor, a splat cloud or a
+volume, has no state. One with no ``appearance`` and no ``geometry`` is *neutral*
+(``shapestate.neutral``): nothing the pass orders, batches, blends or lets through light by is in it, so the stages
+below treat it as a shape whose look is no appearance at all, and a scene holding one keeps its walk, its order,
+its groups and its scan for glass. Its volume is kept by the walk while it answers the same volume object, and a
+node whose sort key never changes names it as ``fixedSortKey``, which keeps the records of a still scene. What it
+says about itself each time is asked of the node: whether it casts a shadow. A node with an appearance or a
+geometry that is no shape, and a node whose volume is made again for each frame (a particle emitter, whose box
+covers its living particles), is drawn through the stages' own per-record answers.
+
 Four things in a frame use it:
 
 - The instance grouping. ``FlatPass.classifier()`` answers a shape's batch key and whether it can be drawn

@@ -314,9 +314,15 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         The walk holds whether each path's shape casts, so a record set made from it asks no shape.
         """
         walked = getattr(toRender, 'walked', None)
-        if walked is None or not shapestate.all_shapes(toRender):
+        if walked is None or not shapestate.all_columnar(toRender):
             return [r for r in toRender if casts_shadow(r[5])]
         casts = walked.derive('casts', lambda: np.array([casts_shadow(node) for node in walked.nodes], dtype=bool))
+        loose = walked.derive('neutral', lambda: [at for at, node in enumerate(walked.nodes) if shapestate.neutral(node)])
+        if loose:
+            # A neutral node says for itself each time, as no state holds its answer.
+            casts = casts.copy()
+            for at in loose:
+                casts[at] = casts_shadow(walked.nodes[at])
         if casts.all():
             return list(toRender)
         rows = cast(Any, toRender).rows      # a record set that has a walk has its rows in it
@@ -360,12 +366,13 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         """The camera-visible records that cast a shadow, and their world points for fitting the cascades
 
         Held with a set of records that is held (:class:`~OpenGLContext.passes._flat.RenderSet`)
-        while every record is a shape, whose answer is its state's.
+        while every record is a shape, whose answer is its state's; a neutral node says each time
+        whether it casts a shadow.
         """
         def work() -> tuple[list, Optional[np.ndarray]]:
             casting = self._castingRecords(toRender)
             return casting, (self._occluderPoints(casting) if casting else None)
-        found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work)
+        found: tuple[list, Optional[np.ndarray]] = shapestate.derived(toRender, 'shadow casters', work, neutral_nodes=False)
         return found
 
     def bindShadowUniforms(self, fitted: bool = True) -> None:
