@@ -325,6 +325,17 @@ OpenGLContext/
 │   ├── shapedraw.py  # A shape's draw in the lit pass, kept while nothing it
 │   │                 # was made from changes, and drawn by comparing it with
 │   │                 # the draw before -- docs/renderpasses.rst#shape-records
+│   ├── selfdraw.py   # The draw of a shape whose geometry draws itself (points,
+│   │                 # lines): resolved once, replayed while nothing it was
+│   │                 # made from changes -- docs/renderpasses.rst#shape-records
+│   ├── textdraw.py   # A Text node drawn from a record: its layout and quads kept
+│   │                 # until the text, style or size on screen changes
+│   │                 # -- docs/renderpasses.rst#shape-records
+│   ├── pathanswers.py # What a pass works out for a path, found by the path's
+│   │                 # identity and held weakly -- no GL
+│   ├── shadowcascades.py # How many cascades a directional light has in a frame,
+│   │                 # from the frame rate; the GL and WebGPU passes count with
+│   │                 # it -- no GL
 │   ├── variantdraw.py # An opaque run drawn with a lit program for each
 │   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe
@@ -438,6 +449,8 @@ OpenGLContext/
 │   │                 # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
 │   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
 │   │                 # instances and shaders/splats.wgsl -- docs/renderapi.rst#webgpu-splats
+│   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
+│   │                 # frame, drawn as instanced groups -- no device
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
 │                     # -- docs/renderapi.rst#webgpu-overlay
@@ -699,6 +712,8 @@ OpenGLContext/
 ├── testing/          # The shipped test machinery conftest.py imports
 │   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
 │   │                 # its calls -- docs/testing.rst#audio-testing-calls
+│   ├── esreadback.py # RGB glReadPixels answered on an ES run of the suite, for
+│   │                 # the tests that read RGB; the engine does not call it
 │   └── desktopgl.py  # The guard that refuses desktop OpenGL imports in an ES
 │                     # process, and the child process that runs under it
 │                     # -- docs/testing.rst#testing-es-only
@@ -739,6 +754,8 @@ OpenGLContext/
 │   │                 # surface -- docs/renderapi.rst#webgpu-window
 │   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
 │                     # keeping it configured: a plain object over rhi.Surface, no device
+├── apioption.py      # The --api option: add_api_argument, apply_api and the
+│                     # definition fields that name the graphics API -- docs/viewer.rst
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
@@ -865,8 +882,12 @@ def _render_shader(self, mode):
     mesh.delete()
 ```
 
-`render.draws` is the only way geometry draws; it names no graphics API, and the
-GL, GLES and WebGPU backends each answer it (docs/renderapi.rst#draws).
+`render.draws` is the only way geometry draws on the GL family; it names no
+graphics API, and the GL and GLES backends answer its module-level verbs on the
+current backend (docs/renderapi.rst#draws). A WebGPU draw is recorded into a
+render pass: `Backend.draws(encoder)` of the `webgpu` backend returns the same verbs
+over that pass (`backends/webgpu/draws.py`), and `render.backend.current_gl()`
+raises for it.
 
 ### Shader Programs
 
