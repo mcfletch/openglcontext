@@ -579,7 +579,7 @@ def open_with_canvas(monkeypatch):
     monkeypatch.setattr(glfwsystem, 'glfw', fake)
     monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: Canvas(fake.calls)))
     monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
-                        staticmethod(lambda device, info, canvas: FakeSurface(device, formats=('bgra8unorm',))))
+                        staticmethod(lambda device, info, canvas: FakeSurface(device, formats=(TextureFormat.BGRA8_UNORM,))))
     context = StubContext()
     system = webgpuwindow.WebGPUGLFWWindowSystem(context)
     context.system = system
