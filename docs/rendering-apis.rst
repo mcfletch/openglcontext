@@ -179,9 +179,11 @@ Limits that matter when choosing:
 - A WebGPU frame draws the shapes whose geometry offers ``meshArrays()``, lines,
   points, text and the layers that have a WGSL renderer. A layer that makes GL
   objects of its own and has no renderer yet is skipped.
-- The compute skeleton (``OPENGLCONTEXT_GPU_SKELETON``) runs on desktop OpenGL
-  and OpenGL ES 3.1. WebGPU poses figures from the matrices the mixer computes on
-  the CPU, which are the same pose to single precision.
+- The compute skeleton (``OPENGLCONTEXT_GPU_SKELETON``) runs on desktop OpenGL,
+  OpenGL ES 3.1 and WebGPU. On WebGPU it is three WGSL compute dispatches
+  (``character/webgpuskeleton.py``) that write the joint palettes into the
+  device's storage buffer. A device that allows fewer than ten storage buffers
+  to a compute stage blends clips on the CPU and composes on the device.
 - WebGPU lines are one pixel wide.
 - On wgpu's OpenGL backend a surface with texture layers draws as its material, soft spot
   shadows filter over a fixed radius, a volume is not stopped by opaque surfaces and a
@@ -196,88 +198,92 @@ with the rule it follows, and each place OpenGL ES differs.
 Speed
 -----
 
-The timings below are from one machine, a Radeon 8060S through Mesa, 1280 by 720.
-GL and ES frames are drawn through EGL; WebGPU frames through RADV.
+The timings below are from one machine, a Radeon 8060S through Mesa, at 1280 by
+720. GL frames are drawn through offscreen EGL and WebGPU frames through RADV
+(Vulkan). The runs alternate between the APIs under a lock, with the GPU idle
+before each.
 
 CPU time of one frame is the time ``OnDraw`` takes to return, which is the time
-Python spends walking the scene and issuing draws. A scene of 150 spheres
-and a floor, drawn with no shadows:
+Python spends walking the scene and issuing draws. The wait is the rest of the
+frame until the GPU is done. The scene is 150 spheres and a floor with a still
+camera:
 
 .. list-table::
    :header-rows: 1
-   :widths: 40 20 20
-
-   * - Scene
-     - ``gl``
-     - ``webgpu``
-   * - 150 spheres and a floor, CPU time of a frame
-     - 1.53 ms
-     - 1.20 ms
-
-Desktop OpenGL frames were 2 to 3 times cheaper on the CPU once each shape's
-draw state was kept between frames and the uniforms moved into blocks: 150
-spheres took 4.35 ms before and 1.53 ms after, 500 mixed shapes 15.72 ms before
-and 5.34 ms after, and 1500 spheres 34.46 ms before and 10.70 ms after.
-
-The time to finish a frame, with the GPU idle before it, for spheres of one
-radius and a floor under a sun (the shadow scenes use two 2048 pixel cascades):
-
-.. list-table::
-   :header-rows: 1
-   :widths: 50 16 16
-
-   * - Scene
-     - ``gl``
-     - ``webgpu``
-   * - 150 spheres, no shadows
-     - 4.95 ms
-     - 1.14 ms
-   * - 150 spheres, sun shadow
-     - 8.42 ms
-     - 3.13 ms
-   * - 1500 spheres, no shadows
-     - 49.73 ms
-     - 9.84 ms
-   * - 1500 spheres, sun shadow
-     - 65.06 ms
-     - 24.96 ms
-
-Those frame times were taken before desktop OpenGL's per-shape cache and
-uniform blocks, so the ``gl`` column is the older figure. OpenGL ES and desktop
-OpenGL match on the same scene: 150 spheres with shadows took 12.3 ms on both.
-
-WebGPU reaches the GPU through Vulkan or through wgpu's own OpenGL backend, and the two cost about the same on the CPU. The
-CPU time of ``OnDraw`` and the wait for the GPU after it, for 150 spheres and a floor under a sun at 1280 by 720, on the
-Radeon 8060S (the median of three alternating runs, each taken with the GPU idle):
-
-.. list-table::
-   :header-rows: 1
-   :widths: 34 22 22 22
+   :widths: 40 30 30
 
    * - Scene (CPU ms, then GPU wait ms)
      - ``gl``
      - ``webgpu`` on Vulkan (RADV)
-     - ``webgpu`` on the OpenGL backend (radeonsi)
    * - no shadows
-     - 1.59, 0.41
-     - 0.80, 0.16
-     - 0.91, 0.17
-   * - sun shadow, two 2048 pixel cascades
-     - 4.33, 2.38
-     - 1.76, 0.66
-     - 2.15, 1.73
-   * - 3000 points, 200 lines and five texts
-     - 3.28, 1.03
-     - 1.08, 0.19
-     - 1.22, 0.41
+     - 0.65, 0.18
+     - 0.76 to 0.82, 0.14 to 0.17
+   * - sun shadow
+     - 0.86 to 0.88, 0.26 to 0.55
+     - 1.56 to 1.58, 0.55 to 1.35
+   * - points, lines, text
+     - 0.89 to 1.26, 0.26 to 0.46
+     - 1.07 to 1.08, 0.17
    * - bloom
-     - 2.49, 1.31
-     - 1.14, 0.38
-     - 1.31, 0.34
+     - 0.80 to 0.86, 0.32 to 0.54
+     - 1.13 to 1.14, 0.35 to 0.50
 
-On the CPU the OpenGL backend is 13 to 22% above Vulkan and desktop GL is 2.0 to 3.0 times Vulkan, so the difference between ``gl``
-and ``webgpu`` is in the passes and not in the API under them. The GPU wait is within 0.25 ms of Vulkan's in three scenes and
-2.6 times it with shadows.
+With a moving camera the sun shadow scene waits 1.85 ms for the GPU on WebGPU
+against 0.70 ms on ``gl``, and the points, lines and text scene costs 1.29 ms of
+CPU on ``gl`` against 1.07 ms.
+
+Frame time to the end of the GPU's work, for other scenes with a still camera
+(the median frame in ms over five alternating runs; the figure for the figures
+is the update and the draw together):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 16 16 18
+
+   * - Scene
+     - ``gl``
+     - ``webgpu``
+     - ``gl`` over ``webgpu``
+   * - terrain, 4 layers
+     - 0.71
+     - 0.57
+     - 1.25
+   * - terrain, 4 layers, sun shadow
+     - 0.89
+     - 1.18
+     - 0.76
+   * - vegetation, 3,000 trees
+     - 0.79
+     - 0.81
+     - 0.97
+   * - vegetation, 3,000 trees, sun shadow
+     - 1.01
+     - 1.62
+     - 0.62
+   * - volume, maximum projection
+     - 1.53
+     - 0.93
+     - 1.65
+   * - water, river
+     - 3.39
+     - 1.53
+     - 2.22
+   * - water, lake to the horizon
+     - 4.71
+     - 1.64
+     - 2.87
+   * - splats, 200,000
+     - 40.23
+     - 35.92
+     - 1.12
+   * - 1000 skinned figures, GPU skeleton
+     - 15.2
+     - 30.7
+     - 0.49
+
+In the scenes measured, WebGPU is slower than ``gl`` under a sun shadow and for
+crowds of skinned figures, and about as fast for vegetation and the overlay. It
+is faster for terrain without shadows, volumes, water and splats.
 
 Speed depends on the driver, the scene and the machine, and these tables are
 numbers for one of each. The ``CAPTURE_STATS`` line of ``oglc-view --capture``
@@ -289,7 +295,7 @@ Platforms
 Linux is the platform this has been run on.
 
 - ``gl`` is the established path on Linux, Windows and macOS. The tables on this
-  page are from Linux with Mesa (llvmpipe and radeonsi).
+  page are from Linux with Mesa (RADV and radeonsi).
 - ``gles`` has been run on Linux through EGL on Mesa, with llvmpipe and a
   Radeon, offscreen and in a GLFW window on Wayland. A platform whose only GL library is OpenGL ES, such as ANGLE on
   Windows, has not been run.

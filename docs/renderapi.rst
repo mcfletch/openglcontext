@@ -1204,124 +1204,34 @@ What a frame costs on each API
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 CPU is the time ``OnDraw`` takes to return and wait is the time the GPU takes after that, in milliseconds. The scene is 150 spheres of ten
-colours and a floor under a sun, 1280 by 720, drawn offscreen on a Radeon 8060S (Mesa 25.2.8, RADV and radeonsi), each figure the median of three
-runs alternated with the others under the bench lock. "Shadows" has two cascades, "extras" adds 3000 points, 200 line segments and
-five lines of text, and "bloom" turns the glow on. The engine's GL passes keep what a frame works out while its inputs are the same
+colours and a floor under a sun with a still camera, 1280 by 720, drawn offscreen on a Radeon 8060S (RADV for WebGPU), each figure the range of three
+runs alternated with the other API under the bench lock with the GPU quiet. "Shadows" has two cascades, "extras" adds 3000 points, 200 line segments
+and five lines of text, and "bloom" turns the glow on. The engine's GL passes keep what a frame works out while its inputs are the same
 (:doc:`renderpasses`), so a still camera and a camera that moves every frame are measured apart.
 
-.. list-table:: A still camera
+.. list-table:: A still camera (CPU, wait)
    :header-rows: 1
 
    * - Scene
-     - GL before
-     - GL now
+     - GL
      - WebGPU on Vulkan
-     - WebGPU on OpenGL
    * - no shadows
-     - 1.65, 0.48
-     - 0.64, 0.19
-     - 0.57, 0.17
-     - 0.94, 0.27
+     - 0.65, 0.18
+     - 0.76 to 0.82, 0.14 to 0.17
    * - sun shadow
-     - 4.25, 2.10
-     - 0.80, 0.49
-     - 0.60, 0.21
-     - 2.45, 1.52
+     - 0.86 to 0.88, 0.26 to 0.55
+     - 1.56 to 1.58, 0.55 to 1.35
    * - points, lines, text
-     - 2.61, 1.03
-     - 1.19, 0.42
-     - 1.08, 0.17
-     - 1.26, 0.28
+     - 0.89 to 1.26, 0.26 to 0.46
+     - 1.07 to 1.08, 0.17
    * - bloom
-     - 2.05, 1.30
-     - 0.83, 0.37
-     - 1.09, 0.33
-     - 1.42, 0.50
+     - 0.80 to 0.86, 0.32 to 0.54
+     - 1.13 to 1.14, 0.35 to 0.50
 
-.. list-table:: A camera that moves every frame
-   :header-rows: 1
+With a camera that moves every frame, the sun shadow scene waits 1.85 ms for the GPU on WebGPU against 0.70 ms on GL, because the lit pass reads
+maps drawn that frame, and the points, lines and text scene costs 1.29 ms of CPU on GL against 1.07 ms on WebGPU.
 
-   * - Scene
-     - GL before
-     - GL now
-     - WebGPU on Vulkan
-     - WebGPU on OpenGL
-   * - no shadows
-     - 1.40, 0.30
-     - 0.84, 0.23
-     - 0.64, 0.10
-     - 1.24, 0.22
-   * - sun shadow
-     - 3.93, 2.01
-     - 1.85, 1.58
-     - 1.19, 0.18
-     - 1.94, 1.57
-   * - points, lines, text
-     - 2.32, 1.13
-     - 1.49, 0.56
-     - 1.07, 0.18
-     - 1.21, 0.31
-   * - bloom
-     - 1.69, 0.55
-     - 1.03, 0.59
-     - 1.14, 0.37
-     - 1.27, 0.36
-
-The "WebGPU on Vulkan" figures of "no shadows" and "sun shadow" are the median of 4 (still) and 3 (moving) runs alternated with GL, in the same scene, with the shadow maps kept between frames and shapes that draw alike drawn from columns (:ref:`webgpu-crowd-columns`); the camera of the moving rows is placed through the view platform. In those runs GL took 0.91, 0.32 (no shadows) and 1.22, 0.55 (sun shadow) with a still camera and 0.64, 0.07 and 1.71, 0.16 with a moving one.
-
-What is left, by measurement:
-
-- The GL wait varies from process to process by 0.2 to 0.4 ms in the scenes that issue many calls (the three runs of "points, lines, text" waited 0.35, 0.57
-  and 0.72 ms; WebGPU's waited 0.16 to 0.17). With Mesa's threaded GL dispatch off (``mesa_glthread=false``) the same scenes wait the same, so the dispatch thread is not the cause.
-  GL timer queries put the GPU time of the frame at 0.10, 0.14 and 0.20 ms (no shadows, points lines and text, bloom) where WebGPU's timestamps
-  say 0.09, 0.10 and 0.26.
-- A moving camera over shadows waits 1.6 to 2.5 ms on GL and 1.1 to 1.6 ms through wgpu's OpenGL backend, which is the same driver and
-  none of the engine's code, against 0.4 to 0.9 ms on Vulkan. GL timer queries put 0.27 ms of the engine's GPU time in the two depth
-  passes and 0.5 to 0.6 ms in the lit pass that reads them, where WebGPU's timestamps put the whole frame at 0.23 ms. A still camera leaves the maps as
-  they were, and the lit pass then takes 0.06 ms more than without shadows.
-- A shape drawn on its own, as every shape is with ``instancing`` off or when its geometry has no twin, is drawn from its record
-  (:ref:`shape-records`): 5 microseconds a frame at 1500 shapes with a still camera and 6 with a moving one, and 68 Python calls and 5 GL calls a shape
-  where it was 607 and 7. 150 spheres take 1.20 ms, 500 take 2.80 and 1500 take 7.47, against 1.5, 3.8 and 11.2 for WebGPU. A mesh of its own, a box and an
-  extrusion draw alike, and a camera that moves every frame adds 12 to 20 per cent.
-- A moving camera over shadows takes 1.85 ms of CPU against 1.19 for WebGPU. The GPU timer puts the depth passes at 0.18 ms and the lit pass
-  at 0.65 to 0.88 ms where the maps have just been drawn, and 0.16 ms where they have not. A depth array costs a full clear of each layer (0.033 ms
-  for 2048 by 2048) where a 2D depth texture takes 0.006, and a driver works over every layer of the array it samples; the array holds the
-  layers its lights use. The wait after the frame stays at 1.6 to 1.8 ms.
-- "Points, lines, text" spends 0.30 ms of its 1.19 on five lines of text, which are set up from their records and then lay themselves out.
-
-.. list-table:: Spheres and a floor, no shadows, GL before and now against WebGPU on Vulkan with a still camera (CPU, wait)
-   :header-rows: 1
-
-   * - Shapes
-     - Instanced, before
-     - Instanced, now
-     - Instanced, WebGPU
-     - Each drawn alone, before
-     - Each drawn alone, now
-     - Each drawn alone, WebGPU
-   * - 150
-     - 1.84, 0.39
-     - 0.93, 0.16
-     - 0.79, 0.12
-     - 9.30, 0.65
-     - 1.20, 0.28
-     - 1.51, 0.46
-   * - 500
-     - 4.72, 0.93
-     - 1.59, 0.52
-     - 1.43, 0.15
-     - 32.40, 0.62
-     - 2.80, 0.30
-     - 3.80, 0.68
-   * - 1500
-     - 14.32, 1.76
-     - 3.75, 1.80
-     - 3.93, 1.01
-     - 104.11, 0.50
-     - 7.47, 0.14
-     - 13.81, 0.89
-
-A still frame of the 150-sphere scene makes 25 GL calls without shadows, 32 with a sun's shadow (69 before) and 111 with bloom;
+A still frame of the 150-sphere scene makes 25 GL calls without shadows, 32 with a sun's shadow and 111 with bloom;
 ``tests/unit/test_frame_cost_calls.py`` holds each to a bound.
 
 .. _webgpu-material-maps:
