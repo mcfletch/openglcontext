@@ -5,7 +5,9 @@ pointer, wheel, focus, resize and close callbacks are those of :class:`~OpenGLCo
 unchanged.  What it draws into is the colour and depth target of :class:`~OpenGLContext.windowsystem.webgpu.WebGPUTargets`, at
 the size of the window's framebuffer; the swap copies the colour target into the window's surface
 (:class:`~OpenGLContext.windowsystem.webgpupresent.Presenter`) and presents it.  The device is chosen
-as for the offscreen window system (``OPENGLCONTEXT_WEBGPU_ADAPTER``).
+as for the offscreen window system (``OPENGLCONTEXT_WEBGPU_ADAPTER``), and the adapter must be able to
+present to the window: where it cannot, ``open`` raises ``DeviceUnavailable`` naming the adapters that can,
+because wgpu aborts the process when a surface is configured for one that cannot.
 
 A definition asks for it with ``Context(api='webgpu', windowsystem='glfw')``.  The surface and the
 presenter are made on the window system's first :meth:`open`, so a program with no display cannot open
@@ -27,7 +29,7 @@ from typing import Any, ClassVar, Optional
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-from OpenGLContext.renderapi.webgpu.surface import WgpuSurface
+from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context
 from OpenGLContext.windowsystem import webgpupresent
 from OpenGLContext.windowsystem.base import SharedContext, wantsVSync
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
@@ -56,8 +58,14 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
     apis = frozenset(['webgpu'])
     offscreen = False
     drawsWithGL: ClassVar[bool] = False
+    #: ``glfw.terminate()`` closes the Wayland connection (``wl_display_disconnect``), and after Mesa's Vulkan
+    #: window-system layer has presented to a surface of it, libwayland faults in that call on most runs.  The
+    #: process ending closes the connection instead.
+    terminatesGLFW: ClassVar[bool] = False
 
-    #: Makes the surface of a window; a test gives it one made of an offscreen texture.
+    #: Makes the canvas context of a window from its ``present_info``; a test gives it one that answers None, which asks no adapter check.
+    canvasFactory: ClassVar[Any] = staticmethod(canvas_context)
+    #: Makes the surface of a window on a device, from ``(device, present_info, canvas)``; a test gives it one made of an offscreen texture.
     surfaceFactory: ClassVar[Any] = WgpuSurface
     presenter: Optional[webgpupresent.Presenter] = None
 
@@ -84,6 +92,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
             raise RuntimeError('Failed to create a GLFW window')
         self.window = window
         try:
+            self.canvas = self.canvasFactory(webgpupresent.present_info(glfw, window))
             self.makeDevice(definition.webgpuAdapter)
             self.makeTargets(*self.drawableSize())
             self.bindDevice()
@@ -95,12 +104,12 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
     def bindDevice(self) -> None:
         """The surface of the window on the device, a presenter for it, and the surface configured at the size of the targets."""
         assert self.device is not None
-        surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, self.window))
+        surface = self.surfaceFactory(self.device, webgpupresent.present_info(glfw, self.window), self.canvas)
         self.presenter = webgpupresent.Presenter(self.device, surface, COLOR_FORMAT, wantsVSync(self.definition))
         self.presenter.configure(self.size)
 
     def replaceDevice(self) -> Optional[WebGPUDevice]:
-        """A new device, with a surface of the window made again for it."""
+        """A new device on an adapter that can present to the window's canvas, with a surface made again for it."""
         presenter, self.presenter = self.presenter, None
         if presenter is not None:
             presenter.close()
@@ -116,6 +125,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         if presenter is not None:
             presenter.close()
         self.closeDevice()
+        self.canvas = None
         super().abandon()
 
     def sharedContext(self) -> Optional[SharedContext]:

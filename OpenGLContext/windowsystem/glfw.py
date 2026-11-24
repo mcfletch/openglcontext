@@ -217,6 +217,8 @@ class GLFWWindowSystem(WindowSystem):
     #: placed this window and should choose.
     windowedGeometry: tuple[Optional[int], Optional[int], int, int] = (
         None, None, 300, 300)
+    #: Whether the main loop's end calls ``glfw.terminate()``, which closes the platform's connection to the display.
+    terminatesGLFW: ClassVar[bool] = True
     #: The GLFW cursors this window has made, by name, until it is released.
     _cursors: Optional[dict[str, Any]] = None
     #: What one click of this platform's wheel reports, learned from what
@@ -489,7 +491,8 @@ class GLFWWindowSystem(WindowSystem):
         try:
             return super().mainLoop()
         finally:
-            glfw.terminate()
+            if self.terminatesGLFW:
+                glfw.terminate()
 
     # -- keyboard -----------------------------------------------------------
 

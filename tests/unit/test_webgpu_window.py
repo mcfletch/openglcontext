@@ -90,8 +90,14 @@ class StubContext:
         self.resized = []
         self.system = None
 
+    loopTrace = None
+    deferRedraw = False
+
     def getApplicationName(self):
         return 'a test'
+
+    def closeJournals(self, reason):
+        pass
 
     def OnResize(self, width, height):
         self.resized.append((width, height))
@@ -113,7 +119,7 @@ def opened(monkeypatch):
     fake = FakeGLFW()
     surfaces = []
 
-    def make_surface(device, info):
+    def make_surface(device, info, canvas):
         made = FakeSurface(device, formats=('bgra8unorm',))
         made.info = info
         surfaces.append(made)
@@ -121,6 +127,7 @@ def opened(monkeypatch):
 
     monkeypatch.setattr(webgpuwindow, 'glfw', fake)
     monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
     monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory', staticmethod(make_surface))
     context = StubContext()
     system = webgpuwindow.WebGPUGLFWWindowSystem(context)
@@ -213,8 +220,9 @@ def test_a_display_that_scales_gives_a_framebuffer_larger_than_the_window(monkey
     fake.framebuffer = (64, 48)
     monkeypatch.setattr(webgpuwindow, 'glfw', fake)
     monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
     monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
-                        staticmethod(lambda device, info: FakeSurface(device)))
+                        staticmethod(lambda device, info, canvas: FakeSurface(device)))
     context = StubContext()
     system = webgpuwindow.WebGPUGLFWWindowSystem(context)
     system.open(ContextDefinition(api='webgpu', size=(32, 24), vsync=True))
@@ -334,12 +342,13 @@ def test_a_surface_that_cannot_be_made_gives_the_window_and_the_device_back(monk
     from OpenGLContext.windowsystem import glfw as glfwsystem
     from OpenGLContext.windowsystem import webgpuwindow
 
-    def refuse(device, info):
+    def refuse(device, info, canvas):
         raise RuntimeError('no surface')
 
     fake = FakeGLFW()
     monkeypatch.setattr(webgpuwindow, 'glfw', fake)
     monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: None))
     monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory', staticmethod(refuse))
     system = webgpuwindow.WebGPUGLFWWindowSystem(StubContext())
     with pytest.raises(RuntimeError, match='no surface'):
@@ -393,3 +402,111 @@ def test_where_no_device_can_be_made_after_the_loss_the_window_is_given_back(ope
     assert not system.isOpen()
     assert surface.closed
     assert fake.destroyed == ['the-window']
+
+
+def refusing_window(monkeypatch, request):
+    """A window system over the stand-in GLFW, with a canvas that wgpu is asked about through ``request``; the surfaces it makes are listed."""
+    from OpenGLContext.renderapi.webgpu import presentable
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    fake = FakeGLFW()
+    surfaces = []
+
+    def make_surface(device, info, canvas):
+        made = FakeSurface(device, formats=('bgra8unorm',))
+        surfaces.append(made)
+        return made
+
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(presentable, 'request_for', request)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: 'a canvas'))
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory', staticmethod(make_surface))
+    context = StubContext()
+    system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    context.system = system
+    return system, fake, surfaces
+
+
+def adapters_of_wgpu():
+    import wgpu
+
+    return wgpu.gpu.enumerate_adapters_sync()
+
+
+def test_an_adapter_that_cannot_present_to_the_window_is_refused_before_any_surface_is_configured(monkeypatch):
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.renderapi.webgpu.presentable import NotPresentable
+
+    reason = webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    system, fake, surfaces = refusing_window(monkeypatch, lambda canvas, backend, fallback, power: None)
+    with pytest.raises(NotPresentable, match='cannot present to a webgpu-glfw window') as raised:
+        system.open(ContextDefinition(api='webgpu', size=(32, 24), webgpuAdapter='software', vsync=True))
+    assert isinstance(raised.value, rhi.DeviceUnavailable)
+    assert surfaces == []
+    assert fake.destroyed == ['the-window']
+    assert system.device is None and system.canvas is None and not system.isOpen()
+
+
+def test_an_adapter_that_can_present_to_the_window_opens_it_and_is_asked_about_the_window_canvas(monkeypatch):
+    from OpenGLContext.contextdefinition import ContextDefinition
+
+    reason = webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    asked = []
+    enumerated = adapters_of_wgpu()
+
+    def request(canvas, backend, fallback, power):
+        asked.append(canvas)
+        return next((a for a in enumerated if str(a.info['backend_type']) == backend
+                     and (str(a.info['adapter_type']) == 'CPU') == fallback), None)
+
+    system, _fake, surfaces = refusing_window(monkeypatch, request)
+    system.open(ContextDefinition(api='webgpu', size=(32, 24), webgpuAdapter='software', vsync=True))
+    try:
+        assert asked and set(asked) == {'a canvas'}
+        assert system.isOpen() and len(surfaces) == 1
+        assert surfaces[0].configurations == [('bgra8unorm', (32, 24), 'fifo')]
+    finally:
+        system.release()
+
+
+def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_system_closed(monkeypatch):
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.renderapi.webgpu import presentable
+    from tests.unit.test_webgpu_device_loss import lose_every_device
+
+    reason = webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    enumerated = adapters_of_wgpu()
+    answering = [True]
+
+    def request(canvas, backend, fallback, power):
+        if not answering[0]:
+            return None
+        return next((a for a in enumerated if str(a.info['backend_type']) == backend
+                     and (str(a.info['adapter_type']) == 'CPU') == fallback), None)
+
+    system, _fake, surfaces = refusing_window(monkeypatch, request)
+    system.open(ContextDefinition(api='webgpu', size=(32, 24), webgpuAdapter='software', vsync=True))
+    try:
+        assert presentable.request_for is request
+        lose_every_device()
+        answering[0] = False
+        assert system.liveDevice() is None
+        assert len(surfaces) == 1 and not system.isOpen()
+    finally:
+        system.release()
+
+
+def test_the_main_loop_ending_leaves_glfw_initialised_for_the_process_exit_to_close(opened):
+    system, fake, _surface, _context = opened
+    fake.closing = True
+    system.mainLoop()
+    assert fake.destroyed == ['the-window']
+    assert not fake.terminated

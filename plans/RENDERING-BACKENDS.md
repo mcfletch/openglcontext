@@ -2373,3 +2373,47 @@ The per-frame additions are one `liveDevice()` call, `CrowdRows.advance()`, `_be
 - `backends/webgpu/resources.py` and `targets.create_target` are used by tests alone, and `rhi.Device` has WebGPU-shaped strings. Both need a decision on whether a second RHI implementation is planned.
 - The `wgpu` upper bound is the `webgpu` extra in `pyproject.toml`, which another branch changes. `wgpu_requirement()` reads whatever it says.
 - A real device loss could not be provoked here: the tests send the log records wgpu sends. The GLFW path through a real window was not run; `test_webgpu_window.py` runs it against a stand-in for GLFW and a surface made of a texture.
+
+## webgpu-glfw: an adapter that cannot present, and glfw.terminate (branch `glfw-surface-abort`, 2026-11-24)
+
+### The abort
+
+`WebGPUGLFWWindowSystem` with `webgpuAdapter='opengl'` (wgpu's OpenGL backend, radeonsi) on a Wayland window aborted the process:
+
+```
+thread '<unnamed>' panicked at src/lib.rs:605:5:
+Error in wgpuSurfaceConfigure: Validation Error
+  Surface does not support the adapter's queue family
+fatal runtime error: failed to initiate panic, error 5, aborting
+```
+
+- Faulting frame: `wgpuSurfaceConfigure`, called from `GPUCanvasContext._configure_screen_real` (wgpu-py), from `WgpuSurface.configure`, `Presenter.configure` and `WebGPUGLFWWindowSystem.bindDevice`.
+- Cause: the device was made before the window's surface existed, from an adapter chosen by name only. wgpu configures a surface for any adapter and panics when the adapter cannot present to it. The panic unwinds into wgpu-native's `extern "C"` frame, Rust aborts there, and Python gets no exception, so no `try` around the call can catch it.
+- `GPUCanvasContext._get_capabilities(adapter)` answers normally for the failing adapter: wgpu-py fills in `bgra8unorm`, `fifo` and `opaque` where the native call returns null lists (`_get_capabilities_screen`). The capability query does not detect the case.
+- `request_adapter_sync(canvas=context)` passes the surface as `compatibleSurface` and raises `RuntimeError` for a backend with no compatible adapter: `gl not compatible with provided surface` for the OpenGL backend, Vulkan RADV and lavapipe accepted. It names no adapter and takes no backend, so `presentable.py` asks once for each backend with an adapter (`WGPU_BACKEND_TYPE`, which wgpu-py reads at each request), with and without `force_fallback_adapter` for a CPU adapter and with both power preferences, and reads which enumerated adapters came back (backend, type, vendor id, device id, name).
+
+### The fix
+
+- `windowsystem/webgpuwindow.py`: `open` makes the canvas context (`canvasFactory`, `renderapi.webgpu.surface.canvas_context`) before the device and keeps it as `canvas`; `WgpuSurface` is made over it (`surfaceFactory(device, info, canvas)`), so a window has one native surface.
+- `WebGPUTargets.makeDevice` passes `canvas` to `WebGPUDevice.create(prefer, canvas=...)`; `create` chooses the adapter as before and calls `presentable.require_presentable`. `replaceDevice` goes through `makeDevice`, so a replacement device is held to the same rule.
+- `renderoptions.scoped_env(changes)` sets and removes variables for a body and restores them; the request's `WGPU_BACKEND_TYPE` goes through it.
+- `NotPresentable(DeviceUnavailable)` names the adapter, the window system and the adapters that can present. `device.py` changed by a parameter and a call.
+- Tests: `test_webgpu_presentable.py` (table-driven), the refusal, acceptance and replacement cases in `test_webgpu_window.py` (no surface is made for a refused adapter), and `test_webgpu_glfw_real_window.py::test_an_adapter_opens_a_window_or_is_refused_and_never_aborts_the_process`, which runs `software`, `hardware`, `vulkan` and `opengl` in a child process. Without the fix the `opengl` case returns -6.
+
+### glfw.terminate after a WebGPU window
+
+Found while running the real-window file: `glfw.terminate()` segfaults in `wl_display_disconnect` (libwayland-client) after a `webgpu-glfw` window has been opened, presented to or only configured, and released. It is intermittent: 3 of 4 runs of a loop of open, release, `terminate`, `init` crashed at the first or second `terminate` on the tree before this change, and 6 of 6 runs of the same loop without `terminate` finished.
+
+- Not the window's surface: `ctx._release()` before `destroy_window` leaves it. Not the OpenGL backend's EGL display: `set_instance_extras(backends=['Vulkan'])` still crashes. Not a present: a window opened and released with no swap crashes. A canvas context, adapter, device, surface, presenter and two textures made by hand over a GLFW window, then closed, did not crash in 3 rounds; the difference to the window system's path was not found.
+- Native frames (gdb): the main thread in `wl_display_disconnect` from `_glfwTerminateWayland`; 100 lavapipe threads (`llvmpipe-N`, `libvulkan_lvp.so`) idle, none in libwayland. `WAYLAND_DEBUG=client` shows the window-system objects (`wp_fifo_v1`, `wp_presentation`, the `wl_buffer`s of the Vulkan swapchain) destroyed before `terminate`.
+- Handling: `GLFWWindowSystem.terminatesGLFW` (True) gates the `glfw.terminate()` at the end of `mainLoop`; `WebGPUGLFWWindowSystem` sets it False. The process exit closes the connection. The cause inside Mesa's Wayland window-system layer or libwayland is not identified; no valgrind is installed here.
+
+### Adapters on a Wayland window with the Radeon 8060S
+
+| adapter | result |
+| --- | --- |
+| `software` (lavapipe) | window opens, 3 frames presented |
+| `vulkan` (RADV) | window opens, 3 frames presented |
+| default (RADV) | window opens, 3 frames presented |
+| `opengl` | `NotPresentable` naming the adapter and the two that can present |
+
