@@ -224,8 +224,9 @@ starts the cooking. A threaded world draws frames while it waits: adding a
 body starts no steps and the frames apply no time. An inline world's first
 frame waits for the cooking, so its first step is the same on every run. A ball put on a landing in ``OnInit`` then
 rests on the landing however long the first frame takes, while shaders
-compile and the window maps. Once the world runs, a free-running world steps
-in real time whatever the render thread is doing: a long frame delivers the
+compile and the window maps. A threaded world starts in the frame whose
+scenery has joined, before that frame is drawn, and steps in real time through
+the draw whatever the render thread is doing: a long frame delivers the
 events of every step it spanned, and the bodies are where those steps left
 them. A ``Physics`` made without a context has no scene to wait for and
 starts at its first moving body. Scenery added to the scene later joins a

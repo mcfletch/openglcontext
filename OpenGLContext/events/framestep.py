@@ -19,12 +19,16 @@ A simulation that advances in fixed steps takes the frame's time to
 :class:`FixedSteps`, which answers how many whole steps it owes and carries
 what is left of a step to the next frame. The physics service counts the steps
 of its world and of its characters this way.
+
+A world that steps on a thread of its own publishes a snapshot per step at times
+the frames do not choose. :class:`TickBlend` takes each frame's time and the
+newest snapshot and answers how far between the last two snapshots to draw.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
-__all__ = ['FixedSteps', 'FrameStep']
+__all__ = ['FixedSteps', 'FrameStep', 'TickBlend']
 
 #: Seconds of rounding a frame may fall short of a whole step by and still owe it.
 _HAIR = 1e-9
@@ -107,3 +111,67 @@ class FixedSteps:
     def drop(self) -> None:
         """Forget the part step carried over, so the next frame starts on a whole step."""
         self.remainder = 0.0
+
+
+class TickBlend:
+    """Where a frame is drawn between the two newest snapshots of a world stepping on its own.
+
+    A snapshot has a ``tick`` (its step's number) and a ``time`` in seconds, and
+    ``step`` is the seconds between ticks. A frame is drawn a step behind the
+    frame clock, between the snapshot before the newest and the newest. The
+    clock advances by each frame's time and is held between the newest
+    snapshot's time and a step after it, so a snapshot that arrives late leaves
+    the frames in the wait drawn as the newest holds the world, and the next
+    snapshot continues from there with no catching up.
+
+    Each :meth:`advance` sets :attr:`alpha`, from 0 at :attr:`older` to 1 at the
+    newest snapshot, and :attr:`changed`. Reads no clock: the
+    frame's time is the argument, so a test gives it the arrivals it wants.
+    """
+
+    def __init__(self, step: float) -> None:
+        if not step > 0.0:
+            raise ValueError('the step must be above nought, not %r' % (step,))
+        #: Seconds between ticks.
+        self.step = float(step)
+        #: The snapshot before the newest one frames have read, or None.
+        self.older: Any = None
+        self._newest: Any = None
+        self._clock = 0.0
+        #: How far from :attr:`older` (0) to the newest snapshot (1) the last frame is drawn.
+        self.alpha = 1.0
+        #: Whether the last frame is drawn between :attr:`older` and the newest snapshot; if not
+        #: it is drawn as the newest holds the world.
+        self.blending = False
+        #: Whether the last frame was the first to read a snapshot of a new tick.
+        self.changed = False
+
+    def forget(self) -> None:
+        """Drop the snapshots read, so the next frame draws the newest as it is."""
+        self.older = self._newest = None
+        self.blending = False
+        self.alpha = 1.0
+        self.changed = False
+
+    def advance(self, snapshot: Any, dt: float) -> float:
+        """Read ``snapshot`` for a frame ``dt`` seconds long; the frame's :attr:`alpha`.
+
+        A negative ``dt`` adds no time. Until a snapshot of a later time than
+        :attr:`older`'s has been read the alpha is 1.
+        """
+        newest = self._newest
+        self.changed = newest is None or int(snapshot.tick) != int(newest.tick)
+        if self.changed:
+            self.older = newest
+        self._newest = snapshot
+        now = float(snapshot.time)
+        self._clock = min(max(self._clock + max(float(dt), 0.0), now), now + self.step)
+        older = self.older
+        if older is None or float(older.time) >= now:
+            self.blending = False
+            self.alpha = 1.0
+            return self.alpha
+        self.blending = True
+        self.alpha = min(max((self._clock - self.step - float(older.time))
+                             / (now - float(older.time)), 0.0), 1.0)
+        return self.alpha

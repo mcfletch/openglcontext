@@ -185,7 +185,9 @@ OpenGLContext/
 │   ├── loadwait.py   # How long a bounded run waits for loads before it
 │   │                 # counts frames -- no GL
 │   ├── framestep.py  # A simulation's time step each frame, from the clock:
-│   │                 # the longest step and a frame cap -- no GL
+│   │                 # the longest step and a frame cap; TickBlend, where a
+│   │                 # frame is drawn between a free-running world's last two
+│   │                 # snapshots -- no GL
 │   ├── animations.py # What Context.animate steps once a frame and
 │   │                 # Context.after calls later -- no GL -- docs/eventmodel.rst
 │   ├── renderqueue.py  # Calls background threads queue to be made on the

@@ -1243,6 +1243,28 @@ A world on a thread (``mode='thread'``) is tested with the same calls. The
 frame delivers what the worker has published, so a test of it waits for the
 condition it needs, with a time limit, rather than for a number of frames.
 
+The world steps in wall-clock time from the frame that starts it, whatever the
+frames take, and a window's first frame can take seconds (a cold shader cache
+compiles every program in it). A test that draws frames for a fixed number of
+seconds, or a fixed number of frames, reads a world that has run for a
+different time on each machine. A test waits for the world to reach what it
+reads (``physics.time`` past the seconds it compares, a handler heard, a pose
+past a point) and gives up after a time limit generous enough that only a run
+that cannot get there reaches it. ``Run.wait_for`` in
+``tests/unit/test_physics_tutorials.py`` draws a frame every ``1/fps`` seconds
+until a condition holds. Hooks a test installs on a world that starts with
+the first frame (a recorder around ``physics.render.set``) go in before it.
+A world that has not yet started waits for its scenery to cook; a test that
+means to run through a slow cook holds the finished cooks back for a time
+(``slow_cooking`` in ``tests/unit/test_physics_tutorials_stalled.py``).
+
+Where a test measures what the frames draw (poses between ticks, a late tick),
+the rule is in ``OpenGLContext.events.framestep.TickBlend``, which takes the
+newest snapshot and the frame's time as arguments and is tested with
+snapshots the test makes (``tests/unit/test_tickblend.py``). The one test that
+runs the real thread (``tests/unit/test_physics_interpolation.py``) draws
+until it has seen frames between two ticks.
+
 .. _what-to-test:
 
 What to put in a test

@@ -1,14 +1,19 @@
 """The physics tutorials after a long first frame.
 
 A window's first frame is slow while shaders compile and the window maps. The
-world runs on its own thread in real time, so these give the first draw a
-stall and then draw frames at the pace their clock says.
+world runs on its own thread in real time, from the frame that starts it, so
+the first draw is a stretch in which it runs unobserved. These give the first
+draw a stall and then draw frames until the world has reached the time a test
+reads, however long the frames before took: a deadline counted in wall-clock
+time from the first frame would end the run before a cold shader cache had
+finished compiling.
 """
 import time
 
 import pytest
 
-from tests.unit.test_physics_tutorials import TUTORIALS, running
+from OpenGLContext.testing import physics as physics_testing
+from tests.unit.test_physics_tutorials import TUTORIALS, is_red, running
 
 
 def stall_first_draw(context, seconds):
@@ -23,27 +28,46 @@ def stall_first_draw(context, seconds):
     context.OnDraw = slow
 
 
-def paced(run, seconds, fps=60.0, condition=None):
-    """Draw frames ``1/fps`` seconds apart in real time for ``seconds``, or until ``condition()``."""
-    frame = 1.0 / fps
-    ends = time.monotonic() + seconds
-    while time.monotonic() < ends:
-        if condition is not None and condition():
-            return True
-        started = time.monotonic()
-        run.frame()
-        time.sleep(max(0.0, frame - (time.monotonic() - started)))
-    return condition is None or condition()
+def slow_cooking(physics, seconds):
+    """Keep the scenery the cooking thread has finished out of ``physics`` until ``seconds`` have passed.
+
+    The world does not step until its scenery has joined, so this is a cooking
+    thread that took ``seconds`` longer to finish, as it does on a busy machine.
+    """
+    pump = physics._pump_cooked
+    first = []
+
+    def held():
+        first.append(time.monotonic())
+        if time.monotonic() - first[0] >= seconds:
+            pump()
+
+    physics._pump_cooked = held
+
+
+def world_reached(run, seconds):
+    """Whether the world has run ``seconds`` of its time, or has gone to sleep short of it.
+
+    A world with no awake body stops ticking, so its clock stands at the time
+    it slept and nothing more happens however long the frames go on.
+    """
+    return run.physics.time >= seconds or (
+        physics_testing.ticks(run.physics) > 0 and physics_testing.idle(run.physics))
 
 
 #: Seconds of world time the ball's hits are compared over: it is on the floor by then.
 HITS_OVER = 3.0
 
 
-def ball_hits(stall, fps):
+def ball_hits(stall, fps, cooking=0.0):
     """The impact speeds the colour tutorial's ball strikes at in its first :data:`HITS_OVER`
-    seconds, how many hits it heard in all, and how many its own handler counted."""
+    seconds, how many hits it heard in all, and how many its own handler counted.
+
+    The first draw takes ``stall`` seconds, frames come at ``fps`` and the scenery
+    joins the world ``cooking`` seconds after the first frame.
+    """
     with running('physics', 'physics_stairs_colour', mode='thread') as run:
+        slow_cooking(run.physics, cooking)
         speeds = []
         heard_times = []
 
@@ -56,7 +80,7 @@ def ball_hits(stall, fps):
         heard = Heard()
         run.context.body.addEventHandler('hit', function=heard.hit, above=1.0)
         stall_first_draw(run.context, stall)
-        paced(run, HITS_OVER + 1.0 + stall, fps, condition=lambda: run.physics.time > HITS_OVER)
+        assert run.wait_for(lambda: run.physics.time > HITS_OVER, fps=fps)
         return speeds, len(heard_times), run.context.impacts
 
 
@@ -67,6 +91,33 @@ def test_the_ball_changes_colour_at_each_hit_whatever_the_first_frame_took(gl_co
     assert impacts == heard                                  # a colour for every hit
     assert len(speeds) == len(expected) >= 4
     assert speeds == pytest.approx(expected, abs=0.05)       # m/s
+
+
+@pytest.mark.parametrize('cooking', [2.0, 6.0])
+def test_the_ball_changes_colour_at_each_hit_whatever_the_scenery_took_to_cook(gl_context, cooking):
+    expected, _, _ = ball_hits(0.0, 60)
+    speeds, heard, impacts = ball_hits(0.0, 60, cooking)
+    assert impacts == heard
+    assert len(speeds) == len(expected) >= 4
+    assert speeds == pytest.approx(expected, abs=0.05)       # m/s
+
+
+@pytest.mark.parametrize('cooking', [2.0, 6.0])
+def test_a_physics_thread_handler_hears_the_first_hit_whatever_the_scenery_took_to_cook(
+        gl_context, cooking):
+    with running('physics', 'physics_stairs_thread', mode='thread') as run:
+        slow_cooking(run.physics, cooking)
+        calls = []
+        render = run.physics.render
+        setter = render.set
+
+        def recording(node, **fields):
+            calls.append(node)
+            return setter(node, **fields)
+
+        render.set = recording
+        assert run.wait_for(lambda: is_red(run.context.skin))
+        assert calls
 
 
 def lowest_scenery(context):
@@ -88,7 +139,7 @@ def fallen(name, stall):
         floor = lowest_scenery(run.context) - 0.5
         if stall:
             stall_first_draw(run.context, stall)
-        paced(run, 3.0 + stall)
+        assert run.wait_for(lambda: world_reached(run, 3.0))
         return {body.uid for body in list(run.physics._bodies.values())
                 if body.kind == 'dynamic' and body.alive and float(body.position[1]) < floor}
 
@@ -105,14 +156,14 @@ def test_the_ball_rolls_down_to_the_floor_whatever_the_first_frame_took(gl_conte
     with running('physics', 'physics_stairs', mode='thread') as run:
         ball = run.context.ball
         stall_first_draw(run.context, stall)
-        lowest = float('inf')
-        ends = time.monotonic() + stall + 6.0
-        while time.monotonic() < ends:
-            paced(run, 0.1)
-            lowest = min(lowest, float(ball.translation[1]))
-            if ball.translation[1] < 0.3 and ball.translation[2] > 4.8:
-                break
-        assert lowest > -0.5                                   # never through the floor
+        lowest = [float('inf')]
+
+        def landed_or_fallen():
+            lowest[0] = min(lowest[0], float(ball.translation[1]))
+            return lowest[0] <= -0.5 or (ball.translation[1] < 0.3 and ball.translation[2] > 4.8)
+
+        assert run.wait_for(landed_or_fallen)
+        assert lowest[0] > -0.5                                # never through the floor
         assert ball.translation[1] < 0.3                       # on the floor
         assert ball.translation[2] > 4.8                       # beyond the last step
 
@@ -123,9 +174,11 @@ def test_the_lanes_balls_and_crates_stay_on_their_stairs_whatever_the_first_fram
     with running('physics', 'physics_stairs_material', mode='thread') as run:
         nodes = [*run.context.balls.values(), *run.context.crates.values()]
         stall_first_draw(run.context, stall)
-        lowest = float('inf')
-        ends = time.monotonic() + stall + 3.0
-        while time.monotonic() < ends:
-            paced(run, 0.1)
-            lowest = min(lowest, *(float(node.translation[1]) for node in nodes))
-        assert lowest > -0.5                                   # never through the floor
+        lowest = [float('inf')]
+
+        def watched():
+            lowest[0] = min(lowest[0], *(float(node.translation[1]) for node in nodes))
+            return world_reached(run, 3.0)
+
+        assert run.wait_for(watched)
+        assert lowest[0] > -0.5                                # never through the floor

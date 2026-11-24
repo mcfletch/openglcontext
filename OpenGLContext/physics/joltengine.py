@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pyjoltphysics as pj
 
-from OpenGLContext.events.framestep import FixedSteps
+from OpenGLContext.events.framestep import FixedSteps, TickBlend
 from OpenGLContext.physics.engine import Engine, LivePose, Outbox, RawHit
 from OpenGLContext.physics.joltvehicles import JoltVehicles
 from OpenGLContext.physics.joltsoft import JoltRagdollsAndSoftBodies
@@ -712,11 +712,9 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         self._published_jolt = 0
         #: The world's snapshot of the tick before the newest, which frames draw moving bodies from.
         self._tick_before: Any = None
-        #: Free-running: the two newest snapshots the frames have read, and the world time the
-        #: frames are drawn a tick behind (see :meth:`_free_running`).
-        self._free_older: Any = None
-        self._free_newest: Any = None
-        self._free_clock = 0.0
+        #: Free-running: the two newest snapshots the frames have read, and where a frame is
+        #: drawn between them (see :meth:`_free_running`).
+        self._blend = TickBlend(self.step_dt)
         #: The pyjoltphysics sequence of the batch that last placed each body, by service uid, and
         #: of the last restore_state: a frame draws such a body where it was put, unblended,
         #: until the snapshot frames draw from includes the place.
@@ -928,7 +926,7 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         if self._lockstep():
             if self._running:
                 self._running = False
-            self._free_older = self._free_newest = None
+            self._blend.forget()
             ticks = self._clock.owed(dt)
             self.owed, self.alpha = ticks, self._clock.alpha
             if ticks:
@@ -948,7 +946,7 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
             self.start()
             snapshot = self.world.latest()
             previous = self._free_running(snapshot, dt)
-            drawn_from = self._free_older
+            drawn_from = self._blend.older
         self._forget_places(drawn_from)
         events = self._events()
         self._read_characters(snapshot)
@@ -961,28 +959,16 @@ class JoltEngine(JoltRagdollsAndSoftBodies, Engine):
         """Free-running: set :attr:`alpha` for a frame ``dt`` long; the older snapshot to draw from, or None.
 
         A frame is drawn a tick behind the frame clock, between the two newest
-        snapshots the frames have read. The clock advances by each frame's
-        ``dt`` and is held between the newest snapshot's time and a tick after
-        it, so a world that falls behind or stops ticking is drawn as its
-        newest snapshot holds it.
+        snapshots the frames have read (:class:`~OpenGLContext.events.framestep.TickBlend`).
         """
         self.owed, self.alpha = 0, 1.0
         if snapshot is None:
             return None
-        newest = self._free_newest
-        changed = newest is None or int(snapshot.tick) != int(newest.tick)
-        if changed:
-            self._free_older = newest
-        self._free_newest = snapshot
-        step = self.step_dt
-        now = float(snapshot.time)
-        self._free_clock = min(max(self._free_clock + max(dt, 0.0), now), now + step)
-        older = self._free_older
-        if older is None or float(older.time) >= now:
+        blend = self._blend
+        self.alpha = blend.advance(snapshot, dt)
+        if not blend.blending:
             return None
-        self.alpha = min(max((self._free_clock - step - float(older.time))
-                             / (now - float(older.time)), 0.0), 1.0)
-        return older if changed or self._published_live.any() else None
+        return blend.older if blend.changed or self._published_live.any() else None
 
     def _forget_places(self, drawn_from: Any) -> None:
         """Forget the places the snapshot ``drawn_from``, which later frames draw from, includes."""
