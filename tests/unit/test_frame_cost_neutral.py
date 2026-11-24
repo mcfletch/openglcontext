@@ -222,3 +222,43 @@ def test_the_walk_with_neutral_nodes_follows_every_input_it_is_made_from():
         ('a neutral node taken out', lambda: setattr(moving, 'children', [])),
         ('a neutral node put back', lambda: setattr(moving, 'children', [Marker()])),
     ], fresh=fresh)
+
+
+# --- a node that is walked again each frame ---------------------------------------------
+
+class Emitter(Marker):
+    """A renderable whose volume is a new object each time it is asked, as a particle emitter's is"""
+
+    PROTO = 'Emitter'
+
+    def boundingVolume(self, mode):
+        return boundingvolume.BoundingVolume()
+
+
+def test_the_node_answers_of_a_walk_last_while_a_node_that_is_walked_again_each_frame_is_in_the_scene():
+    passing = _pass(_scene(8, [Emitter()]))
+    passing._walkPaths()  # noqa: SLF001 the walk is the work; its first makes the states
+    first = passing._walkPaths()  # noqa: SLF001 as above
+    held = first.derive('looks', object)
+    second = passing._walkPaths()  # noqa: SLF001 as above
+    assert second is not first
+    assert second.derive('looks', object) is held
+
+
+def test_the_node_answers_of_a_walk_are_made_again_once_a_shape_changes():
+    boxes = [_box(index * 3.0) for index in range(4)]
+    passing = _pass([Emitter(), *boxes])
+    passing._walkPaths()  # noqa: SLF001 the walk is the work; its first makes the states
+    first = passing._walkPaths()  # noqa: SLF001 as above
+    held = first.derive('looks', object)
+    boxes[1].children[0].appearance.material.transparency = 0.5
+    second = passing._walkPaths()  # noqa: SLF001 as above
+    assert second.derive('looks', object) is not held
+
+
+def test_what_is_made_from_the_points_is_made_again_with_the_walk_that_changed_them():
+    passing = _pass(_scene(8, [Emitter()]))
+    passing._walkPaths()  # noqa: SLF001 the walk is the work; its first makes the states
+    first = passing._walkPaths()  # noqa: SLF001 as above
+    extents = first.derive('extents', object)
+    assert passing._walkPaths().derive('extents', object) is not extents  # noqa: SLF001 as above

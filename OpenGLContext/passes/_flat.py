@@ -221,6 +221,10 @@ class GatheredPaths( NamedTuple ):
         return held[key]
 
 
+#: The keys of :meth:`GatheredPaths.derive` whose answers are made from the table's nodes and their states alone.
+NODE_ANSWERS = frozenset( ('looks', 'casts', 'neutral', 'effects', 'shapes', 'columnar') )
+
+
 class WalkedPath( NamedTuple ):
     """What the walk of the scene keeps of one path between frames."""
 
@@ -2502,6 +2506,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         walked = walk.entries
         changed = False
         generation = shapestate.generation()
+        previous = walk.result if walk.generation == generation else None
         if walk.result is not None and walk.generation == generation:
             # No state or volume has been cleared since the walk was made: only a path whose matrix
             # moved, and one whose entry is made afresh every frame, can differ from its entry.
@@ -2531,7 +2536,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             array( [entry.bounded for entry in entries], dtype=bool ),
             array( [entry.drawing for entry in entries], dtype=bool ),
             array( [entry.corners is None for entry in entries], dtype=bool ),
-            [entry.fixed for entry in entries], {},
+            [entry.fixed for entry in entries],
+            # What is made from the nodes alone stands while no state has been cleared, though a path whose entry
+            # is made again each frame (an emitter whose volume covers its living particles) makes a new table.
+            {} if previous is None else {key: held for key, held in previous.derived.items() if key in NODE_ANSWERS},
         )
         walk.result = result
         return result
