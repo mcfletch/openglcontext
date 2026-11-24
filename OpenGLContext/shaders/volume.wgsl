@@ -71,6 +71,18 @@ var<private> near_local: vec3<f32>;
 var<private> ray_local: vec3<f32>;
 var<private> viewer: vec3<f32>;
 
+// Where in its step each pixel's ray starts, in [0, 1): as pixelJitter of volume.frag makes it.
+fn pixel_jitter(pixel: vec2<f32>) -> f32 {
+    let p = vec2<u32>(pixel);
+    var h = (p.x * 0x8da6b343u) ^ (p.y * 0xd8163841u);
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) * (1.0 / 16777216.0);
+}
+
 fn tex_coord(local: vec3<f32>) -> vec3<f32> {
     return local / volume.uDimensions + vec3<f32>(0.5);
 }
@@ -310,7 +322,7 @@ fn march(frag: vec4<f32>) -> March {
     let steps = clamp(i32(ceil(voxels / volume.uStep)), 1, volume.uMaxSteps);
     let dt = (leave - enter) / f32(steps);
     let step_voxels = voxels / f32(steps);
-    let jitter = fract(sin(dot(floor(window), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    let jitter = pixel_jitter(floor(window));
 
     var acc = vec4<f32>(0.0);
     var hit = -1.0;
