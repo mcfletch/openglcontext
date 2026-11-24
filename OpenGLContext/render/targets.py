@@ -39,6 +39,7 @@ from OpenGLContext.render.device import (
 
 __all__ = [
     'Fence',
+    'OcclusionQuery',
     'RenderPass',
     'RenderTarget',
     'TargetBackend',
@@ -46,11 +47,14 @@ __all__ = [
     'adopt_target',
     'clear',
     'create_fence',
+    'create_occlusion_queries',
     'create_renderbuffer',
     'create_target',
     'create_timer_queries',
+    'delete_occlusion_queries',
     'delete_timer_queries',
     'current_target',
+    'occlusion_queries_available',
     'timer_queries_available',
     'window_target',
 ]
@@ -221,8 +225,24 @@ class TimerQuery(Protocol):
         """The time the bracketed commands took on the GPU."""
 
 
+class OcclusionQuery(Protocol):
+    """Whether any sample of the draws bracketed by one begin and end passed the depth and stencil tests."""
+
+    def begin(self) -> None:
+        """Start the query; GL allows one occlusion query at a time."""
+
+    def end(self) -> None:
+        """Stop the query; the answer is read once :meth:`ready` says it is there."""
+
+    def ready(self) -> bool:
+        """Whether :meth:`passed` answers without waiting for the GPU."""
+
+    def passed(self) -> bool:
+        """Whether any sample of the bracketed draws passed; waits for the GPU where :meth:`ready` is false."""
+
+
 class TargetBackend(Protocol):
-    """What a GL-family backend makes targets, fences and timers with.
+    """What a GL-family backend makes targets, fences and queries with.
 
     Threading and context: every method runs on the thread that has the API's context current.  The framebuffer
     bindings and the viewport a target's passes set and restore are kept in the state cache of the context's
@@ -288,6 +308,18 @@ class TargetBackend(Protocol):
     def delete_timer_queries(self, queries: Sequence[TimerQuery]) -> None:
         """Delete the queries :meth:`create_timer_queries` made; an empty sequence makes no call."""
 
+    def occlusion_queries_available(self) -> bool:
+        """Whether the current context answers whether any sample of a draw passed: desktop GL 3.3 and OpenGL ES 3.0 do."""
+
+    def create_occlusion_queries(self, count: int) -> list[OcclusionQuery]:
+        """``count`` occlusion queries on the current context; :class:`~OpenGLContext.render.device.DeviceUnavailable` where :meth:`occlusion_queries_available` is False.
+
+        One query is active at a time on a context.
+        """
+
+    def delete_occlusion_queries(self, queries: Sequence[OcclusionQuery]) -> None:
+        """Delete the queries :meth:`create_occlusion_queries` made; an empty sequence makes no call."""
+
 
 def _current() -> TargetBackend:
     """The current backend; its module imports this one for the protocols, so it is found at the call."""
@@ -346,3 +378,18 @@ def create_timer_queries(count: int) -> list[TimerQuery]:
 def delete_timer_queries(queries: Sequence[TimerQuery]) -> None:
     """Delete the queries made by :func:`create_timer_queries`."""
     _current().delete_timer_queries(queries)
+
+
+def occlusion_queries_available() -> bool:
+    """Whether the current context answers whether any sample of a draw passed."""
+    return _current().occlusion_queries_available()
+
+
+def create_occlusion_queries(count: int) -> list[OcclusionQuery]:
+    """``count`` occlusion queries on the current context; ``DeviceUnavailable`` where it has none."""
+    return _current().create_occlusion_queries(count)
+
+
+def delete_occlusion_queries(queries: Sequence[OcclusionQuery]) -> None:
+    """Delete the queries made by :func:`create_occlusion_queries`."""
+    _current().delete_occlusion_queries(queries)
