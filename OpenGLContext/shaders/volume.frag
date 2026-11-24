@@ -87,6 +87,20 @@ struct VSample {
 
 mat3 normalMatrix;
 
+// Where in its step each pixel's ray starts, in [0, 1): a hash of the pixel from integer
+// arithmetic alone, the same bits on every device and in volume.wgsl.  A sine of the pixel
+// would put the starts in a different place on each GPU and CPU.
+float pixelJitter(vec2 pixel) {
+    uvec2 p = uvec2(pixel);
+    uint h = p.x * 0x8da6b343u ^ p.y * 0xd8163841u;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+
 vec3 texCoord(vec3 local) {
     return local / uDimensions + 0.5;
 }
@@ -272,7 +286,7 @@ void main() {
     int steps = clamp(int(ceil(voxels / uStep)), 1, uMaxSteps);
     float dt = (leave - enter) / float(steps);
     float stepVoxels = voxels / float(steps);
-    float jitter = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+    float jitter = pixelJitter(floor(gl_FragCoord.xy));
 
     float hit = -1.0;
 #if VOLUME_MODE == 0

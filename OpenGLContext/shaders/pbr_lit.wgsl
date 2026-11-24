@@ -1856,8 +1856,16 @@ fn tex_gen_sphere(direction: vec3<f32>) -> vec2<f32> {
     return direction.xy / max(m, 1e-6) + vec2<f32>(0.5);
 }
 
+// A value in [0, 1) for a lattice cell, from integer arithmetic alone, as texGenHash of _texgen_inc.glsl makes it.
 fn tex_gen_hash(cell: vec3<f32>) -> f32 {
-    return fract(sin(dot(cell, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
+    let c = bitcast<vec3<u32>>(vec3<i32>(cell));
+    var h = (c.x * 0x8da6b343u) ^ (c.y * 0xd8163841u) ^ (c.z * 0xcb1ab31fu);
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
 // Value noise in [0, 1], trilinear between the lattice's corners.

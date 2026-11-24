@@ -25,6 +25,12 @@ from OpenGLContext.scenegraph.texturelayers import (
 )
 
 
+@pytest.fixture(autouse=True)
+def nothing_is_reported_yet(monkeypatch):
+    """A message of the layer table is logged once for the process; a test of one needs it logged again."""
+    monkeypatch.setattr(texturelayers, '_reported', set())
+
+
 def pixel(colour=0xFF0000):
     return x3d.PixelTexture(image=[1, 1, 3, colour])
 

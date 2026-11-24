@@ -509,6 +509,43 @@ class TestConfigAttributesColourBuffer:
         assert EGL.EGL_RED_SIZE not in pairs
 
 
+class TestTheColourBufferIsAsWideAsAsked:
+    """``eglChooseConfig`` lists a config with wider colour channels first, so the first config for 8 bits is a 10-bit one
+    where the display has it, and a frame read back as bytes is rounded differently from the 8-bit buffer a window gives."""
+
+    @pytest.fixture(params=['hardware', 'software'])
+    def display(self, request):
+        _needs_a_device()
+        if request.param == 'hardware' and eglcontext.prefersSoftware():
+            # Mesa crashes on a display of a hardware device while software rendering is demanded
+            pytest.skip('software rendering is demanded here, and a display on a GPU is refused by Mesa with a crash')
+        found = [each for each in devices() if each.software == (request.param == 'software')]
+        if not found:
+            pytest.skip('no %s EGL device here' % (request.param,))
+        shown = eglcontext.openDisplay(found[0])
+        try:
+            yield shown
+        finally:
+            eglcontext.closeDisplay(shown)
+
+    @staticmethod
+    def sizes(display, config, *tokens):
+        value = EGL.EGLint()
+        found = []
+        for token in tokens:
+            assert EGL.eglGetConfigAttrib(display, config, token, value)
+            found.append(value.value)
+        return found
+
+    def test_the_channels_are_eight_bits_wide(self, display):
+        config = eglcontext.chooseConfig(display, eglcontext.configAttributes(), 'the default buffers')
+        assert self.sizes(display, config, EGL.EGL_RED_SIZE, EGL.EGL_GREEN_SIZE, EGL.EGL_BLUE_SIZE) == [8, 8, 8]
+
+    def test_a_request_for_alpha_is_met_with_an_alpha_channel(self, display):
+        config = eglcontext.chooseConfig(display, eglcontext.configAttributes(alpha=True), 'alpha')
+        assert self.sizes(display, config, EGL.EGL_RED_SIZE, EGL.EGL_ALPHA_SIZE) == [8, 8]
+
+
 class TestFlushingPendingPicks:
     """A pick is read back asynchronously, so the click it carries arrives some
     frames after the draw that took it -- how many being a property of how busy

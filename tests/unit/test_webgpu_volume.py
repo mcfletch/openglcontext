@@ -33,7 +33,7 @@ TOLERANCE: dict[str, Tolerance] = {'volume with tone mapping in bloom': Toleranc
 @pytest.fixture(autouse=True)
 def both_apis_are_available():
     for api in ('gl', 'webgpu'):
-        reason = api_unavailable(api)
+        reason = api_unavailable(api, software=True)
         if reason:
             pytest.skip(reason)
 
@@ -41,8 +41,8 @@ def both_apis_are_available():
 @pytest.mark.parametrize('name', sorted(scenes.SCENES))
 def test_the_picture_matches_desktop_gl(name):
     definition = scenes.DEFINITIONS[name]
-    desktop, desktop_errors = render('gl', scenes.SCENES[name](), size=scenes.SIZE, **definition)
-    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), size=scenes.SIZE, **definition)
+    desktop, desktop_errors = render('gl', scenes.SCENES[name](), size=scenes.SIZE, software=True, **definition)
+    webgpu, webgpu_errors = render('webgpu', scenes.SCENES[name](), size=scenes.SIZE, software=True, **definition)
     assert not desktop_errors, 'the desktop render logged errors: %s' % (desktop_errors,)
     assert not webgpu_errors, 'the WebGPU render logged errors: %s' % (webgpu_errors,)
     assert desktop.any(), 'the desktop picture is empty'
@@ -257,8 +257,8 @@ PICK_SCENES = ('volume with the default style', 'volume behind an opaque box', '
 
 @pytest.mark.parametrize('name', PICK_SCENES)
 def test_the_volume_and_depth_under_each_point_match_desktop_gl(both_apis_are_available, name):
-    desktop = picked('gl', scenes.SCENES[name](), size=scenes.SIZE)
-    webgpu = picked('webgpu', scenes.SCENES[name](), size=scenes.SIZE)
+    desktop = picked('gl', scenes.SCENES[name](), size=scenes.SIZE, software=True)
+    webgpu = picked('webgpu', scenes.SCENES[name](), size=scenes.SIZE, software=True)
     assert desktop.keys() == set(POINTS) and webgpu.keys() == set(POINTS), 'every event was delivered'
     assert any(index is not None for index, _depth in desktop.values()), 'the scene has something to pick'
     for point in POINTS:

@@ -1692,11 +1692,11 @@ pixels of 9216 on the OpenGL backend, and by 1 on Vulkan.
 The tolerances of the comparison are those of ``test_webgpu_parity.py`` on lavapipe.  The OpenGL backend adds 2 to the largest
 difference, a mean of 0.3 and 2% of the pixels over 1 (naga's GLSL and the driver round floats alone, a mean of 0.34 on the zones); a GPU adds
 a largest difference of 22 on up to 32 pixels (a GPU filters a texture in 8 bits, 17 on the sharp map of ``every map``), a mean of 0.3
-and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures (``LIBGL_ALWAYS_SOFTWARE=1``, ``EGL_PLATFORM=surfaceless``,
-``PYOPENGL_PLATFORM=egl``, ``OPENGLCONTEXT_TEST_WINDOWING=offscreen``), which runs ``hardware:vulkan``, ``software:vulkan`` and
-``software:opengl`` with no display.  ``hardware:opengl`` runs with ``LIBGL_ALWAYS_SOFTWARE`` unset, against the same GPU's desktop GL, and
-the other pairings skip there: a GPU's desktop GL differs from every other rasteriser by up to 175 of 255 on a few pixels of a minified
-texture or a zone's edge.
+and 6% of the pixels over 1.  Desktop GL is llvmpipe for those pictures wherever the machine's own GL is a GPU
+(``scene_context(software=True)``: :ref:`testing-software-rasteriser`), and the run needs no display (``LIBGL_ALWAYS_SOFTWARE=1``, ``EGL_PLATFORM=surfaceless``,
+``PYOPENGL_PLATFORM=egl``, ``OPENGLCONTEXT_TEST_WINDOWING=offscreen``) to run ``hardware:vulkan``, ``software:vulkan`` and
+``software:opengl``.  ``hardware:opengl`` is compared with the same GPU's own desktop GL and skips where desktop GL is a CPU rasteriser: a GPU's desktop GL
+differs from every other rasteriser by up to 175 of 255 on a few pixels of a minified texture or a zone's edge.
 
 The ``webgpu`` job of ``.github/workflows/test.yml`` runs ``tests/unit/test_webgpu_*.py``, which includes the matrix.  It has lavapipe, and wgpu's
 OpenGL backend on llvmpipe where its surfaceless EGL context works, so ``software:vulkan`` always runs, ``software:opengl`` where that adapter exists, and the others skip.  ``test_the_adapters_wgpu_offers_are_listed``

@@ -229,7 +229,9 @@ makes the first set with ``glTexGen``: ``COORD`` object-linear,
 ``COORD_EYE`` and ``CAMERA_SPACE_POSITION`` eye-linear,
 ``CAMERA_SPACE_NORMAL`` and ``CAMERA_SPACE_REFLECTION_VECTOR`` the normal and
 reflection maps, ``SPHERE`` and ``SPHERE_LOCAL`` the sphere map; the noises
-and the refracting sphere maps generate nothing there. A ``TextureCoordinate3D`` or ``TextureCoordinate4D``
+and the refracting sphere maps generate nothing there. The noise modes are value noise
+over a lattice whose cells are hashed with integer arithmetic, so a generator draws the
+same noise on every GPU and CPU rasteriser and in both graphics APIs. A ``TextureCoordinate3D`` or ``TextureCoordinate4D``
 in a composed geometry's ``MultiTextureCoordinate`` is its 3D texture
 coordinates (the first of them; it takes no 2D set's number).
 
@@ -1610,7 +1612,9 @@ the box (``OpenGLContext.scenegraph.volumedata``,
 - Samples are half a voxel apart. Front to back, each sample's opacity is
   the opacity for a voxel's thickness, corrected for the step, so a volume
   looks the same at any size and sampling. A ray stops once its colour is
-  99.5% opaque, and takes at most 2048 samples.
+  99.5% opaque, and takes at most 2048 samples. A ray starts a fraction of a
+  step in, the fraction a hash of its pixel made with integer arithmetic, so the
+  samples fall where they do on every GPU and CPU rasteriser and in both graphics APIs.
 - A ray stops at the opaque geometry: the first volume a view draws copies
   the depth buffer, which then holds the opaque geometry alone, so a shape
   inside the volume hides what is behind it and is hidden by what is in

@@ -24,8 +24,18 @@ vec2 texGenSphere(vec3 direction) {
     return direction.xy / max(m, 1e-6) + 0.5;
 }
 
+// A value in [0, 1) for a lattice cell, from integer arithmetic alone: a sine of a large
+// argument is rounded differently by each GPU and CPU, and its fract() turns that into a
+// different pattern, where these bits are the same on every device and in the WGSL.
 float texGenHash(vec3 cell) {
-    return fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+    uvec3 c = uvec3(ivec3(cell));
+    uint h = c.x * 0x8da6b343u ^ c.y * 0xd8163841u ^ c.z * 0xcb1ab31fu;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.0 / 16777216.0);
 }
 
 // Value noise in [0, 1], trilinear between the lattice's corners.

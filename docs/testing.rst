@@ -558,7 +558,9 @@ The ``webgpu_device`` fixture is a new WebGPU device on the software adapter for
 test, closed when it ends; ``webgpu_device_shared`` is one device for every test of a
 module, for tests that only read from it.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names
 another adapter, which outranks the software one.  Both skip, with the reason, where the
-machine has no such adapter.  Outside pytest,
+machine has no such adapter.  A test that asserts something about the software adapter (that glass
+blends by default there, or that a probe is analytic) names it in the definition
+(``webgpuAdapter='software'``), because the default adapter is a GPU where the machine has one.  Outside pytest,
 ``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
 manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
 
@@ -936,6 +938,39 @@ other keyword is a ``ContextDefinition`` field. ``context.OnDraw(force=1)``
 draws a frame, and ``drawn_image(context)`` draws one and returns it as a
 top-down ``(H, W, 3)`` array. The ``scene_context`` fixture skips the test
 where no core-profile context can be made.
+
+.. _testing-software-rasteriser:
+
+A scene drawn on a CPU rasteriser
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``scene_context(children, software=True)`` draws the scene on a CPU rasteriser whatever the
+machine's GPU is: desktop GL on the software device of an EGL display (the EGL window system with
+``LIBGL_ALWAYS_SOFTWARE`` set for the context, so the process keeps a GPU for the contexts that do
+not ask), and WebGPU on the software adapter (``OPENGLCONTEXT_WEBGPU_ADAPTER=software`` for the
+block, which outranks an adapter the definition or the run's environment names).  Where the run's
+GL is a CPU rasteriser already, desktop GL is drawn as it would be without the keyword.
+
+A test that compares the pictures of two APIs asks for it on both sides, so that the comparison is
+between two devices of one class.  A GPU's driver draws a few pixels of a picture differently from
+another driver and from a CPU rasteriser: where a point sprite lands, which side of a zone's edge a
+fragment is on, a triangle's edge pixel.  Those pixels differ by up to 255 of 255; on the 527 scenes
+of the parity suites on a Radeon 8060S, radeonsi's GL differs from llvmpipe's by more than 2 in 138, and from RADV's
+WebGPU in 96.  ``test_webgpu_parity.py``, ``test_webgpu_layers_parity.py`` and
+``test_webgpu_volume.py`` hold llvmpipe and lavapipe to 2 of 255 (a few scenes to a tolerance of their
+own) and draw both pictures with ``software=True``; ``test_webgpu_backends.py`` pairs each wgpu backend
+with the desktop GL that draws as it does.
+
+``glcontext.software_unavailable(api)`` answers why a machine cannot, or ``None``, and
+``api_unavailable(api, software=True)`` asks it before the profile; a skip says so.  Desktop GL has a
+CPU device only on an EGL display, so Windows and macOS skip these comparisons when their desktop GL is a GPU,
+with that reason.  ``glcontext.software_settings(api)`` is the definition fields and
+environment the keyword adds, for a test that makes its context another way.
+
+A picture whose pixels come from a hash (an X3D noise generator, the start of a volume's ray in its
+step) is the same on a GPU and on a CPU rasteriser, because the hash is made of integer arithmetic; a
+sine of a large number is rounded by each device, and its fractional part is a different pattern on each.
+``tests/unit/test_webgpu_device_agreement.py`` draws such scenes on both classes of device and compares them.
 
 A memo follows every input
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
