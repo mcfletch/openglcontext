@@ -21,7 +21,10 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
+from OpenGLContext.render.device import (
+    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
+    VertexLayout, VertexStep,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, rgba_image
@@ -52,13 +55,13 @@ _CULL_GROUP = (
     rhi.BindingLayout(3, 'storage-write', 'compute'),
 )
 #: One instance: its place and yaw, its scale and its shade.
-_ROW_LAYOUT = rhi.VertexLayout(INSTANCE_FLOATS * 4, (
-    rhi.VertexAttribute('float32x4', 0, 3), rhi.VertexAttribute('float32', 16, 4), rhi.VertexAttribute('float32', 20, 5)), step='instance')
-_CARD_ROW_LAYOUT = rhi.VertexLayout(INSTANCE_FLOATS * 4, (
-    rhi.VertexAttribute('float32x4', 0, 2), rhi.VertexAttribute('float32', 16, 3), rhi.VertexAttribute('float32', 20, 4)), step='instance')
-_MESH_LAYOUT = rhi.VertexLayout(32, (
-    rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1), rhi.VertexAttribute('float32x2', 24, 2)))
-_CARD_LAYOUT = rhi.VertexLayout(20, (rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x2', 12, 1)))
+_ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X4, 0, 3), VertexAttribute(VertexFormat.FLOAT32, 16, 4), VertexAttribute(VertexFormat.FLOAT32, 20, 5)), step=VertexStep.INSTANCE)
+_CARD_ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X4, 0, 2), VertexAttribute(VertexFormat.FLOAT32, 16, 3), VertexAttribute(VertexFormat.FLOAT32, 20, 4)), step=VertexStep.INSTANCE)
+_MESH_LAYOUT = VertexLayout(32, (
+    VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1), VertexAttribute(VertexFormat.FLOAT32X2, 24, 2)))
+_CARD_LAYOUT = VertexLayout(20, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 12, 1)))
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 
 #: Where each kind of draw has its vertex and fragment stages.

@@ -21,7 +21,10 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import (
+    BufferUsage, CompareFunction, CullMode, DepthState, PrimitiveTopology, VertexAttribute, VertexFormat,
+    VertexLayout, VertexStep,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import splatmath
@@ -36,7 +39,7 @@ _GROUP = (
     rhi.BindingLayout(1, 'storage', 'vertex'),
     rhi.BindingLayout(2, 'storage', 'vertex'),
 )
-_ORDER_LAYOUT = rhi.VertexLayout(4, (rhi.VertexAttribute('uint32', 0, 0),), step='instance')
+_ORDER_LAYOUT = VertexLayout(4, (VertexAttribute(VertexFormat.UINT32, 0, 0),), step=VertexStep.INSTANCE)
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 #: Where the pick's id goes in the block: the third float of ``viewport``.
 _ID_OFFSET = 3 * 64 + 8

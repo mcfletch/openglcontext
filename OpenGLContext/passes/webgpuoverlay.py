@@ -20,7 +20,9 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, TextureUsage
+from OpenGLContext.render.device import (
+    BufferUsage, PrimitiveTopology, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+)
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.text.shadertext import ShaderTextRenderer
@@ -37,9 +39,9 @@ _GROUP = (
     rhi.BindingLayout(2, 'sampler', 'fragment'),
 )
 #: A vertex: position, texture coordinate, colour and mask.
-VERTEX_LAYOUT = rhi.VertexLayout(STRIDE * 4, (
-    rhi.VertexAttribute('float32x2', 0, 0), rhi.VertexAttribute('float32x2', 8, 1),
-    rhi.VertexAttribute('float32x4', 16, 2), rhi.VertexAttribute('float32', 32, 3)))
+VERTEX_LAYOUT = VertexLayout(STRIDE * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X2, 0, 0), VertexAttribute(VertexFormat.FLOAT32X2, 8, 1),
+    VertexAttribute(VertexFormat.FLOAT32X4, 16, 2), VertexAttribute(VertexFormat.FLOAT32, 32, 3)))
 
 _SHADER: Optional[str] = None
 

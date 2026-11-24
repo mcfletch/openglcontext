@@ -24,7 +24,10 @@ from OpenGLContext.passes import clipscope, webgpunodes, webgpuscene
 from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, TextureUsage
+from OpenGLContext.render.device import (
+    BufferUsage, CompareFunction, CullMode, DepthState, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    VertexStep,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import rgba_image
@@ -41,10 +44,10 @@ _GROUP = (
     rhi.BindingLayout(1, 'texture', 'fragment'),
     rhi.BindingLayout(2, 'sampler', 'fragment'),
 )
-_CORNER_LAYOUT = rhi.VertexLayout(8, (rhi.VertexAttribute('float32x2', 0, 0),))
-_ROW_LAYOUT = rhi.VertexLayout(INSTANCE_FLOATS * 4, (
-    rhi.VertexAttribute('float32x4', 0, 1), rhi.VertexAttribute('float32x4', 16, 2),
-    rhi.VertexAttribute('float32x4', 32, 3), rhi.VertexAttribute('float32x3', 48, 4)), step='instance')
+_CORNER_LAYOUT = VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),))
+_ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X4, 0, 1), VertexAttribute(VertexFormat.FLOAT32X4, 16, 2),
+    VertexAttribute(VertexFormat.FLOAT32X4, 32, 3), VertexAttribute(VertexFormat.FLOAT32X3, 48, 4)), step=VertexStep.INSTANCE)
 
 _SHADER: Optional[str] = None
 

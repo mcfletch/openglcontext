@@ -12,9 +12,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGLContext.render.device import DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexLayout, VertexStep
+from OpenGLContext.render.device import (
+    DeviceUnavailable, IndexFormat, PrimitiveTopology, VertexLayout,
+)
 from OpenGLContext.render.draws import IntRows
-from OpenGLContext.renderapi import rhi
 
 __all__ = ['Mesh', 'PassDraws']
 
@@ -92,13 +93,9 @@ class Mesh:
         self.index_format: Optional[IndexFormat] = None if index_buffer is None else index_format
         self.count = int(count)
 
-    def layouts(self) -> tuple[rhi.VertexLayout, ...]:
+    def layouts(self) -> tuple[VertexLayout, ...]:
         """The layouts of the vertex buffers in slot order, which the pipeline that draws the mesh is made with"""
-        return tuple(rhi.VertexLayout(
-            layout.stride, tuple(rhi.VertexAttribute(attribute.format.value, attribute.offset, attribute.location)
-                                 for attribute in layout.attributes),
-            step='instance' if layout.step is VertexStep.INSTANCE else 'vertex')
-            for _buffer, layout in self.vertex_buffers)
+        return tuple(layout for _buffer, layout in self.vertex_buffers)
 
     def bind(self) -> None:
         """Bind the buffers to the pass"""

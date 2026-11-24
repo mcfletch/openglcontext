@@ -79,7 +79,7 @@ from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
     BlendState, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, IndexFormat, PrimitiveTopology,
-    TextureUsage,
+    TextureUsage, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -4108,7 +4108,7 @@ class WebGPUPass:
             depth_format = DEPTH_FORMAT
             if draw.kind == 'background':
                 entries: tuple[str, Optional[str]] = ('background_vertex', 'background_fragment')
-                layouts: tuple[rhi.VertexLayout, ...] = (webgpuscene.BACKGROUND_LAYOUT,)
+                layouts: tuple[VertexLayout, ...] = (webgpuscene.BACKGROUND_LAYOUT,)
                 depth = DepthState(write=False, compare=CompareFunction.ALWAYS)
             elif draw.kind == 'face':
                 entries = ('face_vertex', 'face_fragment')

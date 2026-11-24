@@ -23,15 +23,15 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BufferUsage, VertexAttribute, VertexFormat, VertexLayout
 
 __all__ = ['SKIN_LAYOUT', 'SkinPalette', 'is_skinned', 'joint_scope', 'posed_corners', 'posed_corners_of', 'posed_corners_stack', 'scope_joint', 'skin_digest',
            'skin_vertex_data']
 
 #: A skinned vertex's joints (as floats, which name an index exactly) and weights: locations 7 and 8.
-SKIN_LAYOUT = rhi.VertexLayout(
+SKIN_LAYOUT = VertexLayout(
     stride=32,
-    attributes=(rhi.VertexAttribute('float32x4', 0, 7), rhi.VertexAttribute('float32x4', 16, 8)),
+    attributes=(VertexAttribute(VertexFormat.FLOAT32X4, 0, 7), VertexAttribute(VertexFormat.FLOAT32X4, 16, 8)),
 )
 
 _FLOAT = struct.Struct('<f')

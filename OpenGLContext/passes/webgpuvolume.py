@@ -22,7 +22,10 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import volumemath, volumewgsl, webgpunodes, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
+from OpenGLContext.render.device import (
+    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
+    VertexLayout,
+)
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.render.uniforms import UniformValues
 from OpenGLContext.renderapi import rhi
@@ -30,7 +33,7 @@ from OpenGLContext.scenegraph import volumestyles
 
 __all__ = ['VolumeDrawer']
 
-_BOX_LAYOUT = rhi.VertexLayout(12, (rhi.VertexAttribute('float32x3', 0, 0),))
+_BOX_LAYOUT = VertexLayout(12, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),))
 #: The bytes after a plan's members: the display, the lights' count and mask, and the lights.
 _TAIL_BYTES = webgpunodes.DISPLAY_BYTES + 16 + volumemath.MAX_LIGHTS * volumewgsl.LIGHT_BYTES
 #: The plans a drawer keeps programs for.

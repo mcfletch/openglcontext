@@ -21,14 +21,16 @@ from typing import Any, Optional
 
 import numpy as np
 
-from OpenGLContext.render.device import BufferUsage, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage
+from OpenGLContext.render.device import (
+    BlendState, BufferUsage, DepthState, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage, VertexLayout,
+)
 
 __all__ = [
-    'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding',
-    'BufferUsage', 'DepthState', 'Device', 'DeviceClosed', 'DeviceUnavailable',
+    'BindGroup', 'BindingLayout', 'Buffer', 'BufferBinding',
+    'Device', 'DeviceClosed', 'DeviceUnavailable',
     'ComputePassEncoder', 'ComputePipelineDescription', 'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
-    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding', 'TextureUsage',
-    'VertexAttribute', 'VertexLayout', 'bytes_per_pixel',
+    'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding',
+    'bytes_per_pixel',
 ]
 
 
@@ -58,53 +60,6 @@ def bytes_per_pixel(format: str) -> int:
         return _PIXEL_BYTES[format]
     except KeyError:
         raise ValueError('no pixel size is known for the texture format %r' % (format,)) from None
-
-
-@dataclass(frozen=True)
-class VertexAttribute:
-    """One vertex input: its WebGPU ``format`` (``float32x3``), byte offset and shader location."""
-
-    format: str
-    offset: int
-    location: int
-
-
-@dataclass(frozen=True)
-class VertexLayout:
-    """One vertex buffer's layout: the bytes between vertices and the attributes in them."""
-
-    stride: int
-    attributes: tuple[VertexAttribute, ...]
-    #: ``'vertex'`` for per-vertex data, ``'instance'`` for per-instance data.
-    step: str = 'vertex'
-
-
-@dataclass(frozen=True)
-class BlendState:
-    """How a fragment combines with the pixel under it."""
-
-    source: str
-    destination: str
-    operation: str = 'add'
-    alpha_source: str = 'one'
-    alpha_destination: str = 'one-minus-src-alpha'
-
-    @classmethod
-    def alpha_over(cls) -> 'BlendState':
-        """Straight alpha over what is there: ``src * a + dst * (1 - a)``."""
-        return cls('src-alpha', 'one-minus-src-alpha')
-
-
-@dataclass(frozen=True)
-class DepthState:
-    """Depth testing: whether the pass writes depth, and the comparison that passes."""
-
-    write: bool = True
-    compare: str = 'less'
-    #: Added to every fragment's depth as ``bias`` smallest steps of the format plus
-    #: ``slope_bias`` times the polygon's depth slope (GL's ``glPolygonOffset`` units and factor).
-    bias: int = 0
-    slope_bias: float = 0.0
 
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')

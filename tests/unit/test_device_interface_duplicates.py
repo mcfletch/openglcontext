@@ -18,10 +18,9 @@ ERRORS = ('DeviceUnavailable', 'DeviceClosed', 'SurfaceLost')
 
 #: Classes both modules define under one name, each a separate class.
 DUPLICATED = frozenset({
-    'BindGroup', 'BindingLayout', 'BlendState', 'Buffer', 'BufferBinding', 'ComputePassEncoder',
-    'DepthState', 'Device', 'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
+    'BindGroup', 'BindingLayout', 'Buffer', 'BufferBinding', 'ComputePassEncoder',
+    'Device', 'Frame', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'Texture', 'TextureBinding',
-    'VertexAttribute', 'VertexLayout',
 })
 
 

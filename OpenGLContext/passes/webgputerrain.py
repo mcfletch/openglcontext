@@ -19,7 +19,10 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage
+from OpenGLContext.render.device import (
+    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
+    VertexLayout,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph.instancedgl import rgba_image
@@ -43,7 +46,7 @@ _GROUP = (
 )
 _DEPTH_GROUP = (rhi.BindingLayout(7, 'uniform', 'vertex', dynamic=True),)
 #: A ground vertex: its position and normal.
-_LAYOUT = rhi.VertexLayout(24, (rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)))
+_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 #: The depth pass's polygon offset, the shadow maps' own.
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)
 

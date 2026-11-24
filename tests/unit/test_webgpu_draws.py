@@ -100,12 +100,6 @@ def drawn(device, layouts, record):
     return covered(device.read_texture(color))
 
 
-def rhi_layouts(*layouts):
-    return tuple(rhi.VertexLayout(
-        layout.stride, tuple(rhi.VertexAttribute(a.format.value, a.offset, a.location) for a in layout.attributes),
-        'instance' if layout.step is VertexStep.INSTANCE else 'vertex') for layout in layouts)
-
-
 @pytest.fixture
 def pair(resources):
     """The position buffer of ``TWO`` and the shift buffer of one entry, with the layouts a pipeline reads them by"""
@@ -116,7 +110,7 @@ def pair(resources):
     return make
 
 
-LAYOUTS = rhi_layouts(POSITIONS, SHIFTS)
+LAYOUTS = (POSITIONS, SHIFTS)
 
 
 def bound(pass_, positions, shifted, indices=None, format='uint32'):

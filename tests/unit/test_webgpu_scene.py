@@ -123,7 +123,7 @@ class TestVertices:
     def test_the_vertex_layout_matches_the_shader_inputs(self):
         layout = scene.VERTEX_LAYOUT
         assert layout.stride == 48
-        assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
+        assert [(a.location, a.offset, a.format.value) for a in layout.attributes] == [
             (0, 0, 'float32x3'), (1, 12, 'float32x3'), (2, 24, 'float32x2'), (3, 32, 'float32x4')]
 
 
@@ -459,7 +459,7 @@ class TestMaterialMaps:
     def test_the_extras_layout_reads_what_the_extras_hold(self):
         layout = scene.EXTRAS_LAYOUT
         assert layout.stride == 44
-        assert [(a.location, a.offset, a.format) for a in layout.attributes] == [
+        assert [(a.location, a.offset, a.format.value) for a in layout.attributes] == [
             (4, 0, 'float32x4'), (5, 16, 'float32x2'), (6, 24, 'float32x4'), (9, 40, 'float32')]
 
     def test_a_texture_layer_that_reads_more_coordinates_wants_the_extras(self):

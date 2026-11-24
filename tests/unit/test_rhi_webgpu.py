@@ -10,7 +10,10 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureUsage
+from OpenGLContext.render.device import (
+    BlendFactor, BlendOperation, BlendState, BufferUsage, CompareFunction, DepthState, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
+)
 
 SHADER = """
 struct Frame { tint: vec4<f32>, };
@@ -42,10 +45,10 @@ QUAD = lambda z, colour: vertices(                       # noqa: E731 a fixture'
     (1, 1, z, *colour, 1, 0), (-1, 1, z, *colour, 0, 0),
 )
 QUAD_INDICES = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint32)
-LAYOUT = rhi.VertexLayout(stride=36, attributes=(
-    rhi.VertexAttribute('float32x3', 0, 0),
-    rhi.VertexAttribute('float32x4', 12, 1),
-    rhi.VertexAttribute('float32x2', 28, 2),
+LAYOUT = VertexLayout(stride=36, attributes=(
+    VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),
+    VertexAttribute(VertexFormat.FLOAT32X4, 12, 1),
+    VertexAttribute(VertexFormat.FLOAT32X2, 28, 2),
 ))
 
 
@@ -78,8 +81,8 @@ class TestDescriptors:
         assert [a.location for a in LAYOUT.attributes] == [0, 1, 2]
 
     def test_a_blend_state_is_alpha_over_by_default(self):
-        blend = rhi.BlendState.alpha_over()
-        assert (blend.source, blend.destination) == ('src-alpha', 'one-minus-src-alpha')
+        blend = BlendState.alpha_over()
+        assert (blend.source, blend.destination) == (BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
     def test_a_pipeline_description_defaults_to_filled_opaque_triangles(self):
         description = rhi.PipelineDescription(shader=SHADER, vertex_entry='vs',
@@ -165,6 +168,15 @@ def flat_pipeline(device, **overrides):
         bind_groups=GROUPS[:1], color_format='rgba8unorm', depth_format='depth24plus', **overrides))
 
 
+class TestDepthBias:
+    def test_a_whole_bias_makes_the_pipeline(self, device):
+        assert flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS, bias=2.0, slope_bias=1.5))
+
+    def test_a_bias_of_part_of_a_step_is_unavailable(self, device):
+        with pytest.raises(rhi.DeviceUnavailable, match='whole number'):
+            flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS, bias=0.5))
+
+
 class TestDrawing:
     def test_a_quad_covers_the_target_in_its_colour(self, device):
         pipeline = flat_pipeline(device)
@@ -178,7 +190,7 @@ class TestDrawing:
         assert (picture == [0, 0, 255, 255]).all()
 
     def test_a_nearer_quad_hides_a_farther_one_whatever_the_order(self, device):
-        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        pipeline = flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS))
         group = tint_group(device, pipeline)
         near, far = QUAD(0.2, (0, 1, 0, 1)), QUAD(0.8, (1, 0, 0, 1))
         for order in ((near, far), (far, near)):
@@ -186,9 +198,9 @@ class TestDrawing:
             assert (picture == [0, 255, 0, 255]).all()
 
     def test_alpha_blending_mixes_a_translucent_quad_with_what_is_behind(self, device):
-        opaque = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
-        glass = flat_pipeline(device, depth=rhi.DepthState(write=False, compare='less'),
-                              blend=rhi.BlendState.alpha_over())
+        opaque = flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS))
+        glass = flat_pipeline(device, depth=DepthState(write=False, compare=CompareFunction.LESS),
+                              blend=BlendState.alpha_over())
         group = tint_group(device, opaque)
         picture = draw(device, [
             (opaque, QUAD(0.8, (1, 0, 0, 1)), QUAD_INDICES, [group]),
@@ -613,7 +625,7 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) c
 
 @fragment fn fs(i: VOut) -> @location(0) vec4<f32> { return i.c; }
 """
-INSTANCE_LAYOUT = rhi.VertexLayout(stride=12, attributes=(rhi.VertexAttribute('float32x3', 0, 0),))
+INSTANCE_LAYOUT = VertexLayout(stride=12, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),))
 
 
 CUBE_SHADER = """
@@ -664,9 +676,9 @@ class TestDepthCubes:
     def write_face(self, device, cubes, layer, depth):
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=CUBE_SHADER, vertex_entry='depth_only', fragment_entry=None,
-            vertex_layouts=(rhi.VertexLayout(stride=36, attributes=(rhi.VertexAttribute('float32x3', 0, 0),)),),
+            vertex_layouts=(VertexLayout(stride=36, attributes=(VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),)),),
             bind_groups=(), color_format=None, depth_format='depth32float',
-            depth=rhi.DepthState(write=True, compare='less')))
+            depth=DepthState(write=True, compare=CompareFunction.LESS)))
         frame = device.begin_frame()
         with frame.render_pass(None, cubes, depth_layer=layer) as pass_:
             pass_.set_pipeline(pipeline)
@@ -774,10 +786,10 @@ class TestDepthArrays:
         """A quad at ``depth`` drawn into one layer by a pass with no colour target."""
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=DEPTH_SHADER, vertex_entry='depth_only', fragment_entry=None,
-            vertex_layouts=(rhi.VertexLayout(stride=36, attributes=(
-                rhi.VertexAttribute('float32x3', 0, 0),)),),
+            vertex_layouts=(VertexLayout(stride=36, attributes=(
+                VertexAttribute(VertexFormat.FLOAT32X3, 0, 0),)),),
             bind_groups=(), color_format=None, depth_format='depth32float',
-            depth=rhi.DepthState(write=True, compare='less')))
+            depth=DepthState(write=True, compare=CompareFunction.LESS)))
         frame = device.begin_frame()
         with frame.render_pass(None, maps, depth_layer=layer) as pass_:
             pass_.set_pipeline(pipeline)
@@ -964,7 +976,7 @@ class TestKeepingDepth:
     """A second pass into the same targets, with the depth the first left."""
 
     def test_a_pass_that_keeps_the_depth_is_tested_against_it(self, device):
-        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        pipeline = flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS))
         color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         depth = device.create_texture(8, 8, 'depth24plus', TextureUsage.RENDER)
 
@@ -983,7 +995,7 @@ class TestKeepingDepth:
         assert (device.read_texture(color) == [255, 0, 0, 255]).all(), 'the farther quad fails against the kept depth'
 
     def test_a_pass_that_does_not_keep_the_depth_starts_it_again(self, device):
-        pipeline = flat_pipeline(device, depth=rhi.DepthState(write=True, compare='less'))
+        pipeline = flat_pipeline(device, depth=DepthState(write=True, compare=CompareFunction.LESS))
         color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
         depth = device.create_texture(8, 8, 'depth24plus', TextureUsage.RENDER)
         frame = device.begin_frame()
@@ -1054,13 +1066,28 @@ class TestSeveralTargets:
         assert device.read_texture(second)[0, 0].tolist() == [0.0]
 
     def test_the_blend_applies_to_every_target(self, device):
-        add = rhi.BlendState('one', 'one', 'add', 'zero', 'one-minus-src-alpha')
+        add = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
         first, second = self.targets(device)
         self.draw(device, self.pipeline(device, add), first, second, [(0.25, 0.0, 0.0, 0.5), (0.5, 0.0, 0.0, 0.5)])
         got = device.read_texture(first)[2, 2]
         assert got[0] == pytest.approx(0.75), 'colours add'
         assert got[3] == pytest.approx(0.25), 'the alpha keeps the product of what each lets through, 1 * 0.5 * 0.5'
         assert device.read_texture(second)[2, 2][0] == pytest.approx(2.0), 'the second target adds too'
+
+    def test_the_alpha_channel_has_an_operation_of_its_own(self, device):
+        blend = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ONE, BlendFactor.ONE,
+                           BlendOperation.MAX)
+        first, second = self.targets(device)
+        self.draw(device, self.pipeline(device, blend), first, second, [(0.25, 0.0, 0.0, 0.5), (0.5, 0.0, 0.0, 0.5)],
+                  clear=(0.0, 0.0, 0.0, 0.0))
+        got = device.read_texture(first)[2, 2]
+        assert got[0] == pytest.approx(0.75), 'the colour adds'
+        assert got[3] == pytest.approx(0.5), 'the alpha takes the larger of the source and what is there'
+
+    def test_a_blend_factor_webgpu_has_no_name_for_is_unavailable(self, device):
+        blend = BlendState.same(BlendFactor.CONSTANT_ALPHA, BlendFactor.ZERO)
+        with pytest.raises(rhi.DeviceUnavailable, match='constant-alpha'):
+            self.pipeline(device, blend)
 
 
 ID_SHADER = """
@@ -1087,7 +1114,7 @@ class TestReadingTexels:
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=ID_SHADER, vertex_entry='screen', fragment_entry='write_id',
             bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),), color_format='r32uint',
-            depth_format='depth32float', depth=rhi.DepthState(write=True, compare='less')))
+            depth_format='depth32float', depth=DepthState(write=True, compare=CompareFunction.LESS)))
         buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((ident, 0, 0, 0), np.uint32))
         frame = device.begin_frame()
         with frame.render_pass(ids, depth, clear=(0, 0, 0, 0)) as pass_:

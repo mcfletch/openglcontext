@@ -21,7 +21,7 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureUsage
+from OpenGLContext.render.device import BlendFactor, BufferUsage, CompareFunction, DepthState, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ ADAPTER_VARIABLE = 'OPENGLCONTEXT_WEBGPU_ADAPTER'
 _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'}
 #: The spellings of an environment variable that mean no.
 _OFF = ('', '0', 'false', 'no', 'off')
+#: The blend factors of the interface that WebGPU has no name for: the constant's alpha is not a separate value there.
+_NO_FACTOR = (BlendFactor.CONSTANT_ALPHA, BlendFactor.ONE_MINUS_CONSTANT_ALPHA)
 _STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT', 'compute': 'COMPUTE'}
 #: The view of a texture each kind of texture binding reads.
 _VIEW_DIMENSION = {
@@ -937,9 +939,9 @@ class WebGPUDevice(rhi.Device):
         buffers = [
             {
                 'array_stride': vertex_layout.stride,
-                'step_mode': vertex_layout.step,
+                'step_mode': vertex_layout.step.value,
                 'attributes': [
-                    {'format': a.format, 'offset': a.offset, 'shader_location': a.location}
+                    {'format': a.format.value, 'offset': a.offset, 'shader_location': a.location}
                     for a in vertex_layout.attributes
                 ],
             }
@@ -950,22 +952,27 @@ class WebGPUDevice(rhi.Device):
         extras: list[dict[str, Any]] = [{'format': name} for name in description.extra_color_formats]
         if description.blend is not None:
             blend = description.blend
+            for factor in (blend.source, blend.destination, blend.alpha_source, blend.alpha_destination):
+                if factor in _NO_FACTOR:
+                    raise rhi.DeviceUnavailable('WebGPU has no %s blend factor' % (factor.value,))
             target['blend'] = {
-                'color': {'src_factor': blend.source, 'dst_factor': blend.destination,
-                          'operation': blend.operation},
-                'alpha': {'src_factor': blend.alpha_source, 'dst_factor': blend.alpha_destination,
-                          'operation': blend.operation},
+                'color': {'src_factor': blend.source.value, 'dst_factor': blend.destination.value,
+                          'operation': blend.operation.value},
+                'alpha': {'src_factor': blend.alpha_source.value, 'dst_factor': blend.alpha_destination.value,
+                          'operation': blend.alpha_operation.value},
             }
             for extra in extras:
                 extra['blend'] = target['blend']
         depth_stencil = None
         if description.depth_format is not None:
-            state = description.depth or rhi.DepthState(write=False, compare='always')
+            state = description.depth or DepthState(write=False, compare=CompareFunction.ALWAYS)
+            if state.bias != int(state.bias):
+                raise rhi.DeviceUnavailable('WebGPU offsets depth by a whole number of steps, not %r' % (state.bias,))
             depth_stencil = {
                 'format': description.depth_format,
                 'depth_write_enabled': state.write,
-                'depth_compare': state.compare,
-                'depth_bias': state.bias,
+                'depth_compare': state.compare.value,
+                'depth_bias': int(state.bias),
                 'depth_bias_slope_scale': state.slope_bias,
             }
         vertex: dict[str, Any] = {'module': module, 'entry_point': description.vertex_entry, 'buffers': buffers}

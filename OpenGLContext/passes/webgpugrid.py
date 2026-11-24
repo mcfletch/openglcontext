@@ -15,7 +15,9 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
-from OpenGLContext.render.device import CompareFunction, DepthState, PrimitiveTopology
+from OpenGLContext.render.device import (
+    CompareFunction, DepthState, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout,
+)
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
 
@@ -25,7 +27,7 @@ __all__ = ['GridDrawer']
 GRID_BYTES = 2 * 64 + webgpunodes.DISPLAY_BYTES
 _GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
 #: A vertex: a position and a colour.
-_LAYOUT = rhi.VertexLayout(24, (rhi.VertexAttribute('float32x3', 0, 0), rhi.VertexAttribute('float32x3', 12, 1)))
+_LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 
 _SHADER: Optional[str] = None
 
