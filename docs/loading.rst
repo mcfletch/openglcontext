@@ -541,7 +541,9 @@ stop its worker threads, and ``terrain.dispose()`` with the context it was
 drawn in current, to delete the GL objects of its ground, trees and ground
 cover where the context goes on drawing another world.
 ``instancedgl.dispose_subtree(node)`` does the same for any subtree of
-terrain, vegetation or particle nodes. :doc:`Streamed 3D Tiles <tiles3d>` covers the rest:
+terrain, vegetation or particle nodes. Each of these nodes disposes its GL objects
+as the context they were made in is lost, where that context is current, and
+drops them without deleting a name where it is not. :doc:`Streamed 3D Tiles <tiles3d>` covers the rest:
 generating a world, tuning detail and memory, and what the loader supports.
 
 .. _background-loading:

@@ -109,6 +109,14 @@ def _delete_object(held: Any) -> None:
     held.delete()
 
 
+def _entries(table: contextresources.ContextNames, node: Any) -> dict[Any, Any]:
+    """``node``'s entries of ``table`` for the current context; a node that cannot hold them is a ``RuntimeError``."""
+    found = table.entries(node)
+    if found is None:
+        raise RuntimeError('%s cannot hold GL names' % (type(node).__name__,))
+    return found
+
+
 #: Each node's buffers per context: 'geometry' and 'harmonics' as (buffer,
 #: generation, splat count), each order slot as (name, DepthOrder, when it
 #: was last drawn by :data:`_CLOCK`), and 'unordered' as (buffer, splat count).
@@ -277,9 +285,8 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
 
     def _upload(self, packed: splatmath.SplatSet, limit: int) -> tuple[int, int]:
         """Upload the packed splats where this context's copy is older; (count, texels)"""
-        buffers = _BUFFERS.entries(self)
-        textures = _TEXTURES.entries(self)
-        assert buffers is not None and textures is not None
+        buffers = _entries(_BUFFERS, self)
+        textures = _entries(_TEXTURES, self)
         generation = self._generation
         held = buffers.get('geometry')
         harmonic_texels = packed.harmonic_texels
@@ -311,8 +318,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         The slot whose order is still good for this view, or else the one used
         longest ago, sorted again.
         """
-        buffers = _BUFFERS.entries(self)
-        assert buffers is not None
+        buffers = _entries(_BUFFERS, self)
         slots = [buffers.get(('order', slot)) for slot in range(ORDER_SLOTS)]
         generation = (self._generation, count)
         held = next(((slot, entry) for slot, entry in enumerate(slots)
@@ -337,8 +343,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
 
     def _unordered(self, count: int) -> Any:
         """The vertex array drawing the splats in their own order, for a depth-tested draw"""
-        buffers = _BUFFERS.entries(self)
-        assert buffers is not None
+        buffers = _entries(_BUFFERS, self)
         entry = buffers.get('unordered')
         if entry is None or entry[1] != count:
             buffer = (resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
@@ -354,8 +359,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
 
     def _array(self, key: Any, buffer: Any) -> Any:
         """The vertex array reading splat indices from `buffer`, made on first use"""
-        arrays = _ARRAYS.entries(self)
-        assert arrays is not None
+        arrays = _entries(_ARRAYS, self)
         if key not in arrays:
             vao = resources.create_vertex_array()
             vao.attribute(_SPLAT_INDEX, buffer, VertexFormat.UINT32, 4, 0, divisor=1)
@@ -394,8 +398,7 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         block.set('uHdrOutput', int(bool(getattr(shader, 'hdr_output', False))))
         block.set('uObjectId', int(getattr(shader, '_current_object_id', 0)))
         tonemapping.commit_display(tonemapping.frame_display(mode))
-        textures = _TEXTURES.entries(self)
-        assert textures is not None
+        textures = _entries(_TEXTURES, self)
         # Unit 0 last, which leaves it the active unit.
         textures['harmonics'].bind(1)
         textures['geometry'].bind(0)

@@ -20,6 +20,7 @@ import numpy as np
 from OpenGLContext.move import navigationinfo
 from OpenGLContext.passes import webgpulayers, webgpumaterial
 from OpenGLContext.passes.drawrecords import DrawRecords
+from OpenGLContext.render.device import MipmapMode, WrapMode
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import texturemapping
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -551,8 +552,7 @@ class SamplerState(NamedTuple):
     wrap_r: str = ''
 
 
-_WRAP_NAMES = {'REPEAT': 'repeat', 'MIRRORED_REPEAT': 'mirror', 'CLAMP': 'clamp',
-               'CLAMP_TO_EDGE': 'clamp', 'CLAMP_TO_BOUNDARY': 'clamp'}
+_WRAP_NAMES = {WrapMode.REPEAT: 'repeat', WrapMode.MIRROR_REPEAT: 'mirror', WrapMode.CLAMP_TO_EDGE: 'clamp'}
 
 
 def sampler_state(texture: Any, size: Optional[tuple[int, ...]] = None) -> SamplerState:
@@ -563,18 +563,16 @@ def sampler_state(texture: Any, size: Optional[tuple[int, ...]] = None) -> Sampl
     """
     if texture is None:
         return SamplerState('linear', 'linear', 'linear', 'repeat', 'repeat', True)
-    from OpenGLContext.scenegraph.sampler import MAGNIFICATION, MINIFICATION, sampler_of  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.sampler import description_of, sampler_of  # noqa: PLC0415 kept with its use
 
     found = sampler_of(texture, size)
-    minification = MINIFICATION.get(found['minification'], 'GL_LINEAR_MIPMAP_LINEAR')
-    magnification = MAGNIFICATION.get(found['magnification'], 'GL_LINEAR')
-    pixel = 'nearest' if minification.startswith('GL_NEAREST') else 'linear'
-    mips = minification.endswith(('MIPMAP_LINEAR', 'MIPMAP_NEAREST'))
-    between = 'nearest' if minification.endswith('MIPMAP_NEAREST') else 'linear'
+    description = description_of(found, border_clamp=False)
+    mips = description.mipmap is not MipmapMode.NONE
     return SamplerState(
-        'nearest' if magnification == 'GL_NEAREST' else 'linear', pixel, between,
-        _WRAP_NAMES.get(found['wrap_s'], 'repeat'), _WRAP_NAMES.get(found['wrap_t'], 'repeat'), mips,
-        _WRAP_NAMES.get(found['wrap_r'], 'repeat') if 'wrap_r' in found else '')
+        description.mag_filter.value, description.min_filter.value,
+        description.mipmap.value if mips else 'linear',
+        _WRAP_NAMES[description.wrap_s], _WRAP_NAMES[description.wrap_t], mips,
+        _WRAP_NAMES[description.wrap_r] if 'wrap_r' in found else '')
 
 
 def object_head_rows(model_views: Any) -> np.ndarray:

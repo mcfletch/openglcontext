@@ -161,18 +161,29 @@ jobs:
 
       - name: Run the OpenGL ES tests
         run: |
+          # A pattern that matches nothing is dropped from the list by nullglob,
+          # so each is checked to name at least one file.
           shopt -s nullglob
-          files=(
-            tests/unit/test_es_*.py
-            tests/unit/test_render_*.py
-            tests/unit/test_glcompat*.py
-            tests/unit/test_backend_*.py
-            tests/unit/test_uniform_*.py
-            tests/unit/test_draw_records.py
-            tests/unit/test_shape_state.py
-            tests/unit/test_gles_*.py
-            tests/unit/test_capture_apis.py
+          patterns=(
+            'tests/unit/test_es_*.py'
+            'tests/unit/test_render_*.py'
+            'tests/unit/test_glcompat*.py'
+            'tests/unit/test_backend_*.py'
+            'tests/unit/test_uniform_*.py'
+            'tests/unit/test_draw_records.py'
+            'tests/unit/test_shape_state.py'
+            'tests/unit/test_gles_*.py'
+            'tests/unit/test_capture_apis.py'
           )
+          files=()
+          for pattern in "${patterns[@]}"; do
+            matched=($pattern)
+            if [ "${#matched[@]}" -eq 0 ]; then
+              echo "::error::no test file matches $pattern"
+              exit 1
+            fi
+            files+=("${matched[@]}")
+          done
           python -m pytest -v -m "not serial and not visual and not performance" "${files[@]}"
 
   # WebGPU through wgpu on lavapipe, Mesa's CPU Vulkan device: no GPU, and the
@@ -213,15 +224,17 @@ jobs:
           python -m pip install --pre "pyjoltphysics @ git+https://github.com/mcfletch/pyjoltphysics.git@develop" -e ".[dev,webgpu]"
           python -m pip install 'setuptools>=77' wheel
 
-      - name: Report the WebGPU adapter under test
-        # With no adapter every WebGPU test skips, so refuse to go on without one.
+      - name: Report the WebGPU adapter and the desktop OpenGL under test
+        # With no adapter every WebGPU test skips, and with no desktop OpenGL on
+        # EGL every parity case skips, so refuse to go on without both.
         run: |
           vulkaninfo --summary || true
           python -c "
-          from OpenGLContext.testing.glcontext import webgpu_unavailable
-          reason = webgpu_unavailable()
-          if reason:
-              raise SystemExit(reason)
+          from OpenGLContext.testing.glcontext import api_unavailable
+          for api in ('webgpu', 'gl'):
+              reason = api_unavailable(api)
+              if reason:
+                  raise SystemExit('%s: %s' % (api, reason))
           from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
           device = WebGPUDevice.create()
           print(device.adapter.info)
@@ -230,6 +243,23 @@ jobs:
 
       - name: Run the WebGPU tests
         run: >
-          python -m pytest -v
+          python -m pytest -v -rs
+          --junitxml=webgpu-junit.xml
           -m "not serial and not visual and not performance"
           tests/unit/test_rhi_webgpu.py tests/unit/test_webgpu_*.py
+
+      - name: Refuse a run whose parity cases were skipped
+        # test_webgpu_parity.py skips each case where desktop OpenGL or WebGPU is
+        # missing, which a green run does not show.
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          cases = [case for case in ET.parse('webgpu-junit.xml').iter('testcase')
+                   if case.get('classname', '').endswith('test_webgpu_parity')]
+          ran = [case for case in cases if case.find('skipped') is None]
+          print('%d parity cases, %d run, %d skipped' % (len(cases), len(ran), len(cases) - len(ran)))
+          if not ran:
+              sys.exit('every WebGPU parity case was skipped')
+          PY

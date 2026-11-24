@@ -16,6 +16,7 @@ from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import immediate, resources
 from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
 from OpenGLContext.render.device import BufferUsage, FrontFace, IndexFormat, PrimitiveTopology
+import logging
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field as dataclass_field
@@ -32,6 +33,8 @@ from OpenGLContext.scenegraph.geometryarrays import (
     FLOAT_ROWS, GeometryArrays, NamedArray, VertexArray, bind_named, report_missing_inputs,
 )
 
+
+log = logging.getLogger(__name__)
 
 #: The primitive modes a mesh names its geometry by, and the index width it is drawn with: glTF's numbers.
 TRIANGLES = PrimitiveTopology.TRIANGLE_LIST.mode
@@ -322,8 +325,8 @@ class _MeshGPU(object):
             if vao:
                 try:
                     resources.delete_vertex_arrays([vao])
-                except Exception:
-                    pass
+                except Exception as err:
+                    log.debug('Deleting vertex array %s failed: %s', vao, err)
                 setattr(self, attr, empty)
         self.vertex_array = None
 
@@ -1129,8 +1132,8 @@ class PBRMesh(x3d.X3DGeometryNode):
         for vao in ids:
             try:
                 resources.delete_vertex_arrays([vao])
-            except Exception:
-                pass
+            except Exception as err:
+                log.debug('Deleting orphaned vertex array %s failed: %s', vao, err)
 
     def render(self, visible: int = 1, lit: int = 1, textured: int = 1,
                transparent: int = 0, mode: Any = None) -> int:

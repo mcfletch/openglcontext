@@ -183,6 +183,44 @@ class TestAWholeRun:
         assert '4 passed' in done.stdout, done.stdout
 
 
+class TestUnderTheFlagAGenuineFailureStillFails:
+    """Only a test the refused import itself stopped is skipped; a failure of any other kind is a failure."""
+
+    def _run(self, tmp_path, files):
+        (tmp_path / 'none.ini').write_text('[pytest]\n')
+        for name, text in files.items():
+            (tmp_path / name).write_text(text)
+        return subprocess.run(
+            [sys.executable, '-m', 'pytest', '-p', 'OpenGLContext.testing.plugin', '-p', 'no:cacheprovider',
+             '-c', str(tmp_path / 'none.ini'), '--rootdir', str(tmp_path), '-q', '-rsf', '--forbid-desktop-gl',
+             str(tmp_path)],
+            capture_output=True, text=True, cwd=str(tmp_path), timeout=300, check=False)
+
+    def test_an_assertion_after_a_caught_refusal_fails(self, tmp_path):
+        done = self._run(tmp_path, {'test_caught.py': (
+            'def test_a_real_defect_after_a_refusal():\n'
+            '    try:\n'
+            '        import OpenGL.GLU\n'
+            '    except ImportError:\n'
+            '        pass\n'
+            '    assert 1 == 2\n')})
+        assert '1 failed' in done.stdout, done.stdout
+        assert 'skipped' not in done.stdout.split('\n')[-2], done.stdout
+
+    def test_a_failure_that_names_the_refusal_without_being_one_fails_at_collection(self, tmp_path):
+        done = self._run(tmp_path, {'test_named.py': (
+            "raise RuntimeError('a message that says DesktopGLImported and is not one')\n")})
+        assert 'error' in done.stdout.split('\n')[-2], done.stdout
+        assert 'skipped' not in done.stdout.split('\n')[-2], done.stdout
+
+    def test_a_refusal_in_a_test_is_skipped_and_counted(self, tmp_path):
+        done = self._run(tmp_path, {
+            'test_imports.py': 'def test_it():\n    import OpenGL.GLU\n',
+            'test_module.py': 'import OpenGL.GLU\n\ndef test_never():\n    pass\n'})
+        assert '2 skipped' in done.stdout, done.stdout
+        assert '2 skipped because they import desktop OpenGL' in done.stdout, done.stdout
+
+
 class TestAnEsOnlyChildProcess:
     def test_code_that_imports_only_es_modules_succeeds(self):
         done = run_without_desktop_gl('import OpenGL.GLES3, OpenGL.EGL\nprint("ok")')

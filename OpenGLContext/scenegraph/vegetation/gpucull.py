@@ -34,8 +34,7 @@ from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['GPUCulledRows', 'RowCuller', 'gpu_cull_is_available', 'gpu_cull_is_enabled', 'rows_culler',
-           'reset_capability_cache']
+__all__ = ['GPUCulledRows', 'RowCuller', 'gpu_cull_is_available', 'gpu_cull_is_enabled', 'rows_culler']
 
 #: Threads per work group; matches ``local_size_x`` in ``veg_cull.comp``.
 GROUP = 64
@@ -69,7 +68,6 @@ class RowCuller(Protocol):
 
 #: Dispatches a frame may make before the block's ring starts over.
 _RING_RECORDS = 32
-_AVAILABLE: Optional[bool] = None
 #: Each context's culling program and its uniforms' locations.
 _PROGRAMS: dict[Any, int] = {}
 
@@ -80,32 +78,24 @@ def gpu_cull_is_enabled() -> bool:
 
 
 def gpu_cull_is_available() -> bool:
-    """Whether culling is on and this context can run the compute pass and an indirect draw.
+    """Whether culling is on and the current context can run the compute pass and an indirect draw.
 
     Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1, indirect draws
     GL 4.0 and ES 3.1; a driver may offer them to an older desktop context as extensions.
-    Asked once and kept.
+    :class:`RenderCapabilities` answers once for each context; with no context current it
+    answers the baseline, and that answer is not kept.
     """
     if not gpu_cull_is_enabled():
         return False
-    global _AVAILABLE
-    if _AVAILABLE is None:
-        try:
-            from OpenGLContext.render.capabilities import RenderCapabilities
-            device = RenderCapabilities.detect()
-            _AVAILABLE = (device.has('compute') and device.has('storage_buffers')
-                          and device.has('indirect_draw'))
-        except Exception as err:        # pragma: no cover - needs a driver that refuses
-            log.info('compute-shader detection failed (%s); vegetation is culled on the CPU',
-                     err)
-            _AVAILABLE = False
-    return _AVAILABLE
-
-
-def reset_capability_cache() -> None:
-    """Forget the detected capability, so the next ask reaches the driver."""
-    global _AVAILABLE
-    _AVAILABLE = None
+    try:
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        device = RenderCapabilities.detect()
+        return (device.has('compute') and device.has('storage_buffers')
+                and device.has('indirect_draw'))
+    except Exception as err:        # pragma: no cover - needs a driver that refuses
+        log.info('compute-shader detection failed (%s); vegetation is culled on the CPU',
+                 err)
+        return False
 
 
 def _compile() -> int:

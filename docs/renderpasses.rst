@@ -421,7 +421,9 @@ static indexed triangle mesh with no skin, no morph targets and no attributes
 of its own to name has its vertices and indices placed in a ``MeshPool``
 (:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex
 array, each mesh a range of them, made when the first mesh of a layout is put
-in and given back when the mesh is released. While a pass is drawing a loop of
+in and given back when the mesh is released. A mesh collected on a loader or upload thread queues its
+ranges, and the pool takes them back under its lock at its next reservation, so the render thread's allocator
+is never edited from two threads. While a pass is drawing a loop of
 shapes (the opaque pass and the depth pre-pass), a pooled mesh's draw is held,
 and the draws held when the state they share changes (a matrix, a material,
 a cull mode, a program, a mirror's reflection) are made as one

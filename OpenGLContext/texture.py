@@ -100,6 +100,15 @@ class NumpyAdapter(object):
         return self
 
 
+def _delete(gpu: Any) -> None:
+    gpu.delete()
+
+
+#: Each texture's GL object, deleted in the context that made it once the texture is collected or the
+#: context is lost.
+_TEXTURES = contextresources.ContextNames('_texture_names', _delete)
+
+
 class Texture(object):
     """Holder for an OpenGL compiled texture
 
@@ -112,8 +121,9 @@ class Texture(object):
         components -- number of components in the image,
             if 0, then there is no currently stored image
         texture -- OpenGL textureID as returned by a call
-            to glGenTextures(1), will be freed when the
-            Texture object is deleted
+            to glGenTextures(1).  The texture is deleted in the context
+            that made it, the next time a texture is made there after
+            the Texture object is collected, or when that context is lost
         format -- the :class:`ImageLayout` the image was read as.  The
             luminance layouts describe what a sample means -- one channel
             standing for all three -- rather than what is uploaded: a core
@@ -142,7 +152,9 @@ class Texture(object):
         self.topFirst = topFirst
         self.gpu = resources.new_texture(self.kind)
         self.texture = self.gpu.id
-        self.cleanup = resources.texture_deleter(self.texture)
+        entries = _TEXTURES.entries(self)
+        if entries is not None:
+            entries['gpu'] = self.gpu
         if image is not None:
             self.fromPIL(image)
 

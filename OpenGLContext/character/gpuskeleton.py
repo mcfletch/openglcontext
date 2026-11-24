@@ -84,8 +84,6 @@ GROUP = 64
 #: How a clip's interpolation is written for the shader.
 _INTERPOLATION = {'STEP': 0, 'LINEAR': 1, 'CUBICSPLINE': 2}
 
-_AVAILABLE: Optional[bool] = None
-
 
 def compute_blend_is_enabled() -> bool:
     """Whether to blend clips on the GPU too (``OPENGLCONTEXT_GPU_BLEND``).
@@ -108,30 +106,22 @@ def compute_skeleton_is_enabled() -> bool:
 
 
 def compute_is_available() -> bool:
-    """Whether this context can run a compute shader, asked once and kept.
+    """Whether the current context can run a compute shader.
 
     Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1
     features, and a driver may offer them to an older desktop context as
-    extensions; :class:`RenderCapabilities` answers for each case.
+    extensions; :class:`RenderCapabilities` answers for each case, once for each
+    context. With no context current it answers the baseline, and that answer is
+    not kept.
     """
-    global _AVAILABLE
-    if _AVAILABLE is not None:
-        return _AVAILABLE
     try:
         from OpenGLContext.render.capabilities import RenderCapabilities
         device = RenderCapabilities.detect()
-        _AVAILABLE = device.has('compute') and device.has('storage_buffers')
+        return device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses
         log.info('compute-shader detection failed (%s); skeletons stay on the CPU',
                  err)
-        _AVAILABLE = False
-    return _AVAILABLE
-
-
-def reset_capability_cache() -> None:
-    """Forget the detected capability, so the next ask reaches the driver."""
-    global _AVAILABLE
-    _AVAILABLE = None
+        return False
 
 
 def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[SkeletonCompute, RangedPalette]]:
@@ -190,8 +180,13 @@ class _Buffer:
     def release(self) -> None:
         try:
             self.buffer.delete()
-        except Exception:
-            pass
+        except Exception as err:
+            log.debug('Deleting a skeleton buffer failed: %s', err)
+
+
+def _same(had: tuple[np.ndarray, np.ndarray], now: tuple[np.ndarray, np.ndarray]) -> bool:
+    """Whether a skin's slots and inverse binds are those already uploaded; the same arrays answer at once"""
+    return all(a is b or np.array_equal(a, b) for a, b in zip(had, now))
 
 
 class SkeletonCompute(abc.ABC):
@@ -206,7 +201,8 @@ class SkeletonCompute(abc.ABC):
     def __init__(self, joints_per_figure: int) -> None:
         self.joints_per_figure = int(joints_per_figure)
         self.ok = False
-        self._skin_signature: Any = None
+        #: The ``(slots, inverse_bind)`` of each skin :meth:`describe_skins` last uploaded.
+        self._described: Optional[list[tuple[np.ndarray, np.ndarray]]] = None
         self.skin_offsets: list[int] = []
         self.skin_counts: list[int] = []
         #: Clip name -> its index in the uploaded table, once the clips are
@@ -241,8 +237,9 @@ class SkeletonCompute(abc.ABC):
             palette_buffer: Any, count: int = 0) -> bool:
         """Compose ``pose`` (or the pose :meth:`blend` left) into every named skin's palette. False if it could not.
 
-        ``targets`` is one ``(figure, skin, joints, palette base)`` per palette
-        range to write -- a figure has one per skinned mesh -- and
+        ``targets`` is one ``(figure, skin, mesh slot, palette base)`` per palette
+        range to write, the mesh slot being the rig slot of the skinned mesh's node,
+        or -1 -- a figure has one per skinned mesh -- and
         ``palette_buffer`` is the buffer of the joint palette the skinning shader reads.
         """
 
@@ -253,12 +250,13 @@ class SkeletonCompute(abc.ABC):
     def describe_skins(self, plans: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
         """Say which rig slots each skin's joints sit in, and their inverse binds.
 
-        One call per rig, not per frame: the skins of a build do not change.
+        Asked again with the same arrays, or arrays equal to the ones uploaded, it uploads
+        nothing; a rig whose slots or inverse binds differ is uploaded afresh.
         """
-        signature = tuple(len(slots) for slots, _bind in plans)
-        if signature == self._skin_signature:
+        if self._described is not None and len(self._described) == len(plans) and all(
+                _same(had, now) for had, now in zip(self._described, plans)):
             return
-        self._skin_signature = signature
+        self._described = [(slots, inverse_bind) for slots, inverse_bind in plans]
         self.skin_offsets = []
         slot_runs: list[np.ndarray] = []
         bind_runs: list[np.ndarray] = []
@@ -306,6 +304,7 @@ class SkeletonCompute(abc.ABC):
 
     def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
                       ) -> tuple[np.ndarray, np.ndarray, int]:
+        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count"""
         table = np.empty((len(targets), 4), dtype=np.int32)
         mesh_slots = np.empty(len(targets), dtype=np.int32)
         widest = 1

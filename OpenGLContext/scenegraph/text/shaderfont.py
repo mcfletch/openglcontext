@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from OpenGLContext import contextresources
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
 from OpenGLContext.render.compat import Feature, Primitive, TextureFunction
@@ -24,11 +25,20 @@ import io
 log = logging.getLogger(__name__)
 
 
+def _delete_atlas(atlas: resources.TextureObject) -> None:
+    atlas.delete()
+
+
+#: Each font's atlas texture in each context, deleted with its font or its context.
+_ATLASES = contextresources.ContextNames('_shaderfont_atlas', _delete_atlas)
+
+
 class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
     """Shader-based bitmap font using texture atlas.
 
     This font renders text using textured quads with a pre-rendered
-    font atlas, compatible with OpenGL core profile.
+    font atlas, compatible with OpenGL core profile. The glyph metrics are
+    read once; the atlas texture is made in each context that draws the font.
     """
 
     def __init__(self, fontStyle: Any = None, size: int = 16) -> None:
@@ -41,8 +51,10 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         self.fontStyle = fontStyle
         self._size = size
         self._initialized = False
-        self._texture: resources.TextureObject | None = None
+        #: Set once the atlas could not be read, which is reported once and not tried again.
+        self._failed = False
         self._atlas_module: Any = None
+        self._atlas_image: Any = None
 
         # Atlas parameters (will be set from module)
         self._char_width = 0
@@ -54,49 +66,56 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         self._chars_per_row = 16
 
     def _ensure_initialized(self) -> bool:
-        """Lazily initialize the font texture."""
+        """Read the atlas's metrics and picture, once; False where there is no atlas."""
         if self._initialized:
             return True
+        if self._failed:
+            return False
 
         try:
             from OpenGLContext.scenegraph.text import fonts
             actual_size, module = fonts.get_closest_atlas(self._size)
             if module is None:
                 log.error("No font atlas available")
+                self._failed = True
                 return False
 
-            self._atlas_module = module
-            self._char_width = module.char_width
-            self._char_height = module.char_height
-            self._atlas_width = module.atlas_width
-            self._atlas_height = module.atlas_height
-            self._first_char = module.first_char
-            self._last_char = module.last_char
-            self._chars_per_row = module.chars_per_row
-
-            # Create texture
-            png_data = module.get_png_data()
             from PIL import Image
-            img = Image.open(io.BytesIO(png_data)).convert('RGBA')
-            texture_data = np.array(img, dtype=np.uint8)
-
-            try:
-                atlas = resources.new_texture()
-            except DeviceUnavailable:
-                # A backend that is not driven by calls on a context measures the font and draws
-                # it by other means; the glyph metrics above are all it asks.
-                atlas = None
-            if atlas is not None:
-                atlas.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, texture_data)
-                atlas.set_sampling(ATLAS_SAMPLING)
-                atlas.unbind()
-            self._texture = atlas
-
-            self._initialized = True
-            return True
+            image = np.array(Image.open(io.BytesIO(module.get_png_data())).convert('RGBA'), dtype=np.uint8)
         except Exception as e:
             log.error("Failed to initialize shader font: %s", e)
+            self._failed = True
             return False
+        self._atlas_module = module
+        self._char_width = module.char_width
+        self._char_height = module.char_height
+        self._atlas_width = module.atlas_width
+        self._atlas_height = module.atlas_height
+        self._first_char = module.first_char
+        self._last_char = module.last_char
+        self._chars_per_row = module.chars_per_row
+        self._atlas_image = image
+        self._initialized = True
+        return True
+
+    def _texture(self) -> resources.TextureObject | None:
+        """The atlas's texture in the current context, made on first use; None where the backend makes none."""
+        entries = _ATLASES.entries(self)
+        if entries is None:
+            return None
+        found: resources.TextureObject | None = entries.get('atlas')
+        if found is None:
+            try:
+                found = resources.new_texture()
+            except DeviceUnavailable:
+                # A backend that is not driven by calls on a context measures the font and draws
+                # it by other means; the glyph metrics are all it asks.
+                return None
+            found.specify(self._atlas_width, self._atlas_height, TextureFormat.RGBA8_UNORM, self._atlas_image)
+            found.set_sampling(ATLAS_SAMPLING)
+            found.unbind()
+            entries['atlas'] = found
+        return found
 
     @property
     def cell(self) -> tuple[int, int]:
@@ -205,14 +224,15 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
 
         This uses glRasterPos and textured quads for each character.
         """
-        if not self._texture:
+        atlas = self._texture()
+        if atlas is None:
             return
 
         compat = render_compat.of_mode(mode)
         compat.enable(Feature.BLEND)
         compat.set_blend_function('src-alpha', 'one-minus-src-alpha')
         resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
-        self._texture.bind()
+        atlas.bind()
         # Modulate so the glyph alpha drives blending. Scene geometry (e.g.
         # textured Shapes) may leave the texture function as decal, which discards
         # the texture alpha and renders solid opaque cells instead of glyphs.
@@ -237,7 +257,7 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
 
             compat.pop_matrix()
         finally:
-            self._texture.unbind()
+            atlas.unbind()
             resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
             compat.disable(Feature.BLEND)
 

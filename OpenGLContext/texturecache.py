@@ -14,7 +14,7 @@ class TextureCache( object ):
         make per-context caches viable.
     """
     def __init__( self, atlasSize: Optional[int] = None ) -> None:
-        self.textures: 'weakref.WeakValueDictionary[tuple[Any, bool, bool, bool], Any]' = weakref.WeakValueDictionary()
+        self.textures: 'weakref.WeakValueDictionary[tuple[Any, bool, bool, bool, Any], Any]' = weakref.WeakValueDictionary()
         self.atlases = atlas.AtlasManager( max_size = atlasSize )
     def getTexture( self, pil: Any, textureClass: Callable[..., Any],
                     mode: Any = None, repeating: bool = False,
@@ -39,20 +39,25 @@ class TextureCache( object ):
         else:
             ID = None
             # don't have a URL, can't cache...
-        key = (ID, repeating, atlasable, topFirst)
+        # A page of an atlas is the same whatever class was asked for; a texture of its own is of that class.
+        own = topFirst or repeating or not atlasable
+        keys: list[tuple[Any, bool, bool, bool, Any]] = [] if own else [(ID, repeating, atlasable, topFirst, None)]
+        keys.append((ID, repeating, atlasable, topFirst, textureClass))
         if ID is not None:
-            current = self.textures.get( key )
-            if current:
-                return current
-        if topFirst:
-            current = textureClass(pil, topFirst=True)
-        elif repeating or not atlasable:
-            current = textureClass(pil)
+            for key in keys:
+                current = self.textures.get( key )
+                if current:
+                    return current
+        if own:
+            current = textureClass(pil, topFirst=True) if topFirst else textureClass(pil)
+            key = keys[-1]
         else:
             try:
                 current =  self.atlases.add( pil )
+                key = keys[0]
             except atlas.AtlasError:
                 current = textureClass(pil)
+                key = keys[-1]
         if ID is not None and current is not None:
             self.textures[key] = current
         return current

@@ -494,7 +494,9 @@ imported. A test that is about desktop OpenGL is skipped with the import's
 place as the reason: a module that imports it at module level, a test that
 imports it in its body, and a test whose fixture makes the desktop backend. A
 test that reaches it through the engine or PyOpenGL fails, and that failure is
-what the run looks for. Pair it with ``OPENGLCONTEXT_API=gles`` to run the tests
+what the run looks for. A test that fails for another reason fails, whether or
+not it imported desktop OpenGL first. The run ends with a line giving how many
+tests and modules were skipped for importing it. Pair it with ``OPENGLCONTEXT_API=gles`` to run the tests
 that are about the ES path and leave those about desktop OpenGL out:
 
 .. code-block:: console

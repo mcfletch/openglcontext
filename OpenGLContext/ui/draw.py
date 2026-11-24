@@ -244,7 +244,7 @@ class OverlayRenderer:
                                              disc_coverage(DISC_SIZE))
         except Exception:                       # pragma: no cover - driver
             log.warning("overlay renderer unavailable", exc_info=True)
-            self._program = None
+            self._discard()
             return False
         return True
 
@@ -271,13 +271,17 @@ class OverlayRenderer:
         and an object still held here would then belong to a context that no
         longer exists.
         """
+        self._discard()
+        self._pictures.close()
+
+    def _discard(self) -> None:
+        """Delete what :meth:`_buildProgram` made, however far it got."""
         if self._program is not None:
             programs.delete_program(self._program)
         self._block.release()
         for owned in (self._vao, self._vbo):
             if owned is not None:
                 owned.delete()
-        self._pictures.close()
         alive = []
         for generated in (self._white, self._disc):
             if generated is not None:

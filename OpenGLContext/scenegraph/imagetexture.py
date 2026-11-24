@@ -34,10 +34,11 @@ log = logging.getLogger(__name__)
 
 @dataclass(eq=False)
 class _PreparedTexture:
-    """A texture an upload thread made and set up, and the cache it was made through"""
+    """A texture an upload thread made and set up, the cache it was made through and the image it was made from"""
 
     texture: Any
     cache: Any
+    image: Any
 
 
 class _UploadMode:
@@ -107,9 +108,9 @@ class _Texture(nodetypes.Texture, node.Node):
         return tex
 
     def _taken(self, mode: Any) -> Any:
-        """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context"""
+        """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context or for the node's image now"""
         prepared, self._prepared = self._prepared, None
-        if prepared is not None and prepared.cache is mode.context.textureCache:
+        if prepared is not None and prepared.cache is mode.context.textureCache and prepared.image is self.image:
             return prepared.texture
         return None
 
@@ -316,15 +317,16 @@ def texture_job(nodes: Any, cache: Any) -> Callable[[], int]:
     def upload() -> int:
         made = 0
         for item in todo:
+            image = item.image
             try:
-                tex = item.createTexture(item.image, mode=mode)
+                tex = item.createTexture(image, mode=mode)
                 if tex is not None:
                     apply_sampler(tex, sampler_of(item, item.imageSize()))
             except Exception:
                 log.warning("Could not prepare the texture of %s", item, exc_info=True)
                 continue
             if tex is not None:
-                item._prepared = _PreparedTexture(tex, cache)
+                item._prepared = _PreparedTexture(tex, cache, image)
                 made += 1
         return made
 

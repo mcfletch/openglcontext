@@ -15,6 +15,8 @@ vertex array, so the draws a pass makes one after another with the same state
 from __future__ import annotations
 
 import bisect
+import threading
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -68,6 +70,14 @@ class RangeAllocator:
                 return start
         return None
 
+    def grow(self, capacity: int) -> None:
+        """Make ``capacity`` units the whole, the added units free and joined to a free range that ends at the old end"""
+        if capacity < self.capacity:
+            raise ValueError('an allocator of %d units cannot shrink to %d' % (self.capacity, capacity))
+        old, self.capacity = self.capacity, capacity
+        if capacity > old:
+            self.release(old, capacity - old)
+
     def release(self, start: int, size: int) -> None:
         """Give back the range of ``size`` units from ``start``"""
         i = bisect.bisect_left(self._starts, start)
@@ -95,6 +105,8 @@ class PoolSlot:
     first_index: int
     index_count: int
     released: bool = False
+    #: Set by the pool, under its lock, once the ranges are back in the allocators.
+    freed: bool = False
 
     def release(self) -> None:
         """Give the ranges back; the mesh is no longer drawn through the pool"""
@@ -141,6 +153,11 @@ class MeshPool:
 
     ``layout`` is the attributes the buffers hold, ``(name, location, size)`` in floats each; a mesh with other
     attributes goes in another pool. The buffers are made, with the context current, by the first mesh put in.
+
+    :meth:`reserve` and :meth:`release` may be called from any thread, a collector's included. A release is queued and
+    the ranges are returned by whichever call next holds the pool's lock; a release that finds the lock held leaves
+    its slot to the holder's next call, so a finalizer that runs inside :meth:`reserve` never waits on the thread it
+    interrupted.
     """
 
     def __init__(self, layout: tuple[tuple[str, int, int], ...], *, vertices: int = VERTEX_CAPACITY,
@@ -150,6 +167,8 @@ class MeshPool:
         self.index_capacity = indices
         self.vertex_ranges = RangeAllocator(vertices)
         self.index_ranges = RangeAllocator(indices)
+        self._lock = threading.Lock()
+        self._returned: deque[PoolSlot] = deque()
         self.vao: Optional[resources.VertexArrayObject] = None
         self.buffers: dict[str, resources.BufferObject] = {}
         self.index_buffer: Optional[resources.BufferObject] = None
@@ -165,13 +184,10 @@ class MeshPool:
         None where the pool has no room for it.
         """
         count = len(next(iter(arrays.values())))
-        base = self.vertex_ranges.allocate(count)
-        if base is None:
+        slot = self.reserve(count, len(indices))
+        if slot is None:
             return None
-        first = self.index_ranges.allocate(len(indices))
-        if first is None:
-            self.vertex_ranges.release(base, count)
-            return None
+        base, first = slot.base_vertex, slot.first_index
         if self.vao is None:
             self._make()
         assert self.index_buffer is not None
@@ -179,7 +195,20 @@ class MeshPool:
             data = np.ascontiguousarray(arrays[name], dtype=np.float32)
             self.buffers[name].write(data, base * size * 4)
         self.index_buffer.write(np.ascontiguousarray(indices, dtype=np.uint32), first * INDEX_BYTES)
-        return PoolSlot(self, base, count, first, len(indices))
+        return slot
+
+    def reserve(self, vertex_count: int, index_count: int) -> Optional[PoolSlot]:
+        """A slot of ``vertex_count`` vertices and ``index_count`` indices, with no GL; None where the pool has no room"""
+        with self._lock:
+            self._take_back()
+            base = self.vertex_ranges.allocate(vertex_count)
+            if base is None:
+                return None
+            first = self.index_ranges.allocate(index_count)
+            if first is None:
+                self.vertex_ranges.release(base, vertex_count)
+                return None
+            return PoolSlot(self, base, vertex_count, first, index_count)
 
     def _make(self) -> None:
         self.vao = resources.create_vertex_array()
@@ -213,9 +242,25 @@ class MeshPool:
             self.vao.unbind()
 
     def release(self, slot: PoolSlot) -> None:
-        """Give back a slot's ranges; no GL"""
-        self.vertex_ranges.release(slot.base_vertex, slot.vertex_count)
-        self.index_ranges.release(slot.first_index, slot.index_count)
+        """Give back a slot's ranges; no GL, from any thread"""
+        self._returned.append(slot)
+        if self._lock.acquire(blocking=False):
+            try:
+                self._take_back()
+            finally:
+                self._lock.release()
+
+    def _take_back(self) -> None:
+        """Return the queued slots' ranges to the allocators; the caller holds the lock"""
+        while True:
+            try:
+                slot = self._returned.popleft()
+            except IndexError:
+                return
+            if not slot.freed:
+                slot.freed = True
+                self.vertex_ranges.release(slot.base_vertex, slot.vertex_count)
+                self.index_ranges.release(slot.first_index, slot.index_count)
 
     def delete(self) -> None:
         """Delete the buffers and the vertex array, with the context current"""

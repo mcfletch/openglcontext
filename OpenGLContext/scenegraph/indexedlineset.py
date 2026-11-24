@@ -94,10 +94,12 @@ class IndexedLineSet(
         pos, col = self._expand_line_vertices()
         gpu = _LineInstanceGPU(pos, col)
         holder = mode.cache.holder(self, gpu, key='line_instance_gpu')
-        for attr in ('coord', 'coordIndex', 'color', 'colorIndex'):
+        for attr in ('coord', 'coordIndex', 'color', 'colorIndex', 'colorPerVertex'):
             holder.depend(self, attr)
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
+        if self.color:
+            holder.depend(self.color, 'color')
         return gpu
 
     def compile( self, mode: Any = None ) -> Any:
@@ -314,9 +316,8 @@ class IndexedLineSet(
         gpu.vbo.unbind()
 
         holder = mode.cache.holder(self, True, key='line_clean')
-        holder.depend(self, 'coord')
-        holder.depend(self, 'coordIndex')
-        holder.depend(self, 'colorIndex')
+        for attr in ('coord', 'coordIndex', 'color', 'colorIndex', 'colorPerVertex'):
+            holder.depend(self, attr)
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
         if self.color:
