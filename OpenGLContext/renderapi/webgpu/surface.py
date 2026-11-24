@@ -21,7 +21,7 @@ from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_a
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WgpuSurface', 'canvas_context']
+__all__ = ['WgpuSurface', 'canvas_context', 'release_canvas']
 
 #: A surface every platform offers: the formats wgpu guarantees, and the one present mode that waits for the refresh.
 _GUARANTEED = SurfaceCapabilities((TextureFormat.BGRA8_UNORM, TextureFormat.BGRA8_SRGB), ('fifo',))
@@ -49,6 +49,20 @@ def canvas_context(present_info: Mapping[str, Any]) -> Any:
     is made over it.
     """
     return _wgpu().gpu.get_canvas_context(dict(present_info))
+
+
+def release_canvas(context: Any) -> None:
+    """Release the native surface of a canvas context now, where it would otherwise go with the Python object.
+
+    The surface holds the window-system layer's objects on the window's display (Mesa's Vulkan layer keeps a
+    ``wl_surface`` wrapper and an event queue there).  They must be given back before the display closes, and a
+    reference that outlives the window system (a cycle, a caller's variable) would put that after.  wgpu-py has
+    no public call for it; the context's ``_release`` is what its ``__del__`` runs, and runs once.  A context
+    without one (a test's stand-in) has nothing to release.
+    """
+    release = getattr(context, '_release', None)
+    if release is not None:
+        release()
 
 
 class WgpuSurface(Surface):

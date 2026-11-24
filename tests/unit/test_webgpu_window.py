@@ -7,6 +7,9 @@ route through a real GLFW window and wgpu's surface for it is ``test_webgpu_glfw
 where a display and a presenting Vulkan driver are asked for.
 """
 
+import threading
+import time
+
 import numpy as np
 import pytest
 
@@ -30,11 +33,14 @@ class FakeGLFW:
         self.destroyed = []
         self.terminated = False
         self.closing = False
+        #: The calls that end a window system's use of GLFW, in the order they were made.
+        self.calls = []
 
     def init(self):
         return True
 
     def terminate(self):
+        self.calls.append('terminate')
         self.terminated = True
 
     def default_window_hints(self):
@@ -51,6 +57,7 @@ class FakeGLFW:
         return 'the-window'
 
     def destroy_window(self, window):
+        self.calls.append('destroy_window')
         self.destroyed.append(window)
 
     def get_framebuffer_size(self, window):
@@ -63,7 +70,7 @@ class FakeGLFW:
         self.closing = flag
 
     def poll_events(self):
-        pass
+        self.calls.append('poll_events')
 
     def get_platform(self):
         return self.PLATFORM_X11
@@ -105,6 +112,41 @@ class StubContext:
 
     def OnQuit(self):
         self.system.quit()
+
+
+class LoopContext(StubContext):
+    """A context the main loop can run: its one frame presents, stalls, presents three more times, and ends the loop.
+
+    ``test_webgpu_glfw_real_window.py`` runs it on a real window, where the stall outlasts the compositor's ping of a newly
+    mapped window and the presents after it are the first reads of the display connection since the last event dispatch.
+    """
+
+    drawPollTimeout = 0.01
+
+    def __init__(self):
+        super().__init__()
+        self.redrawRequest = threading.Event()
+        self.drawn = 0
+
+    def runRenderQueue(self):
+        pass
+
+    def pumpKeyRepeats(self):
+        pass
+
+    def OnIdle(self):
+        pass
+
+    def runFrameHooks(self):
+        pass
+
+    def OnDraw(self, force=0):
+        self.drawn += 1
+        self.system.swap()
+        time.sleep(1.0)
+        for _frame in range(3):
+            self.system.swap()
+        self.system.finished = True
 
 
 @pytest.fixture
@@ -504,9 +546,75 @@ def test_a_replacement_device_is_refused_the_same_way_and_leaves_the_window_syst
         system.release()
 
 
-def test_the_main_loop_ending_leaves_glfw_initialised_for_the_process_exit_to_close(opened):
+def test_the_main_loop_ending_destroys_the_window_dispatches_the_display_events_and_terminates_glfw(opened):
     system, fake, _surface, _context = opened
     fake.closing = True
+    fake.calls.clear()
     system.mainLoop()
     assert fake.destroyed == ['the-window']
-    assert not fake.terminated
+    assert fake.calls == ['destroy_window', 'poll_events', 'terminate']
+
+
+class Canvas:
+    """Stands for wgpu's canvas context, which owns the window's native surface until it is released."""
+
+    def __init__(self, calls):
+        self.calls = calls
+
+    def _release(self):
+        self.calls.append('release_canvas')
+
+
+def open_with_canvas(monkeypatch):
+    """The window system open over a stand-in GLFW and a canvas that records its release in the stand-in's ``calls``."""
+    from OpenGLContext.contextdefinition import ContextDefinition
+    from OpenGLContext.windowsystem import glfw as glfwsystem
+    from OpenGLContext.windowsystem import webgpuwindow
+
+    reason = webgpu_unavailable()
+    if reason:
+        pytest.skip(reason)
+    fake = FakeGLFW()
+    monkeypatch.setattr(webgpuwindow, 'glfw', fake)
+    monkeypatch.setattr(glfwsystem, 'glfw', fake)
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'canvasFactory', staticmethod(lambda info: Canvas(fake.calls)))
+    monkeypatch.setattr(webgpuwindow.WebGPUGLFWWindowSystem, 'surfaceFactory',
+                        staticmethod(lambda device, info, canvas: FakeSurface(device, formats=('bgra8unorm',))))
+    context = StubContext()
+    system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    context.system = system
+    system.open(ContextDefinition(api='webgpu', size=(32, 24), windowsystem='webgpu-glfw', vsync=True))
+    return system, fake
+
+
+def test_releasing_gives_the_canvas_surface_back_before_the_window_and_before_glfw_ends(monkeypatch):
+    """Mesa's layer holds objects on the display for as long as the native surface lives, and the display closes with GLFW."""
+    system, fake = open_with_canvas(monkeypatch)
+    fake.closing = True
+    system.mainLoop()
+    assert fake.calls == ['release_canvas', 'destroy_window', 'poll_events', 'terminate']
+
+
+def test_releasing_leaves_nothing_holding_the_canvas_the_surface_the_presenter_or_the_device(monkeypatch):
+    """A holder that survives release is freed by the cycle collector, which may run after GLFW has closed the display."""
+    import gc
+    import weakref
+
+    system, _fake = open_with_canvas(monkeypatch)
+    system.swap()
+    held = {
+        'canvas': weakref.ref(system.canvas),
+        'surface': weakref.ref(system.presenter.surface),
+        'presenter': weakref.ref(system.presenter),
+        'device': weakref.ref(system.device),
+    }
+    # The collector is off so that only reference counts can free them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        system.release()
+        alive = sorted(name for name, ref in held.items() if ref() is not None)
+    finally:
+        if collecting:
+            gc.enable()
+    assert alive == []

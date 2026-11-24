@@ -217,8 +217,6 @@ class GLFWWindowSystem(WindowSystem):
     #: placed this window and should choose.
     windowedGeometry: tuple[Optional[int], Optional[int], int, int] = (
         None, None, 300, 300)
-    #: Whether the main loop's end calls ``glfw.terminate()``, which closes the platform's connection to the display.
-    terminatesGLFW: ClassVar[bool] = True
     #: The GLFW cursors this window has made, by name, until it is released.
     _cursors: Optional[dict[str, Any]] = None
     #: What one click of this platform's wheel reports, learned from what
@@ -269,6 +267,20 @@ class GLFWWindowSystem(WindowSystem):
         glfw.make_context_current(window)
         self.applyVSync(definition)
         return True
+
+    @staticmethod
+    def terminateGLFW() -> None:
+        """Dispatch the events the display connection holds, then ``glfw.terminate()``.
+
+        On Wayland, Mesa's Vulkan and EGL layers read the display's socket from inside a present and queue what
+        arrives for GLFW's own objects without dispatching it.  GLFW unloads libdecor in ``terminate``, and
+        ``wl_display_disconnect`` then frees the queued events, among them an ``xdg_wm_base.ping`` for libdecor's
+        proxy whose message table is in the unloaded library: a segmentation fault.  ``poll_events`` dispatches the
+        queue first.  Call it after the windows and everything else that reads the display (a wgpu surface, a
+        swapchain) are released, since a read after it queues events again.
+        """
+        glfw.poll_events()
+        glfw.terminate()
 
     def release(self) -> None:
         """Drop the context's GL objects and destroy the window
@@ -491,8 +503,7 @@ class GLFWWindowSystem(WindowSystem):
         try:
             return super().mainLoop()
         finally:
-            if self.terminatesGLFW:
-                glfw.terminate()
+            self.terminateGLFW()
 
     # -- keyboard -----------------------------------------------------------
 

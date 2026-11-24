@@ -97,6 +97,10 @@ def request_for(canvas: Any, backend: str, fallback: bool, power: str) -> Any:
             return _wgpu().gpu.request_adapter_sync(canvas=canvas, force_fallback_adapter=fallback, power_preference=power)
         except RuntimeError as err:
             log.debug('no %s adapter can present to the surface (fallback=%s, %s): %s', backend, fallback, power, err)
+            # wgpu-py keeps the error in the promise that is a local of a frame the error's traceback holds, and that
+            # frame holds ``canvas``: without this the canvas context, and the native surface it owns, wait for the
+            # cycle collector, which may run after GLFW has closed the display the surface is on.
+            err.__traceback__ = None
             return None
 
 

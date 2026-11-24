@@ -42,8 +42,6 @@ def require_display():
     glfw = pytest.importorskip('glfw')
     if not glfw.init():
         pytest.skip('glfw.init() failed: no display or no GLFW platform')
-    # GLFW stays initialised: terminating it closes the display connection while Mesa's window-system layer
-    # holds state on it, which the window systems avoid (WebGPUGLFWWindowSystem.terminatesGLFW).
     return glfw
 
 
@@ -140,3 +138,42 @@ def test_an_adapter_opens_a_window_or_is_refused_and_never_aborts_the_process(ad
     assert child.stdout.startswith(('presented:', 'unavailable:')), child.stdout
     if child.stdout.startswith('unavailable:'):
         assert adapter in child.stdout.lower() and 'webgpu-glfw' in child.stdout, child.stdout
+
+
+#: What a child process runs: ``argv[1]`` cycles of a window system that opens, runs its main loop and ends it, which terminates
+#: GLFW, and opens again.  The frame outlasts the compositor's ping of a newly mapped window and then presents three
+#: times with no event dispatch in between, so Mesa's Vulkan layer reads the ping off the display connection and queues it.
+_CYCLES_CHILD = """
+import sys
+import threading
+import time
+import glfw
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.windowsystem import webgpuwindow
+from tests.unit.test_webgpu_window import LoopContext
+
+for cycle in range(int(sys.argv[1])):
+    context = LoopContext()
+    system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+    context.system = system
+    system.open(ContextDefinition(api='webgpu', size=(64, 48), windowsystem='webgpu-glfw', webgpuAdapter='software'))
+    system.mainLoop()
+    print('cycle', cycle, 'drawn', context.drawn, flush=True)
+"""
+
+
+def test_the_main_loop_ending_terminates_glfw_after_frames_were_presented_through_mesa(monkeypatch):
+    """``glfw.terminate()`` segfaults in ``wl_display_disconnect`` when a Wayland event is queued for libdecor's ``xdg_wm_base``.
+
+    libdecor is unloaded by ``glfw.terminate()``, and the queued ``ping`` names a message table inside it.  A child process
+    runs the cycles, so a fault is a return code of -11 here and not the end of pytest.
+    """
+    require_display()
+    cycles = 4
+    root = Path(__file__).resolve().parents[2]
+    environment = dict(os.environ, OPENGLCONTEXT_HIDDEN='0', PYTHONPATH=os.pathsep.join([str(root), os.environ.get('PYTHONPATH', '')]))
+    environment.pop('OPENGLCONTEXT_WEBGPU_ADAPTER', None)
+    child = subprocess.run([sys.executable, '-c', _CYCLES_CHILD, str(cycles)], cwd=root, env=environment,
+                           capture_output=True, text=True, timeout=240, check=False)
+    assert child.returncode == 0, child.stderr[-2000:]
+    assert child.stdout.count('cycle') == cycles, child.stdout

@@ -2393,13 +2393,41 @@ fatal runtime error: failed to initiate panic, error 5, aborting
 - `NotPresentable(DeviceUnavailable)` names the adapter, the window system and the adapters that can present. `device.py` changed by a parameter and a call.
 - Tests: `test_webgpu_presentable.py` (table-driven), the refusal, acceptance and replacement cases in `test_webgpu_window.py` (no surface is made for a refused adapter), and `test_webgpu_glfw_real_window.py::test_an_adapter_opens_a_window_or_is_refused_and_never_aborts_the_process`, which runs `software`, `hardware`, `vulkan` and `opengl` in a child process. Without the fix the `opengl` case returns -6.
 
-### glfw.terminate after a WebGPU window
+### glfw.terminate after a WebGPU window (branch `glfw-terminate-crash`, 2026-11-24)
 
-Found while running the real-window file: `glfw.terminate()` segfaults in `wl_display_disconnect` (libwayland-client) after a `webgpu-glfw` window has been opened, presented to or only configured, and released. It is intermittent: 3 of 4 runs of a loop of open, release, `terminate`, `init` crashed at the first or second `terminate` on the tree before this change, and 6 of 6 runs of the same loop without `terminate` finished.
+`glfw.terminate()` segfaulted in `wl_display_disconnect` (libwayland-client 1.22.0) after a `webgpu-glfw` window was opened and released. The first handling was `terminatesGLFW = False`, which left GLFW initialised at the end of `mainLoop`; the flag is deleted and `terminate` runs.
 
-- Not the window's surface: `ctx._release()` before `destroy_window` leaves it. Not the OpenGL backend's EGL display: `set_instance_extras(backends=['Vulkan'])` still crashes. Not a present: a window opened and released with no swap crashes. A canvas context, adapter, device, surface, presenter and two textures made by hand over a GLFW window, then closed, did not crash in 3 rounds; the difference to the window system's path was not found.
-- Native frames (gdb): the main thread in `wl_display_disconnect` from `_glfwTerminateWayland`; 100 lavapipe threads (`llvmpipe-N`, `libvulkan_lvp.so`) idle, none in libwayland. `WAYLAND_DEBUG=client` shows the window-system objects (`wp_fifo_v1`, `wp_presentation`, the `wl_buffer`s of the Vulkan swapchain) destroyed before `terminate`.
-- Handling: `GLFWWindowSystem.terminatesGLFW` (True) gates the `glfw.terminate()` at the end of `mainLoop`; `WebGPUGLFWWindowSystem` sets it False. The process exit closes the connection. The cause inside Mesa's Wayland window-system layer or libwayland is not identified; no valgrind is installed here.
+Rates before the fix, by script (`glfw.terminate()` called directly after `system.release()`, software adapter): 8 of 60 runs crashed with 3 presented frames; 15 of 20 with `time.sleep(1.0)` and 3 more presents, no event dispatch, after the first 3; 0 of 20 when `glfw.poll_events()` came before `terminate`.
+
+Cause 1, a queued event for an unloaded library (the crash in `terminate`):
+
+- gdb on a crash: `SIGSEGV` at libwayland offset 0x6245, the closure destructor called from `wl_event_queue_release` from `wl_display_disconnect`. The closure in `rdi`: sender id 0x1f, opcode 0, one argument 0x1ad9, `message` pointer 0x7fa9e58d4550. That address is in a gap of the process map, between `libxcb-dri3` and `libffi`, where `libdecor-0.so` was mapped before `glfw.terminate()` unloaded it: its `.data.rel.ro` (offsets 0x9520 to 0x9c90 from the base) holds the protocol message tables, and `strings` shows `xdg_wm_base`, `ping`, `pong` in it.
+- `WAYLAND_DEBUG=1` shows two `xdg_wm_base` binds, GLFW's (`@16`) and libdecor's (`@31`, 0x1f). KWin sends `xdg_wm_base@31.ping(serial)` shortly after a window's first buffer; a loop that dispatched events at the end saw it in 4 of 12 runs, and a loop that slept 1.5 s before releasing in every run.
+- Mesa's Vulkan window-system layer reads the display socket inside a present, and libwayland files every event it reads in the queue of the proxy it is for. A ping for libdecor's proxy lands in the default queue, which only `glfw.poll_events()` dispatches (3 more presents after a 1 s stall with no dispatch crashed 19 of 20 runs; the same with a `poll_events` before `terminate`, 0 of 20). `glfw.terminate()` unloads libdecor, then `wl_display_disconnect` destroys the queued closure, whose message table is gone.
+- It needs a read by Mesa after the last dispatch and a ping that has arrived by then, so it is intermittent. Nothing in it is a wgpu object: the faulting data is libdecor's.
+
+Cause 2, the canvas context released after the display (a different crash, at interpreter exit or in a later collection):
+
+- `presentable.request_for` asks wgpu-py for an adapter with `canvas=` for each backend, and wgpu-py raises `RuntimeError` for a backend that cannot present (the OpenGL one on this machine). The error sits in a promise that is a local of `request_adapter_sync`, whose frame the error's traceback holds, and that frame holds `canvas`. The cycle kept the `GPUCanvasContext` alive after `release()` until the cycle collector ran; with `gc.disable()` the context was alive at `glfw.terminate()` (its referrers after release were frames of `request_adapter_sync` and `request_for`).
+- The collector then ran `GPUCanvasContext.__del__`, `wgpuSurfaceRelease`, Mesa's `wsi_wl` surface destroy and `wl_proxy_marshal_flags` on a display that `terminate` had freed: segfault, or `pthread_mutex_lock` assertion, or a hang in the next `glfw.init`. With the dispatch in place and these two changes removed, 4 cycles of open, main loop and terminate crashed or hung in 8 of 8 runs.
+- It also made the earlier script results look random: a collection that happened to run in `release()` hid it.
+
+Not causes: the window's surface and the presenter (released before `terminate` in both), the device and adapter (alive until a collection, and `gc.collect()` before `terminate` left the rate at 2 and 3 of 30), wgpu's OpenGL/EGL backend, a poller thread (the other threads of the crashing process were idle in futex waits and the faulting thread is the main thread in libwayland).
+
+The fix:
+
+- `GLFWWindowSystem.terminateGLFW()` (static): `glfw.poll_events()`, then `glfw.terminate()`; `mainLoop` ends through it. After the release of everything that reads the display, one dispatch empties the default queue, and `terminate` reads no socket.
+- `presentable.request_for` sets `err.__traceback__ = None` for the refused request, so no frame holds the canvas.
+- `renderapi.webgpu.surface.release_canvas(context)` calls the wgpu-py context's `_release` (what its `__del__` runs, once), and `WebGPUGLFWWindowSystem.abandon` calls it after the device is closed and before the window is destroyed: the native surface goes in a fixed place in the order, whoever else holds the Python object.
+- `terminatesGLFW` is deleted from both window systems; `webgpuwindow.py` and `glfw.py` keep their direct `glfw.terminate()` where `create_window` failed, since nothing has read that display.
+
+Tests:
+
+- `test_webgpu_window.py::test_the_main_loop_ending_destroys_the_window_dispatches_the_display_events_and_terminates_glfw` and `test_releasing_gives_the_canvas_surface_back_before_the_window_and_before_glfw_ends` (the order `release_canvas`, `destroy_window`, `poll_events`, `terminate`), and `test_releasing_leaves_nothing_holding_the_canvas_the_surface_the_presenter_or_the_device` (weakrefs dead with the collector off).
+- `test_webgpu_presentable.py::test_a_request_wgpu_refuses_leaves_nothing_holding_the_canvas`: real wgpu, the `Null` backend, collector off. Red without the `__traceback__` line.
+- `test_webgpu_glfw_real_window.py::test_the_main_loop_ending_terminates_glfw_after_frames_were_presented_through_mesa` (gated by `OPENGLCONTEXT_REAL_WINDOW=1`): a child process, 4 cycles of open, `mainLoop`, `terminateGLFW`; the frame presents, sleeps 1 s and presents 3 more times with no dispatch.
+
+Red and green, 4 cycles per run, software adapter, real Wayland window: with `terminatesGLFW` removed and none of the three changes, the gated test returned -11 in 10 of 10 pytest runs; with them it passed in 10 of 10. The same child with only the `poll_events` removed: 8 of 8 runs crashed. With only the two canvas changes removed: 8 of 8 crashed or hung. With all three: 8 of 8 passed.
 
 ### Adapters on a Wayland window with the Radeon 8060S
 

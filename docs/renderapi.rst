@@ -2850,9 +2850,17 @@ none stay offscreen, as the suite needs them to.
   ``opengl`` (wgpu's OpenGL backend) is refused; the offscreen ``webgpu`` window system has no surface and
   makes no such check.  The check asks wgpu through ``WGPU_BACKEND_TYPE``, which it sets for the length of
   each request, so another thread requesting an adapter in that moment sees it.
-* The main loop's end leaves GLFW initialised (``WebGPUGLFWWindowSystem.terminatesGLFW``).  The GL GLFW
-  window system calls ``glfw.terminate()`` there; after Mesa's Vulkan layer has presented to a Wayland
-  surface, that call's ``wl_display_disconnect`` faults on most runs, and process exit closes the connection.
+* The main loop's end releases the window system and then ends GLFW through ``GLFWWindowSystem.terminateGLFW()``,
+  which dispatches the events the display connection holds (``glfw.poll_events()``) and calls ``glfw.terminate()``.
+  On Wayland, Mesa's Vulkan layer reads the display's socket inside a present and queues what arrives for GLFW's own
+  objects without dispatching it; an ``xdg_wm_base.ping`` queued for libdecor, which ``terminate`` unloads, makes
+  ``wl_display_disconnect`` read an unloaded library's message table and fault.  An application that ends GLFW itself
+  after presenting through wgpu calls ``terminateGLFW()`` in place of ``glfw.terminate()``, after the window system's
+  ``release()``.
+* ``release()`` gives back the presenter's surface, the device, the canvas context's native surface (the wgpu-py context's
+  ``_release``, through ``renderapi.webgpu.surface.release_canvas``) and then the window, in that order.  The canvas
+  context is released there rather than with its Python object, so a reference that outlives the window system cannot
+  put the release of the surface after the display has closed.
 
 Tested without a display, against real wgpu objects: ``tests/unit/test_webgpu_surface.py`` runs ``WgpuSurface`` and ``Presenter`` over the context of ``rendercanvas``'s offscreen
 canvas (``rendercanvas.offscreen``, which wgpu-py 0.33 documents as the way to get a context; the surface takes it as its ``context``).  It makes real device textures, configures them
@@ -2862,7 +2870,8 @@ sRGB-only surface, and closing.  The presenter is also tested against a surface 
 (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release, a failed open).
 ``tests/unit/test_webgpu_presentable.py`` and the refusal cases of ``test_webgpu_window.py`` answer wgpu's adapter request from a table: which adapters can present, the error, that no
 surface is made for a refused adapter, and the environment of the request.  ``test_webgpu_glfw_real_window.py`` opens a window with each of ``software``, ``hardware``, ``vulkan`` and ``opengl`` in a
-child process and fails on any end but a presented frame or a ``DeviceUnavailable``.
+child process and fails on any end but a presented frame or a ``DeviceUnavailable``.  It also runs four cycles of open, main loop, ``terminateGLFW`` in a child process, with a frame that stalls past
+the compositor's ping and presents again, and fails on any end but return code 0; ``test_releasing_*`` and ``test_the_main_loop_ending_*`` in ``test_webgpu_window.py`` hold the release order and what the release leaves referenced, without a display.
 
 **Run on a display**: a GLFW window on Wayland with the Radeon 8060S (hardware adapter) presents through wgpu's native surface; ``oglc-view --api webgpu`` ran 40 frames at 3839 by 2160 and the
 capture matches desktop GL (5 pixels of 8.3 million differ by more than 8 of 255).  **Not run**: X11, Windows and macOS handles, the platform's texture statuses (``Suboptimal``, ``Outdated``
