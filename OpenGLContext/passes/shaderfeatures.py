@@ -136,11 +136,14 @@ def appearance_needs(appearance: Any) -> frozenset[str]:
 def _depend_on_needs(holder: Any, appearance: Any) -> None:
     """Make ``holder`` clear when what :func:`compute_needs` read from ``appearance`` is set
 
-    The appearance's three fields that say what it is drawn with, and each material's
-    fields, which the material watches for all its readers at once.
+    The appearance's three fields that say what it is drawn with, those of them its node
+    declares, and each material's fields, which the material watches for all its readers
+    at once.
     """
+    declared = {field.name for field in protofunctions.getFields(appearance)}
     for name in ('material', 'backMaterial', 'texture'):
-        holder.depend(appearance, name)
+        if name in declared:
+            holder.depend(appearance, name)
     for name in ('material', 'backMaterial'):
         source = getattr(appearance, name, None)
         if isinstance(source, ChannelMaterial):
@@ -151,11 +154,15 @@ def _depend_on_needs(holder: Any, appearance: Any) -> None:
 
 
 def compute_needs(appearance: Any) -> frozenset[str]:
-    """:func:`appearance_needs`, worked out afresh"""
+    """:func:`appearance_needs`, worked out afresh
+
+    An appearance that brings a GLSL program of its own (a ``Shader`` node) is drawn
+    without the lit program, so it needs none of that program's parts.
+    """
     from OpenGLContext.passes.pbrpass import PBR_EXT_UNITS, PBR_SHARED_CHANNELS
     from OpenGLContext.passes.scatter import has_volume_scatter
     from OpenGLContext.scenegraph.texturelayers import is_layered
-    if not appearance:
+    if not appearance or getattr(appearance, 'bringsProgram', False):
         return frozenset()
     needed: set[str] = set()
     layered = is_layered(getattr(appearance, 'texture', None))
