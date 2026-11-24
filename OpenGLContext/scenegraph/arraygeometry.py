@@ -47,27 +47,27 @@ class ArrayGeometry(object):
     ) -> None:
         """Initialize the ArrayGeometry
 
-        vertexArray -- array of vertex coordinates to draw
-        colorArray = None -- optional array of vertex colors
-        normalArray = None -- optional array of normals
-        textureCoordinateArray = None -- optional array of
+        vertexArray - array of vertex coordinates to draw
+        colorArray = None - optional array of vertex colors
+        normalArray = None - optional array of normals
+        textureCoordinateArray = None - optional array of
             texture coordinates
-        objectType = Primitive.TRIANGLES -- type of primitive, a
+        objectType = Primitive.TRIANGLES - type of primitive, a
             :class:`~OpenGLContext.render.compat.Primitive` or its number
             (glTF's mode numbers: 0 points, 1 lines, 2 line loop, 3 line
             strip, 4 triangles, 5 triangle strip, 6 triangle fan, 7 quads,
             8 quad strip, 9 polygon), though few of those save points,
             lines and triangles have actually been tested.  Only triangles
             is currently used.
-        startIndex = 0 -- the index of the first vertex to draw
-        count = -1 -- by default, render the whole array
+        startIndex = 0 - the index of the first vertex to draw
+        count = -1 - by default, render the whole array
             (len(vertexArray))
-        ccw = 1 -- determines winding direction
-        solid = 1 -- whether backspace culling should be enabled
-        tangentArray = None -- optional tangents, xyz and the bitangent's
+        ccw = 1 - determines winding direction
+        solid = 1 - whether backspace culling should be enabled
+        tangentArray = None - optional tangents, xyz and the bitangent's
             sign, which a material's normal map is read along; the shader
             path only
-        vertexAttributes = () -- X3D's `attrib` vertex attributes, as
+        vertexAttributes = () - X3D's `attrib` vertex attributes, as
             (name, one row a vertex, locations it takes), for a shader that
             reads them by name; the shader path only
         """

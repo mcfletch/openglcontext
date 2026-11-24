@@ -408,7 +408,7 @@ class TestAContextSayingItIsGoing:
         from OpenGLContext.context import ContextCore
         made = ContextCore.__new__(ContextCore)
         made._ownContext = own
-        # The backend is what a context was made with; this one forgets nothing and records nothing.
+        # The backend is what a context was made with; this one drops nothing and records nothing.
         made.backend = types.SimpleNamespace(forget_context=lambda handle: None)
         return made
 

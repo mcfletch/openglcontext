@@ -139,7 +139,7 @@ def read(device, texture, layer=0, level=0):
 
 
 class TestAUniformEnvironment:
-    """Every direction sees radiance 2: irradiance over pi is 2 and every roughness filters to 2."""
+    """Every direction reads radiance 2: irradiance over pi is 2 and every roughness filters to 2."""
 
     @pytest.fixture(scope='module')
     def probe(self, device):

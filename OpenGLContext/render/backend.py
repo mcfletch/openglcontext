@@ -169,7 +169,7 @@ class Activation:
         self._memos: dict[object, dict[str, Any]] = {}
 
     def memo(self, owner: object) -> dict[str, Any]:
-        """The table ``owner`` keeps what it learns from this activation's context, made empty at the first ask.
+        """The table ``owner`` keeps what it reads from this activation's context, made empty at the first ask.
 
         The table lives and dies with the activation.  ``owner`` is held for as long, so it is an object that
         lives as long as the process, such as a backend's kit.
@@ -214,7 +214,7 @@ class Activation:
             _enter_process(self)
 
     def close(self) -> None:
-        """End the claim: no thread answers this backend through it, and the calling thread forgets it."""
+        """End the claim: no thread answers this backend through it, and the calling thread drops it."""
         self.live = False
         if getattr(_local, 'activation', None) is self:
             _local.activation = None
@@ -257,7 +257,7 @@ def _process_backend() -> Optional[Backend]:
         return None
     activation = ref()
     if activation is None or not activation.live:
-        # The newest was collected without being closed; the entries that are left decide.
+        # The newest was collected without being closed; the entries that are left apply.
         with _entered_lock:
             _entered[:] = [entry for entry in _entered if (held := entry()) is not None and held.live]
             _newest = _entered[-1] if _entered else None
@@ -318,10 +318,10 @@ def current() -> Backend:
 
 
 def memo(owner: object) -> Optional[dict[str, Any]]:
-    """The table ``owner`` keeps what it learns from the context the calling thread draws with, or None.
+    """The table ``owner`` keeps what it reads from the context the calling thread draws with, or None.
 
     What a long-lived kit (a binding's draw verbs, its uniform buffers) answers from the context it was
-    asked about, such as which entry points that context has, is remembered here and not in the kit: two
+    asked about, such as which entry points that context has, is kept here and not in the kit: two
     contexts of one API can differ.  A thread with no open activation of its own has no table, and the
     caller works the answer out each time.  See :meth:`Activation.memo`.
     """
@@ -335,9 +335,9 @@ def memo(owner: object) -> Optional[dict[str, Any]]:
 def current_state() -> Any:
     """The pipeline state cache of the context the calling thread draws with.
 
-    A thread with no open activation of its own is given a cache that remembers nothing: the cache
+    A thread with no open activation of its own is given a cache that keeps nothing: the cache
     of a context describes the GL context current on the thread that draws with it, which this
-    thread has none of.  It is one object for the thread, forgotten at each ask.
+    thread has none of.  It is one object for the thread, emptied at each ask.
     """
     activation = getattr(_local, 'activation', None)
     if activation is not None and activation.live:
@@ -346,9 +346,9 @@ def current_state() -> Any:
 
 
 def scratch_state(backend: GLFamilyBackend) -> Any:
-    """A pipeline state cache of ``backend`` that belongs to the calling thread and remembers nothing.
+    """A pipeline state cache of ``backend`` that belongs to the calling thread and keeps nothing.
 
-    The same object at each ask of one thread, with what it remembered dropped.  For a thread that
+    The same object at each ask of one thread, with what it kept dropped.  For a thread that
     has no GL context current, or whose context is another API's, and so has no cache of its own to share.
     """
     held = getattr(_local, 'scratch', None)

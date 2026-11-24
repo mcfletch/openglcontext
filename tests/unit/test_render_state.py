@@ -455,7 +455,7 @@ class TestOwnership:
 
         def other(name):
             first = render_state.cache()
-            first._applied = object()  # noqa: SLF001 stands for what a call through the cache would have remembered
+            first._applied = object()  # noqa: SLF001 stands for what a call through the cache would have kept
             second = render_state.cache()
             found[name] = (first, second, second._applied)  # noqa: SLF001 read as the case states
 
@@ -464,6 +464,6 @@ class TestOwnership:
             thread.start()
             thread.join()
         assert found['a'][0] is found['a'][1], 'one cache for the thread, not one for each ask'
-        assert found['a'][2] is None, 'what was remembered is forgotten at the next ask'
+        assert found['a'][2] is None, 'what was kept is dropped at the next ask'
         assert found['a'][0] is not found['b'][0]
         assert found['a'][0] is not render_state.cache()

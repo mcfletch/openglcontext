@@ -650,7 +650,7 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
         self._shader_vbo_chars = all_chars
 
     def prepare(self, lines: Any) -> int:
-        """Build the geometry of every character of ``lines`` the font has not built, and answer the geometry's version
+        """Build the geometry of every character of ``lines`` the font has not built; the geometry's version
 
         The version changes whenever a character is added, so what was made from the geometry is made again.
         """

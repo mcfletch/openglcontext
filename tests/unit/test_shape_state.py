@@ -218,7 +218,7 @@ def test_a_generation_is_counted_under_a_lock(monkeypatch):
     assert shapestate.generation() == before + 2
 
 
-# --- what the environment decides -------------------------------------------------
+# --- what the environment determines -------------------------------------------------
 
 @pytest.fixture
 def batching(monkeypatch):

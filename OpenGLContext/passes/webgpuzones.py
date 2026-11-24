@@ -109,7 +109,7 @@ class FrameZones:
 
     @property
     def active(self) -> bool:
-        """Whether any zone decides an environment or a light, which is what a draw asks of them."""
+        """Whether any zone supplies an environment or a light, which is what a draw asks of them."""
         return bool(self.environment or self.controlled or self.lit)
 
     # -- once a frame --------------------------------------------------------
@@ -175,7 +175,7 @@ class FrameZones:
         """Whether ``held`` still answers for the object placed by ``world``: nothing it was made from has changed, or the object has moved less than its slack.
 
         The slack is the distance the object's bounding sphere had to the nearest edge of a zone's reach when it was classified, so an object that
-        has moved less than that, turned however it likes and not scaled up, is where it was as far as every zone can tell.  Other bounds are another
+        has moved less than that, turned any way and not scaled up, is where it was as far as every zone can tell.  Other bounds are another
         answer, since a node's bounds are a new object whenever they change.
         """
         if held.epoch != self.epoch or held.bounds is not bounds:

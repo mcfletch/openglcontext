@@ -492,7 +492,7 @@ def _is_desktop_import(chain: str, tests: str) -> bool:
 
     A test's own import statement, the desktop backend being made, and the
     desktop window systems are about desktop OpenGL.  The nearest place that is
-    not pytest's own decides the first.
+    not pytest's own applies first.
     """
     places = [place.rpartition(':')[0].replace(os.sep, '/') for place in chain.split(' <- ')]
     if any('/backends/gl/' in place

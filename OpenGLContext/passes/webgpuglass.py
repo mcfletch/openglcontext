@@ -3,7 +3,7 @@
 ``KHR_materials_transmission`` and ``KHR_materials_volume`` draw a surface from the opaque picture
 of the frame read at the refracted point.  The GL pass copies the colour buffer after its opaque
 shapes into a mip-mapped texture (:class:`~OpenGLContext.passes.transmission.TransmissionBuffer`)
-and draws the glass over it, back to front.  This module decides which draws are glass under each
+and draws the glass over it, back to front.  This module works out which draws are glass under each
 of the GL pass's three modes (:func:`route`) and makes the backdrop on a device (:class:`Backdrop`).
 The shading is in ``shaders/pbr_lit.wgsl``.
 """

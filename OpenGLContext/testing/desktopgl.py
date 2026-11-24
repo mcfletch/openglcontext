@@ -39,7 +39,7 @@ from importlib.machinery import ModuleSpec
 from types import FrameType, ModuleType
 from typing import Optional
 
-#: The modules whose import means the process wants a desktop OpenGL library.
+#: The modules whose import means the process needs a desktop OpenGL library.
 FORBIDDEN = (
     'OpenGL.GL',
     'OpenGL.GLU',
@@ -97,7 +97,7 @@ def _importer(depth: int = 5) -> str:
 
 
 class DesktopGLGuard(importlib.abc.MetaPathFinder):
-    """Refuses the desktop OpenGL modules and remembers who asked."""
+    """Refuses the desktop OpenGL modules and records who asked."""
 
     def __init__(self) -> None:
         #: ``(module name, importing file and calls)`` for each import refused, in order.
@@ -155,7 +155,7 @@ class DesktopGLGuard(importlib.abc.MetaPathFinder):
 
 
 def forbid_desktop_gl() -> DesktopGLGuard:
-    """Install the guard in this process and return it.
+    """The guard, installed in this process.
 
     Raises :class:`DesktopGLImported` when a desktop OpenGL module is already
     imported: the guard could not see what that module's importers do with it.
@@ -209,7 +209,7 @@ def run_without_desktop_gl(
     timeout: float = 300,
     cwd: Optional[str] = None,
 ) -> 'subprocess.CompletedProcess[str]':
-    """Run ``code`` in a new interpreter that is OpenGL ES only, and return the result.
+    """The result of running ``code`` in a new interpreter that is OpenGL ES only.
 
     The process starts from the parent's environment with ``DISPLAY`` and
     ``WAYLAND_DISPLAY`` removed and :data:`OFFSCREEN_ES_ENVIRONMENT` set, then

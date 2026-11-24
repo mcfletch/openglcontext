@@ -1,10 +1,10 @@
 """Pipeline state on a GL-family API, over one binding.
 
 Desktop OpenGL and OpenGL ES set depth, blend, cull, colour mask and stencil state by the same
-calls under the same names.  :class:`GLStateCache` remembers what one context has and issues a call
+calls under the same names.  :class:`GLStateCache` keeps what one context has and issues a call
 for each field of a :class:`~OpenGLContext.render.state.PipelineState` that differs; the backend
-passes it its own binding module (``OpenGL.GL`` or ``OpenGL.GLES3``).  A field the cache does not
-know is issued whatever it is, and read from the context where a snapshot needs it.  This module
+passes it its own binding module (``OpenGL.GL`` or ``OpenGL.GLES3``).  A field the cache holds no value
+for is issued whatever it is, and read from the context where a snapshot needs it.  This module
 imports no graphics API.
 
 The binding's functions are looked up at each call, so a test can record them.
@@ -82,7 +82,7 @@ class _Scope:
         cache = self.cache
         self.before = cache.snapshot()
         # The depth mask, depth function, blend function and stencil function a switched-off feature keeps are
-        # not in a state; the ones the cache knows are put back too.
+        # not in a state; the ones the cache holds are put back too.
         self.hidden = (cache._depth_write, cache._depth_func, cache._blend_function, cache._stencil_state)
         cache.apply(self.state)
 
@@ -145,7 +145,7 @@ class GLStateCache:
         self.forget_framebuffers()
 
     def forget(self) -> None:
-        """Drop what is remembered; the next application issues every call."""
+        """Drop what is kept; the next application issues every call."""
         self._applied: Optional[PipelineState] = None
         self._cull_on: Optional[bool] = None
         self._cull_face: Optional[CullMode] = None
@@ -164,7 +164,7 @@ class GLStateCache:
         self._scissor_on: Optional[bool] = None
 
     def forget_framebuffers(self) -> None:
-        """Drop the bindings and viewport remembered; the next pass asks the context for them."""
+        """Drop the bindings and viewport kept; the next pass asks the context for them."""
         self._draw_fbo: Optional[int] = None
         self._read_fbo: Optional[int] = None
         self._viewport: Optional[tuple[int, int, int, int]] = None
@@ -404,7 +404,7 @@ class GLStateCache:
         self._stencil_state = stencil
         self._applied = None
 
-    # -- dynamic state, not remembered -----------------------------------------------------------
+    # -- dynamic state, not kept -----------------------------------------------------------
     def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
         self._flush()
         self.api.glViewport(x, y, width, height)

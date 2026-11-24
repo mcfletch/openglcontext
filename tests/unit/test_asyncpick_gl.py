@@ -1,4 +1,4 @@
-"""Tests for :class:`_AsyncPickMixin` -- the async pick readback.
+"""Tests for :class:`_AsyncPickMixin`: the async pick readback.
 
 ``_dispatchPickEvent`` is pure and exercised without GL. The submit, drain and
 batch resolve drive core-profile GL, so they run against a real

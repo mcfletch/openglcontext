@@ -10,14 +10,14 @@ sets the state on entry and restores what was there before on exit, in a ``final
         draw()
 
 The program that was in use is asked of the current backend on entry, unless the caller
-already knows it and passes ``restore=``, which a draw issued once per node does to keep the
+already holds it and passes ``restore=``, which a draw issued once per node does to keep the
 query off its path. A draw into a render target of its own begins a pass on the target
 (:mod:`OpenGLContext.render.targets`), which puts the framebuffer and viewport back as it ends.
 
 Depth, blending, culling, colour mask and stencil are pipeline state, set and scoped through
 :mod:`OpenGLContext.render.state`: ``cache().scoped(state)`` applies a
 :class:`~OpenGLContext.render.state.PipelineState` for a block and puts the previous one back
-from what the cache remembers, with no query.
+from what the cache keeps, with no query.
 
 The OGC151 rule of ``openglcontext-checks`` reports a raw state change in draw code that no
 ``try/finally`` or manager restores (see ``docs/checks.rst``).

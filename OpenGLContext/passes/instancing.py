@@ -431,7 +431,7 @@ def set_cull_state(mode: Any, enabled: bool, front_face: FrontFace) -> None:
     """Set face culling and winding for the next draw, if they are not already.
 
     The cache of what the context has belongs to the context (:mod:`OpenGLContext.render.state`),
-    and a geometry node that wants a particular winding or culling reaches it through this.  An
+    and a geometry node that sets a particular winding or culling reaches it through this.  An
     assembly draws hundreds of same-state shapes in a row, and a state already in force makes no call.
     """
     # A shape drawing one side of a two-sided surface at a time names the side
@@ -447,9 +447,9 @@ def set_cull_state(mode: Any, enabled: bool, front_face: FrontFace) -> None:
 def forget_cull_state(mode: Any) -> None:
     """Drop the cache's record of the state, after something else has set it.
 
-    A pass that changes the state outside the cache -- the shadow depth pass disables culling and
-    puts the caller's state back through its own calls -- leaves the record describing the context
-    as it was mid-pass, and the next draw would find the record agreeing with what it wants and
+    A pass that changes the state outside the cache (the shadow depth pass disables culling and
+    puts the caller's state back through its own calls) leaves the record describing the context
+    as it was mid-pass, and the next draw would find the record agreeing with what it sets and
     skip a call the context needed.
     """
     pipeline_cache(mode).forget()
@@ -1172,7 +1172,7 @@ def _build_instance_mesh(gpu: Any, arr: np.ndarray) -> Any:
     The mesh's vertex array records the mesh's static attribute buffers (position, normal, texcoord,
     tangent, colour), its element buffer, and the per-instance attributes (:data:`INSTANCE_LAYOUT`)
     reading a persistent buffer seeded with ``arr``. Kept on the gpu object so every later frame is
-    just: bind, re-upload the instance buffer, draw -- no vertex array or buffer made or deleted.
+    just: bind, re-upload the instance buffer, draw, with no vertex array or buffer made or deleted.
     ``gpu._instance_vao`` is the vertex array's name, which the mesh's release and finaliser delete;
     the mesh is ``gpu._instance_mesh``.
     """
@@ -1207,7 +1207,7 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
 
     Uses a mesh and per-instance buffer cached on ``gpu`` (built once by
     :func:`_build_instance_mesh`, reused every frame): the per-instance data is
-    re-uploaded into the persistent buffer and the draw is issued -- no vertex array or
+    re-uploaded into the persistent buffer and the draw is issued, with no vertex array or
     buffer churn. The instance modelviews are eye-space (view*model), so they change whenever
     the camera moves; the buffer is filled only when what is packed differs from
     what it holds, which in a still frame it does not. Returns the count drawn.

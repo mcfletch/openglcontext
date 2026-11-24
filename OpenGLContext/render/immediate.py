@@ -114,7 +114,7 @@ def read_texture_rgba(
     ``target`` is the binding's 2D texture target where it is None, a cube face
     (``GL_TEXTURE_CUBE_MAP_POSITIVE_X + n``), or an array texture's with ``layer``
     naming the layer, where a cube map array counts six faces to a layer.  ``floats``
-    answers float32 (the texel as the shader sees it) and otherwise uint8.
+    answers float32 (the texel as the shader reads it) and otherwise uint8.
     ``RuntimeError`` where the texture's format cannot be drawn to, which is also what
     cannot be read this way.  The read framebuffer binding is put back.
     """
@@ -123,7 +123,7 @@ def read_texture_rgba(
 
 
 def polygon_mode(mode: Union[PolygonMode, int]) -> bool:
-    """Draw front and back faces as ``mode``; answers whether it was done.
+    """Draw front and back faces as ``mode``; True where it was done.
 
     ``mode`` is a :class:`~OpenGLContext.render.device.PolygonMode`, or the binding's own
     ``GL_FILL``, ``GL_LINE`` or ``GL_POINT`` for a caller written for desktop OpenGL.
@@ -142,7 +142,7 @@ def disable_attachment_blend(attachment: int) -> bool:
 
 
 def set_srgb_framebuffer(enabled: bool) -> bool:
-    """Switch the conversion of written colour to sRGB for sRGB framebuffers on or off; answers whether the device has the switch.
+    """Switch the conversion of written colour to sRGB for sRGB framebuffers on or off; True where the device has the switch.
 
     A context that hands the engine an sRGB-capable default framebuffer with the conversion on
     would encode colour a second time, so a frame turns it off.
@@ -190,5 +190,5 @@ def set_program_point_size(enabled: bool) -> bool:
 
 
 def set_seamless_cube_maps(enabled: bool) -> bool:
-    """Filter across the edges of a cube map's faces, or stop; answers whether cube maps are seamless now."""
+    """Filter across the edges of a cube map's faces, or stop; True where cube maps are seamless afterwards."""
     return _backend.current_gl().set_seamless_cube_maps(enabled)

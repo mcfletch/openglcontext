@@ -1272,7 +1272,7 @@ class WebGPUPass:
             self.deliver_batch(self._pick_batches.pop(0))
 
     def deliver_ready_picks(self, context: Any) -> int:
-        """Deliver the batches the GPU has finished, oldest first, without waiting; answer how many.
+        """Deliver the batches the GPU has finished, oldest first, without waiting; the number delivered.
 
         While one is still being read the context is asked for another frame, so that an application
         which draws only on change does not hold a click until the next unrelated event.
@@ -1288,7 +1288,7 @@ class WebGPUPass:
         return delivered
 
     def flushAsyncPicks(self, mode: Any = None) -> int:
-        """Deliver every pick in flight, waiting for the GPU; answer how many batches.
+        """Deliver every pick in flight, waiting for the GPU; the number of batches.
 
         For a caller that has to act on a click before it goes on, or a test that asserts the click arrived;
         :meth:`~OpenGLContext.context.Context.flushPendingPicks` calls it, as it calls the GL pass's of the
@@ -1340,7 +1340,7 @@ class WebGPUPass:
         return depth, (model_view, projection, part.rect), None
 
     def _fit(self, device: rhi.Device) -> None:
-        """Choose what this pass draws with from what ``device`` can do, and say what it leaves out."""
+        """Choose what this pass draws with from what ``device`` can do, and log what it leaves out."""
         self._fitted = device
         self._layers_bound = layers_fit(device.texture_stage_limit)
         self._depth_loads = device.depth_texel_reads
@@ -1697,7 +1697,7 @@ class WebGPUPass:
                      window: tuple[int, int], shadows: bool = True, reads_shadows: bool = True) -> '_Planned':
         """The plan of one part of the frame (all of it, where ``part`` is None): its draws, blocks and, where ``shadows``, its shadow maps.
 
-        ``walked`` is what the part sees, ``navigation`` the NavigationInfo bound for it.  The camera is the part's, or
+        ``walked`` is what the part draws, ``navigation`` the NavigationInfo bound for it.  The camera is the part's, or
         the context's for a frame of one part.
         """
         device = self._device
@@ -2304,7 +2304,7 @@ class WebGPUPass:
     def environment_scopes(walked: Any) -> 'lightscope.ScopeMasks':
         """The scope of the scene's EnvironmentLight where its ``global`` is false, else an empty one.
 
-        As the GL pass decides it: the first EnvironmentLight that has an image light, and none where the
+        As the GL pass settles it: the first EnvironmentLight that has an image light, and none where the
         scene has an ImageBasedLight, which lights the whole scene.
         """
         from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
@@ -2802,7 +2802,7 @@ class WebGPUPass:
 
     @staticmethod
     def draws_nothing(shape: Any) -> bool:
-        """Whether ``shape`` puts nothing on screen: its state's answer, or the shape's own where it decides for itself."""
+        """Whether ``shape`` puts nothing on screen: its state's answer, or the shape's own where it settles that for itself."""
         if shapestate.stateful(shape):
             return not shapestate.state_of(shape).drawing
         return bool(getattr(shape, 'drawsNothing', lambda: False)())
@@ -2898,7 +2898,7 @@ class WebGPUPass:
         return renderoptions.flag(self.context, 'planarReflections', renderoptions.env_flag_once('OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
 
     def scene_mirrors(self, walked: Any) -> list[tuple[Any, Any]]:
-        """``(shape, path)`` of each shape of the frame that is a mirror, kept while the scene's shapes and what decides which are mirrors stay as they were."""
+        """``(shape, path)`` of each shape of the frame that is a mirror, kept while the scene's shapes and what determines which are mirrors stay as they were."""
         from OpenGLContext.passes import reflection  # noqa: PLC0415 kept with its use
 
         shapes = walked.shapes
@@ -3083,7 +3083,7 @@ class WebGPUPass:
 
     def plan_mirror_view(self, context: Any, scene: Any, walked: Any, draw: Any, plan: Any, planner: Any, atlas: webgpumirrors.Atlas,
                          window: tuple[int, int], records: list[tuple], mirrors_in: Any) -> '_Planned':
-        """The plan of one mirror view: the opaque shapes its camera sees, drawn as linear HDR into its tile of the atlas.
+        """The plan of one mirror view: the opaque shapes in its camera's view, drawn as linear HDR into its tile of the atlas.
 
         The mirror's own surface is left out, and so is a mirror in the view whose reflection for it is drawn this frame for the first
         time (the view is drawn again the next frame, when that reflection is there to read).
@@ -3146,7 +3146,7 @@ class WebGPUPass:
         """Which layer of the probe ``zone``'s environment reads this frame.
 
         The scene's own environment for a zone that captures nothing, or whose probe is not the prefiltered one a frame lit by the
-        probe reads.  A capturing zone is asked for here, since this is where the pass learns something it lights is being drawn;
+        probe reads.  A capturing zone is asked for here, since this is where the pass is told that something it lights is being drawn;
         until its first capture it reads the scene's environment, except inside that capture, where it reads none.
         """
         from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight  # noqa: PLC0415 kept with its use

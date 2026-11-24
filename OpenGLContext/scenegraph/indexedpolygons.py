@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 def triangulate_index(index: Any, polygonSides: int) -> Any:
     """``index`` rewritten as triangles, for whatever ``polygonSides`` names.
 
-    ``polygonSides`` is a vertex count -- 3 or 4 -- or 8, the number of a quad
+    ``polygonSides`` is a vertex count (3 or 4) or 8, the number of a quad
     strip (:attr:`~OpenGLContext.render.compat.Primitive.QUAD_STRIP`), the
     same three values :meth:`IndexedPolygons.render` accepts.  Quads and quad
     strips are fixed-function primitives that a core profile does not draw, and

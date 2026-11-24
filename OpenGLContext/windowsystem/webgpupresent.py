@@ -4,7 +4,7 @@ A WebGPU window system draws every frame into a colour target of its own and the
 that target into the texture its :class:`~OpenGLContext.renderapi.rhi.Surface` hands out and presents it.
 :class:`Presenter` holds that step: which of the surface's formats and present modes to use
 (:func:`choose_format`, :func:`choose_present_mode`), when to configure the surface again (a new size, a new
-vsync choice, a surface the platform has lost), and the copy itself.  It knows the surface only through
+vsync choice, a surface the platform has lost), and the copy itself.  It reaches the surface only through
 the :class:`~OpenGLContext.renderapi.rhi.Surface` interface, so a test gives it a surface made of an
 offscreen texture.  :func:`present_info` reads the native handles of a GLFW window.
 """
@@ -48,7 +48,7 @@ def choose_format(supported: Sequence[str], rendered: str = 'rgba8unorm') -> str
 def choose_present_mode(vsync: bool, supported: Sequence[str]) -> str:
     """The present mode of ``supported`` for a window that waits for the refresh (``vsync``) or does not.
 
-    Waiting prefers ``fifo`` and then ``mailbox``; not waiting prefers ``immediate``, then ``mailbox``,
+    Waiting selects ``fifo`` and then ``mailbox``; not waiting selects ``immediate``, then ``mailbox``,
     then ``fifo``.  ``fifo`` is the one mode every surface has, and is the answer where none of the
     preferred ones is supported.
     """
@@ -126,7 +126,7 @@ class Presenter:
         return True
 
     def resize(self, size: tuple[int, int]) -> bool:
-        """Configure again where ``size`` is not the one in use; answer whether the surface is usable at it."""
+        """Configure again where ``size`` is not the one in use; True where the surface is usable at it."""
         size = (int(size[0]), int(size[1]))
         if size == self.size and self.configured:
             return min(size) > 0

@@ -69,7 +69,7 @@ COMPATIBILITY = {'OPENGLCONTEXT_PROFILE': 'compatibility', 'OPENGLCONTEXT_IBL': 
 
 @pytest.fixture
 def drawn(monkeypatch):
-    """Draw a frame of a scene and answer the texture its image texture drew with.
+    """The texture the image texture drew with in a drawn frame of a scene.
 
     Only the fixed-function profile draws a node through its ``render``; a shader pass
     binds the texture its ``compile`` made.

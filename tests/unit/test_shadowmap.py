@@ -52,8 +52,7 @@ class TestWhatEnsureAnswers:
 
     The attributes are Optional because there is a moment before the objects
     exist.  A caller that got past ``_ensure`` is past that moment, and it can
-    say so by using what it was handed rather than reading the attributes back
-    and hoping.
+    say so by using what it was handed rather than reading the attributes back.
     """
 
     def test_the_array_hands_back_its_target_and_texture(self):

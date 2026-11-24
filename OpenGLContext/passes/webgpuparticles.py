@@ -91,7 +91,7 @@ class ParticleDrawer(NodeDrawer):
 
     # -- what the two kinds of node say ------------------------------------------------
     def stepped(self, frame: NodeFrame, path: Any) -> tuple[Optional[np.ndarray], ParticleLook, np.ndarray, Any]:
-        """Step the system and answer its rows, its look, the view its particles are placed by, and the texture node or path (None for none)."""
+        """The system's rows, its look, the view its particles are placed by, and the texture node or path (None for none), after a step."""
         node = self.node
         if hasattr(node, '_advance'):
             mode = SimpleNamespace(renderPath=path)

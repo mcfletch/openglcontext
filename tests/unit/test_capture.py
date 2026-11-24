@@ -39,7 +39,7 @@ class _Window:
 
 
 class _Cache:
-    """What the state cache answers capture: a viewport, once its remembered bindings are dropped."""
+    """What the state cache answers capture: a viewport, once its kept bindings are dropped."""
 
     def __init__(self, width, height):
         self.size = (0, 0, width, height)
@@ -87,7 +87,7 @@ def test_read_back_buffer_excludes_hud(monkeypatch):
 
 
 def test_the_viewport_is_asked_of_the_context(monkeypatch):
-    """The window system sets the viewport on its own, so what the cache remembers is dropped first."""
+    """The window system sets the viewport on its own, so what the cache keeps is dropped first."""
     _window, cache = _patch_gl(monkeypatch, 2, 2, lambda _x, _y: (1, 2, 3))
     capture.read_back_buffer()
     assert cache.forgotten == 1

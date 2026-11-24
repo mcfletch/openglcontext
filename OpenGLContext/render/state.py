@@ -8,7 +8,7 @@ It is the set of fields a WebGPU pipeline fixes, and :meth:`PipelineState.pipeli
 objects.
 
 A GL-family API keeps this state in the context, set by separate calls.  Its backend makes a
-:class:`StateCache` for each context, which remembers what the context has and issues a call only
+:class:`StateCache` for each context, which keeps what the context has and issues a call only
 for a field that differs, so applying a state already in force is a comparison and no call.
 :func:`cache` answers the calling thread's context's cache.  The viewport and scissor box are
 dynamic state in every API, set at a pass and not fixed by a pipeline.  The cache issues every
@@ -157,7 +157,7 @@ class PipelineState:
 
 
 class StateCache(Protocol):
-    """One context's pipeline state, remembered, and applied by the calls that differ.
+    """One context's pipeline state, kept, and applied by the calls that differ.
 
     ``before_change`` is called before the first call a change makes, so a pass that holds draws
     back (the mesh pool's queue) makes them in the state they were queued in.  A pass sets it for the
@@ -167,16 +167,16 @@ class StateCache(Protocol):
     before_change: Optional[Callable[[], None]]
 
     def apply(self, state: PipelineState) -> None:
-        """Make ``state`` the context's: a call for each field that differs from what the cache remembers."""
+        """Make ``state`` the context's: a call for each field that differs from what the cache keeps."""
 
     def snapshot(self) -> PipelineState:
-        """The state the context has; a field the cache does not know is read from the context."""
+        """The state the context has; a field the cache holds no value for is read from the context."""
 
     def scoped(self, state: PipelineState) -> AbstractContextManager[None]:
         """``state`` applied for the block, and the state that was in force applied again after it, however it ends."""
 
     def forget(self) -> None:
-        """Drop what the cache remembers, after something else changed the context's state."""
+        """Drop what the cache keeps, after something else changed the context's state."""
 
     def set_cull(self, cull: CullMode, front_face: Optional[FrontFace] = None) -> None:
         """Cull ``cull``, and wind ``front_face`` front where one is given."""
@@ -224,13 +224,13 @@ class StateCache(Protocol):
         """Bind framebuffer ``read`` to read from."""
 
     def framebuffer(self) -> int:
-        """The framebuffer drawn into, from what the cache remembers and from the context where it does not."""
+        """The framebuffer drawn into, from what the cache keeps and from the context where it does not."""
 
     def read_framebuffer(self) -> int:
         """The framebuffer read from, as :meth:`framebuffer`."""
 
     def forget_framebuffers(self) -> None:
-        """Drop the remembered bindings and viewport, after a call of the API's own changed them."""
+        """Drop the kept bindings and viewport, after a call of the API's own changed them."""
 
     def framebuffer_deleted(self, name: int) -> None:
         """Record that framebuffer ``name`` was deleted, which binds the default framebuffer in its place."""
@@ -260,7 +260,7 @@ def cache() -> StateCache:
     """The pipeline state cache of the context the calling thread draws with.
 
     A thread with no open activation (see :mod:`OpenGLContext.render.backend`) is given a cache that
-    remembers nothing, so it issues every call it is asked for.
+    keeps nothing, so it issues every call it is asked for.
     """
     from OpenGLContext.render.backend import current_state
     return cast(StateCache, current_state())

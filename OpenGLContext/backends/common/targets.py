@@ -9,7 +9,7 @@ imports no graphics API.  The protocols are in :mod:`OpenGLContext.render.target
 A :class:`Target` is a framebuffer made the first time a pass begins on it.  Beginning a pass
 binds it, sets the viewport, attaches what changed since the last pass, checks completeness when
 the textures or formats changed and clears what the ops say to.  The previous framebuffer binding
-and viewport are remembered by the context's :class:`~OpenGLContext.backends.common.state.GLStateCache`,
+and viewport are kept by the context's :class:`~OpenGLContext.backends.common.state.GLStateCache`,
 so beginning and ending a pass ask the driver nothing once a frame has asked for them.
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ _STATUS_NAMES = (
 #: How many staging buffers a target keeps for its point reads.
 _POOL = 4
 
-#: A wait for a read that has not landed gives up after this many seconds.
+#: A wait for a read that has not landed times out after this many seconds.
 _READ_TIMEOUT = 30.0
 
 #: Formats a point read takes as floats; the rest are read as bytes.

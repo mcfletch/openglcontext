@@ -71,7 +71,7 @@ class _Holder:
         """The framebuffer to bind, or None while there is not one ready.
 
         ``_initialized`` and holding a framebuffer name are the same fact.  A
-        caller about to bind wants the name, and asking for it this way is the
+        caller about to bind needs the name, and asking for it this way is the
         form that cannot reach a bind with None.
         """
         return self.fbo if self._initialized else None
@@ -130,7 +130,7 @@ class _Holder:
         return []
 
     def _forget(self) -> None:
-        """Drop what the subclass remembers of the storage it released."""
+        """Drop what the subclass keeps of the storage it released."""
 
 
 class SelectionFBO(_Holder):

@@ -2,7 +2,7 @@
 
 The engine's shaders are written once, as GLSL 330 core with ``#include`` and
 define injection (:mod:`OpenGLContext.passes.shadersource`).  A
-:class:`ShaderDialect` is the last step before an ES driver sees the text.  It is
+:class:`ShaderDialect` is the last step before an ES driver receives the text.  It is
 made from a device (:class:`~OpenGLContext.render.capabilities.RenderCapabilities`)
 and changes what ES spells differently:
 

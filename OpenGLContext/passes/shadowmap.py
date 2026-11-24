@@ -262,7 +262,7 @@ class ShadowMapCube(_ShadowMaps):
         """Begin a depth pass on one cube face, clearing it, or continue the pass on it; :meth:`unbind` ends it.
 
         The six faces of a cube are one pass, which puts the framebuffer and viewport it
-        found back from what the state cache remembers, once, and the target is checked for
+        found back from what the state cache keeps, once, and the target is checked for
         completeness once, not once a face.
         """
         names = self._ensure(size or self.size)

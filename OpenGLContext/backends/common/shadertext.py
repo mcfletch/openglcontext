@@ -1,6 +1,6 @@
 """Shader text handling that every backend's text step shares.
 
-Nothing here knows which API the text is for: how the preprocessor's own lines
+Nothing here depends on which API the text is for: how the preprocessor's own lines
 are read (``#version``, ``#extension``, ``#line``, ``#define`` and the
 conditionals), which lines the preprocessor keeps, and the line number the
 compiler gives the line after some text.

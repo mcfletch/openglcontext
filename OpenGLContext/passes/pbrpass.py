@@ -1276,7 +1276,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     _pool_page: Optional[materialpool.Page] = None
 
     def use_material_slot(self, slot: materialpool.Slot) -> None:
-        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and name the record"""
+        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and set ``materialIndex`` to its index"""
         page = slot.page
         if page is not self._pool_page:
             page.bind(self.MATERIAL_UBO_BINDING)

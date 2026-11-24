@@ -746,7 +746,7 @@ class WebGPUDevice(rhi.Device):
         return cls(choose_adapter(adapters, prefer, environ))
 
     def can_render_to(self, format: str) -> bool:
-        """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver decides."""
+        """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver determines it."""
         if format not in self._renderable:
             try:
                 self.create_texture(1, 1, format, rhi.TextureUsage.RENDER | rhi.TextureUsage.SAMPLED)

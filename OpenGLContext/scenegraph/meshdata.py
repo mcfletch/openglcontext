@@ -38,9 +38,9 @@ def arrays(positions: Any, normals: Any, texcoords: Any = None, colors: Any = No
     normals -- one row of three per vertex; None to average them across the
         triangles that share each vertex
     texcoords -- one row of two per vertex, or None
-    texcoords1 -- the second coordinate set, one row of two per vertex, or None
-    tangents -- one row of four per vertex (the direction, then the handedness), or None
-    texcoords3d -- a 3D texture's coordinates, one row of four (s, t, r, q) per vertex, or None
+    texcoords1 - the second coordinate set, one row of two per vertex, or None
+    tangents - one row of four per vertex (the direction, then the handedness), or None
+    texcoords3d - a 3D texture's coordinates, one row of four (s, t, r, q) per vertex, or None
     colors -- one row of three or four per vertex, or None
     indices -- the triangle corners, or None for every three vertices a triangle
     sources -- the coordinate each vertex was read from, or None

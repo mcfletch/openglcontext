@@ -507,7 +507,7 @@ class ShapeDrawMixin:
               or getattr(geometry, 'waveStyle', None) or getattr(geometry, 'drawsOwnProgram', False)):
             return none
         else:
-            # A geometry that draws itself, as text does, is set up from the look and draws as it always has,
+            # A geometry that draws itself, as text does, is set up from the look and drawn through ``Shape.Render``,
             # or from the record its own ``ownDraw`` makes.
             meshes, radius = None, None
         material = pbrpass.drawn_material(appearance, geometry, False)

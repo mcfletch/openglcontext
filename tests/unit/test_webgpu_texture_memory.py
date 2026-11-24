@@ -1,4 +1,4 @@
-"""The pass keeps no CPU copy of the pictures it uploaded: it knows them by a digest, and remakes a texture whose pixels changed."""
+"""The pass keeps no CPU copy of the pictures it uploaded: it identifies them by a digest, and remakes a texture whose pixels changed."""
 
 import gc
 import weakref

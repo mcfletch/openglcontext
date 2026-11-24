@@ -170,7 +170,7 @@ class _ShadowMapPoolMixin(PassResources):
         self._shadow_bindings = None
         # Drop the per-light depth-map reuse cache: its entries key on the
         # now-freed textures, so a fresh allocation must re-render rather than
-        # trust a stale hit.
+        # reuse a stale hit.
         self._depth_map_cache = None
         self._directional_held = None
         # Drop the depth grouping cache: it holds render records for the

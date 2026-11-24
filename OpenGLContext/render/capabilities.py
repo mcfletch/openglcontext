@@ -276,16 +276,16 @@ class RenderCapabilities:
     def detect(cls, force: bool = False, backend: Any = None) -> 'RenderCapabilities':
         """What the current context can do, asked once per context.
 
-        ``force`` asks the driver again whatever was remembered, for a caller
+        ``force`` asks the driver again whatever was kept, for a caller
         that knows the context's answers have changed.  ``backend`` is the API
         of the context being asked about, for a caller that holds the context
         (``context.backend``); without it the calling thread's current backend
         answers.
 
-        The answer is remembered under the context that gave it, so a second
+        The answer is kept under the context that gave it, so a second
         window on a different driver gets its own.  With no context current the
         desktop 3.3 baseline comes back, marked not detected and not
-        remembered, so a caller that asks early gets the real answer once a
+        kept, so a caller that asks early gets the real answer once a
         context exists.  The reading is the current backend's
         (:func:`OpenGLContext.render.backend.current`).
         """

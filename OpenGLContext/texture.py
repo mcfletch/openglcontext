@@ -124,9 +124,9 @@ class Texture(object):
             to glGenTextures(1).  The texture is deleted in the context
             that made it, the next time a texture is made there after
             the Texture object is collected, or when that context is lost
-        format -- the :class:`ImageLayout` the image was read as.  The
-            luminance layouts describe what a sample means -- one channel
-            standing for all three -- rather than what is uploaded: a core
+        format - the :class:`ImageLayout` the image was read as.  The
+            luminance layouts describe what a sample means (one channel
+            standing for all three) rather than what is uploaded: a core
             profile takes neither as a format, so the texture holds a one or
             two channel format and carries the swizzle that makes a sample of
             it (L, L, L, 1) or (L, L, L, A).  See :meth:`store`.
@@ -134,9 +134,9 @@ class Texture(object):
             VRML97 and X3D put texture coordinate (0, 0) at an image's lower
             left, so their textures store the bottom row first; glTF puts it
             at the upper left.
-        kind -- what the texture is addressed as (a
+        kind - what the texture is addressed as (a
             :class:`~OpenGLContext.render.device.TextureKind`).
-        gpu -- the backend's texture object, which holds the GL name.
+        gpu - the backend's texture object, which holds the GL name.
     """
 
     kind: TextureKind = TextureKind.TEXTURE_2D
@@ -169,7 +169,7 @@ class Texture(object):
         """define the texture's parameters...
             components -- number of components (3 or 4 for
                 RGB and RGBA respectively)
-            format -- an :class:`ImageLayout`: RGB, RGBA, LUMINANCE
+            format - an :class:`ImageLayout`: RGB, RGBA, LUMINANCE
             x,y -- dimensions of the image
             image -- string, data in raw (unencoded) format
 
@@ -190,7 +190,7 @@ class Texture(object):
         self.gpu.set_sampling(_LINEAR_REPEAT)
 
     def bind(self) -> 'Texture':
-        """Make this the texture bound for its kind on the active unit, and return it.
+        """This texture, bound for its kind on the active unit.
 
         All a shader needs, and all that uploading into the texture needs.
         Switching texturing on for a fixed-function texture unit is another
@@ -479,7 +479,7 @@ class CubeTexture(Texture):
         self.gpu.set_sampling(_NEAREST_CLAMPED)
 
     def bind(self) -> 'CubeTexture':
-        """Make this the texture bound as a cube map, and return it."""
+        """This texture, bound as a cube map."""
         self.gpu.bind()
         return self
 
@@ -539,7 +539,7 @@ class VolumeTexture(Texture):
         self.gpu.set_sampling(_LINEAR_CLAMPED)
 
     def bind(self) -> 'VolumeTexture':
-        """Make this the texture bound as a 3D texture, and return it."""
+        """This texture, bound as a 3D texture."""
         self.gpu.bind()
         return self
 

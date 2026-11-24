@@ -1,4 +1,4 @@
-"""What watching the fields that decide which shapes are mirrors does, and what it leaves alone."""
+"""What watching the fields that determine which shapes are mirrors does, and what it leaves alone."""
 import subprocess
 import sys
 import textwrap

@@ -35,7 +35,7 @@ def read_back_buffer(hud_height: int = 0, context: Any = None) -> tuple[Any, int
 
     hud_height -- pixels to drop from the *bottom* of the frame (where the HUD /
         frame-rate counter is drawn), so regression captures ignore it.
-    context -- the context the frame is of.  One whose window system does not
+    context - the context the frame is of.  One whose window system does not
         draw with GL (a WebGPU context) answers the frame its window system
         reads back, with no GL call.
 
@@ -46,7 +46,7 @@ def read_back_buffer(hud_height: int = 0, context: Any = None) -> tuple[Any, int
         frame = context.windowsystem.readFrame()
         frame = frame[:max(1, frame.shape[0] - hud_height)] if hud_height > 0 else frame
         return frame, frame.shape[1], frame.shape[0]
-    # The viewport the window system set, asked of the context rather than remembered.
+    # The viewport the window system set, asked of the context rather than kept.
     cache = render_state.cache()
     cache.forget_framebuffers()
     _vx, _vy, vp_width, vp_height = cache.viewport()
@@ -81,7 +81,7 @@ def capture_to_png(filepath: str, hud_height: int = 0,
     skip_blank -- when True, an all-black frame is not written (the renderer often
         produces a blank first frame; callers that save every frame want the last
         good one to survive). Returns True only when a file was written.
-    context -- the context the frame is of, as :func:`read_back_buffer` takes it.
+    context - the context the frame is of, as :func:`read_back_buffer` takes it.
     """
     try:
         pixels, _w, _h = read_back_buffer(hud_height, context)

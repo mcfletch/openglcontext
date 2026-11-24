@@ -583,7 +583,7 @@ def caster_geometry_batch(records: list) -> list[Optional[tuple[np.ndarray, np.n
     or ``None`` where the caster offers no bounding points.
 
     The arithmetic is a matrix product, a minimum and a maximum over eight
-    rows -- so small that numpy's per-call cost is the whole of it, and a
+    rows, so small that numpy's per-call cost dominates it, and a
     scene of several hundred casters pays that cost several hundred times if
     it is asked one at a time. Volumes are gathered by how many points they
     carry, since that is what lets a group become one array, and each group

@@ -51,7 +51,7 @@ class DepthProbe(Protocol):
         """The depths at ``samples``, ``(x, y)`` texels of ``depth_texture``, each in 0 to 1."""
 
     def draw(self, depth_texture: int, samples: Sequence[tuple[int, int]]) -> int:
-        """Draw one pixel for each sample and answer how many.
+        """Draw one pixel for each sample; the number of pixels drawn.
 
         The row is left as the read framebuffer, for the caller to read into memory or a
         pixel buffer; every other binding and state is put back.  The caller restores the

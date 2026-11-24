@@ -80,7 +80,7 @@ class TestApplyWindingCull:
 
     @pytest.mark.usefixtures('gl')
     def test_the_pass_record_is_kept_with_what_gl_has(self):
-        """The cache remembers culling so a mesh sets it only on a change; VRML97
+        """The cache keeps culling so a mesh sets it only on a change; VRML97
         geometry setting it through the cache leaves the next mesh culled."""
         mode = types.SimpleNamespace(matrix=IDENT)
         set_cull_state(mode, False, FrontFace.CCW)          # a double-sided mesh

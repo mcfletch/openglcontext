@@ -38,7 +38,7 @@ class DrawRecords:
         self.held: Any = matrices
         count = len(matrices)
         if count:
-            #: The matrices as given, in the precision they were made in, for what is decided from them (a level of detail, a winding).
+            #: The matrices as given, in the precision they were made in, for what is derived from them (a level of detail, a winding).
             self.exact = np.asarray(matrices).reshape(count, 4, 4)
             self.modelview = np.ascontiguousarray(self.exact, dtype=np.float32)
         else:

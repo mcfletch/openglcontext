@@ -2,7 +2,7 @@
 
 :func:`source` answers the module of one :class:`~OpenGLContext.scenegraph.volumestyles.Plan`: ``layer_display.wgsl``
 (the display and fog), then ``volume.wgsl`` with its markers filled.  The march and the lights are hand-written in
-``volume.wgsl`` beside ``volume.vert`` and ``volume.frag``; what the plan decides is generated here: the uniform
+``volume.wgsl`` beside ``volume.vert`` and ``volume.frag``; what the plan fixes is generated here: the uniform
 block of the plan's values (:func:`block_layout`), the textures its styles read (:func:`texture_bindings`) and a
 function for each of its styles, which :meth:`Plan.source <OpenGLContext.scenegraph.volumestyles.Plan.source>` writes as
 GLSL.  The plan's :attr:`~OpenGLContext.scenegraph.volumestyles.Plan.signature` is equal for every plan this module

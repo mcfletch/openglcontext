@@ -143,7 +143,7 @@ def set_program_point_size(enabled: bool) -> bool:
 
 
 def set_seamless_cube_maps(enabled: bool) -> bool:
-    """Filter across the edges of a cube map's faces, or stop; answers whether they are seamless now."""
+    """Filter across the edges of a cube map's faces, or stop; True where cube maps are seamless afterwards."""
     if RenderCapabilities.detect().has('seamless_cube_toggle'):
         (GL.glEnable if enabled else GL.glDisable)(GL.GL_TEXTURE_CUBE_MAP_SEAMLESS)
         return enabled

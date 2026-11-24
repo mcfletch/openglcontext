@@ -191,7 +191,7 @@ class _Texture(nodetypes.Texture, node.Node):
         """Give the bound texture this node's filters and wrap modes, once for as long as they hold.
 
         The description is kept with the node by the fields it is made from, and the texture
-        remembers the one it was last given, so a frame that changed nothing makes no call. The
+        keeps the one it was last given, so a frame that changed nothing makes no call. The
         fixed-function profile clamps by the legacy clamp, which a sampler description does not
         name.
         """

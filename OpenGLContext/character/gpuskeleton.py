@@ -239,7 +239,7 @@ class SkeletonCompute(abc.ABC):
 
         ``targets`` is one ``(figure, skin, mesh slot, palette base)`` per palette
         range to write, the mesh slot being the rig slot of the skinned mesh's node,
-        or -1 -- a figure has one per skinned mesh -- and
+        or -1 (a figure has one per skinned mesh), and
         ``palette_buffer`` is the buffer of the joint palette the skinning shader reads.
         """
 

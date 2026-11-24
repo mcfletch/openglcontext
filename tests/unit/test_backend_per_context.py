@@ -1,4 +1,4 @@
-"""What a backend kit learns from a context is kept for that context and for no other.
+"""What a backend kit reads from a context is kept for that context and for no other.
 
 A kit is one object for the process, over one binding.  Two contexts of the same API can differ
 (ES 3.1 and ES 3.2, a second GPU, a software rasteriser), so an answer a kit read from the first

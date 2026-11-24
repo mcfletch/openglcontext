@@ -976,7 +976,7 @@ _WITH_NODE = frozenset({'backgrounds', 'fogs', 'image_lights', 'layers'})
 
 
 def _chooses_children(cls: type) -> bool:
-    """Whether a node of ``cls`` has rendered children that its children field does not decide.
+    """Whether a node of ``cls`` has rendered children that its children field does not determine.
 
     A group's rendered children change with its children field, which sends a message.  A node that overrides
     ``renderedChildren`` may choose them by something else, so a kept walk asks it again each frame.

@@ -137,7 +137,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         return self.window is not None and self.device is not None
 
     def applyVSync(self, definition: Any) -> bool:
-        """Wait for the refresh or not, as ``definition`` says; answers whether the present mode changed."""
+        """Wait for the refresh or not, as ``definition`` says; True where the present mode changed."""
         presenter = self.presenter
         return presenter.set_vsync(wantsVSync(definition)) if presenter is not None else False
 

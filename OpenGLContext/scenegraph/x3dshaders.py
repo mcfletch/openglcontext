@@ -211,7 +211,7 @@ class ShaderProgram(Sourced, x3d.ShaderProgram):
 
 # -- the program in one context ----------------------------------------------------
 
-#: GLSL uniform type: (values an element, kind) -- 'f', 'i', 'u', 'm2'/'m3'/'m4'
+#: GLSL uniform type: (values an element, kind), where kind is 'f', 'i', 'u', 'm2'/'m3'/'m4'
 #: or 'sampler'.
 _UNIFORM_TYPES: "dict[str, tuple[int, str]]" = {
     'float': (1, 'f'), 'vec2': (2, 'f'), 'vec3': (3, 'f'), 'vec4': (4, 'f'),

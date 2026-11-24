@@ -1,9 +1,8 @@
 """What the lit pass draws for a shape whose geometry draws itself, resolved once and replayed while nothing it was made from changes
 
 A point set, a line set and a text are not meshes: each draws through a program of its own, or through
-the lit program with a buffer it keeps, and until a record held what it sets, every frame asked the same
-questions again (which program, which uniforms, which buffer, which vertex array, which ranges).
-An :class:`OwnDraw` holds the answers for one shape. The geometry makes it (``ownDraw(shape, mode)``)
+the lit program with a buffer it keeps. Which program, which uniforms, which buffer, which vertex array
+and which ranges are resolved once, and an :class:`OwnDraw` holds the answers for one shape. The geometry makes it (``ownDraw(shape, mode)``)
 and the shape's :class:`~OpenGLContext.passes.shapedraw.ShapeDraw` keeps it beside the shape's other
 state, so it is made again when a field of a node the shape reaches is set.
 

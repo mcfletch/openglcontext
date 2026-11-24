@@ -886,7 +886,7 @@ def wide_spot_shadow():
 
 
 def point_shadows_of_instances():
-    """Eight spheres that draw as one instanced draw, each face of a cube drawing those it sees."""
+    """Eight spheres that draw as one instanced draw, each face of a cube drawing those in its view."""
     return spheres_on_a_floor(basenodes.PointLight(location=(0.5, 4.0, 2.5), intensity=3.0))
 
 

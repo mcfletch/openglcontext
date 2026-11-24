@@ -124,7 +124,7 @@ def applied(appearance: Any) -> Iterator[None]:
     """`appearance`'s blend and depth state for the block, the pass's after it
 
     The pipeline state in force is put back after a BlendMode or a DepthMode, as the cache
-    remembers it; the depth range returns to (0, 1) and the blend colour to what it was.
+    keeps it; the depth range returns to (0, 1) and the blend colour to what it was.
     """
     blend, depth = modes_of(appearance)
     if blend is None and depth is None:

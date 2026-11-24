@@ -727,9 +727,9 @@ class IBLProbe(object):
 
     def _build(self) -> None:
         # The build draws through a private target and disables depth+cull. If
-        # any step raises -- most importantly the framebuffer-completeness check on a
+        # any step raises, most importantly the framebuffer-completeness check on a
         # GPU that cannot render a float cube (exactly the case the analytic fallback
-        # exists for) -- the caller's GL state must be restored regardless, or every
+        # exists for), the caller's GL state must be restored regardless, or every
         # subsequent frame renders with depth testing off. Each pass puts the
         # caller's framebuffer and viewport back as it ends; the transient objects
         # and the pipeline state restore live in a finally.

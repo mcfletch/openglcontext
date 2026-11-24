@@ -1398,8 +1398,8 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
                               .reshape(-1, 4) @ light_view).reshape(-1, 4, 4) if casters else ()
                 for record, modelview in zip(casters, modelviews):
                     self.matrix = modelview
-                    # A caster binds whatever program it draws through -- a line set
-                    # draws through the unlit one and leaves it bound -- so the depth
+                    # A caster binds whatever program it draws through (a line set
+                    # draws through the unlit one and leaves it bound), so the depth
                     # program is bound here rather than assumed to have survived the
                     # caster before. A uniform location resolved against one program
                     # and uploaded into another writes into whatever sits at that

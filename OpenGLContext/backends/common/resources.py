@@ -6,8 +6,7 @@ binding module (``OpenGL.GL`` or ``OpenGL.GLES3``), so the logic is written once
 backend imports the other.  This module imports no graphics API.
 
 The objects are thin.  A buffer, texture or vertex array holds its GL name, its shape and
-the kit that made it, and each verb is the calls the engine used to make in place, in the same
-order.  ``Buffer.bind`` and ``VertexArray.bind`` are ready-made :class:`functools.partial`
+the kit that made it, and each verb is the binding's calls for it, in the order GL requires.  ``Buffer.bind`` and ``VertexArray.bind`` are ready-made :class:`functools.partial`
 objects, so a bind in a draw loop is the binding's own call with nothing added.  The protocols
 are in :mod:`OpenGLContext.render.resources`.
 """
@@ -266,7 +265,7 @@ class ResourceKit:
     def adopt_texture(self, name: int, kind: TextureKind = TextureKind.TEXTURE_2D) -> Texture:
         """An object for the existing texture of GL name ``name``, made elsewhere (a decoder, another library).
 
-        The object knows no size or format until they are told it; its :meth:`Texture.delete`
+        The object has no size or format until it is given them; its :meth:`Texture.delete`
         deletes the GL texture.
         """
         return Texture(self, kind, name)

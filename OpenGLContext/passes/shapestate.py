@@ -183,7 +183,7 @@ class ShapeState:
         An EXTERNPROTO instance stands for no node until its file is read, which
         sets none of its fields; an appearance whose alpha mode is ``AUTO``
         blends when its base texture has an alpha channel, which a texture
-        learns when its image loads.
+        has once its image loads.
         """
         for held in (geometry, appearance):
             if held is not None and _is_prototype(held):
@@ -363,7 +363,7 @@ def derived(records: Any, key: Hashable, make: Callable[[], Any]) -> Any:
 def stateful(node: Any) -> bool:
     """Whether the state of ``node`` says whether it draws and where its geometry is placed from
 
-    A shape that decides either for itself, as a particle system or an
+    A shape that settles either for itself, as a particle system or an
     instanced shape does, from more than its fields, is asked directly.
     """
     kind = type(node)

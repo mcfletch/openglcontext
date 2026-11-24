@@ -248,7 +248,7 @@ class BlockState:
         self.values.set(name, value, transpose)
 
     def commit(self, before: Optional[Callable[[], None]] = None) -> bool:
-        """Bind a buffer holding the values at the block's binding point; answers whether it wrote.
+        """Bind a buffer holding the values at the block's binding point; True where it wrote.
 
         ``before`` is called ahead of a change to what the draws that follow read, so a caller
         that holds draws made with the old values can issue them first: a write to a buffer of
@@ -347,7 +347,7 @@ class UniformBuffer(Protocol):
         """Whether record 0 is what :meth:`update` last wrote and ``values`` equal it."""
 
     def update(self, values: UniformValues) -> bool:
-        """Write ``values`` as record 0 unless the buffer already holds them; answers whether it wrote."""
+        """Write ``values`` as record 0 unless the buffer already holds them; True where it wrote."""
 
     def bind(self, binding: int, index: int = 0) -> None:
         """Make record ``index`` the one programs read their block at ``binding`` from."""
@@ -356,7 +356,7 @@ class UniformBuffer(Protocol):
     writes: int
 
     def push(self, values: UniformValues, binding: int, before: Optional[Callable[[], None]] = None) -> int:
-        """Bind a record of the ring holding ``values`` at ``binding`` and answer its index.
+        """Bind a record of the ring holding ``values`` at ``binding``; the index of that record.
 
         A record that already holds the same bytes is bound as it is, so a frame that repeats
         the last one's draws writes nothing.  Otherwise ``values`` go to the next record, after

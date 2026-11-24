@@ -79,7 +79,7 @@ def read_pixels_rgb(x: int, y: int, width: int, height: int) -> np.ndarray:
 
 
 def read_depth_pixel(x: int, y: int) -> float:
-    """1.0, the far plane: ES cannot read a depth buffer, and says so once.
+    """1.0, the far plane: ES cannot read a depth buffer, and the call logs that once.
 
     A framebuffer of the engine's own reads its depth through the backend's depth probe.
     """

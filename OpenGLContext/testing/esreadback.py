@@ -34,7 +34,7 @@ def _reads_floats() -> bool:
 
     A fixed-point colour buffer has no float read on ES: the driver sets
     ``GL_INVALID_OPERATION``, which PyOpenGL raises only where error checking
-    reports it, so the buffer's own read type decides instead.
+    reports it, so the buffer's own read type applies instead.
     """
     try:
         return int(GL.glGetIntegerv(GL.GL_IMPLEMENTATION_COLOR_READ_TYPE)) == int(GL.GL_FLOAT)

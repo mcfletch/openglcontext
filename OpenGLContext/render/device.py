@@ -1054,7 +1054,7 @@ class RenderPassDescription:
 
 @dataclass(frozen=True)
 class BufferBinding:
-    """A buffer in slot ``index`` of a bind group; ``size`` is the bytes a draw sees, all of it where None."""
+    """A buffer in slot ``index`` of a bind group; ``size`` is the bytes a draw reads, all of it where None."""
 
     index: int
     buffer: Buffer

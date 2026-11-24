@@ -39,7 +39,7 @@ def commit_fog(mode: int, density: float, colour: Sequence[float], before: Befor
 
 
 def commit_clip_planes(planes: Any, before: Before = None) -> int:
-    """Clip the draws that follow by ``planes``, ``(n, 4)``; answers how many of them clip.
+    """Clip the draws that follow by ``planes``, ``(n, 4)``; the number of them that clip.
 
     At most :data:`~OpenGLContext.render.blocks.MAX_CLIP_PLANES` are taken.  The planes are in
     the frame the caller draws in; none leaves a draw unclipped.

@@ -744,7 +744,7 @@ def hidden_nodes(placed: Sequence[PlacedZone],
     A node a ``ZoneVisibility`` shows is drawn only for a camera inside a
     zone showing it, and one it hides is drawn only for a camera outside
     every zone hiding it. Where several zones name one node, the one on top
-    at the camera decides. ``weights_of`` answers every zone's weight at the
+    at the camera applies. ``weights_of`` answers every zone's weight at the
     camera, and is asked only when a zone has a visibility setting.
     """
     named: dict[Any, list[tuple[tuple[int, float], bool, float]]] = {}
