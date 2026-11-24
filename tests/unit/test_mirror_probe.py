@@ -65,10 +65,11 @@ def _empty_store():
     mp.PROBES.clear()
 
 
-def test_a_registered_probe_is_found_by_its_key():
+def test_a_registered_probe_is_found_by_its_key_as_its_latitude_longitude_picture():
     faces = _faces()
     key = mp.register(faces)
-    assert np.array_equal(mp.faces_for(key), faces)
+    assert np.array_equal(mp.image_for(key), mp.equirect(faces))
+    assert mp.image_for(key).dtype == np.float16
 
 
 def test_the_same_faces_have_the_same_key_and_other_faces_another():
@@ -77,25 +78,73 @@ def test_the_same_faces_have_the_same_key_and_other_faces_another():
 
 
 def test_a_key_nothing_was_registered_under_finds_nothing():
-    assert mp.faces_for('probe:nothing') is None
-    assert mp.faces_for('') is None
+    assert mp.image_for('probe:nothing') is None
+    assert mp.image_for('') is None
 
 
 def test_the_store_keeps_the_most_recently_used_probes():
     first = mp.register(_faces(4, 0))
     for seed in range(1, mp.KEPT + 1):
         mp.register(_faces(4, seed))
-    assert mp.faces_for(first) is None
-    assert mp.faces_for(mp.register(_faces(4, mp.KEPT))) is not None
+    assert mp.image_for(first) is None
+    assert mp.image_for(mp.register(_faces(4, mp.KEPT))) is not None
 
 
 def test_a_probe_in_use_is_not_the_one_the_store_lets_go():
     first = mp.register(_faces(4, 0))
     for seed in range(1, mp.KEPT):
         mp.register(_faces(4, seed))
-        assert mp.faces_for(first) is not None
+        assert mp.image_for(first) is not None
     mp.register(_faces(4, 999))
-    assert mp.faces_for(first) is not None
+    assert mp.image_for(first) is not None
+
+
+# --- the faces as one picture -----------------------------------------------
+
+def _direction(picture, row, column):
+    high, wide = picture.shape[:2]
+    colatitude = (row + 0.5) / high * np.pi
+    longitude = ((column + 0.5) / wide - 0.5) * 2.0 * np.pi
+    return (np.sin(colatitude) * np.cos(longitude), np.cos(colatitude), np.sin(colatitude) * np.sin(longitude))
+
+
+def test_the_picture_is_twice_as_wide_as_high_and_four_faces_wide():
+    assert mp.equirect(_faces(8)).shape == (16, 32, 3)
+    assert mp.equirect(_faces(8), width=64).shape == (32, 64, 3)
+
+
+def test_each_texel_of_the_picture_is_the_colour_of_the_face_its_direction_meets():
+    faces = np.zeros((6, 8, 8, 3), np.float32)
+    for index in range(6):
+        faces[index] = index + 1
+    picture = mp.equirect(faces)
+    for row in range(picture.shape[0]):
+        for column in range(picture.shape[1]):
+            assert picture[row, column, 0] == mp.cube_lookup(faces, _direction(picture, row, column))[0]
+
+
+def test_a_texel_of_a_face_is_seen_in_the_picture_where_its_direction_is():
+    faces = np.zeros((6, 4, 4, 3), np.float32)
+    faces[4, 2, 3] = (9.0, 0.0, 0.0)
+    picture = mp.equirect(faces, width=128)
+    high, wide = picture.shape[:2]
+    direction = np.array((0.75, -0.25, 1.0))
+    direction /= np.linalg.norm(direction)
+    row = int(np.arccos(direction[1]) / np.pi * high)
+    column = int((np.arctan2(direction[2], direction[0]) / (2 * np.pi) + 0.5) * wide)
+    assert float(picture[row, column, 0]) > 5.0
+
+
+def test_the_top_of_the_picture_is_the_face_that_looks_up():
+    faces = np.zeros((6, 4, 4, 3), np.float32)
+    faces[2] = 1.0
+    picture = mp.equirect(faces)
+    assert float(picture[0].min()) == 1.0 and float(picture[-1].max()) == 0.0
+
+
+def test_a_value_a_half_float_cannot_hold_is_kept_at_the_most_it_can():
+    faces = np.full((6, 2, 2, 3), 1.0e6, np.float32)
+    assert np.isfinite(mp.equirect(faces)).all()
 
 
 # --- looking a direction up -------------------------------------------------
@@ -158,3 +207,53 @@ def test_a_ray_along_an_axis_has_no_division_by_nothing():
 def test_a_point_outside_the_box_keeps_its_direction():
     found = mp.box_direction((50.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0, 0, 0), (10, 10, 10))
     assert np.allclose(found, (1.0, 0.0, 0.0))
+
+
+# --- a mirror and its probe -------------------------------------------------
+
+from OpenGLContext.scenegraph.reflector import PlanarReflector
+
+
+def _record(translation=(0.0, 0.0, 0.0), scale=1.0, turn=0.0):
+    """A draw record with the placing matrix in the slot the pass reads it from, a point as a row vector"""
+    cos, sin = np.cos(turn), np.sin(turn)
+    matrix = np.identity(4)
+    matrix[:3, :3] = scale * np.array([[cos, 0, -sin], [0, 1, 0], [sin, 0, cos]])
+    matrix[3, :3] = translation
+    return (None, None, matrix, None, None, None)
+
+
+def test_a_reflector_names_no_probe_unless_told_to():
+    assert PlanarReflector().probe == ''
+    assert mp.lookup_for(_record(), PlanarReflector()) is None
+    assert not mp.is_probed(PlanarReflector())
+
+
+def test_a_probe_is_placed_in_the_world_by_the_shapes_matrix():
+    key = mp.register(_faces())
+    reflector = PlanarReflector(probe=key, probeCentre=(1.0, 2.0, 3.0), probeExtent=(10.0, 2.0, 4.0))
+    lookup = mp.lookup_for(_record(translation=(100.0, 0.0, -50.0)), reflector)
+    assert lookup.key == key
+    assert np.allclose(lookup.centre, (101.0, 2.0, -47.0))
+    assert np.allclose(lookup.extent, (10.0, 2.0, 4.0))
+    assert lookup.reflectance == pytest.approx(0.97)
+
+
+def test_a_probes_box_is_the_box_that_holds_the_one_the_shape_turned():
+    reflector = PlanarReflector(probe=mp.register(_faces()), probeExtent=(10.0, 2.0, 4.0))
+    lookup = mp.lookup_for(_record(turn=np.pi / 2, scale=2.0), reflector)
+    assert np.allclose(lookup.extent, (8.0, 4.0, 20.0))
+
+
+def test_a_probe_is_not_looked_up_by_a_mirror_that_replaces_its_surface():
+    reflector = PlanarReflector(probe=mp.register(_faces()), replace=True)
+    assert mp.lookup_for(_record(), reflector) is None
+    assert not mp.is_probed(reflector)
+
+
+def test_a_mirror_is_probed_while_its_probe_is_held_and_not_once_it_is_gone():
+    reflector = PlanarReflector(probe=mp.register(_faces()))
+    assert mp.is_probed(reflector)
+    mp.PROBES.clear()
+    assert not mp.is_probed(reflector)
+    assert mp.lookup_for(_record(), reflector) is not None
