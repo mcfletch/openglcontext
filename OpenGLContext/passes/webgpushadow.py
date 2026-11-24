@@ -210,10 +210,16 @@ class ShadowMemory:
     A map is a function of its light's view and projection, the casters, and the map's size: a layer whose key (made
     of those) is the one it was last drawn from is not drawn again.  A frame whose lights, casters, camera and settings
     are the ones of the frame before keeps the plan too (:attr:`last`), and fits and culls nothing.
-    ``reuse`` false draws every map every frame, which a test compares the kept pictures with.
+    ``reuse`` false draws every map every frame, which a test compares the kept pictures with.  What the maps were
+    drawn from is the scene's meshes, matrices and drawers, so :meth:`unshadowed` lets go of all of it after
+    :attr:`IDLE_FRAMES` frames with no shadow maps.
     """
 
+    #: Frames with no shadow maps after which the memory of the last ones is let go.
+    IDLE_FRAMES = 30
+
     def __init__(self) -> None:
+        self._idle = 0
         self.reuse = True
         self.last: Optional[KeptShadows] = None
         self.casters: Optional[CasterSet] = None
@@ -238,6 +244,16 @@ class ShadowMemory:
     def commit(self, name: str, texture: Any, keys: list[tuple]) -> None:
         """Record that the layers of ``texture`` hold what ``keys`` say, as a frame that drew them was submitted."""
         self._drawn[name] = (texture, keys)
+
+    def shadowed(self) -> None:
+        """Record that the frame has shadow maps."""
+        self._idle = 0
+
+    def unshadowed(self) -> None:
+        """Record a frame with no shadow maps; the memory is let go once :attr:`IDLE_FRAMES` frames in a row have had none."""
+        self._idle += 1
+        if self._idle == self.IDLE_FRAMES + 1:
+            self.forget()
 
     def forget(self) -> None:
         """Let go of everything held, as the maps are lost."""

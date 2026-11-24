@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Hashable
-from typing import Any, ClassVar, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 import numpy as np
 
@@ -42,6 +42,51 @@ class WebGPUTargets:
     depth: Optional[rhi.Texture] = None
     size: tuple[int, int] = (0, 0)
     window: Any = None
+    #: The adapter choice the device was made with, which a device made after a loss is made with too.
+    adapterChoice: str = ''
+
+    if TYPE_CHECKING:
+        def abandon(self) -> None:
+            """Give back everything the window system holds; the window systems that use these targets define it."""
+
+    def makeDevice(self, adapterChoice: str) -> None:
+        """Make the device on the adapter ``adapterChoice`` names, which the definition's ``webgpuAdapter`` gives."""
+        self.adapterChoice = adapterChoice
+        self.device = WebGPUDevice.create(prefer=adapterChoice)
+
+    def liveDevice(self) -> Optional[WebGPUDevice]:
+        """The device frames are drawn on: the open one, or the one made in place of it where the driver took it away.
+
+        None where there is no device, or where none could be made after a loss, which leaves the window system closed.
+        """
+        device = self.device
+        if device is None or device.lost is None:
+            return device
+        return self.replaceDevice()
+
+    def replaceDevice(self) -> Optional[WebGPUDevice]:
+        """Make a new device and new targets of the same size in place of a lost device; None, and the window system closed, where that fails.
+
+        The pass finds a device other than the one its resources were made on and starts them again.
+        """
+        lost, size = self.device, self.size
+        self.color = self.depth = None
+        self.device = None
+        if lost is not None:
+            log.warning('making a new WebGPU device after %s was lost: %s', lost.description, lost.lost)
+            lost.close()
+        try:
+            self.makeDevice(self.adapterChoice)
+            self.makeTargets(*size)
+            self.bindDevice()
+        except Exception:  # noqa: BLE001 whatever stops the new device leaves no way to draw, and the loop ends as it does for a closed window
+            log.exception('no WebGPU device could be made after the loss; the window system is closed')
+            self.abandon()
+            return None
+        return self.device
+
+    def bindDevice(self) -> None:
+        """What a window system holds beside the device and the targets, made again for a new device."""
 
     def makeTargets(self, width: int, height: int) -> None:
         """The colour and depth targets for a frame this size."""
@@ -77,14 +122,17 @@ class WebGPUWindowSystem(WebGPUTargets, WindowSystem):
 
     def open(self, definition: Any, parent: Any = None) -> bool:
         width, height = [max(1, int(value)) for value in definition.size]
-        self.device = WebGPUDevice.create(prefer=definition.webgpuAdapter)
+        self.makeDevice(definition.webgpuAdapter)
         try:
             self.makeTargets(width, height)
+            self.bindDevice()
         except BaseException:
             self.abandon()
             raise
-        self.window = self.color
         return True
+
+    def bindDevice(self) -> None:
+        self.window = self.color
 
     def makeCurrent(self) -> Optional[Hashable]:
         """Nothing to bind: there is no GL context, and so no handle to give."""

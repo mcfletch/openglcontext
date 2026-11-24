@@ -188,6 +188,8 @@ class PipelineDescription:
     #: The values of the shader's pipeline-overridable constants (WGSL ``override``), by name.  The fragment stage is
     #: compiled with them, so a branch on one that is not taken costs the draw nothing.
     constants: Mapping[str, float] = field(default_factory=dict)
+    #: Names the shader module in a compile error: the files it joins and the line each starts at.
+    label: str = ''
 
     def __post_init__(self) -> None:
         if self.topology not in _TOPOLOGIES:
@@ -205,12 +207,14 @@ class ComputePipelineDescription:
     """A compute shader's pipeline: the module's ``entry`` point and the slots of each bind group.
 
     ``constants`` are the values of the shader's pipeline-overridable constants (WGSL ``override``), by name.
+    ``label`` names the shader module in a compile error.
     """
 
     shader: str
     entry: str
     bind_groups: Sequence[Sequence[BindingLayout]] = ()
     constants: Mapping[str, float] = field(default_factory=dict)
+    label: str = ''
 
 
 @dataclass(frozen=True)
@@ -548,6 +552,9 @@ class Device(abc.ABC):
     description: str
     #: Whether the adapter is a CPU rasteriser.
     software: bool = False
+    #: Why the driver took the device away, or None while it is usable.  Every call on a lost device
+    #: raises :class:`DeviceClosed`; a window system makes another device and the pass starts its resources again.
+    lost: Optional[str] = None
     #: The multiple a dynamic uniform offset has to be.
     uniform_alignment: int
     #: The most bytes of one storage buffer a bind group can show a shader.

@@ -71,11 +71,13 @@ def _array_texture(device: rhi.Device, images: list[np.ndarray]) -> rhi.Texture:
 
 
 class _Ground:
-    """What the patches of one :class:`GroundShading` share on a device: its textures, samplers, pipelines and uniform blocks."""
+    """What the patches of one :class:`GroundShading` share on a device: its textures, samplers, pipelines and uniform blocks.
+
+    The shading is the weak key these are kept under (:class:`~OpenGLContext.passes.webgpunodes.SharedResources`), so nothing here refers to it.
+    """
 
     def __init__(self, device: rhi.Device, shading: ground.GroundShading) -> None:
         self.device = device
-        self.shading = shading
         self.colors = _array_texture(device, ground.layer_images('color', shading.layers, shading.material_fn))
         self.normals = _array_texture(device, ground.layer_images('normal', shading.layers, shading.material_fn))
         control = np.ascontiguousarray(np.asarray(rgba_image(shading.control)), dtype=np.uint8)

@@ -1012,6 +1012,57 @@ device's textures and begins on it, with the viewport and scissor counted from t
 :class:`~OpenGLContext.backends.webgpu.draws.PassDraws`.  What stays in the WebGPU pass is the device's own resources: mesh
 buffers, textures, bind groups and the uniform bytes.
 
+Shader modules: ``WebGPUDevice.shader_module(code)`` makes the module of a WGSL source once and answers the same module to every
+pipeline of that source, since a module holds all of its entry points.  Parsing the lit surface's 2,600 lines takes about 7 ms on lavapipe,
+which each pipeline variant would pay again.  ``PipelineDescription.label`` and ``ComputePipelineDescription.label`` name the module in a
+compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
+turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
+
+Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
+logger.  ``WebGPUDevice`` reads that logger, sets ``lost`` to the reason and raises ``DeviceClosed`` from every call after it.  The records do
+not name a device, so every open device is marked, and an error from ``submit`` that says the device is lost marks it as well.
+``WebGPUTargets.liveDevice()`` (the offscreen and the GLFW window systems) answers the open device, or makes a new one on the same adapter choice
+with targets of the same size, a surface and a presenter for it where the window has one, and closes the lost one.  The pass takes it at the start of a
+frame, finds a device that is not the one its resources were made on and starts them again; a frame that fails on a lost device is dropped
+and logged.  Where no device can be made the window system is closed and ``OnDraw`` returns 0.  The joint palette, the overlay renderer
+and the crowds' skeletons follow the pass to the new device.
+
+Names wgpu-py keeps to itself: a buffer map's promise has no public call that says whether it has finished, and a canvas context has none that lists
+its formats and present modes.  The device reads ``promise._thread_event`` and the surface reads ``_get_capabilities`` and ``_present_info``.
+A wgpu that lacks one raises ``DeviceUnavailable`` naming it, the wgpu version in use and the requirement of the ``webgpu`` extra, when the device or
+the surface is made.  A queue that cannot give its timestamp period leaves ``WebGPUDevice.timestamps`` false and logs a warning, so the GPU timers
+are off rather than scaled by a guess.
+
+A surface that gives no texture is a ``SurfaceLost`` whose message names the error wgpu raised, and ``Presenter`` configures the surface again.  The
+first failure of a run is logged at warning, the rest at debug, and ``Presenter.GIVE_UP`` (10) frames in a row without a texture raise ``RuntimeError``
+with the last error.  A hidden or covered window (``DrawCancelled``, which wgpu also raises for an outdated surface it has already configured again)
+skips the frame and logs nothing.
+
+Retention: the pass lets go of what it kept of a scene that is no longer drawn.  The tables of crowds (``CrowdRows``) that no frame used for 30 frames are
+dropped, and so is the memory of the last shadow maps (``ShadowMemory``) after 30 frames with none, since both hold the scene's shapes, meshes
+and matrices.  A ``NodeDrawer`` holds its node weakly, and the resources the terrain shares for a ``GroundShading`` do not refer to it, because the pass keeps
+both under the node as a weak key.
+
+Joint palette: ``SkinPalette`` gives each skinned mesh a range of joints in one storage buffer.  A range whose mesh was collected joins the free ranges,
+the first free range that holds a mesh's joints is split for it, ranges that touch are one, and the end of the palette is given back to ``used`` where it is free,
+so characters of different joint counts that come and go reuse one another's space.  The collector runs on whichever thread dropped the mesh, so it queues the
+range, and ``flush``, ``stamp`` and a new reservation put the queued ranges in the free ranges on the render thread.
+
+Pass state: ``WebGPUPass.__init__`` sets only ``WebGPUPass.PERSISTENT`` (the context, the frame statistics, the log of what was said and the controllers
+that follow the frame rate), and ``_reset_device_state`` sets every other attribute.  A pass given a new device calls it, so it holds what a new pass holds
+and an attribute added there cannot be left behind.  A pick still in flight at the change is answered as finding no surface, and its staging
+buffer is given back without waiting for the GPU.
+
+Shadow arrays: the depth array of the shadow maps (and the one of the point lights' cubes) holds the layers of the largest frame drawn at its resolution.  A light that
+leaves the view and comes back, so that a frame has 3 layers and then 4, uses the array it had, with the maps it still holds.  More layers or another resolution make a new array,
+and every map is drawn again.
+
+Texture memory: the pass knows the picture of a texture node by its shape and a 16 byte digest, and remakes the texture where either changes.  It holds no copy of the pixels, so
+the CPU memory of a scene's textures is the nodes' own.
+
+Present mode: ``WgpuSurface.configure`` sets the ``vsync`` flag with which wgpu-py picks the mode that was asked for (``fifo`` or ``mailbox`` with the flag set, ``immediate``, ``mailbox`` or
+``fifo`` with it clear), so ``Presenter.mode`` is the mode in use.  A ``submit`` that raises leaves no timer resolving and gives the staging buffers of its reads back to the pool.
+
 .. _webgpu-backends:
 
 WebGPU on each backend
@@ -1976,8 +2027,8 @@ chain into the diffuse colour and ``gouraud`` shading puts the lit colour throug
 
 The chain is 496 bytes at the end of the draw's ``Mapping`` block: a draw with a chain is never part of an instanced group.  Its
 textures are bindings 20 to 29 of group 1: a 2D texture and sampler for each of the four places in the chain, a cube array and a 3D
-texture.  The lit pipelines read more than the 16 textures and 16 samplers a WebGPU stage is guaranteed, so the device asks
-for 24 textures and 20 samplers where its adapter offers them (``device.STAGE_TEXTURES``, ``STAGE_SAMPLERS``).  An adapter that
+texture.  The lit pipelines read more than the 16 textures a WebGPU stage is guaranteed, so the device asks
+for 24 textures where its adapter offers them (``device.STAGE_TEXTURES``); their 13 samplers fit the 16 it is guaranteed.  An adapter that
 offers 16, which wgpu's OpenGL backend does, draws a surface with a chain as its material alone (:ref:`webgpu-backends`).
 
 A ``TextureProjector`` or ``TextureProjectorParallel`` that is ``on`` casts its picture as ``_projectors_inc.glsl`` does:

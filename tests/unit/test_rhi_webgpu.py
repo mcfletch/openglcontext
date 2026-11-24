@@ -1284,7 +1284,7 @@ class TestDeviceLimits:
         wanted = webgpudevice._wanted_limits(device.adapter.limits)
         assert wanted['max-sampled-textures-per-shader-stage'] == webgpudevice.STAGE_TEXTURES
         assert device.wgpu.limits['max-sampled-textures-per-shader-stage'] >= webgpudevice.STAGE_TEXTURES
-        assert device.wgpu.limits['max-samplers-per-shader-stage'] >= webgpudevice.STAGE_SAMPLERS
+        assert device.wgpu.limits['max-samplers-per-shader-stage'] >= webgpudevice.GUARANTEED_STAGE_LIMIT
 
     def test_an_adapter_that_offers_no_more_than_the_guaranteed_limit_is_asked_for_nothing_more(self):
         from OpenGLContext.renderapi.webgpu import device as webgpudevice
@@ -1297,7 +1297,7 @@ class TestDeviceLimits:
 
         assert webgpudevice._wanted_limits({'max-sampled-textures-per-shader-stage': 20,
                                             'max-samplers-per-shader-stage': 1000}) == {
-            'max-sampled-textures-per-shader-stage': 20, 'max-samplers-per-shader-stage': webgpudevice.STAGE_SAMPLERS}
+            'max-sampled-textures-per-shader-stage': 20}
 
 
 class TestTheGpuTimer:

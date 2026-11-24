@@ -39,8 +39,9 @@ class WebGPUBackend:
 
         return PassDraws(encoder)
 
-    def create_device(self) -> Any:
-        """A new :class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice` on the best adapter."""
+    def create_device(self, prefer: str = '') -> Any:
+        """A new :class:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice` on the adapter ``prefer`` names (``hardware:vulkan``, ``software``; see
+        :func:`~OpenGLContext.renderapi.webgpu.device.choose_adapter`), which ``OPENGLCONTEXT_WEBGPU_ADAPTER`` outranks; the best adapter for ``''``."""
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
-        return WebGPUDevice.create()
+        return WebGPUDevice.create(prefer=prefer)

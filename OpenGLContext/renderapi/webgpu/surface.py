@@ -11,11 +11,11 @@ answers them stands in for the native window's, which ``tests/unit/test_webgpu_s
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Optional
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu
+from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_attributes
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +25,20 @@ __all__ = ['WgpuSurface']
 _GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo',))
 
 
+def vsync_for(present_mode: str, supported: Sequence[str]) -> bool:
+    """The ``vsync`` flag with which wgpu-py picks ``present_mode`` among the ``supported`` modes.
+
+    wgpu-py has no present mode argument.  With the flag set it takes the first of ``fifo``, ``mailbox`` that the surface
+    supports, and with it clear the first of ``immediate``, ``mailbox``, ``fifo``.  A mode neither picks gets the flag
+    that matches how the mode behaves: ``immediate`` does not wait for the refresh and the others do.
+    """
+    for flag, preferred in ((True, ('fifo', 'mailbox')), (False, ('immediate', 'mailbox', 'fifo'))):
+        chosen = next((mode for mode in preferred if mode in supported), supported[0] if supported else 'fifo')
+        if chosen == present_mode:
+            return flag
+    return present_mode != 'immediate'
+
+
 class WgpuSurface(rhi.Surface):
     """The surface of the window ``present_info`` names, drawn to by ``device``, or of the canvas ``context`` answers for."""
 
@@ -32,6 +46,7 @@ class WgpuSurface(rhi.Surface):
         self.device = device
         self._info = dict(present_info)
         self._context = context if context is not None else _wgpu().gpu.get_canvas_context(self._info)
+        require_attributes(self._context, ('_get_capabilities', '_present_info'), 'the canvas context')
         self._size = (0, 0)
 
     def capabilities(self) -> rhi.SurfaceCapabilities:
@@ -45,7 +60,7 @@ class WgpuSurface(rhi.Surface):
 
     def configure(self, format: str, size: tuple[int, int], present_mode: str) -> None:
         # wgpu-py chooses a mode from this flag and the surface's capabilities at configure time.
-        self._info['vsync'] = present_mode != 'immediate'
+        self._info['vsync'] = vsync_for(present_mode, self.capabilities().present_modes)
         self._context._present_info['vsync'] = self._info['vsync']  # noqa: SLF001 the flag is read from the context's own copy
         self._size = (int(size[0]), int(size[1]))
         self._context.set_physical_size(*self._size)
@@ -56,8 +71,8 @@ class WgpuSurface(rhi.Surface):
             texture = self._context.get_current_texture()
         except _wgpu().DrawCancelled as err:
             raise rhi.SurfaceOccluded(str(err)) from err
-        except Exception as err:  # noqa: BLE001 wgpu raises its own errors for an outdated or lost surface
-            raise rhi.SurfaceLost(str(err)) from err
+        except Exception as err:  # noqa: BLE001 whatever stops the texture is a lost surface to the presenter, which says so and gives up on a fault that stays
+            raise rhi.SurfaceLost('%s: %s' % (type(err).__name__, err)) from err
         return self.device.wrap_texture(texture, self._size[0], self._size[1], str(texture.format))
 
     def present(self) -> None:
