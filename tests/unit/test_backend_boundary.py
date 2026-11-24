@@ -56,9 +56,9 @@ class TestTheList:
         listed = listed_modules()
         assert [name for name in found if name not in listed] == [], (
             'these modules import OpenGL or wgpu outside backends/; move the calls into a backend, or '
-            'regenerate the list with: python tools/gl_surface.py --ruff')
+            'regenerate the list with: python tools/gl_surface.py --ignores')
         assert [name for name in listed if name not in found] == [], (
-            'these modules no longer import an API; regenerate the list with: python tools/gl_surface.py --ruff')
+            'these modules no longer import an API; regenerate the list with: python tools/gl_surface.py --ignores')
 
     def test_every_listed_path_is_a_module(self):
         assert [name for name in listed_modules() if not (PROJECT / name).is_file()] == []

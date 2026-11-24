@@ -36,13 +36,13 @@ window system supplies the surface and the API draws into it.
      - Window systems that make it
    * - ``gl``
      - Desktop OpenGL, core or compatibility profile.
-     - every one
+     - every one except ``webgpu`` and ``webgpu-glfw``
    * - ``gles``
      - OpenGL ES 3.0, 3.1 or 3.2, on the shader path.
      - ``egl`` and ``glfw``
    * - ``webgpu``
      - WebGPU through wgpu, with no GL context. See :ref:`webgpu-window-system`.
-     - ``webgpu``
+     - ``webgpu`` (offscreen) and ``webgpu-glfw`` (a GLFW window)
 
 A definition that names a window system which cannot make its API is refused
 when the context is made, with a message naming both.
@@ -137,8 +137,8 @@ extensions)``, which needs no GL and is how the tests describe an ES 3.0, 3.1 or
 3.2 device.
 
 A feature is present when the API's version reaches the release that made it
-core, or when an extension that provides it is listed. The table below is the
-whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
+core, or when an extension that provides it is listed. The table below lists
+the 32 features; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
 
 .. list-table::
    :header-rows: 1
@@ -153,6 +153,15 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
    * - ``geometry_stage``
      - 3.2
      - 3.2, ``EXT_geometry_shader``, ``OES_geometry_shader``
+   * - ``texture_gather``
+     - 4.0 or ``ARB_texture_gather``
+     - 3.1
+   * - ``indirect_draw``
+     - 4.0 or ``ARB_draw_indirect``
+     - 3.1
+   * - ``multi_draw_indirect``
+     - 4.3 or ``ARB_multi_draw_indirect``
+     - extension only: ``EXT_multi_draw_indirect``
    * - ``tessellation``
      - 4.0
      - 3.2 or the ``EXT`` or ``OES`` extension
@@ -165,6 +174,15 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
    * - ``immutable_storage``
      - 4.2
      - 3.0
+   * - ``buffer_map_range``
+     - 3.0 or ``ARB_map_buffer_range``
+     - 3.0
+   * - ``srgb_framebuffer_toggle``
+     - 3.0 or ``ARB_framebuffer_sRGB``, ``EXT_framebuffer_sRGB``
+     - extension only: ``EXT_sRGB_write_control``
+   * - ``anisotropic_filtering``
+     - 4.6 or ``ARB_texture_filter_anisotropic``, ``EXT_texture_filter_anisotropic``
+     - extension only: ``EXT_texture_filter_anisotropic``
    * - ``framebuffer_texture``
      - 3.2
      - 3.2
@@ -184,6 +202,9 @@ whole list; ``RenderCapabilities.has`` raises ``KeyError`` for any other name.
    * - ``polygon_mode``, ``get_tex_image``, ``get_buffer_sub_data``,
        ``draw_buffer``, ``point_size_state``, ``read_depth``
      - present
+     - never present
+   * - ``program_point_size``, ``frag_data_location``, ``seamless_cube_toggle``
+     - 3.2, 3.0, 3.2 or ``ARB_seamless_cube_map``
      - never present
 
 The render package and the backends
@@ -229,15 +250,20 @@ names its primitive and index width by (glTF's, which the GL family shares), and
 winding and cull state a geometry sets is a ``FrontFace`` and a ``CullMode``.
 
 The ``oglc-check`` rule OGC171 (openglcontext-checks) refuses ``OpenGL`` and ``wgpu``
-imports in ``OpenGLContext/`` outside ``backends/``. ``pyproject.toml`` puts the engine
+imports in ``OpenGLContext/`` outside ``backends/``. It reports an ``import`` or ``from``
+statement, and a call of ``importlib.import_module``, ``import_module`` or ``__import__``
+whose argument is a string literal naming either package; a statement or call that imports
+several of them is one finding naming each. It does not report a module name held in a
+variable, an import function reached through another name, an API read from another
+module's namespace, or ``OpenGL_accelerate``. ``pyproject.toml`` puts the engine
 in the rule's ``boundary`` scope, exempts ``backends/**``, and lists the modules that
 still import one as ``per-file-ignores`` lines between the ``graphics-api imports``
-markers, one path to a line. The list holds the modules that draw with the compatibility
-profile's fixed-function pipeline (the matrix stack, client arrays, lights and materials,
-texture environments and generation, display lists, bitmap and pixel fonts, the clip
-planes, the legacy ``ImageTexture`` fields), which move into ``backends/gl/compat``,
-and ``testing/esreadback.py``, the test helper that makes ``glReadPixels`` answer RGB reads
-for the suite's desktop-GL tests on an OpenGL ES run. Ruff's banned-api list names no
+markers, one path to a line. The list holds ``renderapi/webgpu/device.py``, which makes the
+wgpu device, and ``testing/esreadback.py``, the test helper that makes ``glReadPixels``
+answer RGB reads for the suite's desktop-GL tests on an OpenGL ES run. The fixed-function
+pipeline (the matrix stack, client arrays, lights and materials, texture environments and
+generation, display lists, bitmap and pixel fonts, the clip planes) is in
+``backends/gl/compat``. Ruff's banned-api list names no
 graphics API, so its checks on ``os.environ``, ``urllib`` and the rest run on every module.
 ``python tools/gl_surface.py`` reports the calls those modules still make, by package,
 and ``--ignores`` writes the lines. ``tests/unit/test_backend_boundary.py`` fails when
@@ -312,8 +338,9 @@ render and compute passes, and submits it. The module holds:
   ``RenderPassEncoder``, ``ComputePassEncoder``, ``Frame``, ``Surface`` and
   ``Device``.
 
-The GL and ES render passes do not yet draw through the device; the extraction
-that moves them is in ``plans/RENDERING-BACKENDS.md``. The WebGPU
+The GL and ES render passes draw through the ``render`` protocols for programs, draws,
+state and targets, which take this module's enums and which the ``gl`` and ``gles``
+backends implement; no backend implements the ``Device`` protocol itself. The WebGPU
 implementation in ``OpenGLContext.renderapi.webgpu`` is written against
 ``OpenGLContext.renderapi.rhi``, which names WebGPU's formats as strings.
 
@@ -427,6 +454,10 @@ makes the same calls through ``OpenGL.GLES3`` in a module of its own.
    * - ``OitComposeBlock``
      - 16
      - The order-independent transparency composite: the view's origin in the window.
+   * - ``SkeletonBlock``
+     - 16
+     - The skeleton compute programs (``character/gpuskeleton.py``): joints per figure, figures,
+       mask stride, target count and joints per target, one record for each dispatch.
    * - ``IblBlock``
      - 16
      - The image-based-light convolutions: the environment's turn and scale, the face, the
