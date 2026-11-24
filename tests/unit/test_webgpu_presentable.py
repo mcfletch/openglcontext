@@ -121,6 +121,31 @@ def test_the_request_leaves_an_unset_environment_unset_and_answers_none_for_a_ba
     assert 'WGPU_BACKEND_TYPE' not in os.environ and 'WGPUPY_WGPU_ADAPTER_NAME' not in os.environ
 
 
+def test_a_request_wgpu_refuses_leaves_nothing_holding_the_canvas(monkeypatch):
+    """wgpu-py's refusal is an error whose traceback holds the canvas in a cycle: the canvas context, and the surface it owns, would wait for the collector."""
+    import gc
+    import weakref
+
+    pytest.importorskip('wgpu')
+
+    class Canvas:
+        _surface_id = None
+
+    canvas = Canvas()
+    held = weakref.ref(canvas)
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        # The null backend has no adapter on any platform, and wgpu-py raises for a backend with none.
+        assert presentable.request_for(canvas, 'Null', False, 'high-performance') is None
+        del canvas
+        alive = held() is not None
+    finally:
+        if collecting:
+            gc.enable()
+    assert not alive
+
+
 def test_the_forcing_warning_of_wgpu_is_not_logged_during_the_request(monkeypatch):
     import logging
 

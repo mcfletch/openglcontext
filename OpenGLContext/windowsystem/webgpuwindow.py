@@ -29,7 +29,7 @@ from typing import Any, ClassVar, Optional
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
-from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context
+from OpenGLContext.renderapi.webgpu.surface import WgpuSurface, canvas_context, release_canvas
 from OpenGLContext.windowsystem import webgpupresent
 from OpenGLContext.windowsystem.base import SharedContext, wantsVSync
 from OpenGLContext.windowsystem.glfw import GLFWWindowSystem
@@ -58,10 +58,6 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
     apis = frozenset(['webgpu'])
     offscreen = False
     drawsWithGL: ClassVar[bool] = False
-    #: ``glfw.terminate()`` closes the Wayland connection (``wl_display_disconnect``), and after Mesa's Vulkan
-    #: window-system layer has presented to a surface of it, libwayland faults in that call on most runs.  The
-    #: process ending closes the connection instead.
-    terminatesGLFW: ClassVar[bool] = False
 
     #: Makes the canvas context of a window from its ``present_info``; a test gives it one that answers None, which asks no adapter check.
     canvasFactory: ClassVar[Any] = staticmethod(canvas_context)
@@ -125,7 +121,9 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
         if presenter is not None:
             presenter.close()
         self.closeDevice()
-        self.canvas = None
+        canvas, self.canvas = self.canvas, None
+        if canvas is not None:
+            release_canvas(canvas)
         super().abandon()
 
     def sharedContext(self) -> Optional[SharedContext]:
