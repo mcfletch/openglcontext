@@ -334,6 +334,15 @@ How much work per frame
      - Draw each opaque shape that is one mesh from a record of what it sets and draws. The picture is the same
        either way; ``no`` draws every shape through ``Shape.Render``, for A/B timing and for debugging. See
        :ref:`shape-records`.
+   * - ``OPENGLCONTEXT_TEMPORAL_VISIBILITY``
+     - yes/no
+     - off
+     - Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again at
+       intervals to see whether it is now seen. Desktop OpenGL and OpenGL ES only. See :ref:`temporal-visibility`.
+   * - ``OPENGLCONTEXT_TEMPORAL_FRAMES``
+     - integer
+     - ``6``
+     - Frames between the draws of a shape :ref:`temporal visibility <temporal-visibility>` has left out, 2 to 16.
    * - ``OPENGLCONTEXT_MATERIAL_POOL``
      - yes/no
      - off

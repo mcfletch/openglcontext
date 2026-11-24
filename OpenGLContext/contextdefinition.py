@@ -436,6 +436,18 @@ class ContextDefinition( node.Node ):
     meshPool = field.newField(
         "meshPool", "SFBool", 1,
         lambda: renderoptions.env_flag('OPENGLCONTEXT_MESH_POOL', False))
+    #: Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again every
+    #: ``temporalVisibilityFrames`` frames to see whether it is now seen (env: OPENGLCONTEXT_TEMPORAL_VISIBILITY).
+    #: Applies to the graphics APIs that have occlusion queries (desktop OpenGL and OpenGL ES); WebGPU draws every
+    #: shape. See docs/renderpasses.rst.
+    temporalVisibility = field.newField(
+        "temporalVisibility", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_TEMPORAL_VISIBILITY', False))
+    #: How many frames a shape that was seen nowhere is left undrawn between the frames it is drawn in again
+    #: (env: OPENGLCONTEXT_TEMPORAL_FRAMES).
+    temporalVisibilityFrames = field.newField(
+        "temporalVisibilityFrames", "SFInt32", 1,
+        lambda: int(renderoptions.env_number('OPENGLCONTEXT_TEMPORAL_FRAMES', 6, integer=True)))
     #: Milliseconds of each frame that may go to making GL buffers and textures for what has just arrived; the
     #: shapes left over are drawn in a later frame (env: OPENGLCONTEXT_UPLOAD_MS). 0 has no limit. See
     #: docs/renderpasses.rst.
@@ -599,6 +611,8 @@ class ContextDefinition( node.Node ):
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
         'meshPool': {'label': 'Pooled static meshes'},
+        'temporalVisibility': {'label': 'Skip shapes seen nowhere'},
+        'temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
         'shapeRecords': {'label': 'Draw shapes from records'},
         'materialPool': {'label': 'Pool material blocks'},
         'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
@@ -629,7 +643,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'meshPool', 'shapeRecords', 'materialPool', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

@@ -713,6 +713,45 @@ GPU wait than binding a buffer for each, because a uniform set for each draw cos
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
 
+.. _temporal-visibility:
+
+Temporal Visibility
+-------------------
+
+With ``ContextDefinition.temporalVisibility`` (``OPENGLCONTEXT_TEMPORAL_VISIBILITY``, off by default) a static opaque
+shape that put no pixel on screen in the frames before is left out of the colour draw. A street of streamed tiles has
+shapes by the hundred of which the buildings beside it hide nine in ten, and a shape left out saves the main thread its
+draw and the GPU its vertices. The option applies where the graphics API has occlusion queries, which is desktop OpenGL
+and OpenGL ES; the WebGPU backend draws every shape and ignores it.
+
+Each static shape (``PBRMesh.static`` geometry, not shadow-only and with no program of its own) is drawn now and then
+inside an occlusion query (``render.targets.create_occlusion_queries``, ``GL_ANY_SAMPLES_PASSED``). The answers are read a
+frame or more later without waiting for the GPU: the ring of queries (:class:`~OpenGLContext.passes.temporalvisibility.QueryRing`)
+is polled oldest first and reading stops at the first that is not ready. A shape whose query passed no sample is *hidden*
+and is left undrawn until its turn, every ``temporalVisibilityFrames`` frames (``OPENGLCONTEXT_TEMPORAL_FRAMES``, 6 by
+default, 2 to 16), when it is drawn inside a query again; each shape's turn falls in a different frame, so the draws that
+look for a reveal are spread over the frames. A shape that was seen is queried every ``temporalVisibilityFrames`` frames
+and drawn in each. A hidden shape that is seen again is drawn in every frame from the answer's arrival.
+
+A shape is drawn in every frame, whatever it last showed, while the camera moves more than 0.25 m or turns more than 0.01
+radians a frame and for six frames after, and while the camera is within 5 m of the shape's bounding sphere. A shape that is
+not static, that is transparent or transmissive, that is drawn in an instanced group, that has no answer yet or whose objects
+are not made yet is drawn in every frame. Shadows are drawn from the shapes the cull keeps, so a hidden shape still casts its
+shadow. The option applies to a frame of one view without layers, picking or shared draws, and not with ``meshPool`` on, whose
+draws are held until the state they share changes and would close their queries first. A driver that refuses a query switches
+the option off for the pass, logged once with its traceback, and the frame is drawn in full.
+
+What a hidden shape shows is what the frames before it showed, so a shape revealed between two of its turns is missing
+until the next: at most ``temporalVisibilityFrames - 1`` frames after the answer that says it is seen, or the frames the
+answer takes to come back. A shape is queried where it is drawn in the draw order, so one drawn before its occluders passes
+samples it will lose and is not hidden; the option leaves out fewer shapes than a frame has that cannot be seen. A camera
+that is still, or moves under 0.25 m a frame, can show a shape late; a wall of the walk's own street is the case it is
+built for and the case where a shape appears a few frames late at a corner. ``RenderStats.skipped`` counts the shapes left
+out and ``RenderStats.tested`` the draws made inside a query. ``tests/unit/test_temporal_visibility.py`` holds the rule and
+the frames of a wall hiding shapes to the frame without the option, and ``scripts/temporal_pop.py`` counts the frames of a
+walk and of turns that a walk with the option draws differently from one without, pixel for pixel. The plan
+``FRAME-TIME-HEADROOM.md`` gives the measured cost and the frames that differ.
+
 .. _pass-resources:
 
 A pass's GL objects

@@ -112,6 +112,7 @@ from OpenGLContext.passes.selection import (
 from OpenGLContext.passes.flateffects import _FlatEffectsMixin
 from OpenGLContext.passes.layerpass import LayeringPassMixin
 from OpenGLContext.passes.multiviewpass import MultiviewPassMixin
+from OpenGLContext.passes.temporalpass import TemporalVisibilityMixin
 from OpenGLContext.passes.volumepass import VolumePassMixin
 from OpenGLContext.passes.zonepass import ZonesMixin
 from OpenGLContext.passes.clippass import ClipPlanesMixin
@@ -834,7 +835,7 @@ def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
     return float(numpy.linalg.norm(eye[:3] / (eye[3] or 1.0)))
 
 
-class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, MultiviewPassMixin,
+class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
                 ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
@@ -1257,6 +1258,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         self.transparent = False
         debugFrustum = self.context.contextDefinition.debugBBox
+        # The plan is for the view whose draw this is; a draw begun by another stage (a mirror, a zone) has none.
+        temporal, self._tv_plan = self._tv_plan, None
 
         shader = self.shader_program
         assert shader is not None  # shader passes only run with a program bound
@@ -1355,6 +1358,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             if selection is not None:
                 groups = selection.grouped(groups)
                 singles = selection.ordered(singles)
+            if temporal is not None:
+                singles = temporal.keep(singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1374,6 +1379,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.stats.draws += 1
 
         if not getattr(self, 'instancing_enabled', False):
+            if temporal is not None:
+                singles = temporal.keep(singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1402,11 +1409,19 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
         reflecting = bool(self._reflection_lookups)
+        ring = temporal.ring if temporal is not None else None
         try:
             for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                # A draw whose answer is wanted is made inside a query. A shape left for a later frame for want
+                # of its objects draws nothing, and its answer is not kept.
+                queried = temporal.queried(record) if temporal is not None else None
+                if queried is not None and ring is not None and not ring.begin(queried):
+                    queried = None
+                if queried is not None:
+                    waiting = self.uploads.deferred
                 if planned is not None and (found := planned[index]) is not None:
                     try:
                         if selection is not None:
@@ -1427,6 +1442,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                         replaying = False
                         self.renderFailed('opaque', node, err)
                         self.recoverFromFailedDraw(shader)
+                    finally:
+                        if queried is not None and ring is not None:
+                            ring.end(keep=self.uploads.deferred == waiting)
                     continue
                 if replaying:
                     planner.end_planned()
@@ -1461,6 +1479,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.renderFailed('opaque', node, err)
                     self.recoverFromFailedDraw(shader)
                 finally:
+                    if queried is not None and ring is not None:
+                        ring.end(keep=self.uploads.deferred == waiting)
                     self._restoreShapeId(masked)
         finally:
             if replaying:
@@ -3052,6 +3072,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                             if self.transmissionMode() != 'off' else set())
             scattering = self.shaderRenderScatter(self.scatterRecords(toRender))
             try:
+                self._tv_plan = (self.temporalPlan(frame, toRender, self.frameGather(), id_map, shared)
+                                 if self.temporalVisibility() else None)
                 self.shaderRenderOpaque(toRender, id_map, skip=transmissive)
                 self.shaderRenderTransmissive(toRender, transmissive, id_map)
             finally:

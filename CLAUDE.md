@@ -335,6 +335,11 @@ OpenGLContext/
 │   ├── textdraw.py   # A Text node drawn from a record: its layout and quads kept
 │   │                 # until the text, style or size on screen changes
 │   │                 # -- docs/renderpasses.rst#shape-records
+│   ├── temporalvisibility.py # Which static shapes the frames before showed
+│   │                 # nothing of, and the ring of occlusion queries that
+│   │                 # answers it -- no API import -- docs/renderpasses.rst#temporal-visibility
+│   ├── temporalpass.py # The flat pass's side of it: the shapes left out of a
+│   │                 # view's colour draw and those drawn inside a query
 │   ├── pathanswers.py # What a pass works out for a path, found by the path's
 │   │                 # identity and held weakly -- no GL
 │   ├── shadowcascades.py # How many cascades a directional light has in a frame,

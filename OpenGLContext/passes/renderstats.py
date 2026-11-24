@@ -33,7 +33,7 @@ class RenderStats:
 
     __slots__ = ('shapes', 'opaque', 'transparent', 'instanceGroups',
                  'instances', 'draws', 'prepass', 'mirrorViews', 'mirrorTexels',
-                 'mirrorDraws', 'mirrorMilliseconds')
+                 'mirrorDraws', 'mirrorMilliseconds', 'skipped', 'tested')
 
     def __init__(self) -> None:
         self.reset()
@@ -56,6 +56,10 @@ class RenderStats:
         #: Shapes the depth pre-pass drew; each is also drawn lit, and
         #: counted in ``draws`` once.
         self.prepass = 0
+        #: Static opaque shapes left undrawn because the frames before showed none of them
+        #: (:mod:`OpenGLContext.passes.temporalvisibility`), and those drawn inside an occlusion query.
+        self.skipped = 0
+        self.tested = 0
         #: Mirror views drawn into the reflection atlas, the texels they
         #: filled, and the draws they took -- counted in ``draws`` as well.
         self.mirrorViews = 0
