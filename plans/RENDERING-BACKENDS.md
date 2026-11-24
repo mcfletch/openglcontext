@@ -2542,3 +2542,18 @@ Red and green: the agreement tests failed on the four sine hashes (`noise genera
 
 - The suites compare CPU rasterisers on a GPU machine.  What the GPU draws is compared by `test_webgpu_backends.py` with the slack it carries (`hardware:vulkan` against llvmpipe GL, `hardware:opengl` against radeonsi GL).  No comparison holds radeonsi GL and RADV to a measured tolerance of their own; the 96 scenes that differ between them are the table above.
 - `test_pick`, `test_parts`, `test_splats` and `test_generated` compare picks and one picture with desktop GL on the machine's own GL; they pass and are not changed.
+
+## Release readiness (2026-11-24)
+
+State of `develop` at `4a6c5c1e`, local only:
+
+- Full preflight: every project passes except `opengl_towns`, whose typecheck imports `OpenGLContext.passes.mirrorprobe` from the unmerged `river-probe` branch and whose `spikes/lod_pop_baseline.py` has an OGC121 finding. `openglcontext` passes 5 of 5 gates (tag `preflight/openglcontext` at `8f18809`; three commits of test fixes follow it, so run `tools/preflight.py openglcontext` again before releasing).
+- ES suite on the final tip: 3 failures of 23720; `test_multisampling` and `test_the_film_is_recorded_by_the_hardware_encoder` need a GPU and pass on one, the third is fixed in `4a6c5c1e`.
+
+Steps for the release, in the order `tools/release.py` takes them:
+
+1. Push `tests/reference_images` (recorded by `openglcontext` at `630325c`; the release refuses until a branch of its remote contains it).
+2. Re-run `tools/preflight.py` over the projects being released, so each `preflight/<project>` tag is at its HEAD.
+3. `tools/release.py --dry-run` with credentials that can fetch `origin`: it lists the last tag, the diff and the CI state per project.
+4. Versions to choose: `openglcontext` (516 commits since v3.0.0a9), `pyopengl` (12 commits since v4.0.0b1), `pyvrml97`, `pyopengl-video` and `openglcontext-checks`, each with unreleased commits. Dependent floors in `glisteel-editor` and `marble-editor` are written once their dependencies are on PyPI.
+5. `tools/release.py --bump <level> --apply <projects>`.
