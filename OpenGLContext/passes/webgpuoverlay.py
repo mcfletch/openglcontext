@@ -231,8 +231,7 @@ class WebGPUOverlayRenderer(OverlayRenderer):
             self._groups = weakref.WeakKeyDictionary()
         self._buffer.write(data)
         width, height = target.width, target.height
-        with begin_pass(frame, target, None, clear=None) as rendering:
-            encoder = rendering.encoder
+        with begin_pass(frame, target, None, clear=None) as encoder:
             encoder.set_vertex_buffer(0, self._buffer)
             current = None
             for first, count, texture, mode, scissor in self._batches:

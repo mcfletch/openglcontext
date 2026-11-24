@@ -67,7 +67,7 @@ class PassDraws:
         _check(topology)
         if buffer is None:
             raise ValueError('a WebGPU indirect draw names its buffer')
-        self.encoder.draw_indirect(buffer.native, offset, indexed is not None)
+        self.encoder.draw_indirect(buffer, offset, indexed is not None)
 
     def create_mesh(self, topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]],
                     count: int, index_buffer: Any = None, index_format: IndexFormat = IndexFormat.UINT32) -> Mesh:
@@ -79,7 +79,7 @@ class PassDraws:
 class Mesh:
     """Vertex buffers, an index buffer and a topology, bound to a pass and drawn in one call.
 
-    ``vertex_buffers`` are ``(buffer, layout)`` pairs from :class:`~OpenGLContext.backends.webgpu.resources.WebGPUResources`;
+    ``vertex_buffers`` are ``(buffer, layout)`` pairs, the buffers made by the device;
     the buffer of slot ``n`` is the ``n``-th pair's.  ``count`` is the vertices, or the indices
     where there is an ``index_buffer``.
     """
@@ -101,10 +101,10 @@ class Mesh:
         """Bind the buffers to the pass"""
         encoder = self._draws.encoder
         for slot, (buffer, _layout) in enumerate(self.vertex_buffers):
-            encoder.set_vertex_buffer(slot, buffer.native)
+            encoder.set_vertex_buffer(slot, buffer)
         if self.index_buffer is not None:
             assert self.index_format is not None
-            encoder.set_index_buffer(self.index_buffer.native, self.index_format.value)
+            encoder.set_index_buffer(self.index_buffer, self.index_format.value)
 
     def draw(self, instances: int = 1, first: int = 0, count: Optional[int] = None, base_vertex: int = 0,
              first_instance: int = 0, keep_bound: bool = False) -> None:

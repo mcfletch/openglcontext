@@ -1009,8 +1009,8 @@ class WebGPUPass:
             if planned.layer_kept and planned.layer_kept[index]:
                 continue
             drawn_into, layer = (maps, index) if index < mapped else (cubes, index - mapped)
-            with begin_pass(frame, None, drawn_into, depth_layer=layer) as rendering:
-                self.encode(device, rendering.encoder, layer_draws, len(every) + index, maps, cubes)
+            with begin_pass(frame, None, drawn_into, depth_layer=layer) as encoder:
+                self.encode(device, encoder, layer_draws, len(every) + index, maps, cubes)
         self._hdr = False
         self._reading_backdrop = None
         self._reading_scatter = None
@@ -1034,13 +1034,13 @@ class WebGPUPass:
                 if step.kind == 'weighted':
                     targets = held.oit_targets()
                     with begin_pass(frame, targets.accumulated, held.depth, clear=webgpuoit.CLEAR, keep_depth=True,
-                                    extra_colors=(targets.weights,)) as rendering:
-                        self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                                    extra_colors=(targets.weights,)) as encoder:
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     targets.compose(frame, held.color, face or 0)
                 else:
                     with begin_pass(frame, held.color, held.depth, clear=(0.0, 0.0, 0.0, 1.0) if first else None, color_layer=face or 0,
-                                    keep_depth=not first) as rendering:
-                        self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                                    keep_depth=not first) as encoder:
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                 first = False
             if face is None or face == 5:
                 held.record(frame)
@@ -1065,8 +1065,8 @@ class WebGPUPass:
             rect = self.part_rect(plan, target)
             if plan.fill:
                 with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
-                                keep_depth=not first, rect=rect) as rendering:
-                    self.encode_fill(device, rendering.encoder, plan.frame_slot)
+                                keep_depth=not first, rect=rect) as encoder:
+                    self.encode_fill(device, encoder, plan.frame_slot)
                 first = False
             if plan.part is not None and plan.part.layer is not None and plan.part.layer.first and not plan.part.layer.bottom:
                 # A layer above the bottom of the stack clears the depth where it is drawn.
@@ -1075,8 +1075,8 @@ class WebGPUPass:
                 scattered = self.scatter_targets(device, target.width, target.height)
                 self._scattering = True
                 try:
-                    with begin_pass(frame, scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0), rect=rect) as rendering:
-                        self.encode(device, rendering.encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
+                    with begin_pass(frame, scattered.color, scattered.depth, clear=(0.0, 0.0, 0.0, 0.0), rect=rect) as encoder:
+                        self.encode(device, encoder, plan.scatter_draws, plan.frame_slot, maps, cubes)
                 finally:
                     self._scattering = False
                 self._reading_scatter = scattered
@@ -1089,16 +1089,16 @@ class WebGPUPass:
                 if step.kind == 'weighted':
                     targets = self.oit_targets(device, target.width, target.height)
                     with begin_pass(frame, targets.accumulated, system.depth, clear=webgpuoit.CLEAR, keep_depth=True,
-                                    extra_colors=(targets.weights,), rect=rect) as rendering:
-                        self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                                    extra_colors=(targets.weights,), rect=rect) as encoder:
+                        self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     targets.compose(frame, target)
                 else:
                     sampling = step.kind == 'sampled'
                     self._reading_depth = system.depth if sampling else None
                     try:
                         with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
-                                        keep_depth=not first, rect=rect, depth_read_only=sampling) as rendering:
-                            self.encode(device, rendering.encoder, step.draws, plan.frame_slot, maps, cubes)
+                                        keep_depth=not first, rect=rect, depth_read_only=sampling) as encoder:
+                            self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     finally:
                         self._reading_depth = None
                 first = False
@@ -1117,8 +1117,8 @@ class WebGPUPass:
                 if part is not None and part.layer is not None and part.layer.first and not part.layer.bottom:
                     self.reset_depth(device, frame, picks.z, rect)
                 with begin_pass(frame, picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4 if drawn_first else None,
-                                extra_colors=(picks.depth,), keep_depth=not drawn_first, rect=rect) as rendering:
-                    self.encode(device, rendering.encoder, plan.pick_draws, plan.frame_slot, maps, cubes)
+                                extra_colors=(picks.depth,), keep_depth=not drawn_first, rect=rect) as encoder:
+                    self.encode(device, encoder, plan.pick_draws, plan.frame_slot, maps, cubes)
                 drawn_first = False
             if drawn_first:
                 with begin_pass(frame, picks.ids, picks.z, clear=(float(webgpupick.NOTHING),) * 4, extra_colors=(picks.depth,)):
@@ -1225,9 +1225,9 @@ class WebGPUPass:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 pipelines.OVERWRITE_DEPTH, shader=self.shader_source(), vertex_entry='depth_reset_vertex', fragment_entry=None, color_format=None,
                 depth_format=depth.format))
-        with begin_pass(frame, None, depth, keep_depth=True, rect=rect) as rendering:
-            rendering.encoder.set_pipeline(self._pipelines[key])
-            rendering.encoder.draw(3)
+        with begin_pass(frame, None, depth, keep_depth=True, rect=rect) as encoder:
+            encoder.set_pipeline(self._pipelines[key])
+            encoder.draw(3)
 
     def scatter_targets(self, device: rhi.Device, width: int, height: int) -> webgpuscatter.ScatterTargets:
         """The scatter buffer for a frame of this size, made again when it changes."""

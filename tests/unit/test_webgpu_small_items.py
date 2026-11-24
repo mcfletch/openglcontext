@@ -85,14 +85,14 @@ class TestTheSamplersOfTheLitSurface:
         assert not hasattr(webgpudevice, 'STAGE_SAMPLERS')
 
 
-class TestTheBackendsDevice:
+class TestTheDevice:
     def test_it_is_made_on_the_adapter_asked_for(self):
-        from OpenGLContext.backends.webgpu import WebGPUBackend
+        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        made = WebGPUBackend().create_device(prefer='software')
+        made = WebGPUDevice.create(prefer='software')
         try:
             assert made.software
         finally:

@@ -1,4 +1,4 @@
-"""The resource protocols every backend answers: the same calls on desktop GL, OpenGL ES and WebGPU.
+"""The resource protocols every GL-family backend answers, the same on desktop GL and OpenGL ES.
 
 A buffer, a texture and a sampler are made from the interface's descriptions, written, read back
 and deleted with no call that names an API.  The same texels written on each API read back the same.
@@ -6,10 +6,9 @@ and deleted with no call that names an API.  The same texels written on each API
 import numpy as np
 import pytest
 
-from OpenGLContext import backends
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, DeviceUnavailable, FilterMode, MipmapMode, SamplerDescription,
+    BufferUsage, CompareFunction, FilterMode, MipmapMode, SamplerDescription,
     TextureDescription, TextureFormat, TextureUsage, WrapMode,
 )
 from OpenGLContext.testing.glcontext import api_unavailable, hidden_window
@@ -17,20 +16,9 @@ from OpenGLContext.testing.glcontext import api_unavailable, hidden_window
 USAGE = TextureUsage.SAMPLED | TextureUsage.RENDER
 
 
-@pytest.fixture(params=['gl', 'gles', 'webgpu'])
+@pytest.fixture(params=['gl', 'gles'])
 def device(request):
     api = request.param
-    if api == 'webgpu':
-        reason = api_unavailable('webgpu')
-        if reason:
-            pytest.skip(reason)
-        backend = backends.for_api('webgpu')
-        wgpu_device = backend.create_device()
-        try:
-            yield backend.resources(wgpu_device)
-        finally:
-            wgpu_device.close()
-        return
     reason = api_unavailable(api)
     if reason:
         pytest.skip(reason)
@@ -141,14 +129,9 @@ class TestSamplers:
 
 
 class TestAcrossApis:
-    """What a backend cannot do is refused in the interface's terms, and what it can is the same everywhere."""
+    """What both APIs can do is the same on each."""
 
-    def test_three_channel_formats_are_refused_on_webgpu_and_made_elsewhere(self, device):
-        description = TextureDescription(2, 2, TextureFormat.RGB8_UNORM, USAGE)
-        if device.api == 'webgpu':
-            with pytest.raises(DeviceUnavailable, match='rgb8unorm'):
-                device.create_texture(description)
-        else:
-            texture = device.create_texture(description)
-            texture.write(np.full((2, 2, 3), 77, dtype=np.uint8))
-            assert (texture.read(floats=False)[..., :3] == 77).all()
+    def test_three_channel_formats_are_made(self, device):
+        texture = device.create_texture(TextureDescription(2, 2, TextureFormat.RGB8_UNORM, USAGE))
+        texture.write(np.full((2, 2, 3), 77, dtype=np.uint8))
+        assert (texture.read(floats=False)[..., :3] == 77).all()
