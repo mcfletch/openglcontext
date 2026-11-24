@@ -26,6 +26,7 @@ import functools
 import operator
 import threading
 import weakref
+from operator import itemgetter
 from types import MappingProxyType
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
@@ -157,24 +158,18 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
     program a record is drawn with, the shapes of one program are drawn together,
     the programs in the order their first shape comes.
     """
-    def material(record: Any) -> Any:
-        appearance = getattr(record[5], 'appearance', None)
-        return (getattr(appearance, 'material', None), appearance)
-
-    def moded(record: Any) -> bool:
-        return rendermodes.has_modes(getattr(record[5], 'appearance', None))
-
     rank: dict[Any, int] = {}
     programs: dict[Any, int] = {}
-    for _index, record in opaque:
-        rank.setdefault(material(record), len(rank))
-        if program is not None:
-            programs.setdefault(program(record), len(programs))
-    if program is None:
-        return sorted(opaque, key=lambda item: (moded(item[1]), rank[material(item[1])],
-                                                -item[1][1][3][2]))
-    return sorted(opaque, key=lambda item: (moded(item[1]), programs[program(item[1])],
-                                            rank[material(item[1])], -item[1][1][3][2]))
+    keyed = []
+    moded = rendermodes.mode_memo()
+    for item in opaque:
+        record = item[1]
+        appearance = getattr(record[5], 'appearance', None)
+        order = rank.setdefault((getattr(appearance, 'material', None), appearance), len(rank))
+        chosen = programs.setdefault(program(record), len(programs)) if program is not None else 0
+        keyed.append(((moded(appearance), chosen, order, -record[1][3][2]), item))
+    keyed.sort(key=itemgetter(0))
+    return [item for _key, item in keyed]
 
 
 #: The state a frame's opaque shapes are drawn in.
@@ -1353,9 +1348,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 groups, single_recs = [], list(opaque_records)
             # Batching puts what it leaves alone first; a shape with its own
             # blend or depth state is still drawn after the others.
+            moded = rendermodes.mode_memo()
             singles = sorted(((None, rec) for rec in single_recs),
-                             key=lambda item: rendermodes.has_modes(
-                                 getattr(item[1][5], 'appearance', None)))
+                             key=lambda item: moded(getattr(item[1][5], 'appearance', None)))
             if selection is not None:
                 groups = selection.grouped(groups)
                 singles = selection.ordered(singles)
@@ -2200,7 +2195,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         moded: list[bool] = []
         needs_id: list[int] = []
         for node in walked.nodes:
-            if not shapestate.has_state( node ):
+            if not (shapestate.has_state( node ) or shapestate.neutral( node )):
                 return None
             appearance = getattr( node, 'appearance', None )
             group.append( ids.setdefault( (getattr( appearance, 'material', None ), appearance), len( ids ) ) )

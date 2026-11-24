@@ -17,7 +17,7 @@ from __future__ import annotations
 from OpenGLContext.render import immediate
 from OpenGLContext.render import state as render_state
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 from OpenGLContext.render.device import BlendFactor, BlendOperation, CompareFunction
@@ -115,8 +115,24 @@ def modes_of(appearance: Any) -> "tuple[Any, Any]":
 
 def has_modes(appearance: Any) -> bool:
     """Whether `appearance` names a BlendMode or a DepthMode"""
-    blend, depth = modes_of(appearance)
-    return blend is not None or depth is not None
+    # Read directly: every shape asks it in every frame, and a mode node is true where it exists.
+    return bool(getattr(appearance, 'blendMode', None)) or bool(getattr(appearance, 'depthMode', None))
+
+
+def mode_memo() -> "Callable[[Any], bool]":
+    """A :func:`has_modes` that is asked once for each appearance it is given
+
+    For a walk over many shapes that share a few appearances; the answers last as long as the callable.
+    """
+    known: dict[Any, bool] = {}
+
+    def moded(appearance: Any) -> bool:
+        found = known.get(appearance)
+        if found is None:
+            found = known[appearance] = has_modes(appearance)
+        return found
+
+    return moded
 
 
 @contextlib.contextmanager
