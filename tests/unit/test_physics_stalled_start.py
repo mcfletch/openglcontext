@@ -23,6 +23,8 @@ STAIRS = Path(__file__).resolve().parents[1] / 'tutorials' / 'physics' / 'physic
 WATCHED = 3.0
 #: Closing speed, in m/s, a hit must exceed to be counted; the tutorial's threshold.
 ABOVE = 1.0
+#: Seconds after which a threaded run that has not reached :data:`WATCHED` gives up.
+PATIENCE = 120.0
 #: How far, in m/s, an impact speed may stray from the run with no stall.
 TOLERANCE = 0.05
 
@@ -61,8 +63,9 @@ def roll(mode, stall, fps):
             # The render thread is busy for ``stall`` seconds before its first frame.
             time.sleep(stall)
             physics.frame(0.0)
-            ends = time.monotonic() + WATCHED + 1.0
-            while time.monotonic() < ends:
+            ends = time.monotonic() + PATIENCE
+            while physics.time <= WATCHED:
+                assert time.monotonic() < ends, 'the world did not reach %.1f s' % WATCHED
                 time.sleep(frame)
                 physics.frame(frame)
         else:

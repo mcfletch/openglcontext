@@ -23,6 +23,8 @@ from OpenGLContext.testing import physics as physics_testing
 
 TUTORIALS = Path(__file__).resolve().parents[1] / 'tutorials'
 FRAME = 1.0 / 60.0
+#: Seconds after which a run waiting for a world on its own thread to do something gives up.
+PATIENCE = 120.0
 
 
 def load(directory, name):
@@ -72,6 +74,26 @@ class Run:
                 return True
             self.frame()
         return condition()
+
+    def wait_for(self, condition, fps=60.0, patience=PATIENCE):
+        """Draw a frame every ``1/fps`` seconds of real time until ``condition()`` holds.
+
+        A world on a thread of its own advances in wall-clock time whatever its
+        frames take, so what it has done by a given frame depends on how long
+        the frames before it were, the first one's shader compile among them.
+        The run ends when the condition holds, and ``patience`` seconds is the
+        time after which a run that cannot reach it gives up. Returns whether
+        the condition held.
+        """
+        frame = 1.0 / fps
+        ends = time.monotonic() + patience
+        while not condition():
+            if time.monotonic() >= ends:
+                return False
+            started = time.monotonic()
+            self.frame()
+            time.sleep(max(0.0, frame - (time.monotonic() - started)))
+        return True
 
 
 @contextlib.contextmanager
@@ -147,7 +169,6 @@ def test_the_ball_steps_through_the_colours_at_each_hard_hit_and_not_before(gl_c
 @pytest.mark.parametrize('mode', ['inline', 'thread'])
 def test_the_physics_thread_handler_sets_the_colour_through_render_set(gl_context, mode):
     with running('physics', 'physics_stairs_thread', mode=mode) as run:
-        run.frame()
         calls = []
         render = run.context.physics.render
         setter = render.set
@@ -156,14 +177,14 @@ def test_the_physics_thread_handler_sets_the_colour_through_render_set(gl_contex
             calls.append(threading.get_ident())
             return setter(node, **fields)
 
+        # Before the first frame: a threaded world starts with it and runs through
+        # however long that frame takes to draw, so the first hit may be over by its end.
         render.set = recording
-        pause = 0.004 if mode == 'thread' else 0.0
-
-        def settled():
-            time.sleep(pause)
-            return is_red(run.context.skin)
-
-        assert run.until(settled, seconds=8.0)
+        if mode == 'thread':
+            assert run.wait_for(lambda: is_red(run.context.skin))
+        else:
+            run.frame()
+            assert run.until(lambda: is_red(run.context.skin), seconds=8.0)
         assert calls
         if mode == 'thread':
             assert threading.get_ident() not in calls
