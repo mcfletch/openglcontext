@@ -78,8 +78,8 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.draws import PassDraws
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.render.device import (
-    BlendState, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, IndexFormat, PrimitiveTopology,
-    TextureUsage, VertexLayout,
+    BindingKind, BindingLayout, BlendState, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace,
+    IndexFormat, PrimitiveTopology, ShaderStages, TextureUsage, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -141,82 +141,82 @@ def layers_fit(limit: int) -> bool:
     return limit >= LIT_TEXTURES
 
 
-def lit_groups(group: tuple[rhi.BindingLayout, ...], layers: bool) -> tuple[rhi.BindingLayout, ...]:
+def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingLayout, ...]:
     """``group`` as a device binds it: with ``layers`` false, without the bindings of the texture layers."""
     if layers:
         return group
     return tuple(each for each in group if each.index not in LAYER_BINDINGS)
 
 
-FRAME_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
+FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A draw of lines, points, a background or a shadow caster reads its object block alone.
-PLAIN_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
+PLAIN_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A lit surface: the object block, the coordinate mapping, a texture and sampler for each of
 #: :data:`~OpenGLContext.passes.webgpuscene.MAP_CHANNELS`, and the array of extension maps with its sampler.
 #: The textures are 13 of the stage's, with the shadow maps' two and the environment's five beside them; the device asks
 #: for more than the 16 WebGPU guarantees (:data:`~OpenGLContext.renderapi.webgpu.device.STAGE_TEXTURES`).
 OBJECT_GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'uniform', 'both', dynamic=True),
-    *(rhi.BindingLayout(2 + index, 'texture', 'fragment') for index in range(len(webgpuscene.MAP_CHANNELS))),
-    *(rhi.BindingLayout(2 + len(webgpuscene.MAP_CHANNELS) + index, 'sampler', 'fragment')
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    *(BindingLayout(2 + index, BindingKind.TEXTURE, ShaderStages.FRAGMENT) for index in range(len(webgpuscene.MAP_CHANNELS))),
+    *(BindingLayout(2 + len(webgpuscene.MAP_CHANNELS) + index, BindingKind.SAMPLER, ShaderStages.FRAGMENT)
       for index in range(len(webgpuscene.MAP_CHANNELS))),
-    rhi.BindingLayout(16, 'texture-array', 'fragment'),
-    rhi.BindingLayout(17, 'sampler', 'fragment'),
+    BindingLayout(16, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(17, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
     # The texture layers: a 2D texture and a sampler for each place in the chain, a cube map and a 3D texture.
-    *(rhi.BindingLayout(20 + index, 'texture', 'fragment') for index in range(MAX_LAYERS)),
-    *(rhi.BindingLayout(20 + MAX_LAYERS + index, 'sampler', 'fragment') for index in range(MAX_LAYERS)),
-    rhi.BindingLayout(28, 'texture-cube-array', 'fragment'),
-    rhi.BindingLayout(29, 'texture-3d', 'fragment'),
+    *(BindingLayout(20 + index, BindingKind.TEXTURE, ShaderStages.FRAGMENT) for index in range(MAX_LAYERS)),
+    *(BindingLayout(20 + MAX_LAYERS + index, BindingKind.SAMPLER, ShaderStages.FRAGMENT) for index in range(MAX_LAYERS)),
+    BindingLayout(28, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(29, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT),
     # The table of states: a draw's LocalFog, ClipPlanes, baked light and wave (webgpustate.py), which water's vertex stage reads too.
-    rhi.BindingLayout(31, 'storage', 'both'),
+    BindingLayout(31, BindingKind.STORAGE, ShaderStages.GRAPHICS),
     # The table of zone states: the environment layers of the zones that reach a draw (webgpuzones.py).
-    rhi.BindingLayout(32, 'storage', 'fragment'),
+    BindingLayout(32, BindingKind.STORAGE, ShaderStages.FRAGMENT),
     # The table of mirror states: the reflection a mirror draw reads (webgpumirrors.py).
-    rhi.BindingLayout(33, 'storage', 'fragment'),
+    BindingLayout(33, BindingKind.STORAGE, ShaderStages.FRAGMENT),
 )
 
 
 #: A lit surface drawn as lines or points reads its mesh as storage: the vertices and the corner indices.
-WIRE_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(18, 'storage', 'vertex'), rhi.BindingLayout(19, 'storage', 'vertex'))
+WIRE_GROUP = (*OBJECT_GROUP, BindingLayout(18, BindingKind.STORAGE, ShaderStages.VERTEX), BindingLayout(19, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A skinned mesh drawn as lines or points also reads each vertex's joints and weights, and the joint palette.
-SKINNED_WIRE_GROUP = (*WIRE_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'), rhi.BindingLayout(35, 'storage', 'vertex'))
+SKINNED_WIRE_GROUP = (*WIRE_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX), BindingLayout(35, BindingKind.STORAGE, ShaderStages.VERTEX))
 
 #: A skinned lit surface also reads the joint palette, which is binding 30 of the group (``joint_palette`` in the shader).
-SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+SKINNED_OBJECT_GROUP = (*OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A skinned shadow caster reads its object block and the palette.
-SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+SKINNED_PLAIN_GROUP = (*PLAIN_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A shadow caster that ClipPlanes clip reads its planes from the table of states.
-CLIPPED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
-SKINNED_CLIPPED_PLAIN_GROUP = (*SKINNED_PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'fragment'))
+CLIPPED_PLAIN_GROUP = (*PLAIN_GROUP, BindingLayout(31, BindingKind.STORAGE, ShaderStages.FRAGMENT))
+SKINNED_CLIPPED_PLAIN_GROUP = (*SKINNED_PLAIN_GROUP, BindingLayout(31, BindingKind.STORAGE, ShaderStages.FRAGMENT))
 #: A shadow caster that is water reads its wave from the table of states in the vertex stage.
-WAVED_PLAIN_GROUP = (*PLAIN_GROUP, rhi.BindingLayout(31, 'storage', 'vertex'))
+WAVED_PLAIN_GROUP = (*PLAIN_GROUP, BindingLayout(31, BindingKind.STORAGE, ShaderStages.VERTEX))
 
 #: A lit surface drawn instanced: the object block's place is taken by the table of every instance's record.
 INSTANCED_OBJECT_GROUP = (
-    rhi.BindingLayout(1, 'uniform', 'both', dynamic=True),
+    BindingLayout(1, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
     *OBJECT_GROUP[2:],
-    rhi.BindingLayout(14, 'storage', 'both'),
+    BindingLayout(14, BindingKind.STORAGE, ShaderStages.GRAPHICS),
 )
 #: A skinned shape of placements also reads the joint palette.
-SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+SKINNED_INSTANCED_OBJECT_GROUP = (*INSTANCED_OBJECT_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 #: A shadow caster drawn instanced reads the matrix of each instance from a table.
-SHADOW_INSTANCED_GROUP = (rhi.BindingLayout(15, 'storage', 'vertex'),)
-SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, rhi.BindingLayout(30, 'storage', 'vertex'))
+SHADOW_INSTANCED_GROUP = (BindingLayout(15, BindingKind.STORAGE, ShaderStages.VERTEX),)
+SKINNED_SHADOW_INSTANCED_GROUP = (*SHADOW_INSTANCED_GROUP, BindingLayout(30, BindingKind.STORAGE, ShaderStages.VERTEX))
 
 
 #: What a lit draw reads beside its shadows: the probe of :data:`~OpenGLContext.passes.webgpuibl.ENVIRONMENT_GROUP`
 #: and the backdrop a transmissive draw refracts.
-ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, rhi.BindingLayout(4, 'texture', 'fragment'),
-                     rhi.BindingLayout(5, 'texture-array', 'fragment'),
-                     rhi.BindingLayout(6, 'texture-unfilterable', 'fragment'), rhi.BindingLayout(7, 'uniform', 'fragment'),
-                     rhi.BindingLayout(8, 'texture', 'fragment'))
+ENVIRONMENT_GROUP = (*webgpuibl.ENVIRONMENT_GROUP, BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+                     BindingLayout(5, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+                     BindingLayout(6, BindingKind.TEXTURE_UNFILTERABLE, ShaderStages.FRAGMENT), BindingLayout(7, BindingKind.UNIFORM, ShaderStages.FRAGMENT),
+                     BindingLayout(8, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
 
 SHADOW_GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),
-    rhi.BindingLayout(1, 'depth-texture-array', 'fragment'),
-    rhi.BindingLayout(2, 'comparison-sampler', 'fragment'),
-    rhi.BindingLayout(3, 'depth-cube-array', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT, dynamic=True),
+    BindingLayout(1, BindingKind.DEPTH_TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.COMPARISON_SAMPLER, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.DEPTH_CUBE_ARRAY, ShaderStages.FRAGMENT),
 )
 
 #: What a shadow map's depth pass adds to a fragment's depth: GL's polygon offset.
@@ -227,11 +227,11 @@ SHADOW_DEPTH_BIAS = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POL
 #: The linear HDR format the scene is drawn in while bloom is on, and the bloom chain's.
 HDR_FORMAT = 'rgba16float'
 
-POST_UNIFORM_GROUP = (rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),)
+POST_UNIFORM_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT, dynamic=True),)
 POST_IMAGE_GROUP = (
-    rhi.BindingLayout(0, 'texture', 'fragment'),
-    rhi.BindingLayout(1, 'sampler', 'fragment'),
-    rhi.BindingLayout(2, 'texture', 'fragment'),
+    BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
 #: Bytes of one post-process block: settings, direction and bounds, four floats each.
 POST_BYTES = 48

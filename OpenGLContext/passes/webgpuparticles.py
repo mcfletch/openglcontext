@@ -25,8 +25,8 @@ from OpenGLContext.passes.drawrecords import DrawRecords
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, CullMode, DepthState, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
-    VertexStep,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, ShaderStages, TextureUsage,
+    VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -40,9 +40,9 @@ __all__ = ['ParticleDrawer']
 #: The bytes of ``Particles`` in ``particles.wgsl``: three matrices, twelve vectors, the clip planes (a count and eight), the frames and the lights.
 PARTICLE_BYTES = 3 * 64 + 12 * 16 + (1 + clipscope.MAX_PLANES) * 16 + MAX_FRAMES * 4 * 16 + webgpuscene.MAX_LIGHTS * 96
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'texture', 'fragment'),
-    rhi.BindingLayout(2, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 _CORNER_LAYOUT = VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),))
 _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (

@@ -23,8 +23,8 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import volumemath, volumewgsl, webgpunodes, webgpuscene
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
-    VertexLayout,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
+    TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.render.uniforms import UniformValues
@@ -52,12 +52,12 @@ class _Program:
         self.shader = volumewgsl.source(plan, self.scene_depth)
         self.ring = UniformRing(device, self.layout.size + _TAIL_BYTES)
         self.group = (
-            rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-            rhi.BindingLayout(1, 'texture-3d', 'fragment'), rhi.BindingLayout(2, 'sampler', 'fragment'),
-            *((rhi.BindingLayout(3, 'depth-texture', 'fragment'),) if self.scene_depth else ()),
-            *(rhi.BindingLayout(binding, kind, 'fragment')
+            BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+            BindingLayout(1, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT), BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+            *((BindingLayout(3, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),) if self.scene_depth else ()),
+            *(BindingLayout(binding, kind, ShaderStages.FRAGMENT)
               for _name, texture, sampler in volumewgsl.texture_bindings(plan)
-              for binding, kind in ((texture, 'texture-3d'), (sampler, 'sampler'))))
+              for binding, kind in ((texture, BindingKind.TEXTURE_3D), (sampler, BindingKind.SAMPLER))))
         self.bindings = volumewgsl.texture_bindings(plan)
         self.pipelines: dict[tuple, rhi.Pipeline] = {}
 

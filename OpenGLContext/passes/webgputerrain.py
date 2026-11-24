@@ -20,8 +20,8 @@ from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
-    VertexLayout,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
+    TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -36,15 +36,15 @@ TERRAIN_BYTES = 4 * 64 + 6 * 16 + webgpunodes.DISPLAY_BYTES
 DEPTH_BYTES = 64
 
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'texture-array', 'fragment'),
-    rhi.BindingLayout(2, 'texture-array', 'fragment'),
-    rhi.BindingLayout(3, 'texture', 'fragment'),
-    rhi.BindingLayout(4, 'texture', 'fragment'),
-    rhi.BindingLayout(5, 'sampler', 'fragment'),
-    rhi.BindingLayout(6, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(5, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+    BindingLayout(6, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
-_DEPTH_GROUP = (rhi.BindingLayout(7, 'uniform', 'vertex', dynamic=True),)
+_DEPTH_GROUP = (BindingLayout(7, BindingKind.UNIFORM, ShaderStages.VERTEX, dynamic=True),)
 #: A ground vertex: its position and normal.
 _LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 #: The depth pass's polygon offset, the shadow maps' own.

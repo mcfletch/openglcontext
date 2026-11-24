@@ -20,7 +20,7 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ class CubeTarget:
     """
 
     #: The level above, as the layers of a 2D array, and the sampler that reads it.
-    GROUP = (rhi.BindingLayout(0, 'texture-array', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
     def __init__(self, device: rhi.Device, size: int, depth_format: str, color_format: str = 'rgba8unorm') -> None:
         self.size = size
@@ -171,7 +171,7 @@ class PictureTarget:
         if self._pipeline is None:
             self._pipeline = self.device.create_pipeline(pipelines.description(
                 PipelineState(), shader=shader_source(), vertex_entry='screen_vertex', fragment_entry='depth_fragment',
-                bind_groups=((rhi.BindingLayout(2, 'depth-texture', 'fragment'),),), color_format=DEPTH_PICTURE_FORMAT))
+                bind_groups=((BindingLayout(2, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),),), color_format=DEPTH_PICTURE_FORMAT))
             self._group = self.device.create_bind_group(self._pipeline, 0, [rhi.TextureBinding(2, self.depth)])
         with frame.render_pass(self.grey(), None) as encoder:
             encoder.set_pipeline(self._pipeline)

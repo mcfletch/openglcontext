@@ -22,8 +22,8 @@ from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, TextureUsage, VertexAttribute, VertexFormat,
-    VertexLayout, VertexStep,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, FrontFace, ShaderStages,
+    TextureUsage, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -44,15 +44,15 @@ HEADROOM = 1.5
 GROUP = 64
 
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'texture', 'fragment'),
-    rhi.BindingLayout(2, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 _CULL_GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'compute', dynamic=True),
-    rhi.BindingLayout(1, 'storage', 'compute'),
-    rhi.BindingLayout(2, 'storage-write', 'compute'),
-    rhi.BindingLayout(3, 'storage-write', 'compute'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE, dynamic=True),
+    BindingLayout(1, BindingKind.STORAGE, ShaderStages.COMPUTE),
+    BindingLayout(2, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
+    BindingLayout(3, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
 )
 #: One instance: its place and yaw, its scale and its shade.
 _ROW_LAYOUT = VertexLayout(INSTANCE_FLOATS * 4, (

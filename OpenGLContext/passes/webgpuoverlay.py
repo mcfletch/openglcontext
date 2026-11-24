@@ -21,7 +21,8 @@ from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.backends.webgpu.targets import begin_pass
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.render.device import (
-    BufferUsage, PrimitiveTopology, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, BufferUsage, PrimitiveTopology, ShaderStages, TextureUsage, VertexAttribute,
+    VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
@@ -34,9 +35,9 @@ log = logging.getLogger(__name__)
 __all__ = ['VERTEX_LAYOUT', 'WebGPUFont', 'WebGPUOverlayRenderer']
 
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'vertex'),
-    rhi.BindingLayout(1, 'texture', 'fragment'),
-    rhi.BindingLayout(2, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX),
+    BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 #: A vertex: position, texture coordinate, colour and mask.
 VERTEX_LAYOUT = VertexLayout(STRIDE * 4, (

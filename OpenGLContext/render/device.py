@@ -498,15 +498,21 @@ class TextureUsage(enum.Flag):
 
 
 class BindingKind(enum.Enum):
-    """What one slot of a bind group holds."""
+    """What one slot of a bind group holds.
+
+    ``STORAGE`` is a buffer a shader reads and ``STORAGE_READ_WRITE`` one it also writes.
+    ``TEXTURE_UNFILTERABLE`` is a texture a shader reads texel by texel, a 32-bit float one.
+    """
 
     UNIFORM = 'uniform'
     STORAGE = 'storage'
+    STORAGE_READ_WRITE = 'storage-read-write'
     TEXTURE = 'texture'
     TEXTURE_ARRAY = 'texture-array'
     TEXTURE_3D = 'texture-3d'
     TEXTURE_CUBE = 'texture-cube'
     TEXTURE_CUBE_ARRAY = 'texture-cube-array'
+    TEXTURE_UNFILTERABLE = 'texture-unfilterable'
     DEPTH_TEXTURE = 'depth-texture'
     DEPTH_TEXTURE_ARRAY = 'depth-texture-array'
     DEPTH_CUBE_ARRAY = 'depth-cube-array'
@@ -923,6 +929,12 @@ class BindingLayout:
     kind: BindingKind
     visibility: ShaderStages
     dynamic: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, BindingKind):
+            raise TypeError('a binding kind is a BindingKind, not %r' % (self.kind,))
+        if not isinstance(self.visibility, ShaderStages):
+            raise TypeError('binding visibility is a set of ShaderStages, not %r' % (self.visibility,))
 
 
 @dataclass(frozen=True)

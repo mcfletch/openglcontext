@@ -22,11 +22,11 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext.render.device import (
-    BlendState, BufferUsage, DepthState, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage, VertexLayout,
+    BindingLayout, BlendState, BufferUsage, DepthState, DeviceClosed, DeviceUnavailable, SurfaceLost, TextureUsage, VertexLayout,
 )
 
 __all__ = [
-    'BindGroup', 'BindingLayout', 'Buffer', 'BufferBinding',
+    'BindGroup', 'Buffer', 'BufferBinding',
     'Device', 'DeviceClosed', 'DeviceUnavailable',
     'ComputePassEncoder', 'ComputePipelineDescription', 'Frame', 'GpuTimer', 'Pipeline', 'PipelineDescription', 'Readback', 'RenderPassEncoder', 'Sampler',
     'SamplerBinding', 'Surface', 'SurfaceCapabilities', 'SurfaceLost', 'SurfaceOccluded', 'Texture', 'TextureBinding',
@@ -64,29 +64,6 @@ def bytes_per_pixel(format: str) -> int:
 
 _TOPOLOGIES = ('point-list', 'line-list', 'line-strip', 'triangle-list', 'triangle-strip')
 _CULLS = ('none', 'front', 'back')
-_BINDING_KINDS = ('uniform', 'storage', 'storage-write', 'texture', 'texture-array', 'texture-cube-array', 'texture-3d', 'sampler',
-                  'depth-texture', 'depth-texture-array', 'depth-cube-array', 'comparison-sampler', 'texture-unfilterable')
-_STAGES = ('vertex', 'fragment', 'both', 'compute')
-
-
-@dataclass(frozen=True)
-class BindingLayout:
-    """One slot of a bind group a pipeline reads: its ``kind`` and the stages that see it."""
-
-    index: int
-    kind: str
-    visibility: str
-    #: For a buffer: the draw gives an offset into it, so one buffer holds
-    #: every draw's block (see :attr:`Device.uniform_alignment`).
-    dynamic: bool = False
-
-    def __post_init__(self) -> None:
-        if self.kind not in _BINDING_KINDS:
-            raise ValueError('binding kind %r is not one of %s'
-                             % (self.kind, ', '.join(map(repr, _BINDING_KINDS))))
-        if self.visibility not in _STAGES:
-            raise ValueError('binding visibility %r is not one of %s'
-                             % (self.visibility, ', '.join(map(repr, _STAGES))))
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import webgpupass
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import BindingKind, ShaderStages, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 
@@ -75,7 +75,7 @@ class TestTheSamplersOfTheLitSurface:
         from OpenGLContext.renderapi.webgpu.device import GUARANTEED_STAGE_LIMIT
 
         groups = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIRONMENT_GROUP)
-        samplers = sum(1 for group in groups for slot in group if 'sampler' in slot.kind and slot.visibility in ('fragment', 'both'))
+        samplers = sum(1 for group in groups for slot in group if slot.kind in (BindingKind.SAMPLER, BindingKind.COMPARISON_SAMPLER) and ShaderStages.FRAGMENT in slot.visibility)
         assert samplers == 13 <= GUARANTEED_STAGE_LIMIT
 
     def test_the_device_asks_for_more_textures_alone(self):

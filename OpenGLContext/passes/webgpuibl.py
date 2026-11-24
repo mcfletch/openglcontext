@@ -30,7 +30,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR, wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages, TextureUsage
 
 log = logging.getLogger(__name__)
 
@@ -55,10 +55,10 @@ HALF_MAX = float(np.finfo(np.float16).max)
 
 #: What a lit draw reads of the probe: the irradiance cube, the specular cube, the BRDF table and the sampler of all three.
 ENVIRONMENT_GROUP = (
-    rhi.BindingLayout(0, 'texture-cube-array', 'fragment'),
-    rhi.BindingLayout(1, 'texture-cube-array', 'fragment'),
-    rhi.BindingLayout(2, 'texture', 'fragment'),
-    rhi.BindingLayout(3, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(1, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 
 _SHADER: Optional[str] = None
@@ -245,9 +245,9 @@ class _Recorder:
         self.layouts = {
             'studio_fragment': (),
             'brdf_fragment': (),
-            'equirect_fragment': (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),
-            'irradiance_fragment': (rhi.BindingLayout(1, 'sampler', 'fragment'),
-                                    rhi.BindingLayout(2, 'texture-cube-array', 'fragment')),
+            'equirect_fragment': (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),
+            'irradiance_fragment': (BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+                                    BindingLayout(2, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT)),
         }
         self.layouts['downsample_fragment'] = self.layouts['irradiance_fragment']
         self.layouts['cube_copy_fragment'] = self.layouts['irradiance_fragment']
@@ -256,7 +256,7 @@ class _Recorder:
 
     def pipeline(self, entry: str) -> rhi.Pipeline:
         if entry not in self.pipelines:
-            groups: list[Any] = [(rhi.BindingLayout(0, 'uniform', 'fragment', dynamic=True),)]
+            groups: list[Any] = [(BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT, dynamic=True),)]
             if self.layouts[entry]:
                 groups.append(self.layouts[entry])
             self.pipelines[entry] = self.device.create_pipeline(pipelines.description(

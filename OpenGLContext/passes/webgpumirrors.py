@@ -21,7 +21,7 @@ from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
 
 __all__ = ['Atlas', 'FORMAT', 'LEVELS', 'MIRROR_BYTES', 'mirror_record', 'pack_mirror']
 
@@ -83,7 +83,7 @@ class Atlas:
     """
 
     #: What one pass of the atlas reads: a texture and a sampler.
-    READS = (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'))
+    READS = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
     def __init__(self, device: rhi.Device, width: int, height: int, depth_format: str) -> None:
         self.device = device

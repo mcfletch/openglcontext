@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages, TextureUsage
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 DOUBLE = """
@@ -20,9 +20,9 @@ fn double(@builtin(global_invocation_id) id: vec3<u32>) {
 """
 
 GROUP = (
-    rhi.BindingLayout(0, 'storage', 'compute'),
-    rhi.BindingLayout(1, 'storage-write', 'compute'),
-    rhi.BindingLayout(2, 'storage-write', 'compute'),
+    BindingLayout(0, BindingKind.STORAGE, ShaderStages.COMPUTE),
+    BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
+    BindingLayout(2, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),
 )
 
 
@@ -68,7 +68,7 @@ fn fill() { result[0] = scale; }
 """
     result = device.create_buffer(BufferUsage.STORAGE | BufferUsage.COPY_SRC, size=4)
     pipeline = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'fill', ((rhi.BindingLayout(1, 'storage-write', 'compute'),),), {'scale': 2.5}))
+        shader, 'fill', ((BindingLayout(1, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),), {'scale': 2.5}))
     group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(1, result)])
     frame = device.begin_frame()
     with frame.compute_pass() as encoder:
@@ -97,7 +97,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) shade: f32 }
 """
     command = device.create_buffer(BufferUsage.STORAGE | BufferUsage.INDIRECT, size=16)
     compute = device.create_compute_pipeline(rhi.ComputePipelineDescription(
-        shader, 'command_writer', ((rhi.BindingLayout(0, 'storage-write', 'compute'),),)))
+        shader, 'command_writer', ((BindingLayout(0, BindingKind.STORAGE_READ_WRITE, ShaderStages.COMPUTE),),)))
     group = device.create_bind_group(compute, 0, [rhi.BufferBinding(0, command)])
     draw = device.create_pipeline(rhi.PipelineDescription(shader, 'vs', 'fs', color_format='rgba8unorm'))
     target = device.create_texture(4, 4, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)

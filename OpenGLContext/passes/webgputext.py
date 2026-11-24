@@ -23,7 +23,7 @@ import numpy as np
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.passes import webgpunodes
 from OpenGLContext.passes.shadersource import wgsl_source
-from OpenGLContext.render.device import PrimitiveTopology, TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, PrimitiveTopology, ShaderStages, TextureUsage
 from OpenGLContext.render.state import BLEND_ALPHA, PipelineState
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.scenegraph import meshdata
@@ -37,9 +37,9 @@ PAGE_SIZE = 1024
 
 #: The bitmap font's bindings: the viewport of the part (a block of a ring, so a dynamic offset), the atlas and its sampler.
 _GLYPH_GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'vertex', dynamic=True),
-    rhi.BindingLayout(1, 'texture', 'fragment'),
-    rhi.BindingLayout(2, 'sampler', 'fragment'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX, dynamic=True),
+    BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
+    BindingLayout(2, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
 )
 
 #: How many laid-out texts are kept as vertex buffers.

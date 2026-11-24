@@ -16,7 +16,8 @@ from OpenGLContext.passes import webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    CompareFunction, DepthState, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, CompareFunction, DepthState, PrimitiveTopology, ShaderStages, VertexAttribute,
+    VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -25,7 +26,7 @@ __all__ = ['GridDrawer']
 
 #: The bytes of ``GridBlock`` in ``grid.wgsl``: the model-view, the clip matrix and the display.
 GRID_BYTES = 2 * 64 + webgpunodes.DISPLAY_BYTES
-_GROUP = (rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),)
+_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A vertex: a position and a colour.
 _LAYOUT = VertexLayout(24, (VertexAttribute(VertexFormat.FLOAT32X3, 0, 0), VertexAttribute(VertexFormat.FLOAT32X3, 12, 1)))
 

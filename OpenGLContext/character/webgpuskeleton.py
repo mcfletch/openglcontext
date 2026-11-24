@@ -23,7 +23,7 @@ from OpenGLContext.character.gpuskeleton import GROUP, SkeletonCompute
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpuskin import SkinPalette
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BufferUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, BufferUsage, ShaderStages
 
 log = logging.getLogger(__name__)
 
@@ -44,15 +44,15 @@ MIN_BYTES = 64
 #: Where each dispatch's record is: the blend, the worlds, the palettes.
 BLEND_RECORD, WORLD_RECORD, PALETTE_RECORD = 0, 1, 2
 
-_UNIFORM = rhi.BindingLayout(0, 'uniform', 'compute', dynamic=True)
+_UNIFORM = BindingLayout(0, BindingKind.UNIFORM, ShaderStages.COMPUTE, dynamic=True)
 
 #: Tables can be copied out, which a test or a diagnostic reads the pose through.
 _STORAGE = BufferUsage.STORAGE | BufferUsage.COPY_SRC
 
 
-def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[rhi.BindingLayout, ...]:
+def _layout(reads: int, writes: Sequence[int] = ()) -> tuple[BindingLayout, ...]:
     """A bind group of the record and storage buffers 1 to ``reads`` (each a write where ``writes`` names it)."""
-    return (_UNIFORM, *(rhi.BindingLayout(index, 'storage-write' if index in writes else 'storage', 'compute')
+    return (_UNIFORM, *(BindingLayout(index, BindingKind.STORAGE_READ_WRITE if index in writes else BindingKind.STORAGE, ShaderStages.COMPUTE)
                         for index in range(1, reads + 1)))
 
 

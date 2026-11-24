@@ -22,8 +22,8 @@ from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
-    BufferUsage, CompareFunction, CullMode, DepthState, PrimitiveTopology, VertexAttribute, VertexFormat,
-    VertexLayout, VertexStep,
+    BindingKind, BindingLayout, BufferUsage, CompareFunction, CullMode, DepthState, PrimitiveTopology, ShaderStages,
+    VertexAttribute, VertexFormat, VertexLayout, VertexStep,
 )
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
@@ -35,9 +35,9 @@ __all__ = ['SplatDrawer']
 #: The bytes of ``Splats`` in ``splats.wgsl``: three matrices, two vectors and the display.
 SPLAT_BYTES = 3 * 64 + 2 * 16 + webgpunodes.DISPLAY_BYTES
 _GROUP = (
-    rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),
-    rhi.BindingLayout(1, 'storage', 'vertex'),
-    rhi.BindingLayout(2, 'storage', 'vertex'),
+    BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),
+    BindingLayout(1, BindingKind.STORAGE, ShaderStages.VERTEX),
+    BindingLayout(2, BindingKind.STORAGE, ShaderStages.VERTEX),
 )
 _ORDER_LAYOUT = VertexLayout(4, (VertexAttribute(VertexFormat.UINT32, 0, 0),), step=VertexStep.INSTANCE)
 _SHADOW_DEPTH = DepthState(True, CompareFunction.LESS, shadowmath.SHADOW_POLYGON_OFFSET_UNITS, shadowmath.SHADOW_POLYGON_OFFSET_FACTOR)

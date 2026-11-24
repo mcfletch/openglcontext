@@ -18,7 +18,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages, TextureUsage
 
 __all__ = ['BACKDROP_FORMAT', 'Backdrop', 'Routing', 'glass_bytes', 'levels_of', 'route']
 
@@ -84,7 +84,7 @@ class Backdrop:
     """The opaque picture of a frame as a mip-mapped 8-bit texture, one for each size of target."""
 
     #: The picture read, and for a level the sampler that reads it.
-    GROUP = (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT))
 
     def __init__(self, device: rhi.Device, width: int, height: int) -> None:
         self.device = device

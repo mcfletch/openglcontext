@@ -11,8 +11,8 @@ import pytest
 
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.render.device import (
-    BlendFactor, BlendOperation, BlendState, BufferUsage, CompareFunction, DepthState, TextureUsage, VertexAttribute,
-    VertexFormat, VertexLayout,
+    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, BufferUsage, CompareFunction, DepthState,
+    ShaderStages, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 
 SHADER = """
@@ -53,23 +53,23 @@ LAYOUT = VertexLayout(stride=36, attributes=(
 
 
 GROUPS = (
-    (rhi.BindingLayout(0, 'uniform', 'both'),),
-    (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),
+    (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),
+    (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),
 )
 
 
 class TestDescriptors:
     def test_a_binding_layout_names_its_kind_and_stage(self):
-        assert GROUPS[0][0].kind == 'uniform'
-        assert GROUPS[1][1].visibility == 'fragment'
+        assert GROUPS[0][0].kind is BindingKind.UNIFORM
+        assert GROUPS[1][1].visibility is ShaderStages.FRAGMENT
 
-    def test_a_binding_layout_of_an_unknown_kind_is_refused_by_name(self):
-        with pytest.raises(ValueError, match="kind.*'image'"):
-            rhi.BindingLayout(0, 'image', 'fragment')
+    def test_a_binding_kind_that_is_a_string_is_refused_by_value(self):
+        with pytest.raises(TypeError, match="BindingKind.*'image'"):
+            BindingLayout(0, 'image', ShaderStages.FRAGMENT)
 
-    def test_a_binding_layout_for_an_unknown_stage_is_refused_by_name(self):
-        with pytest.raises(ValueError, match="visibility.*'geometry'"):
-            rhi.BindingLayout(0, 'uniform', 'geometry')
+    def test_a_binding_stage_that_is_a_string_is_refused_by_value(self):
+        with pytest.raises(TypeError, match="ShaderStages.*'fragment'"):
+            BindingLayout(0, BindingKind.UNIFORM, 'fragment')
 
     def test_a_buffer_usage_is_a_set_of_flags(self):
         usage = BufferUsage.VERTEX | BufferUsage.COPY_DST
@@ -244,14 +244,14 @@ class TestDynamicOffsets:
     """One uniform buffer holds every draw's block; each draw is given its offset."""
 
     def pipeline(self, device):
-        groups = ((rhi.BindingLayout(0, 'uniform', 'both', dynamic=True),),)
+        groups = ((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),),)
         return device.create_pipeline(rhi.PipelineDescription(
             shader=SHADER, vertex_entry='vs', fragment_entry='flat', vertex_layouts=(LAYOUT,),
             bind_groups=groups, color_format='rgba8unorm', depth_format='depth24plus'))
 
     def test_a_binding_layout_can_be_dynamic(self):
-        assert rhi.BindingLayout(0, 'uniform', 'both', dynamic=True).dynamic
-        assert not rhi.BindingLayout(0, 'uniform', 'both').dynamic
+        assert BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True).dynamic
+        assert not BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS).dynamic
 
     def test_two_draws_read_two_blocks_of_one_buffer(self, device):
         pipeline = self.pipeline(device)
@@ -505,9 +505,9 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32>, };
 }
 """
 DEPTH_GROUPS = (
-    (rhi.BindingLayout(0, 'uniform', 'both'),),
-    (rhi.BindingLayout(0, 'depth-texture-array', 'fragment'),
-     rhi.BindingLayout(1, 'comparison-sampler', 'fragment')),
+    (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),
+    (BindingLayout(0, BindingKind.DEPTH_TEXTURE_ARRAY, ShaderStages.FRAGMENT),
+     BindingLayout(1, BindingKind.COMPARISON_SAMPLER, ShaderStages.FRAGMENT)),
 )
 
 
@@ -653,8 +653,8 @@ struct VOut { @builtin(position) p: vec4<f32>, };
 }
 """
 CUBE_GROUPS = (
-    (rhi.BindingLayout(0, 'uniform', 'both'),),
-    (rhi.BindingLayout(0, 'depth-cube-array', 'fragment'), rhi.BindingLayout(1, 'comparison-sampler', 'fragment')),
+    (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS),),
+    (BindingLayout(0, BindingKind.DEPTH_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.COMPARISON_SAMPLER, ShaderStages.FRAGMENT)),
 )
 
 
@@ -740,7 +740,7 @@ class TestInstanceDraws:
     def instanced(self, device, drawing):
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=INSTANCE_SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=(INSTANCE_LAYOUT,),
-            bind_groups=((rhi.BindingLayout(0, 'storage', 'vertex'),),), color_format='rgba8unorm'))
+            bind_groups=((BindingLayout(0, BindingKind.STORAGE, ShaderStages.VERTEX),),), color_format='rgba8unorm'))
         group = device.create_bind_group(pipeline, 0, [rhi.BufferBinding(
             0, device.create_buffer(BufferUsage.STORAGE, data=self.TINTS))])
         color = device.create_texture(8, 8, 'rgba8unorm', TextureUsage.RENDER | TextureUsage.COPY_SRC)
@@ -868,9 +868,9 @@ struct Block { colour: vec4<f32>, direction: vec4<f32>, };
 }
 """
 CUBE_FLOAT_GROUPS = (
-    (rhi.BindingLayout(0, 'uniform', 'fragment'),),
-    (rhi.BindingLayout(0, 'texture-cube-array', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment'),
-     rhi.BindingLayout(2, 'texture-array', 'fragment')),
+    (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),),
+    (BindingLayout(0, BindingKind.TEXTURE_CUBE_ARRAY, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+     BindingLayout(2, BindingKind.TEXTURE_ARRAY, ShaderStages.FRAGMENT)),
 )
 
 
@@ -1040,7 +1040,7 @@ class TestSeveralTargets:
 
     def pipeline(self, device, blend=None):
         return device.create_pipeline(rhi.PipelineDescription(
-            shader=TWO_TARGETS, vertex_entry='screen', fragment_entry='both', bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),),
+            shader=TWO_TARGETS, vertex_entry='screen', fragment_entry='both', bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),),),
             color_format='rgba16float', extra_color_formats=('r16float',), blend=blend))
 
     def draw(self, device, pipeline, first, second, colours, clear=(0.0, 0.0, 0.0, 1.0)):
@@ -1113,7 +1113,7 @@ class TestReadingTexels:
         depth = device.create_texture(4, 4, 'depth32float', self.USAGE)
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=ID_SHADER, vertex_entry='screen', fragment_entry='write_id',
-            bind_groups=((rhi.BindingLayout(0, 'uniform', 'fragment'),),), color_format='r32uint',
+            bind_groups=((BindingLayout(0, BindingKind.UNIFORM, ShaderStages.FRAGMENT),),), color_format='r32uint',
             depth_format='depth32float', depth=DepthState(write=True, compare=CompareFunction.LESS)))
         buffer = device.create_buffer(BufferUsage.UNIFORM, data=np.array((ident, 0, 0, 0), np.uint32))
         frame = device.begin_frame()
@@ -1265,7 +1265,7 @@ class TestVolumes:
     def across(self, device, volume, wrap_r='clamp'):
         pipeline = device.create_pipeline(rhi.PipelineDescription(
             shader=VOLUME_SHADER, vertex_entry='vs', fragment_entry='fs', vertex_layouts=(LAYOUT,),
-            bind_groups=((rhi.BindingLayout(0, 'texture-3d', 'fragment'), rhi.BindingLayout(1, 'sampler', 'fragment')),),
+            bind_groups=((BindingLayout(0, BindingKind.TEXTURE_3D, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.SAMPLER, ShaderStages.FRAGMENT)),),
             color_format='rgba8unorm'))
         sampler = device.create_sampler(filter='linear', wrap='clamp', wrap_r=wrap_r)
         group = device.create_bind_group(pipeline, 0, [rhi.TextureBinding(0, volume), rhi.SamplerBinding(1, sampler)])
@@ -1377,6 +1377,23 @@ class TestTheGpuTimer:
         for _ in range(3):
             timer.poll()
         assert timer.reading == 1
+
+
+class TestBindings:
+    def pipeline(self, device, group):
+        return device.create_pipeline(rhi.PipelineDescription(
+            shader=SHADER, vertex_entry='vs', fragment_entry='flat', vertex_layouts=(LAYOUT,), bind_groups=(group,)))
+
+    def test_a_geometry_stage_is_unavailable(self, device):
+        with pytest.raises(rhi.DeviceUnavailable, match='geometry'):
+            self.pipeline(device, (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GEOMETRY),))
+
+    def test_a_single_cube_binding_is_unavailable(self, device):
+        with pytest.raises(rhi.DeviceUnavailable, match='texture-cube'):
+            self.pipeline(device, (BindingLayout(0, BindingKind.TEXTURE_CUBE, ShaderStages.FRAGMENT),))
+
+    def test_a_uniform_in_the_stages_of_a_draw_makes_the_pipeline(self, device):
+        assert self.pipeline(device, (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.VERTEX | ShaderStages.FRAGMENT),))
 
 
 class TestUsages:

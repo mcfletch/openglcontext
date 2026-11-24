@@ -14,7 +14,9 @@ from typing import Optional
 from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.backends.webgpu import pipelines
 from OpenGLContext.render.state import PipelineState
-from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BlendFactor, BlendOperation, BlendState, ShaderStages, TextureUsage,
+)
 from OpenGLContext.renderapi import rhi
 
 __all__ = ['ACCUMULATED_FORMAT', 'ACCUMULATE_BLEND', 'COMPOSE_BLEND', 'Targets', 'WEIGHT_FORMAT', 'runs_of']
@@ -60,7 +62,7 @@ def runs_of(weighted: list[bool]) -> list[tuple[bool, int, int]]:
 class Targets:
     """The two targets of a frame's size and the composite over the frame's colour target."""
 
-    GROUP = (rhi.BindingLayout(0, 'texture', 'fragment'), rhi.BindingLayout(1, 'texture', 'fragment'))
+    GROUP = (BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT), BindingLayout(1, BindingKind.TEXTURE, ShaderStages.FRAGMENT))
 
     def __init__(self, device: rhi.Device, width: int, height: int) -> None:
         usage = (TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC

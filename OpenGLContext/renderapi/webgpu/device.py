@@ -21,7 +21,9 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import BlendFactor, BufferUsage, CompareFunction, DepthState, TextureUsage
+from OpenGLContext.render.device import (
+    BindingKind, BindingLayout, BlendFactor, BufferUsage, CompareFunction, DepthState, ShaderStages, TextureUsage,
+)
 
 log = logging.getLogger(__name__)
 
@@ -36,13 +38,26 @@ _WRAP = {'repeat': 'repeat', 'clamp': 'clamp-to-edge', 'mirror': 'mirror-repeat'
 _OFF = ('', '0', 'false', 'no', 'off')
 #: The blend factors of the interface that WebGPU has no name for: the constant's alpha is not a separate value there.
 _NO_FACTOR = (BlendFactor.CONSTANT_ALPHA, BlendFactor.ONE_MINUS_CONSTANT_ALPHA)
-_STAGE_FLAGS = {'vertex': 'VERTEX', 'fragment': 'FRAGMENT', 'both': 'VERTEX|FRAGMENT', 'compute': 'COMPUTE'}
-#: The view of a texture each kind of texture binding reads.
-_VIEW_DIMENSION = {
-    'texture': '2d', 'texture-array': '2d-array', 'texture-cube-array': 'cube-array', 'texture-3d': '3d',
-    'texture-unfilterable': '2d',
-    'depth-texture': '2d', 'depth-texture-array': '2d-array', 'depth-cube-array': 'cube-array',
+#: What a slot of each kind of binding is in a bind group layout: wgpu's key for the entry and its description.
+_BINDING_ENTRY: dict[BindingKind, tuple[str, dict[str, Any]]] = {
+    BindingKind.UNIFORM: ('buffer', {'type': 'uniform'}),
+    BindingKind.STORAGE: ('buffer', {'type': 'read-only-storage'}),
+    BindingKind.STORAGE_READ_WRITE: ('buffer', {'type': 'storage'}),
+    BindingKind.TEXTURE: ('texture', {'sample_type': 'float', 'view_dimension': '2d'}),
+    BindingKind.TEXTURE_ARRAY: ('texture', {'sample_type': 'float', 'view_dimension': '2d-array'}),
+    BindingKind.TEXTURE_CUBE_ARRAY: ('texture', {'sample_type': 'float', 'view_dimension': 'cube-array'}),
+    BindingKind.TEXTURE_3D: ('texture', {'sample_type': 'float', 'view_dimension': '3d'}),
+    BindingKind.TEXTURE_UNFILTERABLE: ('texture', {'sample_type': 'unfilterable-float', 'view_dimension': '2d'}),
+    BindingKind.DEPTH_TEXTURE: ('texture', {'sample_type': 'depth', 'view_dimension': '2d'}),
+    BindingKind.DEPTH_TEXTURE_ARRAY: ('texture', {'sample_type': 'depth', 'view_dimension': '2d-array'}),
+    BindingKind.DEPTH_CUBE_ARRAY: ('texture', {'sample_type': 'depth', 'view_dimension': 'cube-array'}),
+    BindingKind.SAMPLER: ('sampler', {'type': 'filtering'}),
+    BindingKind.COMPARISON_SAMPLER: ('sampler', {'type': 'comparison'}),
 }
+#: The view of a texture each kind of texture binding reads.
+_VIEW_DIMENSION = {kind: entry['view_dimension'] for kind, (key, entry) in _BINDING_ENTRY.items() if key == 'texture'}
+_STAGE_NAMES = ((ShaderStages.VERTEX, 'VERTEX'), (ShaderStages.FRAGMENT, 'FRAGMENT'), (ShaderStages.COMPUTE, 'COMPUTE'))
+_STAGE_FLAGS: dict[ShaderStages, int] = {}
 
 
 #: The per-stage limit on sampled textures that the lit surface's bind groups need beyond the 16 each WebGPU guarantees: the maps of a
@@ -193,6 +208,22 @@ def _texture_flags(usage: TextureUsage) -> int:
     return _usage_flags(usage, _TEXTURE_USAGES, _TEXTURE_FLAGS, 'TextureUsage', 'texture')
 
 
+def _stage_flags(stages: ShaderStages) -> int:
+    """The wgpu stage flags of ``stages``, worked out once for each combination; WebGPU has no geometry stage."""
+    flags = _STAGE_FLAGS.get(stages)
+    if flags is None:
+        if ShaderStages.GEOMETRY in stages:
+            raise rhi.DeviceUnavailable('WebGPU has no geometry stage')
+        stage = _wgpu().ShaderStage
+        flags = _STAGE_FLAGS[stages] = sum(getattr(stage, name) for flag, name in _STAGE_NAMES if flag in stages)
+    return flags
+
+
+def _views_of(bind_groups: Sequence[Sequence[BindingLayout]]) -> list[dict[int, Optional[str]]]:
+    """For each group, the view dimension each texture slot reads, which a bind group is made with."""
+    return [{slot.index: _VIEW_DIMENSION.get(slot.kind) for slot in group} for group in bind_groups]
+
+
 def _bytes_of(data: Any) -> bytes:
     if isinstance(data, (bytes, bytearray, memoryview)):
         return bytes(data)
@@ -308,11 +339,11 @@ class _Texture(rhi.Texture):
 
 
 class _Pipeline(rhi.Pipeline):
-    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], kinds: list[dict[int, str]]) -> None:
+    def __init__(self, wgpu_pipeline: Any, layouts: list[Any], views: list[dict[int, Optional[str]]]) -> None:
         self.wgpu = wgpu_pipeline
         self.layouts = layouts
-        #: For each group, the kind of each of its slots.
-        self.kinds = kinds
+        #: For each group, the view dimension each of its texture slots reads, and None for a slot that is not a texture.
+        self.views = views
 
 
 class _ComputePass(rhi.ComputePassEncoder):
@@ -870,41 +901,19 @@ class WebGPUDevice(rhi.Device):
             address_mode_w=_WRAP[wrap_r or wrap], **extra))
         return made
 
-    def _stage(self, name: str) -> int:
-        wgpu = _wgpu()
-        flags = 0
-        for part in _STAGE_FLAGS[name].split('|'):
-            flags |= getattr(wgpu.ShaderStage, part)
-        return flags
-
-    def _group_layouts(self, bind_groups: Sequence[Sequence[rhi.BindingLayout]]) -> list[Any]:
+    def _group_layouts(self, bind_groups: Sequence[Sequence[BindingLayout]]) -> list[Any]:
         """The device's bind group layouts for the slots of each group."""
         group_layouts = []
         for group in bind_groups:
             entries = []
             for slot in group:
-                entry: dict[str, Any] = {'binding': slot.index, 'visibility': self._stage(slot.visibility)}
-                if slot.kind == 'uniform':
-                    entry['buffer'] = {'type': 'uniform', 'has_dynamic_offset': slot.dynamic}
-                elif slot.kind == 'storage':
-                    entry['buffer'] = {'type': 'read-only-storage'}
-                elif slot.kind == 'storage-write':
-                    entry['buffer'] = {'type': 'storage'}
-                elif slot.kind in ('texture', 'texture-array', 'texture-cube-array', 'texture-3d'):
-                    entry['texture'] = {'sample_type': 'float', 'view_dimension': _VIEW_DIMENSION[slot.kind]}
-                elif slot.kind == 'texture-unfilterable':
-                    # A 32-bit float texture, which a shader reads texel by texel.
-                    entry['texture'] = {'sample_type': 'unfilterable-float', 'view_dimension': '2d'}
-                elif slot.kind == 'depth-texture':
-                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d'}
-                elif slot.kind == 'depth-texture-array':
-                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': '2d-array'}
-                elif slot.kind == 'depth-cube-array':
-                    entry['texture'] = {'sample_type': 'depth', 'view_dimension': 'cube-array'}
-                elif slot.kind == 'comparison-sampler':
-                    entry['sampler'] = {'type': 'comparison'}
-                else:
-                    entry['sampler'] = {'type': 'filtering'}
+                if slot.kind not in _BINDING_ENTRY:
+                    raise rhi.DeviceUnavailable('WebGPU has no %s binding, only cube arrays' % (slot.kind.value,))
+                key, description = _BINDING_ENTRY[slot.kind]
+                entry: dict[str, Any] = {'binding': slot.index, 'visibility': _stage_flags(slot.visibility),
+                                         key: dict(description)}
+                if slot.kind is BindingKind.UNIFORM:
+                    entry[key]['has_dynamic_offset'] = slot.dynamic
                 entries.append(entry)
             group_layouts.append(self.wgpu.create_bind_group_layout(entries=entries))
         return group_layouts
@@ -929,7 +938,7 @@ class WebGPUDevice(rhi.Device):
             compute['constants'] = dict(description.constants)
         pipeline = self.wgpu.create_compute_pipeline(
             layout=self.wgpu.create_pipeline_layout(bind_group_layouts=group_layouts), compute=compute)
-        return _Pipeline(pipeline, group_layouts, [{slot.index: slot.kind for slot in group} for group in description.bind_groups])
+        return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
 
     def create_pipeline(self, description: rhi.PipelineDescription) -> rhi.Pipeline:
         self._alive()
@@ -995,8 +1004,7 @@ class WebGPUDevice(rhi.Device):
             multisample={'count': 1},
             fragment=fragment,
         )
-        return _Pipeline(pipeline, group_layouts, [{slot.index: slot.kind for slot in group}
-                                                   for group in description.bind_groups])
+        return _Pipeline(pipeline, group_layouts, _views_of(description.bind_groups))
 
     def create_bind_group(self, pipeline: rhi.Pipeline, index: int, entries: Sequence[Any]) -> rhi.BindGroup:
         self._alive()
@@ -1012,10 +1020,9 @@ class WebGPUDevice(rhi.Device):
             elif isinstance(entry, rhi.TextureBinding):
                 texture = entry.texture
                 assert isinstance(texture, _Texture)
-                kind = pipeline.kinds[index].get(entry.index, 'texture')
+                dimension = pipeline.views[index].get(entry.index, '2d')
                 made.append({'binding': entry.index,
-                             'resource': texture.view_as(_VIEW_DIMENSION.get(kind, texture.view_dimension()),
-                                                         entry.levels)})
+                             'resource': texture.view_as(dimension or texture.view_dimension(), entry.levels)})
             elif isinstance(entry, rhi.SamplerBinding):
                 sampler = entry.sampler
                 assert isinstance(sampler, _SamplerHandle)

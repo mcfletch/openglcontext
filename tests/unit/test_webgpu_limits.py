@@ -13,13 +13,14 @@ import pytest
 
 from OpenGLContext.passes import shadersource, webgpupass
 from OpenGLContext.renderapi import rhi
-from OpenGLContext.render.device import TextureUsage
+from OpenGLContext.render.device import BindingKind, ShaderStages, TextureUsage
 
 
 def textures_of(groups):
     """The sampled textures a fragment stage reads through ``groups``."""
     return sum(1 for group in groups for each in group
-               if each.kind not in ('uniform', 'storage', 'sampler', 'comparison-sampler') and each.visibility in ('fragment', 'both'))
+               if each.kind not in (BindingKind.UNIFORM, BindingKind.STORAGE, BindingKind.SAMPLER, BindingKind.COMPARISON_SAMPLER)
+               and ShaderStages.FRAGMENT in each.visibility)
 
 
 LIT_GROUPS = (webgpupass.OBJECT_GROUP, webgpupass.SHADOW_GROUP, webgpupass.ENVIRONMENT_GROUP)

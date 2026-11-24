@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Optional
 
 from OpenGLContext.render.device import (
-    BlendState, CompareFunction, DepthState, DeviceUnavailable, PrimitiveTopology, VertexLayout,
+    BindingLayout, BlendState, CompareFunction, DepthState, DeviceUnavailable, PrimitiveTopology, VertexLayout,
 )
 from OpenGLContext.render.state import ColorMask, PipelineState
 from OpenGLContext.renderapi import rhi
@@ -30,7 +30,7 @@ OVERWRITE_DEPTH = PipelineState(depth=DepthState(True, CompareFunction.ALWAYS))
 
 def description(
     state: PipelineState, *, shader: str, vertex_entry: str, fragment_entry: Optional[str],
-    vertex_layouts: Sequence[VertexLayout] = (), bind_groups: Sequence[Sequence[rhi.BindingLayout]] = (),
+    vertex_layouts: Sequence[VertexLayout] = (), bind_groups: Sequence[Sequence[BindingLayout]] = (),
     color_format: Optional[str] = 'rgba8unorm', depth_format: Optional[str] = None,
     extra_color_formats: Sequence[str] = (), constants: Optional[Mapping[str, float]] = None, label: str = '',
 ) -> rhi.PipelineDescription:

@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BindingKind, BindingLayout, ShaderStages
 
 log = logging.getLogger(__name__)
 
@@ -189,7 +190,7 @@ class Presenter:
             self._pipeline = self.device.create_pipeline(rhi.PipelineDescription(
                 shader=wgsl_source(self.SHADER), vertex_entry='present_vertex',
                 fragment_entry='present_srgb_fragment' if self.decodes else 'present_fragment',
-                bind_groups=((rhi.BindingLayout(0, 'texture', 'fragment'),),),
+                bind_groups=((BindingLayout(0, BindingKind.TEXTURE, ShaderStages.FRAGMENT),),),
                 color_format=self.format))
         return self._pipeline
 
