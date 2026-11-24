@@ -170,6 +170,10 @@ class ZonesMixin(PassResources):
     #: Captures of zone probes, and the target they are drawn into.
     _zoneCaptures: Optional[CaptureSchedule] = None
     _captureTarget: Optional[CaptureTarget] = None
+    #: The cube a mirror probe's capture is drawn into, and the captures asked for
+    #: that have no answer yet (:mod:`~OpenGLContext.passes.mirrorprobecapture`).
+    _probeTarget: Optional[CaptureTarget] = None
+    _probeRequests: Optional[list[Any]] = None
     #: The zone whose probe is being drawn, while it is.
     _zoneCapturing: Any = None
     _zoneLighting: Any = None
@@ -212,6 +216,8 @@ class ZonesMixin(PassResources):
     def disposeResources(self) -> None:
         """Release the target zone probes are captured into."""
         let_go(self, '_captureTarget')
+        let_go(self, '_probeTarget')
+        self._probeRequests = None
         super().disposeResources()
 
     # -- once a frame --------------------------------------------------------
@@ -824,9 +830,27 @@ class ZonesMixin(PassResources):
             renderoptions.env_number_once('OPENGLCONTEXT_ZONE_CAPTURE_FACES',
                                           FACES_PER_FRAME, integer=True)))))
 
+    def requestMirrorProbe(self, centre: Sequence[float], size: int = 256) -> Any:
+        """Ask for a capture of the scene from ``centre``, in the world, as the six faces of a probe.
+
+        Returns a :class:`~OpenGLContext.passes.mirrorprobecapture.ProbeRequest`, answered by the
+        frame that draws it, which is the next one: its ``faces`` are the ``(6, size, size, 3)`` array
+        of linear radiance, or None while it is waiting; ``failed`` is True where drawing raised.
+        """
+        from OpenGLContext.passes.mirrorprobecapture import ProbeRequest
+        request = ProbeRequest((float(centre[0]), float(centre[1]), float(centre[2])), int(size))
+        if self._probeRequests is None:
+            self._probeRequests = []
+        self._probeRequests.append(request)
+        return request
+
     def renderZoneProbes(self, frames: Sequence[Any], lighting: Any) -> None:
         """Draw this frame's share of the zone captures, before any view is drawn."""
         self._zoneLighting = lighting
+        if self._probeRequests:
+            from OpenGLContext.passes import mirrorprobecapture
+            mirrorprobecapture.serve(self, self._probeRequests, frames, lighting)
+            self._probeRequests[:] = [request for request in self._probeRequests if not request.settled]
         probe = getattr(self, '_ibl_probe', None)
         signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))
@@ -942,6 +966,26 @@ class ZonesMixin(PassResources):
         once the last is drawn. What drawing raises is raised, with the
         caller's target, view and program put back.
         """
+        probe = self._ibl_probe
+        target = self._captureTarget
+        if target is None or target.size != probe.ENV_SIZE:
+            if target is not None:
+                target.release()
+            target = self._captureTarget = CaptureTarget(probe.ENV_SIZE)
+        setting = zone.setting(ENVIRONMENT)
+        centre = zone.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
+        return self.drawCubeFaces(target, centre, faces, frames, lighting, whole, zone.zone)
+
+    def drawCubeFaces(self, target: CaptureTarget, centre: Any, faces: Sequence[int],
+                      frames: Sequence[Any], lighting: Any, whole: bool,
+                      zone: Any = None) -> bool:
+        """Draw ``faces`` of the cube ``target`` holds, seen from ``centre`` in the world.
+
+        ``zone`` is the zone whose own environment the capture is drawn without, or None
+        for a capture the scene's environment lights. False where there was nothing to
+        draw from. What drawing raises is raised, with the caller's target, view and
+        program put back.
+        """
         from OpenGLContext import frustum as frustummodule
         from OpenGLContext.multiview.strategy import ViewFrame
         from OpenGLContext.passes import shadowmath
@@ -951,14 +995,6 @@ class ZonesMixin(PassResources):
         if template is None or shader is None:
             return False
         gathered = self.frameGather()
-        probe = self._ibl_probe
-        target = self._captureTarget
-        if target is None or target.size != probe.ENV_SIZE:
-            if target is not None:
-                target.release()
-            target = self._captureTarget = CaptureTarget(probe.ENV_SIZE)
-        setting = zone.setting(ENVIRONMENT)
-        centre = zone.to_world(getattr(setting, 'captureCentre', (0.0, 0.0, 0.0)))
         near, far = self._captureDepth(template)
         projection = shadowmath.cube_projection(near, far)
         active = self.activeFrame
@@ -969,7 +1005,7 @@ class ZonesMixin(PassResources):
         target.begin()
         try:
             self._reflection_lookups = {}
-            self._zoneCapturing = zone.zone
+            self._zoneCapturing = zone
             self._probeVersion += 1
             for face in faces:
                 view = shadowmath.cube_face_view(centre, face)
