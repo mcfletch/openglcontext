@@ -80,6 +80,18 @@ The node's fields are read every frame, so a change takes effect on the next.
    * - ``replace``
      - False
      - True shows the reflection in place of the surface's shading.
+   * - ``probe``
+     - empty
+     - The key of a probe of the mirror's surroundings
+       (:ref:`mirror-probes`). A mirror whose probe is loaded reflects it and
+       is drawn no view of the scene.
+   * - ``probeCentre``
+     - 0, 0, 0
+     - The point the probe was captured from, in the mirror's own coordinates.
+   * - ``probeExtent``
+     - 0, 0, 0
+     - Half the size of the box the reflected ray is read from, in the
+       mirror's own coordinates. 0 reads the probe by direction alone.
 
 Each number is drawn within a range: ``scale`` from 0.05 to 1, ``interval``
 at least 1, ``priority`` at least 0, ``distortion`` from 0 to 1 and
@@ -126,6 +138,81 @@ The fit is made once and kept while the geometry holds the same point and
 index arrays. Giving it a new array fits the plane again; changing the values
 of the array it holds does not, so a mirror that moves its points gives its
 geometry a new array, as a deformed mesh does.
+
+.. _mirror-probes:
+
+Probes
+~~~~~~
+
+A reflection that is a draw of the scene costs a draw of the scene. A mirror
+can instead reflect a *probe*: the scene captured once, from a point on the
+mirror's plane, as the six faces of a cube of linear radiance. Reading the
+probe is a texture lookup in the shader, so the reflection costs the shading of
+the water and no second draw of the town.
+
+A probe is taken from one point and a mirror is not one, so the lookup is
+corrected for where each pixel is. The reflected ray is intersected with a box,
+``probeExtent`` half its size about ``probeCentre``, and the picture is read in
+the direction from the centre to where the ray leaves the box. Near things then
+move across the water as the viewer does, which a probe read by direction alone
+would not do. The box is the mirror's bounds with the margin the nearest things
+reflected in it stand at; a ray from a pixel outside the box is read by its own
+direction.
+
+A probe is made by capturing the scene and kept in a file beside the document,
+a Radiance picture (``.hdr``) of the six faces side by side in the order GL
+numbers a cube's: +X, -X, +Y, -Y, +Z, -Z. The faces hold the scene's radiance
+with the camera's exposure divided out, so they read the same under any
+exposure. :func:`~OpenGLContext.passes.mirrorprobecapture.bake_mirror_probes`
+captures them from an open context, and ``mirrorprobe.encode`` writes the
+file:
+
+.. code-block:: python
+
+   from OpenGLContext.passes import mirrorprobe
+   from OpenGLContext.passes.mirrorprobecapture import bake_mirror_probes
+
+   faces, = bake_mirror_probes(context, [(120.0, 4.0, -35.0)], size=256,
+                               before_frame=stream_tiles_around)
+   Path('river.hdr').write_bytes(mirrorprobe.encode(faces))
+
+``bake_mirror_probes`` stands the camera at each point, calls ``before_frame``
+with it before every frame so that a world that streams has arrived round the
+point, and draws a few frames before it asks for the capture. A streamed world
+is culled by the camera, so the capture is only complete where the baker has
+the whole surroundings loaded.
+
+A water tag names the file, and the probe is read when the document loads:
+
+.. code-block:: json
+
+   {"kind": "water", "reflectionProbe": "river.hdr",
+    "reflectionProbeCentre": [50, 1.2, 0], "reflectionProbeExtent": [60, 12, 20]}
+
+A mirror whose probe is loaded is planned no view, whatever its ``interval``
+and ``range``. One whose probe cannot be read, or has left the store of
+:data:`~OpenGLContext.passes.mirrorprobe.KEPT` probes, is drawn a view of the
+scene like any mirror. ``OPENGLCONTEXT_MIRROR_PROBES=0`` draws every mirror a
+view whatever probe it names; with it unset or 1, a mirror that names a loaded
+probe reads it. Probes are read where the reflection atlas is: desktop OpenGL and
+OpenGL ES (:doc:`rendering-apis`). A WebGPU frame draws a mirror that names a
+probe a view of the scene, and logs one warning.
+
+The program reads a probe as one latitude-longitude picture of the six faces
+(``mirrorprobe.equirect``, made where the file is loaded), through the sampler
+that reads the reflection atlas. A mirror with a probe is drawn no view, so the
+atlas is not read for its draws and the picture takes the unit's place for
+them; a probe therefore needs no texture unit a program with every optional part
+compiled in does not have. It needs the program to have compiled in planar
+reflections (the ``planar-reflection`` part of ``shaderFeatures``).
+
+Differences from a drawn reflection: the probe holds the scene as it stood when
+it was captured, so what moves, and what is built or taken away, does not move
+in the water; it is read through a box, so a reflection of something near the
+water, a bridge over a river, is placed by the box and not by where the thing
+is; and a rough mirror reads a blurred mip level of the picture, not a
+prefiltered specular lobe. A mirror with ``replace`` set is drawn a view
+whether or not it names a probe.
 
 Water is a mirror
 ~~~~~~~~~~~~~~~~~

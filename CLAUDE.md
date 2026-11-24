@@ -218,6 +218,7 @@ OpenGLContext/
 │   │                 # to upload it in -- no GL -- docs/gltf.rst#gltf-basisu
 │   ├── panorama.py   # Environment panoramas: which sources are (.hdr, .pic,
 │   │                 # .exr) and one decode for all of them -- docs/pbr.rst
+│   ├── hdr.py        # Radiance .hdr read and written (save_hdr) -- no GL
 │   ├── notices.py    # A file's copyright and licence notices, as Notice
 │   │                 # records a loader fills -- docs/viewer.rst#viewer-notices
 │   ├── resolver.py   # Where a document's references may lead; ContainedPath
@@ -360,6 +361,10 @@ OpenGLContext/
 │   ├── reflectionplanner.py  # A frame's mirrors: what to draw and read -- no GL
 │   ├── reflectiontiles.py    # The atlas packer and the schedule -- no GL
 │   ├── reflectionatlas.py    # The texture every reflection is a tile of
+│   ├── mirrorprobe.py        # A mirror's probe: faces, file, store, lookup -- no GL
+│   │                         # -- docs/reflections.rst#mirror-probes
+│   ├── mirrorprobetextures.py  # A probe's texture, on the atlas's unit for its draws
+│   ├── mirrorprobecapture.py # Capturing a probe from a point: bake_mirror_probes
 │   ├── volumepass.py # The pass's side of volumes: the opaque depth copy,
 │   │                 # the programs by plan, the march's draw and pick
 │   ├── volumemath.py # What the GL and WebGPU volume passes share: the box,

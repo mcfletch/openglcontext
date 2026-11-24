@@ -791,3 +791,18 @@ def test_a_mirror_beyond_its_range_of_the_viewer_is_not_drawn_and_one_within_it_
 def test_a_mirror_with_no_range_is_drawn_at_any_distance():
     far = _mirror(5.0, reflector=PlanarReflector(range=0.0))
     assert ReflectionPlanner().plan([_frame([far])], ATLAS, BIG).draws != []
+
+
+def test_a_mirror_with_a_probe_is_drawn_no_view_where_probes_are_read():
+    from OpenGLContext.passes import mirrorprobe
+    key = mirrorprobe.register(np.zeros((6, 4, 4, 3), np.float32))
+    try:
+        probed = _mirror(reflector=PlanarReflector(probe=key))
+        planner = ReflectionPlanner()
+        assert planner.plan([_frame([probed])], ATLAS, BIG).draws != []
+        planner = ReflectionPlanner()
+        planner.probes = True
+        assert planner.plan([_frame([probed])], ATLAS, BIG).draws == []
+        assert planner.plan([_frame([_mirror()])], ATLAS, BIG).draws != []
+    finally:
+        mirrorprobe.PROBES.clear()

@@ -1401,7 +1401,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         replaying = False
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
-        reflecting = bool(self._reflection_lookups)
+        reflecting = self.mirrorsRead()
         try:
             for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record

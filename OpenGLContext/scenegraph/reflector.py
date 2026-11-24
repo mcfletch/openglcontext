@@ -70,6 +70,15 @@ class PlanarReflector(Varied, node.Node):
     rather than through it: the material's colour, metalness and roughness are
     not applied, and the surface shows exactly what the mirror sees. That is
     what an object-level ``mirror`` hook asks for.
+
+    ``probe`` names a probe of the mirror's surroundings
+    (:mod:`OpenGLContext.passes.mirrorprobe`), captured from ``probeCentre``,
+    which is in the mirror shape's own coordinates, with ``probeExtent``, half the
+    size of the box about it that the reflected ray is read from (zero reads the
+    probe by direction alone). A mirror whose probe is loaded is not drawn a live
+    view of the scene: it reflects the probe, which costs a lookup and not a
+    second draw of the scene. A stretch of river whose probe was captured from the
+    middle of it, with the box of its banks, reflects the town at no cost a frame.
     """
 
     PROTO = 'PlanarReflector'
@@ -83,6 +92,9 @@ class PlanarReflector(Varied, node.Node):
     enabled = field.newField('enabled', 'SFBool', 1, True)
     replace = field.newField('replace', 'SFBool', 1, False)
     reflectance = field.newField('reflectance', 'SFFloat', 1, 0.97)
+    probe = field.newField('probe', 'SFString', 1, '')
+    probeCentre = field.newField('probeCentre', 'SFVec3f', 1, (0.0, 0.0, 0.0))
+    probeExtent = field.newField('probeExtent', 'SFVec3f', 1, (0.0, 0.0, 0.0))
 
     UI_HINTS = {
         'scale': {'label': 'Resolution', 'minimum': 0.05, 'maximum': 1.0,

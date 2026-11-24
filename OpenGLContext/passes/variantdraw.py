@@ -8,7 +8,7 @@ each shape is drawn with, the order that groups the shapes by it, and the switch
 to the next.
 
 A program holds its own uniform state, and a pass remembers what it has set for the
-draws that follow (the zones and light mask, the reflection, the local fog, the clip
+draws that follow (the zones and light mask, the reflection and the probe a mirror reads, the local fog, the clip
 planes). The memos belong to the program the draw is made with, so a switch keeps the
 memos of the program it leaves and takes up those of the one it enters.
 """
@@ -23,7 +23,7 @@ from OpenGLContext.scenegraph import rendermodes
 __all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'VariantSelection']
 
 #: The attributes of a pass that say what its draws have left set on the program.
-PASS_MEMOS: tuple[str, ...] = ('_zoneApplied', '_reflection_applied')
+PASS_MEMOS: tuple[str, ...] = ('_zoneApplied', '_reflection_applied', '_probe_applied')
 
 #: The attributes of a pass that say what its draws have left in a shared uniform block (the
 #: light mask, the local fog, the clip planes).  Every program reads that state, so a switch
@@ -35,7 +35,7 @@ _STALE = object()
 
 #: What each memo is set to for a program whose state it no longer describes: a value no
 #: draw leaves it at, so that the next draw sets the state it wants and the memo with it.
-STALE_MEMOS: dict[str, Any] = {'_zoneApplied': _STALE, '_reflection_applied': _STALE}
+STALE_MEMOS: dict[str, Any] = {'_zoneApplied': _STALE, '_reflection_applied': _STALE, '_probe_applied': _STALE}
 
 
 class VariantSelection:

@@ -65,7 +65,7 @@ def test_the_environment_sets_what_the_definition_leaves(monkeypatch):
 def test_every_setting_is_a_rendering_one():
     for name in ('OPENGLCONTEXT_PLANAR_REFLECTIONS', 'OPENGLCONTEXT_REFLECTION_VIEWS',
                  'OPENGLCONTEXT_REFLECTION_SEPARATE_VIEWS', 'OPENGLCONTEXT_REFLECTION_ATLAS',
-                 'OPENGLCONTEXT_REFLECTION_MS'):
+                 'OPENGLCONTEXT_REFLECTION_MS', 'OPENGLCONTEXT_MIRROR_PROBES'):
         assert name in renderoptions.ENVIRONMENT
 
 
