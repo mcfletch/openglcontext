@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from OpenGLContext.passes.flateffects import Lighting
     from OpenGLContext.passes.framestate import FrameState
     from OpenGLContext.passes.gputimer import GpuTimer
+    from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures
     from OpenGLContext.passes.reflectionatlas import ReflectionAtlas
     from OpenGLContext.passes.reflectionplanner import Lookup, ReflectionPlanner
     from OpenGLContext.passes.reflectiontiles import Budget
@@ -114,6 +115,13 @@ class ReflectionsMixin(PassResources):
     #: The lookup the program was last given, so a run of shapes that are
     #: not mirrors sets nothing.
     _reflection_applied: Any = None
+    #: The same for the probe a mirror reads in place of a view; and the textures
+    #: the probes are held in, and whether any mirror of the scene reads one.
+    _probe_applied: Any = None
+    _mirror_probes: Optional["MirrorProbePictures"] = None
+    _probing = False
+    #: The paths of this frame's mirrors that read a probe, by id, when ``_probing``.
+    _probedPaths: Mapping[int, Any] = _NO_LOOKUPS
     #: True while a draw is made in an unmirrored camera's eye space for
     #: views that are mirrored, which turns every triangle's winding over
     #: without the modelview's determinant saying so.
@@ -122,6 +130,7 @@ class ReflectionsMixin(PassResources):
     def disposeResources(self) -> None:
         """Release the atlas and the timer; mirrors read nothing until the next plan."""
         let_go(self, '_reflection_timer')
+        let_go(self, '_mirror_probes')
         self._releaseReflections()
         self._reflectionsOff()
         super().disposeResources()
@@ -154,6 +163,30 @@ class ReflectionsMixin(PassResources):
         return self._planar_reflections and renderoptions.flag(
             self, 'planarReflections',
             renderoptions.env_flag_once('OPENGLCONTEXT_PLANAR_REFLECTIONS', True))
+
+    def mirrorProbesEnabled(self) -> bool:
+        """Whether a mirror with a probe reads it this frame.
+
+        Reflections are on, which is where the program reads one, and ``OPENGLCONTEXT_MIRROR_PROBES``
+        is not 0; with it 0 every mirror is drawn a view of the scene, whatever probe it names.
+        """
+        return self.planarReflectionsEnabled() and renderoptions.env_flag_once('OPENGLCONTEXT_MIRROR_PROBES', True)
+
+    def _anyMirrorProbed(self) -> bool:
+        """Whether a mirror of the scene reads a probe this frame."""
+        from OpenGLContext.passes import mirrorprobe
+        from OpenGLContext.passes.reflection import shape_reflector
+        self._probedPaths = _NO_LOOKUPS
+        if not mirrorprobe.PROBES or not self.mirrorProbesEnabled():
+            return False
+        indices = self.sceneMirrors()
+        if not len(indices):
+            return False
+        gathered = self.frameGather()
+        self._probedPaths = {
+            id(gathered.paths[index]): gathered.paths[index] for index in indices
+            if mirrorprobe.is_probed(shape_reflector(gathered.nodes[index]))}
+        return bool(self._probedPaths)
 
     def reflectsScene(self) -> bool:
         """Whether this frame may draw reflections: they are on and a shape is a mirror."""
@@ -222,6 +255,11 @@ class ReflectionsMixin(PassResources):
         self._reflection_lookups = {}
         self._previous_lookups = {}
         self._reflection_applied = None
+        if self._probe_applied is not None:
+            with contextlib.suppress(Exception):
+                self.clearMirrorProbe()
+        self._probe_applied = None
+        self._probing = False
         self._incompleteMirrors = frozenset()
 
     def _renderReflections(self, frames: list[Any], lighting: Optional[Lighting]) -> None:
@@ -230,6 +268,9 @@ class ReflectionsMixin(PassResources):
         self._reflection_lookups = {}
         self._reflection_applied = None
         self._incompleteMirrors = frozenset()
+        if self._probe_applied is not None:
+            self.clearMirrorProbe()
+        self._probing = self._anyMirrorProbed()
         if not self.planarReflectionsEnabled():
             self._releaseReflections()
             return
@@ -251,6 +292,7 @@ class ReflectionsMixin(PassResources):
         if self._reflection_planner is None:
             self._reflection_planner = ReflectionPlanner()
         planner = self._reflection_planner
+        planner.probes = self._probing
         indices = self.sceneMirrors()
         if not len(indices):
             # Nothing in the scene is a mirror: no tile the planner holds is
@@ -323,6 +365,7 @@ class ReflectionsMixin(PassResources):
         self.stats.mirrorViews = len(plan.draws)
         self.stats.mirrorTexels = plan.texels
         self.stats.mirrorMilliseconds = None if timer is None else timer.milliseconds
+        self.claimReflectionUnit()
         atlas.bind()
         shader = self.shader_program
         shader.use(lit=True)
@@ -521,6 +564,7 @@ class ReflectionsMixin(PassResources):
             from OpenGLContext.passes.reflection import bounds_tile
             atlas.keep(bounds_tile(lookup.bounds, atlas.size)
                        for lookup in self._previous_lookups.values())
+            self.claimReflectionUnit()
             atlas.bind_kept()
             self._reflection_lookups = self._previous_lookups
             shader.use(lit=True)
@@ -528,6 +572,7 @@ class ReflectionsMixin(PassResources):
         else:
             # Nothing drawn reads a reflection, and the unit is not left
             # naming the texture being drawn into.
+            self.claimReflectionUnit()
             atlas.unbind()
         previous = atlas.begin()
         drawn_before = self.stats.draws
@@ -589,6 +634,15 @@ class ReflectionsMixin(PassResources):
             if active is not None:
                 self.applyViewFrame(active)
 
+    def mirrorsRead(self) -> bool:
+        """Whether a draw of this frame may read a reflection or a probe: some mirror has a view or a probe to show."""
+        return bool(self._reflection_lookups) or self._probing
+
+    def readsMirror(self, record: Any) -> bool:
+        """Whether the shape of ``record`` reads a reflection or a probe, which only ``Shape.Render`` sets for it."""
+        return self.reflectionLookupOf(record) is not None or (
+            self._probing and self._probedPaths.get(id(record[4])) is record[4])
+
     def reflectionLookupOf(self, record: Any) -> Optional["Lookup"]:
         """The reflection the shape of ``record`` reads in the view being drawn, or None
 
@@ -615,6 +669,8 @@ class ReflectionsMixin(PassResources):
         What the shape reads is :meth:`reflectionLookupOf`. A run of shapes that
         read none sets nothing.
         """
+        if self._probing:
+            self._applyMirrorProbe(shader, record, program)
         lookup = self.reflectionLookupOf(record)
         if lookup is self._reflection_applied:
             return
@@ -623,6 +679,43 @@ class ReflectionsMixin(PassResources):
             return
         apply(lookup, program=program)
         self._reflection_applied = lookup
+
+    def _applyMirrorProbe(self, shader: Any, record: Any, program: Any) -> None:
+        """Have the shape about to be drawn read its probe, or none.
+
+        The program's uniforms are set where they differ from what it was last given; the picture
+        on the reflection unit is checked apart from that, since the unit is shared by every program.
+        """
+        from OpenGLContext.passes.mirrorprobe import lookup_for
+        from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures, set_mirror_probe
+        from OpenGLContext.passes.reflection import shape_reflector
+        lookup = None
+        if self._probedPaths.get(id(record[4])) is record[4]:
+            reflector = shape_reflector(record[5])
+            lookup = None if reflector is None else lookup_for(record, reflector)
+        pictures = self._mirror_probes
+        if lookup is None and pictures is None:
+            return
+        on_unit = None if pictures is None else pictures.current
+        if lookup == self._probe_applied and (None if lookup is None else lookup.key) == on_unit:
+            return
+        if pictures is None:
+            pictures = self._mirror_probes = MirrorProbePictures()
+        set_mirror_probe(shader, pictures, lookup, program)
+        self._probe_applied = lookup
+
+    def claimReflectionUnit(self) -> None:
+        """The reflection atlas is about to be bound on its unit: no probe is on it from here."""
+        if self._mirror_probes is not None:
+            self._mirror_probes.abandon()
+
+    def clearMirrorProbe(self) -> None:
+        """Nothing reads a probe until a draw says which."""
+        from OpenGLContext.passes.mirrorprobetextures import set_mirror_probe
+        shader = self.shader_program
+        shader.use(lit=True)
+        set_mirror_probe(shader, self._mirror_probes, None)
+        self._probe_applied = None
 
     def clearPlanarReflection(self) -> None:
         """Nothing reads a reflection until the next view says what it reads."""

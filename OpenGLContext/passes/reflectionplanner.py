@@ -28,7 +28,7 @@ from typing import Any, NamedTuple, Optional, cast
 
 import numpy as np
 
-from OpenGLContext.passes import reflection
+from OpenGLContext.passes import mirrorprobe, reflection
 from OpenGLContext.passes.reflection import MirrorView
 from OpenGLContext.passes.reflectiontiles import (
     DRIFT_TEXELS, Budget, Candidate, Chosen, Packed, ReflectionSchedule, Tile, TilePacker,
@@ -305,6 +305,9 @@ class ReflectionPlanner:
         #: sets it from the scene's zones; see
         #: :meth:`~OpenGLContext.passes.zonepass.ZonesMixin.mirrorAllowed`.
         self.allowed: Optional[Callable[[Any, np.ndarray], bool]] = None
+        #: Whether a mirror with a loaded probe reads that and is drawn no view; the pass
+        #: sets it from whether its program can read one.
+        self.probes = False
         self._views: dict[Hashable, ReflectedView] = {}
         #: Each mirror path's plane and corners in the world, from the placement and the fit they were made from:
         #: those this frame's plan found, and the frame before's.
@@ -389,7 +392,7 @@ class ReflectionPlanner:
 
     def _surface(self, frame: Any, record: Any, eye: np.ndarray) -> Optional[_Surface]:
         reflector = reflection.reflector_for(record)
-        if reflector is None:
+        if reflector is None or (self.probes and mirrorprobe.is_probed(reflector)):
             return None
         # Zones decide by where the viewer stands, not a reflected camera.
         viewer = frame.view.viewer if isinstance(frame.view, ReflectedView) else eye

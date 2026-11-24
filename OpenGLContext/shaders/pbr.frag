@@ -371,6 +371,19 @@ uniform bool planarReplace;      // show the reflection in place of the shading
 uniform float planarReflectance; // the share of the light the mirror reflects
 // reflection.ROUGHEST: the roughness that reads the most blurred level.
 const float PLANAR_ROUGHEST = 0.6;
+
+// A mirror that is drawn no view of the scene reflects the probe of its surroundings it carries
+// (passes/mirrorprobe.py): the surroundings captured from one point of its plane, as a
+// latitude-longitude picture of linear radiance without the camera's exposure. The picture is
+// bound to the sampler above in place of the atlas, which a mirror with a probe does not read, so
+// a probe takes no sampler of its own. A fragment reads it where its reflected ray leaves the box
+// about the capture point (mirrorprobe.box_direction), so a stretch of river longer than a street
+// shows each bank where it stands and not as if the whole of the stretch were at the point.
+uniform bool hasMirrorProbe;
+uniform vec3 mirrorProbeCentre;       // world
+uniform vec3 mirrorProbeExtent;       // half the box, world; zero reads the picture by direction alone
+uniform float mirrorProbeReflectance; // the share of the light the mirror reflects
+uniform float mirrorProbeLevels;      // blurred mip levels a rough mirror may read
 #endif
 
 
@@ -607,11 +620,37 @@ vec4 planarSample(vec3 N, float rough) {
 #endif
 }
 
+#if PBR_PLANAR_REFLECTION
+vec3 mirrorProbeRadiance(vec3 N, float rough) {
+    vec3 V = normalize(toViewer(vPosition));
+    vec3 P = (eyeToWorld * vec4(vPosition, 1.0)).xyz;
+    vec3 R = normalize(mat3(eyeToWorld) * reflect(-V, N));
+    vec3 d = R;
+    if (all(greaterThan(mirrorProbeExtent, vec3(0.0)))
+        && all(lessThanEqual(abs(P - mirrorProbeCentre), mirrorProbeExtent))) {
+        // where the ray leaves the box: along each axis the far slab's distance, the nearest of the three
+        vec3 safe = vec3(abs(R.x) < 1e-6 ? 1e-6 : R.x, abs(R.y) < 1e-6 ? 1e-6 : R.y, abs(R.z) < 1e-6 ? 1e-6 : R.z);
+        vec3 toHigh = (mirrorProbeCentre + mirrorProbeExtent - P) / safe;
+        vec3 toLow = (mirrorProbeCentre - mirrorProbeExtent - P) / safe;
+        vec3 leaves = max(toHigh, toLow);
+        d = P + R * min(min(leaves.x, leaves.y), leaves.z) - mirrorProbeCentre;
+    }
+    // mirrorprobe.equirect: row 0 is up, column 0 is longitude -pi, longitude atan(z, x)
+    vec3 u = normalize(d);
+    float ahead = (abs(u.x) < 1e-7 && abs(u.z) < 1e-7) ? 1e-7 : u.x;   // atan is undefined at the poles
+    vec2 at = vec2(atan(u.z, ahead) * 0.15915494 + 0.5, acos(clamp(u.y, -1.0, 1.0)) * 0.31830989);
+    float lod = mirrorProbeLevels * clamp(rough / PLANAR_ROUGHEST, 0.0, 1.0);
+    return textureLod(planarReflection, at, lod).rgb;
+}
+#endif
+
 // The environment a surface reflects. A mirror reflects the mirrored scene
 // where there was something to mirror and ``probe`` -- the sky -- where there
 // was not, less what it does not reflect; any other surface, the probe.
 vec3 planarReflected(vec3 probe, vec3 N, float rough) {
 #if PBR_PLANAR_REFLECTION
+    // The probe of the surroundings in place of the sky, for a mirror drawn no live view
+    if (hasMirrorProbe) { return mirrorProbeReflectance * mirrorProbeRadiance(N, rough); }
     if (!hasPlanarReflection) { return probe; }
     vec4 mirrored = planarSample(N, rough);
     // The atlas holds colour already multiplied by the camera's exposure,

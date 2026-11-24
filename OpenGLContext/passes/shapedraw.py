@@ -347,12 +347,12 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
     draws: list[Optional[ShapeDraw]] = [None] * count
     stepping: list[int] = []
     radii_of: list[float] = []
-    reflecting = bool(getattr(owner, '_reflection_lookups', None))
+    reflecting = owner.mirrorsRead()
     for at, (_index, record) in enumerate(singles):
         node = record[5]
         if not shapestate.has_state(node):
             continue
-        if reflecting and owner.reflectionLookupOf(record) is not None:
+        if reflecting and owner.readsMirror(record):
             continue
         found_draw = draw_of(owner, node, shader.make_shape_draw)
         if found_draw.look is None:

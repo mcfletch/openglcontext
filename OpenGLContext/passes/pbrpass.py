@@ -1339,6 +1339,27 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if self.planar_reflection_supported:
             self._set_uniform1f('planarLevels', float(levels), self.program)
 
+    def set_mirror_probe(self, lookup: Any = None, levels: float = 0.0, program: Any = None) -> None:
+        """Have the next draws read a mirror's probe, or none.
+
+        ``lookup`` is a :class:`~OpenGLContext.passes.mirrorprobe.ProbeLookup`: where the probe was
+        captured from, the box about it and the share of the light the mirror reflects. ``levels`` is
+        the blurred mip levels of the picture on the reflection unit a rough mirror may read; the
+        picture is put there by :class:`~OpenGLContext.passes.mirrorprobetextures.MirrorProbePictures`.
+        None reads no probe, which is every shape that is not a probed mirror.
+        """
+        if not self.planar_reflection_supported:
+            return
+        target = program if program is not None else self.program
+        if lookup is None:
+            self._set_uniform1i('hasMirrorProbe', 0, target)
+            return
+        self._set_uniform1i('hasMirrorProbe', 1, target)
+        self._set_uniform3f('mirrorProbeCentre', lookup.centre, target)
+        self._set_uniform3f('mirrorProbeExtent', lookup.extent, target)
+        self._set_uniform1f('mirrorProbeReflectance', lookup.reflectance, target)
+        self._set_uniform1f('mirrorProbeLevels', float(levels), target)
+
     def clear_transmission_backdrop(self) -> None:
         self._set_uniform1i('hasTransmissionBackdrop', 0, self.program)
 
