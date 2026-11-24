@@ -74,15 +74,80 @@ class TestTheDeviceHearsOfTheLoss:
         lose_every_device()
         assert made.lost is None
 
-    def test_every_open_device_hears_it(self, device):
+    def test_with_two_devices_open_the_one_that_fails_its_check_is_lost(self, device, monkeypatch):
+        """wgpu's records name no device: each is asked, with a call of its own, on its next use."""
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        other = webgpudevice.WebGPUDevice.create(prefer='software')
+
+        def gone():
+            raise RuntimeError('Parent device is lost')
+
+        monkeypatch.setattr(device, '_probe', gone)
+        try:
+            lose_every_device('Unknown', 'the GPU was reset')
+            with pytest.raises(rhi.DeviceClosed, match='lost.*the GPU was reset'):
+                device.begin_frame()
+            assert 'the GPU was reset' in device.lost
+            assert other.lost is None
+            other.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+            assert other.lost is None
+        finally:
+            other.close()
+
+    def test_a_device_the_driver_did_not_take_is_not_marked_by_anothers_record(self, device):
         from OpenGLContext.renderapi.webgpu import device as webgpudevice
 
         other = webgpudevice.WebGPUDevice.create(prefer='software')
         try:
             lose_every_device()
-            assert device.lost is not None and other.lost is not None
+            for each in (device, other):
+                each.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+                assert each.lost is None
+                assert each.usable
         finally:
             other.close()
+
+    def test_a_failed_check_that_does_not_say_lost_leaves_the_device_usable(self, device, monkeypatch):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        other = webgpudevice.WebGPUDevice.create(prefer='software')
+
+        def other_error():
+            raise RuntimeError('out of memory')
+
+        monkeypatch.setattr(device, '_probe', other_error)
+        try:
+            lose_every_device()
+            device.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+            assert device.lost is None
+        finally:
+            other.close()
+
+    def test_a_device_checks_for_a_suspected_loss_when_asked_if_it_is_usable(self, device, monkeypatch):
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        other = webgpudevice.WebGPUDevice.create(prefer='software')
+        monkeypatch.setattr(device, '_probe', lambda: (_ for _ in ()).throw(RuntimeError('device is lost')))
+        try:
+            lose_every_device()
+            assert not device.usable
+            assert other.usable
+        finally:
+            other.close()
+
+    def test_wgpu_still_words_a_loss_as_the_watch_reads_it(self):
+        """The watch matches wgpu's text; a wording change in the pinned wgpu fails here, where it would otherwise turn detection off."""
+        import inspect
+
+        from wgpu.backends.wgpu_native import _api
+
+        from OpenGLContext.renderapi.webgpu import device as webgpudevice
+
+        source = inspect.getsource(_api)
+        assert 'logger.error("DEVICE LOST!")' in source
+        assert 'f"The WGPU device was lost ({reason}):\\n{msg}"' in source
+        assert webgpudevice._LOST_PREFIX == 'The WGPU device was lost ('
 
     def test_a_device_made_after_the_loss_is_usable(self, device):
         from OpenGLContext.renderapi.webgpu import device as webgpudevice

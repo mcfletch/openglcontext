@@ -53,6 +53,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NoReturn, Optional, cast
 
 from OpenGLContext import backends, contextresources, renderoptions
+from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities
 
@@ -706,7 +707,7 @@ def hidden_window(title: str = 'OpenGLContext test',
     """
     global _BACKEND
     if api is None:
-        api = renderoptions.env_choice('OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
+        api = render_api.default_api()
     if api == 'gles' and profile == 'compatibility':
         raise GLUnavailable('OpenGL ES has no compatibility profile')
     if api == 'gles':

@@ -71,6 +71,15 @@ else:
 '''
 
 
+FALLS = BLOCKED + '''
+from OpenGLContext.context import Context
+
+context = Context(api=sys.argv[2], apiFallback=sys.argv[3].split(','), windowsystem=sys.argv[4], size=(16, 16))
+print(json.dumps({'api': context.contextDefinition.api, 'backend': context.backend.api,
+                  'es_loaded': 'OpenGL.GLES3' in sys.modules}))
+'''
+
+
 def run(source, blocked, *arguments):
     """The JSON a child prints, with ``blocked`` refused by its import system."""
     result = subprocess.run(
@@ -107,6 +116,28 @@ def test_gles_with_no_egl_binding_says_what_es_draws_through():
     assert "api='gles'" in found['message']
     assert 'EGL' in found['message']
     assert 'OpenGL.EGL' in found['message']
+
+
+def test_gles_with_no_es_binding_is_an_unavailable_api_that_says_what_es_draws_through():
+    found = run(MAKES, ['OpenGL.GLES3'], 'gles', 'egl')
+    assert 'DeviceUnavailable' in found['type']
+    assert 'APIUnavailable' in found['type']
+    assert 'OpenGL.GLES3' in found['message']
+    assert 'libEGL' in found['message']
+
+
+def test_desktop_gl_with_no_binding_is_an_unavailable_api():
+    found = run(MAKES, ['OpenGL.GL'], 'gl', 'egl')
+    assert 'DeviceUnavailable' in found['type']
+    assert 'OpenGL.GL' in found['message']
+
+
+def test_a_context_that_prefers_es_falls_back_to_desktop_gl_where_es_will_not_import():
+    refused = api_unavailable('gl')
+    if refused:
+        pytest.skip(refused)
+    found = run(FALLS, ['OpenGL.GLES3'], 'gles', 'gl', 'egl')
+    assert found == {'api': 'gl', 'backend': 'gl', 'es_loaded': False}
 
 
 class TestTheInstallInstruction:

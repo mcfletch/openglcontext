@@ -65,9 +65,21 @@ Three settings choose the API, and the first of them that names one is used:
 2. ``--api`` on the command line of ``oglc-view``, ``oglc-x3d``,
    ``oglc-terrain``, ``oglc-mirrors`` and ``oglc-lod``, which sets
    ``OPENGLCONTEXT_API`` and the definition's ``api`` for that run.
-3. ``OPENGLCONTEXT_API``, which is ``gl``, ``gles`` or ``webgpu``.
+3. ``OPENGLCONTEXT_API``, which is the name of a registered API: ``gl``, ``gles``,
+   ``webgpu``, or one a package registers (:ref:`rendering-apis-registering`).
 
-With none of them the API is ``gl``.
+With none of them the API is ``gl``. A name is lower case in the registry and
+either case is accepted, in the field and in the variable. A name that is
+not registered is a ``ValueError`` in the field, listing the registered names.
+In the variable it is logged once, as a warning that names
+``OPENGLCONTEXT_API`` and the registered names, and the API is ``gl``.
+
+The variable is read the first time anything asks for the default API, by one
+function, :func:`OpenGLContext.render.api.default_api`: the definition's default,
+a thread that builds objects before any context exists and a command line all
+get the same answer. A later edit of ``os.environ`` is not read.
+``renderoptions.set_env('OPENGLCONTEXT_API', 'gles')`` sets the variable and
+makes the next ask read it again; ``apply_api`` calls it.
 
 .. code-block:: python
 
@@ -113,10 +125,93 @@ the surface and the API draws into it:
        presents into a GLFW window; ``windowsystem='glfw'`` with
        ``api='webgpu'`` selects it.
 
-A definition that names a window system which cannot make its API is refused when
-the context is made, with a message that names both. ``api='gles'`` and
-``api='webgpu'`` have no compatibility profile, and ``profile='compatibility'``
-with either is a ``ValueError``.
+A window system lists the APIs it makes contexts for in its ``apis`` attribute, and
+the table is what the engine's own window systems declare. A definition that names a
+window system which cannot make its API is refused when the context is made, with
+a message that names both and lists the window systems that can. With no
+window system named, the choice skips the ones that do not serve the API, so
+``api='gles'`` with GLFW missing is an error that says so, and never a GLUT window
+that cannot make an ES context. ``api='gles'`` and ``api='webgpu'`` have no
+compatibility profile, and ``profile='compatibility'`` with either is a
+``ValueError``.
+
+``OPENGLCONTEXT_BACKEND`` names a window system, not an API; ``OPENGLCONTEXT_BACKEND=gles``
+is refused with a message that points at ``OPENGLCONTEXT_API``. For ``webgpu`` the
+variable and the definition's ``windowsystem`` name a GL toolkit and the context
+opens the WebGPU window system for it: ``glfw`` opens ``webgpu-glfw``. With
+neither set a WebGPU context draws offscreen.
+
+.. _rendering-apis-fallback:
+
+Requiring an API and preferring one
+-----------------------------------
+
+``api`` requires: where the API cannot run, the context raises. Every such error
+derives from :py:class:`~OpenGLContext.render.device.APIUnavailable`, which is a
+``RuntimeError``: the binding or package will not import
+(:py:class:`~OpenGLContext.render.device.DeviceUnavailable`, with the install
+command in its message), no adapter or driver gives a device
+(``DeviceUnavailable``), or no installed window system makes the API's contexts
+(:py:class:`~OpenGLContext.windowsystem.WindowSystemUnavailable`). A program that
+catches ``APIUnavailable`` catches all of them.
+
+``apiFallback`` prefers. It is a list of APIs to try, in order, where ``api`` is
+unavailable:
+
+.. code-block:: python
+
+   ContextDefinition(api='gles', apiFallback=['gl'], size=(1280, 720))
+
+The context opens with the first API that works, and ``context.contextDefinition.api``
+names it; the window system named by the definition is tried for each. Only
+``APIUnavailable`` moves on to the next API; any other error is raised. Where every API
+fails, the error is an ``APIUnavailable`` whose message gives each API's reason.
+An empty list, the default, is a requirement. Each name in the list is checked when the
+definition is resolved, as ``api`` is.
+
+.. _rendering-apis-registering:
+
+Registering an API
+------------------
+
+``gl``, ``gles`` and ``webgpu`` are registered by the engine; a distribution adds
+another in the ``openglcontext.renderapis`` entry-point group, as a window
+system is added in ``openglcontext.windowsystems``:
+
+.. code-block:: toml
+
+   [project.entry-points."openglcontext.renderapis"]
+   vulkan = "oglc_vulkan:VulkanBackend"
+
+The value names the backend class, a :class:`~OpenGLContext.render.backend.Backend`.
+Nothing is imported until a context asks for the name; ``api='vulkan'``,
+``OPENGLCONTEXT_API=vulkan`` and ``--api vulkan`` then select it. A backend whose
+package will not import raises ``DeviceUnavailable`` carrying the import error.
+
+What the engine must know without importing the backend is given as keywords
+where the package registers in code at import, which an entry point cannot carry:
+
+.. code-block:: python
+
+   from OpenGLContext.plugins import RenderAPI
+
+   RenderAPI(
+       'vulkan', 'oglc_vulkan.VulkanBackend',
+       install='pip install oglc-vulkan',
+       windowsystem='vulkan',                 # opened where nothing else is named
+       windowsystems={'glfw': 'vulkan-glfw'}, # opened for a GL toolkit the definition names
+   )
+
+``install`` is appended to the error for an API that will not import.
+``compatibility=True`` marks an API with a fixed-function profile; every other API
+takes the core profile. The window systems the API opens are registered
+(``plugins.WindowSystem``) with ``apis = frozenset({'vulkan'})`` on the class.
+The backend itself provides ``api``, ``drives_current_context`` (True where the API
+draws through calls on the context current on the thread, as OpenGL does; False for
+a device-driven API), the four context lifecycle calls (``context_key``,
+``bind_context``, ``release_current_context``, ``forget_context``), ``read_driver``
+and ``drawing_pass(context)``, the pass that draws a frame of a device-driven
+context. :doc:`renderapi` has the reference.
 
 What each API draws
 -------------------

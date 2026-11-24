@@ -76,6 +76,7 @@ from OpenGLContext.backends.windowing.egl import (
 from OpenGLContext import backends, renderoptions
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources
+from OpenGLContext.render.device import APIUnavailable
 from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.windowsystem.base import SharedContext, WindowSystem
 
@@ -129,7 +130,7 @@ _CONTRADICTION = (
 )
 
 
-class EGLContextError(RuntimeError):
+class EGLContextError(APIUnavailable):
     """An offscreen context could not be created, or was misconfigured."""
 
 
@@ -659,6 +660,7 @@ class EGLWindowSystem(WindowSystem):
     """
 
     name = 'egl'
+    apis = frozenset(['gl', 'gles'])
     offscreen = True
     pollsEvents = False
 

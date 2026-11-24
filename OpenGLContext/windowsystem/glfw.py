@@ -24,6 +24,7 @@ from collections.abc import Hashable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
 from OpenGLContext import renderoptions
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi.contexts import es_versions
 from OpenGLContext.events.glfwevents import (
     GLFWKeyboardEvent, GLFWKeypressEvent, GLFWMouseButtonEvent,
@@ -192,6 +193,7 @@ class GLFWWindowSystem(WindowSystem):
     """A GLFW window, and the translation of its callbacks into events"""
 
     name = 'glfw'
+    apis = frozenset(['gl', 'gles'])
 
     #: The pointers this window system can show, by the name a widget asks
     #: for, each with the GLFW shapes to try in order.  The names GLFW 3.4
@@ -232,7 +234,7 @@ class GLFWWindowSystem(WindowSystem):
 
     def open(self, definition: ContextDefinition, parent: Any = None) -> bool:
         if not glfw.init():
-            raise RuntimeError("Failed to initialize GLFW")
+            raise DeviceUnavailable("Failed to initialize GLFW")
         self.definition = definition
         width, height = [int(i) for i in definition.size]
         title = definition.title or self.context.getApplicationName()
@@ -255,7 +257,8 @@ class GLFWWindowSystem(WindowSystem):
                 break
         if not window:
             glfw.terminate()
-            raise RuntimeError("Failed to create GLFW window")
+            raise DeviceUnavailable(
+                "Failed to create a GLFW window for api=%r" % (str(definition.api),))
         self.window = window
         # Whatever held the thread is let go of first: a thread another window
         # system's context is holding is refused.  See

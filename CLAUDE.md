@@ -560,6 +560,12 @@ OpenGLContext/
 │   │                 # create_target, window_target ... calls on the current backend
 │   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,
 │                     # UniformBuffer and make_buffer, sampler units, foreign uniforms
+├── render/           # What the engine calls to draw, with no graphics API imported
+│   └── api.py        # The registry of graphics APIs (plugins.RenderAPI, group
+│                     # openglcontext.renderapis): names, for_api, default_api, the
+│                     # one reader of OPENGLCONTEXT_API -- docs/renderapi.rst#renderapi-registry
+├── backends/         # One package per graphics API (gl, gles, webgpu) and the
+│                     # code they share (common); registered in render/api.py
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes
@@ -1072,6 +1078,16 @@ regression). The finest level (0, close up) matches the pre-LOD tessellation.
 ```bash
 export OPENGLCONTEXT_LOD=off
 ```
+
+### OPENGLCONTEXT_API
+
+Names the graphics API a context draws with where its definition's `api` names none:
+`gl` (default), `gles`, `webgpu`, or an API a package registers
+(`OpenGLContext.render.api.names()`). `OpenGLContext.render.api.default_api()` is the
+one reader: it is read at the first ask, either case is accepted, a value that names
+no registered API is logged once and `gl` is used, and `renderoptions.set_env` is the
+call that makes it read again. `OPENGLCONTEXT_BACKEND` names a window system, not an
+API. See [docs/rendering-apis.rst](docs/rendering-apis.rst).
 
 ### OPENGLCONTEXT_BACKEND
 

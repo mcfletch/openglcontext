@@ -12,6 +12,19 @@ Method:
 
 Result: no high-severity defect. 21 findings in Part A (8 medium, 13 low). The structural problems are in Part B: the API set is closed to third parties, there are two device interfaces with one implementer, and the GL-family protocols state no contracts.
 
+## Landed on branch api-registry
+
+P1 action 1 (registry), P2 action 8, and A1 to A9 and A14, in `f81ea290`, `4dabd289`, `3fc195dc`, `8a865496`, `2c5eca7a`, `af56d2c0`.
+
+- A1, A2: `render.api.default_api()` is the one reader of `OPENGLCONTEXT_API`, read once through `renderoptions.env_once`; `set_env` forgets it.
+- A3: `Context.chooseBackend` removed; `context.backend` is `render.api.for_api(definition.api)`.
+- A4: `for_api` raises `DeviceUnavailable` with the registration's install text.
+- A5, A6, A7: `windowsystem.choose(api=...)`, the API's window-system mapping applied after the definition and the environment are read, a hint when a window-system name is an API.
+- A8: `DeviceUnavailable` from a backend reaches the caller of `detect()`; no context is a debug record. `WebGPUBackend.read_driver` still raises; a report built from device limits is open.
+- A9: `Backend.drives_current_context`, the lifecycle calls and `drawing_pass`; the string tests in `Context`, `current_gl`, `renderpass`, `skinning` and `gpuskeleton` removed. `testing/glcontext.py::api_unavailable`, `tools/gl_surface.py::API_BACKENDS` and `BACKEND_IMPORTERS` still name the three APIs.
+- A14: wgpu 0.33 names no device in a loss record and `GPUDevice._get_lost_async` is not implemented, so the record cannot be attributed from the log. With several devices open each suspects the loss and settles it with a call of its own.
+- P2 action 8: `APIUnavailable`, `ContextDefinition.apiFallback`, one validating function for the field and the variable.
+
 ## Part A: low-level findings
 
 Line numbers are at 0815c880.

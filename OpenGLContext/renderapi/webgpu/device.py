@@ -657,9 +657,10 @@ class _LossWatch(logging.Handler):
     """Reads wgpu's log for the loss of a device, which wgpu-py reports in no other way.
 
     wgpu-py's native backend logs ``DEVICE LOST!`` on its ``wgpu`` logger and then a record that holds the reason and the
-    driver's message, from the thread that reached the driver.  Neither record names the device, so every open device is
-    told.  A process has one device in nearly every case, and a device told wrongly is replaced by the window system
-    with another made from the same adapter choice.
+    driver's message, from the thread that reached the driver.  Neither record names the device.  Where one device is
+    open it is the one lost.  Where several are open each is told to suspect a loss
+    (:meth:`WebGPUDevice.suspect_lost`), and checks with a call of its own on its next use, so a device the driver did not
+    take is not marked lost by another's record.  The handler makes no call into wgpu: it runs inside wgpu's callback.
     """
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -677,7 +678,10 @@ class _LossWatch(logging.Handler):
         with _OPEN_LOCK:
             devices = list(_OPEN)
         for device in devices:
-            device.note_lost(reason)
+            if len(devices) == 1:
+                device.note_lost(reason)
+            else:
+                device.suspect_lost(reason)
 
 
 def _watch_for_loss() -> None:
@@ -726,6 +730,7 @@ class WebGPUDevice(rhi.Device):
         self.opengl = _info(adapter, 'backend_type') in _GL_BACKENDS
         self.depth_texel_reads = not self.opengl
         self._open = True
+        self._suspected: Optional[str] = None
         _watch_for_loss()
         with _OPEN_LOCK:
             _OPEN.add(self)
@@ -758,10 +763,41 @@ class WebGPUDevice(rhi.Device):
         return self._renderable[format]
 
     def _alive(self) -> None:
+        if self._suspected is not None:
+            self.settle_loss()
         if not self._open:
             raise rhi.DeviceClosed('the WebGPU device %s has been closed' % (self.description,))
         if self.lost is not None:
             raise rhi.DeviceClosed('the WebGPU device %s was lost: %s' % (self.description, self.lost))
+
+    def suspect_lost(self, reason: str) -> None:
+        """Record that wgpu logged a loss that may be this device's: the next use of the device finds out (:meth:`settle_loss`)."""
+        if self._open and self.lost is None:
+            self._suspected = reason
+
+    def settle_loss(self) -> None:
+        """Decide a suspected loss with a call on this device: one that fails saying the device is lost marks it lost.
+
+        A device whose call succeeds is not the one lost, and goes on.
+        """
+        reason, self._suspected = self._suspected, None
+        if reason is None or not self._open or self.lost is not None:
+            return
+        try:
+            self._probe()
+        except Exception as err:  # noqa: BLE001 wgpu raises its own error types; the text says whether the device is gone
+            if 'lost' in str(err).lower():
+                self.note_lost(reason)
+            else:
+                log.debug('probing %s after a reported loss failed: %s', self.description, err)
+
+    def _probe(self) -> None:
+        """A call that fails on a lost device: make a small buffer, write it and give it back."""
+        buffer = self.wgpu.create_buffer(size=4, usage=_wgpu().BufferUsage.COPY_DST)
+        try:
+            self.wgpu.queue.write_buffer(buffer, 0, b'\0\0\0\0')
+        finally:
+            buffer.destroy()
 
     def note_lost(self, reason: str) -> None:
         """Record that the driver took the device away; every call on it then raises :class:`~OpenGLContext.renderapi.rhi.DeviceClosed`.
@@ -1061,6 +1097,8 @@ class WebGPUDevice(rhi.Device):
     @property
     def usable(self) -> bool:
         """Whether the device is open and has not been lost, which is where a wait on one of its promises returns."""
+        if self._suspected is not None:
+            self.settle_loss()
         return self._open and self.lost is None
 
     def pool_readback(self, buffer: Any) -> None:

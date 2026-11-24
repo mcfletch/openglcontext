@@ -5,6 +5,7 @@ import pytest
 from OpenGLContext import backends
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import DeviceUnavailable
@@ -15,9 +16,9 @@ from OpenGLContext.testing.scenes import scene_context
 class TestChoosingTheBackend:
     @pytest.mark.parametrize('api', ['gl', 'gles', 'webgpu'])
     def test_each_api_of_a_definition_has_its_backend(self, api):
-        backend = Context.chooseBackend(ContextDefinition(api=api))
+        backend = backends.for_api(str(ContextDefinition(api=api).api))
         assert backend.api == api
-        assert backend is backends.for_api(api)
+        assert backend is render_api.for_api(api)
 
     def test_the_webgpu_backend_names_no_driver_report(self):
         with pytest.raises(DeviceUnavailable, match='WebGPU'):
@@ -65,7 +66,7 @@ class TestAContext:
         require('webgpu')
         with scene_context([], api='webgpu') as context:
             assert context.backend is backends.for_api('webgpu')
-            with pytest.raises(DeviceUnavailable, match='WebGPU'):
+            with pytest.raises(DeviceUnavailable, match='webgpu'):
                 assert context.capabilities
 
     @pytest.mark.parametrize('api', ['gl', 'gles', 'webgpu'])

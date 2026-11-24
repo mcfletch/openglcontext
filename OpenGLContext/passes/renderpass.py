@@ -159,9 +159,9 @@ def webgpu_pass( context: Any ) -> Any:
 
 class _defaultRenderPasses( object ):
     def __call__( self, context: Any ) -> Any:
-        if context.contextDefinition.api == 'webgpu':
-            # No GL context: the pass is kept on the context, not under a GL key.
-            return webgpu_pass( context )( context )
+        if not context.backend.drives_current_context:
+            # No GL context: the backend holds the pass, not the GL-keyed cache.
+            return context.backend.drawing_pass( context )( context )
         sg = context.getSceneGraph()
 
         def build() -> Any:

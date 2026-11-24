@@ -1,6 +1,7 @@
 """Which API a context is made for, and what that allows.
 
-``ContextDefinition.api`` names the graphics API a context draws with:
+``ContextDefinition.api`` names the graphics API a context draws with, one of
+those :mod:`OpenGLContext.render.api` registers.  The engine's own:
 
 ``gl``
     Desktop OpenGL, core or compatibility profile.  The default.
@@ -15,27 +16,24 @@
     :class:`~OpenGLContext.passes.webgpupass.WebGPUPass`.  It has no
     compatibility profile either.
 
-The window system makes the context, and not every toolkit can make an ES one;
-:func:`require_window_system` says which.
+The window system makes the context, and a window system says which APIs it
+makes contexts for (:attr:`~OpenGLContext.windowsystem.WindowSystem.apis`);
+:func:`require_window_system` checks the pair.
 """
 from __future__ import annotations
 
 from typing import Any
 
+from OpenGLContext.render import api as render_api
+
 __all__ = [
-    'APIS',
     'ES_FLOOR',
     'ES_CEILING',
-    'ES_WINDOW_SYSTEMS',
-    'WEBGPU_WINDOW_SYSTEMS',
     'es_versions',
     'explain_import_failure',
     'require_window_system',
     'settle',
 ]
-
-#: The APIs a definition may name.
-APIS: tuple[str, ...] = ('gl', 'gles', 'webgpu')
 
 #: The oldest and newest ES versions the engine asks for.  3.0 has the
 #: framebuffer, instancing, uniform-buffer and immutable-storage calls the
@@ -43,44 +41,20 @@ APIS: tuple[str, ...] = ('gl', 'gles', 'webgpu')
 ES_FLOOR: tuple[int, int] = (3, 0)
 ES_CEILING: tuple[int, int] = (3, 2)
 
-#: The window systems that can make an ES context: EGL gives one directly, and
-#: GLFW asks EGL for it.
-ES_WINDOW_SYSTEMS = frozenset(['egl', 'glfw'])
-
-#: The window systems that can make a WebGPU context.  The GL toolkits make GL
-#: contexts and nothing else, so WebGPU has window systems of its own: ``webgpu``
-#: draws offscreen and ``webgpu-glfw`` presents into a GLFW window.
-WEBGPU_WINDOW_SYSTEMS = frozenset(['webgpu', 'webgpu-glfw'])
-
-#: The windowless defaults, which ``api='webgpu'`` takes the place of where a
-#: context class pinned one (``EGLContext`` pins ``egl``).
-_GL_OFFSCREEN = frozenset(['', 'egl', 'wgl', 'offscreen'])
-
-
-#: What an API needs installed, said where a window system for it will not import.
-_INSTALL = {
-    'gles': (
-        "api='gles' draws through EGL, which needs the platform's EGL and OpenGL ES "
-        'libraries (libEGL and libGLESv2, from Mesa or the GPU driver) and the '
-        'OpenGL.EGL binding'),
-    'webgpu': (
-        "api='webgpu' needs the wgpu package: pip install OpenGLContext[webgpu]"),
-}
-
 
 def explain_import_failure(api: str, error: Any) -> Any:
     """``error``, a window system that will not import, with what ``api`` needs added.
 
     Returns a :class:`~OpenGLContext.windowsystem.WindowSystemImportFailed` whose
-    message is the original followed by the install instruction for ``api``;
-    ``gl`` has none and returns ``error`` itself.
+    message is the original followed by the install instruction the API
+    registered with; an API with none returns ``error`` itself.
     """
     from OpenGLContext.windowsystem import WindowSystemImportFailed
 
-    needs = _INSTALL.get(api)
-    if needs is None or not isinstance(error, WindowSystemImportFailed):
+    plugin = render_api.registration(api) if api in render_api.names() else None
+    if plugin is None or not plugin.install or not isinstance(error, WindowSystemImportFailed):
         return error
-    return WindowSystemImportFailed('%s. %s' % (error, needs))
+    return WindowSystemImportFailed('%s. %s' % (error, plugin.install))
 
 
 def es_versions(requested: Any) -> list[tuple[int, int]]:
@@ -104,42 +78,41 @@ def settle(definition: Any, profile_named: bool = False) -> None:
 
     ``profile_named`` says the caller chose the profile, rather than it being
     the environment's default.  Raises :class:`ValueError` for an API that is
-    not in :data:`APIS`, and for ``gles`` or ``webgpu`` with the compatibility
-    profile named.  Both take the core profile, since they have no other.  A
-    ``webgpu`` definition that names no window system, or the windowless GL
-    default a context class pinned, takes the ``webgpu`` window system; one that
-    names ``glfw`` takes ``webgpu-glfw``, which presents into a GLFW window.
+    not registered, and for the compatibility profile named with an API that
+    has none, for ``api`` and for each of ``apiFallback``.  The definition's ``api``
+    and ``apiFallback`` are put in the registered spelling, which is lower case.
+    An API without a compatibility profile takes the core profile.  The window system is not settled here:
+    :meth:`~OpenGLContext.context.Context.chooseWindowSystem` reads the
+    definition, ``OPENGLCONTEXT_BACKEND`` and the API's own window systems
+    together.
     """
-    api = str(definition.api)
-    if api not in APIS:
-        raise ValueError('api %r is not one of %s' % (api, ', '.join(APIS)))
-    if api == 'gl':
-        return
+    plugin = render_api.registration(definition.api)
+    if str(definition.api) != plugin.name:
+        definition.api = plugin.name
+    fallbacks = []
+    for named in definition.apiFallback:
+        try:
+            fallbacks.append(render_api.registration(named))
+        except ValueError as error:
+            raise ValueError('apiFallback: %s' % (error,)) from None
+    if [str(named) for named in definition.apiFallback] != [one.name for one in fallbacks]:
+        definition.apiFallback = [one.name for one in fallbacks]
     if profile_named and definition.profile == 'compatibility':
-        raise ValueError(
-            "api=%r has no compatibility profile: it draws with shaders "
-            "only, so profile='compatibility' needs api='gl'" % (api,))
-    definition.profile = 'core'
-    if api == 'webgpu' and str(definition.windowsystem or '') in _GL_OFFSCREEN:
-        definition.windowsystem = 'webgpu'
-    elif api == 'webgpu' and str(definition.windowsystem or '') == 'glfw':
-        definition.windowsystem = 'webgpu-glfw'
+        for one in [plugin, *fallbacks]:
+            if not one.compatibility:
+                raise ValueError(
+                    "api=%r has no compatibility profile: it draws with shaders "
+                    "only, so profile='compatibility' needs api='gl'" % (one.name,))
+    if not plugin.compatibility:
+        definition.profile = 'core'
 
 
 def require_window_system(api: str, name: str) -> None:
-    """Raise :class:`~OpenGLContext.windowsystem.WindowSystemUnavailable` where ``name`` cannot make ``api`` contexts."""
-    from OpenGLContext.windowsystem import WindowSystemUnavailable
+    """Raise :class:`~OpenGLContext.windowsystem.WindowSystemUnavailable` where ``name`` cannot make ``api`` contexts.
 
-    if api == 'gles' and name not in ES_WINDOW_SYSTEMS:
-        raise WindowSystemUnavailable(
-            "The %r window system cannot make an OpenGL ES context (api='gles'); "
-            "the window systems that can: %s"
-            % (name, ', '.join(sorted(ES_WINDOW_SYSTEMS))))
-    if api == 'webgpu' and name not in WEBGPU_WINDOW_SYSTEMS:
-        raise WindowSystemUnavailable(
-            "The %r window system cannot make a WebGPU context (api='webgpu'); "
-            "the window systems that can: %s"
-            % (name, ', '.join(sorted(WEBGPU_WINDOW_SYSTEMS))))
-    if api == 'gl' and name in WEBGPU_WINDOW_SYSTEMS:
-        raise WindowSystemUnavailable(
-            "The %r window system makes WebGPU contexts only, not api='gl'" % (name,))
+    Loads the window system ``name`` to read its
+    :attr:`~OpenGLContext.windowsystem.WindowSystem.apis`.
+    """
+    from OpenGLContext import windowsystem
+
+    windowsystem.require_serves(name, api)

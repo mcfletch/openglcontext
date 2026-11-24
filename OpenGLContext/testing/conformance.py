@@ -47,8 +47,7 @@ from typing import Any, Optional
 import numpy as np
 import pytest
 
-from OpenGLContext import backends, renderoptions
-from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import api as render_api, backend as render_backend
 from OpenGLContext.render.backend import GLFamilyBackend
 from OpenGLContext.render.capabilities import FEATURES, DriverReport, RenderCapabilities
 from OpenGLContext.render.device import (
@@ -89,7 +88,7 @@ _FAMILY_SIGNS = ('create_buffer', 'create_program', 'create_target', 'draw_array
 
 def registered_apis() -> tuple[str, ...]:
     """The names of the graphics APIs a context definition accepts: ``gl``, ``gles``, ``webgpu`` and any added to the registry."""
-    return tuple(renderoptions.CHOICES['api'])
+    return render_api.names()
 
 
 def protocol_methods(protocol: type) -> dict[str, inspect.Signature]:
@@ -157,7 +156,7 @@ def open_target(api: str) -> Iterator[ConformanceTarget]:
         if reason:
             pytest.skip(reason)
         with webgpu_device() as device:
-            yield ConformanceTarget(api, backends.for_api(api), device, webgpu_device)
+            yield ConformanceTarget(api, render_api.for_api(api), device, webgpu_device)
         return
     reason = api_unavailable(api)
     if reason:

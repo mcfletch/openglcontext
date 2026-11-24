@@ -72,10 +72,12 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
     root (a loaded document), drawn as it is so that its nodes keep the
     document their urls are resolved against. ``size`` is the window's in
     pixels; ``definition`` names further
-    :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields.
+    :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields.  A context of an API with
+    window systems of its own opens that API's offscreen one unless ``windowsystem`` says otherwise.
     Raises :class:`~OpenGLContext.testing.glcontext.GLUnavailable` where no
     core-profile context can be made here.
     """
+    from OpenGLContext.render import api as render_api
     from OpenGLContext.testing.glcontext import GLUnavailable, api_unavailable
     settings = dict(SCENE_ENVIRONMENT)
     settings.update(environment or {})
@@ -85,6 +87,11 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
             settings.get('OPENGLCONTEXT_PROFILE', 'core'))
         if refused:
             raise GLUnavailable(refused)
+        # An API with window systems of its own draws offscreen here: the run's
+        # OPENGLCONTEXT_BACKEND names the GL toolkit the test windows open on.
+        offscreen = render_api.registration(definition.get('api', render_api.default_api())).windowsystem
+        if offscreen:
+            definition.setdefault('windowsystem', offscreen)
         from OpenGLContext import testingcontext
         from OpenGLContext.contextdefinition import ContextDefinition
         from OpenGLContext.scenegraph import basenodes

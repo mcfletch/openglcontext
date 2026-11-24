@@ -45,7 +45,7 @@ import numpy as np
 from OpenGLContext.render import programs, resources
 from OpenGLContext.render.programs import MemoryBarrier
 from OpenGLContext.render.device import BufferHint, BufferUsage
-from OpenGLContext.scenegraph.skinning import RangedPalette, api_of, ranges_for
+from OpenGLContext.scenegraph.skinning import RangedPalette, device_backend, ranges_for
 
 log = logging.getLogger(__name__)
 
@@ -133,9 +133,10 @@ def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[
     """
     if not compute_skeleton_is_enabled():
         return None
-    if api_of(mode) == 'webgpu':
-        from OpenGLContext.character.webgpuskeleton import WebGPUSkeleton
-        return WebGPUSkeleton.for_context(mode, parents, joints)
+    backend = device_backend(mode)
+    if backend is not None:
+        make = getattr(backend, 'gpu_skeleton', None)
+        return None if make is None else make(mode, parents, joints)
     if not compute_is_available():
         return None
     palette = ranges_for(mode)

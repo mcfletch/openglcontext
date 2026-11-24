@@ -75,6 +75,7 @@ from typing import Any, Literal, Optional, get_args
 import pytest
 
 from OpenGLContext import renderoptions
+from OpenGLContext.render import api as render_api
 from OpenGLContext.testing import drivercull, gl_env, glfwteardown
 from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl, refusal_message
 
@@ -396,8 +397,7 @@ def pytest_configure(config: Any) -> None:
     if forbidding:
         config._desktop_gl_guard = forbid_desktop_gl()
     # A run on OpenGL ES answers the suite's RGB pixel reads, which ES refuses.
-    elif renderoptions.env_choice(
-            'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl') == 'gles':
+    elif render_api.default_api() == 'gles':
         from OpenGLContext.testing import esreadback
         esreadback.install()
     # A handler that raises fails the test that runs it, rather than being logged.

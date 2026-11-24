@@ -85,6 +85,10 @@ class WindowSystem(abc.ABC):
     #: True where ``glutInit`` has been called, so GLUT's bitmap fonts can be
     #: drawn: a GLUT call without GLUT set up ends the process.
     providesGLUT: ClassVar[bool] = False
+    #: The graphics APIs a context here can be made for, by the names
+    #: :mod:`OpenGLContext.render.api` registers them under.  A window
+    #: system serves desktop OpenGL unless it says otherwise.
+    apis: ClassVar[frozenset[str]] = frozenset(['gl'])
     #: True where nothing is on screen and nothing delivers input: the loop
     #: draws :attr:`~OpenGLContext.context.Context.frameCount` frames and
     #: returns.

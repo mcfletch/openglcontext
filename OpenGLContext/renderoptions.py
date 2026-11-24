@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Optional
 
@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 __all__ = ['hidden_window', 'fullscreen_window',
            'definition', 'flag', 'choice', 'number', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
-           'env_choice_once', 'env_text_once', 'reset_env_cache', 'set_env',
+           'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
            'default_env', 'environment', 'rendering_settings',
            'clean_environment', 'is_render_configuration', 'CHOICES', 'LABELS',
            'CONFIGURATION_PREFIXES', 'ENVIRONMENT']
@@ -208,7 +208,6 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'ibl': ('auto', 'full', 'analytic', 'off'),
     'transmission': ('auto', 'full', 'blend', 'off'),
     'profile': ('compatibility', 'core'),
-    'api': ('gl', 'gles', 'webgpu'),
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
@@ -224,7 +223,6 @@ LABELS: dict[str, tuple[str, ...]] = {
     'ibl': ('Automatic', 'Full probe', 'Analytic', 'Off'),
     'transmission': ('Automatic', 'Refractive', 'Blended', 'Off'),
     'profile': ('Compatibility', 'Core'),
-    'api': ('OpenGL', 'OpenGL ES', 'WebGPU'),
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
@@ -338,6 +336,18 @@ def reset_env_cache() -> None:
     it.
     """
     _ENV_CACHE.clear()
+
+
+def env_once(name: str, read: Callable[[], Any]) -> Any:
+    """What ``read()`` answered the first time ``name`` was asked, and the same answer after.
+
+    For a setting whose parsing is not one of the ``_once`` forms below.  The
+    answer is forgotten by :func:`set_env` of ``name`` and by
+    :func:`reset_env_cache`.
+    """
+    if name not in _ENV_CACHE:
+        _ENV_CACHE[name] = read()
+    return _ENV_CACHE[name]
 
 
 def env_flag_once(name: str, default: bool) -> bool:

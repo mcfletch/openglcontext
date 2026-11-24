@@ -36,7 +36,7 @@ from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, 
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 __all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
-           'RangedPalette', 'api_of', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
+           'RangedPalette', 'device_backend', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
 
 #: Floats per joint matrix in the palette (four RGBA32F texels).
 MATRIX_FLOATS = 16
@@ -239,10 +239,13 @@ def _palette_owner(mesh: Any) -> Any:
     return mesh
 
 
-def api_of(mode: Any) -> str:
-    """The graphics API of the context ``mode`` is, or belongs to: ``'gl'``, ``'gles'`` or ``'webgpu'``."""
+def device_backend(mode: Any) -> Any:
+    """The backend of the context ``mode`` is, or belongs to, where that API draws through a device; None for a call-driven API or a ``mode`` with no context."""
     target = getattr(mode, 'context', None) or mode
-    return str(getattr(getattr(target, 'contextDefinition', None), 'api', 'gl'))
+    backend = getattr(target, 'backend', None)
+    if backend is None or backend.drives_current_context:
+        return None
+    return backend
 
 
 def palette_for(mode: Any) -> Optional[JointPalette]:
@@ -289,12 +292,11 @@ def ranges_for(mode: Any) -> Optional[RangedPalette]:
     On WebGPU the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the pass keeps; on GL
     :func:`palette_for`.
     """
-    target = getattr(mode, 'context', None) or mode
-    if getattr(getattr(target, 'contextDefinition', None), 'api', 'gl') == 'webgpu':
-        existing = getattr(target, '_webgpuPass', None)
-        if existing is None:
-            from OpenGLContext.passes.renderpass import webgpu_pass
-            existing = webgpu_pass(target)
-        palette: RangedPalette = existing.skin_palette()
+    backend = device_backend(mode)
+    if backend is not None:
+        target = getattr(mode, 'context', None) or mode
+        owner = backend.drawing_pass(target)
+        make = getattr(owner, 'skin_palette', None)
+        palette: Optional[RangedPalette] = make() if make is not None else None
         return palette
     return palette_for(mode)

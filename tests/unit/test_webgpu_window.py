@@ -132,29 +132,35 @@ def opened(monkeypatch):
 
 
 def test_the_window_system_is_registered_and_a_webgpu_context_that_names_glfw_takes_it():
+    from OpenGLContext.context import Context
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.renderapi import contexts
 
     assert 'webgpu-glfw' in windowsystem.registered()
     definition = ContextDefinition(api='webgpu', windowsystem='glfw')
     contexts.settle(definition)
-    assert definition.windowsystem == 'webgpu-glfw'
+    assert Context.chooseWindowSystem(definition) == 'webgpu-glfw'
     contexts.require_window_system('webgpu', 'webgpu-glfw')
     with pytest.raises(windowsystem.WindowSystemUnavailable):
         contexts.require_window_system('gl', 'webgpu-glfw')
 
 
-def test_a_webgpu_context_that_names_nothing_stays_offscreen():
+def test_a_webgpu_context_that_names_nothing_stays_offscreen(monkeypatch):
+    from OpenGLContext.context import Context
     from OpenGLContext.contextdefinition import ContextDefinition
+
+    monkeypatch.delenv('OPENGLCONTEXT_BACKEND', raising=False)
     from OpenGLContext.renderapi import contexts
 
     definition = ContextDefinition(api='webgpu')
     contexts.settle(definition)
-    assert definition.windowsystem == 'webgpu'
+    assert Context.chooseWindowSystem(definition) == 'webgpu'
 
 
 def test_an_empty_request_for_a_gl_window_never_falls_back_to_it():
-    assert 'webgpu-glfw' in windowsystem.OFFSCREEN_SYSTEMS
+    assert windowsystem.choose(
+        '', api='gl', registered=('webgpu-glfw', 'glfw'), probe=lambda name: None, systems=windowsystem.load,
+    ) == 'glfw'
 
 
 def test_the_window_is_asked_for_with_no_client_api_so_that_no_gl_context_is_made(opened):
