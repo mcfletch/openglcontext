@@ -789,7 +789,7 @@ def webgpu_device_shared() -> Iterator[Any]:
     yield from _software_device()
 
 
-@pytest.fixture(params=renderoptions.CHOICES['api'])
+@pytest.fixture(params=render_api.names())
 def conformance(request: pytest.FixtureRequest) -> Iterator[Any]:
     """A :class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn.
 
