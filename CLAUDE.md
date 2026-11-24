@@ -104,7 +104,9 @@ OpenGLContext/
 │   │                 # arithmetic, the buffer, texture, sampler, vertex array
 │   │                 # and program objects, the draw verbs and meshes, the render
 │   │                 # targets, fences and timer queries, and the pipeline state
-│   │                 # cache, over a binding the backend hands in
+│   │                 # cache, over a binding the backend hands in; and
+│   │                 # FamilyBackend (family.py), which the gl and gles backend
+│   │                 # objects subclass
 │   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
 │   │   │             # text step, compile, immediate calls, depth probe,
 │   │   │             # uniform buffers and block binding, extension lists and
@@ -712,6 +714,9 @@ OpenGLContext/
 ├── testing/          # The shipped test machinery conftest.py imports
 │   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
 │   │                 # its calls -- docs/testing.rst#audio-testing-calls
+│   ├── conformance.py  # The cases a graphics API's backend passes, one class
+│   │                 # per protocol, and the `conformance` fixture's target
+│   │                 # -- docs/testing.rst#conformance
 │   ├── esreadback.py # RGB glReadPixels answered on an ES run of the suite, for
 │   │                 # the tests that read RGB; the engine does not call it
 │   └── desktopgl.py  # The guard that refuses desktop OpenGL imports in an ES

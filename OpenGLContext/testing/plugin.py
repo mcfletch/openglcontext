@@ -23,6 +23,11 @@ different size, profile or hint. All three **skip** rather than fail where no GL
 target exists, which is what a headless runner without an offscreen platform
 should get -- see :mod:`OpenGLContext.testing.display` for what counts as one.
 
+:func:`webgpu_device` is a WebGPU device on the software adapter for one test, and
+:func:`webgpu_device_shared` one for a module.  :func:`conformance` is a
+:class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn,
+which the cases of :mod:`OpenGLContext.testing.conformance` take.
+
 The plugin also supplies the ``performance`` marker. A test that measures how
 *fast* something draws is asking about the renderer as much as about the code,
 so on a CPU rasteriser -- a CI runner with no GPU, say -- those are skipped

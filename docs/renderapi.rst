@@ -232,6 +232,26 @@ GLUT and Tk), one module each: the window systems and the swap control import th
 there and name no ``OpenGL`` package of their own. GLFW, pygame, wxPython and Qt are
 imported by their window systems directly.
 
+A GL-family backend object is a subclass of
+:class:`~OpenGLContext.backends.common.family.FamilyBackend`, which makes the delegations
+to the API's kits from the modules the subclass names: ``immediate``, ``extensions``,
+``shaders``, ``resources``, ``draws``, ``programs``, ``targets``, ``uniforms`` and
+``depthprobe``.  The subclass sets ``api`` and supplies what differs between APIs
+(``translate_shader``, ``read_state`` and ``compat`` in ``gl`` and ``gles``).
+
+Every method of the GL-family protocols carries its contract in its docstring:
+:class:`~OpenGLContext.render.resources.ResourceBackend`,
+:class:`~OpenGLContext.render.programs.ProgramBackend`,
+:class:`~OpenGLContext.render.targets.TargetBackend`,
+:class:`~OpenGLContext.render.draws.DrawBackend` and
+:class:`~OpenGLContext.render.backend.GLFamilyBackend` each open with the thread and
+context a call runs in, the exceptions it raises and what the caller and the backend
+guarantee.  A method says where ``gl`` and ``gles`` differ: ``texture_level_size`` on a name
+that is no texture raises on desktop OpenGL and answers ``(0, 0)`` on ES; ``read_depth_pixel``
+answers 1.0 on ES; ``polygon_mode`` answers False for line and point on ES;
+``create_timer_queries``, ``set_viewport_array``, ``set_fixed_function_texturing`` and
+``draw_elements_from`` raise ``DeviceUnavailable`` on ES.
+
 What a context reports and does outside a draw goes through the backend as well.
 :class:`~OpenGLContext.render.capabilities.RenderCapabilities` carries ``vendor``,
 ``renderer`` and ``version_text`` (the driver's strings), and the limits ``max_viewports``
@@ -1019,6 +1039,82 @@ through :mod:`OpenGLContext.testing.esreadback`, which answers the suite's own
 ``tests/unit/test_es_parity.py`` draws each of its scenes on desktop GL and on
 ES and compares the pictures; an error the engine logs during either render
 fails it.
+
+.. _renderapi-conformance:
+
+The conformance suite
+~~~~~~~~~~~~~~~~~~~~~
+
+:mod:`OpenGLContext.testing.conformance` holds the cases an API's backend has to
+pass: one class for each protocol, run against a real context.
+``tests/unit/test_backend_conformance.py`` subclasses each class, and the
+``conformance`` fixture of :mod:`OpenGLContext.testing.plugin` runs every case once
+for each name in ``renderoptions.CHOICES['api']`` (``gl``, ``gles`` and ``webgpu``).
+An API the machine cannot make a context or device of skips, saying why, and a case
+that belongs to the other kind of API skips with a sentence naming it.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Class
+     - What it holds the backend to
+   * - ``BackendConformance``
+     - ``api`` is a registered name, ``context_key()`` names the current context (None for a
+       device), ``read_driver()`` answers a report or raises ``DeviceUnavailable``, the capability
+       report answers a bool for every feature and positive integer limits, and every method of
+       the GL-family protocols is present with the protocol's argument names.
+   * - ``ResourceConformance``
+     - Buffers, textures and samplers are made, written, read back and deleted twice without error;
+       ``replace`` keeps the name; a write that does not fit raises ``ValueError``.
+   * - ``ProgramConformance``
+     - A program links and lists its inputs; a refused stage and a refused link raise
+       ``ProgramError`` naming the stage, the log and the source line; compute writes a
+       storage buffer.
+   * - ``TargetConformance``
+     - A pass clears and restores the framebuffer and viewport it found; the first row read is the
+       bottom row; an empty target is ``TargetIncomplete``; fences and timer queries answer or
+       raise ``DeviceUnavailable``.
+   * - ``DrawConformance``
+     - A triangle covering the target reads back red through ``draw_arrays``, an indexed mesh, a
+       multi-draw and an indirect draw; every topology draws or raises ``DeviceUnavailable``
+       naming it.
+   * - ``StateConformance``
+     - A state applied is the state reported; applying it twice changes the context once;
+       ``forget()`` makes the next ``apply`` reach the context.
+   * - ``ErrorConformance``
+     - ``api_error`` is what the binding raises; a missing feature is ``DeviceUnavailable`` and
+       a caller's mistake is ``ValueError``.
+   * - ``DeviceConformance``
+     - For an API driven through a device: its limits, a texture round trip, a triangle drawn
+       and read back, a closed device raising ``DeviceClosed``.
+
+A case that needs an optional feature carries ``@requires('compute')`` (any name of
+``capabilities.FEATURES``) and skips on a context without it.
+
+To hold a new backend to the same cases, add its name to ``CHOICES['api']`` so the fixture
+makes it, make ``open_target`` in :mod:`~OpenGLContext.testing.conformance` open its context
+or device, and subclass the classes in a test module:
+
+.. code-block:: python
+
+   from OpenGLContext.testing import conformance
+
+   class TestResources(conformance.ResourceConformance): pass
+   class TestPrograms(conformance.ProgramConformance): pass
+
+A backend of the GL family passes the protocol cases as they stand.  A backend driven
+through a device passes ``BackendConformance`` and ``DeviceConformance``, and adds to
+``DeviceConformance.shaders``, under its API name, a shader with a vertex entry ``vs`` and a
+fragment entry ``fs`` in its own shading language that draws the covering triangle in red.
+
+WebGPU tests take a device from the ``webgpu_device`` fixture, a new device on the software
+adapter for each test, or ``webgpu_device_shared``, one for each module for tests that only
+read from it.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another adapter.  Both skip where the
+machine has none.
+
+``tests/unit/test_webgpu_glfw_real_window.py`` opens a real GLFW window and presents to it
+through wgpu's surface.  It runs with ``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display
+server and a Vulkan driver that presents to it; the module's docstring lists the needs.
 
 ``tests/unit/test_gles_without_desktop_gl.py`` draws and picks in an ES process
 that refuses every import of desktop OpenGL, and ``@pytest.mark.no_desktop_gl``
