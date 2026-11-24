@@ -525,6 +525,8 @@ toolkit's own methods are in its namespace.
 answers ``Context`` for the tutorials, and ``getInteractive(name)`` the class
 pinned to that window system.
 
+.. _writing-a-window-system:
+
 Writing a window system
 ~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -143,6 +143,11 @@ The packages inside OpenGLContext
        shaders["shaders · resources"]:2
        contentpacks["contentpacks"]:1
 
+       render["render"]:2
+       backends["backends"]:2
+       renderapi["renderapi"]:2
+       windowsystem["windowsystem"]:2
+
        context["context"]:3
        events["events"]:2
        resources["contextresources"]:3
@@ -222,11 +227,16 @@ simulation packages update.
        ``render.targets``. The fixed-function pipeline the nodes' legacy branches draw
        with is ``render.compat``, implemented by the ``compat`` package of the desktop
        backend and by no other.
-     - :doc:`Rendering APIs <renderapi>`, :doc:`Core vs. Compatibility Contexts <profiles>`
+       ``render.api`` registers the graphics APIs by name; a distribution adds one
+       through the ``openglcontext.renderapis`` entry-point group.
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Choosing a Graphics API <rendering-apis>`,
+       :doc:`Adding a Graphics API <adding-a-graphics-api>`,
+       :doc:`Core vs. Compatibility Contexts <profiles>`
    * - ``renderapi``
      - The ``api`` field's values and the window systems that make each API's
        contexts, and the WebGPU device (``webgpu/``).
-     - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`,
+       :doc:`Adding a Graphics API <adding-a-graphics-api>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,
        ``Character``, ``Joint``, events, queries, materials, collision and

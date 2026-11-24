@@ -36,6 +36,56 @@ WebGPU (``webgpu``)
    program that is limited by the time Python spends issuing draw calls: a
    frame costs less CPU time on WebGPU (:ref:`rendering-apis-speed`).
 
+.. _rendering-apis-layers:
+
+The layers
+----------
+
+The scenegraph and the render passes are written once. They draw through the
+protocols of ``OpenGLContext.render``, which import no graphics API, and the
+context's backend answers them. A backend is the code of one API: the ``gl``,
+``gles`` and ``webgpu`` packages of ``OpenGLContext.backends`` each import their
+own binding, and ``common`` holds the pure Python that ``gl`` and ``gles`` share.
+A window system makes the surface and the device or context the API draws into.
+
+.. mermaid::
+
+   flowchart TB
+       app["Application, demos, games"]
+       sg["Scenegraph and render passes<br/>scenegraph/, passes/"]
+       ctx["Context<br/>context.backend, context.windowsystem"]
+       render["render/<br/>protocols, enums, RenderCapabilities,<br/>Backend, Activation, the api registry"]
+       subgraph backends["backends/"]
+           common["common/<br/>kits for the GL family, no API import"]
+           gl["gl/<br/>imports OpenGL.GL"]
+           gles["gles/<br/>imports OpenGL.GLES3"]
+           wgpub["webgpu/<br/>backend object, draws, pipelines, targets"]
+           windowing["windowing/<br/>EGL, GLX, WGL, CGL, GLUT, Tk"]
+       end
+       rapi["renderapi/webgpu/<br/>WebGPUDevice, imports wgpu"]
+       ws["windowsystem/<br/>glfw, glut, pygame, tk, wx, egl, wgl,<br/>webgpu, webgpu-glfw"]
+       driver["Drivers<br/>OpenGL, OpenGL ES, Vulkan, Metal, Direct3D 12"]
+       app --> sg
+       app --> ctx
+       sg --> render
+       ctx --> render
+       ctx --> ws
+       render -. "current(), for_api()" .-> backends
+       sg -. "WebGPU pass modules" .-> wgpub
+       gl --> common
+       gles --> common
+       gl --> driver
+       gles --> driver
+       ws --> windowing
+       windowing --> driver
+       ws --> rapi
+       rapi --> driver
+
+An API outside the engine fills the same places from its own distribution: its
+backend class and its window system, registered by name
+(:ref:`rendering-apis-registering`). :doc:`adding-a-graphics-api` lists what
+each part contains.
+
 Installing
 ----------
 
@@ -101,6 +151,39 @@ A command of your own adds the option from :mod:`OpenGLContext.apioption`:
 ``add_api_argument(parser)`` declares it, ``apply_api(options.api)`` makes it
 the API of the process, and ``definition_fields(options.api)`` gives the fields
 to open the window with.
+
+.. _rendering-apis-selection-flow:
+
+From the settings to a context, in the order the engine takes them:
+
+.. mermaid::
+
+   flowchart TD
+       cli["--api on a command line:<br/>apply_api() sets OPENGLCONTEXT_API,<br/>definition_fields() sets api"]
+       start["Context(definition)"] --> field{"definition.api given?"}
+       cli -.-> field
+       field -->|yes| name["api name"]
+       field -->|no| env{"OPENGLCONTEXT_API names<br/>a registered API?"}
+       env -->|yes| name
+       env -->|no| gl["gl"]
+       gl --> name
+       name --> settle["settle(): the name is in the registry,<br/>core profile unless the API has a compatibility profile"]
+       settle -->|"not registered"| verr["ValueError"]
+       settle --> backend["for_api(name): import the backend package"]
+       backend -->|"will not import"| dun["DeviceUnavailable<br/>with the install text"]
+       backend --> act["Activation(backend).enter()"]
+       act --> choose["chooseWindowSystem(): definition.windowsystem,<br/>OPENGLCONTEXT_BACKEND, the API's own window system,<br/>defaultcontext.txt, else the first that<br/>imports and lists the API"]
+       choose --> serves{"window system lists<br/>the API in apis?"}
+       serves -->|no| wun["WindowSystemUnavailable"]
+       serves -->|yes| open["WindowSystem.open(definition)"]
+       open -->|"no context or device"| aun["APIUnavailable"]
+       open -->|opened| ready["context.backend, context.windowsystem"]
+       dun --> fb{"apiFallback<br/>has another?"}
+       wun --> fb
+       aun --> fb
+       fb -->|yes| nextname["definition.api = the next name"]
+       nextname --> settle
+       fb -->|no| fail["the error raised, or one APIUnavailable<br/>giving each reason where apiFallback is set"]
 
 The API and the window system are separate choices. The window system supplies
 the surface and the API draws into it:
@@ -197,7 +280,7 @@ where the package registers in code at import, which an entry point cannot carry
 
    RenderAPI(
        'vulkan', 'oglc_vulkan.VulkanBackend',
-       install='pip install oglc-vulkan',
+       install='pip install openglcontext-vulkan',
        windowsystem='vulkan',                 # opened where nothing else is named
        windowsystems={'glfw': 'vulkan-glfw'}, # opened for a GL toolkit the definition names
    )
@@ -211,7 +294,8 @@ draws through calls on the context current on the thread, as OpenGL does; False 
 a device-driven API), the four context lifecycle calls (``context_key``,
 ``bind_context``, ``release_current_context``, ``forget_context``), ``read_driver``
 and ``drawing_pass(context)``, the pass that draws a frame of a device-driven
-context. :doc:`renderapi` has the reference.
+context. :doc:`renderapi` has the reference, and :doc:`adding-a-graphics-api`
+walks through a complete example.
 
 What each API draws
 -------------------

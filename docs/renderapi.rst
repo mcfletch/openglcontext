@@ -12,7 +12,8 @@ are the same source for the OpenGL APIs. A device description says what the
 driver can do, a shader dialect rewrites the shader text for the driver that
 compiles it, and a few helpers make the calls that desktop GL and ES spell
 differently. This page is the engineering reference; :doc:`rendering-apis`
-says when to choose which API, how to install and select it, and how fast each is.
+says when to choose which API, how to install and select it, and how fast each is,
+and :doc:`adding-a-graphics-api` is the guide to writing a backend for another.
 
 Choosing an API
 ---------------
@@ -91,6 +92,21 @@ imported and made at the first ask; ``DeviceUnavailable`` carrying ``install`` w
 the import fails), ``made()``, ``default_api()`` and ``environment_api()`` (the one
 reader of ``OPENGLCONTEXT_API``, read once), and ``forget(name)``. ``render.backend.current()``
 and ``context.backend`` answer a backend from it; ``backends.for_api`` is the same function.
+
+.. mermaid::
+
+   flowchart LR
+       init["import OpenGLContext<br/>OpenGLContext/__init__.py"] -->|"RenderAPI(name, path, keywords)"| reg[("plugins.RenderAPI.registry")]
+       pkg["a package the application imports,<br/>which calls RenderAPI(...)"] -->|"RenderAPI(name, path, keywords)"| reg
+       eps["installed distributions' metadata:<br/>group openglcontext.renderapis,<br/>name = package.module:Class"] -->|"first call of names():<br/>plugins.discover(), no import"| reg
+       reg --> names["render.api.names()"]
+       names --> uses["ContextDefinition.api, OPENGLCONTEXT_API,<br/>--api choices, settle()"]
+       reg --> forapi["render.api.for_api(name)"]
+       forapi -->|"first ask: importByName(path), then the class called"| backend["the one Backend object<br/>kept in render.api._BACKENDS"]
+       forapi -->|"ImportError"| dun["DeviceUnavailable<br/>with RenderAPI.install"]
+
+A name registered twice keeps its first registration, so a package that registers in code
+before the first ``names()`` call decides what the entry point of the same name carries.
 
 A backend object provides ``api``, ``drives_current_context``, ``context_key()``,
 ``read_driver()``, ``bind_context(handle)``, ``release_current_context()``,
@@ -444,6 +460,278 @@ The GL and ES render passes draw through the ``render`` protocols for programs, 
 state and targets, which take this module's enums and descriptions and which the ``gl`` and ``gles``
 backends implement; they do not implement ``Device``, whose frame-and-encoder model is the
 explicit APIs'.
+
+.. _renderapi-frame-flow:
+
+A frame on each API
+~~~~~~~~~~~~~~~~~~~
+
+``Context.OnDraw`` runs the event cascade, makes the context current and calls
+``context.renderPasses(context)``. For a GL-family API that is the engine's
+``FlatPass``, cached under the current GL context; the pass draws through the
+``render`` protocols, which reach the backend through ``current_gl()``. For a
+device-driven API it is the pass the backend holds, ``backend.drawing_pass(context)``,
+which records a frame on the window system's device. Both passes end by calling
+``context.presentFrame()``, which takes a pending screenshot and calls the window
+system's ``swap()``.
+
+.. mermaid::
+
+   sequenceDiagram
+       participant L as Main loop
+       participant C as Context
+       participant W as WindowSystem
+       participant P as FlatPass (passes/)
+       participant R as render.* protocols
+       participant B as GLBackend or GLESBackend
+       L->>C: OnDraw(force)
+       C->>C: DoEventCascade()
+       C->>W: setCurrent(): makeCurrent()
+       W-->>C: the context handle
+       C->>C: activation.enter()
+       C->>B: bind_context(handle)
+       C->>P: renderPasses(context), the pass cached under the GL context key
+       P->>R: draws, state, targets, programs, uniforms
+       R->>B: current_gl() answers the backend
+       B->>B: calls on the current context through its binding
+       P->>C: presentFrame()
+       C->>W: SwapBuffers() calls swap()
+       C->>C: unsetCurrent()
+
+A GL-family frame, as ``gl`` and ``gles`` draw it.
+
+.. mermaid::
+
+   sequenceDiagram
+       participant L as Main loop
+       participant C as Context
+       participant B as WebGPUBackend
+       participant P as WebGPUPass (passes/webgpupass.py)
+       participant W as WebGPUWindowSystem
+       participant D as WebGPUDevice
+       L->>C: OnDraw(force)
+       C->>C: DoEventCascade(), setCurrent()
+       C->>B: drawing_pass(context)
+       B-->>C: the WebGPUPass held on the context
+       C->>P: pass(context)
+       P->>W: liveDevice()
+       W-->>P: the device, a new one after a loss
+       P->>P: prepare(context), upload(device, planned)
+       P->>D: begin_frame()
+       P->>D: begin_pass(frame, ...) for shadow maps, mirrors, views, picks, bloom, overlay
+       P->>D: submit(frame)
+       P->>C: presentFrame()
+       C->>W: SwapBuffers() calls swap(), which presents to the window or leaves the frame for readFrame()
+
+A WebGPU frame. The device records every pass into one ``Frame`` and ``submit`` runs it.
+
+.. _renderapi-lifetime:
+
+Context and resource lifetime
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A backend object is made once for the process and shared by every context and thread.
+What belongs to one context lives in the context's ``Activation``: its memo tables
+(``Activation.memo(owner)``) and its pipeline state cache (``Activation.state()``). A
+thread that has no activation of its own, such as a loader thread, builds objects on
+the backend of the activation entered most recently in the process and has no memo
+table. The upload thread enters ``activation.derive()``, which has a state cache of
+its own. A context ends by telling the caches while its GL context is still current,
+then the backend, then destroying the window; the activation closes last, from any
+thread.
+
+.. mermaid::
+
+   sequenceDiagram
+       participant Ctx as Context
+       participant Act as Activation
+       participant B as Backend
+       participant T as Render thread
+       participant L as Loader thread
+       participant U as UploadThread
+       participant WS as WindowSystem
+       Ctx->>B: render.api.for_api(name), one object for the process
+       Ctx->>Act: Activation(backend), enter()
+       Ctx->>WS: open(definition)
+       T->>Act: enter() in each setCurrent()
+       Ctx->>B: bind_context(handle) in each setCurrent()
+       L->>B: render.backend.current(): no activation here, so the newest one open in the process
+       U->>Act: derive(), then enter() on the upload thread
+       Ctx->>WS: releaseWindow(): release()
+       WS->>Ctx: releaseContextResources(handle), the context still current
+       Ctx->>Ctx: contextresources.context_lost(): the caches delete their names
+       Ctx->>B: forget_context(handle)
+       WS->>WS: destroy the window and its context
+       Ctx->>Act: close() from any thread, and derived activations close with it
+       Act-->>T: current() no longer answers this backend
+
+A device-driven API has no GL context to lose. Its window system owns the device and
+closes it in ``release()``. A device the driver took away reports ``lost``, every call
+on it raises ``DeviceClosed``, and the window system's ``liveDevice()`` makes another
+and the pass starts its resources again (:ref:`device loss <webgpu-device-loss>`).
+
+.. _renderapi-components:
+
+What each backend provides
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Paths are relative to ``OpenGLContext/backends/`` unless they name another package.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 20 20 24 18
+
+   * - Role (protocol)
+     - ``gl/``
+     - ``gles/``
+     - ``webgpu/`` and ``renderapi/webgpu/``
+     - Shared, ``common/``
+   * - Backend object (``render.backend.Backend``)
+     - ``backend.py``: ``GLBackend``
+     - ``backend.py``: ``GLESBackend``
+     - ``__init__.py``: ``WebGPUBackend``
+     - ``family.py``: ``FamilyBackend``, the base of ``gl`` and ``gles``
+   * - Driver report (``read_driver``, ``DriverReport``)
+     - ``FamilyBackend.read_driver``
+     - ``FamilyBackend.read_driver``
+     - raises ``DeviceUnavailable``
+     - ``driver.py``: ``read_report``
+   * - Resources (``ResourceBackend``)
+     - ``resources.py``: ``KIT``
+     - ``resources.py``: ``KIT``
+     - ``WebGPUDevice.create_buffer``, ``create_texture``, ``create_sampler``
+     - ``resources.py``: ``ResourceKit``
+   * - Programs (``ProgramBackend``)
+     - ``programs.py``, ``shaders.py``
+     - ``programs.py``, ``shaders.py``
+     - ``pipelines.py``: a ``PipelineDescription`` from a ``PipelineState``; ``Device.create_pipeline``
+     - ``programs.py``: ``ProgramKit``
+   * - Draws (``DrawBackend``)
+     - ``draws.py``: ``KIT``
+     - ``draws.py``: ``KIT``
+     - ``draws.py``: ``PassDraws``, which records into a render pass
+     - ``draws.py``: ``DrawKit``
+   * - Targets (``TargetBackend``)
+     - ``targets.py``: ``KIT``
+     - ``targets.py``: ``KIT``
+     - ``targets.py``: ``begin_pass``; ``Frame.render_pass``
+     - ``targets.py``: ``TargetKit``
+   * - Pipeline state (``StateCache``)
+     - ``make_state_cache()``
+     - ``make_state_cache()``
+     - none: state is part of the pipeline description
+     - ``state.py``: ``GLStateCache``
+   * - Uniform blocks (``render.uniforms``)
+     - ``uniforms.py``
+     - ``uniforms.py``
+     - none: a block is a device buffer the pass writes
+     - ``uniforms.py``: ``UniformKit``
+   * - Calls that differ (``render.immediate``)
+     - ``immediate.py``
+     - ``immediate.py``
+     - none
+     - ``immediate.py``
+   * - Shader text (``render.shading``)
+     - ``dialect.py``: the text as written
+     - ``dialect.py``: ``ShaderDialect``
+     - WGSL in ``shaders/*.wgsl``, joined by ``passes/shadersource.py``
+     - ``shadertext.py``
+   * - Depth probe (``DepthProbe``)
+     - ``depthprobe.py``
+     - ``depthprobe.py``
+     - none
+     - ``depthprobe.py``
+   * - Extension lists, state tables
+     - ``extensions.py``, ``statereport.py``
+     - ``extensions.py``; ``read_state`` raises
+     - none
+     -
+   * - Fixed-function pipeline (``Compat``)
+     - ``compat/``
+     - ``compat`` raises ``DeviceUnavailable``
+     - absent
+     -
+   * - Device (``render.device.Device``)
+     - none
+     - none
+     - ``renderapi/webgpu/device.py``: ``WebGPUDevice``
+     -
+   * - Surface (``render.device.Surface``)
+     - none
+     - none
+     - ``renderapi/webgpu/surface.py``: ``WgpuSurface``
+     -
+   * - Render pass
+     - ``FlatPass`` of ``passes/``
+     - ``FlatPass`` of ``passes/``
+     - ``passes/webgpupass.py``: ``WebGPUPass``
+     -
+   * - Window systems (``WindowSystem.apis``)
+     - every one that lists ``gl``
+     - ``egl``, ``glfw``
+     - ``windowsystem/webgpu.py``, ``windowsystem/webgpuwindow.py``
+     -
+
+.. mermaid::
+
+   classDiagram
+       class Backend {
+           <<Protocol>>
+           api
+           drives_current_context
+           context_key()
+           read_driver()
+           bind_context()
+           release_current_context()
+           forget_context()
+           drawing_pass()
+       }
+       class GLFamilyBackend {
+           <<Protocol>>
+           ResourceBackend
+           ProgramBackend
+           DrawBackend
+           TargetBackend
+           api_error
+           translate_shader()
+           make_state_cache()
+       }
+       class FamilyBackend {
+           kits of backends/common
+       }
+       class GLBackend {
+           compat
+       }
+       class GLESBackend
+       class WebGPUBackend {
+           draws()
+           gpu_skeleton()
+       }
+       class Device {
+           <<abstract>>
+           create_buffer()
+           create_texture()
+           create_pipeline()
+           begin_frame()
+           submit()
+       }
+       class WebGPUDevice
+       class WindowSystem {
+           <<abstract>>
+           apis
+           open()
+           makeCurrent()
+           swap()
+       }
+       class WebGPUWindowSystem
+       Backend <|-- GLFamilyBackend
+       GLFamilyBackend <|.. FamilyBackend
+       FamilyBackend <|-- GLBackend
+       FamilyBackend <|-- GLESBackend
+       Backend <|.. WebGPUBackend
+       Device <|-- WebGPUDevice
+       WindowSystem <|-- WebGPUWindowSystem
+       WebGPUWindowSystem ..> WebGPUDevice : makes
 
 Uniform blocks
 ~~~~~~~~~~~~~~
@@ -1171,9 +1459,11 @@ that belongs to the other kind of API skips with a sentence naming it.
 A case that needs an optional feature carries ``@requires('compute')`` (any name of
 ``capabilities.FEATURES``) and skips on a context without it.
 
-To hold a new backend to the same cases, register it (:ref:`rendering-apis-registering`) so the
-fixture makes it, make ``open_target`` in :mod:`~OpenGLContext.testing.conformance` open its context
-or device, and subclass the classes in a test module:
+To hold a new backend to the same cases, register it (:ref:`rendering-apis-registering`), give
+the test module a ``conformance`` fixture that yields a ``ConformanceTarget`` for it, and
+subclass the classes in the module (:doc:`adding-a-graphics-api` has the complete fixture; for an
+API inside the engine, ``open_target`` in :mod:`~OpenGLContext.testing.conformance` opens its
+context or device instead):
 
 .. code-block:: python
 
@@ -1225,6 +1515,8 @@ pipeline of that source, since a module holds all of its entry points.  Parsing 
 which each pipeline variant would pay again.  ``ProgramDescription.label`` names the module in a
 compile error.  The lit surface's label (``passes.webgpupass.SHADER_LABEL``) gives the line each file starts at, and ``conditioned()``
 turns the lines of a branch not taken into empty lines, so the line number in a compile error is the number in that file.
+
+.. _webgpu-device-loss:
 
 Device loss: wgpu-py reports a lost device (a GPU reset, a Direct3D 12 device removal) by logging ``DEVICE LOST!`` and then the reason on its ``wgpu``
 logger.  ``WebGPUDevice`` reads that logger.  The records name no device, so each open device treats a report as a suspicion and, at its next call
