@@ -83,3 +83,18 @@ class TestTheSamplersOfTheLitSurface:
 
         assert set(webgpudevice._RAISED) == {'max-sampled-textures-per-shader-stage'}
         assert not hasattr(webgpudevice, 'STAGE_SAMPLERS')
+
+
+class TestTheBackendsDevice:
+    def test_it_is_made_on_the_adapter_asked_for(self):
+        from OpenGLContext.backends.webgpu import WebGPUBackend
+
+        reason = webgpu_unavailable()
+        if reason:
+            pytest.skip(reason)
+        made = WebGPUBackend().create_device(prefer='software')
+        try:
+            assert made.software
+        finally:
+            made.close()
+

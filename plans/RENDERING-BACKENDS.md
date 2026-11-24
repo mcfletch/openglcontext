@@ -2236,3 +2236,39 @@ frames, `OnDraw` CPU time and the wait on `glFinish` or `on_submitted_work_done_
 Run medians (CPU ms, three rounds), engine GL, WebGPU Vulkan, WebGPU OpenGL backend: no shadows 1.59 1.69 1.58, 0.79 0.82 0.80, 0.93 0.91 0.91; sun shadow 3.87 4.53 4.33, 1.77 1.76 1.76, 2.08 2.15 2.40;
 3000 points, 200 lines, five texts 3.28 3.29 2.97, 1.08 1.10 1.08, 1.22 1.30 1.22; bloom 2.43 2.50 2.49, 1.14 1.18 1.13, 1.35 1.31 1.30. GPU wait medians in the order no shadows, shadows, extras, bloom: engine GL 0.41, 2.38, 1.03, 1.31; WebGPU Vulkan 0.16, 0.66, 0.19, 0.38; WebGPU OpenGL backend 0.17, 1.73, 0.41, 0.34. The OpenGL backend costs 13 to 22% more CPU than Vulkan; engine GL costs 2.0 to 3.0
 times Vulkan, so the difference between GL and WebGPU is in the passes and not the API under them.
+
+## WebGPU review fixes (branch `fix-webgpu`, cut from `rendering-backends` at `9fd6ad9d`, 2026-11-24)
+
+The independent review of the WebGPU backend gave 14 findings. All 14 were checked against the code and all hold. The changes are in `renderapi/webgpu/`, `passes/webgpu*.py`, `windowsystem/webgpu*.py`, `ui/draw.py` (one hook) and `docs/renderapi.rst`.
+
+### What changed
+
+- Device loss: wgpu-py 0.33 reports a lost device by logging `DEVICE LOST!` and the reason on its `wgpu` logger, and `GPUDevice.lost_async` raises `NotImplementedError`. `WebGPUDevice` watches that logger (and the error text of a failed `submit`), sets `lost` and raises `DeviceClosed`. `WebGPUTargets.liveDevice()` makes a new device on the same adapter choice with new targets, surface and presenter; the pass starts its resources again, the joint palette and the overlay renderer follow, a frame that fails on a lost device is dropped, and a window system that cannot make a device closes. The records name no device, so every open device is marked.
+- Shader modules are made once for each source on a device. `create_shader_module` of the lit surface takes 7.3 ms on lavapipe and 0.0015 ms from the table. A whole lit pipeline takes 170 to 180 ms on lavapipe, so the saving there is about 4%.
+- Compile errors: `conditioned()` keeps line numbers and `SHADER_LABEL` gives the line each joined file starts at.
+- wgpu names without a public call (`promise._thread_event`, the canvas context's `_get_capabilities` and `_present_info`) are checked when the device or surface is made, and the error carries the requirement of the `webgpu` extra read from the package metadata. A queue that cannot give its timestamp period turns the GPU timers off.
+- Surface errors reach the log at warning with the exception, once for a run, and `Presenter` raises after 10 frames in a row without a texture. `vsync_for` makes wgpu-py's flag pick the mode `Presenter` chose.
+- Retention: crowd tables unused for 30 frames, the shadow memory after 30 frames without shadow maps, `NodeDrawer.node` (now weak) and `_Ground.shading` no longer keep a replaced scene alive.
+- `SkinPalette` has a free list that splits and merges and gives the end of the palette back to `used`; a collected mesh queues its range and the render thread takes it in.
+- `WebGPUPass.__init__` sets only `PERSISTENT`; `_reset_device_state` sets the rest and is what `_forget` calls. Picks in flight at a device change are answered as finding no surface.
+- Encoding flags are reset at the start of a frame and cleared in `finally`. Shadow depth arrays are kept when a frame needs fewer layers. Textures are known by a digest. A failed `submit` frees its timers. `_PickBatch.parts` is an empty tuple. The device asks for 24 sampled textures and no more samplers (13 are bound).
+
+### Cost
+
+A/B of `OnDraw` CPU against `9fd6ad9d`, 150 spheres and a floor at 320 by 180, medians of alternated runs.
+
+| scene | llvmpipe before | llvmpipe after | Radeon 8060S (RADV) before | after |
+| --- | --- | --- | --- | --- |
+| plain | 1.53 ms | 1.39 ms | 0.548 ms | 0.533 ms |
+| shadows, 2 cascades | 1.59 ms | 1.52 ms | 0.577 ms (10 runs) | 0.577 ms |
+| 16 by 16 texture on every sphere | 3.42 ms (8 runs) | 3.10 ms | 1.841 ms | 1.826 ms |
+
+The per-frame additions are one `liveDevice()` call, `CrowdRows.advance()`, `_begin_encoding()` and one counter in the shadow memory.
+
+### Left, and why
+
+- Pipelines are compiled at their first draw. A warm-up needs the set of variants a scene will draw, which only the scene knows; the first skinned, scattering, pick or wire draw still hitches by one pipeline compile.
+- `WebGPUPass` is one class of about 170 methods. Splitting it into shadows, crowds, mirrors, text and picks is a change of its own: `_reset_device_state` is where a collaborator's state would move to.
+- `backends/webgpu/resources.py` and `targets.create_target` are used by tests alone, and `rhi.Device` has WebGPU-shaped strings. Both need a decision on whether a second RHI implementation is planned.
+- The `wgpu` upper bound is the `webgpu` extra in `pyproject.toml`, which another branch changes. `wgpu_requirement()` reads whatever it says.
+- A real device loss could not be provoked here: the tests send the log records wgpu sends. The GLFW path through a real window was not run; `test_webgpu_window.py` runs it against a stand-in for GLFW and a surface made of a texture.
