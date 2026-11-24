@@ -1,14 +1,13 @@
 """Unit tests for the shared framebuffer-capture helpers (no GL context needed).
 
-``read_back_buffer`` is exercised against monkeypatched GL entry points so the
+``read_back_buffer`` is exercised against a stand-in window target and state cache so the
 reshape/flip logic is verified without a live context; ``save_png``/``SettleCapture``
-run for real.
+run for real. Which buffer of the window holds the frame is the window target's, and its
+tests are in test_render_targets.py and test_transmission_capture.py.
 """
 import time as _time
 
 import numpy as np
-from OpenGL.GL import GL_FRAMEBUFFER_DEFAULT, GL_READ_FRAMEBUFFER
-
 from OpenGLContext import capture
 
 
@@ -26,31 +25,41 @@ def test_save_png_none_pixels_returns_false(tmp_path):
     assert capture.save_png(str(tmp_path / 'x.png'), None) is False
 
 
-def _patch_buffers(monkeypatch, has_back_buffer):
-    """Report a default framebuffer that does, or does not, carry a back buffer."""
-    def attachment(_target, _attachment, _pname):
-        return GL_FRAMEBUFFER_DEFAULT if has_back_buffer else capture.GL_NONE
+class _Window:
+    """A window target whose texels are ``fill(x, y)``, in the bottom-up order a target reads in."""
 
-    monkeypatch.setattr(
-        capture, 'glGetFramebufferAttachmentParameteriv', attachment)
+    def __init__(self, fill):
+        self.fill = fill
+        self.reads = []
+
+    def read_color(self, x, y, width, height, attachment=0, floats=False):
+        self.reads.append((x, y, width, height))
+        rows = [[tuple(self.fill(px, y + py)) + (255,) for px in range(x, x + width)] for py in range(height)]
+        return np.array(rows, dtype=np.uint8)
 
 
-def _patch_gl(monkeypatch, width, height, fill, has_back_buffer=True):
-    """Make capture's GL calls report a `width`x`height` viewport whose bytes are
+class _Cache:
+    """What the state cache answers capture: a viewport, once its kept bindings are dropped."""
+
+    def __init__(self, width, height):
+        self.size = (0, 0, width, height)
+        self.forgotten = 0
+
+    def forget_framebuffers(self):
+        self.forgotten += 1
+
+    def viewport(self):
+        return self.size
+
+
+def _patch_gl(monkeypatch, width, height, fill):
+    """Make capture's window report a `width`x`height` viewport whose bytes are
     `fill(x, y)` in OpenGL's bottom-up order."""
-    monkeypatch.setattr(capture, 'glGetIntegerv', lambda _e: (0, 0, width, height))
-    _patch_buffers(monkeypatch, has_back_buffer)
-    monkeypatch.setattr(capture, 'glReadBuffer', lambda _b: None)
-    # Stubbed like the rest: this module states that it needs no live context,
-    # and an entry point left unstubbed makes that true only for a run where
-    # some earlier test happened to leave one behind.
-    monkeypatch.setattr(capture, 'glBindFramebuffer', lambda _t, _f: None)
-
-    def fake_read(_x, y, w, h, _fmt, _typ):
-        # emulate glReadPixels honouring the y-offset + height we pass it
-        return b''.join(bytes(fill(px, y + py)) for py in range(h) for px in range(w))
-
-    monkeypatch.setattr(capture, 'glReadPixels', fake_read)
+    window = _Window(fill)
+    cache = _Cache(width, height)
+    monkeypatch.setattr(capture.targets, 'window_target', lambda: window)
+    monkeypatch.setattr(capture.render_state, 'cache', lambda: cache)
+    return window, cache
 
 
 def test_read_back_buffer_flips_to_top_down(monkeypatch):
@@ -62,73 +71,26 @@ def test_read_back_buffer_flips_to_top_down(monkeypatch):
     assert (w, h) == (3, 2)
     assert tuple(pixels[0, 0]) == (0, 255, 0)      # top row = GL's upper row
     assert tuple(pixels[-1, 0]) == (255, 0, 0)     # bottom row = GL's y=0
+    assert pixels.shape == (2, 3, 3)
 
 
 def test_read_back_buffer_excludes_hud(monkeypatch):
     def fill(_x, y):
         return (y, 0, 0)
-    _patch_gl(monkeypatch, 2, 5, fill)
+    window, _cache = _patch_gl(monkeypatch, 2, 5, fill)
     pixels, w, h = capture.read_back_buffer(hud_height=2)
     assert h == 3                                   # bottom 2 rows dropped
+    assert window.reads == [(0, 2, 2, 3)]
     # rows captured are GL y in [2..4]; flipped so top is y=4
     assert tuple(pixels[0, 0]) == (4, 0, 0)
     assert tuple(pixels[-1, 0]) == (2, 0, 0)
 
 
-class TestWhichBufferTheFrameIsIn:
-    """A default framebuffer with no back buffer keeps the frame in the front
-    one, and ``glReadBuffer(GL_BACK)`` against it is GL_INVALID_OPERATION --
-    which the offscreen backends meet, since a surface nothing presents has no
-    reason to carry a second colour buffer.
-    """
-
-    def test_a_frame_is_in_the_back_buffer_where_there_is_one(self, monkeypatch):
-        _patch_buffers(monkeypatch, has_back_buffer=True)
-        assert capture.presented_buffer() == capture.GL_BACK
-
-    def test_a_frame_is_in_the_front_buffer_where_there_is_not(self, monkeypatch):
-        _patch_buffers(monkeypatch, has_back_buffer=False)
-        assert capture.presented_buffer() == capture.GL_FRONT
-
-    def test_it_asks_the_framebuffer_the_caller_named(self, monkeypatch):
-        targets = []
-
-        def attachment(target, _attachment, _pname):
-            targets.append(target)
-            return GL_FRAMEBUFFER_DEFAULT
-
-        monkeypatch.setattr(
-            capture, 'glGetFramebufferAttachmentParameteriv', attachment)
-        capture.presented_buffer(GL_READ_FRAMEBUFFER)
-        assert targets == [GL_READ_FRAMEBUFFER]
-
-    def test_double_buffering_is_not_what_decides_it(self, monkeypatch):
-        """An EGL window surface reports ``GL_DOUBLEBUFFER`` false and still
-        keeps its only colour buffer in ``GL_BACK``, with no front buffer to
-        read.  Deciding from that flag asks for the buffer that is missing.
-        """
-        def refuse(enum):
-            raise AssertionError(
-                'presented_buffer asked glGetIntegerv about %s' % (enum,))
-
-        monkeypatch.setattr(capture, 'glGetIntegerv', refuse)
-        _patch_buffers(monkeypatch, has_back_buffer=True)
-        assert capture.presented_buffer() == capture.GL_BACK
-
-    def test_the_read_asks_for_the_buffer_that_is_there(self, monkeypatch):
-        asked = []
-        _patch_gl(monkeypatch, 2, 2, lambda _x, _y: (1, 2, 3),
-                  has_back_buffer=False)
-        monkeypatch.setattr(capture, 'glReadBuffer', asked.append)
-        capture.read_back_buffer()
-        assert asked == [capture.GL_FRONT]
-
-    def test_and_the_back_buffer_where_there_is_one(self, monkeypatch):
-        asked = []
-        _patch_gl(monkeypatch, 2, 2, lambda _x, _y: (1, 2, 3))
-        monkeypatch.setattr(capture, 'glReadBuffer', asked.append)
-        capture.read_back_buffer()
-        assert asked == [capture.GL_BACK]
+def test_the_viewport_is_asked_of_the_context(monkeypatch):
+    """The window system sets the viewport on its own, so what the cache keeps is dropped first."""
+    _window, cache = _patch_gl(monkeypatch, 2, 2, lambda _x, _y: (1, 2, 3))
+    capture.read_back_buffer()
+    assert cache.forgotten == 1
 
 
 def test_capture_to_png_skips_blank(monkeypatch, tmp_path):

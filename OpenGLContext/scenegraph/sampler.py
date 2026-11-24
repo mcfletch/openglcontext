@@ -13,35 +13,81 @@ X_ITE's choice too. Any other filters a texture leaves to the browser
 (`DEFAULT`, `FASTEST`, `NICEST`) are the texture quality's
 (:mod:`OpenGLContext.passes.quality`).
 """
+import enum
+from dataclasses import replace
 from typing import Any, Optional
 
 from vrml.x3d import nodes as x3d
 
-#: X3D boundary modes as GL wrap modes. X3D's CLAMP is GL's CLAMP_TO_EDGE in a
-#: core profile, which has no other clamp to the texture's edge.
-WRAP_MODES = {
-    'REPEAT': 'GL_REPEAT', 'MIRRORED_REPEAT': 'GL_MIRRORED_REPEAT',
-    'CLAMP': 'GL_CLAMP_TO_EDGE', 'CLAMP_TO_EDGE': 'GL_CLAMP_TO_EDGE',
-    'CLAMP_TO_BOUNDARY': 'GL_CLAMP_TO_BORDER',
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, WrapMode
+
+#: X3D boundary modes as wrap modes. X3D's CLAMP is clamping to the texture's edge, the only clamp a
+#: core profile has besides the border's.
+_WRAP_MODES = {
+    'REPEAT': WrapMode.REPEAT, 'MIRRORED_REPEAT': WrapMode.MIRROR_REPEAT,
+    'CLAMP': WrapMode.CLAMP_TO_EDGE, 'CLAMP_TO_EDGE': WrapMode.CLAMP_TO_EDGE,
+    'CLAMP_TO_BOUNDARY': WrapMode.CLAMP_TO_BORDER,
 }
 
-#: X3D minification filters as GL filters; the rest (DEFAULT, FASTEST,
-#: NICEST) take the engine's choice, trilinear.
-MINIFICATION = {
-    'AVG_PIXEL': 'GL_LINEAR', 'NEAREST_PIXEL': 'GL_NEAREST',
-    'AVG_PIXEL_AVG_MIPMAP': 'GL_LINEAR_MIPMAP_LINEAR',
-    'AVG_PIXEL_NEAREST_MIPMAP': 'GL_LINEAR_MIPMAP_NEAREST',
-    'NEAREST_PIXEL_AVG_MIPMAP': 'GL_NEAREST_MIPMAP_LINEAR',
-    'NEAREST_PIXEL_NEAREST_MIPMAP': 'GL_NEAREST_MIPMAP_NEAREST',
+#: X3D minification filters as the filter of a level and how the levels are read; the rest (DEFAULT,
+#: FASTEST, NICEST) take the engine's choice, trilinear.
+_MINIFICATION = {
+    'AVG_PIXEL': (FilterMode.LINEAR, MipmapMode.NONE),
+    'NEAREST_PIXEL': (FilterMode.NEAREST, MipmapMode.NONE),
+    'AVG_PIXEL_AVG_MIPMAP': (FilterMode.LINEAR, MipmapMode.LINEAR),
+    'AVG_PIXEL_NEAREST_MIPMAP': (FilterMode.LINEAR, MipmapMode.NEAREST),
+    'NEAREST_PIXEL_AVG_MIPMAP': (FilterMode.NEAREST, MipmapMode.LINEAR),
+    'NEAREST_PIXEL_NEAREST_MIPMAP': (FilterMode.NEAREST, MipmapMode.NEAREST),
+}
+_TRILINEAR = (FilterMode.LINEAR, MipmapMode.LINEAR)
+
+#: X3D magnification filters; the rest take linear.
+_MAGNIFICATION = {'AVG_PIXEL': FilterMode.LINEAR, 'NEAREST_PIXEL': FilterMode.NEAREST}
+
+
+class LegacyFilter(enum.IntEnum):
+    """The values of an image texture's ``minFilter`` and ``magFilter`` fields.
+
+    The numbers are those graphics headers give ``GL_NEAREST`` and the rest, so a value written
+    against those constants is one of these. :meth:`sampling` translates one to the interface's
+    filter and mip level mode, so the node touches no GL name.
+    """
+
+    NEAREST = 0x2600
+    LINEAR = 0x2601
+    NEAREST_MIPMAP_NEAREST = 0x2700
+    LINEAR_MIPMAP_NEAREST = 0x2701
+    NEAREST_MIPMAP_LINEAR = 0x2702
+    LINEAR_MIPMAP_LINEAR = 0x2703
+
+    def sampling(self) -> tuple[FilterMode, MipmapMode]:
+        """How a texel is read within a level, and how the levels are read."""
+        return _LEGACY_FILTERS[self]
+
+
+_LEGACY_FILTERS = {
+    LegacyFilter.NEAREST: (FilterMode.NEAREST, MipmapMode.NONE),
+    LegacyFilter.LINEAR: (FilterMode.LINEAR, MipmapMode.NONE),
+    LegacyFilter.NEAREST_MIPMAP_NEAREST: (FilterMode.NEAREST, MipmapMode.NEAREST),
+    LegacyFilter.LINEAR_MIPMAP_NEAREST: (FilterMode.LINEAR, MipmapMode.NEAREST),
+    LegacyFilter.NEAREST_MIPMAP_LINEAR: (FilterMode.NEAREST, MipmapMode.LINEAR),
+    LegacyFilter.LINEAR_MIPMAP_LINEAR: (FilterMode.LINEAR, MipmapMode.LINEAR),
 }
 
-#: X3D magnification filters as GL filters; the rest take GL_LINEAR.
-MAGNIFICATION = {'AVG_PIXEL': 'GL_LINEAR', 'NEAREST_PIXEL': 'GL_NEAREST'}
 
-#: Each mipmapped GL minification filter (by enum) as the filter of its level
-#: alone, for a texture with one level and no way to make more.
-_WITHOUT_MIPMAPS = {0x2700: 0x2600, 0x2702: 0x2600,     # GL_NEAREST_MIPMAP_* -> GL_NEAREST
-                    0x2701: 0x2601, 0x2703: 0x2601}     # GL_LINEAR_MIPMAP_* -> GL_LINEAR
+def legacy_description(min_filter: int, mag_filter: int, repeat_s: bool, repeat_t: bool) -> SamplerDescription:
+    """The sampler of an image texture's legacy fields: filters as :class:`LegacyFilter` values, clamped axes clamped to the edge.
+
+    Raises ``ValueError`` for a filter value that is none of them.
+    """
+    pixel, mipmap = LegacyFilter(int(min_filter)).sampling()
+    magnification = LegacyFilter(int(mag_filter)).sampling()[0]
+    return SamplerDescription(
+        magnification, pixel, mipmap,
+        WrapMode.REPEAT if repeat_s else WrapMode.CLAMP_TO_EDGE,
+        WrapMode.REPEAT if repeat_t else WrapMode.CLAMP_TO_EDGE)
+
 
 #: Texels on the longer side below which a document's image with no
 #: TextureProperties is sampled from its nearest texel.
@@ -105,34 +151,37 @@ def texture_properties(wrap_s: str = 'REPEAT', wrap_t: str = 'REPEAT',
     )
 
 
-def apply_sampler(texture: Any, sampler: "dict[str, str]") -> None:
-    """Set a sampler (as `sampler_of` gives it) on a GL texture object, with mipmaps
+def description_of(sampler: "dict[str, str]", border_clamp: bool = True) -> SamplerDescription:
+    """The sampler description of a sampler as `sampler_of` gives it, whatever API reads it
 
-    The texture's `target` says what it is bound to: a 2D texture where it
-    names none. A 3D texture's or a cube map's sampler also gives `wrap_r`.
+    A 3D texture's or a cube map's sampler also gives `wrap_r`; where it is absent the axis repeats.
+    A boundary mode of CLAMP_TO_BOUNDARY clamps to the edge where ``border_clamp``, which says
+    whether the device has a border colour, is False.
     """
-    from OpenGL import GL  # noqa: PLC0415 GL only when a texture is compiled
-    target = getattr(texture, 'target', GL.GL_TEXTURE_2D)
-    GL.glBindTexture(target, texture.texture)
-    wraps = [(GL.GL_TEXTURE_WRAP_S, 'wrap_s'), (GL.GL_TEXTURE_WRAP_T, 'wrap_t')]
-    if target != GL.GL_TEXTURE_2D:
-        wraps.append((GL.GL_TEXTURE_WRAP_R, 'wrap_r'))
-    for parameter, name in wraps:
-        GL.glTexParameteri(target, parameter,
-                           getattr(GL, WRAP_MODES.get(sampler.get(name, 'REPEAT'), 'GL_REPEAT')))
-    minification = getattr(GL, MINIFICATION.get(sampler['minification'],
-                                                 'GL_LINEAR_MIPMAP_LINEAR'))
-    # A texture that brought its own mip levels (a Basis Universal file's,
-    # perhaps block-compressed, which GL cannot generate from) keeps them; one
-    # level is sampled without mipmaps.
+    def wrap(name: str) -> WrapMode:
+        mode = _WRAP_MODES.get(sampler.get(name, 'REPEAT'), WrapMode.REPEAT)
+        return WrapMode.CLAMP_TO_EDGE if mode is WrapMode.CLAMP_TO_BORDER and not border_clamp else mode
+
+    pixel, mipmap = _MINIFICATION.get(sampler['minification'], _TRILINEAR)
+    magnification = _MAGNIFICATION.get(sampler['magnification'], FilterMode.LINEAR)
+    return SamplerDescription(magnification, pixel, mipmap, wrap('wrap_s'), wrap('wrap_t'), wrap('wrap_r'))
+
+
+def apply_sampler(texture: Any, sampler: "dict[str, str]") -> None:
+    """Set a sampler (as `sampler_of` gives it) on a texture object, with mipmaps
+
+    The texture is any object with a backend texture as its ``gpu``.  A 3D
+    texture's or a cube map's sampler also gives `wrap_r`.  A boundary mode of
+    CLAMP_TO_BOUNDARY clamps to the edge on a context with no border colour.
+    A texture that brought its own mip levels (a Basis Universal file's, perhaps
+    block-compressed, which GL cannot generate from) keeps them, and one level
+    is sampled without mipmaps.
+    """
+    gpu = texture.gpu
+    description = description_of(sampler, RenderCapabilities.detect().has('border_clamp'))
     levels = getattr(texture, 'mip_levels', 0)
     if levels == 1:
-        minification = _WITHOUT_MIPMAPS.get(minification, minification)
-    elif not levels:
-        try:
-            GL.glGenerateMipmap(target)
-        except GL.GLError:
-            minification = GL.GL_LINEAR
-    GL.glTexParameteri(target, GL.GL_TEXTURE_MIN_FILTER, minification)
-    GL.glTexParameteri(target, GL.GL_TEXTURE_MAG_FILTER,
-                       getattr(GL, MAGNIFICATION.get(sampler['magnification'], 'GL_LINEAR')))
+        description = replace(description, mipmap=MipmapMode.NONE)
+    elif not levels and not gpu.try_generate_mipmaps():
+        description = replace(description, min_filter=FilterMode.LINEAR, mipmap=MipmapMode.NONE)
+    gpu.set_sampling(description)

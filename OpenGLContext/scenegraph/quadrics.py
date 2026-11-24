@@ -97,9 +97,10 @@ class Quadric( LevelledMesh, nodetypes.Geometry, node.Node ):
         tutorials do; kept in ``mode.cache`` under `key` where `mode` has one.
         The node draws its mesh (:meth:`mesh`).
         """
-        from OpenGL.arrays import vbo  # noqa: PLC0415 only a caller drawing the arrays itself needs GL buffers
+        from OpenGLContext.render import resources  # noqa: PLC0415 only a caller drawing the arrays itself needs GL buffers
+        from OpenGLContext.render.device import BufferUsage  # noqa: PLC0415 with resources
         coords, indices = self.compileArrays( level )
-        vbos = (vbo.VBO( coords ), vbo.VBO( indices, target='GL_ELEMENT_ARRAY_BUFFER' ),
+        vbos = (resources.array_buffer( coords ), resources.array_buffer( indices, BufferUsage.INDEX ),
                 len( indices ))
         if getattr( mode, 'cache', None ) is not None:
             holder = mode.cache.holder( self, vbos, key=key )
@@ -134,6 +135,10 @@ class Quadric( LevelledMesh, nodetypes.Geometry, node.Node ):
     def drawLevel( self, mode: Any ) -> int:
         """The level for this quadric's distance from the viewer"""
         return int( tessellationlod.lod_level( mode, (0, 0, 0), self._lod_bounding_radius() ) )
+
+    def lodRadius( self ) -> Optional[float]:
+        """The radius :meth:`drawLevel` measures the distance in"""
+        return float( self._lod_bounding_radius() )
 
     # -- distance level-of-detail -----------------------------------------
     def _lod_bounding_radius( self ) -> float:

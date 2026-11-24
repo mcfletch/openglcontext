@@ -5,7 +5,6 @@
 
 // One bit per light slot a zone switches off for the draw: set, the light does
 // not light it (OpenGLContext.passes.zonelayers.light_mask).
-uniform int lightsOff;
 
 // X3D's 1 / max(c0 + c1 d + c2 d^2, floor): the floor is 1 for X3D's lights,
 // which never light more than their intensity, and near 0 for glTF's.

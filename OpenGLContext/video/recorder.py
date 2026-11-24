@@ -31,22 +31,16 @@ recording of an interactive session -- stalls and all -- wants.
 """
 from __future__ import annotations
 
-import numpy as np
 import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from OpenGL.GL import (
-    GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
-    GL_DRAW_FRAMEBUFFER_BINDING, GL_LINEAR, GL_NEAREST,
-    GL_READ_FRAMEBUFFER, GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_RGBA8,
-    GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_UNSIGNED_BYTE, GL_VIEWPORT, glBindFramebuffer, glBindTexture,
-    glBlitFramebuffer, glDeleteFramebuffers, glDeleteTextures,
-    glFramebufferTexture2D, glGenFramebuffers, glGenTextures, glGetIntegerv,
-    glReadBuffer, glTexImage2D, glTexParameteri,
+from OpenGLContext.render import resources, targets
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureTarget,
 )
 
 from OpenGLContext.video import codecs
@@ -85,27 +79,22 @@ class CaptureTarget:
 
     def __init__(self, width: int, height: int) -> None:
         self.size = (int(width), int(height))
-        self.texture = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, self.texture)
+        self.gpu = resources.new_texture()
+        self.texture = self.gpu.id
         # The encoder wants RGBA with eight bits a channel, at the frame size.
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, None)
-        for parameter in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
-            glTexParameteri(GL_TEXTURE_2D, parameter, GL_LINEAR)
-        previous = int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING))
-        self.framebuffer = int(glGenFramebuffers(1))
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, self.framebuffer)
-        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                               GL_TEXTURE_2D, self.texture, 0)
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous)
+        self.gpu.specify(width, height, TextureFormat.RGBA8_UNORM)
+        self.gpu.set_sampling(SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE))
+        self._target = targets.create_target([TextureTarget(self.gpu)], None, 'capture')
+        self._target.check()
+        self.framebuffer = self._target.framebuffer
 
     def close(self) -> None:
         """Give the texture and framebuffer back to the driver."""
         if self.framebuffer:
-            glDeleteFramebuffers(1, np.array([self.framebuffer], dtype=np.uint32))
+            self._target.delete()
             self.framebuffer = 0
         if self.texture:
-            glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+            self.gpu.delete()
             self.texture = 0
 
 
@@ -132,18 +121,17 @@ def recording_size(width: int, height: int, codec: str = 'h264') -> tuple[int, i
 
 
 def copy_frame(framebuffer: int, size: tuple[int, int],
-               source: int = 0, buffer: int | None = None) -> None:
+               source: int = 0, attachment: int = 0) -> None:
     """Copy the frame just drawn into `framebuffer`, turning it the right way up.
 
     - ``framebuffer`` - where to put it, usually a :class:`CaptureTarget`'s
     - ``size`` - the destination's size; a source of another size is scaled
       into it, so a recording keeps going across a window resize
     - ``source`` - the framebuffer to read, the default one by default
-    - ``buffer`` - which of its buffers; by default the one the finished frame
-      is in: the back buffer on a window, the front one on a surface nothing
-      presents, and a framebuffer object's first colour attachment. Naming a
-      buffer the framebuffer does not have is GL_INVALID_OPERATION rather than
-      a quiet fallback, so it is asked rather than assumed.
+    - ``attachment`` - the colour attachment of a ``source`` that is not the
+      default framebuffer; the default framebuffer is read where the finished
+      frame is: the back buffer on a window, the front one on a surface nothing
+      presents
 
     **The destination's Y coordinates run backwards on purpose.** OpenGL's
     framebuffer starts at the bottom left and a video encoder reads a texture
@@ -151,27 +139,15 @@ def copy_frame(framebuffer: int, size: tuple[int, int],
     turn the frame over. Doing it in the blit costs nothing.
     """
     width, height = size
-    previous_read = int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING))
-    previous_draw = int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING))
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, source)
-    if buffer is None:
-        # Asked once `source` is the read framebuffer, since that is the one the
-        # question is about.
-        from OpenGLContext.capture import presented_buffer
-
-        buffer = (presented_buffer(GL_READ_FRAMEBUFFER) if source == 0
-                  else GL_COLOR_ATTACHMENT0)
-    glReadBuffer(buffer)
-    source_x, source_y, source_width, source_height = (
-        int(value) for value in glGetIntegerv(GL_VIEWPORT))
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer)
+    read = targets.window_target() if source == 0 else targets.adopt_target(source)
+    destination = targets.adopt_target(framebuffer, width, height)
+    # The viewport the window system set, asked of the context: the frame is the viewport's part of the window.
+    cache = render_state.cache()
+    cache.forget_framebuffers()
+    x, y, source_width, source_height = cache.viewport()
     scaling = (source_width, source_height) != (width, height)
-    glBlitFramebuffer(
-        source_x, source_y, source_x + source_width, source_y + source_height,
-        0, height, width, 0,                     # top and bottom swapped: the flip
-        GL_COLOR_BUFFER_BIT, GL_LINEAR if scaling else GL_NEAREST)
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, previous_read)
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous_draw)
+    read.blit(destination, (x, y, source_width, source_height), (0, height, width, -height),
+              filter=FilterMode.LINEAR if scaling else FilterMode.NEAREST, attachment=attachment)
 
 
 class VideoRecorder:
@@ -309,7 +285,9 @@ class VideoRecorder:
         """Open the encoder and the file, sizing the recording to the viewport."""
         pyopengl_video, mp4 = load_encoder_api()
         if self.size is None:
-            _x, _y, width, height = (int(value) for value in glGetIntegerv(GL_VIEWPORT))
+            cache = render_state.cache()
+            cache.forget_framebuffers()
+            _x, _y, width, height = cache.viewport()
             # A size the codec does not code whole loses rows or columns
             # somewhere; losing them here keeps the encoder's own error away
             # from a caller who only asked to record a window.

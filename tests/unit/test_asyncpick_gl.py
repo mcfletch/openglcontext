@@ -1,7 +1,7 @@
-"""Tests for :class:`_AsyncPickMixin` -- the async PBO/fence pick readback.
+"""Tests for :class:`_AsyncPickMixin`: the async pick readback.
 
-``_dispatchPickEvent`` is pure and exercised without GL. The PBO pooling, fence
-submit/drain and batch resolve drive core-profile GL, so they run against a real
+``_dispatchPickEvent`` is pure and exercised without GL. The submit, drain and
+batch resolve drive core-profile GL, so they run against a real
 :class:`SelectionBufferFBO` rendered in a hidden GLFW window; a bare
 ``SelectionMixin`` instance supplies the ``matrix``/``projection``/``viewport``
 and selection-buffer hooks the mixin expects. Skips cleanly with no GL context.
@@ -16,7 +16,7 @@ from OpenGL.GL import (
     GL_DEPTH_BUFFER_BIT, glClear, glClearColor, glDrawBuffers, glFinish, glViewport,
 )
 
-from OpenGLContext.passes import asyncpick
+from OpenGLContext.render import immediate
 from OpenGLContext.passes.selection import SelectionMixin
 from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO
 
@@ -65,7 +65,6 @@ def _bare():
     sel.projection = np.identity(4, 'f')
     sel.viewport = (0, 0, 16, 16)
     sel._async_batches = None
-    sel._pbo_free = None
     return sel
 
 
@@ -80,7 +79,7 @@ def _buffer_with_id(size=16):
     glViewport(0, 0, size, size)
     glClearColor(0, 0, 0, 0)
     glClear(GL_DEPTH_BUFFER_BIT)
-    glDrawBuffers(1, [GL_COLOR_ATTACHMENT1])
+    immediate.draw_to_attachments(1)
     glClearColor(1 / 255.0, 2 / 255.0, 3 / 255.0, 0.0)
     glClear(GL_COLOR_BUFFER_BIT)
     glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1])
@@ -122,36 +121,6 @@ class TestDispatchPickEvent:
         # Still fully populated even though the context can't receive it.
         assert ev.paths == [[]]
         assert ev.viewCoordinate == (0, 0, 1.0)
-
-
-# --------------------------------------------------------------------------- #
-# PBO pooling
-# --------------------------------------------------------------------------- #
-class TestPBOPool:
-    @pytest.mark.usefixtures('gl_context')
-    def test_release_then_acquire_reuses_buffer(self):
-        sel = _bare()
-        pid, cap = sel._acquirePBO(16)
-        assert cap >= 256                      # rounded up to a floor
-        sel._releasePBO(pid, cap)
-        pid2, cap2 = sel._acquirePBO(16)       # fits -> same buffer back
-        assert pid2 == pid and cap2 == cap
-
-    @pytest.mark.usefixtures('gl_context')
-    def test_acquire_creates_new_when_pool_too_small(self):
-        sel = _bare()
-        small_pid, small_cap = sel._acquirePBO(16)
-        sel._releasePBO(small_pid, small_cap)
-        big_pid, big_cap = sel._acquirePBO(4096)   # pooled one too small
-        assert big_pid != small_pid
-        assert big_cap >= 4096
-
-    @pytest.mark.usefixtures('gl_context')
-    def test_release_initializes_pool(self):
-        sel = _bare()
-        sel._pbo_free = None
-        sel._releasePBO(123, 256)
-        assert sel._pbo_free == [(123, 256)]
 
 
 # --------------------------------------------------------------------------- #
@@ -220,38 +189,49 @@ class TestAsyncSubmitDrain:
         assert ev.paths == [[]]
 
     @pytest.mark.usefixtures('gl_context')
-    def test_unsignalled_fence_defers_batch(self, monkeypatch):
+    def test_unfinished_read_defers_batch(self, monkeypatch):
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
         mode = FakeMode()
         ev = FakeEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: ['p']})
-        # Force drain to see the fence as not-yet-signalled.
-        monkeypatch.setattr(asyncpick, 'glClientWaitSync', lambda *_args, **_named: 0)
+        # Force drain to see the read as not yet finished.
+        monkeypatch.setattr(sel._async_batches[0]['read'], 'ready', lambda: False)
         sel.drainAsyncPicks(mode)
         assert len(sel._async_batches) == 1         # kept for a later frame
         assert ev.paths is None                     # not dispatched yet
 
     @pytest.mark.usefixtures('gl_context')
-    def test_blocking_resolve_drops_batch_when_fence_never_signals(
+    def test_blocking_resolve_drops_batch_when_the_read_never_finishes(
             self, monkeypatch):
-        # A blocking resolve whose fence times out must NOT read the PBO or
-        # dispatch: the GPU write hasn't landed, so any id would be stale/zero.
+        # A blocking resolve whose read times out must NOT dispatch: the GPU write
+        # hasn't landed, so any id would be stale/zero.
         sel = _bare()
         _attach_buffer(sel, _buffer_with_id())
         mode = FakeMode()
         ev = FakeEvent(8, 8)
         sel.submitAsyncPicks(mode, {'k': ev}, {ENCODED_ID: ['p']})
         batch = sel._async_batches.pop(0)
-        monkeypatch.setattr(asyncpick, 'glClientWaitSync', lambda *_args, **_named: 0)
-        reads = {'n': 0}
-        orig = sel._readPBO
-        sel._readPBO = lambda *a, **k: (reads.__setitem__('n', reads['n'] + 1)
-                                        or orig(*a, **k))
+
+        def never():
+            raise TimeoutError('the GPU did not finish')
+
+        monkeypatch.setattr(batch['read'], 'result', never)
         sel._resolveBatch(mode, batch, block=True)
-        assert reads['n'] == 0                      # PBO untouched
         assert ev.paths is None                     # not dispatched
         assert mode.context.processed == []
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_disposing_releases_the_reads_in_flight(self):
+        sel = _bare()
+        sb = _buffer_with_id()
+        _attach_buffer(sel, sb)
+        sel.submitAsyncPicks(FakeMode(), {'k': FakeEvent(8, 8)}, {ENCODED_ID: ['p']})
+        read = sel._async_batches[0]['read']
+        sel.disposeResources()
+        assert sel._async_batches is None
+        with pytest.raises(RuntimeError):
+            read.result()
 
     @pytest.mark.usefixtures('gl_context')
     def test_overflow_blocks_on_oldest_batch(self):

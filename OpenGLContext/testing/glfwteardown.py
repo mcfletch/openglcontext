@@ -257,9 +257,12 @@ def _probe() -> int:
         glfw.make_context_current(window)
         # Something has to be drawn: a context the driver never used may never
         # allocate the state whose freeing is what faults.
-        from OpenGL.GL import GL_COLOR_BUFFER_BIT, glClear, glFinish
-        glClear(GL_COLOR_BUFFER_BIT)
-        glFinish()
+        from OpenGLContext import backends
+        from OpenGLContext.render import backend as render_backend
+        from OpenGLContext.render import resources, targets
+        with render_backend.use(backends.for_api('gl')):
+            targets.clear(color=(0.0, 0.0, 0.0, 0.0))
+            resources.finish()
         glfw.destroy_window(window)
         glfw.poll_events()
     glfw.terminate()

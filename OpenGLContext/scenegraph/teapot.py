@@ -17,32 +17,39 @@ the frame costs far fewer triangles.  A scene that wants a particular density --
 a coarse mesh whose facets are meant to be seen, or one sized to match a
 technique's tolerances -- sets the ``steps`` field and takes distance out of it.
 """
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import immediate, resources
+from OpenGLContext.render.compat import ArrayKind, Face, Feature, Primitive, StateGroup
+from OpenGLContext.render.device import BufferUsage, FrontFace, PolygonMode, PrimitiveTopology, VertexFormat
 from collections.abc import Callable
 from typing import Any, Optional
 
-from OpenGL.GL import *
 from vrml.vrml97 import nodetypes
 from vrml import node, field
 import numpy as np
-import ctypes
+
 import logging
 
 from OpenGLContext import contextresources
 from OpenGLContext.scenegraph import tessellationlod
 from OpenGLContext.scenegraph.winding import apply_winding_cull
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_TEXCOORD, LOC_NORMAL, LOC_POSITION, LOC_TANGENT,
 )
 
 log = logging.getLogger(__name__)
 
-# GLUT teapot functions for the explicit legacy-comparison path.
-try:
-    from OpenGL.GLUT import glutSolidTeapot, glutWireTeapot
-    HAS_GLUT_TEAPOT = True
-except ImportError:
-    HAS_GLUT_TEAPOT = False
-    log.debug("GLUT teapot not available (only affects useGlut=True)")
+#: Whether GLUT's teapot can be drawn, for the explicit legacy-comparison path.  None
+#: asks the backend's fixed-function verbs; a program or a test may set it.
+HAS_GLUT_TEAPOT: Optional[bool] = None
+
+
+def _glut_teapot_available(mode: Any) -> bool:
+    """Whether GLUT's teapot can be drawn: :data:`HAS_GLUT_TEAPOT`, or the backend's answer where that is None."""
+    if HAS_GLUT_TEAPOT is not None:
+        return HAS_GLUT_TEAPOT
+    return bool(render_compat.of_mode(mode).glut_teapot_available())
 
 
 class Teapot(nodetypes.Geometry, node.Node):
@@ -235,8 +242,7 @@ class Teapot(nodetypes.Geometry, node.Node):
         state is asked for explicitly rather than assumed.
         """
         from OpenGLContext.passes.instancing import set_cull_state
-        glCullFace(GL_BACK)
-        set_cull_state(mode, True, GL_CCW)
+        set_cull_state(mode, True, FrontFace.CCW)
 
     # -- render dispatch ---------------------------------------------------
     def render(self, visible: int = 1, lit: int = 1, textured: int = 1,
@@ -250,14 +256,14 @@ class Teapot(nodetypes.Geometry, node.Node):
         """
         shader_mode = mode is not None and getattr(mode, 'shader_mode', False)
 
-        if self.useGlut and HAS_GLUT_TEAPOT and not shader_mode:
+        if self.useGlut and not shader_mode and _glut_teapot_available(mode):
             self._render_glut()
             return
 
         steps = self._tessellation_steps(mode)
         if not self._ensure_tessellated(steps):
             # Tessellation unavailable (e.g. no GLU / no current context yet).
-            if HAS_GLUT_TEAPOT and not shader_mode:
+            if not shader_mode and _glut_teapot_available(mode):
                 self._render_glut()
             else:
                 log.warning("Cannot render teapot: NURBS tessellation unavailable")
@@ -270,56 +276,55 @@ class Teapot(nodetypes.Geometry, node.Node):
 
     def _render_glut(self) -> None:
         """Explicit legacy GLUT-based rendering (useGlut comparison option)."""
-        glFrontFace(GL_CW)
+        compat = render_compat.current()
+        compat.set_front_face(True)
         try:
             if not self.solid:
-                glutWireTeapot(self.size)
+                compat.draw_wire_teapot(self.size)
             else:
-                glutSolidTeapot(self.size)
+                compat.draw_solid_teapot(self.size)
         finally:
-            glFrontFace(GL_CCW)
+            compat.set_front_face(False)
 
     # -- legacy fixed-function path ----------------------------------------
     def _render_legacy(self, steps: float) -> None:
         """Fixed-function rendering of the interleaved T2F_N3F_V3F arrays."""
+        compat = render_compat.current()
         base_array, lid_array = self._arrays[steps]
-        glPushAttrib(GL_ENABLE_BIT | GL_POLYGON_BIT)
+        compat.push_attributes(StateGroup.ENABLE | StateGroup.POLYGON)
         # Exterior faces are CCW/outward; interior faces are the reversed copies.
         # Cull backfaces so each surface point shows its exterior from outside and
         # its interior (through the mouth) from inside, with no coincident-face
         # z-fighting.
-        glEnable(GL_CULL_FACE)
-        glCullFace(GL_BACK)
-        glFrontFace(GL_CCW)
+        compat.enable(Feature.CULL_FACE)
+        compat.set_cull_face(Face.BACK)
+        compat.set_front_face(False)
         if not self.solid:
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)
+            compat.set_polygon_mode(True)
         try:
             if self.size != 1.0:
-                glPushMatrix()
-                glScalef(self.size, self.size, self.size)
+                compat.push_matrix()
+                compat.scale(self.size, self.size, self.size)
             try:
-                glEnableClientState(GL_VERTEX_ARRAY)
-                glEnableClientState(GL_NORMAL_ARRAY)
                 try:
-                    self._draw_legacy_array(base_array)
+                    self._draw_legacy_array(compat, base_array)
                     if self.lid:
-                        self._draw_legacy_array(lid_array)
+                        self._draw_legacy_array(compat, lid_array)
                 finally:
-                    glDisableClientState(GL_VERTEX_ARRAY)
-                    glDisableClientState(GL_NORMAL_ARRAY)
+                    compat.disable_arrays(ArrayKind.VERTEX, ArrayKind.NORMAL)
             finally:
                 if self.size != 1.0:
-                    glPopMatrix()
+                    compat.pop_matrix()
         finally:
-            glPopAttrib()
+            compat.pop_attributes()
 
     @staticmethod
-    def _draw_legacy_array(array: Any) -> None:
+    def _draw_legacy_array(compat: Any, array: Any) -> None:
         from OpenGLContext.scenegraph.teapot_nurbs import FLOATS_PER_VERTEX
         if array is None or len(array) == 0:
             return
-        glInterleavedArrays(GL_T2F_N3F_V3F, 0, array)
-        glDrawArrays(GL_TRIANGLES, 0, len(array) // FLOATS_PER_VERTEX)
+        compat.interleaved_arrays('T2F_N3F_V3F', array)
+        compat.draw_arrays(Primitive.TRIANGLES, 0, len(array) // FLOATS_PER_VERTEX)
 
     # -- shader / core-profile path ----------------------------------------
     @classmethod
@@ -353,41 +358,29 @@ class Teapot(nodetypes.Geometry, node.Node):
             )
             stride = FLOATS_PER_VERTEX * 4
 
-            def make(array: Any) -> tuple[Any, Any, int]:
+            def make(array: Any) -> tuple[Any, int]:
                 count = len(array) // FLOATS_PER_VERTEX
                 if count == 0:
-                    return None, None, 0
-                vao = glGenVertexArrays(1)
-                glBindVertexArray(vao)
-                buf = glGenBuffers(1)
-                glBindBuffer(GL_ARRAY_BUFFER, buf)
-                glBufferData(GL_ARRAY_BUFFER, array.nbytes, array, GL_STATIC_DRAW)
+                    return None, 0
+                vao = resources.create_vertex_array()
+                buf = resources.create_buffer(BufferUsage.VERTEX, data=array)
                 # Interleaved T2F_N3F_V3F: texcoord@0, normal@8, position@20 bytes.
-                glEnableVertexAttribArray(LOC_TEXCOORD)
-                glVertexAttribPointer(LOC_TEXCOORD, 2, GL_FLOAT, GL_FALSE, stride, None)
-                glEnableVertexAttribArray(LOC_NORMAL)
-                glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(8))
-                glEnableVertexAttribArray(LOC_POSITION)
-                glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(20))
+                vao.attribute(LOC_TEXCOORD, buf, VertexFormat.FLOAT32X2, stride, 0)
+                vao.attribute(LOC_NORMAL, buf, VertexFormat.FLOAT32X3, stride, 8)
+                vao.attribute(LOC_POSITION, buf, VertexFormat.FLOAT32X3, stride, 20)
                 # Tangents in their own VBO, for PBR normal/bump mapping; the lit
                 # shader does not declare the input and ignores it.
-                tangents = compute_tangents(array)
-                tbuf = glGenBuffers(1)
-                glBindBuffer(GL_ARRAY_BUFFER, tbuf)
-                glBufferData(GL_ARRAY_BUFFER, tangents.nbytes, tangents, GL_STATIC_DRAW)
-                glEnableVertexAttribArray(LOC_TANGENT)
-                glVertexAttribPointer(LOC_TANGENT, 4, GL_FLOAT, GL_FALSE, 0, None)
-                glBindVertexArray(0)
-                return vao, buf, count
+                tbuf = resources.create_buffer(BufferUsage.VERTEX, data=compute_tangents(array))
+                vao.attribute(LOC_TANGENT, tbuf, VertexFormat.FLOAT32X4)
+                vao.unbind()
+                buf.unbind()
+                return vao, count
 
-            base_vao, base_vbo, base_count = make(base_array)
-            lid_vao, lid_vbo, lid_count = make(lid_array)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
+            base_vao, base_count = make(base_array)
+            lid_vao, lid_count = make(lid_array)
             # One record shape from both branches: the failure record below
             # writes the same keys, so nothing reading one has to know which
-            # branch wrote it.  The VBO names are not kept -- they die with the
+            # branch wrote it.  The buffers are not kept; their names die with the
             # context, and storing a name nothing manages invites the belief
             # that something does.
             cls._buffers[key] = {
@@ -423,12 +416,12 @@ class Teapot(nodetypes.Geometry, node.Node):
             # the cull state, which turns the front face over under a mirror.
             apply_winding_cull(mode, True, True)
             if not self.solid:
-                glPolygonMode(GL_FRONT_AND_BACK, GL_LINE)
+                immediate.polygon_mode(PolygonMode.LINE)
             self._draw_shader_array(bufs['base_vao'], bufs['base_count'])
             if self.lid:
                 self._draw_shader_array(bufs['lid_vao'], bufs['lid_count'])
             if not self.solid:
-                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+                immediate.polygon_mode(PolygonMode.FILL)
 
         self._with_scaled_matrix(mode, shader_program, draw)
 
@@ -467,9 +460,9 @@ class Teapot(nodetypes.Geometry, node.Node):
     def _draw_shader_array(vao: Any, count: int) -> None:
         if vao is None or count == 0:
             return
-        glBindVertexArray(vao)
-        glDrawArrays(GL_TRIANGLES, 0, count)
-        glBindVertexArray(0)
+        vao.bind()
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, count)
+        vao.unbind()
 
     # -- bounding volume ---------------------------------------------------
     def _mesh_aabb(self) -> Optional[tuple[Any, Any]]:

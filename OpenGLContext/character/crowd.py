@@ -81,6 +81,8 @@ class Crowd:
         #: reference the GPU path is held to.
         self.compute = bool(compute)
         self._skeleton: Any = None
+        #: The joint palette the skeleton writes, once it is built.
+        self._palette: Any = None
         self._skeleton_tried = False
         self._frame = 0
         self.members: list[Member] = []
@@ -519,27 +521,26 @@ class Crowd:
 
     def _compute_skeleton(self) -> Any:
         """The compute-shader skeleton for this crowd's rig, built on first use."""
-        if self._skeleton is not None or self._skeleton_tried:
-            return self._skeleton
         mode = getattr(self, '_mode', None)
         layout = self._layout
         if mode is None or layout is None or not self.compute:
             return None
         from OpenGLContext.character import gpuskeleton
-        from OpenGLContext.scenegraph.skinning import palette_for
+        from OpenGLContext.scenegraph.skinning import ranges_for
+        if self._skeleton is not None:
+            # A context given a new device makes a new palette; the skeleton that wrote the old one goes with it.
+            if ranges_for(mode) is self._palette:
+                return self._skeleton
+            self._skeleton.release()
+            self._skeleton = None
+        elif self._skeleton_tried:
+            return None
         self._skeleton_tried = True
-        if not (gpuskeleton.compute_skeleton_is_enabled()
-                and gpuskeleton.compute_is_available()):
+        found = gpuskeleton.skeleton_for(mode, layout.parent, layout.n)
+        if found is None:
             return None
-        palette = palette_for(mode)
-        if palette is None:
-            return None
-        self._palette = palette
-        skeleton = gpuskeleton.GPUSkeleton(layout.parent, layout.n)
-        if not skeleton.ok:
-            return None
-        self._skeleton = skeleton
-        return skeleton
+        self._skeleton, self._palette = found
+        return self._skeleton
 
     def _palette_targets(self, group: list[Member]) -> Optional[list[tuple]]:
         """Where every skinned mesh of the group reads its joints.

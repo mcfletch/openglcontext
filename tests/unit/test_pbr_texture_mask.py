@@ -16,6 +16,7 @@ import pytest
 from OpenGL import GL as gl
 from PIL import Image
 
+from OpenGLContext.render import backend as render_backend
 from OpenGLContext.passes import pbrpass
 from OpenGLContext.passes.shaderpass import SHADER_DIR
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -49,8 +50,9 @@ def program(monkeypatch):
     p.ext_channels = {'clearcoat': pbrpass.PBR_EXT_UNITS['clearcoat']}
     bound = []
     uniforms = []
-    monkeypatch.setattr(pbrpass, 'glActiveTexture', lambda _unit: None)
-    monkeypatch.setattr(pbrpass, 'glBindTexture', lambda _target, tid: bound.append(tid))
+    backend = render_backend.current_gl()
+    monkeypatch.setattr(backend, 'select_texture_unit', lambda _unit: None)
+    monkeypatch.setattr(backend, 'bind_texture', lambda _kind, tid, _unit=None: bound.append(tid))
     monkeypatch.setattr(p, '_set_uniform1i',
                         lambda name, value, program=None: uniforms.append((name, value)))  # noqa: ARG005 the signature of ShaderProgram._set_uniform1i
     p.bound, p.uniforms = bound, uniforms

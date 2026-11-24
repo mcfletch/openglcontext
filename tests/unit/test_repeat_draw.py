@@ -131,6 +131,11 @@ def _scene():
 
 
 def _frame(monkeypatch, forced_slow):
+    """The scene's frame, its image and how many shapes set the program up, drawn through ``Shape.Render``
+
+    A draw from a shape's record (:mod:`OpenGLContext.passes.shapedraw`) does not call
+    ``configure_appearance``, so the repeat check under test is the one ``Shape.Render`` makes.
+    """
     calls = []
     real = PBRShaderProgram.configure_appearance
 
@@ -142,7 +147,7 @@ def _frame(monkeypatch, forced_slow):
         patched.setattr(PBRShaderProgram, 'configure_appearance', counting)
         if forced_slow:
             patched.setattr(PBRMesh, 'drawSignature', lambda self: None)
-        with scene_context(_scene(), size=(96, 96),
+        with scene_context(_scene(), size=(96, 96), shapeRecords=False,
                            environment={'OPENGLCONTEXT_RENDERER': 'pbr',
                                         'OPENGLCONTEXT_DEPTH_PREPASS': '0',
                                         'OPENGLCONTEXT_INSTANCING': '0'}) as context:

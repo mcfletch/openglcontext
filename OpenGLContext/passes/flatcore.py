@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph.texturelayers import drawn_singly
+from OpenGLContext.render.device import PrimitiveTopology
 from . import _flat
 from .shadowmixin import ShadowMapMixin
 import logging
@@ -148,7 +149,6 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         )
         from OpenGLContext.passes.shaderpass import configure_material_from_node
         from OpenGLContext.scenegraph.winding import apply_winding_cull
-        from OpenGL.GL import GL_LINES
         members = group.members
         geom = group.geometry
         self.renderPath = members[0][4]
@@ -168,7 +168,7 @@ class FlatPass(ShadowMapMixin, _flat.FlatPass):
         # Line geometry (debug proxy wireframes) draws through the unlit line
         # program -- per-vertex colour, no material/lighting -- then restores the
         # lit program so later mesh groups and singles are unaffected.
-        if int(getattr(gpu, 'draw_mode', 0)) == int(GL_LINES):
+        if PrimitiveTopology.from_mode(getattr(gpu, 'draw_mode', 0)) is PrimitiveTopology.LINE_LIST:
             line_prog = getattr(shader, 'line_program', None)
             if not line_prog:
                 return

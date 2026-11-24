@@ -12,11 +12,12 @@ import numpy as np
 import pytest
 
 from vrml.cache import Cache
-from OpenGL.GL import GL_CCW, GL_NO_ERROR, GL_POINTS, GL_TRIANGLES, glGetError
+from OpenGL.GL import GL_NO_ERROR, GL_POINTS, GL_TRIANGLES, glGetError
 from OpenGL import GL
 
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh, _MeshGPU
 from OpenGLContext.passes import instancing
+from OpenGLContext.render.device import FrontFace
 from OpenGLContext.scenegraph.basenodes import Shape
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.appearance import Appearance
@@ -258,10 +259,10 @@ class TestBoundingAndMisc:
         assert vol is not None
 
     def test_front_face_bad_matrix_defaults_ccw(self):
-        assert PBRMesh(positions=np.zeros((3, 3), 'f'))._front_face(np.eye(2)) == GL_CCW
+        assert PBRMesh(positions=np.zeros((3, 3), 'f'))._front_face(np.eye(2)) is FrontFace.CCW
 
     def test_front_face_none_matrix_defaults_ccw(self):
-        assert PBRMesh(positions=np.zeros((3, 3), 'f'))._front_face(None) == GL_CCW
+        assert PBRMesh(positions=np.zeros((3, 3), 'f'))._front_face(None) is FrontFace.CCW
 
     def test_morph_weights_move_the_deform_version(self):
         mesh = PBRMesh(

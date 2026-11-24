@@ -85,6 +85,10 @@ class WindowSystem(abc.ABC):
     #: True where ``glutInit`` has been called, so GLUT's bitmap fonts can be
     #: drawn: a GLUT call without GLUT set up ends the process.
     providesGLUT: ClassVar[bool] = False
+    #: The graphics APIs a context here can be made for, by the names
+    #: :mod:`OpenGLContext.render.api` registers them under.  A window
+    #: system serves desktop OpenGL unless it says otherwise.
+    apis: ClassVar[frozenset[str]] = frozenset(['gl'])
     #: True where nothing is on screen and nothing delivers input: the loop
     #: draws :attr:`~OpenGLContext.context.Context.frameCount` frames and
     #: returns.
@@ -96,6 +100,10 @@ class WindowSystem(abc.ABC):
     #: ``poll`` phase, and waits for input to gather before each frame.  A
     #: toolkit whose own dispatcher calls the loop has neither.
     pollsEvents: ClassVar[bool] = True
+    #: Whether a context here draws with a GL context, so the engine's GL
+    #: calls (flush, viewport) apply to it.  False for a window system that
+    #: owns a device of another API.
+    drawsWithGL: ClassVar[bool] = True
 
     window: Any = None
 
@@ -189,6 +197,15 @@ class WindowSystem(abc.ABC):
     @abc.abstractmethod
     def swap(self) -> None:
         """Present the frame just drawn."""
+
+    def readFrame(self) -> Any:
+        """The frame just drawn as a ``(height, width, 3)`` uint8 array, top row first.
+
+        None where the window system has no way to say: its context draws with
+        GL, and :func:`OpenGLContext.capture.read_back_buffer` reads the frame
+        from the GL framebuffer.  A window system of another API answers it.
+        """
+        return None
 
     @abc.abstractmethod
     def drawableSize(self) -> tuple[int, int]:
@@ -306,7 +323,8 @@ class WindowSystem(abc.ABC):
 
         context = self.context
         trace = context.loopTrace or LoopTrace()
-        frames = max(1, int(context.frameCount))
+        # A bounded run (OPENGLCONTEXT_AUTO_EXIT_FRAMES) draws the frames it asks for, the last of which it captures
+        frames = max(1, int(context.frameCount), int(getattr(context, '_autoExitFrames', None) or 0))
         drawn = 0
         while self.running():
             driven = bool(context.wantsMoreFrames())

@@ -50,6 +50,8 @@ a square elevation grid over a square of the world centred on the origin.
 ``SplatTerrain`` draws it, blending several ground materials per fragment
 according to a control image. A 4 km square at 513² samples is one mesh and
 one draw.
+``SplatTerrain`` and the ground of a streamed world's tiles are drawn on the
+GL and WebGPU rendering APIs (``api='webgpu'``: :ref:`webgpu-terrain`).
 
 A ``HeightField`` has four numbers besides its grid:
 

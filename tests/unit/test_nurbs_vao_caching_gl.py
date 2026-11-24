@@ -30,17 +30,16 @@ try:
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph import nurbs
-    from OpenGLContext.scenegraph import shadergeometry
+    from OpenGLContext.render import resources
 
-    # Count VAO generation whether it comes from the old in-module gen (pre-fix,
-    # per frame) or the shared cached _get_or_build_vao (post-fix, once).
+    # Count vertex array creation, whether a node makes one a frame or the
+    # shared cache (get_or_build_vao) makes it once.
     counter = {'vao': 0}
-    for mod in (nurbs, shadergeometry):
-        real = mod.glGenVertexArrays
-        def counting(*a, _real=real, **k):
-            counter['vao'] += 1
-            return _real(*a, **k)
-        mod.glGenVertexArrays = counting
+    real = resources.create_vertex_array
+    def counting(*a, **k):
+        counter['vao'] += 1
+        return real(*a, **k)
+    resources.create_vertex_array = counting
 
     KNOT = [0, 0, 0, 0, 1, 1, 1, 1]
     cps = [[x - 1.5, y - 1.5, (0.8 if (x + y) % 2 else -0.8)]

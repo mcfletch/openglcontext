@@ -10,11 +10,12 @@ to replace the original which did not include
 texture coordinate information.
 """
 from collections.abc import Callable
-from typing import Optional
+from typing import Any, Optional
 
-from OpenGL.GL import *
-from OpenGL.arrays import vbo
 from OpenGLContext.arrays import array
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import ArrayKind, Primitive
 from OpenGLContext.scenegraph import box
 
 #: The drawing function, built on the first call to suit what the driver offers.
@@ -25,28 +26,23 @@ def drawCube() -> None:
     # draw six faces of a cube
     global VBO 
     if VBO is None:
-        if vbo.get_implementation():
-            data = vbo.VBO( array( list(box.yieldVertices( (2,2,2) )), 'f') )
+        compat = render_compat.current()
+        if resources.array_buffers_available():
+            data: Any = resources.array_buffer( array( list(box.yieldVertices( (2,2,2) )), 'f') )
             def draw() -> None:
                 data.bind()
                 try:
-                    glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS)
+                    compat.push_client_attributes()
                     try:
-                        # glEnableClientState, not glEnable: the array enables
-                        # are client state, and glEnable takes only the
-                        # capability enums.  Asked the other way it raises
-                        # GL_INVALID_ENUM and the arrays stay switched off, so
-                        # the draw that follows reads whatever was enabled
-                        # before it.
-                        glEnableClientState( GL_VERTEX_ARRAY )
-                        glEnableClientState( GL_NORMAL_ARRAY )
-                        glEnableClientState( GL_TEXTURE_COORD_ARRAY )
-                        glVertexPointer( 3, GL_FLOAT, 32, data+20 )
-                        glNormalPointer( GL_FLOAT, 32, data+8 )
-                        glTexCoordPointer( 2, GL_FLOAT, 32, data )
-                        glDrawArrays( GL_TRIANGLES, 0, 36 )
+                        # The arrays are client state: set_array enables each
+                        # array it points, so the draw that follows reads these
+                        # and not whatever was enabled before it.
+                        compat.set_array( ArrayKind.VERTEX, data+20, 3, 32 )
+                        compat.set_array( ArrayKind.NORMAL, data+8, None, 32 )
+                        compat.set_array( ArrayKind.TEXCOORD, data, 2, 32 )
+                        compat.draw_arrays( Primitive.TRIANGLES, 0, 36 )
                     finally:
-                        glPopClientAttrib()
+                        compat.pop_client_attributes()
                 finally:
                     data.unbind()
             VBO = draw 
@@ -55,13 +51,13 @@ def drawCube() -> None:
             def draw() -> None:
                 # No unbind to pair with: this path holds a plain array rather
                 # than a buffer object, and nothing was bound to release.
-                glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS)
+                compat.push_client_attributes()
                 try:
                     # interleaved arrays is not 3.1 compatible,
                     # but this is the old-code path...
-                    glInterleavedArrays( GL_T2F_N3F_V3F, 0, interleaved )
-                    glDrawArrays( GL_TRIANGLES, 0, 36 )
+                    compat.interleaved_arrays( 'T2F_N3F_V3F', interleaved )
+                    compat.draw_arrays( Primitive.TRIANGLES, 0, 36 )
                 finally:
-                    glPopClientAttrib()
+                    compat.pop_client_attributes()
             VBO = draw
     VBO()

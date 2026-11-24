@@ -53,8 +53,10 @@ class TestAnEmptyRequest:
     def test_an_offscreen_system_is_never_the_fallback(self):
         """A program that asked for nothing is asking for a window; a context
         that renders one frame and exits is not one."""
+        windowless = type('Windowless', (), {'apis': frozenset(['gl']), 'offscreen': True})
         with pytest.raises(WindowSystemUnavailable, match='egl'):
-            choose('', registered=REGISTERED, probe=importable('egl', 'wgl'))
+            choose('', registered=REGISTERED, probe=importable('egl', 'wgl'),
+                   systems=lambda name: windowless)
 
     def test_a_system_outside_the_platform_order_is_still_found(self):
         """A third party's window system registered through an entry point

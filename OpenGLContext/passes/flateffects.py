@@ -17,17 +17,15 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 from vrml.x3d import nodes as x3dnodes
-from OpenGL.GL import (
-    glEnable, glDisable, glBlendFunc, glDepthMask, glViewport,
-    GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
-)
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.state import BLEND_ALPHA
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
-from OpenGLContext.passes import localfog, shading, tonemapping
+from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
 from OpenGLContext.scenegraph import fog as fognode
 
 if TYPE_CHECKING:
@@ -51,6 +49,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     """
 
     if TYPE_CHECKING:
+        pipeline: Any
         shader_program: Any
         paths: dict[type, list[Any]]
         _gl_renderer: str
@@ -292,12 +291,27 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         return self._transmission_mode
 
     def transmissiveRecords(self, toRender: list) -> set:
-        """Indices of opaque records whose material has transmission > 0."""
+        """Indices of opaque records whose material has transmission > 0.
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[1]:
+            return set()
+        found: set = shapestate.derived(toRender, 'transmissive', lambda: self._transmissiveRecords(toRender))
+        return found
+
+    @staticmethod
+    def _transmissiveRecords(toRender: list) -> set:
         out = set()
         for i, rec in enumerate(toRender):
             if rec[0][0]:
                 continue  # already routed to the blended pass
             shape = rec[5]
+            if shapestate.has_state(shape):
+                if shapestate.state_of(shape).transmissive:
+                    out.add(i)
+                continue
             appearance = getattr(shape, 'appearance', None)
             material = getattr(appearance, 'material', None)
             if material is not None and getattr(material, 'transmission', 0.0) > 0.0:
@@ -347,12 +361,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             buffer.capture(x, y)             # copies the just-drawn opaque scene
             shader.bind_transmission_backdrop(buffer)
         else:  # blend fallback
-            glEnable(GL_BLEND)
+            self.pipeline.set_blend(BLEND_ALPHA)
             if id_map is not None:
                 from OpenGLContext.passes._flat import disable_object_id_blend
                 disable_object_id_blend()   # don't blend the picking id
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-            glDepthMask(0)
+            self.pipeline.set_depth_write(False)
 
         self.transparent = (mode == 'blend')
         debugFrustum = self.context.contextDefinition.debugBBox
@@ -385,18 +398,33 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             if mode == 'full':
                 shader.clear_transmission_backdrop()
             else:
-                glDisable(GL_BLEND)
-                glDepthMask(1)
+                self.pipeline.set_blend(None)
+                self.pipeline.set_depth_write(True)
             shader.unuse()
 
     # -- volume scatter (KHR_materials_volume_scatter) ---------------------
     def scatterRecords(self, toRender: list) -> list:
-        """The opaque records whose material scatters light beneath its surface"""
+        """The opaque records whose material scatters light beneath its surface
+
+        The answer for a set of records that is held is held with it: callers read it.
+        """
+        walked = getattr(toRender, 'walked', None)
+        if walked is not None and not shapestate.walk_effects(walked)[2]:
+            return []
+        held: list = shapestate.derived(toRender, 'scattering', lambda: self._scatterRecords(toRender))
+        return held
+
+    @staticmethod
+    def _scatterRecords(toRender: list) -> list:
         from OpenGLContext.passes.scatter import has_volume_scatter  # noqa: PLC0415 beside its use
         found = []
         for record in toRender:
             if record[0][0]:
                 continue  # routed to the blended pass
+            if shapestate.has_state(record[5]):
+                if shapestate.state_of(record[5]).scatters:
+                    found.append(record)
+                continue
             appearance = getattr(record[5], 'appearance', None)
             material = getattr(appearance, 'material', None)
             if material is not None and has_volume_scatter(material):
@@ -413,7 +441,6 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         shader = self.shader_program
         if not records or not getattr(shader, 'volume_scatter_supported', False):
             return False
-        from OpenGLContext.passes import glstate  # noqa: PLC0415 beside its use
         from OpenGLContext.passes.scatter import ScatterBuffer  # noqa: PLC0415 beside its use
         x, y, width, height = (int(value) for value in self.viewport)
         if self._scatter_buffer is None:
@@ -428,9 +455,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         prog = shader.program
         shader.set_scatter_pass(True)
         try:
-            with glstate.bound_framebuffer(buffer.framebuffer or 0):
-                glViewport(0, 0, width, height)
-                buffer.begin()
+            with buffer.begin():
                 for record in records:
                     _key, mvmatrix, tmatrix, bvolume, path, node = record
                     self.matrix = mvmatrix
@@ -444,7 +469,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         log.error('Failure drawing a shape into the scatter buffer: %s',
                                   getTraceback(err))
         finally:
-            glViewport(x, y, width, height)
+            render_state.set_viewport(x, y, width, height)
             shader.set_scatter_pass(False)
         shader.bind_scatter_buffer(buffer)
         reset = getattr(shader, 'reset_appearance_cache', None)
@@ -547,11 +572,10 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
 
     def _bloomOff(self) -> None:
         """Draw to the window again: a frame that failed in bloom may be bound to its target."""
-        from OpenGL.GL import glBindFramebuffer, GL_FRAMEBUFFER
         self._bloom_active = False
-        previous = getattr(self._bloom_pass, 'previous', 0)
         try:
-            glBindFramebuffer(GL_FRAMEBUFFER, previous)
+            if self._bloom_pass is not None:
+                self._bloom_pass.abandon()
         except Exception:
             log.debug('binding the framebuffer bloom drew over failed', exc_info=True)
 

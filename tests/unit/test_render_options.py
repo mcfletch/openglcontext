@@ -252,6 +252,16 @@ class TestEnvironmentIsReadOnceAndOnlyOnce:
         monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '0')
         assert flat.instancing_enabled, "re-read the environment mid-session"
 
+    def test_the_pbr_pass_does_not_re_read_the_instancing_variable_each_frame(self, monkeypatch):
+        from OpenGLContext.passes import pbrpass
+        renderoptions.reset_env_cache()
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '1')
+        assert pbrpass.instancing_is_enabled()
+        monkeypatch.setenv('OPENGLCONTEXT_INSTANCING', '0')
+        assert pbrpass.instancing_is_enabled(), "re-read the environment mid-session"
+        renderoptions.reset_env_cache()
+        assert not pbrpass.instancing_is_enabled()
+
     def test_the_instance_minimum_is_not_frozen_at_import(self, monkeypatch):
         """Read at import, ``monkeypatch.setenv`` could never reach it."""
         renderoptions.reset_env_cache()
@@ -399,6 +409,11 @@ class TestACleanRenderingEnvironment:
             # Which tests are collected, not what any of them draws.  Nothing
             # in a render pass reads it.
             'OPENGLCONTEXT_PERFORMANCE_TESTS',
+            # Whether a pytest run refuses desktop OpenGL imports.  Only the
+            # plugin of a pytest process reads it, and a child process that is
+            # not pytest draws the same pixels whatever it says.  See
+            # OpenGLContext.testing.desktopgl.
+            'OPENGLCONTEXT_FORBID_DESKTOP_GL',
             # How a *test* is given a GL context -- a hidden window or a
             # windowless surface.  It decides nothing about the frame: the same
             # profile, the same size, the same pixels either way.  And a run
@@ -432,6 +447,12 @@ class TestACleanRenderingEnvironment:
             # what running the suite on that engine means; a capture that needs
             # one engine pins it. See OpenGLContext.physics.settings.
             'OPENGLCONTEXT_PHYSICS_ENGINE',
+            # Which WebGPU adapter a process renders on: a device, as
+            # LIBGL_ALWAYS_SOFTWARE is for GL. The same scene on a GPU or a CPU
+            # adapter is the same picture to within rounding, and a child that
+            # did not inherit it would render on a different device from the run
+            # that started it. See OpenGLContext.renderapi.webgpu.device.
+            'OPENGLCONTEXT_WEBGPU_ADAPTER',
         }
         assert not (seen - set(renderoptions.ENVIRONMENT) - allowed)
 

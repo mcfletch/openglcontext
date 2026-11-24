@@ -15,11 +15,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_FLOAT,
-    GL_FRAMEBUFFER, GL_RGBA, GL_SCISSOR_TEST, GL_UNSIGNED_BYTE, glBindFramebuffer,
-    glClear, glClearColor, glDisable, glEnable, glReadPixels, glScissor, glViewport,
-)
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets
 from OpenGLContext.arrays import array, asarray, dot, concatenate, ones
 import logging
 
@@ -32,7 +29,52 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-__all__ = ['SelectionFBO', 'SelectionBufferFBO', 'SelectionMixin']
+__all__ = ['SelectionFBO', 'SelectionBufferFBO', 'SelectionMixin', 'optimized_pick_events']
+
+
+def optimized_pick_events(events: dict, has_move_handlers: bool) -> dict:
+    """``events`` without the moves nobody listens to, and one event for each distinct pixel.
+
+    - A mouse-move event is dropped where ``has_move_handlers`` is false: no handler would see it.
+    - Events are kept one for each ``(type, pixel)``, the latest, so a flood of moves costs one
+      pick a pixel.  A button event is also told apart by its pick key: a press and its release
+      share a pixel by definition, as does every notch of a wheel, and dropping either half of
+      a pair loses the whole input.
+    """
+    if not events:
+        return events
+
+    original_count = len(events)
+    optimized: dict[Any, Any] = {}
+    filtered_move_count = 0
+
+    for _key, event in events.items():
+        event_type = getattr(event, 'type', 'unknown')
+
+        if event_type == 'mousemove' and not has_move_handlers:
+            filtered_move_count += 1
+            continue
+
+        # Where the pointer is now is all a move has to say and moves arrive in floods, so one per
+        # pixel is plenty.
+        pick_point = event.getPickPoint()
+        pixel_x, pixel_y = int(pick_point[0]), int(pick_point[1])
+        distinguisher = (None if event_type == 'mousemove'
+                         else event.getPickKey())
+        dedup_key = (event_type, pixel_x, pixel_y, distinguisher)
+        optimized[dedup_key] = event
+
+    final_count = len(optimized)
+    if original_count > 1 and (filtered_move_count > 0 or final_count < original_count):
+        log.debug(
+            "Pick event optimization: %d -> %d events "
+            "(filtered %d moves, deduped %d)",
+            original_count, final_count,
+            filtered_move_count,
+            original_count - filtered_move_count - final_count
+        )
+
+    return optimized
 
 
 class SelectionMixin(_AsyncPickMixin):
@@ -78,70 +120,16 @@ class SelectionMixin(_AsyncPickMixin):
     _has_mousemove_handlers: Optional[bool] = None
 
     def _optimizePickEvents(self, context: Any, events: dict) -> dict:
-        """Optimize pick events by filtering and de-duplicating.
+        """Optimize pick events by filtering and de-duplicating (:func:`optimized_pick_events`).
 
-        Optimizations:
-        1. Skip mouse-move events if no mousemove/mousein/mouseout handlers registered
-        2. De-duplicate events to only keep one per unique pixel coordinate
-
-        Args:
-            context: The rendering context
-            events: Dictionary of pick events
-
-        Returns:
-            Optimized dictionary of pick events (may be empty)
+        Whether mouse-move events have handlers is asked of the context once and kept in
+        ``_has_mousemove_handlers``, which the pass clears each frame.
         """
         if not events:
             return events
-
-        original_count = len(events)
-
-        # Check if we have mouse-move handlers (cache per frame for performance)
         if self._has_mousemove_handlers is None:
             self._has_mousemove_handlers = context.hasMouseMoveHandlers()
-
-        has_move_handlers = self._has_mousemove_handlers
-
-        # Filter and de-duplicate events
-        # Key: (type, pixel_x, pixel_y) -> event (keeps latest)
-        optimized = {}
-        filtered_move_count = 0
-
-        for _key, event in events.items():
-            event_type = getattr(event, 'type', 'unknown')
-
-            # Skip mouse-move events if no handlers are registered
-            if event_type == 'mousemove' and not has_move_handlers:
-                filtered_move_count += 1
-                continue
-
-            # De-duplicate by pixel, but only across events that are genuinely
-            # the same news twice.  Where the pointer is now is all a move has
-            # to say and moves arrive in floods, so one per pixel is plenty.
-            # Button events at one pixel are not redundant: a press and its
-            # release share a pixel by definition, as does every notch of a
-            # wheel, and dropping either half of a pair loses the whole input.
-            pick_point = event.getPickPoint()
-            pixel_x, pixel_y = int(pick_point[0]), int(pick_point[1])
-            distinguisher = (None if event_type == 'mousemove'
-                             else event.getPickKey())
-            dedup_key = (event_type, pixel_x, pixel_y, distinguisher)
-
-            # Always keep the latest event for each unique position
-            optimized[dedup_key] = event
-
-        # Log optimization results if significant
-        final_count = len(optimized)
-        if original_count > 1 and (filtered_move_count > 0 or final_count < original_count):
-            log.debug(
-                "Pick event optimization: %d -> %d events "
-                "(filtered %d moves, deduped %d)",
-                original_count, final_count,
-                filtered_move_count,
-                original_count - filtered_move_count - final_count
-            )
-
-        return optimized
+        return optimized_pick_events(events, self._has_mousemove_handlers)
 
     def processPickEventsFromBuffer(self, mode: Any, events: dict) -> None:
         """Process pick events using the cached MRT selection buffer.
@@ -281,7 +269,6 @@ class SelectionMixin(_AsyncPickMixin):
         pick_size = 3
         half_pick = pick_size // 2
 
-        pixel = array([0, 0, 0, 0], 'B')
         depth_pixel = array([[0]], 'f')
 
         try:
@@ -332,15 +319,11 @@ class SelectionMixin(_AsyncPickMixin):
                 if use_fbo:
                     pick_region = (region_x, region_y, region_w, region_h)
                     pick_projection = self._createPickProjection(pick_region, vp)
-                    glClearColor(0, 0, 0, 0)
-                    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
                 else:
                     pick_projection = self.projection
                     if not debugSelection:
-                        glScissor(region_x, region_y, region_w, region_h)
-                        glEnable(GL_SCISSOR_TEST)
-                    glClearColor(0, 0, 0, 0)
-                    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
+                        render_state.set_scissor((region_x, region_y, region_w, region_h))
+                    targets.clear(color=(0, 0, 0, 0), depth=1.0)
 
                 # Render only the objects that may be under this pick point
                 id_map = {}
@@ -370,14 +353,19 @@ class SelectionMixin(_AsyncPickMixin):
                 else:
                     read_x, read_y = int(px), int(py)
 
-                glReadPixels(read_x, read_y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel)
+                if use_fbo:
+                    packed = selection_fbo.read_pixel(read_x, read_y)
+                else:
+                    packed = int(np.ascontiguousarray(
+                        targets.window_target().read_color(read_x, read_y, 1, 1)).view('<u4')[0, 0, 0])
                 # id_map is keyed by the 24-bit RGB colour id; the solid-colour
                 # fill writes alpha 1.0 (0xFF) so the fragment survives, so mask
                 # the alpha byte out of the packed readback before the lookup.
-                lpixel = int(pixel.view('<I')[0]) & 0xFFFFFF
+                lpixel = packed & 0xFFFFFF
                 paths = id_map.get(lpixel, [])
 
-                glReadPixels(read_x, read_y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth_pixel)
+                depth_pixel[0][0] = (selection_fbo.read_depth(read_x, read_y) if use_fbo
+                                     else float(targets.window_target().read_depth(read_x, read_y)[0, 0]))
 
                 for event in eventSet:
                     if missed is not None and not paths:
@@ -391,20 +379,20 @@ class SelectionMixin(_AsyncPickMixin):
                 if use_fbo:
                     selection_fbo.unbind()
                 else:
-                    glDisable(GL_SCISSOR_TEST)
+                    render_state.set_scissor(None)
 
         finally:
             shader.unuse()
             # Restore viewport
-            glViewport(*[int(v) for v in vp])
+            render_state.set_viewport(*[int(v) for v in vp])
             # Never leak the pick FBO binding or the scissor enable into the next
             # frame: an exception mid-pick-loop skips a point's own
             # cleanup, so restore both defensively here (idempotent).
             try:
-                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                selection_fbo.unbind()
             except Exception as err:
                 log.debug("pick-loop FBO restore failed: %s", err)
-            glDisable(GL_SCISSOR_TEST)
+            render_state.set_scissor(None)
 
     def _computeScreenSpaceBBoxes(self, toRender: list, vp_w: float, vp_h: float) -> list:
         """Pre-compute screen-space bounding boxes for all objects.

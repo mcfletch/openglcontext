@@ -14,22 +14,34 @@ nodes, and ``EXT_mesh_gpu_instancing`` all feed the same batcher.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import logging
+import operator
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Optional
 import numpy as np
 import ctypes
 
-from OpenGL.GL import (
-    GL_BACK, GL_CCW, GL_CULL_FACE, GL_FRONT, glCullFace, glDisable, glEnable, glFrontFace,
-)
 from OpenGLContext import renderoptions
+from OpenGLContext.passes import shapestate
+from OpenGLContext.render import draws, resources
+from OpenGLContext.render.compat import Face
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, CullMode, FrontFace, PrimitiveTopology, VertexAttribute, VertexFormat, VertexLayout, VertexStep,
+)
 from OpenGLContext.scenegraph import vertexsemantics
+from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha
 from OpenGLContext.scenegraph.texturemapping import texture_mapping
 
+log = logging.getLogger(__name__)
+
 __all__ = (
     'Batchers',
+    'Classifier',
+    'GroupMemo',
     'GroupingBackoff',
     'InstanceGroup',
     'geometry_instance_key',
@@ -65,6 +77,9 @@ __all__ = (
 #: batch key of a shape (None for one that cannot batch), and whether it can be
 #: drawn instanced at all.
 Batchers = tuple[Callable[[Any], Any], Callable[[Any], bool]]
+
+#: One call that answers both: the ``(key, instanceable)`` of a shape.
+Classifier = Callable[[Any], tuple[Any, bool]]
 
 # Per-instance attribute locations, from the engine-wide table in
 # OpenGLContext.scenegraph.vertexsemantics; a mat4 occupies four consecutive
@@ -231,6 +246,27 @@ def geometry_texture_key(shape: Any) -> Optional[tuple]:
     return (id(geometry), tex_key, _pass_signature(appearance, geometry))
 
 
+#: The arrays of a mesh a content id is hashed from, in the order they are hashed.
+_CONTENT_ARRAYS = ('positions', 'normals', 'texcoords', 'tangents', 'colors', 'indices')
+
+#: The kinds of geometry whose ``instanceContentKey`` has raised, which are each reported once.
+_REPORTED_KEYS: set[type] = set()
+
+
+def _content_stamp(geometry: Any) -> tuple[Any, ...]:
+    """What a content id of ``geometry`` is made from: its deformation count, and the arrays themselves
+
+    Replacing an array, or writing a simulation's positions into it
+    (``deform_version``), changes the stamp, and the next key is hashed afresh. An array
+    edited in place by some other code is not seen.
+    """
+    return (getattr(geometry, 'deform_version', 0), *(getattr(geometry, name, None) for name in _CONTENT_ARRAYS))
+
+
+def _same_stamp(held: tuple[Any, ...], now: tuple[Any, ...]) -> bool:
+    return held[0] == now[0] and all(before is after for before, after in zip(held[1:], now[1:], strict=True))
+
+
 def _geometry_content_id(geometry: Any) -> Any:
     """A content signature for a mesh: two nodes with identical geometry get the
     same id, so distinct-but-identical geometry can batch (a sphere field of many
@@ -240,8 +276,10 @@ def _geometry_content_id(geometry: Any) -> Any:
 
     A geometry can supply a cheap explicit signature via ``instanceContentKey()``
     (e.g. Sphere -> ('Sphere', radius)); otherwise a mesh with vertex arrays is
-    hashed once and cached. A geometry with ``unique`` true has no signature: no
-    other node repeats it, so its arrays are not read to look for a copy.
+    hashed and the hash kept on the mesh with the stamp of what it was made from
+    (:func:`_content_stamp`), until an array is replaced or the mesh is deformed.
+    A geometry with ``unique`` true has no signature: no other node repeats it, so
+    its arrays are not read to look for a copy.
     """
     explicit = getattr(geometry, 'instanceContentKey', None)
     if callable(explicit):
@@ -249,27 +287,32 @@ def _geometry_content_id(geometry: Any) -> Any:
             key = explicit()
             if key is not None:
                 return key
-        except Exception:
-            pass
+        except Exception as err:  # noqa: BLE001 a geometry's own method; the shape batches by node instead
+            kind = type(geometry)
+            if kind not in _REPORTED_KEYS:
+                _REPORTED_KEYS.add(kind)
+                log.warning('%s.instanceContentKey raised %s: %s', kind.__name__, type(err).__name__, err)
     if getattr(geometry, 'unique', False):
         return None
+    stamp = _content_stamp(geometry)
     cached = getattr(geometry, '_instance_content_id', None)
     if cached is not None:
-        return cached
-    positions = getattr(geometry, 'positions', None)
-    if positions is None:
+        held = getattr(geometry, '_instance_content_stamp', None)
+        if held is None or _same_stamp(held, stamp):
+            return cached
+    if stamp[1] is None:
         return None
     import hashlib
     h = hashlib.blake2b(digest_size=16)
-    for name in ('positions', 'normals', 'texcoords', 'tangents', 'colors', 'indices'):
-        arr = getattr(geometry, name, None)
+    for name, arr in zip(_CONTENT_ARRAYS, stamp[1:], strict=True):
         if arr is not None:
             h.update(name.encode('ascii'))
             h.update(np.ascontiguousarray(arr).tobytes())
     cid = h.hexdigest()
     try:
         geometry._instance_content_id = cid
-    except Exception:
+        geometry._instance_content_stamp = stamp
+    except (AttributeError, TypeError):    # a geometry with __slots__ holds neither
         pass
     return cid
 
@@ -374,71 +417,51 @@ def build_mesh_gpu(mode: Any, node: Any, positions: Any, normals: Any = None,
     return gpu
 
 
-def set_cull_state(mode: Any, enabled: bool, front_face: int) -> None:
+def pipeline_cache(mode: Any) -> Any:
+    """The pipeline state cache that ``mode``, a pass or a stand-in for one, draws through.
+
+    The context's own, :func:`OpenGLContext.render.state.cache`, found once per frame by the shader
+    program and kept on it.
+    """
+    held = getattr(getattr(mode, 'shader_program', None), 'pipeline', None)
+    return held if held is not None else render_state.cache()
+
+
+def set_cull_state(mode: Any, enabled: bool, front_face: FrontFace) -> None:
     """Set face culling and winding for the next draw, if they are not already.
 
-    The memo of what GL currently has belongs to the pass, and a geometry node
-    that wants a particular winding or culling reaches it through this.
-
-    Re-issued only when it actually changes -- an assembly draws hundreds of
-    same-state shapes in a row -- and reset once per pass by
-    :func:`reset_cull_state` rather than per draw.
+    The cache of what the context has belongs to the context (:mod:`OpenGLContext.render.state`),
+    and a geometry node that sets a particular winding or culling reaches it through this.  An
+    assembly draws hundreds of same-state shapes in a row, and a state already in force makes no call.
     """
-    # A shape drawing one side of a two-sided surface at a time
-    # (``mode.drawnFaces``, GL_FRONT or GL_BACK) culls the other side.
-    drawn = getattr(mode, 'drawnFaces', None)
-    culled = GL_BACK
-    if drawn is not None:
+    # A shape drawing one side of a two-sided surface at a time names the side
+    # it culls in ``mode.culledFaces``.
+    culled = getattr(mode, 'culledFaces', None)
+    if culled is None:
+        culled = CullMode.BACK
+    else:
         enabled = True
-        culled = GL_FRONT if drawn == GL_BACK else GL_BACK
-    held_front = getattr(mode, '_cull_front_face', None)
-    held_face = getattr(mode, '_cull_face', None)
-    held_enabled = getattr(mode, '_cull_enabled', None)
-    if held_front == front_face and held_face == culled and held_enabled == enabled:
-        return
-    flush = getattr(getattr(mode, 'shader_program', None), 'flushDraws', None)
-    if flush is not None:
-        flush()
-    if held_front != front_face:
-        glFrontFace(front_face)
-        mode._cull_front_face = front_face
-    if held_face != culled:
-        glCullFace(culled)
-        mode._cull_face = culled
-    if held_enabled != enabled:
-        (glEnable if enabled else glDisable)(GL_CULL_FACE)
-        mode._cull_enabled = enabled
+    pipeline_cache(mode).set_cull(culled if enabled else CullMode.NONE, front_face)
 
 
 def forget_cull_state(mode: Any) -> None:
-    """Drop the memo of what GL has, after something else has set it.
+    """Drop the cache's record of the state, after something else has set it.
 
-    A pass that changes the cull state outside :func:`set_cull_state` -- the
-    shadow depth pass disables culling and puts the caller's state back -- leaves
-    the memo describing GL as it was mid-pass. The next draw then finds the memo
-    agreeing with what it wants and skips a call GL needed.
+    A pass that changes the state outside the cache (the shadow depth pass disables culling and
+    puts the caller's state back through its own calls) leaves the record describing the context
+    as it was mid-pass, and the next draw would find the record agreeing with what it sets and
+    skip a call the context needed.
     """
-    mode._cull_front_face = None
-    mode._cull_enabled = None
-    mode._cull_face = None
+    pipeline_cache(mode).forget()
 
 
 def reset_cull_state(mode: Any) -> None:
-    """Put culling and winding back to the GL defaults after a geometry loop.
+    """Put culling and winding back to the defaults after a geometry loop.
 
-    Called once per pass, so a mesh's clockwise winding or disabled culling
-    never leaks into the next pass or frame.  Idempotent, and safe when nothing
-    set the state at all.
+    Called once per pass, so a mesh's clockwise winding or disabled culling never leaks into the
+    next pass or frame.
     """
-    if getattr(mode, '_cull_front_face', None) not in (None, GL_CCW):
-        glFrontFace(GL_CCW)
-    if getattr(mode, '_cull_enabled', None) is False:
-        glEnable(GL_CULL_FACE)
-    if getattr(mode, '_cull_face', None) not in (None, GL_BACK):
-        glCullFace(GL_BACK)
-    mode._cull_front_face = None
-    mode._cull_enabled = None
-    mode._cull_face = None
+    pipeline_cache(mode).set_cull(CullMode.BACK, FrontFace.CCW)
 
 
 def group_material_table(group: Any) -> tuple[list, list]:
@@ -458,19 +481,30 @@ def group_material_table(group: Any) -> tuple[list, list]:
     figures. Two materials with the same packed factors *and* the same textures
     are one slot -- and the group key has already settled that a group's
     textures agree.
+
+    The table is kept on the group while no shape state has changed
+    (:func:`~OpenGLContext.passes.shapestate.generation`) and no material
+    block has been packed again, which is how a group the frames before it
+    made again from the same shapes finds its table made.
     """
-    from OpenGLContext.passes.pbrpass import drawn_material
+    from OpenGLContext.passes import pbrpass
+    stamp = (pbrpass.material_repacks(), shapestate.generation())
+    held = group.table
+    if held is not None and held[0] == stamp:
+        table: tuple[list, list] = held[1]
+        return table
     materials: list = []
     slot: dict = {}
     indices: list = []
     for rec in group.members:
-        material = drawn_material(getattr(rec[5], 'appearance', None),
-                                  getattr(rec[5], 'geometry', None))
+        material = pbrpass.drawn_material(getattr(rec[5], 'appearance', None),
+                                          getattr(rec[5], 'geometry', None))
         k = _material_content_key(material)
         if k not in slot:
             slot[k] = len(materials)
             materials.append(material)
         indices.append(slot[k])
+    group.table = (stamp, (materials, indices))
     return materials, indices
 
 
@@ -632,7 +666,7 @@ class InstanceGroup:
     placement set is among them.
     """
 
-    __slots__ = ('key', 'geometry', 'appearance', 'members')
+    __slots__ = ('key', 'geometry', 'appearance', 'members', 'needs', 'packed', 'stack', 'table', 'world')
 
     def __init__(self, key: Any, geometry: Any, appearance: Any,
                  members: list) -> None:
@@ -640,6 +674,17 @@ class InstanceGroup:
         self.geometry = geometry
         self.appearance = appearance
         self.members = members
+        #: The members' modelviews as one ``(N,4,4)`` array, where the pass that made the group held them stacked; else None.
+        self.stack: Optional[np.ndarray] = None
+        #: What :func:`group_material_table` answered and what it was worked out against.
+        self.table: Optional[tuple[Any, tuple[list, list]]] = None
+        #: The material blocks of ``table``'s materials packed into one array, with the stamp of the table.
+        self.packed: Optional[tuple[Any, Any]] = None
+        #: The optional parts of the lit program its members need, and the
+        #: :func:`~OpenGLContext.passes.shapestate.generation` they were worked out at.
+        self.needs: Optional[tuple[int, frozenset[str]]] = None
+        #: The world matrices of the members stacked, which a shadow pass places them from in each cascade.
+        self.world: Optional[np.ndarray] = None
 
     def __len__(self) -> int:
         return sum(instance_counts(self.members))
@@ -671,9 +716,30 @@ def record_placements(record: tuple, visible: Optional[dict] = None) -> Optional
     return placements() if placements is not None else None
 
 
+_STANDS_FOR_SETS: dict[type, bool] = {}
+
+
+def stand_for_sets(records: Sequence[tuple]) -> bool:
+    """Whether any of ``records`` is of a kind that stands for a set of placements
+
+    :func:`record_placements` answers none for a record whose node has no
+    ``instancePlacements``, whatever a caller's ``visible`` table says, so a
+    run of ordinary shapes is told by the node classes it holds.
+    """
+    for kind in {type(record[5]) for record in records}:
+        found = _STANDS_FOR_SETS.get(kind)
+        if found is None:
+            found = _STANDS_FOR_SETS[kind] = hasattr(kind, 'instancePlacements')
+        if found:
+            return True
+    return False
+
+
 def instance_counts(records: list[tuple],
                     visible: Optional[dict] = None) -> list[int]:
     """How many instances each record draws, in order."""
+    if not stand_for_sets(records):
+        return [1] * len(records)
     return [1 if (p := record_placements(r, visible)) is None else len(p)
             for r in records]
 
@@ -685,6 +751,8 @@ def per_instance(values: list[Any], counts: list[int]) -> list[Any]:
     to all of them: they are one node, so they are one object to pick and one
     material to shade with.
     """
+    if len(counts) == counts.count(1):
+        return list(values)
     out: list[Any] = []
     for value, count in zip(values, counts, strict=True):
         out.extend([value] * count)
@@ -693,7 +761,8 @@ def per_instance(values: list[Any], counts: list[int]) -> list[Any]:
 
 def instance_matrices(records: list[tuple], index: int = 1,
                       after: Any = None,
-                      visible: Optional[dict] = None) -> np.ndarray:
+                      visible: Optional[dict] = None,
+                      stack: Optional[np.ndarray] = None) -> np.ndarray:
     """Every instance's matrix for a set of records, as an ``(N,4,4)`` f32 array.
 
     ``index`` picks which of the record's own matrices to place within -- 1 for
@@ -701,16 +770,23 @@ def instance_matrices(records: list[tuple], index: int = 1,
     depth pass starts from. ``after`` multiplies on the right of the result,
     which is how the depth pass reaches light space. A record carrying
     placements contributes one matrix per placement, each placed inside its
-    record's own; every other record contributes its own.
+    record's own; every other record contributes its own. ``stack`` is the records'
+    matrices of ``index`` 1 as one array, where the caller holds them, and is read in
+    place of stacking the records'.
     """
-    rows: list[np.ndarray] = []
-    for record in records:
-        matrix = np.asarray(record[index], dtype='f')
-        placements = record_placements(record, visible)
-        rows.append(matrix[None, :, :] if placements is None
-                    else np.matmul(placements, matrix))
-    out = (np.concatenate(rows, axis=0) if rows
-           else np.zeros((0, 4, 4), dtype='f'))
+    if not records:
+        out = np.zeros((0, 4, 4), dtype='f')
+    elif not stand_for_sets(records):
+        out = stack if stack is not None and index == 1 and len(stack) == len(records) else np.array(
+            [record[index] for record in records], dtype='f')
+    else:
+        rows: list[np.ndarray] = []
+        for record in records:
+            matrix = np.asarray(record[index], dtype='f')
+            placements = record_placements(record, visible)
+            rows.append(matrix[None, :, :] if placements is None
+                        else np.matmul(placements, matrix))
+        out = np.concatenate(rows, axis=0)
     if after is not None:
         out = np.matmul(out, np.asarray(after, dtype='f'))
     return out
@@ -779,13 +855,14 @@ def _winding_sign(mv: Any) -> int:
     return -1 if d < 0 else 1
 
 
-def winding_signs(modelviews: list[Any]) -> list[int]:
+def winding_signs(modelviews: Any) -> list[int]:
     """:func:`_winding_sign` of each of ``modelviews``, worked out together.
 
-    One determinant expression over the stacked upper 3x3s. A list that does
+    One determinant expression over the stacked upper 3x3s. ``modelviews`` is a list of
+    matrices or an ``(N,4,4)`` array, which is read without stacking. A list that does
     not stack into 4x4s is answered one matrix at a time.
     """
-    if not modelviews:
+    if not len(modelviews):
         return []
     try:
         a = np.asarray(modelviews, dtype='d')
@@ -800,12 +877,71 @@ def winding_signs(modelviews: list[Any]) -> list[int]:
     return signs
 
 
+class GroupMemo:
+    """A grouping of render records, kept for the frames that follow while nothing it was made from changes
+
+    A scene that is not being edited draws the same shapes in the same order
+    from frame to frame, with new matrices. The records of a frame are new
+    tuples, so what is kept is the layout: which positions of the list each
+    group takes, and the group objects themselves, which carry what is worked
+    out about a group once (:func:`group_material_table`). A grouping made again
+    is one whose shapes, the batching state they were classified under
+    (:func:`~OpenGLContext.passes.shapestate.generation`), the instance
+    minimum, the winding of each record and the scope each record has
+    (``apart``) are all as they were.
+    """
+
+    __slots__ = ('apart', 'generation', 'groups', 'minimum', 'shapes', 'signs', 'singles', 'states')
+
+    def __init__(self) -> None:
+        self.shapes: Optional[list[Any]] = None
+        #: The state of each shape (:func:`~OpenGLContext.passes.shapestate.state_of`) the grouping was made from.
+        self.states: list[Any] = []
+        self.generation = -1
+        self.minimum = 0
+        self.signs: Optional[list[int]] = None
+        self.apart: Any = None
+        self.groups: list[tuple[InstanceGroup, list[int]]] = []
+        self.singles: list[int] = []
+
+    def matches(self, shapes: Sequence[Any], minimum: int, signs: list[int], apart: Any) -> bool:
+        """Whether a grouping of ``shapes`` made now is the one held"""
+        held = self.shapes
+        if not (held is not None and self.minimum == minimum and len(held) == len(shapes)
+                and all(map(operator.is_, held, shapes)) and self.signs == signs and self.apart == apart):
+            return False
+        generation = shapestate.generation()
+        if generation != self.generation:
+            # Some state moved; it matters here only if it is the state of one of these shapes.
+            state_of = shapestate.state_of
+            if not all(map(operator.is_, self.states, map(state_of, shapes))):
+                return False
+            self.generation = generation
+        return True
+
+    def groups_of(self, records: list[tuple], stack: Optional[np.ndarray] = None
+                  ) -> tuple[list[InstanceGroup], list[tuple]]:
+        """The held groups and singles, over ``records``, the held shapes' records of this frame
+
+        ``stack`` is the records' modelviews as one array; each group takes the rows of its members.
+        """
+        made = []
+        for group, indices in self.groups:
+            group.members = [records[i] for i in indices]
+            group.stack = None if stack is None else stack[indices]
+            made.append(group)
+        return made, [records[i] for i in self.singles]
+
+
 def build_instance_groups(
     records: list[tuple],
     min_instances: int = 2,
     key: Callable = geometry_instance_key,
     instanceable: Optional[Callable] = None,
     apart: Optional[Callable[[tuple], Any]] = None,
+    classify: Optional[Classifier] = None,
+    memo: Optional[GroupMemo] = None,
+    prepared: Optional[tuple[list[Any], list[int], Optional[np.ndarray]]] = None,
 ) -> tuple[list[InstanceGroup], list[tuple]]:
     """Partition render records into instanced groups and leftover singles.
 
@@ -824,65 +960,79 @@ def build_instance_groups(
         apart: record -> hashable, or None; records it answers differently for
             are never in one group (the lights a record is outside the scope
             of, which one draw cannot vary).
+        classify: node -> (key, instanceable) in one call, in place of ``key`` and
+            ``instanceable`` (a pass's :meth:`~OpenGLContext.passes._flat.FlatPass.classifier`).
+        memo: where the grouping is kept; a later call over the same shapes
+            and the same shape states answers it without grouping again.
+        prepared: the records' nodes, their windings and their modelviews stacked, where
+            the caller holds them for these records.
 
     Returns:
         (groups, singles). Every input record appears exactly once across the two.
     """
-    buckets: "dict[Any, list[tuple]]" = {}
-    order: list[Any] = []
-    singles: list[tuple] = []
+    shapes, signs, stack = prepared if prepared is not None else (
+        [record[5] for record in records], winding_signs([record[1] for record in records]), None)
+    keyed = None if apart is None else [apart(record) for record in records]
+    if memo is not None and memo.matches(shapes, min_instances, signs, keyed):
+        return memo.groups_of(records, stack)
+
+    buckets: "dict[Any, list[int]]" = {}
+    singles: list[int] = []
     # A batched scene is many records over few distinct shapes -- a baked forest
     # is one Shape placed a few dozen times per tile -- and the key and the
     # instanceable test read nothing but the shape. Ask each of them once. The
     # memo lasts only this call, so nothing here has to reason about when a
     # material changed.
     asked: "dict[int, tuple[Any, bool]]" = {}
-
-    batched: list[tuple[tuple, Any]] = []
-    for record in records:
-        shape = record[5]
-        answer = asked.get(id(shape))
-        if answer is None:
-            k = key(shape)
-            answer = (k, k is not None
-                      and (instanceable is None or bool(instanceable(shape))))
-            asked[id(shape)] = answer
-        k, batchable = answer
-        if not batchable:
-            singles.append(record)
-            continue
-        batched.append((record, k))
-
     # A batch is drawn with ONE front-face winding, so instances of opposite
     # modelview determinant (mirror / negative scale) cannot share a group --
     # the negatively-scaled ones would mis-cull and light inside-out
     # (NegativeScaleTest). Fold the winding sign into the bucket key so each
     # group is uniform, and _drawInstanceGroup's per-group _apply_draw_state
     # (from members[0]) then sets the correct winding for all of it.
-    signs = winding_signs([record[1] for record, _k in batched])
-    for (record, k), sign in zip(batched, signs):
-        k = (k, sign) if apart is None else (k, sign, apart(record))
-        if k not in buckets:
-            buckets[k] = []
-            order.append(k)
-        buckets[k].append(record)
+    for index, shape in enumerate(shapes):
+        answer = asked.get(id(shape))
+        if answer is None:
+            if classify is not None:
+                answer = classify(shape)
+            else:
+                k = key(shape)
+                answer = (k, k is not None
+                          and (instanceable is None or bool(instanceable(shape))))
+            asked[id(shape)] = answer
+        k, batchable = answer
+        if not batchable:
+            singles.append(index)
+            continue
+        k = (k, signs[index]) if keyed is None else (k, signs[index], keyed[index])
+        found = buckets.get(k)
+        if found is None:
+            buckets[k] = found = []
+        found.append(index)
 
-    groups: list[InstanceGroup] = []
-    for k in order:
-        members = buckets[k]
+    made: list[tuple[InstanceGroup, list[int]]] = []
+    for k, indices in buckets.items():
+        members = [records[i] for i in indices]
         # The threshold is about the draws, not the nodes: one node holding a
         # placement set is already a batch worth making.
         if sum(instance_counts(members)) < min_instances:
-            singles.extend(members)
+            singles.extend(indices)
             continue
-        shape = members[0][5]
-        groups.append(InstanceGroup(
+        shape = shapes[indices[0]]
+        made.append((InstanceGroup(
             key=k,
             geometry=shape.geometry,
             appearance=getattr(shape, 'appearance', None),
             members=members,
-        ))
-    return groups, singles
+        ), indices))
+    if memo is not None and all(map(shapestate.has_state, shapes)):
+        memo.shapes, memo.minimum, memo.signs, memo.apart = shapes, min_instances, signs, keyed
+        memo.states = [shapestate.state_of(shape) for shape in shapes]
+        memo.groups, memo.singles = made, singles
+        memo.generation = shapestate.generation()
+    for group, indices in made:
+        group.stack = None if stack is None else stack[indices]
+    return [group for group, _indices in made], [records[i] for i in singles]
 
 
 # --------------------------------------------------------------------------- #
@@ -941,45 +1091,15 @@ def detect_capabilities(force: bool = False) -> GLCapabilities:
     global _CAPS_CACHE
     if _CAPS_CACHE is not None and not force:
         return _CAPS_CACHE
-    try:
-        from OpenGL.GL import (
-            glGetIntegerv, GL_MAX_UNIFORM_BLOCK_SIZE,
-            GL_MAJOR_VERSION, GL_MINOR_VERSION, GL_NUM_EXTENSIONS,
-            GL_EXTENSIONS,
-        )
-        try:
-            major = int(glGetIntegerv(GL_MAJOR_VERSION))
-            minor = int(glGetIntegerv(GL_MINOR_VERSION))
-        except Exception:
-            major, minor = 3, 3
-        try:
-            block = int(glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE))
-        except Exception:
-            block = 16384
-
-        exts = set()
-        try:
-            from OpenGL.GL import glGetStringi
-            n = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-            for i in range(n):
-                s = glGetStringi(GL_EXTENSIONS, i)
-                if s:
-                    exts.add(s.decode('latin-1') if isinstance(s, bytes) else str(s))
-        except Exception:
-            pass
-
-        ver = (major, minor)
-        ge43 = ver >= (4, 3)
-        caps = GLCapabilities(
-            version=ver,
-            max_uniform_block_size=block,
-            ssbo=ge43 or 'GL_ARB_shader_storage_buffer_object' in exts,
-            multi_draw_indirect=ge43 or 'GL_ARB_multi_draw_indirect' in exts,
-            bindless_texture='GL_ARB_bindless_texture' in exts,
-            extensions=exts,
-        )
-    except Exception:
-        caps = GLCapabilities()
+    device = RenderCapabilities.detect(force=force)
+    caps = GLCapabilities(
+        version=device.version,
+        max_uniform_block_size=int(device.limit('max_uniform_block_size', 16384) or 16384),
+        ssbo=device.has('storage_buffers'),
+        multi_draw_indirect=device.has('multi_draw_indirect'),
+        bindless_texture=device.has_extension('GL_ARB_bindless_texture'),
+        extensions=device.extensions,
+    )
     _CAPS_CACHE = caps
     return caps
 
@@ -1035,75 +1155,42 @@ def pack_instance_buffer(modelviews: Any, object_ids: Any,
     return arr
 
 
-def _build_instance_vao(gpu: Any, arr: np.ndarray, stride: int) -> tuple:
-    """Build the persistent instanced-draw VAO + instance VBO for ``gpu`` once.
+#: The per-instance inputs of an instanced draw, in the order :func:`_instance_dtype` packs them: the
+#: modelview as four columns, then the object id, the material index and the joint base.
+INSTANCE_LAYOUT = VertexLayout(76, tuple(
+    VertexAttribute(VertexFormat.FLOAT32X4, column * 16, INSTANCE_ATTR_LOC + column) for column in range(4)
+) + (
+    VertexAttribute(VertexFormat.UINT32, 64, INSTANCE_OBJECT_ID_LOC),
+    VertexAttribute(VertexFormat.UINT32, 68, INSTANCE_MATERIAL_LOC),
+    VertexAttribute(VertexFormat.UINT32, 72, INSTANCE_JOINT_BASE_LOC),
+), VertexStep.INSTANCE)
 
-    The VAO records the mesh's static attribute VBOs (0..4), its element buffer,
-    and the per-instance divisor attributes (model matrix 5..8, object id 9,
-    material index 10) pointing at a persistent ``vbo.VBO`` seeded with ``arr``.
-    Cached on the gpu object so every later frame is just: bind the VAO, re-upload
-    the instance VBO, draw -- no VAO/VBO gen or delete. The instance VBO is a
-    ``vbo.VBO`` (self-finalizing like the static ones); the VAO id is reclaimed by
-    :class:`~OpenGLContext.scenegraph.pbrmesh._MeshGPU` when the gpu is collected.
+
+def _build_instance_mesh(gpu: Any, arr: np.ndarray) -> Any:
+    """Build the persistent instanced-draw mesh and instance buffer for ``gpu`` once.
+
+    The mesh's vertex array records the mesh's static attribute buffers (position, normal, texcoord,
+    tangent, colour), its element buffer, and the per-instance attributes (:data:`INSTANCE_LAYOUT`)
+    reading a persistent buffer seeded with ``arr``. Kept on the gpu object so every later frame is
+    just: bind, re-upload the instance buffer, draw, with no vertex array or buffer made or deleted.
+    ``gpu._instance_vao`` is the vertex array's name, which the mesh's release and finaliser delete;
+    the mesh is ``gpu._instance_mesh``.
     """
-    from OpenGL.GL import (
-        GL_FLOAT, GL_FALSE, GL_UNSIGNED_INT,
-        glGenVertexArrays, glBindVertexArray,
-        glEnableVertexAttribArray, glVertexAttribPointer, glVertexAttribIPointer,
-        glVertexAttribDivisor,
-    )
-    from OpenGL.arrays import vbo
-    # The name is settled at import between the accelerated class and the Python
-    # one, so what it holds is not known until then.
-    VBO: Any = vbo.VBO
-    inst_vbo = VBO(arr, usage='GL_DYNAMIC_DRAW')
-    vao = glGenVertexArrays(1)
-    glBindVertexArray(vao)
-    # Static per-vertex attributes (position/normal/texcoord/tangent/color).
-    for buf, loc, size in gpu.attr_layout:
-        buf.bind()
-        glEnableVertexAttribArray(loc)
-        glVertexAttribPointer(loc, size, GL_FLOAT, GL_FALSE, 0, None)
-    if gpu.idx_vbo is not None:
-        gpu.idx_vbo.bind()
-    inst_vbo.bind()   # creates the GL buffer and uploads the seed data
-    # mat4 modelview across four vec4 columns, each divisor-1.
-    for col in range(4):
-        loc = INSTANCE_ATTR_LOC + col
-        glEnableVertexAttribArray(loc)
-        glVertexAttribPointer(loc, 4, GL_FLOAT, GL_FALSE, stride,
-                              ctypes.c_void_p(col * 16))
-        glVertexAttribDivisor(loc, 1)
-    # Packed object id + material-array index (integer attributes at 64, 68).
-    glEnableVertexAttribArray(INSTANCE_OBJECT_ID_LOC)
-    glVertexAttribIPointer(INSTANCE_OBJECT_ID_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(64))
-    glVertexAttribDivisor(INSTANCE_OBJECT_ID_LOC, 1)
-    glEnableVertexAttribArray(INSTANCE_MATERIAL_LOC)
-    glVertexAttribIPointer(INSTANCE_MATERIAL_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(68))
-    glVertexAttribDivisor(INSTANCE_MATERIAL_LOC, 1)
-    glEnableVertexAttribArray(INSTANCE_JOINT_BASE_LOC)
-    glVertexAttribIPointer(INSTANCE_JOINT_BASE_LOC, 1, GL_UNSIGNED_INT, stride,
-                           ctypes.c_void_p(72))
-    glVertexAttribDivisor(INSTANCE_JOINT_BASE_LOC, 1)
-    glBindVertexArray(0)
-    gpu._instance_vao = vao
-    gpu._instance_vbo = inst_vbo
-    # The divisor the attributes above were given, recorded with the VAO it is
-    # state of: a VAO rebuilt after a release starts from this, whatever the
-    # one before it was last set to.
+    assert INSTANCE_LAYOUT.stride == arr.dtype.itemsize
+    instances = resources.create_buffer(BufferUsage.VERTEX, data=arr, hint=BufferHint.DYNAMIC)
+    static = [(buffer, VertexLayout(FLOAT_ROWS[size].size, (VertexAttribute(FLOAT_ROWS[size], 0, loc),)))
+              for buffer, loc, size in gpu.attr_layout]
+    mesh = draws.create_mesh(
+        PrimitiveTopology.from_mode(int(getattr(gpu, 'draw_mode', 4))), static + [(instances, INSTANCE_LAYOUT)],
+        gpu.count, gpu.idx_vbo if gpu.indexed else None)
+    gpu._instance_vao = mesh.id
+    gpu._instance_mesh = mesh
+    gpu._instance_vbo = instances
+    # The divisor the attributes above were given, recorded with the vertex array it is state
+    # of: a vertex array rebuilt after a release starts from this, whatever the one before it
+    # was last set to.
     gpu._instance_divisor = 1
-    return vao, inst_vbo
-
-
-def _set_instance_divisor(divisor: int) -> None:
-    """Advance every per-instance attribute of the bound VAO once per ``divisor``."""
-    from OpenGL.GL import glVertexAttribDivisor
-    for loc in (INSTANCE_ATTR_LOC, INSTANCE_ATTR_LOC + 1, INSTANCE_ATTR_LOC + 2,
-                INSTANCE_ATTR_LOC + 3, INSTANCE_OBJECT_ID_LOC, INSTANCE_MATERIAL_LOC,
-                INSTANCE_JOINT_BASE_LOC):
-        glVertexAttribDivisor(loc, divisor)
+    return mesh
 
 
 def carries_colours(gpu: Any) -> bool:
@@ -1116,12 +1203,12 @@ def carries_colours(gpu: Any) -> bool:
 def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
                         material_indices: Any = None,
                         joint_bases: Any = None, copies: int = 0) -> int:
-    """Draw ``gpu`` (a PBRMesh ``_MeshGPU``) once per instance in one GL call.
+    """Draw ``gpu`` (a PBRMesh ``_MeshGPU``) once per instance in one call.
 
-    Uses a VAO + per-instance VBO cached on ``gpu`` (built once by
-    :func:`_build_instance_vao`, reused every frame): the per-instance data is
-    re-uploaded into the persistent VBO and the draw is issued -- no VAO/VBO churn.
-    The instance modelviews are eye-space (view*model), so they change whenever
+    Uses a mesh and per-instance buffer cached on ``gpu`` (built once by
+    :func:`_build_instance_mesh`, reused every frame): the per-instance data is
+    re-uploaded into the persistent buffer and the draw is issued, with no vertex array or
+    buffer churn. The instance modelviews are eye-space (view*model), so they change whenever
     the camera moves; the buffer is filled only when what is packed differs from
     what it holds, which in a still frame it does not. Returns the count drawn.
 
@@ -1130,41 +1217,23 @@ def draw_instanced_mesh(gpu: Any, modelviews: Any, object_ids: Any,
     once per ``copies`` instances, so each instance's data serves all of its
     copies, and the vertex stage routes copy ``i`` to a view.
     """
-    from OpenGL.GL import (
-        GL_TRIANGLES, GL_UNSIGNED_INT,
-        glBindVertexArray, glDrawElementsInstanced, glDrawArraysInstanced,
-    )
     n = len(modelviews)
     if n == 0:
         return 0
     arr = pack_instance_buffer(modelviews, object_ids, material_indices,
                                joint_bases=joint_bases)
-    stride = arr.dtype.itemsize
-
-    vao = getattr(gpu, '_instance_vao', None)
-    if vao is None:
-        vao, inst_vbo = _build_instance_vao(gpu, arr, stride)
-        glBindVertexArray(vao)
+    mesh = getattr(gpu, '_instance_mesh', None) if getattr(gpu, '_instance_vao', None) else None
+    if mesh is None:
+        mesh = _build_instance_mesh(gpu, arr)
     else:
-        glBindVertexArray(vao)
         held = getattr(gpu, '_instance_uploaded', None)
         if held is None or held.shape != arr.shape or not np.array_equal(held, arr):
-            inst_vbo = gpu._instance_vbo
-            inst_vbo.set_array(arr)
-            inst_vbo.bind()   # re-upload into the persistent buffer the VAO references
+            gpu._instance_vbo.replace(arr)   # new storage in the persistent buffer the mesh reads
     gpu._instance_uploaded = arr
-    draw_mode = int(getattr(gpu, 'draw_mode', GL_TRIANGLES))
     divisor = max(int(copies), 1)
     if getattr(gpu, '_instance_divisor', 1) != divisor:
-        # The divisor is state of the VAO, so it is set only when it changes.
-        _set_instance_divisor(divisor)
+        # The divisor is state of the vertex array, so it is set only when it changes.
+        mesh.set_instance_divisor(divisor)
         gpu._instance_divisor = divisor
-    try:
-        if gpu.indexed:
-            glDrawElementsInstanced(draw_mode, gpu.count, GL_UNSIGNED_INT,
-                                    None, n * divisor)
-        else:
-            glDrawArraysInstanced(draw_mode, 0, gpu.count, n * divisor)
-    finally:
-        glBindVertexArray(0)
+    mesh.draw(n * divisor)
     return n

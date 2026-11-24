@@ -8,11 +8,16 @@ from urllib.parse import urlsplit
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
-from OpenGL.GL import *
-from OpenGL.GLU import *
-from OpenGL.error import GLError
 from OpenGLContext import texture, context
-from OpenGLContext.scenegraph.sampler import apply_sampler, sampler_of
+from OpenGLContext.texture import ImageLayout
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.compat import Feature, MatrixStack
+from OpenGLContext.render.device import TextureKind
+from OpenGLContext.render.state import BLEND_ALPHA
+from OpenGLContext.scenegraph.sampler import LegacyFilter, apply_sampler, legacy_description, sampler_of
 from OpenGLContext.loaders import background, basisu
 
 from PIL import Image
@@ -29,10 +34,11 @@ log = logging.getLogger(__name__)
 
 @dataclass(eq=False)
 class _PreparedTexture:
-    """A texture an upload thread made and set up, and the cache it was made through"""
+    """A texture an upload thread made and set up, the cache it was made through and the image it was made from"""
 
     texture: Any
     cache: Any
+    image: Any
 
 
 class _UploadMode:
@@ -47,6 +53,9 @@ class _UploadMode:
 class _Texture(nodetypes.Texture, node.Node):
     """Mix-in for rendering static image textures"""
 
+    #: The fields :meth:`_apply_sampling` last read, and the sampler description made from them.
+    _sampling_held: Optional[tuple[tuple[Any, ...], Any]] = None
+
     #: The texture an upload thread made for this node (:func:`prepare_textures`), until :meth:`compile` takes it.
     _prepared: Optional[_PreparedTexture] = None
 
@@ -54,8 +63,10 @@ class _Texture(nodetypes.Texture, node.Node):
     #: rather than its lower left, as in VRML97 and X3D.
     TOP_FIRST: ClassVar[bool] = False
 
-    minFilter = field.newField(" minFilter", "SFInt32", 0, GL_NEAREST)
-    magFilter = field.newField(" magFilter", "SFInt32", 0, GL_NEAREST)
+    #: A :class:`~OpenGLContext.scenegraph.sampler.LegacyFilter` value, which the numbers of
+    #: ``GL_NEAREST`` and the other filter constants are.
+    minFilter = field.newField(" minFilter", "SFInt32", 0, int(LegacyFilter.NEAREST))
+    magFilter = field.newField(" magFilter", "SFInt32", 0, int(LegacyFilter.NEAREST))
     components = field.newField(" components", "SFInt32", 1, 0)
 
     if TYPE_CHECKING:
@@ -97,9 +108,9 @@ class _Texture(nodetypes.Texture, node.Node):
         return tex
 
     def _taken(self, mode: Any) -> Any:
-        """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context"""
+        """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context or for the node's image now"""
         prepared, self._prepared = self._prepared, None
-        if prepared is not None and prepared.cache is mode.context.textureCache:
+        if prepared is not None and prepared.cache is mode.context.textureCache and prepared.image is self.image:
             return prepared.texture
         return None
 
@@ -154,31 +165,47 @@ class _Texture(nodetypes.Texture, node.Node):
             return None
         tex = self.cached(mode)
         if tex:
+            shader_mode = getattr(mode, "shader_mode", False)
             if mode.transparent:
                 # there is an alpha component...
-                glEnable(GL_BLEND)
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                if shader_mode:
+                    render_state.cache().set_blend(BLEND_ALPHA)
+                else:
+                    compat = render_compat.of_mode(mode)
+                    compat.enable(Feature.BLEND)
+                    compat.set_blend_function('src-alpha', 'one-minus-src-alpha')
             elif self.transparent(mode):
                 return 1
-            shader_mode = getattr(mode, "shader_mode", False)
             if shader_mode:
                 tex.bind()
             else:
                 tex()
             # now the stuff not related to the texture in particular
             # i.e. the "image" half of the image texture
-            clamp = GL_CLAMP_TO_EDGE if shader_mode else GL_CLAMP
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT if self.repeatS else clamp
-            )
-            glTexParameteri(
-                GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT if self.repeatT else clamp
-            )
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, self.magFilter)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, self.minFilter)
+            self._apply_sampling(tex, shader_mode, mode)
             ### XXX something get's messed up heavily if we actually report the alpha channel's existence :(
             return 0
         return 0
+
+    def _apply_sampling(self, tex: Any, shader_mode: bool, mode: Any) -> None:
+        """Give the bound texture this node's filters and wrap modes, once for as long as they hold.
+
+        The description is kept with the node by the fields it is made from, and the texture
+        keeps the one it was last given, so a frame that changed nothing makes no call. The
+        fixed-function profile clamps by the legacy clamp, which a sampler description does not
+        name.
+        """
+        key = (self.minFilter, self.magFilter, self.repeatS, self.repeatT)
+        held = self._sampling_held
+        if held is None or held[0] != key:
+            held = self._sampling_held = (key, legacy_description(*key))
+        description = held[1]
+        gpu = tex.gpu
+        if gpu.sampling is description:
+            return
+        gpu.set_sampling(description)
+        if not shader_mode:
+            render_compat.of_mode(mode).set_texture_clamp(not self.repeatS, not self.repeatT)
 
     def renderPost(self, mode: Any = None) -> None:
         """Called after rendering geometry to disable the texture
@@ -195,16 +222,16 @@ class _Texture(nodetypes.Texture, node.Node):
         """
         if getattr(mode, "shader_mode", False):
             return
+        compat = render_compat.of_mode(mode)
         try:
-            glDisable(GL_TEXTURE_2D)
-            glMatrixMode(GL_TEXTURE)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+            compat.matrix_mode(MatrixStack.TEXTURE)
             try:
-                glLoadIdentity()
+                compat.load_identity()
             finally:
-                glMatrixMode(GL_MODELVIEW)
-        except GLError:
-            if glGetBooleanv(GL_TEXTURE_2D):
-                log.error("""Unable to disable GL_TEXTURE_2D for node %s""", self)
+                compat.matrix_mode(MatrixStack.MODELVIEW)
+        except render_backend.current_gl().api_error:
+            log.error("""Unable to disable the 2D texture for node %s""", self)
 
     def cached(self, mode: Any = None) -> Any:
         """Retrieve cached texture for this mode"""
@@ -290,15 +317,16 @@ def texture_job(nodes: Any, cache: Any) -> Callable[[], int]:
     def upload() -> int:
         made = 0
         for item in todo:
+            image = item.image
             try:
-                tex = item.createTexture(item.image, mode=mode)
+                tex = item.createTexture(image, mode=mode)
                 if tex is not None:
                     apply_sampler(tex, sampler_of(item, item.imageSize()))
             except Exception:
                 log.warning("Could not prepare the texture of %s", item, exc_info=True)
                 continue
             if tex is not None:
-                item._prepared = _PreparedTexture(tex, cache)
+                item._prepared = _PreparedTexture(tex, cache, image)
                 made += 1
         return made
 
@@ -581,7 +609,7 @@ class MMImageTexture(ImageTexture):
         "minFilter",
         "SFInt32",
         0,
-        GL_LINEAR_MIPMAP_NEAREST,
+        int(LegacyFilter.LINEAR_MIPMAP_NEAREST),
     )
 
     def createTexture(self, image: Any, mode: Any = None) -> Any:
@@ -645,7 +673,7 @@ class PixelTexture(_Texture, basenodes.PixelTexture):
         tex = texture.Texture()
         tex.store(
             componentCount,
-            [0, GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_RGB, GL_RGBA][componentCount],
+            [0, ImageLayout.LUMINANCE, ImageLayout.LUMINANCE_ALPHA, ImageLayout.RGB, ImageLayout.RGBA][componentCount],
             width,
             height,
             data,

@@ -148,8 +148,20 @@ def cached_pass( scene: Any, build: Callable[[], Any] ) -> Any:
     return FLAT
 
 
+def webgpu_pass( context: Any ) -> Any:
+    """The pass that draws ``context``, a WebGPU context, made on its first frame."""
+    existing = getattr( context, '_webgpuPass', None )
+    if existing is None:
+        from OpenGLContext.passes.webgpupass import WebGPUPass
+        existing = context._webgpuPass = WebGPUPass( context )
+    return existing
+
+
 class _defaultRenderPasses( object ):
     def __call__( self, context: Any ) -> Any:
+        if not context.backend.drives_current_context:
+            # No GL context: the backend holds the pass, not the GL-keyed cache.
+            return context.backend.drawing_pass( context )( context )
         sg = context.getSceneGraph()
 
         def build() -> Any:

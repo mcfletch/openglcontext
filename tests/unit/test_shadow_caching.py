@@ -229,7 +229,7 @@ class TestDirectionalCullsOncePerLight:
         m._cullOccluders = cull
         m._renderDepth = depth
         m._shared_map = lambda: types.SimpleNamespace(
-            bind_layer=lambda *_a: True, unbind=lambda: None)
+            bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         return m
 
     def _render(self, m):
@@ -283,7 +283,7 @@ class TestDirectionalGroupsOncePerLight:
         m._depthGrouping = grouping
         m._renderDepth = depth
         m._shared_map = lambda: types.SimpleNamespace(
-            bind_layer=lambda *_a: True, unbind=lambda: None)
+            bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         self.sentinel = sentinel
         return m
 
@@ -488,6 +488,16 @@ class TestSpotMapReuse:
         m._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
 
+    def test_a_caster_set_whose_signature_equals_an_earlier_one_rerenders(self):
+        """The signature is of ``id()`` values, so a set two moves on can have the one an earlier map was drawn for"""
+        m = self._mixin()
+        path = _StableSpotPath(np.eye(4))
+        m._renderSpot(path, path[0], 0, 0)
+        m._caster_sig = ('sceneB',)         # a caster moved; this light's map is not drawn in this frame
+        m._caster_sig = ('sceneA',)         # and moved again, to an address the first set had
+        m._renderSpot(path, path[0], 0, 0)
+        assert self.depths == 2
+
     def test_reallocated_texture_rerenders(self):
         m = self._mixin()
         path = _StableSpotPath(np.eye(4))
@@ -498,6 +508,105 @@ class TestSpotMapReuse:
             unbind=lambda: None)
         m._renderSpot(path, path[0], 0, 0)
         assert self.depths == 2
+
+
+class TestSpotMapFollowsTheLight:
+    """A spot light's map is reused only while the light's own fields are as they were.
+
+    The light's transform is the same object after a field of the light is set, so the transform
+    alone does not say that the light has moved.
+    """
+
+    def _mixin(self, drawn):
+        m = ShadowMapMixin()
+        m.shader_program = types.SimpleNamespace(MAX_CASCADES=4, MAX_SHADOW_LIGHTS=4)
+        m.shadow_resolution = 512
+        m._toRender_cache = [_record(np.eye(4), FakeVolume(_unit_box()))]
+        m._caster_points = np.array([[0, 0, 0], [2, 2, 2], [-2, -2, -2]], dtype='d')
+        m._caster_sig = ('sceneA',)
+        m._lightInView = lambda _pos, _node: True
+        m._array_layers = lambda: 4
+        m._cullOccluders = lambda tr, _v, _p: list(tr)
+        m._renderDepth = lambda _occ, view, proj: drawn.append((view.tobytes(), proj.tobytes()))
+        m._shared_map = lambda: types.SimpleNamespace(
+            texture=7, bind_layer=lambda *_a: True, unbind=lambda: None)
+        return m
+
+    def test_the_map_follows_every_field_of_the_light(self):
+        from OpenGLContext.testing.memo import check_memo_inputs
+        drawn = []
+        path = _StableSpotPath(np.eye(4))
+        light = path[0]
+        held = self._mixin(drawn)
+
+        def ask():
+            held._renderSpot(path, light, 0, 0)
+            return drawn[-1]
+
+        def fresh():
+            again = []
+            self._mixin(again)._renderSpot(path, light, 0, 0)
+            return again[-1]
+
+        check_memo_inputs(ask, [
+            ('light.location', lambda: setattr(light, 'location', (2.0, 5.0, 0.0))),
+            ('light.direction', lambda: setattr(light, 'direction', (0.2, -1.0, 0.0))),
+            ('light.cutOffAngle', lambda: setattr(light, 'cutOffAngle', 0.9)),
+        ], fresh=fresh, same=lambda a, b: a == b)
+
+    def test_a_bias_and_a_radius_change_what_is_bound_and_draw_nothing_again(self):
+        drawn = []
+        path = _StableSpotPath(np.eye(4))
+        light = path[0]
+        held = self._mixin(drawn)
+        first = held._renderSpot(path, light, 0, 0)
+        light.shadowBias = 4 * light.shadowBias
+        light.radius = 3.0
+        second = held._renderSpot(path, light, 0, 0)
+        assert len(drawn) == 1
+        assert not np.array_equal(first['bias'], second['bias'])
+
+    def test_a_map_is_the_light_s_to_whom_it_was_drawn(self):
+        """Two lights that would draw the same map do not share a layer's claim: a light that reclaims it draws again"""
+        drawn = []
+        first, second = _StableSpotPath(np.eye(4)), _StableSpotPath(np.eye(4))
+        held = self._mixin(drawn)
+        held._renderSpot(first, first[0], 0, 0)
+        held._renderSpot(second, second[0], 0, 0)
+        held._renderSpot(first, first[0], 0, 0)
+        assert len(drawn) == 3
+
+
+class TestPointMapFollowsTheLight:
+    """The cube of a point light is reused only while the light's location is where it was drawn from"""
+
+    def test_the_cube_follows_the_location(self):
+        from OpenGLContext.testing.memo import check_memo_inputs
+        mixin = TestPointMapReuse()
+        path = _StablePointPath(np.eye(4))
+        light = path[0]
+
+        def make(drawn):
+            m = mixin._mixin()
+            m._renderDepth = lambda _occ, view, _p: drawn.append(view.tobytes())
+            return m
+
+        held_faces = []
+        held = make(held_faces)
+
+        def ask():
+            held._renderPoint(path, light, 0, 0, CAPS)
+            return tuple(held_faces[-6:])
+
+        def fresh():
+            faces = []
+            make(faces)._renderPoint(path, light, 0, 0, CAPS)
+            return tuple(faces)
+
+        check_memo_inputs(ask, [
+            ('light.location', lambda: setattr(light, 'location', (3.0, 5.0, 0.0))),
+            ('light.location again', lambda: setattr(light, 'location', (3.0, 5.0, 2.0))),
+        ], fresh=fresh, same=lambda a, b: a == b)
 
 
 class _StablePointPath(list):
@@ -915,7 +1024,7 @@ class TestDirectionalCascadesDrawOnlyWhatReachesThem:
         m._cullOccluders = lambda tr, _v, _p: list(tr)
         self.drawn: list[list] = []
         m._renderDepth = lambda occ, _v, _p, grouping=None: self.drawn.append(list(occ))
-        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None)
+        m._shared_map = lambda: types.SimpleNamespace(bind_layer=lambda *_a: True, unbind=lambda: None, texture=object())
         camera_view = shadowmath.look_at_matrix((0, 3, 12), (0, 3, -40))
         camera_proj = shadowmath.perspective_matrix(np.pi / 3, 4 / 3, 0.5, 80.0)
         m._renderDirectional(_FakeDirPath(np.eye(4)), DirectionalLight(direction=(0, -1, 0)), 0, 0, camera_view, camera_proj,

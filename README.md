@@ -27,6 +27,14 @@ create your own demos or tools.
   or WGL with no window at all. Backends are plug-ins, so an
   application can register its own.
 
+- Draws with desktop OpenGL (the default), OpenGL ES 3 or WebGPU through wgpu.
+  The window system chooses where the scene is drawn and the graphics API
+  chooses what draws it: `--api {gl,gles,webgpu}` on `oglc-view` and the demos,
+  `OPENGLCONTEXT_API`, or `ContextDefinition(api=...)`. See
+  [docs/rendering-apis.rst](docs/rendering-apis.rst). A package adds another
+  API by registering a backend class and a window system, as
+  [docs/adding-a-graphics-api.rst](docs/adding-a-graphics-api.rst) describes.
+
 - Loads scenes - glTF 2.0 and GLB with animation, skinning and morph
   targets; VRML97; Wavefront OBJ; and streamed 3D Tiles datasets, from a file or
   over the network. PK3 files with a [secondary package](https://github.com/mcfletch/twig-bb).
@@ -88,8 +96,8 @@ uv run --with "OpenGLContext[glfw,draco,audio]" oglc-view
 
 Physics comes with the install: `pyjoltphysics`, the Jolt Physics engine, is a
 requirement. Extras add optional pieces: `audio` for sound you can hear,
-`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends, and
-`all` for those together.
+`draco` for Draco-compressed glTF, `pygame` and `wx` for those backends,
+`webgpu` for WebGPU as a graphics API, and `all` for those together.
 
 ## Documentation
 
@@ -133,6 +141,110 @@ carries no environment, and a publisher that names one will not match.
 ## Changelog
 
 ### Unreleased
+
+- OpenGL ES 3 - `ContextDefinition(api='gles')`, `OPENGLCONTEXT_API=gles` or
+  `--api gles` draws a scene through OpenGL ES 3.0, 3.1 or 3.2 on the shader
+  path, on a window-less EGL context (`egl`) or a GLFW window that asks EGL for
+  one (`glfw`). The shader text is the desktop source rewritten for GLSL ES. 21
+  parity scenes are pixel-identical to desktop OpenGL on llvmpipe. There is no
+  compatibility profile, wireframe and point shading draw filled, and movie
+  textures and hardware video recording are not offered. Run on Linux with Mesa;
+  ES-only platforms such as ANGLE are not yet run. `docs/rendering-apis.rst`,
+  `docs/renderapi.rst`.
+- WebGPU - `api='webgpu'` draws through wgpu, which reaches Vulkan, Metal and
+  Direct3D 12, with no GL context and WGSL shaders in `shaders/*.wgsl`.
+  `pip install "OpenGLContext[webgpu]"` installs wgpu, rendercanvas and GLFW.
+  The `webgpu` window system draws offscreen and reads the frame back; the
+  `webgpu-glfw` window system presents into a GLFW window. It draws lit
+  materials and their glTF extensions, shadows, image-based light, bloom,
+  transmission, order-independent transparency, instancing, skinning, planar
+  reflections, water, zones, levels of detail, terrain, vegetation, particles,
+  Gaussian splats, volumes, text, the overlay UI and picking; the parity scenes
+  match desktop OpenGL to 1 of 255 for most. A frame of 150 spheres and a floor
+  costs 0.76 to 0.82 ms of CPU time without shadows against 0.65 ms for desktop
+  OpenGL, and 1.56 to 1.58 ms with a sun shadow against 0.86 to 0.88 ms. Water,
+  volumes and splats cost less on WebGPU. The extra pins `wgpu>=0.33,<0.34`,
+  `rendercanvas>=3.0.1,<4` and `glfw>=2.0,<3`. Run on Linux with RADV and
+  lavapipe; the GLFW window path has run on Wayland with a Radeon and against
+  wgpu's offscreen canvas, and Windows and macOS follow from wgpu's backends and
+  have not been run. `docs/rendering-apis.rst`.
+- `--api {gl,gles,webgpu}` on `oglc-view`, `oglc-x3d`, `oglc-terrain`,
+  `oglc-mirrors` and `oglc-lod`, defaulting to `OPENGLCONTEXT_API` and then
+  `gl`. `OpenGLContext.apioption` adds the option to a program of your own. The
+  line a `--capture` prints ends with `api=` and the API that drew the frame.
+  `docs/viewer.rst`.
+- Cheaper desktop OpenGL frames - per-frame uniforms are std140 blocks held in
+  buffers, and what a shape draws with is kept on the shape until one of its
+  fields changes. A frame of 150 spheres and a floor with a still camera takes
+  0.65 ms of CPU time on a Radeon 8060S, with 0.18 ms of GPU wait after it. A
+  custom shader that includes the engine's
+  `_tonemap_inc.glsl`, `_x3d_fog_inc.glsl` or `_clipplane_inc.glsl` reads
+  blocks, not loose uniforms. `docs/renderapi.rst`.
+- Missing optional libraries say what to install: `api='webgpu'` without wgpu
+  raises `DeviceUnavailable` naming `pip install OpenGLContext[webgpu]`, and
+  `api='gles'` where `egl` or `glfw` will not import adds what ES draws through.
+  `import OpenGLContext` and every desktop OpenGL program need neither wgpu nor
+  EGL. `OpenGLContext[all]` includes `webgpu`.
+- The render API is two packages. `OpenGLContext.render` is what the engine
+  calls and imports no graphics API. `OpenGLContext.backends` holds one package
+  for each API (`gl`, `gles`, `webgpu`), `common` for what the OpenGL ones share,
+  and `windowing` for the EGL, GLX, WGL, CGL, GLUT and Tk libraries. A rule of
+  the `oglc-check` tool refuses an `OpenGL` or `wgpu` import elsewhere in the
+  package. Code that imports from the engine changes as follows:
+  - `passes.glstate` keeps `program` and `scissor`. `enabled`, `disabled`,
+    `switched`, `cull_face` and `frame_baseline` are pipeline state:
+    `render.state.cache().scoped(PipelineState(...))` applies one for a block,
+    and a frame starts with `forget()` and `apply(FRAME_STATE)` on the pass's
+    `self.pipeline`. `bound_framebuffer` is a render target's pass
+    (`render.targets`), which puts the binding and the viewport back as it ends.
+    `load_matrix` and `multiply_matrix` are the compatibility profile's, in
+    `render.compat`.
+  - `capture.presented_buffer` is removed; the buffer a frame is read from is
+    the window target's. `capture.read_back_buffer` takes the context as a second
+    argument, and reads the window system's frame where the context draws with no
+    GL.
+  - `Context.drawingPass()` returns the pass that draws a context, and a WebGPU
+    context keeps its pass on itself. `passes.renderpass.current_pass()` still
+    answers it for a GL context.
+  - `Context.backend` is the object that stands for the context's API, and
+    `Context.capabilities` is the `RenderCapabilities` of its driver (a WebGPU
+    context raises `DeviceUnavailable`). `render.backend.current()` answers the
+    backend the calling thread draws with.
+  - `passes.tonemapping.upload_display` is `commit_display`, and the loose
+    uniform lists `LIGHT_UNIFORMS`, `LightUniforms`, `light_locations` and `FLAT`
+    of `passes.volumepass`, `FOG_UNIFORMS` of `scenegraph.instancedgl`, `UNIFORMS`
+    of `scenegraph.terrain.ground`, `GL_STAGES` of `scenegraph.x3dshaders` and
+    `COVERAGE_ENVIRONMENT` and `INITIAL_ENVIRONMENT` of
+    `scenegraph.text.pillowfont` are removed. The values are in the uniform
+    blocks of `render.blocks`.
+  - `scenegraph.shaders.bind_engine_attributes(program)` is `engine_attributes()`,
+    which answers each attribute name and location, and
+    `GLSLObject.bindAttributeLocations(program)` is
+    `GLSLObject.attributeLocations()`. `GLSLShader.compile()` is
+    `stage_source()`; `render.shading.compileProgram` compiles and links.
+  - The shadow-map classes hold `target`, a `RenderTarget`, where `fbo` held a
+    GL name, and `depth_texture` is a `TextureObject` whose GL name is `.id`
+    (`texture` still answers the name). The selection-buffer classes hold
+    `color_texture`, `id_texture` and `depth_renderbuffer` as objects of the
+    same kind, and their `fbo` is a read-only property. `BloomPass.previous` is
+    removed. `PBRPass.batchers` is inherited from `FlatPass`.
+  - `Texture.cleanup` is removed, as are `reset_capability_cache` in
+    `character.gpuskeleton` and `scenegraph.vegetation.gpucull`,
+    and `WRAP_MODES`, `MINIFICATION` and `MAGNIFICATION` of `scenegraph.sampler`.
+  - `JointPalette.used` is read-only. `ShaderBuffer.gl_usage()` and
+    `gl_target()` are `buffer_hint()` and `buffer_usage()`. `FLAT` of
+    `passes.volumepass` is in `passes.volumemath`.
+  - `mode.drawnFaces` is `mode.culledFaces`, a `CullMode` naming the faces
+    discarded, where `drawnFaces` named the faces kept. `winding.front_face`
+    returns a `FrontFace`, `multitexture.fixed_function_mode` a
+    `TextureFunction`, `texgen.fixed_function` a `TextureGeneration`,
+    `TextureBufferUniform.get_format` a `TextureFormat`, and
+    `particles.blend_factors` and `ParticleLook.blendMode` a `BlendState`.
+  - `IndexedPolygons.drawTransparent(primitive, mode)` takes a `Primitive`,
+    `geometryarrays.bind_named(arrays, vao)` takes the vertex array,
+    `instancedgl.upload_fog(fog)` and `apply_views(mode)` take no location
+    table, and `setup_instance_attribs(vao, buffer, ...)` takes the array and
+    buffer first.
 
 - Planar reflections - a material carrying a `PlanarReflector` is a mirror,
   drawn from a mirrored camera into a shared atlas under a per-frame budget;

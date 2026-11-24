@@ -18,22 +18,9 @@ import weakref
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_BUFFER_BIT, GL_CULL_FACE, GL_DEPTH_BUFFER_BIT,
-    GL_DEPTH_TEST, GL_ELEMENT_ARRAY_BUFFER, GL_FALSE, GL_FLOAT, GL_FRAGMENT_SHADER,
-    GL_LIGHTING, GL_LINEAR, GL_REPEAT, GL_RGB, GL_RGB16F, GL_RGBA, GL_RGBA8,
-    GL_STENCIL_BUFFER_BIT, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TRIANGLES, GL_TRUE,
-    GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_VERTEX_SHADER, glActiveTexture,
-    glBindTexture, glClear, glDeleteTextures, glDepthMask, glDisable,
-    glDisableVertexAttribArray, glDrawElements, glEnable, glEnableVertexAttribArray,
-    glGenTextures, glGetAttribLocation, glGetUniformLocation, glIsEnabled, glTexImage2D,
-    glTexParameteri, glUniform1f, glUniform1i, glUniformMatrix4fv, glUseProgram,
-    glVertexAttribPointer,
-)
-from OpenGL.GL import shaders as GL_shaders
-from OpenGL.GL import glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays
-from OpenGL.arrays import vbo
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import targets as render_targets
+from OpenGLContext.render.compat import Feature
 
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
@@ -41,13 +28,20 @@ from vrml.x3d import binding
 
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, IndexFormat, PrimitiveTopology
+from OpenGLContext.render.device import (
+    BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
+)
 from OpenGLContext.scenegraph import bindable
 from OpenGLContext.loaders import background
+from OpenGLContext.render import draws
 
 
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
+#: How the panorama is sampled: smooth, wrapping around the horizon and clamped at the poles.
+PANORAMA_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.REPEAT, WrapMode.CLAMP_TO_EDGE)
 
 
 log = logging.getLogger(__name__)
@@ -150,7 +144,7 @@ def _free_render_data(render_data: Any) -> None:
         return
     tex, vert_vbo, index_vbo, program, locations, vao = render_data
     try:
-        glDeleteTextures(1, np.array([tex], dtype=np.uint32))
+        tex.delete()
     except Exception as err:
         log.debug("HDR skybox texture teardown: %s", err)
     for buffer in (vert_vbo, index_vbo):
@@ -159,7 +153,7 @@ def _free_render_data(render_data: Any) -> None:
         except Exception as err:
             log.debug("HDR skybox buffer teardown: %s", err)
     try:
-        glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+        vao.delete()
     except Exception as err:
         log.debug("HDR skybox VAO teardown: %s", err)
 
@@ -259,17 +253,9 @@ class _HDRBackground(object):
         from OpenGLContext.passes.shaderpass import preprocess_shader
         vert = preprocess_shader('hdr_background.vert')
         frag = preprocess_shader('hdr_background.frag')
-        program = GL_shaders.compileProgram(
-            GL_shaders.compileShader(vert, GL_VERTEX_SHADER),
-            GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER),
-            validate=False)
-        compiled = (program, {
-            'aPosition': glGetAttribLocation(program, 'aPosition'),
-            'mvpMatrix': glGetUniformLocation(program, 'mvpMatrix'),
-            'equirectMap': glGetUniformLocation(program, 'equirectMap'),
-            'exposure': glGetUniformLocation(program, 'exposure'),
-            'hdrOutput': glGetUniformLocation(program, 'hdrOutput'),
-        })
+        program = programs.build_program(vertex=vert, fragment=frag, label='hdr background')
+        uniforms.set_sampler_units(program.id, {'equirectMap': 0})
+        compiled = (program.id, {'aPosition': program.attribute_location('aPosition')})
         _shaders[key] = compiled
         return compiled
 
@@ -290,19 +276,14 @@ class _HDRBackground(object):
             return None
         arr = self._equirect
         h, w = arr.shape[0], arr.shape[1]
-        tex = glGenTextures(1)
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, tex)
-        self._upload_panorama(arr, w, h)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        tex = resources.new_texture()
+        self._upload_panorama(tex, arr, w, h)
+        tex.set_sampling(PANORAMA_SAMPLING)
+        tex.unbind()
 
-        vert_vbo = VBO(_CUBE_VERTICES)
-        index_vbo = VBO(_CUBE_INDICES, target=GL_ELEMENT_ARRAY_BUFFER)
-        vao = glGenVertexArrays(1)
+        vert_vbo = resources.array_buffer(_CUBE_VERTICES)
+        index_vbo = resources.array_buffer(_CUBE_INDICES, BufferUsage.INDEX)
+        vao = resources.create_vertex_array()
         program, locations = self._compile_shader()
         compiled = (tex, vert_vbo, index_vbo, program, locations, vao)
         if type(self)._render_data is self._render_data:
@@ -313,8 +294,8 @@ class _HDRBackground(object):
         _compiled_nodes.add(self)
         return compiled
 
-    def _upload_panorama(self, arr: np.ndarray, w: int, h: int) -> None:
-        """Upload the panorama to the bound 2D texture, float if the GPU supports it.
+    def _upload_panorama(self, tex: Any, arr: np.ndarray, w: int, h: int) -> None:
+        """Upload the panorama to the 2D texture ``tex``, float if the GPU supports it.
 
         The skybox shader expects linear radiance and finishes it itself (exposure,
         tone map, sRGB), so the float path uploads GL_RGB16F untouched. A driver
@@ -325,15 +306,14 @@ class _HDRBackground(object):
         """
         from OpenGLContext.passes import ibl
         if ibl.probe_float_render_capability():
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, w, h, 0, GL_RGB, GL_FLOAT, arr)
+            tex.specify(w, h, TextureFormat.RGB16_FLOAT, arr)
             return
         log.warning("HDR background: float textures unsupported; uploading a "
                     "clamped LDR sky (reduced dynamic range)")
         rgba = np.ones((h, w, 4), dtype=np.float32)
         rgba[..., :3] = np.clip(arr, 0.0, 1.0)
         rgba8 = np.ascontiguousarray((rgba * 255.0 + 0.5).astype(np.uint8))
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
-                     GL_UNSIGNED_BYTE, rgba8)
+        tex.specify(w, h, TextureFormat.RGBA8_UNORM, rgba8)
 
     def _drain_stale_render_data(self) -> None:
         """Delete queued skybox GL objects belonging to the current context."""
@@ -368,58 +348,45 @@ class _HDRBackground(object):
         tex, vert_vbo, index_vbo, program, locations, vao = render_data
 
         if clear:
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
 
         # Fixed-function lighting means nothing to a program-drawn sky, and
         # naming GL_LIGHTING at all is an invalid enumerant in a core profile.
-        if not shader_mode:
-            glDisable(GL_LIGHTING)
-        depth_test = glIsEnabled(GL_DEPTH_TEST)
-        cull = glIsEnabled(GL_CULL_FACE)
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDepthMask(GL_FALSE)
+        compat = None if shader_mode else render_compat.of_mode(mode)
+        if compat is not None:
+            compat.disable(Feature.LIGHTING)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE))
 
         mvp = np.dot(mode.matrix, mode.projection).astype('f')
-        glUseProgram(program)
-        glBindVertexArray(vao)
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, tex)
-        if locations['equirectMap'] != -1:
-            glUniform1i(locations['equirectMap'], 0)
-        if locations['mvpMatrix'] != -1:
-            glUniformMatrix4fv(locations['mvpMatrix'], 1, GL_FALSE, mvp)
+        programs.use_program(program)
+        vao.bind()
+        tex.bind(0)
         shown = tonemapping.frame_display(mode)
-        tonemapping.upload_display(program, shown)
-        if locations['exposure'] != -1:
-            glUniform1f(locations['exposure'],
-                        float(self._effective_exposure(mode)) * shown.exposure)
-        if locations['hdrOutput'] != -1:
-            glUniform1i(locations['hdrOutput'], 1 if getattr(mode, '_bloom_active', False) else 0)
+        tonemapping.commit_display(shown)
+        sky = uniforms.shared_blocks().state(blocks.SKY)
+        sky.set('mvpMatrix', mvp)
+        sky.set('skyExposure', float(self._effective_exposure(mode)) * shown.exposure)
+        sky.set('hdrOutput', 1 if getattr(mode, '_bloom_active', False) else 0)
+        sky.commit()
 
-        vert_vbo.bind()
-        loc = locations['aPosition']
-        glEnableVertexAttribArray(loc)
-        glVertexAttribPointer(loc, 3, GL_FLOAT, GL_FALSE, 0, None)
-        index_vbo.bind()
+        vao.attribute(locations['aPosition'], vert_vbo, VertexFormat.FLOAT32X3)
+        vao.set_index_buffer(index_vbo)
         try:
-            glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_SHORT, None)
+            draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 36, IndexFormat.UINT16)
         finally:
-            glDisableVertexAttribArray(loc)
             vert_vbo.unbind()
             index_vbo.unbind()
-            glBindVertexArray(0)
-            glUseProgram(0)
-            glBindTexture(GL_TEXTURE_2D, 0)
-            glDepthMask(GL_TRUE)
-            # Clear depth so the skybox sits behind the scene geometry.
-            glClear(GL_DEPTH_BUFFER_BIT)
-            if depth_test:
-                glEnable(GL_DEPTH_TEST)
-            if cull:
-                glEnable(GL_CULL_FACE)
-            if not shader_mode:
-                glEnable(GL_LIGHTING)
+            vao.unbind()
+            programs.use_program(0)
+            tex.unbind()
+            # Clear depth so the skybox sits behind the scene geometry; the mask is on for the clear.
+            pipeline.set_depth_write(True)
+            render_targets.clear(depth=1.0)
+            pipeline.apply(before)
+            if compat is not None:
+                compat.enable(Feature.LIGHTING)
         return 1
 
     def _effective_exposure(self, mode: Any) -> float:

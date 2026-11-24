@@ -611,6 +611,13 @@ would alone. Cross-fades, masked layers and additive layers all batch. A
 crowd's result is not an approximation of ``model.update(dt)``: it is the same
 arithmetic with an extra figure axis, and the tests check that the two agree.
 
+On a WebGPU context the figures of a crowd are one instanced draw (and one instanced draw into each shadow map), made from columns the pass keeps:
+each figure's world matrix, material record, first joint of its range of the joint palette, and the box its shadow is culled by. A frame whose figures
+are the shapes of the frame before, in the same state, reads each moved path's matrix, writes the poses that changed as one block of the palette and
+makes the records as arrays, which is 5 or 6 Python calls for each figure however the figures are posed. A figure that is given a scoped light
+or a generated texture, and a frame with picking, a LocalFog, ClipPlanes or zones, is drawn as a draw of its own.
+:ref:`The WebGPU section of the render API page <webgpu-crowd-columns>` has the details.
+
 A lighter mesh at range
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1052,6 +1059,8 @@ example to measure a reach or to test a pose, call:
 
    mesh.posed_positions()      # where the pose put them, whichever side skins
    mesh.skin_matrices          # the joint matrices of that pose, read-only
+   mesh.skin_pose()            # (the matrices, skin_version) with no view made: what a
+                               # renderer asks of every figure of a crowd each frame
 
 ``mixer.writable_slots()`` lists the rig slots whose joints the pose is written
 back to: every driven joint under ``mixer.pose_write = 'all'`` (the default),
@@ -1060,7 +1069,10 @@ and under ``'exposed'`` only those something outside the rig reaches, plus any
 
 Bounds are computed from the joints, not from the rest vertices, so a figure
 whose animation carries it away from where it was modelled is still bounded
-where it is.
+where it is. ``mesh.posed_extent()`` answers the low and high corners of that
+box, from one small matrix product over the joints (None for a mesh with no
+pose, or one that morph targets, a surface deformer or a simulation move as
+well as its joints, which is bounded by its vertices instead).
 
 Where the driver has compute shaders (``ARB_compute_shader``, which many GL
 3.3 drivers expose), a crowd also builds the **skeletons and the palettes** on
@@ -1081,9 +1093,27 @@ or an attachment whose transform is read) is blended in numpy instead, with
 the same result, more slowly. ``OPENGLCONTEXT_GPU_BLEND=0`` blends every
 figure in numpy.
 
+On a WebGPU context (``api='webgpu'``) the same work runs in WGSL compute
+passes (``shaders/pose_blend.wgsl``, ``skeleton_world.wgsl``,
+``skeleton_palette.wgsl``) over the same tables and with the same dispatches,
+and the palettes are written into the device's joint palette, the storage
+buffer the skinned vertex stage reads (:ref:`webgpu-skinning`). A crowd is
+given the context in ``update(dt, mode=context)``, as on GL, and chooses the
+implementation by the context's API. ``OPENGLCONTEXT_GPU_SKELETON=0`` and
+``OPENGLCONTEXT_GPU_BLEND=0`` switch it off in the same way. The blend binds ten
+storage buffers to one stage, so a device that allows fewer than ten
+(``Device.storage_stage_limit``) keeps the blend in numpy and composes the
+skeletons on the device. A pose is held to the numpy pose to 1e-5 and a palette
+to 1e-5, as on GL.
+
 Figures of one build that share their rest-pose geometry are drawn as a single
 instanced call, each instance using its own range of the palette, so a crowd
-takes a handful of draws, not one per figure. The environment variables above
+takes a handful of draws, not one per figure. On WebGPU the figures share one
+mesh on the device and the draw is made from a table of their matrices, with no
+draw object for each figure; their shadows are one instanced draw in each shadow
+map, each instance carrying its figure's first joint and its figure's box for the
+map's culling. A crowd whose skeleton is on the processor writes its figures'
+palettes in one write each frame. The environment variables above
 are listed with the others in :doc:`environment`.
 
 Performance

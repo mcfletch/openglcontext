@@ -7,8 +7,8 @@ XXX Should add versions for perspective and/or texture
 from collections.abc import Callable
 from typing import Any
 
-from OpenGL.GL import *
-from OpenGL.error import GLError
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 
 def doInChildMatrix( function: Callable[..., Any], *args: Any, **named: Any ) -> Any:
     """Do the function in a "child" matrix
@@ -17,23 +17,15 @@ def doInChildMatrix( function: Callable[..., Any], *args: Any, **named: Any ) ->
     within a dependent model-view matrix, with stack-
     overflow protected restoration of the model-view matrix
     after completion (regardless of whether an error
-    occurs).
+    occurs).  The matrix stack is the fixed-function one,
+    which only the compatibility profile has.
     """
-    # This code is not OpenGL 3.1 compatible
-    glMatrixMode( GL_MODELVIEW )
+    compat = render_compat.current()
+    compat.matrix_mode( MatrixStack.MODELVIEW )
+    # A full stack saves the matrix in the token, and pop_matrix reloads it.
+    token = compat.push_matrix()
     try:
-        glPushMatrix()
-    except GLError:
-        # The stack is full, so the matrix is saved and reloaded by hand.
-        matrix = glGetDoublev( GL_MODELVIEW_MATRIX )
-        try:
-            return function( *args, **named )
-        finally:
-            glMatrixMode( GL_MODELVIEW )
-            glLoadMatrixd( matrix )
-    else:
-        try:
-            return function( *args, **named )
-        finally:
-            glMatrixMode( GL_MODELVIEW )
-            glPopMatrix( )
+        return function( *args, **named )
+    finally:
+        compat.matrix_mode( MatrixStack.MODELVIEW )
+        compat.pop_matrix( token )

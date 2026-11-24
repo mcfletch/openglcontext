@@ -17,10 +17,13 @@ import contextlib
 import logging
 from types import MappingProxyType
 from collections.abc import Mapping, Set
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import numpy as np
 
+from OpenGLContext.render import resources as render_resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import FrontFace
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
@@ -44,11 +47,15 @@ __all__ = ('ReflectionsMixin',)
 #: read-only, so no pass can fill it for every other.
 _NO_LOOKUPS: Mapping[Any, Any] = MappingProxyType({})
 
+#: The answers of a camera's frustum kept with a walk.
+_SURVIVOR_ANSWERS = 8
+
 
 class ReflectionsMixin(PassResources):
     """A frame's planar reflections, drawn before its views and read by its mirrors."""
 
     if TYPE_CHECKING:
+        pipeline: Any
         shader_program: Any
         context: Any
         frustum: Any
@@ -265,8 +272,10 @@ class ReflectionsMixin(PassResources):
         bounces = int(renderoptions.number(
             self, 'reflectionBounces', renderoptions.env_number_once(
                 'OPENGLCONTEXT_REFLECTION_BOUNCES', 2, integer=True)))
+        # A mirror's own surface is left out of its view: with one mirror in the scene, none is seen in a mirror view.
         plan = planner.plan(frames, size, self.reflectionBudget,
-                            separate=self._separateShapes, inside=self.mirrorsIn,
+                            separate=self._separateShapes,
+                            inside=self.mirrorsIn if len(indices) > 1 else None,
                             bounces=bounces,
                             shown=lambda frame: [record for record in frame.toRender
                                                  if mirror_paths.get(id(record[4])) is record[4]])
@@ -304,6 +313,9 @@ class ReflectionsMixin(PassResources):
                     self._drawMirrorViews(plan, lighting, gathered, atlas)
                 finally:
                     timer.end()
+            # The viewer's view reads the atlas, and the driver holds what it was given until it is
+            # sent: the GPU draws the mirror views while the viewer's are recorded.
+            render_resources.flush()
         if self._incompleteMirrors:
             # Each is drawn again next frame, when the mirror it left out has
             # a reflection of its own to show.
@@ -336,14 +348,12 @@ class ReflectionsMixin(PassResources):
 
     def _refusesShare(self, gathered: "GatheredPaths") -> np.ndarray:
         """Per path of ``gathered``, whether a mirror view draws it apart
-        from a shared draw: 1, 0, or -1 where not asked yet this frame."""
-        state = self.frameState
-        refuses = None if state is None else state.refusesShare
-        if refuses is None or len(refuses) != len(gathered.paths):
-            refuses = np.full(len(gathered.paths), -1, dtype=np.int8)
-            if state is not None:
-                state.refusesShare = refuses
-        return refuses
+        from a shared draw: 1, 0, or -1 where not asked yet.
+
+        Kept with the walk, so the answers last as long as the table does.
+        """
+        return cast(np.ndarray, gathered.derive(
+            'refusesShare', lambda: np.full(len(gathered.paths), -1, dtype=np.int8)))
 
     def _refusedAt(self, gathered: "GatheredPaths", index: int) -> bool:
         """Whether a mirror view draws path ``index`` apart from a shared draw.
@@ -365,10 +375,16 @@ class ReflectionsMixin(PassResources):
 
         ``modelproj`` is the camera's world-to-clip matrix; ``frame``, where
         given, keeps the frustum made from it. ``among`` narrows the walk to
-        those indices first.
+        those indices first. The last few answers are kept with the walk: a
+        camera that has not moved asks the same question again.
         """
         from OpenGLContext import frustum
         gathered = self.frameGather()
+        asked = (np.asarray(modelproj, 'd').tobytes(), None if among is None else np.asarray(among).tobytes())
+        answers = gathered.derive('survivors', dict)
+        kept = answers.get(asked)
+        if kept is not None:
+            return cast(np.ndarray, kept)
         found = None if frame is None else frame.frustum
         if found is None:
             found = frustum.Frustum.fromViewingMatrix(modelproj, normalize=1)
@@ -383,7 +399,11 @@ class ReflectionsMixin(PassResources):
                 np.asarray(gathered.drawing)[subset])
         finally:
             self.frustum = current
-        return np.asarray(keep if among is None else np.asarray(among)[keep], dtype=int)
+        kept = np.asarray(keep if among is None else np.asarray(among)[keep], dtype=int)
+        if len(answers) >= _SURVIVOR_ANSWERS:
+            answers.pop(next(iter(answers)))
+        answers[asked] = kept
+        return kept
 
     def sceneMirrors(self) -> Any:
         """Indices into this frame's gather of the shapes that are mirrors.
@@ -439,12 +459,7 @@ class ReflectionsMixin(PassResources):
             texels = frame.rect[3] / max(fov(frame.projection), 1e-6)
         self.applyViewFrame(frame, gl=False)
         gathered = self.frameGather()
-        state = self.frameState
-        placed = None if state is None else state.reach
-        if placed is None or len(placed[1]) != len(gathered.paths):
-            placed = reach(gathered.matrices, gathered.points, gathered.bounded)
-            if state is not None:
-                state.reach = placed
+        placed = gathered.derive('reach', lambda: reach(gathered.matrices, gathered.points, gathered.bounded))
         eye = np.linalg.inv(np.asarray(frame.modelView, 'd'))[3, :3]
         small = too_small_mask(placed[0], placed[1], gathered.bounded, eye, texels)
         among = ~small
@@ -492,10 +507,6 @@ class ReflectionsMixin(PassResources):
     def _drawMirrorViews(self, plan: Any, lighting: Optional[Lighting], gathered: Any,
                          atlas: "ReflectionAtlas") -> None:
         """Draw every mirror view of ``plan`` into its tile of ``atlas``."""
-        from OpenGL.GL import (
-            glDisable, glFrontFace, glScissor, glViewport,
-            GL_CCW, GL_CW, GL_SCISSOR_TEST,
-        )
         from OpenGLContext.multiview.strategy import MultiviewCapabilities
         from OpenGLContext.scenegraph.pbrmesh import PBRMesh
         from OpenGLContext.passes.reflection import is_reflector
@@ -548,8 +559,8 @@ class ReflectionsMixin(PassResources):
                 if not records:
                     continue
                 self.applyViewFrame(frame, gl=False)
-                glViewport(*frame.rect)
-                glScissor(*frame.rect)
+                render_state.set_viewport(*frame.rect)
+                render_state.set_scissor(tuple(frame.rect))
                 self.setupViewLighting(frame.modelView, lighting, fitted=False)
                 # Uniforms go to the bound program, and lighting setup can
                 # leave another one bound.
@@ -558,18 +569,18 @@ class ReflectionsMixin(PassResources):
                 # A mirrored camera turns every triangle's winding over. A
                 # mesh follows its modelview's determinant; everything else
                 # follows this.
-                glFrontFace(GL_CW if _turned(frame) else GL_CCW)
+                self.pipeline.set_front_face(FrontFace.CW if _turned(frame) else FrontFace.CCW)
                 PBRMesh.reset_draw_state(self)
                 self.shaderRenderOpaque(records, None)
-                glFrontFace(GL_CCW)
+                self.pipeline.set_front_face(FrontFace.CCW)
                 PBRMesh.reset_draw_state(self)
         finally:
             self.stats.mirrorDraws = self.stats.draws - drawn_before
-            glFrontFace(GL_CCW)
+            self.pipeline.set_front_face(FrontFace.CCW)
             PBRMesh.reset_draw_state(self)
             atlas.end(previous, mipmap=plan.rough)
             if not self._scissorViews:
-                glDisable(GL_SCISSOR_TEST)
+                render_state.set_scissor(None)
             shader.use(lit=True)
             shader.set_hdr_output(bool(getattr(self, '_bloom_active', False)))
             if bounce:
@@ -578,24 +589,33 @@ class ReflectionsMixin(PassResources):
             if active is not None:
                 self.applyViewFrame(active)
 
-    def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
-        """Have the shape about to be drawn read its reflection, or none.
+    def reflectionLookupOf(self, record: Any) -> Optional["Lookup"]:
+        """The reflection the shape of ``record`` reads in the view being drawn, or None
 
         A mirror's lookup is the one for the view being drawn. A mirror seen
         in a mirror view with none of its own yet reads the one for the view
         that mirror is seen from, and so on to the viewer's: a reflection from
         a little way off, where the probe would read as a flash. Every other
-        shape reads none, and a run of them sets nothing.
+        shape reads none.
         """
         from OpenGLContext.passes.reflectionplanner import ReflectedView, lookup_key
         lookups = self._reflection_lookups
-        lookup = None
-        if lookups:
-            view, path = self.view, record[4]
+        if not lookups:
+            return None
+        view, path = self.view, record[4]
+        lookup = lookups.get(lookup_key(view, path))
+        while lookup is None and isinstance(view, ReflectedView):
+            view = view.source
             lookup = lookups.get(lookup_key(view, path))
-            while lookup is None and isinstance(view, ReflectedView):
-                view = view.source
-                lookup = lookups.get(lookup_key(view, path))
+        return lookup
+
+    def applyPlanarReflection(self, shader: Any, record: Any, program: Any = None) -> None:
+        """Have the shape about to be drawn read its reflection, or none.
+
+        What the shape reads is :meth:`reflectionLookupOf`. A run of shapes that
+        read none sets nothing.
+        """
+        lookup = self.reflectionLookupOf(record)
         if lookup is self._reflection_applied:
             return
         apply = getattr(shader, 'set_planar_reflection', None)

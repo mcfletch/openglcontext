@@ -38,8 +38,11 @@ import numpy as np
 
 from OpenGLContext.loaders.gltf import load_gltf
 from OpenGLContext.loaders.gltf.transforms import _local_matrix_rv
+from OpenGLContext.render.device import PrimitiveTopology
 
 log = logging.getLogger(__name__)
+
+_TRIANGLES = PrimitiveTopology.TRIANGLE_LIST.mode
 
 __all__ = [
     "AssetLibrary",
@@ -357,13 +360,11 @@ def _placed(mesh: tuple, world: np.ndarray) -> tuple:
 
 def _triangle_arrays(geometry: Any) -> Any:
     """``(positions, indices, normals, texcoords)`` of an indexed triangle mesh."""
-    from OpenGL.GL import GL_TRIANGLES
-
     points = getattr(geometry, "positions", None)
     faces = getattr(geometry, "indices", None)
     if points is None or faces is None or not len(faces):
         return None
-    if getattr(geometry, "draw_mode", GL_TRIANGLES) != GL_TRIANGLES:
+    if getattr(geometry, "draw_mode", _TRIANGLES) != _TRIANGLES:
         return None
     return (
         np.asarray(points),

@@ -55,7 +55,7 @@ import logging
 from collections.abc import Hashable, Mapping, Sequence
 from typing import Any, Optional
 
-from OpenGL.WGL import offscreen as wgloffscreen
+from OpenGLContext.backends.windowing.wgl import offscreen as wgloffscreen
 
 from OpenGLContext import renderoptions
 from OpenGLContext.windowsystem.base import WindowSystem
@@ -219,9 +219,9 @@ class WGLWindowSystem(WindowSystem):
         driver, which is what a readback, a capture or an encode after it
         depends on.
         """
-        from OpenGL.GL import glFlush
+        from OpenGLContext.render import resources  # noqa: PLC0415 beside its use
 
-        glFlush()
+        resources.flush()
 
     def mainLoop(self) -> Any:
         """Render frames until nothing wants another, then let the pbuffer go.

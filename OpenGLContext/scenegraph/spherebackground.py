@@ -12,12 +12,8 @@ from collections.abc import Iterator
 from typing import Any, Optional
 
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
 # PyOpenGL generates the type-inferring entry points at import time, so
 # they need naming to be seen.
-from OpenGL.GL import glColor, glColorPointerf, glVertexPointerf
-from OpenGL.GL import shaders as GL_shaders
-from OpenGL.arrays import vbo
 
 from vrml import cache
 from vrml import field, protofunctions, node
@@ -25,8 +21,16 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 from OpenGLContext import contextresources, displaylist
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import glstate, tonemapping
+from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
+from OpenGLContext.render.device import BlendFactor, BlendState, CullMode, PrimitiveTopology
+from OpenGLContext.render.device import VertexFormat
 from OpenGLContext.passes.shadersource import preprocess_shader
+from OpenGLContext.render import draws
 import bisect
 
 
@@ -36,7 +40,7 @@ import bisect
 _shaders: dict[Optional[contextresources.ContextKey], Any] = {}
 #: The vertex array every gradient sphere is drawn through, per GL context;
 #: each draw points it at that sphere's buffers.
-_vertex_arrays: dict[Optional[contextresources.ContextKey], int] = {}
+_vertex_arrays: dict[Optional[contextresources.ContextKey], resources.VertexArrayObject] = {}
 
 
 @contextresources.on_context_lost
@@ -53,12 +57,12 @@ def _drop_context_resources() -> None:
     _vertex_arrays.pop(key, None)
 
 
-def _vertex_array() -> int:
+def _vertex_array() -> resources.VertexArrayObject:
     """The gradient spheres' vertex array, for the current context"""
     key = contextresources.context_key()
     found = _vertex_arrays.get(key)
     if found is None:
-        found = _vertex_arrays[key] = int(glGenVertexArrays(1))
+        found = _vertex_arrays[key] = resources.create_vertex_array()
     return found
 
 def sky_alpha(node: Any) -> float:
@@ -70,17 +74,11 @@ def sky_alpha(node: Any) -> float:
 
 def clear_for(alpha: float) -> None:
     """Clear colour, depth and stencil; to transparent black under a sky less than opaque"""
-    bits = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT
-    if alpha >= 1.0:
-        glClear(bits)
-        return
-    previous = [float(value) for value in glGetFloatv(GL_COLOR_CLEAR_VALUE)]
-    glClearColor(0.0, 0.0, 0.0, 0.0)
-    try:
-        glClear(bits)
-    finally:
-        glClearColor(*previous)
+    render_targets.clear(color=(0.0, 0.0, 0.0, 1.0 if alpha >= 1.0 else 0.0), depth=1.0, stencil=0)
 
+
+#: Composite a background over what is drawn at the alpha set as the blend colour.
+CONSTANT_ALPHA = BlendState.same(BlendFactor.CONSTANT_ALPHA, BlendFactor.ONE_MINUS_CONSTANT_ALPHA)
 
 @contextlib.contextmanager
 def blended(alpha: float) -> Iterator[None]:
@@ -89,21 +87,15 @@ def blended(alpha: float) -> Iterator[None]:
     if alpha >= 1.0:
         yield
         return
-    blending = bool(glIsEnabled(GL_BLEND))
-    functions = [int(glGetIntegerv(name)) for name in (
-        GL_BLEND_SRC_RGB, GL_BLEND_DST_RGB, GL_BLEND_SRC_ALPHA, GL_BLEND_DST_ALPHA)]
-    colour = [float(value) for value in glGetFloatv(GL_BLEND_COLOR)]
-    glEnable(GL_BLEND)
-    glBlendColor(0.0, 0.0, 0.0, alpha)
-    glBlendFuncSeparate(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA,
-                        GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA)
+    pipeline = render_state.cache()
+    before = pipeline.snapshot()
+    colour = pipeline.blend_color()
+    pipeline.set_blend_color(0.0, 0.0, 0.0, alpha)
     try:
-        yield
+        with pipeline.scoped(before.but(blend=CONSTANT_ALPHA)):
+            yield
     finally:
-        glBlendFuncSeparate(*functions)
-        glBlendColor(*colour)
-        if not blending:
-            glDisable(GL_BLEND)
+        pipeline.set_blend_color(*colour)
 
 
 MINANGLE = pi*1.0/4
@@ -153,45 +145,43 @@ class _SphereBackground( object ):
         colorSet = self.colorSet()
         if len(colorSet):
             vertices, colors = self.buildSphere( colorSet )
-            glstate.multiply_matrix( mode.matrix )
+            compat = render_compat.of_mode(mode)
+            compat.mult_matrix( mode.matrix )
             first = displaylist.DisplayList()
             first.start()
             try:
-                glVertexPointerf(vertices)
-                glColorPointerf ( colors )
-                glEnableClientState( GL_VERTEX_ARRAY )
-                glEnableClientState( GL_COLOR_ARRAY )
-                glDrawArrays( GL_TRIANGLE_STRIP, 0, len(vertices))
+                compat.set_array( ArrayKind.VERTEX, vertices, 3 )
+                compat.set_array( ArrayKind.COLOR, colors, 3 )
+                compat.draw_arrays( Primitive.TRIANGLE_STRIP, 0, len(vertices))
             finally:
                 first.end()
             second = displaylist.DisplayList()
             second.start()
             try:
-                glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
+                compat.color_material( MaterialComponent.AMBIENT_AND_DIFFUSE )
                 # The sphere has a radius of one about the eye, and a camera's
                 # near plane may be further off than that; clamping depth
                 # rather than clipping at the planes draws it whatever they are.
-                glEnable( GL_DEPTH_CLAMP )
-                glDisable( GL_DEPTH_TEST ) # we don't want to do anything with the depth buffer...
-                glDisable( GL_LIGHTING )
-                glEnable( GL_COLOR_MATERIAL )
-                glDisable( GL_CULL_FACE )
+                compat.enable( Feature.DEPTH_CLAMP )
+                compat.disable( Feature.DEPTH_TEST ) # we don't want to do anything with the depth buffer...
+                compat.disable( Feature.LIGHTING )
+                compat.enable( Feature.COLOR_MATERIAL )
+                compat.disable( Feature.CULL_FACE )
                 
                 for _index in range( int(SEGMENTS) ):
                     first()
-                    glRotated( 360.0/SEGMENTS, 0,1,0)
-                glDisableClientState( GL_VERTEX_ARRAY )
-                glDisableClientState( GL_COLOR_ARRAY )
+                    compat.rotate( 360.0/SEGMENTS, 0,1,0)
+                compat.disable_arrays( ArrayKind.VERTEX, ArrayKind.COLOR )
                 # now, completely wipe out the depth buffer, so this appears as a "background"... no idea how expensive this is
-                glClear( GL_DEPTH_BUFFER_BIT )
+                render_targets.clear(depth=1.0)
 
-                glDisable( GL_DEPTH_CLAMP )
-                glEnable( GL_DEPTH_TEST )
-                glEnable( GL_LIGHTING )
-                glColor( 0.0,0.0,0.0)
-                glDisable( GL_COLOR_MATERIAL )
-                glEnable( GL_CULL_FACE )
-                glFrontFace( GL_CCW )
+                compat.disable( Feature.DEPTH_CLAMP )
+                compat.enable( Feature.DEPTH_TEST )
+                compat.enable( Feature.LIGHTING )
+                compat.set_color( 0.0,0.0,0.0)
+                compat.disable( Feature.COLOR_MATERIAL )
+                compat.enable( Feature.CULL_FACE )
+                compat.set_front_face( False )
                 
                 holder = mode.cache.holder(self, (first, second), LEGACY_CACHE_KEY)
                 for field in protofunctions.getFields( self ):
@@ -407,15 +397,11 @@ class _SphereBackground( object ):
         vert_source = preprocess_shader('vrml97_background.vert')
         frag_source = preprocess_shader('vrml97_background.frag')
 
-        vertex_shader = GL_shaders.compileShader(vert_source, GL_VERTEX_SHADER)
-        fragment_shader = GL_shaders.compileShader(frag_source, GL_FRAGMENT_SHADER)
-        program = GL_shaders.compileProgram(vertex_shader, fragment_shader)
+        program = programs.build_program(vertex=vert_source, fragment=frag_source, label='gradient background')
 
-        compiled = (program, {
-            'aPosition': glGetAttribLocation(program, 'aPosition'),
-            'aColor': glGetAttribLocation(program, 'aColor'),
-            'modelViewMatrix': glGetUniformLocation(program, 'modelViewMatrix'),
-            'projectionMatrix': glGetUniformLocation(program, 'projectionMatrix'),
+        compiled = (program.id, {
+            'aPosition': program.attribute_location('aPosition'),
+            'aColor': program.attribute_location('aColor'),
         })
         _shaders[key] = compiled
         return compiled
@@ -452,8 +438,8 @@ class _SphereBackground( object ):
         every_vertex = concatenate(all_vertices, axis=0)
         every_colour = concatenate(all_colors, axis=0)
 
-        vertices_vbo = vbo.VBO(every_vertex.astype('f'))
-        colors_vbo = vbo.VBO(every_colour.astype('f'))
+        vertices_vbo = resources.array_buffer(every_vertex.astype('f'))
+        colors_vbo = resources.array_buffer(every_colour.astype('f'))
 
         return (vertices_vbo, colors_vbo, len(every_vertex))
 
@@ -492,78 +478,57 @@ class _SphereBackground( object ):
         program, locations = self._compile_background_shader()
 
         # Save state we'll modify (core profile compatible)
-        depth_test_enabled = glIsEnabled(GL_DEPTH_TEST)
-        cull_face_enabled = glIsEnabled(GL_CULL_FACE)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
 
-        glBindVertexArray(_vertex_array())
+        vertex_array = _vertex_array()
+        vertex_array.bind()
 
         try:
-            glDisable(GL_DEPTH_TEST)
-            glDisable(GL_CULL_FACE)
+            pipeline.apply(before.but(depth=None, cull=CullMode.NONE))
 
-            glUseProgram(program)
-            tonemapping.upload_display(program, tonemapping.frame_display(mode))
+            programs.use_program(program)
+            tonemapping.commit_display(tonemapping.frame_display(mode))
 
             # Set matrices. The background is infinitely far away, so it must
             # follow the camera's orientation but not its position -- otherwise
             # a camera far from the world origin sees the finite gradient sphere
             # off to one side (black elsewhere). Strip the translation (row 3 in
             # this row-vector convention) so the sphere stays centred on the eye.
-            if locations['modelViewMatrix'] != -1:
-                mv = mode.matrix.astype('f').copy()
-                # Zero the translation regardless of row/column-vector convention.
-                mv[3, 0] = mv[3, 1] = mv[3, 2] = 0.0
-                mv[0, 3] = mv[1, 3] = mv[2, 3] = 0.0
-                glUniformMatrix4fv(
-                    locations['modelViewMatrix'], 1, GL_FALSE, mv
-                )
-            if locations['projectionMatrix'] != -1:
-                glUniformMatrix4fv(
-                    locations['projectionMatrix'], 1, GL_FALSE,
-                    mode.projection.astype('f')
-                )
+            mv = mode.matrix.astype('f').copy()
+            # Zero the translation regardless of row/column-vector convention.
+            mv[3, 0] = mv[3, 1] = mv[3, 2] = 0.0
+            mv[0, 3] = mv[1, 3] = mv[2, 3] = 0.0
+            matrices = uniforms.shared_blocks().state(blocks.BACKDROP)
+            matrices.set('modelViewMatrix', mv)
+            matrices.set('projectionMatrix', mode.projection)
+            matrices.commit()
 
             # Bind vertex data
-            vertices_vbo.bind()
             if locations['aPosition'] != -1:
-                glEnableVertexAttribArray(locations['aPosition'])
-                glVertexAttribPointer(
-                    locations['aPosition'], 3, GL_FLOAT, GL_FALSE, 0, None
-                )
+                vertex_array.attribute(locations['aPosition'], vertices_vbo, VertexFormat.FLOAT32X3)
             vertices_vbo.unbind()
 
-            colors_vbo.bind()
             if locations['aColor'] != -1:
-                glEnableVertexAttribArray(locations['aColor'])
-                glVertexAttribPointer(
-                    locations['aColor'], 3, GL_FLOAT, GL_FALSE, 0, None
-                )
+                vertex_array.attribute(locations['aColor'], colors_vbo, VertexFormat.FLOAT32X3)
             colors_vbo.unbind()
 
             # Render as triangle strips - each segment's worth
             segment_size = vertex_count // int(SEGMENTS)
             with blended(alpha):
                 for i in range(int(SEGMENTS)):
-                    glDrawArrays(GL_TRIANGLE_STRIP, i * segment_size, segment_size)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, segment_size, i * segment_size)
 
-            # Cleanup
-            if locations['aPosition'] != -1:
-                glDisableVertexAttribArray(locations['aPosition'])
-            if locations['aColor'] != -1:
-                glDisableVertexAttribArray(locations['aColor'])
-
-            glUseProgram(0)
+            programs.use_program(0)
 
             # Clear depth buffer so background appears behind everything
-            glClear(GL_DEPTH_BUFFER_BIT)
+            pipeline.set_depth_write(True)
+            render_targets.clear(depth=1.0)
 
         finally:
             # Restore state
-            glBindVertexArray(0)
-            if depth_test_enabled:
-                glEnable(GL_DEPTH_TEST)
-            if cull_face_enabled:
-                glEnable(GL_CULL_FACE)
+            vertex_array.unbind()
+            pipeline.apply(before)
 
         return 1
 

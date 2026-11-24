@@ -97,6 +97,35 @@ OpenGLContext/
 │   │                 # graph, kept in step once a frame -- no GL
 │   └── vehicle.py    # A road vehicle's motor, tyres, wind and impacts as
 │                     # scene nodes -- docs/audio.rst#audio-vehicle
+├── backends/         # The graphics APIs, one package each, registered in render/api.py
+│   │                 # -- docs/renderapi.rst, docs/adding-a-graphics-api.rst
+│   ├── common/       # Pure Python the backends share; no API import: shader
+│   │                 # text parsing, draw-buffer and pixel arithmetic, depth
+│   │                 # probe shaders, the driver's limit names, uniform ring
+│   │                 # arithmetic, the buffer, texture, sampler, vertex array
+│   │                 # and program objects, the draw verbs and meshes, the render
+│   │                 # targets, fences and timer queries, and the pipeline state
+│   │                 # cache, over a binding the backend hands in; and
+│   │                 # FamilyBackend (family.py), which the gl and gles backend
+│   │                 # objects subclass
+│   ├── gl/           # Desktop OpenGL; imports OpenGL.GL: driver reading, the
+│   │   │             # text step, compile, immediate calls, depth probe,
+│   │   │             # uniform buffers and block binding, extension lists and
+│   │   │             # the fixed-function state tables of debug/state.py
+│   │   └── compat/   # The fixed-function pipeline (the compatibility profile):
+│   │                 # the verbs of render/compat.py over matrix stacks, state,
+│   │                 # lights, texture environment, immediate mode, client
+│   │                 # arrays, display lists and raster text. The only place
+│   │                 # that calls a fixed-function entry point; no other
+│   │                 # backend has it -- docs/renderapi.rst#render-compat
+│   ├── gles/         # OpenGL ES 3; imports OpenGL.GLES3 only: the same, with
+│   │                 # ShaderDialect, the ES compile and the ES forms of each call
+│   ├── windowing/    # The windowing libraries PyOpenGL binds, a module each
+│   │                 # (EGL, GLX, WGL, CGL, GLUT, Tk): window systems and
+│   │                 # swapcontrol import them here and name no OpenGL package
+│   └── webgpu/       # The WebGPU backend object; its draws record into a render
+│                     # pass (draws.py), targets.py begins one, and pipelines.py
+│                     # makes the device's PipelineDescription from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
@@ -120,6 +149,11 @@ OpenGLContext/
 │   │                 # -- docs/characters.rst#characters-facing
 │   ├── wander.py     # Crowds that walk about on their own: headings, strides,
 │   │                 # run_share between the walk and the run -- no GL
+│   ├── gpuskeleton.py   # SkeletonCompute (what a crowd asks of the GPU's skeleton
+│   │                 # arithmetic), GPUSkeleton (GLSL compute) and skeleton_for
+│   │                 # -- docs/characters.rst
+│   ├── webgpuskeleton.py  # WebGPUSkeleton: the same on a WebGPU device, in WGSL
+│   │                 # compute passes -- docs/renderapi.rst#webgpu-skinning
 │   ├── crowdbodies.py  # A crowd's figures as bodies in the physics world: held
 │   │                 # apart, and the one that walked into another turns away
 │   │                 # -- no GL -- docs/characters.rst#characters-crowd-contacts
@@ -276,12 +310,34 @@ OpenGLContext/
 │   │                 # swap or a context's teardown -- docs/renderpasses.rst
 │   ├── framestate.py # What one frame shares among its stages (the walk of
 │   │                 # the scene), dropped when the frame ends
-│   ├── glstate.py    # GL state set for a block and put back however it
-│   │                 # ends (enabled, bound_framebuffer, program, scissor),
-│   │                 # and the baseline a frame starts from -- docs/renderpasses.rst
+│   ├── frameblocks.py # Writes the shared uniform blocks of a frame: fog, clip
+│   │                 # planes, lights, the OIT flag and the view route -- docs/renderapi.rst
+│   ├── glstate.py    # The program and scissor box set for a block and put
+│   │                 # back however it ends; pipeline state is render/state.py
+│   │                 # and a framebuffer is a pass on a render/targets.py
+│   │                 # target -- docs/renderpasses.rst
+│   ├── drawrecords.py # The modelview and normal matrices of a run of draws, made
+│   │                 # for all of them in NumPy and read by row -- no GL -- docs/renderapi.rst
 │   ├── pbrpass.py    # Metallic/roughness uber-shader -- docs/ubershader.rst
 │   ├── shaderfeatures.py # Which optional parts of the PBR program a
 │   │                 # material needs, no GL -- docs/ubershader.rst
+│   ├── shapestate.py # What a shape is drawn with, kept on its holder until a
+│   │                 # field it was made from is set; every backend's passes
+│   │                 # read it, no GL -- docs/renderpasses.rst#shape-state
+│   ├── shapedraw.py  # A shape's draw in the lit pass, kept while nothing it
+│   │                 # was made from changes, and drawn by comparing it with
+│   │                 # the draw before -- docs/renderpasses.rst#shape-records
+│   ├── selfdraw.py   # The draw of a shape whose geometry draws itself (points,
+│   │                 # lines): resolved once, replayed while nothing it was
+│   │                 # made from changes -- docs/renderpasses.rst#shape-records
+│   ├── textdraw.py   # A Text node drawn from a record: its layout and quads kept
+│   │                 # until the text, style or size on screen changes
+│   │                 # -- docs/renderpasses.rst#shape-records
+│   ├── pathanswers.py # What a pass works out for a path, found by the path's
+│   │                 # identity and held weakly -- no GL
+│   ├── shadowcascades.py # How many cascades a directional light has in a frame,
+│   │                 # from the frame rate; the GL and WebGPU passes count with
+│   │                 # it -- no GL
 │   ├── variantdraw.py # An opaque run drawn with a lit program for each
 │   │                 # set of parts: which, the order, the switch -- docs/ubershader.rst
 │   ├── ibl.py        # Image-based lighting probe
@@ -304,6 +360,13 @@ OpenGLContext/
 │   ├── reflectionatlas.py    # The texture every reflection is a tile of
 │   ├── volumepass.py # The pass's side of volumes: the opaque depth copy,
 │   │                 # the programs by plan, the march's draw and pick
+│   ├── volumemath.py # What the GL and WebGPU volume passes share: the box,
+│   │                 # the march's constants, the block's members -- no GL
+│   ├── volumewgsl.py # The WGSL of a volume plan: the block, the texture
+│   │                 # bindings and the styles -- no GL, no wgpu
+│   ├── webgpuvolume.py  # Volumes on WebGPU: textures, blocks, the draw and
+│   │                 # the pick -- docs/renderapi.rst#webgpu-volumes
+│   ├── webgpugrid.py # A view's Grid node on WebGPU -- docs/renderapi.rst#webgpu-view-chrome
 │   ├── gputimer.py   # GPU time of a stretch of a frame, read without waiting
 │   ├── renderstats.py # What a frame cost in shapes and draws, for the
 │   │                 # developer overlay -- docs/hud.rst
@@ -320,6 +383,8 @@ OpenGLContext/
 │   │                 # -- docs/x3d.rst
 │   ├── clippass.py   # The pass's side: each draw given its planes, the
 │   │                 # shaders' clip distances or glClipPlane
+│   ├── levelchoice.py # Which level each LOD node of a frame draws, from the
+│   │                 # frame's cameras -- no GL -- docs/lod.rst
 │   ├── zonepass.py   # The pass's side of zones: placing them each frame,
 │   │                 # what each draw is given, captures -- docs/zones-internals.rst
 │   ├── zonelayers.py # What zones give a draw, a camera, a listener -- no GL
@@ -333,9 +398,64 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── materialpool.py # The material blocks of a context in the pages of one
+│   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
 │   │                 # docs/renderpasses.rst#upload-budget
-│   └── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
+│   ├── shaderpass.py # VRML97ShaderProgram -- compiles and holds the programs
+│   ├── webgpupass.py # The pass of an api='webgpu' context: opaque then blended draws
+│   │                 # through a wgpu device -- docs/backends.rst#webgpu-window-system
+│   ├── webgpuscene.py  # What a WebGPU frame is made from, with no device: clip space,
+│   │                 # vertex and uniform packing, light records, the scene walk
+│   ├── webgpumaterial.py  # The glTF material extensions of a WebGPU draw: the factor
+│   │                 # block, the array of maps, the winding of a wireframe draw, with no
+│   │                 # device -- docs/renderapi.rst#webgpu-material-extensions
+│   ├── webgpulayers.py  # MultiTexture layers and texture projectors on WebGPU: the
+│   │                 # chain's block and the projectors' -- docs/renderapi.rst#webgpu-texture-layers
+│   ├── webgpuscatter.py  # Volume scatter on WebGPU: the buffer the scattering draws fill and
+│   │                 # the samples it is read by -- docs/renderapi.rst#webgpu-volume-scatter
+│   ├── webgpuparts.py  # The parts of a WebGPU frame: each view and each layer of an X3D
+│   │                 # layer stack, a rectangle drawn through a camera -- docs/renderapi.rst#webgpu-parts
+│   ├── webgpugenerated.py  # GeneratedCubeMapTexture and RenderedTexture on WebGPU: the
+│   │                 # targets (a cube's mips, a picture's depth as grey) and the cameras of each
+│   │                 # drawing -- docs/renderapi.rst#webgpu-generated
+│   ├── webgpuskin.py  # Skinned meshes on WebGPU: each vertex's joints and weights, and
+│   │                 # the joint palette of the device -- docs/renderapi.rst#webgpu-skinning
+│   ├── webgpuzones.py  # Zones on WebGPU: what they give each draw, the camera and the lights,
+│   │                 # and the layers of the probe -- no device -- docs/renderapi.rst#webgpu-zones
+│   ├── webgpumirrors.py  # Planar reflections on WebGPU: the atlas the mirror views are
+│   │                 # drawn into, and what a mirror reads -- docs/renderapi.rst#webgpu-mirrors
+│   ├── webgpustate.py  # What a few draws of a WebGPU frame have: a LocalFog, ClipPlanes, a
+│   │                 # baked light and fog depths, as the table of states -- docs/renderapi.rst#webgpu-local-state
+│   ├── webgpuglass.py  # Transmissive draws on WebGPU: which are glass in each
+│   │                 # mode, and the backdrop they refract -- docs/renderapi.rst#webgpu-transmission
+│   ├── webgpupick.py # Picking on WebGPU: the id and depth targets, the pointer's texels
+│   │                 # and the paths they name -- docs/renderapi.rst#webgpu-picking
+│   ├── webgpuoit.py  # Order-independent transparency on WebGPU: the weighted targets,
+│   │                 # their composite and the runs of draws -- docs/renderapi.rst#webgpu-oit
+│   ├── webgpuibl.py  # The environment probe of a WebGPU frame: which environment it
+│   │                 # is made of, and the irradiance, specular and BRDF textures
+│   │                 # built with shaders/ibl.wgsl -- docs/renderapi.rst#webgpu-environment-probe
+│   ├── webgputext.py # Text on WebGPU: the font atlas's pages on a device and the
+│   │                 # quads over each line's ink
+│   ├── webgpushadow.py  # The shadow maps of a WebGPU frame, with no device: which
+│   │                 # lights make them, their matrices and the Shadows block
+│   ├── webgpunodes.py  # Layer nodes on WebGPU: the registry of their renderers, the
+│   │                 # NodeFrame they are given, UniformRing and SharedResources
+│   │                 # -- docs/renderapi.rst#webgpu-nodes
+│   ├── webgputerrain.py  # SplatTerrain and GroundPatch on WebGPU, with
+│   │                 # shaders/terrain.wgsl -- docs/renderapi.rst#webgpu-terrain
+│   ├── webgpuvegetation.py  # Tree meshes, clumps and cards on WebGPU: the compute cull
+│   │                 # and the indirect draws -- docs/renderapi.rst#webgpu-vegetation
+│   ├── webgpuparticles.py  # Particle emitters and systems on WebGPU, with
+│   │                 # shaders/particles.wgsl -- docs/renderapi.rst#webgpu-particles
+│   ├── webgpusplats.py  # Gaussian splats on WebGPU: the storage buffers, the sorted
+│   │                 # instances and shaders/splats.wgsl -- docs/renderapi.rst#webgpu-splats
+│   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
+│   │                 # frame, drawn as instanced groups -- no device
+│   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
+│                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
+│                     # -- docs/renderapi.rst#webgpu-overlay
 ├── __pyinstaller/    # PyInstaller hooks, found by entry point -- docs/packaging.rst
 ├── physics/          # The physics service every context hosts, and what it needs -- docs/physics.rst
 │   ├── service.py    # Physics: add_static/dynamic/kinematic/trigger, add_ground,
@@ -398,6 +518,53 @@ OpenGLContext/
 │   │                 # the walker's touches -- no GL
 │   └── x3drigid.py   # X3D's RigidBodyPhysics read from the nodes: collidables
 │                     # as Proxy, ContactRule, RigidSystem the engines' base -- no GL
+├── renderapi/        # Everything that names one graphics API -- docs/renderapi.rst,
+│   │                 # plans/RENDERING-BACKENDS.md
+│   ├── contexts.py   # The api field's values, the ES versions to try, which
+│   │                 # window systems make which API's contexts -- no GL
+│   └── webgpu/       # WebGPUDevice: render/device.py's Device over wgpu-py, its
+│                     # adapter choice, and WgpuSurface, a window's surface;
+│                     # presentable.py: which adapters can present to a window
+│                     # -- docs/renderapi.rst#webgpu-window
+├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
+│   ├── api.py        # The registry of graphics APIs (plugins.RenderAPI, group
+│   │                 # openglcontext.renderapis): names, for_api, default_api, the
+│   │                 # one reader of OPENGLCONTEXT_API -- docs/renderapi.rst#renderapi-registry,
+│   │                 # docs/adding-a-graphics-api.rst
+│   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
+│   │                 # a thread draws with
+│   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
+│   │                 # language, extensions, limits and named features, from the
+│   │                 # driver's strings; detect() reads through the backend
+│   ├── blocks.py     # The engine's uniform blocks: GLSL name, binding point, layout
+│   ├── compat.py     # The fixed-function verbs the nodes' legacy branches and the
+│   │                 # compatibility pass call (mode.compat), and the enums that
+│   │                 # name what they act on; the gl backend alone has them
+│   │                 # -- docs/renderapi.rst#render-compat
+│   ├── depthprobe.py # Depth read where the API cannot read it: the byte
+│   │                 # encoding and the probe's interface
+│   ├── device.py     # The device interface, the only one: enums, descriptions and
+│   │                 # the abstract classes a device implements (Device, Frame, Buffer ...)
+│   ├── draws.py      # draw_arrays, draw_elements, multi_draw_*, draw_indirect and
+│   │                 # create_mesh (a vertex array or vertex buffers with a
+│   │                 # topology), on the current backend -- docs/renderapi.rst#draws
+│   ├── immediate.py  # The calls the APIs spell differently (depth range,
+│   │                 # draw buffers, read-back, polygon mode), on the current backend
+│   ├── programs.py   # Programs from stage sources: create_program, ProgramObject
+│   │                 # (introspection, validate), ProgramError, compute dispatch
+│   ├── state.py      # PipelineState (depth, blend, cull, colour mask, stencil) and
+│   │                 # the per-context StateCache that applies it with no call for
+│   │                 # a field already in force; viewport and scissor
+│   ├── resources.py  # Buffer, texture, sampler and vertex array protocols for a
+│   │                 # GL-family backend, and create_buffer, create_texture ... on
+│   │                 # the current backend
+│   ├── shading.py    # compileShader, compileProgram and translate, on the
+│   │                 # current backend; ShaderDialectError
+│   ├── targets.py    # RenderTarget and RenderPass (attachments, load and store
+│   │                 # ops, read-backs, blits), Fence, TimerQuery and the
+│   │                 # create_target, window_target ... calls on the current backend
+│   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,
+│                     # UniformBuffer and make_buffer, sampler units, foreign uniforms
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes
@@ -543,11 +710,23 @@ OpenGLContext/
 │   └── text/         # Text rendering and font providers -- docs/text.rst
 │       └── fontlibrary.py  # X3D's FontLibrary: a document's own font files,
 │                     # by family -- docs/text.rst#text-font-library
-├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes)
+├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
+│                     # layer_display.wgsl (the display and fog the layer shaders end in),
+│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
+│                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst
 ├── testing/          # The shipped test machinery conftest.py imports
-│   └── audio.py      # RecordingAudio: an Audio that plays nothing and records
-│                     # its calls -- docs/testing.rst#audio-testing-calls
+│   ├── audio.py      # RecordingAudio: an Audio that plays nothing and records
+│   │                 # its calls -- docs/testing.rst#audio-testing-calls
+│   ├── conformance.py  # The cases a graphics API's backend passes, one class
+│   │                 # per protocol, and the `conformance` fixture's target
+│   │                 # -- docs/testing.rst#conformance
+│   ├── esreadback.py # RGB glReadPixels answered on an ES run of the suite, for
+│   │                 # the tests that read RGB; the engine does not call it
+│   └── desktopgl.py  # The guard that refuses desktop OpenGL imports in an ES
+│                     # process, and the child process that runs under it
+│                     # -- docs/testing.rst#testing-es-only
 ├── tests/            # A second test root -- being moved to tests/unit/ (C1)
 ├── ui/               # Overlay UI: panels, widgets, skin -- docs/overlayui.rst
 │   ├── overlay.py    # OverlayStack + OverlayStackMixin (a base of Context):
@@ -578,7 +757,15 @@ OpenGLContext/
 │   │                 # and choose(): which one a definition opens -- docs/backends.rst
 │   ├── base.py       # WindowSystem: the protocol, and the shared main loop
 │   ├── glfw.py, glut.py, pygame.py, tk.py, wx.py   # A window through each toolkit
-│   └── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
+│   ├── egl.py, wgl.py  # No window: a pbuffer on Linux or Windows -- docs/offscreen.rst
+│   ├── webgpu.py     # No window, no GL: a wgpu device and offscreen targets for
+│   │                 # api='webgpu', the frame read back -- docs/backends.rst#webgpu-window-system
+│   ├── webgpuwindow.py  # api='webgpu' in a GLFW window: those targets presented to a
+│   │                 # surface -- docs/renderapi.rst#webgpu-window
+│   └── webgpupresent.py # The surface format and present mode, the copy into a surface and
+│                     # keeping it configured: a plain object over device.Surface, no device
+├── apioption.py      # The --api option: add_api_argument, apply_api and the
+│                     # definition fields that name the graphics API -- docs/viewer.rst
 ├── atomicfiles.py    # A file or directory written whole or not at all:
 │                     # staged beside its path, moved in with one rename, and
 │                     # a lock for two processes writing the same one
@@ -587,6 +774,8 @@ OpenGLContext/
 ├── gcpacing.py       # Collecting once and freezing what a loaded program holds, so
 │                     # a full collection is not in a frame -- docs/viewer.rst#viewer-walk-route
 ├── hud.py            # Screen-space layout GUINode/GUIBox use (see ui/)
+├── textconv.py       # as_str and as_bytes: text and bytes converted for callers
+│                     # that accept either
 ├── noise.py          # Value noise over the ground plane (fbm, ridged): the
 │                     # grain landscapes and what is added to them are made
 │                     # of -- numpy only
@@ -693,19 +882,22 @@ def _render_shader(self, mode):
     # Set matrices
     shader_program.set_matrices(mode.matrix, mode.projection)
 
-    # Create VAO/VBO, set up vertex attributes at the locations
-    # scenegraph/vertexsemantics.py declares
-    vao = glGenVertexArrays(1)
-    glBindVertexArray(vao)
-    glEnableVertexAttribArray(LOC_POSITION)
-    glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
-
-    glDrawArrays(GL_TRIANGLES, 0, vertex_count)
+    # A mesh: vertex buffers with their layouts, at the locations
+    # scenegraph/vertexsemantics.py declares, and the topology that draws them
+    mesh = draws.create_mesh(
+        PrimitiveTopology.TRIANGLE_LIST, [(vertex_buffer, layout)], vertex_count)
+    mesh.draw()           # binds the vertex array, draws, binds none
 
     # Cleanup
-    glBindVertexArray(0)
-    glDeleteVertexArrays(1, [vao])
+    mesh.delete()
 ```
+
+`render.draws` is the only way geometry draws on the GL family; it names no
+graphics API, and the GL and GLES backends answer its module-level verbs on the
+current backend (docs/renderapi.rst#draws). A WebGPU draw is recorded into a
+render pass: `Backend.draws(encoder)` of the `webgpu` backend returns the same verbs
+over that pass (`backends/webgpu/draws.py`), and `render.backend.current_gl()`
+raises for it.
 
 ### Shader Programs
 
@@ -885,6 +1077,16 @@ regression). The finest level (0, close up) matches the pre-LOD tessellation.
 ```bash
 export OPENGLCONTEXT_LOD=off
 ```
+
+### OPENGLCONTEXT_API
+
+Names the graphics API a context draws with where its definition's `api` names none:
+`gl` (default), `gles`, `webgpu`, or an API a package registers
+(`OpenGLContext.render.api.names()`). `OpenGLContext.render.api.default_api()` is the
+one reader: it is read at the first ask, either case is accepted, a value that names
+no registered API is logged once and `gl` is used, and `renderoptions.set_env` is the
+call that makes it read again. `OPENGLCONTEXT_BACKEND` names a window system, not an
+API. See [docs/rendering-apis.rst](docs/rendering-apis.rst).
 
 ### OPENGLCONTEXT_BACKEND
 
@@ -1227,7 +1429,7 @@ each. There are two distinct instancing paths, and **neither goes through
 **1. Pass-level automatic batching (the common case).** The pass groups opaque
 records that share geometry + a compatible appearance
 (`passes/instancing.build_instance_groups`) and draws each group with one
-`glDrawElementsInstanced` (`draw_instanced_mesh`) — see `_drawInstanceGroup` in
+one instanced draw (`draw_instanced_mesh`) — see `_drawInstanceGroup` in
 `passes/pbrpass.py` and `passes/flatcore.py`. A geometry node opts in by exposing
 two methods; it does **not** touch its own `render()`:
 
@@ -1256,7 +1458,7 @@ and `indexedfaceset.py` answer their mesh's `instanceGPU`
 **2. Node-driven raw-GL instancing (vegetation / terrain).** Nodes under
 `scenegraph/vegetation/` and `scenegraph/terrain/` drive core-profile GL directly
 inside their own `render()` — their own program, VAO, per-instance buffer and
-`glDraw*Instanced` — bypassing the VRML97/Shape path entirely. They restream
+`draws.draw_*` with instances — bypassing the VRML97/Shape path entirely. They restream
 per-frame instance data (camera-following fields) via the shared helpers in
 `scenegraph/instancedgl.py`: `InstanceBuffer` (grow-or-`glBufferSubData`, no
 per-frame realloc), `setup_instance_attribs`, and the `GLLayer` base, whose

@@ -6,7 +6,6 @@ from vrml import field, node
 from vrml.x3d import scene as x3dscene
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph.grouping import of_types
-from OpenGL.GL import *
 
 class SceneGraph(scenegraph.SceneGraph):
     """SceneGraph node, the root of a scenegraph hierarchy

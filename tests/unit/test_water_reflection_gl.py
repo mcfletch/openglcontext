@@ -28,6 +28,7 @@ try:
     import glfw
     import numpy as np
     from OpenGL import GL as gl
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext import testingcontext
     from OpenGLContext.scenegraph.basenodes import (
         Appearance, Box, Material, Shape, Transform, Viewpoint, sceneGraph)
@@ -66,7 +67,7 @@ try:
         glfw.poll_events()
         v.OnDraw(force=1)
     width, height = v.getViewPort()
-    raw = gl.glReadPixels(0, 0, width, height, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+    raw = read_pixels_rgb(0, 0, width, height).tobytes()
     image = np.frombuffer(raw, np.uint8).reshape(height, width, 3).astype(int)
     # glReadPixels reads bottom row first: the lower third is water.
     water_rows = image[: height // 3]

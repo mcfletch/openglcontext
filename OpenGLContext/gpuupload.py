@@ -22,9 +22,9 @@ from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from typing import Any, Optional, TypeVar
 
-from OpenGL import dispatch
-
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
+from OpenGLContext.render.backend import Activation
 from OpenGLContext.windowsystem.base import SharedContext
 
 __all__ = ['UploadThread', 'UploadThreadClosed']
@@ -46,22 +46,32 @@ class UploadThread:
     (:func:`OpenGL.dispatch.share_context`), so a buffer made here is deleted
     from the render thread, and the other way round.
 
+    ``activation`` is the :class:`~OpenGLContext.render.backend.Activation` of the context that owns the
+    window: the upload thread enters one derived from it, so it draws with that context's API with a
+    pipeline state cache of its own, and stops answering the API when the context closes.
+
     :meth:`run` is called from any thread but the upload thread's own. Jobs run
     one at a time in the order they arrive. :meth:`close` is called by the
     thread that owns the window system, and destroys the context.
     """
 
     def __init__(self, shared: SharedContext, *, parent: Optional[Hashable] = None,
-                 name: str = 'gl-upload') -> None:
+                 activation: Optional[Activation] = None, name: str = 'gl-upload') -> None:
         self._shared = shared
         self._parent = parent
+        self._activation = activation
         self._jobs: queue.SimpleQueue[Optional[tuple[Callable[[], Any], Future[Any]]]] = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._closed = False
         started: Future[None] = Future()
         self.thread = threading.Thread(target=self._work, args=(started,), name=name, daemon=True)
         self.thread.start()
-        started.result()
+        try:
+            started.result()
+        except BaseException:
+            self.thread.join()
+            shared.destroy()
+            raise
 
     def submit(self, job: Callable[[], T]) -> Future[T]:
         """Give ``job`` to the upload thread and answer at once with the future of what it returns
@@ -96,13 +106,19 @@ class UploadThread:
 
     def _work(self, started: Future[None]) -> None:
         handle: Optional[Hashable] = None
+        own: Optional[Activation] = None
         try:
             self._shared.make_current()
+            if self._activation is not None:
+                own = self._activation.derive()
+                own.enter()
             handle = contextresources.current_handle()
             if self._parent is not None and handle is not None:
-                dispatch.share_context(handle, with_handle=self._parent)
+                resources.share_context(handle, self._parent)
         except BaseException as error:
             started.set_exception(error)
+            if own is not None:
+                own.close()
             self._shared.release_current()
             return
         started.set_result(None)
@@ -115,7 +131,9 @@ class UploadThread:
                 item = None     # its future holds the job's answer, which is the caller's
         finally:
             if handle is not None:
-                dispatch.forget_context(handle)
+                resources.forget_context(handle)
+            if own is not None:
+                own.close()
             self._shared.release_current()
 
     @staticmethod
@@ -126,12 +144,13 @@ class UploadThread:
         alone: held in the loop's locals, a buffer would outlive its last
         reference until the next job arrived.
         """
-        from OpenGL.GL import glFinish
         if not future.set_running_or_notify_cancel():
             return
         try:
-            result = job()
-            glFinish()
+            try:
+                result = job()
+            finally:
+                resources.finish()
         except BaseException as error:
             future.set_exception(error)
         else:

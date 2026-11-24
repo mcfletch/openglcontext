@@ -7,19 +7,24 @@ the draws of a frame are the tiles in view times that. A mesh that never changes
 kept instead in a :class:`MeshPool`: a few large buffers, one vertex array each,
 with every such mesh a range of them. Meshes of one pool draw through one
 vertex array, so the draws a pass makes one after another with the same state
-(:class:`DrawQueue`) go to GL as one ``glMultiDrawElementsBaseVertex`` call.
+(:class:`DrawQueue`) go to the backend as one multi-draw call
+(:func:`OpenGLContext.render.draws.multi_draw_elements`).
 
 :class:`RangeAllocator` and :class:`DrawQueue` hold no GL.
 """
 from __future__ import annotations
 
 import bisect
-import ctypes
+import threading
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
+
+from OpenGLContext.render import draws, resources
+from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology, VertexFormat
 
 __all__ = ['DrawQueue', 'MeshPool', 'PoolSet', 'PoolSlot', 'RangeAllocator', 'multi_draw_arguments']
 
@@ -30,6 +35,11 @@ INDEX_CAPACITY = 12 * 1024 * 1024
 
 #: Bytes in an index.
 INDEX_BYTES = 4
+
+#: The vertex format of an attribute of 1 to 4 floats.
+_FLOAT_FORMATS = {
+    1: VertexFormat.FLOAT32, 2: VertexFormat.FLOAT32X2, 3: VertexFormat.FLOAT32X3, 4: VertexFormat.FLOAT32X4,
+}
 
 
 class RangeAllocator:
@@ -60,6 +70,14 @@ class RangeAllocator:
                 return start
         return None
 
+    def grow(self, capacity: int) -> None:
+        """Make ``capacity`` units the whole, the added units free and joined to a free range that ends at the old end"""
+        if capacity < self.capacity:
+            raise ValueError('an allocator of %d units cannot shrink to %d' % (self.capacity, capacity))
+        old, self.capacity = self.capacity, capacity
+        if capacity > old:
+            self.release(old, capacity - old)
+
     def release(self, start: int, size: int) -> None:
         """Give back the range of ``size`` units from ``start``"""
         i = bisect.bisect_left(self._starts, start)
@@ -87,11 +105,8 @@ class PoolSlot:
     first_index: int
     index_count: int
     released: bool = False
-
-    @property
-    def byte_offset(self) -> int:
-        """Where the indices start in the index buffer, bytes"""
-        return self.first_index * INDEX_BYTES
+    #: Set by the pool, under its lock, once the ranges are back in the allocators.
+    freed: bool = False
 
     def release(self) -> None:
         """Give the ranges back; the mesh is no longer drawn through the pool"""
@@ -138,6 +153,11 @@ class MeshPool:
 
     ``layout`` is the attributes the buffers hold, ``(name, location, size)`` in floats each; a mesh with other
     attributes goes in another pool. The buffers are made, with the context current, by the first mesh put in.
+
+    :meth:`reserve` and :meth:`release` may be called from any thread, a collector's included. A release is queued and
+    the ranges are returned by whichever call next holds the pool's lock; a release that finds the lock held leaves
+    its slot to the holder's next call, so a finalizer that runs inside :meth:`reserve` never waits on the thread it
+    interrupted.
     """
 
     def __init__(self, layout: tuple[tuple[str, int, int], ...], *, vertices: int = VERTEX_CAPACITY,
@@ -147,9 +167,11 @@ class MeshPool:
         self.index_capacity = indices
         self.vertex_ranges = RangeAllocator(vertices)
         self.index_ranges = RangeAllocator(indices)
-        self.vao = 0
-        self.buffers: dict[str, int] = {}
-        self.index_buffer = 0
+        self._lock = threading.Lock()
+        self._returned: deque[PoolSlot] = deque()
+        self.vao: Optional[resources.VertexArrayObject] = None
+        self.buffers: dict[str, resources.BufferObject] = {}
+        self.index_buffer: Optional[resources.BufferObject] = None
 
     def __repr__(self) -> str:
         return 'MeshPool(%d of %d vertices, %d of %d indices)' % (
@@ -162,79 +184,94 @@ class MeshPool:
         None where the pool has no room for it.
         """
         count = len(next(iter(arrays.values())))
-        base = self.vertex_ranges.allocate(count)
-        if base is None:
+        slot = self.reserve(count, len(indices))
+        if slot is None:
             return None
-        first = self.index_ranges.allocate(len(indices))
-        if first is None:
-            self.vertex_ranges.release(base, count)
-            return None
-        if not self.vao:
+        base, first = slot.base_vertex, slot.first_index
+        if self.vao is None:
             self._make()
-        from OpenGL.GL import (
-            GL_ARRAY_BUFFER, GL_ELEMENT_ARRAY_BUFFER, glBindBuffer, glBindVertexArray, glBufferSubData,
-        )
-        glBindVertexArray(self.vao)
+        assert self.index_buffer is not None
         for name, _location, size in self.layout:
             data = np.ascontiguousarray(arrays[name], dtype=np.float32)
-            glBindBuffer(GL_ARRAY_BUFFER, self.buffers[name])
-            glBufferSubData(GL_ARRAY_BUFFER, base * size * 4, data.nbytes, data)
-        data = np.ascontiguousarray(indices, dtype=np.uint32)
-        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, first * INDEX_BYTES, data.nbytes, data)
-        glBindVertexArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
-        return PoolSlot(self, base, count, first, len(indices))
+            self.buffers[name].write(data, base * size * 4)
+        self.index_buffer.write(np.ascontiguousarray(indices, dtype=np.uint32), first * INDEX_BYTES)
+        return slot
+
+    def reserve(self, vertex_count: int, index_count: int) -> Optional[PoolSlot]:
+        """A slot of ``vertex_count`` vertices and ``index_count`` indices, with no GL; None where the pool has no room"""
+        with self._lock:
+            self._take_back()
+            base = self.vertex_ranges.allocate(vertex_count)
+            if base is None:
+                return None
+            first = self.index_ranges.allocate(index_count)
+            if first is None:
+                self.vertex_ranges.release(base, vertex_count)
+                return None
+            return PoolSlot(self, base, vertex_count, first, index_count)
 
     def _make(self) -> None:
-        from OpenGL.GL import (
-            GL_ARRAY_BUFFER, GL_DYNAMIC_DRAW, GL_ELEMENT_ARRAY_BUFFER, GL_FALSE, GL_FLOAT, glBindBuffer,
-            glBindVertexArray, glBufferData, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-            glVertexAttribPointer,
-        )
-        self.vao = int(glGenVertexArrays(1))
-        glBindVertexArray(self.vao)
+        self.vao = resources.create_vertex_array()
         for name, location, size in self.layout:
-            buffer = int(glGenBuffers(1))
+            buffer = resources.create_buffer(
+                BufferUsage.VERTEX, self.vertex_capacity * size * 4, hint=BufferHint.DYNAMIC)
             self.buffers[name] = buffer
-            glBindBuffer(GL_ARRAY_BUFFER, buffer)
-            glBufferData(GL_ARRAY_BUFFER, self.vertex_capacity * size * 4, None, GL_DYNAMIC_DRAW)
-            glEnableVertexAttribArray(location)
-            glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE, 0, None)
-        self.index_buffer = int(glGenBuffers(1))
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, self.index_buffer)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, self.index_capacity * INDEX_BYTES, None, GL_DYNAMIC_DRAW)
-        glBindVertexArray(0)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
+            self.vao.attribute(location, buffer, _FLOAT_FORMATS[size])
+        self.index_buffer = resources.create_buffer(
+            BufferUsage.INDEX, self.index_capacity * INDEX_BYTES, hint=BufferHint.DYNAMIC)
+        self.vao.set_index_buffer(self.index_buffer)
+        self.vao.unbind()
 
     def draw(self, slots: Sequence[PoolSlot], primitive: int, copies: int = 0) -> None:
-        """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0"""
-        from OpenGL.GL import (
-            GL_UNSIGNED_INT, glBindVertexArray, glDrawElementsInstancedBaseVertex, glMultiDrawElementsBaseVertex,
-        )
-        glBindVertexArray(self.vao)
-        if copies:
-            for slot in slots:
-                glDrawElementsInstancedBaseVertex(primitive, slot.index_count, GL_UNSIGNED_INT,
-                                                  ctypes.c_void_p(slot.byte_offset), copies, slot.base_vertex)
-        else:
-            counts, offsets, bases = multi_draw_arguments(slots)
-            glMultiDrawElementsBaseVertex(primitive, counts, GL_UNSIGNED_INT, offsets, len(slots), bases)
-        glBindVertexArray(0)
+        """Draw ``slots``' meshes in one call, with the context current; each ``copies`` times where that is more than 0
+
+        ``primitive`` is a primitive mode as glTF numbers them.
+        """
+        assert self.vao is not None
+        topology = PrimitiveTopology.from_mode(primitive)
+        self.vao.bind()
+        try:
+            if copies:
+                for slot in slots:
+                    draws.draw_elements(topology, slot.index_count, IndexFormat.UINT32, slot.first_index,
+                                        copies, slot.base_vertex)
+            else:
+                counts, firsts, bases = multi_draw_arguments(slots)
+                draws.multi_draw_elements(topology, counts, firsts, IndexFormat.UINT32, bases)
+        finally:
+            self.vao.unbind()
 
     def release(self, slot: PoolSlot) -> None:
-        """Give back a slot's ranges; no GL"""
-        self.vertex_ranges.release(slot.base_vertex, slot.vertex_count)
-        self.index_ranges.release(slot.first_index, slot.index_count)
+        """Give back a slot's ranges; no GL, from any thread"""
+        self._returned.append(slot)
+        if self._lock.acquire(blocking=False):
+            try:
+                self._take_back()
+            finally:
+                self._lock.release()
+
+    def _take_back(self) -> None:
+        """Return the queued slots' ranges to the allocators; the caller holds the lock"""
+        while True:
+            try:
+                slot = self._returned.popleft()
+            except IndexError:
+                return
+            if not slot.freed:
+                slot.freed = True
+                self.vertex_ranges.release(slot.base_vertex, slot.vertex_count)
+                self.index_ranges.release(slot.first_index, slot.index_count)
 
     def delete(self) -> None:
         """Delete the buffers and the vertex array, with the context current"""
-        from OpenGL.GL import glDeleteBuffers, glDeleteVertexArrays
-        if self.vao:
-            glDeleteVertexArrays(1, np.array([self.vao], np.uint32))
-            names = np.array([*self.buffers.values(), self.index_buffer], np.uint32)
-            glDeleteBuffers(len(names), names)
-            self.vao = 0
+        if self.vao is not None:
+            assert self.index_buffer is not None
+            self.vao.delete()
+            for buffer in (*self.buffers.values(), self.index_buffer):
+                buffer.delete()
+            self.vao = None
             self.buffers = {}
+            self.index_buffer = None
 
 
 class PoolSet:
@@ -268,9 +305,6 @@ class PoolSet:
         self.pools = {}
 
 
-def multi_draw_arguments(slots: Sequence[PoolSlot]) -> tuple[np.ndarray, Any, np.ndarray]:
-    """The ``count``, ``indices`` and ``basevertex`` arrays of ``glMultiDrawElementsBaseVertex`` for ``slots``"""
-    counts = np.fromiter((s.index_count for s in slots), dtype=np.int32, count=len(slots))
-    offsets = (ctypes.c_void_p * len(slots))(*(s.byte_offset for s in slots))
-    bases = np.fromiter((s.base_vertex for s in slots), dtype=np.int32, count=len(slots))
-    return counts, offsets, bases
+def multi_draw_arguments(slots: Sequence[PoolSlot]) -> tuple[list[int], list[int], list[int]]:
+    """The index counts, first indices and base vertices of the multi-draw that draws ``slots``"""
+    return ([s.index_count for s in slots], [s.first_index for s in slots], [s.base_vertex for s in slots])

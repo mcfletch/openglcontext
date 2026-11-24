@@ -9,6 +9,7 @@ import numpy
 
 from vrml.vrml97 import basenodes
 from OpenGLContext import lighting
+from OpenGLContext.render import compat as render_compat
 from OpenGLContext.scenegraph.text import fontprovider
 from vrml import cache
 from vrml import protofunctions
@@ -79,6 +80,14 @@ class Text( basenodes.Text ):
             with screen_space( mode ):
                 return font.render( lines, fontStyle=style, mode=mode )
         return font.render( lines, fontStyle=style, mode=mode )
+    def ownDraw( self, shape: Any, mode: Any, draw: Any ) -> Any:
+        """What the lit pass draws this text from, for `shape` with the record `draw`; None where it draws the text through :meth:`render`
+
+        See :mod:`OpenGLContext.passes.textdraw`.
+        """
+        from OpenGLContext.passes import textdraw  # noqa: PLC0415 the passes import the scenegraph
+        return textdraw.text_draw( self, shape, mode, draw )
+
     def compile( self, mode: Any = None ) -> tuple[Any, Any, Any]:
         """Compile the text node to provider, font, lines-set"""
         value = '\n'.join( self.string )
@@ -136,20 +145,19 @@ def screen_space( mode: Any ) -> Iterator[None]:
     placed = screen_modelview( held, projection, ( viewport[2], viewport[3] ) )
     shader = getattr( mode, 'shader_program', None ) if getattr( mode, 'shader_mode', False ) else None
     mode.matrix = placed
-    _load( shader, placed, projection )
+    _load( mode, shader, placed, projection )
     try:
         yield
     finally:
         mode.matrix = held
-        _load( shader, held, projection )
+        _load( mode, shader, held, projection )
 
 
-def _load( shader: Any, modelview: Any, projection: Any ) -> None:
+def _load( mode: Any, shader: Any, modelview: Any, projection: Any ) -> None:
     if shader is not None:
         shader.set_matrices( numpy.asarray( modelview, 'f' ), projection )
     else:
-        from OpenGLContext.passes import glstate  # noqa: PLC0415 GL state, kept with its use
-        glstate.load_matrix( modelview )
+        render_compat.of_mode(mode).load_matrix( modelview )
 
 
 _DOCUMENT_STYLE: list[Any] = []

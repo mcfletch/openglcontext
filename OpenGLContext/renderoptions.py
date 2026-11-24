@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Mapping, Sequence
+import contextlib
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Optional
 
@@ -42,8 +43,8 @@ log = logging.getLogger(__name__)
 __all__ = ['hidden_window', 'fullscreen_window',
            'definition', 'flag', 'choice', 'number', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
-           'env_choice_once', 'env_text_once', 'reset_env_cache', 'set_env',
-           'default_env', 'environment', 'rendering_settings',
+           'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
+           'default_env', 'scoped_env', 'environment', 'rendering_settings',
            'clean_environment', 'is_render_configuration', 'CHOICES', 'LABELS',
            'CONFIGURATION_PREFIXES', 'ENVIRONMENT']
 
@@ -77,7 +78,7 @@ def is_render_configuration(name: str) -> bool:
 #: anything spawning a renderer to compare its pixels needs the *list* rather
 #: than the readers: see :func:`clean_environment`.
 ENVIRONMENT: tuple[str, ...] = (
-    'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
+    'OPENGLCONTEXT_PROFILE', 'OPENGLCONTEXT_API', 'OPENGLCONTEXT_BACKEND', 'OPENGLCONTEXT_RENDERER',
     'OPENGLCONTEXT_LIGHTING',
     'OPENGLCONTEXT_SHADOWS', 'OPENGLCONTEXT_SHADOWS_SOFT',
     'OPENGLCONTEXT_SHADOW_CASCADES', 'OPENGLCONTEXT_SHADOW_DISTANCE',
@@ -99,7 +100,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_INSTANCING',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
-    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_UPLOAD_MS',
+    'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_UPLOAD_MS',
     'OPENGLCONTEXT_BACKGROUND_UPLOADS',
     'OPENGLCONTEXT_INSTANCE_MIN', 'OPENGLCONTEXT_INSTANCE_COLLAPSE',
     'OPENGLCONTEXT_INSTANCE_CLUSTER_CULL', 'OPENGLCONTEXT_LOD',
@@ -229,6 +230,18 @@ LABELS: dict[str, tuple[str, ...]] = {
 }
 
 
+_DEFINITION_CLASS: Optional[type] = None
+
+
+def _definition_class() -> type:
+    """:class:`~OpenGLContext.contextdefinition.ContextDefinition`, imported on first use (it imports this module)"""
+    global _DEFINITION_CLASS
+    if _DEFINITION_CLASS is None:
+        from OpenGLContext import contextdefinition  # noqa: PLC0415 contextdefinition imports this module
+        _DEFINITION_CLASS = contextdefinition.ContextDefinition
+    return _DEFINITION_CLASS
+
+
 def definition(source: Any) -> Optional[Any]:
     """The ContextDefinition behind a pass, a render mode or a context.
 
@@ -241,8 +254,7 @@ def definition(source: Any) -> Optional[Any]:
     None when there is nothing to ask, which is the normal case in a unit test
     that instantiates a pass without a window.
     """
-    from OpenGLContext import contextdefinition
-    if isinstance(source, contextdefinition.ContextDefinition):
+    if isinstance(source, _definition_class()):
         return source
     found = getattr(source, 'contextDefinition', None)
     if found is not None:
@@ -327,6 +339,18 @@ def reset_env_cache() -> None:
     _ENV_CACHE.clear()
 
 
+def env_once(name: str, read: Callable[[], Any]) -> Any:
+    """What ``read()`` answered the first time ``name`` was asked, and the same answer after.
+
+    For a setting whose parsing is not one of the ``_once`` forms below.  The
+    answer is forgotten by :func:`set_env` of ``name`` and by
+    :func:`reset_env_cache`.
+    """
+    if name not in _ENV_CACHE:
+        _ENV_CACHE[name] = read()
+    return _ENV_CACHE[name]
+
+
 def env_flag_once(name: str, default: bool) -> bool:
     """A boolean environment variable, read once and then remembered."""
     if name not in _ENV_CACHE:
@@ -380,6 +404,29 @@ def default_env(name: str, value: str) -> None:
     """
     if not os.environ.get(name, '').strip():
         set_env(name, value)
+
+
+@contextlib.contextmanager
+def scoped_env(changes: Mapping[str, Optional[str]]) -> Iterator[None]:
+    """Set the variables of ``changes`` for the body, a value of ``None`` removing one, and put each back as it was afterwards.
+
+    For a library that reads its settings from the environment at each call.  The environment is the
+    process's, so another thread reading it during the body sees the changes.
+    """
+    saved = {name: os.environ.get(name) for name in changes}
+    try:
+        for name, value in changes.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def environment() -> Mapping[str, str]:

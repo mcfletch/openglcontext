@@ -90,7 +90,7 @@ import math
 import os
 from typing import Any, Optional
 
-from OpenGLContext import renderoptions
+from OpenGLContext import apioption, renderoptions
 from OpenGLContext.contentpacks.catalog import BadCatalog
 from OpenGLContext.viewer.commentary import say
 from OpenGLContext.viewer.environment import apply_render_env, viewer_defaults
@@ -300,6 +300,7 @@ def build_parser(prog: str = 'oglc-view') -> argparse.ArgumentParser:
                              'by metals and drawn as the skybox. Pins full IBL.')
     parser.add_argument('--background', metavar='SPEC',
                         help="background: 'sky' (default), 'none', or 'R,G,B'")
+    apioption.add_api_argument(parser)
     parser.add_argument('--size', type=_parse_size, metavar='WxH',
                         help='window size, e.g. 1100x680 (default 1920x1080)')
     parser.add_argument('--fullscreen', action=argparse.BooleanOptionalAction,

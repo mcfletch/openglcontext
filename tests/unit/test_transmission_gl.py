@@ -122,15 +122,14 @@ class TestRelease:
         b.release()
         assert b.tex is None
 
-    def test_release_swallows_delete_errors(self, monkeypatch):
+    def test_release_swallows_delete_errors(self):
         """A GL failure during teardown must not propagate out of release()."""
+        class Doomed:
+            def delete(self):
+                raise RuntimeError("delete failed")
+
         b = TransmissionBuffer()
-        b.tex = 123
-
-        def boom(_ids):
-            raise RuntimeError("delete failed")
-
-        monkeypatch.setattr(transmission, 'glDeleteTextures', boom)
+        b.tex = Doomed()
         b.release()                       # must not raise
         assert b.tex is None
 

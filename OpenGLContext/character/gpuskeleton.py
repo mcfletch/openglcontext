@@ -21,6 +21,11 @@ arithmetic in numpy and the two agree to single precision -- which is what the
 palette is stored in either way. The CPU path stays the reference, and the test
 for this one is that it matches it.
 
+:class:`SkeletonCompute` is what the crowd talks to, and what the two implementations share: the packing of
+skins and clips into the flat tables a compute shader reads.  :class:`GPUSkeleton` runs the GLSL compute
+shaders of the shader directory; :class:`~OpenGLContext.character.webgpuskeleton.WebGPUSkeleton` runs the
+WGSL ones on a WebGPU device.  :func:`skeleton_for` chooses by the context's API.
+
 Matrices keep the renderer's row-vector convention (``p * M``, ``world = local
 * parent``). A GLSL ``mat4`` holds the transpose of such a matrix -- its
 columns are the row-vector matrix's rows -- which is both why the shaders
@@ -30,16 +35,22 @@ without rearranging anything.
 
 from __future__ import annotations
 
+import abc
 import logging
-import os
 from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.render import programs, resources
+from OpenGLContext.render.programs import MemoryBarrier
+from OpenGLContext.render.device import BufferHint, BufferUsage
+from OpenGLContext.scenegraph.skinning import RangedPalette, device_backend, ranges_for
+
 log = logging.getLogger(__name__)
 
-__all__ = ['GPUSkeleton', 'compute_is_available', 'compute_skeleton_is_enabled']
+__all__ = ['GPUSkeleton', 'SkeletonCompute', 'compute_blend_is_enabled', 'compute_is_available',
+           'compute_skeleton_is_enabled', 'pack_clips', 'pack_pose', 'pack_pose_rows', 'skeleton_for', 'Unpackable']
 
 #: Where each buffer binds, matching the ``layout(binding = N)`` in the shaders.
 POSE_BINDING = 0
@@ -73,8 +84,6 @@ GROUP = 64
 #: How a clip's interpolation is written for the shader.
 _INTERPOLATION = {'STEP': 0, 'LINEAR': 1, 'CUBICSPLINE': 2}
 
-_AVAILABLE: Optional[bool] = None
-
 
 def compute_blend_is_enabled() -> bool:
     """Whether to blend clips on the GPU too (``OPENGLCONTEXT_GPU_BLEND``).
@@ -97,99 +106,228 @@ def compute_skeleton_is_enabled() -> bool:
 
 
 def compute_is_available() -> bool:
-    """Whether this context can run a compute shader, asked once and kept.
+    """Whether the current context can run a compute shader.
 
-    ``ARB_compute_shader`` and ``ARB_shader_storage_buffer_object`` are GL 4.3
-    features, and a driver may expose both to a 3.3 context; asking for the
-    extensions rather than the version is what lets it.
+    Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1
+    features, and a driver may offer them to an older desktop context as
+    extensions; :class:`RenderCapabilities` answers for each case, once for each
+    context. With no context current it answers the baseline, and that answer is
+    not kept.
     """
-    global _AVAILABLE
-    if _AVAILABLE is not None:
-        return _AVAILABLE
     try:
-        from OpenGL.GL import (
-            GL_EXTENSIONS, GL_NUM_EXTENSIONS, glGetIntegerv, glGetStringi,
-        )
-        count = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-        names = {glGetStringi(GL_EXTENSIONS, i).decode() for i in range(count)}
-        _AVAILABLE = ('GL_ARB_compute_shader' in names
-                      and 'GL_ARB_shader_storage_buffer_object' in names)
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        device = RenderCapabilities.detect()
+        return device.has('compute') and device.has('storage_buffers')
     except Exception as err:      # pragma: no cover - needs a driver that refuses
         log.info('compute-shader detection failed (%s); skeletons stay on the CPU',
                  err)
-        _AVAILABLE = False
-    return _AVAILABLE
+        return False
 
 
-def reset_capability_cache() -> None:
-    """Forget the detected capability, so the next ask reaches the driver."""
-    global _AVAILABLE
-    _AVAILABLE = None
+def skeleton_for(mode: Any, parents: np.ndarray, joints: int) -> Optional[tuple[SkeletonCompute, RangedPalette]]:
+    """``(skeleton, palette)`` for the API of ``mode``'s context, or None where the crowd composes on the processor.
+
+    ``palette`` is the context's joint palette, which the skeleton writes: ``JointPalette`` on GL and
+    ``SkinPalette`` on WebGPU.  None where the switch is off (``OPENGLCONTEXT_GPU_SKELETON``), the API has
+    no compute, there is no palette to write, or the skeleton could not be built.
+    """
+    if not compute_skeleton_is_enabled():
+        return None
+    backend = device_backend(mode)
+    if backend is not None:
+        make = getattr(backend, 'gpu_skeleton', None)
+        return None if make is None else make(mode, parents, joints)
+    if not compute_is_available():
+        return None
+    palette = ranges_for(mode)
+    if palette is None:
+        return None
+    skeleton = GPUSkeleton(parents, joints)
+    return (skeleton, palette) if skeleton.ok else None
 
 
 class _Buffer:
     """One shader-storage buffer, grown rather than reallocated per frame."""
 
-    __slots__ = ('name', 'capacity', 'binding')
+    __slots__ = ('buffer', 'binding')
 
     def __init__(self, binding: int) -> None:
-        from OpenGL.GL import glGenBuffers
-        self.name = int(glGenBuffers(1))
-        self.capacity = 0
+        self.buffer = resources.create_buffer(BufferUsage.STORAGE, hint=BufferHint.DYNAMIC)
         self.binding = binding
 
+    @property
+    def name(self) -> int:
+        """The GL name of the buffer."""
+        return int(self.buffer.id)
+
+    @property
+    def capacity(self) -> int:
+        """The bytes the buffer holds."""
+        return int(self.buffer.size)
+
     def reserve(self, size: int) -> None:
-        from OpenGL.GL import (
-            GL_DYNAMIC_DRAW, GL_SHADER_STORAGE_BUFFER, glBindBuffer, glBufferData,
-        )
-        if size <= self.capacity:
+        if size <= self.buffer.size:
             return
-        self.capacity = max(size, self.capacity * 2)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self.name)
-        glBufferData(GL_SHADER_STORAGE_BUFFER, self.capacity, None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0)
+        self.buffer.replace(size=max(size, self.buffer.size * 2))
 
     def write(self, data: np.ndarray) -> None:
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BUFFER, glBindBuffer, glBufferSubData,
-        )
         raw = np.ascontiguousarray(data)
         self.reserve(raw.nbytes)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self.name)
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, raw.nbytes, raw)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0)
+        self.buffer.write(raw)
 
     def bind(self) -> None:
-        from OpenGL.GL import GL_SHADER_STORAGE_BUFFER, glBindBufferBase
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, self.binding, self.name)
+        self.buffer.bind_base(self.binding)
 
     def release(self) -> None:
-        from OpenGL.GL import glDeleteBuffers
-        if self.name:
-            try:
-                glDeleteBuffers(1, np.array([self.name], dtype=np.uint32))
-            except Exception:
-                pass
-            self.name = 0
+        try:
+            self.buffer.delete()
+        except Exception as err:
+            log.debug('Deleting a skeleton buffer failed: %s', err)
 
 
-class GPUSkeleton:
-    """The skeleton and palette arithmetic of one crowd, run on the GPU.
+def _same(had: tuple[np.ndarray, np.ndarray], now: tuple[np.ndarray, np.ndarray]) -> bool:
+    """Whether a skin's slots and inverse binds are those already uploaded; the same arrays answer at once"""
+    return all(a is b or np.array_equal(a, b) for a, b in zip(had, now))
+
+
+class SkeletonCompute(abc.ABC):
+    """What a crowd asks of the GPU's skeleton arithmetic, and the packing every implementation shares.
+
+    The crowd describes the rig's skins and clips once, then each frame hands over a pose or the clips
+    being played and the palette ranges to write.  An implementation keeps the tables where its compute
+    shaders read them (:meth:`_upload`) and writes the palettes into the buffer of the joint palette its API
+    owns.  :attr:`ok` is false where it could not be built, and the crowd then composes on the processor.
+    """
+
+    def __init__(self, joints_per_figure: int) -> None:
+        self.joints_per_figure = int(joints_per_figure)
+        self.ok = False
+        #: The ``(slots, inverse_bind)`` of each skin :meth:`describe_skins` last uploaded.
+        self._described: Optional[list[tuple[np.ndarray, np.ndarray]]] = None
+        self.skin_offsets: list[int] = []
+        self.skin_counts: list[int] = []
+        #: Clip name -> its index in the uploaded table, once the clips are
+        #: described; empty until then, and empty is what says the blend has
+        #: to stay on the processor.
+        self.clip_index: dict[str, int] = {}
+
+    @abc.abstractmethod
+    def _upload(self, name: str, data: np.ndarray) -> None:
+        """Keep ``data`` as the table ``name`` (``joints``, ``inverse_bind``, ``channel_index``, ``channels``,
+        ``times``, ``values`` or ``rest``), where the shaders read it."""
+
+    @abc.abstractmethod
+    def _blend_ready(self) -> bool:
+        """Whether this skeleton has a blend to describe clips for."""
+
+    @abc.abstractmethod
+    def blend(self, tracks: Any, layers: Any, spans: Any,
+              masks: Optional[np.ndarray] = None) -> bool:
+        """Sample and blend every figure's clips into the pose buffer.
+
+        ``tracks`` is every ``(clip, time, weight)`` being played, run
+        together; ``layers`` is ``(first track, track count, mask, weight)``
+        for each layer, in the order they are applied; ``spans`` says which
+        layers belong to each figure. ``masks`` is a bit per joint per distinct
+        mask, one row a mask. False where there is nothing to blend from.
+        """
+
+    @abc.abstractmethod
+    def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
+            targets: Sequence[tuple[int, int, int, int]],
+            palette_buffer: Any, count: int = 0) -> bool:
+        """Compose ``pose`` (or the pose :meth:`blend` left) into every named skin's palette. False if it could not.
+
+        ``targets`` is one ``(figure, skin, mesh slot, palette base)`` per palette
+        range to write, the mesh slot being the rig slot of the skinned mesh's node,
+        or -1 (a figure has one per skinned mesh), and
+        ``palette_buffer`` is the buffer of the joint palette the skinning shader reads.
+        """
+
+    @abc.abstractmethod
+    def release(self) -> None:
+        """Let go of the programs and buffers; the owning context is current."""
+
+    def describe_skins(self, plans: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
+        """Say which rig slots each skin's joints sit in, and their inverse binds.
+
+        Asked again with the same arrays, or arrays equal to the ones uploaded, it uploads
+        nothing; a rig whose slots or inverse binds differ is uploaded afresh.
+        """
+        if self._described is not None and len(self._described) == len(plans) and all(
+                _same(had, now) for had, now in zip(self._described, plans)):
+            return
+        self._described = [(slots, inverse_bind) for slots, inverse_bind in plans]
+        self.skin_offsets = []
+        slot_runs: list[np.ndarray] = []
+        bind_runs: list[np.ndarray] = []
+        offset = 0
+        for slots, inverse_bind in plans:
+            self.skin_offsets.append(offset)
+            slot_runs.append(np.ascontiguousarray(slots, dtype=np.int32))
+            bind_runs.append(np.ascontiguousarray(inverse_bind, dtype=np.float32))
+            offset += len(slots)
+        self.skin_counts = [len(s) for s in slot_runs]
+        empty_slots = np.zeros(0, dtype=np.int32)
+        empty_bind = np.zeros((0, 4, 4), dtype=np.float32)
+        self._upload('joints', np.concatenate(slot_runs) if slot_runs else empty_slots)
+        self._upload('inverse_bind', np.concatenate(bind_runs) if bind_runs else empty_bind)
+
+    def describe_clips(self, samplers: Sequence[Any], rest: Any) -> bool:
+        """Upload every clip of the build, and where the model rests.
+
+        One call per rig: the clips of a document do not change. Returns
+        whether they could be uploaded -- a clip carrying anything the shader
+        does not read (morph weights) leaves the blend on the processor rather
+        than being half-done here.
+        """
+        if not self._blend_ready():
+            return False
+        if self.clip_index:
+            return True
+        try:
+            table = pack_clips(samplers, self.joints_per_figure)
+        except Unpackable as err:
+            log.info('clips stay on the processor: %s', err)
+            return False
+        index, channels, times, values, names = table
+        self._upload('channel_index', index)
+        self._upload('channels', channels)
+        self._upload('times', times)
+        self._upload('values', values)
+        self._upload('rest', pack_pose_rows(rest))
+        self.clip_index = names
+        return True
+
+    def mask_words(self) -> int:
+        """How many 32-bit words a mask over this rig's joints takes."""
+        return (self.joints_per_figure + 31) // 32
+
+    def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
+                      ) -> tuple[np.ndarray, np.ndarray, int]:
+        """The targets as rows of ``(figure, first joint, joint count, palette base)``, each mesh's rig slot, and the widest skin's joint count"""
+        table = np.empty((len(targets), 4), dtype=np.int32)
+        mesh_slots = np.empty(len(targets), dtype=np.int32)
+        widest = 1
+        for row, (figure, skin, mesh_slot, base) in enumerate(targets):
+            table[row] = (figure, self.skin_offsets[skin],
+                          self.skin_counts[skin], base)
+            mesh_slots[row] = mesh_slot
+            widest = max(widest, self.skin_counts[skin])
+        return table, mesh_slots, widest
+
+
+class GPUSkeleton(SkeletonCompute):
+    """The skeleton and palette arithmetic of one crowd, run by GLSL compute shaders.
 
     Built for one rig layout and reused; :meth:`run` takes a frame's poses and
     the skins to write, and leaves the palettes on the GPU.
     """
 
     def __init__(self, parents: np.ndarray, joints_per_figure: int) -> None:
-        self.joints_per_figure = int(joints_per_figure)
+        super().__init__(joints_per_figure)
         self._programs: dict[str, int] = {}
         self._buffers: dict[str, _Buffer] = {}
-        self._skin_signature: Any = None
-        self._target_signature: Any = None
-        #: Clip name -> its index in the uploaded table, once the clips are
-        #: described; empty until then, and empty is what says the blend has
-        #: to stay on the processor.
-        self.clip_index: dict[str, int] = {}
         self.ok = self._build(parents)
 
     # -- setting up --------------------------------------------------------
@@ -220,74 +358,16 @@ class GPUSkeleton:
             return False
         return True
 
-    def describe_skins(self, plans: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
-        """Say which rig slots each skin's joints sit in, and their inverse binds.
+    def _upload(self, name: str, data: np.ndarray) -> None:
+        self._buffers[name].write(data)
 
-        One call per rig, not per frame: the skins of a build do not change.
-        """
-        signature = tuple(len(slots) for slots, _bind in plans)
-        if signature == self._skin_signature:
-            return
-        self._skin_signature = signature
-        self.skin_offsets: list[int] = []
-        slot_runs: list[np.ndarray] = []
-        bind_runs: list[np.ndarray] = []
-        offset = 0
-        for slots, inverse_bind in plans:
-            self.skin_offsets.append(offset)
-            slot_runs.append(np.ascontiguousarray(slots, dtype=np.int32))
-            bind_runs.append(np.ascontiguousarray(inverse_bind, dtype=np.float32))
-            offset += len(slots)
-        self.skin_counts = [len(s) for s in slot_runs]
-        empty_slots = np.zeros(0, dtype=np.int32)
-        empty_bind = np.zeros((0, 4, 4), dtype=np.float32)
-        self._buffers['joints'].write(
-            np.concatenate(slot_runs) if slot_runs else empty_slots)
-        self._buffers['inverse_bind'].write(
-            np.concatenate(bind_runs) if bind_runs else empty_bind)
-
-    def describe_clips(self, samplers: Sequence[Any], rest: Any) -> bool:
-        """Upload every clip of the build, and where the model rests.
-
-        One call per rig: the clips of a document do not change. Returns
-        whether they could be uploaded -- a clip carrying anything the shader
-        does not read (morph weights) leaves the blend on the processor rather
-        than being half-done here.
-        """
-        if 'blend' not in self._programs:
-            return False
-        if self.clip_index:
-            return True
-        try:
-            table = _pack_clips(samplers, self.joints_per_figure)
-        except _Unpackable as err:
-            log.info('clips stay on the processor: %s', err)
-            return False
-        index, channels, times, values, names = table
-        self._buffers['channel_index'].write(index)
-        self._buffers['channels'].write(channels)
-        self._buffers['times'].write(times)
-        self._buffers['values'].write(values)
-        self._buffers['rest'].write(_pack_pose_rows(rest))
-        self.clip_index = names
-        return True
+    def _blend_ready(self) -> bool:
+        return 'blend' in self._programs
 
     def blend(self, tracks: Any, layers: Any, spans: Any,
               masks: Optional[np.ndarray] = None) -> bool:
-        """Sample and blend every figure's clips into the pose buffer.
-
-        ``tracks`` is every ``(clip, time, weight)`` being played, run
-        together; ``layers`` is ``(first track, track count, mask, weight)``
-        for each layer, in the order they are applied; ``spans`` says which
-        layers belong to each figure. ``masks`` is a bit per joint per distinct
-        mask, one row a mask. False where there is nothing to blend from.
-        """
         if not self.clip_index or 'blend' not in self._programs:
             return False
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BARRIER_BIT, glDispatchCompute, glMemoryBarrier,
-            glUseProgram,
-        )
         count = len(spans)
         joints = self.joints_per_figure
         played = np.zeros((max(len(tracks), 1), 4), dtype=np.float32)
@@ -311,84 +391,52 @@ class GPUSkeleton:
                      'values', 'tracks', 'figure_layers', 'layers', 'masks'):
             self._buffers[name].bind()
         program = self._programs['blend']
-        glUseProgram(program)
-        _set_int(program, 'jointsPerFigure', joints)
-        _set_int(program, 'figures', count)
-        _set_int(program, 'maskStride', words)
-        glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
-        glUseProgram(0)
+        programs.use_program(program)
+        _dispatch_values(jointsPerFigure=joints, figures=count, maskStride=words)
+        programs.dispatch_compute((count * joints + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
+        programs.use_program(0)
         return True
-
-    def mask_words(self) -> int:
-        """How many 32-bit words a mask over this rig's joints takes."""
-        return (self.joints_per_figure + 31) // 32
 
     # -- the frame ---------------------------------------------------------
     def run(self, pose: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]],
             targets: Sequence[tuple[int, int, int, int]],
-            palette_buffer: int, count: int = 0) -> bool:
-        """Compose ``pose`` into every named skin's palette. False if it could not.
-
-        ``targets`` is one ``(figure, skin, joints, palette base)`` per palette
-        range to write -- a figure has one per skinned mesh -- and
-        ``palette_buffer`` is the GL buffer the skinning shader reads.
-        """
+            palette_buffer: Any, count: int = 0) -> bool:
         if not self.ok or not len(targets):
             return False
-        from OpenGL.GL import (
-            GL_SHADER_STORAGE_BARRIER_BIT, GL_SHADER_STORAGE_BUFFER,
-            glBindBufferBase, glDispatchCompute, glMemoryBarrier, glUseProgram,
-        )
         joints = self.joints_per_figure
         if pose is not None:
             count = len(pose[0])
-            self._buffers['pose'].write(_pack_pose(pose))
+            self._buffers['pose'].write(pack_pose(pose))
         elif not count:
             return False
         self._buffers['world'].reserve(count * joints * 64)
         for name in ('pose', 'hierarchy', 'world'):
             self._buffers[name].bind()
-        glUseProgram(self._programs['world'])
-        _set_int(self._programs['world'], 'jointsPerFigure', joints)
-        _set_int(self._programs['world'], 'figures', count)
-        glDispatchCompute((count * joints + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
+        programs.use_program(self._programs['world'])
+        _dispatch_values(jointsPerFigure=joints, figures=count)
+        programs.dispatch_compute((count * joints + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
 
         table, mesh_slots, widest = self._pack_targets(targets)
         self._buffers['targets'].write(table)
         self._buffers['mesh_slots'].write(mesh_slots)
         for name in ('world', 'joints', 'inverse_bind', 'targets', 'mesh_slots'):
             self._buffers[name].bind()
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, PALETTE_BINDING, palette_buffer)
-        glUseProgram(self._programs['palette'])
-        _set_int(self._programs['palette'], 'jointsPerFigure', joints)
-        _set_int(self._programs['palette'], 'targetCount', len(targets))
-        _set_int(self._programs['palette'], 'jointsPerTarget', widest)
+        resources.bind_buffer_base(BufferUsage.STORAGE, PALETTE_BINDING, palette_buffer)
+        programs.use_program(self._programs['palette'])
+        _dispatch_values(jointsPerFigure=joints, targetCount=len(targets), jointsPerTarget=widest)
         total = len(targets) * widest
-        glDispatchCompute((total + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
-        glUseProgram(0)
+        programs.dispatch_compute((total + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
+        programs.use_program(0)
         return True
-
-    def _pack_targets(self, targets: Sequence[tuple[int, int, int, int]]
-                      ) -> tuple[np.ndarray, np.ndarray, int]:
-        table = np.empty((len(targets), 4), dtype=np.int32)
-        mesh_slots = np.empty(len(targets), dtype=np.int32)
-        widest = 1
-        for row, (figure, skin, mesh_slot, base) in enumerate(targets):
-            table[row] = (figure, self.skin_offsets[skin],
-                          self.skin_counts[skin], base)
-            mesh_slots[row] = mesh_slot
-            widest = max(widest, self.skin_counts[skin])
-        return table, mesh_slots, widest
 
     def release(self) -> None:
         """Delete the programs and buffers. Needs the owning context current."""
-        from OpenGL.GL import glDeleteProgram
         for program in self._programs.values():
             try:
-                glDeleteProgram(program)
+                programs.delete_program(program)
             except Exception:
                 pass
         self._programs = {}
@@ -398,11 +446,11 @@ class GPUSkeleton:
         self.ok = False
 
 
-class _Unpackable(Exception):
+class Unpackable(Exception):
     """A clip carries something the blend shader does not read."""
 
 
-def _pack_clips(samplers: Sequence[Any], joints: int) -> tuple:
+def pack_clips(samplers: Sequence[Any], joints: int) -> tuple:
     """Every clip as the flat tables the blend shader indexes.
 
     ``channelOf[(clip * joints + slot) * 3 + path]`` names a channel, or -1
@@ -419,7 +467,7 @@ def _pack_clips(samplers: Sequence[Any], joints: int) -> tuple:
     rows = 0
     for clip, sampler in enumerate(samplers):
         if sampler._weights:
-            raise _Unpackable('%s drives morph weights' % sampler.name)
+            raise Unpackable('%s drives morph weights' % sampler.name)
         names[sampler.name] = clip
         for path, store in enumerate(
                 (sampler._paths['translation'], sampler._paths['rotation'],
@@ -437,7 +485,7 @@ def _pack_clips(samplers: Sequence[Any], joints: int) -> tuple:
                 keys += len(grid)
                 rows += len(key_values)
     if not channels:
-        raise _Unpackable('no channel could be packed')
+        raise Unpackable('no channel could be packed')
     return (index.reshape(-1), np.asarray(channels, dtype=np.int32),
             np.concatenate(times), np.concatenate(values), names)
 
@@ -469,7 +517,7 @@ def _widen4(values: np.ndarray) -> np.ndarray:
     return out
 
 
-def _pack_pose_rows(rest: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+def pack_pose_rows(rest: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
     """``(N, 3, 4)`` float32: where each joint rests."""
     translation, rotation, scale = rest
     packed = np.zeros((len(translation), 3, 4), dtype=np.float32)
@@ -479,7 +527,7 @@ def _pack_pose_rows(rest: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarr
     return packed
 
 
-def _pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+def pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
     """``(F, N, 3, 4)`` float32: translation, rotation and scale per joint."""
     translation, rotation, scale = pose
     count, joints = translation.shape[0], translation.shape[1]
@@ -492,17 +540,18 @@ def _pack_pose(pose: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
 
 def _compile(name: str) -> int:
     """Compile and link one compute shader from the shader directory."""
-    from OpenGL.GL import GL_COMPUTE_SHADER
-    from OpenGL.GL import shaders as GL_shaders
-    from OpenGLContext.passes.shadersource import SHADER_DIR
-    with open(os.path.join(SHADER_DIR, name)) as source:
-        text = source.read()
-    shader = GL_shaders.compileShader(text, GL_COMPUTE_SHADER)
-    return int(GL_shaders.compileProgram(shader, validate=False))
+    from OpenGLContext.passes.shadersource import preprocess_shader
+    return programs.build_program(compute=preprocess_shader(name), label=name).id
 
 
-def _set_int(program: int, name: str, value: int) -> None:
-    from OpenGL.GL import glGetUniformLocation, glUniform1i
-    location = glGetUniformLocation(program, name)
-    if location != -1:
-        glUniform1i(location, int(value))
+#: Dispatches a frame may make before the block's ring starts over.
+_RING_RECORDS = 16
+
+
+def _dispatch_values(**values: int) -> None:
+    """Give the next dispatch ``values`` (``SkeletonBlock`` members by name); the others are what the last gave."""
+    from OpenGLContext.render import blocks, uniforms
+    state = uniforms.shared_blocks().state(blocks.SKELETON, _RING_RECORDS)
+    for name, value in values.items():
+        state.set(name, int(value))
+    state.commit()

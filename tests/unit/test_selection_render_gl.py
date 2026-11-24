@@ -16,6 +16,7 @@ from OpenGL.GL import (
     GL_DEPTH_BUFFER_BIT, glClear, glClearColor, glDrawBuffers, glViewport,
 )
 
+from OpenGLContext.render import immediate
 from OpenGLContext.passes.selection import SelectionMixin
 from OpenGLContext.passes.selectionbuffers import SelectionBufferFBO
 
@@ -61,7 +62,7 @@ def _buffer_with_id(size=16):
     glViewport(0, 0, size, size)
     glClearColor(0, 0, 0, 0)
     glClear(GL_DEPTH_BUFFER_BIT)
-    glDrawBuffers(1, [GL_COLOR_ATTACHMENT1])
+    immediate.draw_to_attachments(1)
     glClearColor(7 / 255.0, 8 / 255.0, 9 / 255.0, 0.0)
     glClear(GL_COLOR_BUFFER_BIT)
     glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1])

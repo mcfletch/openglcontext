@@ -9,8 +9,8 @@ compile a standalone program from files under :data:`SHADER_DIR`, upload a
 ``vegetation`` share one copy.
 """
 import os
-import ctypes
 import logging
+import weakref
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from collections.abc import Callable, Sequence
@@ -18,22 +18,14 @@ from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_CLAMP_TO_EDGE, GL_CURRENT_PROGRAM, GL_DYNAMIC_DRAW, GL_FALSE, GL_FLOAT,
-    GL_FRAGMENT_SHADER, GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_REPEAT,
-    GL_RGBA, GL_RGBA8, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_SRGB8_ALPHA8, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE,
-    GL_VERTEX_SHADER,
-    glBindBuffer, glBindTexture, glBufferData, glBufferSubData,
-    glDeleteBuffers, glDeleteProgram, glDeleteTextures, glDeleteVertexArrays,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures,
-    glGenerateMipmap, glGetIntegerv, glGetUniformLocation, glTexImage2D, glTexParameteri,
-    glUniform1f, glUniform1i, glUniform1ui, glUniform3f, glUniform4iv, glUseProgram,
-    glVertexAttribDivisor, glVertexAttribPointer,
+from OpenGLContext.render import programs as render_programs
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, VertexFormat, WrapMode,
 )
-from OpenGL.GL.shaders import compileProgram, compileShader
 
 from OpenGLContext import contextresources
+from OpenGLContext.passes import frameblocks
 from OpenGLContext.scenegraph.fog import FOG_DENSITY
 from OpenGLContext.scenegraph.walk import reachable
 
@@ -42,10 +34,6 @@ log = logging.getLogger(__name__)
 # OpenGLContext/shaders (this file lives in OpenGLContext/scenegraph/).
 SHADER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'shaders')
 
-
-#: The uniforms the fragment shaders of the instanced layers take their fog from
-#: (``_x3d_fog_inc.glsl``).
-FOG_UNIFORMS = ("fogMode", "fogDensity", "fogColor")
 
 #: The fog a layer is drawn in where the scene binds no Fog node: the engine's aerial
 #: haze, as a (mode, density per metre, colour in linear light).
@@ -71,19 +59,15 @@ def frame_fog(mode: Any) -> "tuple[int, float, Sequence[float]]":
     return found
 
 
-def upload_fog(U: "dict[str, int]", fog: "tuple[int, float, Sequence[float]]") -> None:
-    """Send ``fog``, a :func:`frame_fog` answer, to the bound program's :data:`FOG_UNIFORMS`."""
-    fog_mode, density, colour = fog
-    glUniform1i(U["fogMode"], int(fog_mode))
-    glUniform1f(U["fogDensity"], float(density))
-    glUniform3f(U["fogColor"], *(float(value) for value in tuple(colour)[:3]))
+def upload_fog(fog: "tuple[int, float, Sequence[float]]") -> None:
+    """Make ``fog``, a :func:`frame_fog` answer, the fog the programs that follow read."""
+    frameblocks.commit_fog(*fog)
 
 
 def load_program(vert_name: str, frag_name: str) -> int:
     """Compile a program from two shader files under :data:`SHADER_DIR`.
 
-    ``validate=False`` suppresses ``compileProgram``'s link-time
-    ``glValidateProgram``. Validation reports whether the program can run against
+    The program is not validated at link. Validation reports whether the program can run against
     the *current* GL state, and every sampler uniform reads unit 0 until a draw
     assigns it: a program that mixes sampler types -- the terrain's
     ``sampler2DArray`` layers alongside its ``sampler2D`` control and shadow maps
@@ -93,14 +77,9 @@ def load_program(vert_name: str, frag_name: str) -> int:
     draw, not at link; a genuine link failure is still raised on ``GL_LINK_STATUS``.
     """
     from OpenGLContext.passes.shadersource import preprocess_shader
-    return int(compileProgram(
-        compileShader(preprocess_shader(vert_name), GL_VERTEX_SHADER),
-        compileShader(preprocess_shader(frag_name), GL_FRAGMENT_SHADER),
-        validate=False))
-
-
-#: A program and its uniforms' locations, by name.
-Program = tuple[int, dict[str, int]]
+    return render_programs.build_program(
+        vertex=preprocess_shader(vert_name), fragment=preprocess_shader(frag_name),
+        label='%s/%s' % (vert_name, frag_name)).id
 
 
 class ViewPrograms:
@@ -112,28 +91,21 @@ class ViewPrograms:
     answers the program the draw in progress wants: the one a single view
     draws with, or the form for the views and strategy the pass's own programs
     are compiled for at the moment. Each form is compiled the first time it is
-    asked for and kept. ``names`` are the uniforms to look up; ``setup`` is
-    called with the program bound and its locations whenever a form is made,
-    for the uniforms that are set once. ``position`` is the vertex stage's
-    eye-space position, which a geometry stage projects to each view.
+    asked for and kept. ``setup`` is called with the program whenever a form is
+    made, for what is set on the program once (its sampler units). ``position`` is
+    the vertex stage's eye-space position, which a geometry stage projects to each view.
 
     The shaders include ``_multiview_inc.glsl`` and end their vertex stage by
     calling ``routeToView`` under ``MULTIVIEW_VERTEX``.
     """
 
-    def __init__(self, vert: str, frag: str, names: Sequence[str], base: int,
-                 setup: Optional[Callable[[dict[str, int]], None]] = None,
+    def __init__(self, vert: str, frag: str, base: int,
+                 setup: Optional[Callable[[int], None]] = None,
                  position: str = 'vEyePos') -> None:
         self.vert, self.frag = vert, frag
-        self.names = tuple(names)
         self.setup = setup
         self.position = position
-        self._forms: dict[tuple[str, int], Optional[Program]] = {
-            ('', 0): (int(base), self._locations(int(base)))}
-
-    def _locations(self, program: int) -> dict[str, int]:
-        return {name: int(glGetUniformLocation(program, name))
-                for name in self.names + ('viewCount', 'viewList', 'viewMask')}
+        self._forms: dict[tuple[str, int], Optional[int]] = {('', 0): int(base)}
 
     @staticmethod
     def shared(mode: Any) -> tuple[str, int]:
@@ -142,14 +114,14 @@ class ViewPrograms:
         views = int(getattr(shader, 'program_set', 0) or 0)
         return (str(getattr(shader, 'program_strategy', '') or ''), views) if views else ('', 0)
 
-    def for_mode(self, mode: Any) -> Optional[Program]:
-        """The program to draw with now, and its locations; None where it would not compile."""
+    def for_mode(self, mode: Any) -> Optional[int]:
+        """The program to draw with now; None where it would not compile."""
         key = self.shared(mode)
         if key not in self._forms:
             self._forms[key] = self._build(*key)
         return self._forms[key]
 
-    def _build(self, strategy: str, views: int) -> Optional[Program]:
+    def _build(self, strategy: str, views: int) -> Optional[int]:
         from OpenGLContext.passes.shaderpass import link_program
         from OpenGLContext.passes.shadersource import preprocess_shader
         try:
@@ -160,49 +132,24 @@ class ViewPrograms:
             log.error('%s/%s would not compile for %d views drawn by the %s strategy: %s',
                       self.vert, self.frag, views, strategy, err)
             return None
-        found = (program, self._locations(program))
         if self.setup is not None:
-            glUseProgram(program)
-            self.setup(found[1])
-        return found
+            self.setup(program)
+        return program
 
     @staticmethod
-    def apply_views(mode: Any, locations: dict[str, int]) -> None:
-        """Say which views the draw reaches, on the bound program, in a shared draw."""
+    def apply_views(mode: Any) -> None:
+        """Say which views the draw reaches, in a shared draw."""
         shader = getattr(mode, 'shader_program', None)
         if not getattr(shader, 'program_set', 0):
             return
-        mask = int(getattr(shader, 'view_mask', 0))
-        if getattr(shader, 'program_strategy', '') == 'vertex':
-            from OpenGLContext.multiview.strategy import view_list
-            count, indices = view_list(mask)
-            glUniform1i(locations['viewCount'], count)
-            glUniform4iv(locations['viewList'], 4, np.asarray(indices, np.int32))
-        elif locations['viewMask'] != -1:
-            glUniform1ui(locations['viewMask'], mask)
-
-    def resend(self) -> None:
-        """Call ``setup`` again on every form compiled, for constants that changed.
-
-        Each form is bound in turn; the program bound before is bound again
-        after.
-        """
-        if self.setup is None:
-            return
-        previous = int(glGetIntegerv(GL_CURRENT_PROGRAM))
-        try:
-            for form in self._forms.values():
-                if form is not None:
-                    glUseProgram(form[0])
-                    self.setup(form[1])
-        finally:
-            glUseProgram(previous)
+        frameblocks.commit_view_route(int(getattr(shader, 'view_mask', 0)),
+                                      str(getattr(shader, 'program_strategy', '')))
 
     def programs(self) -> Iterator[int]:
         """Every form compiled, for disposal."""
         for form in self._forms.values():
             if form is not None:
-                yield form[0]
+                yield form
 
 
 @contextmanager
@@ -219,40 +166,43 @@ def view_copies(mode: Any, locations: Sequence[int]) -> Iterator[int]:
         yield 1
         return
     for location in locations:
-        glVertexAttribDivisor(location, copies)
+        resources.set_bound_attribute_divisor(location, copies)
     try:
         yield copies
     finally:
         for location in locations:
-            glVertexAttribDivisor(location, 1)
+            resources.set_bound_attribute_divisor(location, 1)
+
+
+def rgba_image(source: Any) -> Image.Image:
+    """``source``, a filesystem path or a decoded ``PIL.Image``, as an RGBA picture."""
+    return (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
 
 
 def texture_rgba(source: Any, clamp: bool = True, mipmap: bool = True,
-                 srgb: bool = False) -> int:
+                 srgb: bool = False) -> Any:
     """Upload an RGBA texture; mipmapped + trilinear by default.
 
     ``source`` is a filesystem path or an already-decoded ``PIL.Image``. Accepting
     an in-memory image lets a texture embedded in an asset (e.g. a GLB's baked-in
     PNG) upload without first writing a file beside the asset -- a write that fails
     on a read-only install. ``srgb`` stores an albedo/colour texture as
-    ``GL_SRGB8_ALPHA8`` so the hardware decodes it to linear on sample (and filters
+    an sRGB format so the hardware decodes it to linear on sample (and filters
     and mip-averages in linear), letting the shader drop its ``pow(rgb, 2.2)``; leave
-    it False for data textures (control/normal/roughness maps) that are already linear."""
-    im = (source if isinstance(source, Image.Image) else Image.open(source)).convert("RGBA")
-    tid = glGenTextures(1)
-    glBindTexture(GL_TEXTURE_2D, tid)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8 if srgb else GL_RGBA8, im.width, im.height, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, np.asarray(im))
-    wrap = GL_CLAMP_TO_EDGE if clamp else GL_REPEAT
+    it False for data textures (control/normal/roughness maps) that are already linear.
+
+    Answers the texture object (:class:`~OpenGLContext.render.resources.TextureObject`),
+    left bound to the active unit; its ``id`` is the GL name."""
+    im = rgba_image(source)
+    texture = resources.new_texture()
+    texture.specify(im.width, im.height, TextureFormat.RGBA8_SRGB if srgb else TextureFormat.RGBA8_UNORM,
+                    np.asarray(im))
+    wrap = WrapMode.CLAMP_TO_EDGE if clamp else WrapMode.REPEAT
     if mipmap:
-        glGenerateMipmap(GL_TEXTURE_2D)
-        minf = GL_LINEAR_MIPMAP_LINEAR
-    else:
-        minf = GL_LINEAR
-    for p, v in [(GL_TEXTURE_MIN_FILTER, minf), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                 (GL_TEXTURE_WRAP_S, wrap), (GL_TEXTURE_WRAP_T, wrap)]:
-        glTexParameteri(GL_TEXTURE_2D, p, v)
-    return int(tid)
+        texture.generate_mipmaps()
+    texture.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR if mipmap else MipmapMode.NONE, wrap, wrap))
+    return texture
 
 
 #: How many floats one instance carries, and where each part of it starts. The
@@ -264,19 +214,15 @@ INSTANCE_FLOATS = 6
 INSTANCE_STRIDE = INSTANCE_FLOATS * 4
 
 
-def setup_instance_attribs(loc_xform: int, loc_scale: int,
+def setup_instance_attribs(vao: Any, buffer: Any, loc_xform: int, loc_scale: int,
                            loc_shade: int) -> None:
-    """Configure the per-instance attributes on the currently bound VAO.
+    """Feed the per-instance attributes of ``vao`` from ``buffer``.
 
-    Reads from the buffer currently bound to ``GL_ARRAY_BUFFER``; the caller
-    binds its instance buffer first. Each attribute advances once per instance
-    (divisor 1). See :data:`INSTANCE_FLOATS` for the row."""
-    for location, size, offset in ((loc_xform, 4, 0), (loc_scale, 1, 16),
-                                   (loc_shade, 1, 20)):
-        glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE,
-                              INSTANCE_STRIDE, ctypes.c_void_p(offset))
-        glEnableVertexAttribArray(location)
-        glVertexAttribDivisor(location, 1)
+    Each attribute advances once per instance (divisor 1). See
+    :data:`INSTANCE_FLOATS` for the row."""
+    vao.attribute(loc_xform, buffer, VertexFormat.FLOAT32X4, INSTANCE_STRIDE, 0, 1)
+    vao.attribute(loc_scale, buffer, VertexFormat.FLOAT32, INSTANCE_STRIDE, 16, 1)
+    vao.attribute(loc_shade, buffer, VertexFormat.FLOAT32, INSTANCE_STRIDE, 20, 1)
 
 
 def instance_rows(positions: Any, yaws: Any, scales: Any,
@@ -320,7 +266,8 @@ class InstanceBuffer:
     the write never waits. :attr:`id` is stable so it can be wired into a VAO once at
     setup, and :attr:`count` is the live instance count for the instanced draw."""
     def __init__(self) -> None:
-        self.id = int(glGenBuffers(1))
+        self.buffer = resources.create_buffer(BufferUsage.VERTEX | BufferUsage.STORAGE, hint=BufferHint.DYNAMIC)
+        self.id = self.buffer.id
         self.capacity = 0   # allocated bytes
         self.count = 0      # live instances
 
@@ -328,13 +275,12 @@ class InstanceBuffer:
         """Stream ``rows`` (an (N, k) float32 instance array, possibly empty)."""
         rows = np.ascontiguousarray(rows, np.float32)
         self.count = len(rows)
-        glBindBuffer(GL_ARRAY_BUFFER, self.id)
         if rows.nbytes > self.capacity:
-            glBufferData(GL_ARRAY_BUFFER, rows.nbytes, rows, GL_DYNAMIC_DRAW)
+            self.buffer.replace(rows)
             self.capacity = rows.nbytes
         elif rows.nbytes:
-            glBufferData(GL_ARRAY_BUFFER, self.capacity, None, GL_DYNAMIC_DRAW)  # orphan
-            glBufferSubData(GL_ARRAY_BUFFER, 0, rows.nbytes, rows)
+            self.buffer.replace(size=self.capacity)  # orphan
+            self.buffer.write(rows)
 
     def delete(self) -> None:
         delete_gl(buffers=[self.id])
@@ -359,6 +305,13 @@ class GLLayer:
     A subclass implements :meth:`_init_gl`, which makes its GL objects and sets
     ``_gl`` to something other than None, and calls :meth:`ensure_gl` before
     each draw.
+
+    The objects belong to the context they were made in. :meth:`dispose` is called
+    as that context is lost, while it is current; where the context is lost without
+    being current its objects are dropped without being deleted, since a name deleted
+    in another context is somebody else's. A node drawn in a second context is made
+    there again, and the first context's objects are not deleted until that context
+    is lost.
     """
 
     #: Whether the node draws; the application's switch.
@@ -400,7 +353,33 @@ class GLLayer:
                 log.warning("%s not drawn: GL init failed: %s", type(self).__name__, err,
                             exc_info=err)
                 return False
+            _LAYERS.add(self)
         return True
+
+    def _context_lost(self) -> None:
+        """Delete the node's objects if their context is current, and forget them either way."""
+        if self._gl is not None and contextresources.deletable():
+            try:
+                self.dispose()
+            except Exception as err:
+                log.debug("%s not disposed as its context was lost: %s", type(self).__name__, err, exc_info=err)
+        self._gl = None
+        self._gl_context = None
+
+
+#: The layers holding GL objects, so the loss of their context reaches them.
+_LAYERS: "weakref.WeakSet[GLLayer]" = weakref.WeakSet()
+
+
+def _layers_lost() -> None:
+    """Tell each layer made in the context being lost that it is gone."""
+    gone = contextresources.context_key()
+    for layer in list(_LAYERS):
+        if layer._gl_context == gone:
+            layer._context_lost()
+
+
+contextresources.on_context_lost(_layers_lost)
 
 
 def dispose_subtree(root: Any) -> None:
@@ -417,26 +396,30 @@ def dispose_subtree(root: Any) -> None:
             dispose()
 
 
-def delete_gl(vaos: Iterable[int] = (), buffers: Iterable[int] = (),
-              textures: Iterable[int] = (), programs: Iterable[int] = ()) -> None:
-    """Delete GL objects, tolerating already-freed handles / no current context."""
+def _delete(item: Any, by_name: Any) -> None:
+    """Delete a resource object, or a GL name through ``by_name``; a failure is logged and not raised."""
+    try:
+        if hasattr(item, 'delete'):
+            item.delete()
+        else:
+            by_name([item])
+    except Exception as err:
+        log.debug("Deleting %r failed: %s", item, err)
+
+
+def delete_gl(vaos: Iterable[Any] = (), buffers: Iterable[Any] = (),
+              textures: Iterable[Any] = (), programs: Iterable[int] = ()) -> None:
+    """Delete GL objects, tolerating already-freed handles / no current context.
+
+    A vertex array, buffer or texture is a resource object or a GL name."""
     for vao in vaos:
-        try:
-            glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(vao, resources.delete_vertex_arrays)
     for buf in buffers:
-        try:
-            glDeleteBuffers(1, np.array([buf], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(buf, resources.delete_buffers)
     for tex in textures:
-        try:
-            glDeleteTextures(1, np.array([tex], dtype=np.uint32))
-        except Exception:
-            pass
+        _delete(tex, resources.delete_textures)
     for prog in programs:
         try:
-            glDeleteProgram(prog)
-        except Exception:
-            pass
+            render_programs.delete_program(prog)
+        except Exception as err:
+            log.debug("Deleting program %r failed: %s", prog, err)

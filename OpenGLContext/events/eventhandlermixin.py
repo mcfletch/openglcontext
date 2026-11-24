@@ -9,7 +9,7 @@ import typing
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL._bytes import as_str
+from OpenGLContext.textconv import as_str
 
 from OpenGLContext.events import (
     keyboardevents, mouseevents, timeeventgeneratormanager,

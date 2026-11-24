@@ -10,25 +10,27 @@ facing the screen, or with the fixed-function line width and stipple.
 from collections.abc import Iterator, Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import *
-from OpenGL.GL import glDeleteVertexArrays
-from OpenGL.arrays import vbo
-from OpenGLContext import displaylist
-from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
+import functools
+
+from OpenGLContext import displaylist, lighting
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import Feature, Primitive
+from OpenGLContext.render.device import BufferHint, PrimitiveTopology, VertexFormat
+from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties, shadergeometry
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_COLOR, LOC_POSITION, LOC_TEXCOORD,
 )
 from vrml.vrml97 import basenodes
 import warnings
-import ctypes
 import numpy as np
 from vrml import protofunctions
 from itertools import zip_longest
 
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
+#: The colour a polyline's first vertices take where nothing has set one.
+WHITE = (1.0, 1.0, 1.0)
 
 
 class IndexedLineSet(
@@ -45,6 +47,7 @@ class IndexedLineSet(
     
     # This code is not OpenGL 3.1 compatible
     """
+
     def instanceContentKey(self) -> tuple[Any, ...]:
         """Signature so identical wireframes (same points/index/colour) batch.
 
@@ -91,10 +94,12 @@ class IndexedLineSet(
         pos, col = self._expand_line_vertices()
         gpu = _LineInstanceGPU(pos, col)
         holder = mode.cache.holder(self, gpu, key='line_instance_gpu')
-        for attr in ('coord', 'coordIndex', 'color', 'colorIndex'):
+        for attr in ('coord', 'coordIndex', 'color', 'colorIndex', 'colorPerVertex'):
             holder.depend(self, attr)
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
+        if self.color:
+            holder.depend(self.color, 'color')
         return gpu
 
     def compile( self, mode: Any = None ) -> Any:
@@ -110,7 +115,7 @@ class IndexedLineSet(
                 if n:
                     holder.depend( n, protofunctions.getField(n,attr) )
 
-            points = coordinates.points(self.coord)
+            points = np.asarray(coordinates.points(self.coord))
             indices = expandIndices( self.coordIndex )
             #XXX should do sanity checks here...
             if self.color and len(self.color.color):
@@ -118,48 +123,38 @@ class IndexedLineSet(
                 colorIndices: Any = polyline_color_indices(
                     indices, self.colorIndex, bool(self.colorPerVertex), len(colors))
                 # compile the color-friendly ILS
+                compat = render_compat.of_mode(mode)
                 dl.start()
                 try:
-                    glEnable( GL_COLOR_MATERIAL )
+                    compat.enable( Feature.COLOR_MATERIAL )
+                    # A colour stays current until another is set, across polylines.
+                    current: Any = None
                     for index in range(len(indices)):
                         polyline = indices[index]
                         color: Any = colorIndices[index]
                         try:
                             color = int(color)
                         except (TypeError,ValueError):
-                            glBegin( GL_LINE_STRIP )
-                            try:
-                                for i,c in zip_longest(polyline, color):
-                                    if c is not None:
-                                        # numpy treats None as retrieve all??? why?
-                                        currentColor = colors[c]
-                                        if currentColor is not None:
-                                            glColor3d( *currentColor )
-                                    glVertex3f(*points[i])
-                            finally:
-                                glEnd()
+                            vertex_colors = []
+                            for position in range(len(polyline)):
+                                # A vertex past the end of the colours keeps the current one.
+                                if position < len(color) and color[position] is not None:
+                                    current = colors[color[position]]
+                                vertex_colors.append(WHITE if current is None else current)
+                            compat.draw_immediate(
+                                Primitive.LINE_STRIP, points[polyline], colors=vertex_colors)
                         else:
-                            glColor3d( *colors[color] )
-                            glBegin( GL_LINE_STRIP )
-                            try:
-                                for i in polyline:
-                                    glVertex3f(*points[i])
-                            finally:
-                                glEnd()
-                    glDisable( GL_COLOR_MATERIAL )
+                            current = colors[color]
+                            compat.draw_immediate(Primitive.LINE_STRIP, points[polyline], colors=current)
+                    compat.disable( Feature.COLOR_MATERIAL )
                 finally:
                     dl.end()
             else:
+                compat = render_compat.of_mode(mode)
                 dl.start()
                 try:
                     for index in range(len(indices)):
-                        polyline = indices[index]
-                        glBegin( GL_LINE_STRIP )
-                        try:
-                            for i in polyline:
-                                glVertex3f(*points[i])
-                        finally:
-                            glEnd()
+                        compat.draw_immediate(Primitive.LINE_STRIP, points[indices[index]])
                 finally:
                     dl.end()
             return dl
@@ -196,15 +191,16 @@ class IndexedLineSet(
                 dl()
                 return 1
             factor, pattern = drawproperties.stipple(style)
-            glLineWidth(style.width)
+            compat = render_compat.of_mode(mode)
+            compat.set_line_width(style.width)
             if style.pattern:
-                glEnable(GL_LINE_STIPPLE)
-                glLineStipple(factor, pattern)
+                compat.enable(Feature.LINE_STIPPLE)
+                compat.set_line_stipple(factor, pattern)
             try:
                 dl()
             finally:
-                glDisable(GL_LINE_STIPPLE)
-                glLineWidth(1.0)
+                compat.disable(Feature.LINE_STIPPLE)
+                compat.set_line_width(1.0)
         return 1
 
     def _render_shader(self, mode: Any) -> int:
@@ -231,8 +227,8 @@ class IndexedLineSet(
             shader_program.set_line_style(style, mode.getViewport(), program)
             if not has_colors:
                 # One colour, the constant value of the program's colour input
-                glVertexAttrib3f(LOC_COLOR, *(getattr(mode, '_solid_color', None)
-                                              or (1.0, 1.0, 1.0, 1.0))[:3])
+                resources.set_constant_attribute(LOC_COLOR, (getattr(mode, '_solid_color', None)
+                                                             or (1.0, 1.0, 1.0, 1.0))[:3])
         elif has_colors:
             shader_program.use_line()
             program = shader_program.line_program
@@ -246,54 +242,35 @@ class IndexedLineSet(
 
         shader_program.set_matrices(mode.matrix, mode.projection, program=program)
 
-        vbo_obj, stride, segments = self._line_buffer(mode, has_colors)
-        if not segments:
+        gpu = self._line_buffer(mode, has_colors)
+        if not gpu.segments:
             shader_program.use(lit=True)
             return 1
 
-        # One VAO serves whichever program the pass chose, since both read the
+        # One vertex array serves whichever program the pass chose, since both read the
         # semantics at the same locations.
-        gpu = self._line_gpu
-        vao = gpu['vao']
-        if vao is None:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            vbo_obj.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
-            glEnableVertexAttribArray(LOC_TEXCOORD)
-            glVertexAttribPointer(LOC_TEXCOORD, 1, GL_FLOAT, GL_FALSE, stride,
-                                  ctypes.c_void_p(12))
-            if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(16))
-            vbo_obj.unbind()
-            glBindVertexArray(0)
-            gpu['vao'] = vao
-
-        glBindVertexArray(vao)
+        vao = self._line_vao(gpu, has_colors)
+        vao.bind()
         try:
-            for first, count in segments:
-                glDrawArrays(GL_LINE_STRIP, first, count)
+            draws.multi_draw_arrays(PrimitiveTopology.LINE_STRIP, [first for first, _count in gpu.segments],
+                                    [count for _first, count in gpu.segments])
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
 
         shader_program.use(lit=True)
         return 1
 
-    def _line_buffer(self, mode: Any, has_colors: bool) -> tuple[Any, int, list[Any]]:
-        """Return (vbo, stride, segments) for the polylines, rebuilt only on change.
+    def _line_buffer(self, mode: Any, has_colors: bool) -> "_LineGPU":
+        """The buffer and draw ranges of the polylines in the context drawing, rebuilt only on change.
 
         ``segments`` is a list of (first, count) draw ranges into a single
-        concatenated buffer. A persistent VBO is kept on the node and re-uploaded
-        via set_array when coord/color/index change; the per-program VAOs are
-        cleared on rebuild so their layout is rebound.
+        concatenated buffer. A persistent buffer is kept for each context (in ``mode.cache``) and
+        uploaded again through ``set_array`` when coord/color/index change.
         """
-        gpu = getattr(self, '_line_gpu', None)
+        gpu: Optional[_LineGPU] = mode.cache.getData(self, key='line_gpu')
         clean = mode.cache.getData(self, key='line_clean')
-        if gpu is not None and clean is not None and gpu['has_colors'] == has_colors:
-            return gpu['vbo'], gpu['stride'], gpu['segments']
+        if gpu is not None and clean is not None and gpu.has_colors == has_colors:
+            return gpu
 
         points = np.asarray(coordinates.points(self.coord), dtype='f')
         indices = expandIndices(self.coordIndex)
@@ -328,35 +305,76 @@ class IndexedLineSet(
         stride = width * 4
 
         if gpu is None:
-            gpu = self._line_gpu = {
-                'vbo': VBO(data, usage='GL_DYNAMIC_DRAW'),
-                'vao': None,
-                'stride': stride,
-                'has_colors': has_colors,
-                'segments': segments,
-            }
+            gpu = _LineGPU(resources.array_buffer(data, hint=BufferHint.DYNAMIC), stride, has_colors, segments)
+            mode.cache.holder(self, gpu, key='line_gpu')
         else:
-            gpu['vbo'].set_array(data)
-            gpu['stride'] = stride
-            gpu['has_colors'] = has_colors
-            gpu['segments'] = segments
-            if gpu['vao'] is not None:
-                # The layout may have changed with the data; rebind it against
-                # the new upload rather than drawing through stale pointers.
-                glDeleteVertexArrays(1, np.array([gpu['vao']], dtype=np.uint32))
-                gpu['vao'] = None
-        gpu['vbo'].bind()
-        gpu['vbo'].unbind()
+            gpu.vbo.set_array(data)
+            gpu.stride = stride
+            gpu.has_colors = has_colors
+            gpu.segments = segments
+        gpu.vbo.bind()
+        gpu.vbo.unbind()
 
         holder = mode.cache.holder(self, True, key='line_clean')
-        holder.depend(self, 'coord')
-        holder.depend(self, 'coordIndex')
-        holder.depend(self, 'colorIndex')
+        for attr in ('coord', 'coordIndex', 'color', 'colorIndex', 'colorPerVertex'):
+            holder.depend(self, attr)
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
         if self.color:
             holder.depend(self.color, 'color')
-        return gpu['vbo'], gpu['stride'], gpu['segments']
+        return gpu
+
+    def _line_vao(self, gpu: "_LineGPU", has_colors: bool) -> Any:
+        """The vertex array reading ``gpu``'s buffer, made once for each context and layout"""
+        def build(vao: Any) -> None:
+            vao.attribute(LOC_POSITION, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 0)
+            vao.attribute(LOC_TEXCOORD, gpu.vbo, VertexFormat.FLOAT32, gpu.stride, 12)
+            if has_colors:
+                vao.attribute(LOC_COLOR, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 16)
+            gpu.vbo.unbind()
+        return shadergeometry.get_or_build_vao(self, 1 + int(has_colors), (gpu.vbo,), build, layout_key=1 + int(has_colors))
+
+    def ownDraw(self, shape: Any, mode: Any, draw: Any = None) -> Any:
+        """What the lit pass draws these polylines from, for ``shape``; None where the pass draws them through :meth:`render`
+
+        The program (the wide-line one where the appearance's LineProperties widen or dash the lines,
+        the line program for lines with colours, the unlit one for the rest), the colour, the vertex
+        array and the ranges of the polylines.
+        """
+        from OpenGLContext.passes.selfdraw import NO_STATE, ArrayDraw, WideLineDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
+        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
+
+        shader = getattr(mode, 'shader_program', None)
+        if (shader is None or not getattr(shader, 'program', None) or not self.coord
+                or not len(coordinates.points(self.coord)) or not len(self.coordIndex)):
+            return None
+        has_colors = bool(self.color and len(self.color.color) > 0)
+        appearance = shape.drawnAppearance
+        style = drawproperties.line_style(getattr(appearance, 'lineProperties', None))
+        solid = appearance_solid_color(appearance, lighting.x3d_lit(self))
+        wide = not style.plain and bool(getattr(shader, 'wide_line_program', None))
+        attribute = 'wide_line_program' if wide else ('line_program' if has_colors else 'unlit_program')
+        if not getattr(shader, attribute, None):
+            return None
+        gpu = self._line_buffer(mode, has_colors)
+        if not gpu.segments:
+            return None
+        vao = self._line_vao(gpu, has_colors)
+        backend = render_backend.current_gl()
+        if len(gpu.segments) == 1:
+            first, count = gpu.segments[0]
+            draw = functools.partial(backend.draw_arrays, PrimitiveTopology.LINE_STRIP, count, first)
+        else:
+            draw = functools.partial(backend.multi_draw_arrays, PrimitiveTopology.LINE_STRIP,
+                                     np.array([first for first, _count in gpu.segments], dtype=np.int32),
+                                     np.array([count for _first, count in gpu.segments], dtype=np.int32))
+        if wide:
+            # A line of one colour gives it as the constant value of the program's colour input
+            return WideLineDraw(NO_STATE, style, vao, draw, None if has_colors else tuple(solid[:3]))
+        if has_colors:
+            return ArrayDraw(attribute, NO_STATE, vao, draw)
+        colour = tuple(float(each) for each in solid)
+        return ArrayDraw(attribute, own_state([('solidColor', colour, 'vec4'), ('fogSolid', 1, 'int')]), vao, draw)
 
     def yeildVertices( self ) -> Iterator[Any]:
         """Yield set of vertices to be rendered..."""
@@ -403,14 +421,14 @@ class _LineInstanceGPU(object):
     so lines flow through the identical instancing machinery as meshes.
     """
     def __init__(self, positions: Any, colors: Any) -> None:
-        self._pos_vbo = VBO(np.ascontiguousarray(positions, dtype='f'))
-        self._col_vbo = VBO(np.ascontiguousarray(colors, dtype='f'))
+        self._pos_vbo = resources.array_buffer(np.ascontiguousarray(positions, dtype='f'))
+        self._col_vbo = resources.array_buffer(np.ascontiguousarray(colors, dtype='f'))
         self.attr_layout = [(self._pos_vbo, LOC_POSITION, 3),
                             (self._col_vbo, LOC_COLOR, 3)]
         self.idx_vbo = None
         self.indexed = False
         self.count = len(positions)
-        self.draw_mode = GL_LINES
+        self.draw_mode = Primitive.LINES.value
         self._instance_vao = None
         self._instance_vbo = None
 
@@ -419,7 +437,10 @@ class _LineInstanceGPU(object):
         vao = self._instance_vao
         if vao is not None:
             try:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                if hasattr(vao, 'delete'):
+                    vao.delete()
+                else:
+                    resources.delete_vertex_arrays([vao])
             except Exception:
                 pass
             self._instance_vao = None
@@ -470,3 +491,19 @@ def expandIndices( indices: Any ) -> list[list[int]]:
     if current:
         items.append( current )
     return items
+
+
+class _LineGPU:
+    """The buffer a line set's polylines are drawn from in one context
+
+    ``segments`` are the ``(first, count)`` ranges of the polylines in the buffer, ``stride`` the bytes
+    between vertices.
+    """
+
+    __slots__ = ('has_colors', 'segments', 'stride', 'vbo')
+
+    def __init__(self, vbo: Any, stride: int, has_colors: bool, segments: list[tuple[int, int]]) -> None:
+        self.vbo = vbo
+        self.stride = stride
+        self.has_colors = has_colors
+        self.segments = segments

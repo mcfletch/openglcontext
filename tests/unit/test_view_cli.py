@@ -122,6 +122,7 @@ class TestListingCameras:
         assert '4: cam05' in printed
 
 
+@pytest.mark.usefixtures('api_unnamed')
 class TestStartingTheViewer:
     def test_the_options_reach_the_context(self, monkeypatch):
         seen = {}

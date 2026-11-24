@@ -22,7 +22,8 @@ SIZE = (160, 100)
 
 
 @pytest.fixture
-def window(gl_window, monkeypatch):
+def window(desktop_gl, gl_window, monkeypatch):
+    # The module draws through desktop GL's own calls, so the context is a desktop one under any OPENGLCONTEXT_API.
     # The fields here are far smaller than the sets a game tests.
     monkeypatch.setattr(viewcull, 'MIN_TRIANGLES', 0)
     # These are the processor's culling; test_gpu_cull_gl.py is the GPU's.

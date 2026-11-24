@@ -6,9 +6,7 @@ from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 from OpenGLContext.scenegraph import bindable
 
-from OpenGL.GL import *
-from OpenGLContext.arrays import *
-from math import pi
+from OpenGLContext.render import targets as render_targets
 
 class SimpleBackground(binding.Bindable, nodetypes.Background, nodetypes.Children, node.Node ):
     """Solid-color Background node
@@ -26,7 +24,7 @@ class SimpleBackground(binding.Bindable, nodetypes.Background, nodetypes.Childre
             the background on top of its scene's stack is the one drawn
 
     See:
-        glClearColor, glClear
+        :func:`OpenGLContext.render.targets.clear`
     """
     color = field.newField( 'color', 'SFColor', 1, [0.0, 0.0, 0.0])
     bound = bindable.bound_field()
@@ -35,5 +33,4 @@ class SimpleBackground(binding.Bindable, nodetypes.Background, nodetypes.Childre
         if mode.passCount == 0:
             if binding.bound(self) is self and clear:
                 r,g,b = self.color
-                glClearColor( r,g,b, 1.0 )
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+                render_targets.clear(color=(r, g, b, 1.0), depth=1.0)

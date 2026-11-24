@@ -143,6 +143,11 @@ The packages inside OpenGLContext
        shaders["shaders · resources"]:2
        contentpacks["contentpacks"]:1
 
+       render["render"]:2
+       backends["backends"]:2
+       renderapi["renderapi"]:2
+       windowsystem["windowsystem"]:2
+
        context["context"]:3
        events["events"]:2
        resources["contextresources"]:3
@@ -208,6 +213,30 @@ simulation packages update.
        :doc:`Shadows <shadows>`, :doc:`Reflections <reflections>`,
        :doc:`Zones <zones>`, :doc:`Level of detail <lod>`,
        :doc:`Instancing <instancing>`
+   * - ``render``, ``backends``
+     - The render device interface, what a device can do, the shader text
+       step and the calls the APIs spell differently, with no graphics
+       API imported (``render``); and the code that names an API's own calls
+       and constants, one package each for desktop OpenGL, OpenGL ES and the
+       pure Python they share, and the windowing libraries PyOpenGL binds
+       (``backends``). The engine's programs read their uniforms from
+       std140 blocks that ``render.uniforms`` packs and the backends upload, make their
+       buffers, textures, samplers and vertex arrays through ``render.resources``,
+       are compiled, linked and introspected through ``render.programs``, are drawn with
+       ``render.draws``, and draw into render targets that a pass begins and ends through
+       ``render.targets``. The fixed-function pipeline the nodes' legacy branches draw
+       with is ``render.compat``, implemented by the ``compat`` package of the desktop
+       backend and by no other.
+       ``render.api`` registers the graphics APIs by name; a distribution adds one
+       through the ``openglcontext.renderapis`` entry-point group.
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Choosing a Graphics API <rendering-apis>`,
+       :doc:`Adding a Graphics API <adding-a-graphics-api>`,
+       :doc:`Core vs. Compatibility Contexts <profiles>`
+   * - ``renderapi``
+     - The ``api`` field's values and the window systems that make each API's
+       contexts, and the WebGPU device (``webgpu/``).
+     - :doc:`Rendering APIs <renderapi>`, :doc:`Window Systems <backends>`,
+       :doc:`Adding a Graphics API <adding-a-graphics-api>`
    * - ``physics``
      - The physics service a context hosts (``Physics``, ``Body``,
        ``Character``, ``Joint``, events, queries, materials, collision and

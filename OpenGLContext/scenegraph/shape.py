@@ -4,12 +4,14 @@ import contextlib
 from collections.abc import Iterator
 from typing import Any, Optional
 
-from OpenGL import GL
-from OpenGL.GL import *
-from OpenGL.GL import GL_BACK, GL_FRONT, glUseProgram
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import programs, resources
+from OpenGLContext.render.compat import Face, Feature, StateGroup, TextureGeneration
+from OpenGLContext.render.device import CullMode, TextureKind
 from vrml.vrml97 import basenodes
 from vrml import field, node, protofunctions
 from OpenGLContext import lighting
+from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph import boundingvolume, drawproperties, polygonsort, rendermodes, texgen
 from OpenGLContext.scenegraph.physicalmaterial import two_sided
 from OpenGLContext.scenegraph.texturelayers import is_layered, texture_layers
@@ -111,22 +113,23 @@ class Shape(basenodes.Shape):
         finally:
             if drawn is not None:
                 self.drawnAppearance.releaseProgram(drawn, mode)
-                glUseProgram(0)
+                programs.use_program(0)
 
     def _renderHatchFixed(self, fill: drawproperties.FillStyle, mode: Any) -> None:
         """Draw the geometry again through `fill`'s hatch, as a polygon stipple"""
-        glPushAttrib(GL_ENABLE_BIT | GL_POLYGON_STIPPLE_BIT | GL_CURRENT_BIT
-                     | GL_DEPTH_BUFFER_BIT)
+        compat = render_compat.of_mode(mode)
+        compat.push_attributes(StateGroup.ENABLE | StateGroup.POLYGON_STIPPLE | StateGroup.CURRENT
+                               | StateGroup.DEPTH)
         try:
-            glDisable(GL_LIGHTING)
-            glDisable(GL_TEXTURE_2D)
-            glEnable(GL_POLYGON_STIPPLE)
-            glPolygonStipple(drawproperties.hatch_stipple(fill))
-            glDepthFunc(GL_LEQUAL)
-            glColor3f(*fill.color)
+            compat.disable(Feature.LIGHTING)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+            compat.enable(Feature.POLYGON_STIPPLE)
+            compat.set_polygon_stipple(drawproperties.hatch_stipple(fill))
+            compat.set_depth_function('lequal')
+            compat.set_color(*fill.color)
             self.geometry.render(lit=0, textured=0, mode=mode)
         finally:
-            glPopAttrib()
+            compat.pop_attributes()
 
     def Render(self, mode: Any = None) -> Any:
         """Do run-time rendering of the Shape for the given mode"""
@@ -153,7 +156,8 @@ class Shape(basenodes.Shape):
 
         # Legacy rendering path
         if mode.visible:  # anything else...
-            glPushAttrib(GL_LIGHTING_BIT)
+            compat = render_compat.of_mode(mode)
+            compat.push_attributes(StateGroup.LIGHTING)
             try:
                 if self.drawnAppearance:
                     lit, textured, alpha, textureToken = self.drawnAppearance.render(
@@ -169,23 +173,23 @@ class Shape(basenodes.Shape):
                 else:
                     lit = 0
                     textured = 0
-                    glColor3f(1, 1, 1)
+                    compat.set_color(1, 1, 1)
                 if lit and mode.lighting:
-                    glEnable(GL_LIGHTING)
+                    compat.enable(Feature.LIGHTING)
                 else:
-                    glDisable(GL_LIGHTING)
+                    compat.disable(Feature.LIGHTING)
                 fill = self.fillStyle()
                 generated = texgen.fixed_function(getattr(self.geometry, 'texGen', None)) \
                     if textured else None
                 if fill.filled:
-                    with _fixed_texgen(generated):
+                    with _fixed_texgen(compat, generated):
                         self._renderFilledFixed(lit, textured, mode)
                 if textured:
                     self.drawnAppearance.renderPost(textureToken, mode=mode)
                 if fill.hatch:
                     self._renderHatchFixed(fill, mode)
             finally:
-                glPopAttrib()
+                compat.pop_attributes()
         else:
             # by default, just render using the mode's settings
             # (this is only called if visible false, BTW)
@@ -256,6 +260,9 @@ class Shape(basenodes.Shape):
             return
         if hasattr(shader_program, 'repeatState'):
             shader_program.repeatState = None
+        forget = getattr(shader_program, 'forget_draw_state', None)
+        if forget is not None:
+            forget()
         flush = getattr(shader_program, 'flushDraws', None)
         if flush is not None:
             flush()
@@ -263,6 +270,11 @@ class Shape(basenodes.Shape):
         # Shadow depth pass: only positions matter, skip appearance/material/texture.
         # Matrices and program are configured by the shadow pass itself.
         if getattr(mode, 'shadow_pass', False):
+            # The depth program moves water as the lit one does, and every caster says whether it is water: the uniform outlives the draw.
+            if hasattr(shader_program, 'set_wave'):
+                shader_program.set_wave(
+                    getattr(self.geometry, 'waveStyle', None) or None,
+                    float(getattr(self.geometry, 'wave_time', 0.0) or 0.0))
             depth = getattr(self.geometry, 'depthDraw', None)
             if depth is None or not depth(mode):
                 self.geometry.render(textured=False, mode=mode)
@@ -313,12 +325,12 @@ class Shape(basenodes.Shape):
                 # The front faces with the material, then the back faces with
                 # the back material, each side culling the other.
                 try:
-                    mode.drawnFaces = GL_FRONT
+                    mode.culledFaces = CullMode.BACK
                     self._render_pbr(mode, shader_program, back=False)
-                    mode.drawnFaces = GL_BACK
+                    mode.culledFaces = CullMode.FRONT
                     self._render_pbr(mode, shader_program, back=True)
                 finally:
-                    mode.drawnFaces = None
+                    mode.culledFaces = None
                 return
             self._render_pbr(mode, shader_program, back=False)
             return
@@ -373,6 +385,10 @@ class Shape(basenodes.Shape):
 
     def _render_pbr(self, mode: Any, shader_program: Any, back: bool) -> None:
         """Draw through the PBR program with the front or back faces' material"""
+        configure = getattr(shader_program, 'configure_look', None)
+        if not back and configure is not None and configure(self, mode):
+            self.geometry.render(textured=True, mode=mode)
+            return
         if back:
             shader_program.configure_appearance(self.drawnAppearance, mode, self.geometry, back=True)
         else:
@@ -425,7 +441,7 @@ class Shape(basenodes.Shape):
             mode.shader_program = pass_program
             self.drawnAppearance.releaseProgram(drawn, mode)
             if previous:
-                glUseProgram(previous)
+                programs.use_program(previous)
             # The program may have replaced the textures on the pass's units;
             # the next shape binds its material's again.
             forget = getattr(pass_program, 'release_coverage', None)
@@ -447,7 +463,8 @@ class Shape(basenodes.Shape):
             return self._render_shader(mode)
 
         # Legacy rendering path
-        glPushAttrib(GL_LIGHTING_BIT)
+        compat = render_compat.of_mode(mode)
+        compat.push_attributes(StateGroup.LIGHTING)
         try:
             textureToken = None
             if self.drawnAppearance:
@@ -455,17 +472,17 @@ class Shape(basenodes.Shape):
             else:
                 lit = 0
                 textured = 0
-                glColor3f(1, 1, 1)
+                compat.set_color(1, 1, 1)
             if lit and mode.lighting:
-                glEnable(GL_LIGHTING)
+                compat.enable(Feature.LIGHTING)
             else:
-                glDisable(GL_LIGHTING)
+                compat.disable(Feature.LIGHTING)
             ## do the actual work of rendering it transparently...
             self.geometry.render(lit=lit, textured=textured, transparent=1, mode=mode)
             if self.drawnAppearance:
                 self.drawnAppearance.renderPost(textureToken, mode=mode)
         finally:
-            glPopAttrib()
+            compat.pop_attributes()
 
     @property
     def drawnAppearance(self) -> Any:
@@ -506,7 +523,14 @@ class Shape(basenodes.Shape):
                     or getattr(self.geometry, 'blendsInOrder', False))
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
-        """Produce the sorting key for this shape's appearance/shaders/etc"""
+        """Produce the sorting key for this shape's appearance/shaders/etc
+
+        An opaque shape that draws no texture of its own has the same key every
+        frame, which its state (:mod:`OpenGLContext.passes.shapestate`) holds.
+        """
+        fixed = shapestate.state_of(self).sort_fixed
+        if fixed is not None:
+            return fixed
         if self.drawnAppearance:
             key = self.drawnAppearance.sortKey(mode, matrix)
         else:
@@ -591,37 +615,26 @@ class Shape(basenodes.Shape):
             log.warning("""Failure during Shape.inFrustum check for %r:\n%s""", self, tb)
 
 
-#: The planes s and t are measured along, by the object-linear and eye-linear generators.
-_PLANES = ((GL_S, GL_TEXTURE_GEN_S, (1.0, 0.0, 0.0, 0.0)),
-           (GL_T, GL_TEXTURE_GEN_T, (0.0, 1.0, 0.0, 0.0)))
-
-
 @contextlib.contextmanager
-def _fixed_texgen(name: Optional[str]) -> Iterator[None]:
-    """Generate the first texture unit's s and t by the ``GL_TEXTURE_GEN_MODE``
-    named `name` (:func:`OpenGLContext.scenegraph.texgen.fixed_function`) in
-    the block; nothing for None"""
-    if name is None:
+def _fixed_texgen(compat: Any, generation: Optional[TextureGeneration]) -> Iterator[None]:
+    """Generate the first texture unit's s and t by `generation`
+    (:func:`OpenGLContext.scenegraph.texgen.fixed_function`) in the block;
+    nothing for None"""
+    if generation is None:
         yield
         return
-    generator = getattr(GL, name)
-    for coordinate, switch, plane in _PLANES:
-        glTexGeni(coordinate, GL_TEXTURE_GEN_MODE, generator)
-        if generator == GL_OBJECT_LINEAR:
-            glTexGenfv(coordinate, GL_OBJECT_PLANE, plane)
-        elif generator == GL_EYE_LINEAR:
-            # An eye plane is taken through the modelview as it is set, so
-            # with none it is in the camera's space
-            glPushMatrix()
-            glLoadIdentity()
-            glTexGenfv(coordinate, GL_EYE_PLANE, plane)
-            glPopMatrix()
-        glEnable(switch)
+    for axis, feature in _AXES:
+        compat.set_texture_generation(axis, generation)
+        compat.enable(feature)
     try:
         yield
     finally:
-        for _coordinate, switch, _plane in _PLANES:
-            glDisable(switch)
+        for _axis, feature in _AXES:
+            compat.disable(feature)
+
+
+#: The texture coordinates the fixed-function generators make, with the switch of each.
+_AXES = (('s', Feature.TEXTURE_GEN_S), ('t', Feature.TEXTURE_GEN_T))
 
 
 def _standing(value: Any) -> Any:

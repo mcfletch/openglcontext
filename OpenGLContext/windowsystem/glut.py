@@ -10,8 +10,9 @@ import logging
 from collections.abc import Hashable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Optional
 
-from OpenGL import GLUT as _glut
-from OpenGL.GLUT import (
+from OpenGLContext.backends.windowing import available
+from OpenGLContext.backends.windowing.glut import GLUT as _glut
+from OpenGLContext.backends.windowing.glut import (
     GLUT_ACCUM, GLUT_ACTION_CONTINUE_EXECUTION, GLUT_ACTION_ON_WINDOW_CLOSE,
     GLUT_COMPATIBILITY_PROFILE, GLUT_CORE_PROFILE, GLUT_CURSOR_INHERIT,
     GLUT_CURSOR_NONE, GLUT_DEBUG, GLUT_DEPTH, GLUT_DOUBLE,
@@ -28,7 +29,6 @@ from OpenGL.GLUT import (
     glutSetOption, glutSetWindow, glutSpecialFunc, glutSpecialUpFunc,
     glutSwapBuffers, glutWarpPointer,
 )
-from OpenGL.extensions import available
 
 from OpenGLContext import renderoptions, swapcontrol
 from OpenGLContext.events.glutevents import (

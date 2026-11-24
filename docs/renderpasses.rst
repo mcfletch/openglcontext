@@ -36,7 +36,8 @@ number of views; the steps after them run once for each view.
   the event happened in.
 
 - Shadow maps - when shadows are on, render each shadow-casting light's depth
-  into its map, once, for every view to read (see :doc:`Shadows <shadows>`).
+  into its map, once, for every view to read (see :doc:`Shadows <shadows>`). The only light drawing into the
+  shared depth array clears every layer in one call.
   Shadows are on by default in the core profile.
 
 - Environment - prepare the image-based lighting probe, building it the first
@@ -308,7 +309,8 @@ Drawing Through the Core Pass
 -----------------------------
 
 A geometry node checks ``mode.shader_mode``. When it is true, the node draws
-with VAOs and VBOs instead of fixed-function calls:
+with vertex arrays and buffers instead of fixed-function calls, through
+:mod:`OpenGLContext.render.draws` (see :ref:`draws`):
 
 .. code-block:: python
 
@@ -321,8 +323,8 @@ with VAOs and VBOs instead of fixed-function calls:
        program = mode.shader_program
        program.use(lit=True)                 # or use_point(), use(lit=False), ...
        program.set_matrices(mode.matrix, mode.projection)
-       # bind a VAO with attributes at the fixed locations above, then:
-       glDrawArrays(GL_TRIANGLES, 0, count)
+       # bind a vertex array with attributes at the fixed locations above, then:
+       draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, count)
 
 The ``Shape`` node sets up the material and texture before it calls the
 geometry's ``render()``, so the geometry only supplies vertex data and issues
@@ -419,12 +421,65 @@ static indexed triangle mesh with no skin, no morph targets and no attributes
 of its own to name has its vertices and indices placed in a ``MeshPool``
 (:mod:`OpenGLContext.scenegraph.meshpool`): large buffers behind one vertex
 array, each mesh a range of them, made when the first mesh of a layout is put
-in and given back when the mesh is released. While a pass is drawing a loop of
+in and given back when the mesh is released. A mesh collected on a loader or upload thread queues its
+ranges, and the pool takes them back under its lock at its next reservation, so the render thread's allocator
+is never edited from two threads. While a pass is drawing a loop of
 shapes (the opaque pass and the depth pre-pass), a pooled mesh's draw is held,
 and the draws held when the state they share changes (a matrix, a material,
 a cull mode, a program, a mirror's reflection) are made as one
-``glMultiDrawElementsBaseVertex`` call. Everything else draws as before. A
+multi-draw call (:func:`OpenGLContext.render.draws.multi_draw_elements`, one range and base vertex for each mesh): one call on desktop GL and a loop of draws on ES 3. A pool needs the ``base_vertex`` capability. Everything else draws as before. A
 pooled mesh drawn instanced is drawn from buffers of its own.
+
+.. _shape-state:
+
+Shape State
+-----------
+
+What a frame asks of each shape does not change from frame to frame: the batch it joins, its sort key,
+whether it draws at all, the point its geometry is placed from, whether its material transmits or scatters
+light, whether it casts a shadow. :mod:`OpenGLContext.passes.shapestate` works these out once and keeps them
+in a ``ShapeState`` on the shape's holder in vrml's cache. The holder is cleared when any field of the shape,
+of its geometry, its appearance or any node those hold is set (one connection to each node, to every signal
+it sends), and the next read makes the state again. ``state_of(shape)`` is a dictionary lookup while nothing
+has been set.
+
+The answers also depend on what no node's field says: the quality and lighting choices
+(:func:`OpenGLContext.passes.quality.use`, :func:`OpenGLContext.lighting.use`), the coordinates something
+deforms and the appearance of a mesh that carries its own. Each calls ``environment_changed()`` when it
+changes, and every state is made again on its next read. A prototype instance whose file is read, and an
+image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the state asks again, on each
+read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
+may answer differently: equal values at two moments mean the states held are the same.
+
+Four things in a frame use it:
+
+- The instance grouping. ``FlatPass.classifier()`` answers a shape's batch key and whether it can be drawn
+  instanced from its state, under the class of pass that asks. ``build_instance_groups`` given a ``GroupMemo``
+  keeps the layout of the grouping, the group objects and what is worked out about a group once (its material
+  table and the packed array of its material blocks, the optional parts of the lit program its members need),
+  and answers the same groups again while the shapes, their states, the instance minimum, the winding of each
+  record and the scope of each record are the same. A state that moved for another shape's sake finds the
+  states of this one unchanged and keeps the grouping.
+- The walk of the scene. Each renderable path keeps its entry (matrices, volume, corners, drawing) while its
+  matrix is the object the transform cache handed over before, its state is the one it was made from and its
+  volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
+  matrix holder no longer holds that matrix, and a path whose entry is made again every frame (an instanced
+  shape, a geometry drawn from an origin of its own), is asked again, and the paths are compared by identity of
+  two lists. Any state or bounding volume that is cleared, any field set on a box volume, a material changed
+  in place (``factorsChanged()``) and a material block invalidated move ``generation()``, and the next walk
+  asks every path once. A scene where one shape moved makes one entry again, and a scene where nothing moved
+  answers the table of the frame before.
+- The sort key. A shape that is opaque and draws no texture of its own has one key, ``PLAIN_SORT_KEY``,
+  held by its state. A blended or soft-edged shape with no texture of its own has a key made from its fields
+  and the view alone (``BY_VIEW``). The walk holds either, and ``renderSet`` asks a node for a key only where
+  it declares a set of placements or its key reads a texture a pass has uploaded.
+- The shadow pass. Whether a shape casts a shadow, and the casters and caster pool built from them, are read
+  from states and kept with the walk (:doc:`shadows`).
+
+The WebGPU pass reads the same state for the shapes it prepares: the fields its own per-shape record (mesh,
+material block bytes, textures and the key its draws batch under) is made from are watched through the same
+``watch`` function, and whether a shape draws and casts a shadow are the state's answers. What stays the
+WebGPU pass's own is what names a device resource.
 
 .. _srgb-output:
 
@@ -525,6 +580,139 @@ A pass reads ``record[5]``, and these hooks take the node rather than a path:
 that needs the route rather than its end node, such as a stable pick id or a
 world transform.
 
+What a frame keeps
+~~~~~~~~~~~~~~~~~~
+
+``renderSet`` answers a ``RenderSet``, the list of records with what the walk knew about them. The same
+set is answered again while the walk table, the view matrix, the frustum planes, the layer mask, the
+projection and the viewport are the ones it was made for, and while every record's key is held by its
+state. The last six sets are kept, one for each view a frame draws: the viewer's view and a mirror's each
+find the set the frame before made for them. Together they keep at most 20,000 records (``RECORD_MEMO_ROWS``), so
+a moving camera over a large scene keeps the sets of a frame or two. A frame with a moved camera makes a new set from
+the walk's columns: the frustum test reads each box placed in world space (``frustum.place_boxes``, kept with the
+table) and tests it against the six planes in one product (``frustum.placed_boxes_outside``), and the keys are read
+from the table. A camera that moves and leaves the frustum keeping the same paths of the same walk, under the same
+layer mask, projection and viewport, makes its records from the frame before's keys, columns, sort order and walk rows
+(``FlatPass._layoutMemo``, one layout for each view, found by its mask, projection and viewport) and computes the
+modelviews, as one product over the kept world matrices, and the depths. A set holds its modelviews as one array
+(``RenderSet.stack``, row ``i`` the matrix of record ``i``): the windings, each instance group's matrices and the
+depths are read from it, and no list of per-record rows is stacked. A set holds
+what the stages after it work out from the records alone (``RenderSet.derive``, ``shapestate.derived``):
+the shapes that transmit or scatter, the opaque draw order and the nodes and windings the instance grouping
+is made from, and the camera-visible casters of the shadow pass with their points. The opaque order is one
+``numpy.lexsort`` of the walk's appearance groups, each record's depth and whether its appearance sets its
+own blend or depth state, and is the order ``opaqueDrawOrder`` makes. The ranks of the groups, programs and
+states are kept (``FlatPass._orderMemo``) while the records' rows and blended flags are those of the frame before,
+so a frame with a moved camera works out the depths and the sort. Transmission and scattering are
+asked of the walk first: while no shape of it transmits or scatters, the answer is empty.
+
+The shape records stages read are plain tuples and are shared between frames while the set is held, so a
+stage does not change one.
+
+Other per-frame work that is kept:
+
+- ``instance_matrices`` stacks the matrices of records whose nodes stand for no placement set in one call,
+  and a pass answers ``instance_counts`` for them without asking each record.
+- The overlay measures its font and lays out its layers only while a HUD layer is visible or a screen is
+  open (``ScreenMixin.overlayShown``); the first frame builds the font atlas.
+- The walk holds whether each path's shape casts a shadow, so the camera-visible casters of a record set are read
+  from a column, and an ``InstanceGroup`` keeps its members' stacked world matrices, which each cascade places them from.
+- ``OPENGLCONTEXT_INSTANCING`` is read once, as the other start-up switches are.
+- The key of a blended shape holds the window depth of its origin, from its world matrix and the projection. The
+  walk keeps these keys for the projection and viewport they were made for, so a camera that moves asks no shape
+  for its key.
+- The blended shapes of a frame draw from one ``DrawRecords`` made for the run, as the opaque shapes do, and a text
+  reads its size on screen from the same records: ``pillowtext.pixels_per_unit_stack`` is one product for every row
+  (``pillowtext.pixels_per_unit`` answers one matrix).
+
+.. _shape-records:
+
+Shape records
+~~~~~~~~~~~~~
+
+An opaque shape that is one mesh is drawn from a record (:mod:`OpenGLContext.passes.shapedraw`) instead of
+through ``Shape.Render``. The record holds what the lit pass sets and draws for the shape: the material and
+its block, the texture mapping, the alpha mode and cutoff, the fill style, the maps on their texture units, and
+the mesh at each level of detail with its vertex array and draw call. It is kept in the context's cache
+(``shapedraw.DRAW_KEY``) beside the shape's state, and is made again when a field of a node the shape reaches is
+set, when the environment changes (``shapestate.environment_changed``) and, while a texture it needs has not
+loaded, at each read.
+
+A draw from a record compares with what the program holds from the draw before and makes a call for each
+difference: the program (the variant the shape needs), the uniforms that differ (one ``DrawState`` object
+stands for each distinct set of values, compared with ``is``), the material block, the maps whose texture
+differs on their unit, the vertex array, the cull state, the model-view and normal matrices (rows of the run's
+``DrawRecords``), and the draw. Shapes that differ only in their material block cost one block bind each, and
+the level of detail of the quadrics in a run is worked out in one NumPy call from the records' matrices.
+
+The shapes drawn this way are those whose geometry says it is one draw of a mesh (``meshDraw(mode)``:
+``PBRMesh``, the nodes that draw through ``MeshDrawn`` and ``LevelledMesh``, and the swept geometry), with no
+texture layers, generated texture coordinates, wave or skin, and whose appearance brings no program and
+names no blend or depth mode, in a frame with nothing to say for each shape: no picking, zones, scoped lights,
+local fog, clip planes, baked light grid, views drawn together or tessellated patches,
+and time left in the frame's upload budget. Every other shape, and every shape of a frame that has any of
+those, is drawn through ``Shape.Render``. The first shape each lit program draws in a run is set up as a
+shape through ``Shape.Render`` is, which leaves the program holding what a frame with nothing per shape needs
+of it.
+
+A frame with planar reflections (a mirror, water) draws its shapes from records too, in the viewer's view and in each
+mirror view. A shape that reads a reflection (the mirror itself, ``ReflectionsMixin.reflectionLookupOf``) is drawn through
+``Shape.Render``, which sets the lookup it reads. Before each shape drawn from a record the pass sets none where a mirror
+drawn before it left one set.
+
+A shape whose geometry draws itself and that has no record of its own is set up from its record (``ShapeDrawMixin.configure_look``) and then
+draws through its geometry.
+
+A point set and a line set draw from a record of their own (:mod:`OpenGLContext.passes.selfdraw`), which the geometry makes
+(``ownDraw(shape, mode, draw)``) and the shape's record keeps, so it is made again when a field of a node the shape reaches is set.
+The record is held by the shape's entry in the context's cache and does not hold the shape, so a tile of shapes that leaves the scene is freed with its cache entries.
+It holds the program (the point program for points with colours, the line program for lines with colours, the wide-line
+program where the appearance's ``LineProperties`` widen or dash the lines, the unlit program for the rest), the uniforms
+of the point size and colour as one ``OwnState`` object for each distinct set of values, the vertex array and the draw
+call. A draw binds the program where it is not bound, sets the uniforms where the program was left in another state,
+writes the model-view row of the run's ``DrawRecords``, binds the vertex array and draws. Point sizes set by the
+vertex shader, and the blend that points are drawn with in the opaque run, are entered once for a run of
+point draws and left when a draw of another kind follows. The lit program is bound again when a mesh follows or the run
+ends. Blended point and line sets draw this way in the blended run as well. The vertex buffers of both are kept for
+each context in its cache and uploaded again, into the same buffer, only when the coordinate, colour or index fields change.
+
+A text of the ``texture`` font draws from a record of the same kind (:mod:`OpenGLContext.passes.textdraw`) through the lit
+program, in the blended run. Its draw sets the program up from the shape's look with the alpha mode blended and the atlas page
+as the only map, binds the page where the unit does not hold it, binds the vertex array of the page's quads and draws. The
+material's own maps are set up again when a draw that is not text follows or the run ends. :doc:`text` describes the layout the record keeps.
+
+``ContextDefinition.shapeRecords`` (``OPENGLCONTEXT_SHAPE_RECORDS``, on by default) switches it off; the picture is the same
+either way. The opaque shapes that instancing leaves alone are ordered by program from the walk's columns, and
+that order is kept with the record set.
+
+.. _material-pool:
+
+Material pool
+~~~~~~~~~~~~~
+
+The factors of a material (colour, metal and roughness, the extension factors) are one record of 56 words, which the lit
+program reads from the uniform block ``MaterialBlock`` at binding 1, an array of 73 records. By default each material has a
+buffer of its own, which a draw binds, and a draw that is not instanced reads element 0.
+
+With ``ContextDefinition.materialPool`` (``OPENGLCONTEXT_MATERIAL_POOL``, off by default) the records of every material in
+a context are the rows of the pages of a pool (:mod:`OpenGLContext.passes.materialpool`). A page is one uniform buffer of 73
+records with a NumPy copy beside it. A material holds a ``Slot``, a page and a row, from its first draw. A draw binds the
+slot's page where the program does not hold it and sets the integer uniform ``materialIndex`` to the row, which the vertex
+stage hands to the fragment stage as ``vMaterialIndex``; an instanced draw reads the row from its per-instance attribute as
+before. A run of shapes with materials of their own binds one buffer for each 73 materials.
+
+A material edit (a field set, ``factorVersion`` moved, or ``invalidate_material_ubo``) writes the packed block into the
+slot's row of the copy and marks the page's span of changed rows; the next draw that uses the page uploads that span in one
+``glBufferSubData``, and a page with no changed row uploads nothing. A slot is given back to the pool when its material is
+collected or the context is lost, and the next material takes the lowest free row, so the pool holds as many pages as the most
+materials alive at once need. A lost context deletes the pages.
+
+Measured on a Radeon 8060S (radeonsi), 1280 by 720, 500 spheres of meshes of their own with a material each, instancing off:
+the pool makes 7 buffer binds a frame in place of 500, and the frame costs 0.15 to 0.3 ms more CPU and 0.1 to 0.2 ms more
+GPU wait than binding a buffer for each, because a uniform set for each draw costs what a buffer bind does. A scene of 100 texts
+with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
+where a buffer bind costs more than a uniform set.
+
 .. _pass-resources:
 
 A pass's GL objects
@@ -557,19 +745,33 @@ attribute, logging a failure rather than raising it.
 GL state a draw changes
 -----------------------
 
-A draw that switches blending on, binds its own framebuffer, uses its own
+A draw that switches blending on, draws into a target of its own, uses its own
 program or narrows the scissor puts each back when it is done, whether it
 finishes or raises part way. Left behind, a scissor clips the next view, an
 offscreen framebuffer takes the next frame and a reversed cull face turns the
-next pass inside out. ``passes.glstate`` does this with context managers, each
-of which sets the state on entry and restores what was there before in a
-``finally``:
+next pass inside out.
+
+Depth, blending, culling, colour writes and stencil are pipeline state
+(:ref:`pipeline-state`). ``render.state.cache().scoped(state)`` applies a
+``PipelineState`` for a block and applies the previous one after it in a
+``finally``, from what the cache keeps and with no query of the context. A pass
+reaches the cache as ``self.pipeline``, and a geometry node through
+``passes.instancing.set_cull_state(mode, enabled, front_face)``. A frame starts with
+``self.pipeline.forget()`` and ``apply(FRAME_STATE)``, so nothing an earlier frame left
+behind reaches it.
+
+A draw into a render target begins a pass on it (:ref:`render-targets`) and the pass
+puts the framebuffer binding and viewport back as it ends, from what the state cache
+keeps.
+
+``passes.glstate`` holds the managers for the rest of what is not pipeline state, each of
+which sets the state on entry and restores what was there before in a ``finally``:
 
 .. code-block:: python
 
    from OpenGLContext.passes import glstate
 
-   with glstate.enabled(GL_BLEND), glstate.bound_framebuffer(target):
+   with glstate.program(name), glstate.scissor(x, y, width, height):
        draw()
 
 .. list-table::
@@ -578,33 +780,22 @@ of which sets the state on entry and restores what was there before in a
 
    * - Manager
      - For the block
-   * - ``enabled(*caps)``, ``disabled(*caps)``, ``switched(enable=, disable=)``
-     - Capabilities on or off; each is put back as it was.
-   * - ``bound_framebuffer(fbo, target=GL_FRAMEBUFFER, restore=None)``
-     - A framebuffer bound. ``GL_FRAMEBUFFER`` binds the draw and read targets
-       and puts both back.
    * - ``program(name, restore=None)``
      - A program in use.
    * - ``scissor(x, y, width, height)``
      - Drawing clipped to a rectangle; the test and the box are put back.
-   * - ``cull_face(mode)``
-     - The face culled.
 
-What was there before is asked of GL on entry. A draw issued once per node
+What was there before is asked of the backend on entry. A draw issued once per node
 that already knows it, from the pass's own record of the bound program say,
-passes ``restore=`` to keep the query off its path.
-``glstate.frame_baseline(enable=, disable=, cull_face=, framebuffer=)`` sets
-the state a frame or a pass starts from outright, so nothing an earlier frame
-left behind reaches it. The ``OGC151`` rule of :doc:`openglcontext-checks
-<checks>` holds the engine's draw code to these managers or a
-``try``/``finally``.
+passes ``restore=`` to keep the query off its path. The ``OGC151`` rule of
+:doc:`openglcontext-checks <checks>` holds the engine's draw code to these
+managers, a pipeline state scope or a ``try``/``finally``.
 
-In the compatibility profile, ``glstate.load_matrix(matrix)`` and
-``glstate.multiply_matrix(matrix)`` set the fixed-function matrix through
-``glLoadMatrixd`` and ``glMultMatrixd`` for a float64 matrix, and through
-``glLoadMatrixf`` and ``glMultMatrixf`` for a float32 one. Path and modelview
-matrices are float64, so they reach GL without a copy, and a program that sets
-PyOpenGL's ``ERROR_ON_COPY`` runs.
+In the compatibility profile, ``mode.compat.load_matrix(matrix)`` and
+``mode.compat.mult_matrix(matrix)`` (:ref:`render-compat`) set the fixed-function matrix in the
+precision the array has: a float64 matrix by ``glLoadMatrixd`` and ``glMultMatrixd``, a float32 one
+by ``glLoadMatrixf`` and ``glMultMatrixf``. Path and modelview matrices are float64, so they reach
+GL without a copy, and a program that sets PyOpenGL's ``ERROR_ON_COPY`` runs.
 
 .. _passes:
 
@@ -631,8 +822,8 @@ divide the work:
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped
   when the frame ends (see above).
-- ``glstate.py`` -- context managers that set GL state for a block and put it
-  back (see :ref:`gl-state`).
+- ``glstate.py`` - context managers for the framebuffer binding, the program and
+  the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see
   :ref:`pass-resources`).
 - ``shaderpass.py`` -- ``VRML97ShaderProgram``, which compiles the
@@ -660,7 +851,9 @@ divide the work:
 - ``transmission.py`` -- the backdrop capture for glass
   (``KHR_materials_transmission``).
 - ``volumepass.py`` -- the opaque depth copy, the X3D volume programs and
-  their draw. See :ref:`x3d-volume-rendering`.
+  their draw. See :ref:`x3d-volume-rendering`. ``volumemath.py`` holds what
+  the GL and WebGPU passes share of the march (the box, the constants and the
+  members of the block), and ``volumewgsl.py`` generates the WGSL of a plan.
 - ``instancing.py`` -- collapsing repeated shapes into one draw. See
   :doc:`Instanced Geometry <instancing>`.
 - ``shaderfeatures.py``, ``variantdraw.py`` -- which optional parts of the lit

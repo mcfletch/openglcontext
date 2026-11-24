@@ -15,9 +15,9 @@ import ast
 import os
 
 import pytest
-from OpenGL import _dispatch
+from OpenGL import _dispatch, dispatch
 
-from OpenGLContext import context as context_module, contextresources
+from OpenGLContext import backends, context as context_module, contextresources
 from OpenGLContext.testing.glcontext import gl_available
 from OpenGLContext.windowsystem.base import WindowSystem
 
@@ -303,6 +303,8 @@ class TestAFailedConstructionGivesTheWindowBack:
 class _AnyContext:
     """Any object the contract is called against; it records its own handle."""
 
+    backend = backends.for_api('gl')
+
 
 class TestTheContractIsStatedOnce:
     """A new window system should inherit the contract rather than have to
@@ -326,7 +328,7 @@ class TestTheContractIsStatedOnce:
         told = []
         monkeypatch.setattr(contextresources, 'context_lost', lambda: None)
         monkeypatch.setattr(
-            _dispatch, 'forget_context', lambda handle: told.append(handle)
+            dispatch, 'forget_context', lambda handle: told.append(handle)
         )
         context_module.Context.releaseContextResources(_AnyContext(), handle=0xC0FFEE)
         assert told == [0xC0FFEE]
@@ -334,7 +336,7 @@ class TestTheContractIsStatedOnce:
     def test_binding_tells_pyopengl(self, monkeypatch):
         told = []
         monkeypatch.setattr(
-            _dispatch, 'make_current', lambda handle: told.append(handle)
+            dispatch, 'make_current', lambda handle: told.append(handle)
         )
         context_module.Context.bindContextResources(_AnyContext(), handle=0xBEEF)
         assert told == [0xBEEF]

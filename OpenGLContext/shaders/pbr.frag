@@ -143,7 +143,7 @@ layout(std140) uniform MaterialBlock {
     Material materials[MAX_INSTANCE_MATERIALS];
 };
 
-flat in uint vMaterialIndex;   // per-instance material index (0 when not instancing)
+flat in uint vMaterialIndex;   // the record of the material array this draw reads
 // The active material is copied ONCE from the UBO into this global at the top of
 // main(), so the ~20 factor reads below hit a register copy rather than repeating
 // a (dynamically-indexed) UBO fetch per access -- the latter measurably slowed the
@@ -258,8 +258,10 @@ const mat3 XYZ_TO_REC709 = mat3(
     -1.5371385,  1.8760108, -0.2040259,
     -0.4985314,  0.0415560,  1.0572252);
 
-float irF0FromIor(float t, float i) { return pow((t - i) / (t + i), 2.0); }
-vec3  irF0FromIor(vec3 t, float i)  { return pow((t - i) / (t + i), vec3(2.0)); }
+// Squared, not pow(x, 2.0): a film or base index below the next layer's makes the ratio negative, which
+// pow leaves undefined and a GPU answers with NaN.
+float irF0FromIor(float t, float i) { float r = (t - i) / (t + i); return r * r; }
+vec3  irF0FromIor(vec3 t, float i)  { vec3 r = (t - vec3(i)) / (t + vec3(i)); return r * r; }
 vec3  irIorFromF0(vec3 f) { vec3 s = sqrt(f); return (1.0 + s) / (1.0 - s); }
 float irSchlick(float f0, float vh) { return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); }
 vec3  irSchlick(vec3 f0, float vh)  { return f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); }
@@ -336,8 +338,8 @@ uniform float alphaCutoff;         // the appearance's, for MASK
 uniform bool hdrOutput;
 // A VRML97 or X3D document (OpenGLContext.passes.tonemapping): a Material and
 // an unlit appearance take the exposure and the tone curve, as X_ITE draws
-// them, and are lit in sRGB unless colorSpace is linear.
-uniform bool documentDisplay;
+// them, and are lit in sRGB unless colorSpace is linear (DisplayBlock).
+#include "_tonemap_inc.glsl"
 // The shading (OpenGLContext.passes.shading): flat lights each face with its
 // own normal; Gouraud lights a document's Material without its textures and
 // multiplies the result by its main texture (19775-1, 17.2.2.7).
@@ -578,7 +580,7 @@ vec4 layerTexture2D(int slot, vec2 uv) { return slotTexture(slot, uv); }
 #include "_texgen_inc.glsl"
 #include "_layers_inc.glsl"
 
-uniform float exposure;           // camera exposure multiplier (default 1.0)
+uniform float cameraExposure;     // camera exposure multiplier (default 1.0): the light meter's times the display's
 
 // The mirrored scene at this fragment, with alpha 0 where there was nothing
 // to mirror or the fragment falls outside the tile. The lookup is pushed by
@@ -614,7 +616,7 @@ vec3 planarReflected(vec3 probe, vec3 N, float rough) {
     vec4 mirrored = planarSample(N, rough);
     // The atlas holds colour already multiplied by the camera's exposure,
     // which the term this replaces has yet to be.
-    return planarReflectance * mix(probe, mirrored.rgb / max(exposure, 1e-6), mirrored.a);
+    return planarReflectance * mix(probe, mirrored.rgb / max(cameraExposure, 1e-6), mirrored.a);
 #else
     return probe;
 #endif
@@ -796,7 +798,7 @@ vec3 displayed(vec3 color) {
 // written out: in a document, times exposure and through the tone curve as
 // X_ITE draws one (documentDisplay); elsewhere as it is.
 vec3 displayedX3D(vec3 color) {
-    return finished(documentDisplay ? color * exposure : color, documentDisplay);
+    return finished(documentDisplay ? color * cameraExposure : color, documentDisplay);
 }
 
 // `N` turned by the material's tangent-space normal map, where it has one
@@ -845,10 +847,10 @@ void shadeFragment() {
         fragObjectId = encodeObjectId(effectiveObjectId());
         return;
     }
-    // Fetch this fragment's material ONCE: the per-instance index when instancing,
-    // else element 0 (the single bound material). All factor reads below use the
-    // register copy _M, not repeated UBO fetches.
-    _M = materials[instancingEnabled ? vMaterialIndex : 0u];
+    // Fetch this fragment's material ONCE: the record the vertex stage named, from the
+    // per-instance attribute when instancing and from the materialIndex uniform else.
+    // All factor reads below use the register copy _M, not repeated UBO fetches.
+    _M = materials[vMaterialIndex];
     // A physical material is lit in linear light unless the colour space is
     // sRGB; a document's Material and unlit appearance, whose colours are
     // display values, only where it is linear.
@@ -1040,7 +1042,7 @@ void shadeFragment() {
     if (hasPlanarReflection && planarReplace) {
         vec3 Rs = normalize(mat3(eyeToWorld) * reflect(-V, N));
         vec3 sky = envRadiance(Rs, 0.0);
-        fragColor = vec4(displayed(planarReflected(sky, N, 0.0) * exposure), alpha);
+        fragColor = vec4(displayed(planarReflected(sky, N, 0.0) * cameraExposure), alpha);
         fragObjectId = encodeObjectId(effectiveObjectId());
         return;
     }
@@ -1528,7 +1530,7 @@ void shadeFragment() {
     // KHR_lights_punctual lights (candela/lux, values in the hundreds/thousands)
     // set it from a light-meter reading so they don't clip to white -- the same
     // job a real camera's aperture/ISO does. See gltf_view exposure handling.
-    color *= exposure;
+    color *= cameraExposure;
 
     color = displayed(color);
     fragColor = vec4(color, alpha);

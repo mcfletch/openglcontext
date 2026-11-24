@@ -75,6 +75,59 @@ def _resolve_includes(src: str, seen: set) -> str:
     return '\n'.join(out)
 
 
+def wgsl_label(*names: str) -> str:
+    """What names the module :func:`wgsl_source` joins from ``names`` in a compile error: each file and the line it starts at.
+
+    A line number in a compile error is a line of the joined text, and this says which file that line is in.
+    """
+    at, found = 1, []
+    for name in names:
+        found.append('%s line %d' % (name, at))
+        at += wgsl_source(name).count('\n') + 1
+    return ', '.join(found)
+
+
+def wgsl_source(*names: str) -> str:
+    """The WGSL of the files ``names`` in the shader directory, joined into one module.
+
+    WGSL has no include; a module is the text of its files, and a declaration is visible in
+    the whole of it whatever its place.
+    """
+    parts = []
+    for name in names:
+        with open(os.path.join(SHADER_DIR, name), encoding='utf-8') as handle:
+            parts.append(handle.read())
+    return '\n'.join(parts)
+
+
+_CONDITION = re.compile(r'\s*// #(if|else|endif)\b\s*(\w+)?\s*(?:==\s*(\d+))?\s*$')
+
+
+def conditioned(text: str, values: dict[str, int]) -> str:
+    """``text`` with the lines between ``// #if NAME`` (or ``NAME == n``) and ``// #endif`` kept where the condition holds in ``values``.
+
+    A directive and a line of a branch not taken become empty lines, so a line keeps its number
+    and a compile error's line number is the number in the file.
+    """
+    kept: list[str] = []
+    live = [True]
+    for line in text.split('\n'):
+        found = _CONDITION.fullmatch(line)
+        if found is None:
+            kept.append(line if all(live) else '')
+            continue
+        kept.append('')
+        word, name, number = found.groups()
+        if word == 'if':
+            held = values[name] == int(number) if number is not None else bool(values[name])
+            live.append(held)
+        elif word == 'else':
+            live[-1] = not live[-1]
+        else:
+            live.pop()
+    return '\n'.join(kept)
+
+
 def resolve_includes(src: str) -> str:
     """``src``, a shader's text held in Python, with its ``#include`` lines spliced in"""
     return _resolve_includes(src, set())
@@ -369,7 +422,6 @@ def geometry_stage_source(vertex_source: str, views: int,
         '#include "_multiview_inc.glsl"',
         'layout(triangles, invocations = %d) in;' % int(views),
         'layout(triangle_strip, max_vertices = 3) out;',
-        'uniform uint viewMask;',
     ]
     for output in outputs:
         qualifiers = output.qualifiers + ' ' if output.qualifiers else ''

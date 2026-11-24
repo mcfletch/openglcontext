@@ -19,7 +19,7 @@ def _prepared(monkeypatch, failing_labels):
     sp._compiled = False  # noqa: SLF001 a program made with __new__ has its compile step replaced
     sp._ok = False  # noqa: SLF001 a program made with __new__ has its compile step replaced
     monkeypatch.setattr(shaderpass, 'resolve_shadow_config', lambda: (0, False))
-    monkeypatch.setattr(shaderpass, 'glUseProgram', lambda *_a, **_k: None, raising=False)
+    monkeypatch.setattr(shaderpass.programs, 'use_program', lambda *_a, **_k: None)
     sp.init_shadow_samplers = lambda: None
 
     def fake_compile_one(label, *_a, **_k):

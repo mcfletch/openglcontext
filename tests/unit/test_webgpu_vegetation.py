@@ -1,0 +1,144 @@
+"""Vegetation on WebGPU: the cull that keeps the instances in view, the slots a node's draws of one frame use, and a set that changes."""
+import numpy as np
+import pytest
+
+from OpenGLContext.scenegraph import basenodes
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_layer_scenes as scenes
+
+SIZE = (64, 64)
+
+
+@pytest.fixture(autouse=True)
+def webgpu_is_available():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+
+
+def drawer_of(context, geometry):
+    return context.drawingPass()._drawers[geometry]
+
+
+def kept(device, slot, parts=1):
+    """The instance count each part of ``slot``'s command holds, after the frame has run."""
+    data = bytes(device.wgpu.queue.read_buffer(slot.command.wgpu, 0, 20 * parts))
+    return np.frombuffer(data, np.uint32).reshape(parts, 5)[:, 1].tolist()
+
+
+def scene(node, **view):
+    return [scenes.seen_from(**view), scenes.sun(), scenes.floor(), node]
+
+
+class TestTheCull:
+    def test_the_cards_in_view_are_counted_and_the_rest_are_not(self):
+        shape = scenes.cards(count=400)
+        node = shape.geometry
+        with scene_context(scene(shape, field=0.3, pitch=-0.15), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            drawn_image(context)
+            drawer = drawer_of(context, node)
+            device = context.windowsystem.device
+            (rows, _parts), = drawer.sets()
+            counted = kept(device, rows._slots[0])[0]
+        assert 0 < counted < 400
+
+    def test_a_disc_keeps_the_cards_inside_it(self):
+        shape = scenes.cards(count=400)
+        node = shape.geometry
+        node.disc = (2.0, -1.0, 4.0)
+        with scene_context(scene(shape, field=2.0, pitch=-0.5), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            drawer = drawer_of(context, node)
+            device = context.windowsystem.device
+            (rows, _parts), = drawer.sets()
+            counted = kept(device, rows._slots[0])[0]
+        inside = np.hypot(node.pos[:, 0] - 2.0, node.pos[:, 2] + 1.0) - 0.5 * node.width * node.scales <= 4.0
+        assert counted <= int(inside.sum())
+        assert counted > 0
+
+    def test_a_node_that_is_not_culled_draws_the_whole_set_from_the_staged_buffer(self):
+        shape = scenes.cards(count=50, cull=False)
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            image = drawn_image(context)
+            (rows, _parts), = drawer_of(context, shape.geometry).sets()
+        assert image.any()
+        assert rows._slots == []
+
+    def test_every_part_of_a_command_counts_the_same_instances(self):
+        shape = scenes.trees(count=12)
+        with scene_context(scene(shape, position=(0, 5.0, 14.0), pitch=-0.3), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            (rows, parts), = drawer_of(context, shape.geometry).sets()
+            device = context.windowsystem.device
+            counts = kept(device, rows._slots[0], parts=2)
+        assert len(parts) == 2
+        assert counts[0] == counts[1] > 0
+
+
+class TestTheSlotsOfAFrame:
+    def test_a_node_drawn_for_a_shadow_map_has_a_slot_for_each_draw(self):
+        shape = scenes.trees(count=12)
+        light = basenodes.DirectionalLight(direction=(-0.6, -1, -0.3), intensity=1.0, shadows=True)
+        children = [scenes.seen_from(position=(0, 7.0, 12.0), pitch=-0.5), light, scenes.floor(), shape]
+        with scene_context(children, size=SIZE, api='webgpu', ibl='off', shadowCascades=2) as context:
+            drawn_image(context)
+            (rows, _parts), = drawer_of(context, shape.geometry).sets()
+        assert len(rows._slots) >= 3
+
+    def test_the_next_frame_uses_the_slots_again(self):
+        shape = scenes.cards(count=50)
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            (rows, _parts), = drawer_of(context, shape.geometry).sets()
+            made = len(rows._slots)
+            for _ in range(3):
+                drawn_image(context)
+        assert len(rows._slots) == made == 1
+
+
+class TestASetThatChanges:
+    def test_new_instances_are_drawn_from_the_next_frame(self):
+        shape = scenes.cards(count=50)
+        node = shape.geometry
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            first = drawn_image(context)
+            node.update_instances(node.pos[:5], node.yaws[:5], node.scales[:5])
+            second = drawn_image(context)
+        assert first.astype(int).sum() > second.astype(int).sum()
+        assert (first != second).any()
+
+    def test_a_set_emptied_draws_no_cards(self):
+        shape = scenes.cards(count=50)
+        node = shape.geometry
+        empty = np.zeros((0, 3), np.float32)
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            drawn_image(context)
+            node.update_instances(empty, empty[:, 0], empty[:, 0])
+            image = drawn_image(context)
+            bare = scene_image_without(scene(scenes.cards(count=0)))
+        assert (image == bare).all()
+
+    def test_a_node_that_is_switched_off_is_not_drawn(self):
+        shape = scenes.cards(count=50)
+        shape.geometry.drawn = False
+        with scene_context(scene(shape), size=SIZE, api='webgpu', ibl='off') as context:
+            image = drawn_image(context)
+        assert (image == scene_image_without(scene(scenes.cards(count=0)))).all()
+
+    def test_the_trees_staged_again_replace_those_drawn(self):
+        shape = scenes.trees(count=20)
+        node = shape.geometry
+        with scene_context(scene(shape, position=(0, 5.0, 14.0)), size=SIZE, api='webgpu', ibl='off') as context:
+            first = drawn_image(context)
+            node.update(100.0, 100.0, radius=5.0)
+            second = drawn_image(context)
+            bare = scene_image_without([scenes.seen_from(position=(0, 5.0, 14.0)), scenes.sun(), scenes.floor()])
+        assert (first != second).any()
+        assert (second == bare).all()
+
+
+def scene_image_without(children):
+    with scene_context(children, size=SIZE, api='webgpu', ibl='off') as context:
+        return drawn_image(context)

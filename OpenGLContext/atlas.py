@@ -5,14 +5,11 @@ import logging
 from collections.abc import Sequence
 from typing import Any, ClassVar, Optional
 
-from OpenGL.GL import (
-    GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_RGB, GL_RGBA,
-    glMatrixMode, GL_TEXTURE,GL_MODELVIEW,
-    glLoadMatrixd,
-    glGetIntegerv,GL_MAX_TEXTURE_SIZE,
-)
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 from OpenGLContext.arrays import zeros, array, dot, ArrayType
 from OpenGLContext import texture
+from OpenGLContext.render.capabilities import RenderCapabilities
 from vrml.vrml97 import transformmatrix
 __all__ = ('AtlasError','Atlas','Map','AtlasManager')
 
@@ -143,7 +140,8 @@ class Atlas( object ):
     def render( self ) -> texture.Texture:
         """Render this texture to the context"""
         if self.texture is None:
-            format = [0, GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_RGB, GL_RGBA ][self.components]
+            format = [0, texture.ImageLayout.LUMINANCE, texture.ImageLayout.LUMINANCE_ALPHA,
+                      texture.ImageLayout.RGB, texture.ImageLayout.RGBA ][self.components]
             self.texture = texture.Texture(format=format)
             x,y,d = self.size()
             self.texture.store( 
@@ -257,9 +255,10 @@ class Map( object ):
         """Enable/call our texture"""
         self.atlas.render()
         # should also load our texture-transform matrix.
-        glMatrixMode( GL_TEXTURE )
-        glLoadMatrixd( self.matrix() )
-        glMatrixMode( GL_MODELVIEW )
+        compat = render_compat.current()
+        compat.matrix_mode( MatrixStack.TEXTURE )
+        compat.load_matrix( self.matrix() )
+        compat.matrix_mode( MatrixStack.MODELVIEW )
 
 class AtlasManager( object ):
     """Collection of atlases within the renderer"""
@@ -269,10 +268,10 @@ class AtlasManager( object ):
         self.max_size = max_size
         self.max_child_size = max_child_size
     FORMAT_MAPPING: ClassVar[dict[str, tuple[int, int]]] = {
-        'L':(1,GL_LUMINANCE), 
-        'LA':(2,GL_LUMINANCE_ALPHA),
-        'RGB':(3,GL_RGB),
-        'RGBA':(4,GL_RGBA),
+        'L':(1,texture.ImageLayout.LUMINANCE),
+        'LA':(2,texture.ImageLayout.LUMINANCE_ALPHA),
+        'RGB':(3,texture.ImageLayout.RGB),
+        'RGBA':(4,texture.ImageLayout.RGBA),
     }
     def formatToComponents( self, format: str ) -> int:
         """Convert PIL format to component count"""
@@ -304,6 +303,6 @@ class AtlasManager( object ):
         single-component texture or some similarly inappropriate
         value...
         """
-        self.max_size = min( int(glGetIntegerv(GL_MAX_TEXTURE_SIZE)),
+        self.max_size = min( int(RenderCapabilities.detect().limit('max_texture_size', self._MAX_MAX_SIZE) or self._MAX_MAX_SIZE),
                              self._MAX_MAX_SIZE )
         return self.max_size

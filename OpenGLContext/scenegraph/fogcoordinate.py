@@ -16,12 +16,8 @@ from __future__ import annotations
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_R32F, GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_BUFFER, glActiveTexture, glBindBuffer,
-    glBindTexture, glBufferData, glDeleteBuffers, glDeleteTextures, glGenBuffers,
-    glGenTextures, glTexBuffer,
-)
-
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferUsage, TextureFormat, TextureKind
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
@@ -49,18 +45,14 @@ def vertex_depths(depth: Any, sources: Optional[np.ndarray],
     return np.ascontiguousarray(values[np.minimum(points, len(values) - 1)])
 
 
-def _delete_texture(name: int) -> None:
-    glDeleteTextures(1, np.array([name], np.uint32))
-
-
-def _delete_buffer(name: int) -> None:
-    glDeleteBuffers(1, np.array([name], np.uint32))
+def _delete(held: Any) -> None:
+    held.delete()
 
 
 #: Each mesh's depth texture and its buffer in each context, deleted with the
 #: mesh or the context.
-_TEXTURES = contextresources.ContextNames('_fogDepthTextures', _delete_texture)
-_BUFFERS = contextresources.ContextNames('_fogDepthBuffers', _delete_buffer)
+_TEXTURES = contextresources.ContextNames('_fogDepthTextures', _delete)
+_BUFFERS = contextresources.ContextNames('_fogDepthBuffers', _delete)
 
 
 def bind_depths(owner: Any, depths: np.ndarray) -> bool:
@@ -76,15 +68,10 @@ def bind_depths(owner: Any, depths: np.ndarray) -> bool:
         return False
     texture = textures.get('depths')
     if texture is None:
-        buffer = buffers['depths'] = int(glGenBuffers(1))
-        glBindBuffer(GL_TEXTURE_BUFFER, buffer)
-        glBufferData(GL_TEXTURE_BUFFER, np.ascontiguousarray(depths, np.float32),
-                     GL_STATIC_DRAW)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
-        texture = textures['depths'] = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_BUFFER, texture)
-        glTexBuffer(GL_TEXTURE_BUFFER, GL_R32F, buffer)
-    glActiveTexture(GL_TEXTURE0 + FOG_DEPTH_UNIT)
-    glBindTexture(GL_TEXTURE_BUFFER, texture)
-    glActiveTexture(GL_TEXTURE0)
+        buffer = buffers['depths'] = resources.create_buffer(
+            BufferUsage.TEXEL, data=np.ascontiguousarray(depths, np.float32))
+        texture = textures['depths'] = resources.new_texture(TextureKind.TEXEL_BUFFER)
+        texture.attach_buffer(buffer, TextureFormat.R32_FLOAT)
+    texture.bind(FOG_DEPTH_UNIT)
+    resources.select_texture_unit(0)
     return True

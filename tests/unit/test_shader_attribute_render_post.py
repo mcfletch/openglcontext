@@ -22,8 +22,7 @@ class _Recorder:
 @pytest.fixture
 def attribute(monkeypatch):
     recorder = _Recorder()
-    monkeypatch.setattr(shaders, 'glDisableVertexAttribArray',
-                        recorder.disabled.append)
+    monkeypatch.setattr(shaders.resources, 'disable_attribute', recorder.disabled.append)
     node = ShaderAttribute(name='position', size=3, dataType='FLOAT')
     node.recorder = recorder
     return node

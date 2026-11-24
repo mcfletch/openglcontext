@@ -77,7 +77,7 @@ class TestShaderSource:
     def test_a_zone_can_switch_a_light_off_for_a_draw(self):
         from OpenGLContext.passes.shadersource import preprocess_shader  # noqa: PLC0415 kept with its use
         source = preprocess_shader('pbr.frag')
-        assert source.count('uniform int lightsOff;') == 1
+        assert len(re.findall(r'\bint\s+lightsOff;', source)) == 1
         # the PBR loop and the Phong one (_phong_inc.phongLights)
         assert len(re.findall(r'if \(\(lightsOff & \(1 << i\)\) != 0\) continue;', source)) == 2
 
@@ -99,10 +99,9 @@ class TestTheProgramAPI:
         program._set_uniform1i = lambda name, value, prog=None: calls.append((name, int(value)))  # noqa: ARG005 the signature of ShaderProgram._set_uniform1i
         program._get_location = lambda name, prog=None: {'zoneKind': 1, 'zoneToLocal': 2,  # noqa: ARG005 the signature of ShaderProgram._get_location
                                                          'zoneShape': 3, 'zoneLight': 4}[name]
-        monkeypatch.setattr(pbrpass, 'glUniform1iv', lambda loc, n, _v: calls.append(('1iv', loc, n)))
-        monkeypatch.setattr(pbrpass, 'glUniform4fv', lambda loc, n, _v: calls.append(('4fv', loc, n)))
-        monkeypatch.setattr(pbrpass, 'glUniformMatrix4fv',
-                            lambda loc, n, t, _v: calls.append(('m4', loc, n, t)))
+        monkeypatch.setattr(pbrpass, '_INT', lambda loc, value: calls.append(('1iv', loc, len(value))))
+        monkeypatch.setattr(pbrpass, '_VEC4', lambda loc, value: calls.append(('4fv', loc, len(value))))
+        monkeypatch.setattr(pbrpass, '_MAT4', lambda loc, value: calls.append(('m4', loc, len(value), False)))
         return program, calls
 
     def test_no_zones_uploads_one_integer(self, monkeypatch):
@@ -122,7 +121,10 @@ class TestTheProgramAPI:
         assert ('4fv', 3, MAX_ZONE_LAYERS) in calls and ('4fv', 4, MAX_ZONE_LAYERS) in calls
 
     def test_the_light_mask(self, monkeypatch):
+        from OpenGLContext.passes import frameblocks  # noqa: PLC0415 kept with its use
         program, calls = self._program(monkeypatch)
+        monkeypatch.setattr(frameblocks, 'set_lights_off',
+                            lambda mask, before=None: calls.append(('lightsOff', mask)))  # noqa: ARG005 the signature of frameblocks.set_lights_off
         program.set_lights_off(0b101)
         assert calls == [('lightsOff', 5)]
 
@@ -899,7 +901,9 @@ class CaptureProbe(ImageProbe):
 class CaptureTarget:
     """Where the faces go, and whether each stretch of them ended a whole cube."""
 
-    size, cube = 4, 1
+    size = 4
+    #: A cube texture object, of which the pass reads the GL name.
+    cube = type('Cube', (), {'id': 1})()
 
     def __init__(self):
         self.begun, self.ended = 0, []

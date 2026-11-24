@@ -227,14 +227,17 @@ class TestOptimizedColourPick:
 
     def test_framebuffer_restore_failure_does_not_break_the_pick(self, pick_context,
                                                                  monkeypatch):
-        # The finally-block guards the default-framebuffer rebind so a driver hiccup
-        # there cannot leak out of the pick. Force that rebind to raise and confirm
-        # the pick still resolved and the frame did not crash.
+        # The finally-block ends the pick pass again so a pass left open by a failure
+        # mid-loop cannot leak out of the pick. Force that second end to raise and
+        # confirm the pick still resolved and the frame did not crash.
+        real = selection.SelectionFBO.unbind
 
-        def boom(*_a, **_k):
-            raise RuntimeError("no current context")
+        def boom(self):
+            if self._pass is None:
+                raise RuntimeError("no current context")
+            real(self)
 
-        monkeypatch.setattr(selection, 'glBindFramebuffer', boom)
+        monkeypatch.setattr(selection.SelectionFBO, 'unbind', boom)
         target, children = _box_target()
         inst = pick_context(children)
         w, h = inst.getViewPort()

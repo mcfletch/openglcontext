@@ -5,19 +5,49 @@ No real GL context: the entry points the shared cull-state helper calls are
 monkeypatched to record calls.  The helper lives with the rest of the instanced
 draw state in :mod:`OpenGLContext.passes.instancing`, because a node asking for
 a winding and the pass remembering what GL has are two halves of one thing."""
+import types
+
 import numpy as np
 import pytest
+from OpenGL import GL
 
+from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.passes import instancing
+from OpenGLContext.render.device import CullMode, FrontFace
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
+
+
+class _Api:
+    """A binding that records the calls the state cache makes and holds no context: its constants are desktop GL's."""
+
+    def __init__(self, calls):
+        self._calls = calls
+
+    def __getattr__(self, name):
+        if name.startswith('gl'):
+            return lambda *args: self._calls.append((name, *args))
+        return getattr(GL, name)
+
+
+class _GLRec:
+    """The calls a state cache over a recording binding made."""
+
+    def __init__(self):
+        self.calls = []
+        self.cache = GLStateCache(_Api(self.calls))
+
+    def kinds(self, name):
+        return [call[1:] for call in self.calls if call[0] == name]
 
 
 class FakeMode:
     shader_mode = True
     shadow_pass = False
-    def __init__(self, matrix=None):
+
+    def __init__(self, matrix=None, rec=None):
         self.matrix = np.eye(4) if matrix is None else matrix
+        self.shader_program = types.SimpleNamespace(pipeline=(rec or _GLRec()).cache)
 
 
 def _mesh():
@@ -38,56 +68,47 @@ class TestWantsCull:
         assert _mesh()._wants_cull(mode) is False
 
 
-class _GLRec:
-    def __init__(self, monkeypatch):
-        self.calls = []
-        monkeypatch.setattr(instancing, 'glFrontFace',
-                            lambda v: self.calls.append(('front', v)))
-        monkeypatch.setattr(instancing, 'glEnable',
-                            lambda v: self.calls.append(('enable', v)))
-        monkeypatch.setattr(instancing, 'glDisable',
-                            lambda v: self.calls.append(('disable', v)))
-
-
 class TestStateChurn:
-    def test_repeated_same_state_issues_calls_once(self, monkeypatch):
-        rec = _GLRec(monkeypatch)
+    def test_repeated_same_state_issues_calls_once(self):
+        rec = _GLRec()
         m = _mesh()
-        mode = FakeMode()
+        mode = FakeMode(rec=rec)
         m._apply_draw_state(mode)
         n_after_first = len(rec.calls)
         m._apply_draw_state(mode)   # identical state -> no new GL calls (4.3)
         assert len(rec.calls) == n_after_first
         assert n_after_first > 0    # first call did set winding + cull
 
-    def test_winding_change_reissued(self, monkeypatch):
-        rec = _GLRec(monkeypatch)
+    def test_winding_change_reissued(self):
+        rec = _GLRec()
         m = _mesh()
-        mode = FakeMode()
+        mode = FakeMode(rec=rec)
         m._apply_draw_state(mode)                      # CCW (identity det>0)
         mirror = np.diag([-1.0, 1.0, 1.0, 1.0])        # det<0 -> CW
         mode.matrix = mirror
         m._apply_draw_state(mode)
-        fronts = [v for kind, v in rec.calls if kind == 'front']
+        fronts = rec.kinds('glFrontFace')
         assert len(fronts) == 2 and fronts[0] != fronts[1]
 
-    def test_reset_restores_ccw_and_clears_tracking(self, monkeypatch):
-        rec = _GLRec(monkeypatch)
+    def test_reset_restores_ccw_and_culling(self):
+        rec = _GLRec()
         m = _mesh()
-        mode = FakeMode(np.diag([-1.0, 1.0, 1.0, 1.0]))   # CW winding
+        mode = FakeMode(np.diag([-1.0, 1.0, 1.0, 1.0]), rec)   # CW winding
         m._apply_draw_state(mode)
         PBRMesh.reset_draw_state(mode)
-        assert ('front', instancing.GL_CCW) in rec.calls     # winding restored
-        assert mode._cull_front_face is None
-        assert mode._cull_enabled is None
+        assert (GL.GL_CCW,) in rec.kinds('glFrontFace')     # winding restored
+        snapshot = rec.cache.snapshot()
+        assert snapshot.front_face is FrontFace.CCW and snapshot.cull is CullMode.BACK
 
-    def test_reset_reenables_culling_if_left_disabled(self, monkeypatch):
-        rec = _GLRec(monkeypatch)
-        mode = FakeMode()
+    def test_reset_reenables_culling_if_left_disabled(self):
+        rec = _GLRec()
+        mode = FakeMode(rec=rec)
         m = PBRMesh(positions=np.zeros((3, 3), 'f'), solid=False)  # disables cull
         m._apply_draw_state(mode)
+        assert rec.cache.snapshot().cull is CullMode.NONE
         PBRMesh.reset_draw_state(mode)
-        assert ('enable', instancing.GL_CULL_FACE) in rec.calls
+        assert rec.cache.snapshot().cull is CullMode.BACK
+        assert (GL.GL_CULL_FACE,) in rec.kinds('glEnable')
 
 
 class _FakeContext:
@@ -108,8 +129,7 @@ class TestFinalizerNeverTouchesGL:
 
     def test_del_enqueues_instead_of_deleting(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         queue = []
         gpu = self._gpu(7, queue)
         gpu.__del__()
@@ -118,16 +138,14 @@ class TestFinalizerNeverTouchesGL:
 
     def test_del_without_queue_is_silent(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         gpu = self._gpu(9, None)
         gpu.__del__()                 # no queue attached -> nothing happens, no crash
         assert deleted == []
 
     def test_flush_deletes_queued_ids_once(self, monkeypatch):
         deleted = []
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
-                            lambda _n, name: deleted.append(name))
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays', deleted.extend)
         ctx = _FakeContext()
         mode = FakeMode()
         mode.context = ctx
@@ -162,7 +180,7 @@ class TestDefensiveTeardown:
         return gpu
 
     def test_release_swallows_delete_failure(self, monkeypatch):
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("bad ctx")))
         gpu = self._bare_gpu()
         gpu.release()                       # exception is caught
@@ -187,7 +205,7 @@ class TestDefensiveTeardown:
         assert PBRMesh._pending_delete_queue(mode) == []   # can't stash -> empty list
 
     def test_flush_swallows_delete_failure(self, monkeypatch):
-        monkeypatch.setattr(pbrmesh, 'glDeleteVertexArrays',
+        monkeypatch.setattr(pbrmesh.resources, 'delete_vertex_arrays',
                             lambda *_a: (_ for _ in ()).throw(RuntimeError("bad ctx")))
         mode = FakeMode()
         mode.context = _FakeContext()

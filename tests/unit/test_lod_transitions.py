@@ -24,6 +24,7 @@ import pytest
 
 from vrml.vrml97 import transformmatrix
 
+from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.testing.glcontext import gl_available, hidden_window
 
 from OpenGLContext.scenegraph.quadrics import Sphere, Cone, lod_phi
@@ -47,6 +48,8 @@ def gl_ctx():
     if not gl_available():
         pytest.skip('no GL target available')
     with hidden_window('lod', size=(S, S), profile='any') as window:
+        if not RenderCapabilities.detect().has('polygon_mode'):
+            pytest.skip('the render is fixed-function, which OpenGL ES does not have')
         yield window
 
 

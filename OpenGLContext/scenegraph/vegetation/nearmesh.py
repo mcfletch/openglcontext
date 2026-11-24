@@ -11,28 +11,22 @@ All parts render in a single alpha-CUTOUT pass with depth writes on (no blending
 so every family — including alpha-MASK conifer branches — writes depth and occludes
 correctly, with no foliage texture bleeding across trunks.
 """
-import ctypes
 from typing import Any, Optional
 
 import numpy as np
 from vrml import field
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_DEPTH_TEST, GL_ELEMENT_ARRAY_BUFFER,
-    GL_FALSE, GL_FLOAT, GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES,
-    GL_TRUE, GL_UNSIGNED_INT, glActiveTexture, glBindBuffer, glBindTexture,
-    glBindVertexArray, glBufferData, glDepthMask, glDisable, glDrawElementsInstanced,
-    glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f,
-    glUniformMatrix4fv, glUseProgram, glVertexAttribPointer,
-)
+from OpenGLContext.render import programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
 from OpenGLContext.scenegraph.vegetation.gpucull import GPUCulledRows, gpu_cull_is_available
 from OpenGLContext.scenegraph.terrain.splat import DEFAULT_SUN
+from OpenGLContext.render import draws
 
 
 class InstancedMeshLOD(InstancedVegBase):
@@ -142,27 +136,26 @@ class InstancedMeshLOD(InstancedVegBase):
         """The near set waiting for the next draw to upload it, or None."""
         return self._pending
 
+    @staticmethod
+    def species_parts(entry: "dict[str, Any]") -> "list[tuple[tuple[np.ndarray, ...], str]]":
+        """The opaque part and the foliage part of one species: each its ``(positions, normals, uvs, indices)`` and the path of its picture."""
+        with np.load(entry["npz"]) as arrays:
+            return [(tuple(arrays[key] for key in entry["o_keys"]), entry["o_tex"]),
+                    (tuple(arrays[key] for key in entry["b_keys"]), entry["b_tex"])]
+
     def _mkvao(self, P: np.ndarray, N: np.ndarray, U: np.ndarray, I: np.ndarray,
                ibuf: InstanceBuffer) -> "tuple[Any, int]":
         mesh = np.concatenate([P, N, U], 1).astype(np.float32)
-        vao = glGenVertexArrays(1)
-        glBindVertexArray(vao)
-        mvb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, mvb)
-        glBufferData(GL_ARRAY_BUFFER, mesh.nbytes, mesh, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(12))
-        glEnableVertexAttribArray(1)
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 32, ctypes.c_void_p(24))
-        glEnableVertexAttribArray(2)
+        vao = resources.create_vertex_array()
+        mvb = resources.create_buffer(BufferUsage.VERTEX, data=mesh)
+        vao.attribute(0, mvb, VertexFormat.FLOAT32X3, 32, 0)
+        vao.attribute(1, mvb, VertexFormat.FLOAT32X3, 32, 12)
+        vao.attribute(2, mvb, VertexFormat.FLOAT32X2, 32, 24)
         idx = I.astype(np.uint32)
-        ib = glGenBuffers(1)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib)
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.nbytes, idx, GL_STATIC_DRAW)
-        glBindBuffer(GL_ARRAY_BUFFER, ibuf.id)
-        setup_instance_attribs(3, 4, 5)
-        glBindVertexArray(0)
+        ib = resources.create_buffer(BufferUsage.INDEX, data=idx)
+        vao.set_index_buffer(ib)
+        setup_instance_attribs(vao, ibuf.buffer, 3, 4, 5)
+        vao.unbind()
         self._vaos.append(vao)
         self._buffers += [mvb, ib]
         return vao, len(idx)
@@ -171,8 +164,7 @@ class InstancedMeshLOD(InstancedVegBase):
         self._prog = load_program("veg_mesh.vert", "veg_mesh.frag")
         #: The program a shadow map is drawn with: the same vertices, and only the cutout.
         self._depth_prog = load_program("veg_mesh.vert", "veg_depth.frag")
-        self._depth_U = {name: glGetUniformLocation(self._depth_prog, name)
-                         for name in ("uModelView", "uProjection", "atlas")}
+        uniforms.set_sampler_units(self._depth_prog, self.SAMPLERS)
         # Retain every generated handle so dispose() can free it -- the mesh/index
         # VBOs would otherwise be unreachable the moment _mkvao returns.
         self._vaos: "list[Any]" = []
@@ -187,13 +179,9 @@ class InstancedMeshLOD(InstancedVegBase):
             return tc[path]
         self._sp: "list[dict[str, Any]]" = []
         for sd in self.species:
-            with np.load(sd["npz"]) as d:
-                ok = sd["o_keys"]
-                bk = sd["b_keys"]
-                op = [d[k] for k in ok]
-                bp = [d[k] for k in bk]
+            (op, _otex), (bp, _btex) = self.species_parts(sd)
             ibuf = InstanceBuffer()
-            self._buffers.append(ibuf.id)
+            self._buffers.append(ibuf.buffer)
             ov, onc = self._mkvao(op[0], op[1], op[2], op[3], ibuf)
             bv, bnc = self._mkvao(bp[0], bp[1], bp[2], bp[3], ibuf)
             # Where the GPU culls, a species is staged once and each draw keeps the trees in view.
@@ -201,20 +189,19 @@ class InstancedMeshLOD(InstancedVegBase):
                     if gpu_cull_is_available() else None)
             self._sp.append(dict(buf=ibuf, cull=cull, o=(ov, onc, tex(sd["o_tex"])),
                                  b=(bv, bnc, tex(sd["b_tex"]))))
-        self.U = {x: glGetUniformLocation(self._prog, x) for x in
-                  ("uModelView", "uProjection", "atlas", "sunDirEye", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS,
-                   "uLodStart", "uLodEnd", "uUpEye")}
         self._commit_constants("veg_mesh.vert", "veg_mesh.frag")
         self._gl = self._prog
 
-    def _upload_constants(self, U: "dict[str, int]") -> None:
-        glUniform1i(U["atlas"], 0)
-        glUniform3f(U["sunColor"], 1.25, 1.18, 1.02)
-        glUniform3f(U["skyAmbient"], 0.5, 0.58, 0.66)
-        glUniform3f(U["groundAmbient"], 0.14, 0.16, 0.11)
-        glUniform1f(U["uLodStart"], LOD_NEAR)
-        glUniform1f(U["uLodEnd"], LOD_FAR)
+    SAMPLERS = {"atlas": 0}
+
+    def _constants(self) -> "dict[str, Any]":
+        return {
+            "sunColor": (1.25, 1.18, 1.02),
+            "skyAmbient": (0.5, 0.58, 0.66),
+            "groundAmbient": (0.14, 0.16, 0.11),
+            "uLodStart": LOD_NEAR,
+            "uLodEnd": LOD_FAR,
+        }
 
     def dispose(self) -> None:
         """Free this node's GL objects (VAOs, buffers, textures, program). GL thread."""
@@ -223,6 +210,7 @@ class InstancedMeshLOD(InstancedVegBase):
         for held in self._sp:
             if held["cull"] is not None:
                 held["cull"].release()
+        self._block.release()
         delete_gl(vaos=self._vaos, buffers=self._buffers, textures=self._textures,
                   programs=[*self.programs.programs(), self._depth_prog])
         self._vaos = []
@@ -270,37 +258,34 @@ class InstancedMeshLOD(InstancedVegBase):
             return 1
         self._cull(mode)
         previous = mode.current_program() if hasattr(mode, "current_program") else 0
-        glUseProgram(self._depth_prog)
-        glUniformMatrix4fv(self._depth_U["uModelView"], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.matrix, np.float32))
-        glUniformMatrix4fv(self._depth_U["uProjection"], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.projection, np.float32))
-        glUniform1i(self._depth_U["atlas"], 0)
+        programs.use_program(self._depth_prog)
+        self._block.set("uModelView", mode.matrix)
+        self._block.set("uProjection", mode.projection)
+        self._block.commit()
         self._draw(mode)
-        glUseProgram(previous)
+        programs.use_program(previous)
         return 1
 
     def _draw(self, mode: Any) -> None:
         # single alpha-cutout pass, depth-write on, no blend -> depth-correct, no bleed
-        glActiveTexture(GL_TEXTURE0)
-        glEnable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
-        glDepthMask(GL_TRUE)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
+        pipeline.set_blend(None)
+        pipeline.set_depth_write(True)
         for s in self._sp:
             n = s["buf"].count
             if not n:
                 continue
             for number, part in enumerate(("o", "b")):
                 v, cnt, t = s[part]
-                glBindTexture(GL_TEXTURE_2D, t)
-                glBindVertexArray(v)
+                t.bind(0)
+                v.bind()
                 with self._instanced(mode) as copies:
                     if s["cull"] is not None:
                         s["cull"].draw_elements(copies, number)
                     else:
-                        glDrawElementsInstanced(GL_TRIANGLES, cnt, GL_UNSIGNED_INT, None,
-                                                n * copies)
-        glBindVertexArray(0)
+                        draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, cnt, instances=n * copies)
+        resources.unbind_vertex_array()
 
 
 #: How much of a tree's height its crown reaches out to either side of the trunk, and how far

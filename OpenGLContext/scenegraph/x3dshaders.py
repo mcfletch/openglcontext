@@ -38,12 +38,12 @@ from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
-from OpenGL import GL
-from OpenGL import error as gl_error
 from vrml import cache, fieldtypes, protofunctions
 from vrml.x3d import loadsensor
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import immediate, programs, resources, uniforms
+from OpenGLContext.render.device import ShaderStage, TextureKind
 from OpenGLContext import contextresources
 from OpenGLContext.loaders import background
 from OpenGLContext.passes.shaderpass import (
@@ -51,7 +51,7 @@ from OpenGLContext.passes.shaderpass import (
     release_geometry_stage_hold,
 )
 from OpenGLContext.scenegraph import geometryarrays, texturemapping, vertexsemantics, x3dglsl
-from OpenGLContext.scenegraph.shaders import bind_engine_attributes
+from OpenGLContext.scenegraph.shaders import engine_attributes
 
 log = logging.getLogger(__name__)
 
@@ -60,13 +60,13 @@ __all__ = [
     'X3DShaderDraw', 'LinkedProgram', 'declare_field', 'draw_program',
 ]
 
-#: The GL stage each X3D stage is compiled as.
-GL_STAGES = {
-    'VERTEX': GL.GL_VERTEX_SHADER,
-    'TESS_CONTROL': GL.GL_TESS_CONTROL_SHADER,
-    'TESS_EVALUATION': GL.GL_TESS_EVALUATION_SHADER,
-    'GEOMETRY': GL.GL_GEOMETRY_SHADER,
-    'FRAGMENT': GL.GL_FRAGMENT_SHADER,
+#: The stage each X3D stage is compiled as.
+STAGES = {
+    'VERTEX': ShaderStage.VERTEX,
+    'TESS_CONTROL': ShaderStage.TESS_CONTROL,
+    'TESS_EVALUATION': ShaderStage.TESS_EVALUATION,
+    'GEOMETRY': ShaderStage.GEOMETRY,
+    'FRAGMENT': ShaderStage.FRAGMENT,
 }
 
 #: What a part's sources are: all to hand, still loading, or not to be had.
@@ -211,42 +211,32 @@ class ShaderProgram(Sourced, x3d.ShaderProgram):
 
 # -- the program in one context ----------------------------------------------------
 
-#: GL uniform type: (values an element, kind) -- 'f', 'i', 'u', 'm2'/'m3'/'m4'
+#: GLSL uniform type: (values an element, kind), where kind is 'f', 'i', 'u', 'm2'/'m3'/'m4'
 #: or 'sampler'.
-_UNIFORM_TYPES: "dict[int, tuple[int, str]]" = {
-    GL.GL_FLOAT: (1, 'f'), GL.GL_FLOAT_VEC2: (2, 'f'), GL.GL_FLOAT_VEC3: (3, 'f'),
-    GL.GL_FLOAT_VEC4: (4, 'f'),
-    GL.GL_INT: (1, 'i'), GL.GL_INT_VEC2: (2, 'i'), GL.GL_INT_VEC3: (3, 'i'),
-    GL.GL_INT_VEC4: (4, 'i'),
-    GL.GL_BOOL: (1, 'i'), GL.GL_BOOL_VEC2: (2, 'i'), GL.GL_BOOL_VEC3: (3, 'i'),
-    GL.GL_BOOL_VEC4: (4, 'i'),
-    GL.GL_UNSIGNED_INT: (1, 'u'), GL.GL_UNSIGNED_INT_VEC2: (2, 'u'),
-    GL.GL_UNSIGNED_INT_VEC3: (3, 'u'), GL.GL_UNSIGNED_INT_VEC4: (4, 'u'),
-    GL.GL_FLOAT_MAT2: (4, 'm2'), GL.GL_FLOAT_MAT3: (9, 'm3'), GL.GL_FLOAT_MAT4: (16, 'm4'),
+_UNIFORM_TYPES: "dict[str, tuple[int, str]]" = {
+    'float': (1, 'f'), 'vec2': (2, 'f'), 'vec3': (3, 'f'), 'vec4': (4, 'f'),
+    'int': (1, 'i'), 'ivec2': (2, 'i'), 'ivec3': (3, 'i'), 'ivec4': (4, 'i'),
+    'bool': (1, 'i'), 'bvec2': (2, 'i'), 'bvec3': (3, 'i'), 'bvec4': (4, 'i'),
+    'uint': (1, 'u'), 'uvec2': (2, 'u'), 'uvec3': (3, 'u'), 'uvec4': (4, 'u'),
+    'mat2': (4, 'm2'), 'mat3': (9, 'm3'), 'mat4': (16, 'm4'),
 }
 
-#: Sampler type: the texture target it reads.
+#: Sampler type: the kind of texture it reads.
 _SAMPLERS = {
-    GL.GL_SAMPLER_2D: GL.GL_TEXTURE_2D, GL.GL_SAMPLER_2D_SHADOW: GL.GL_TEXTURE_2D,
-    GL.GL_SAMPLER_CUBE: GL.GL_TEXTURE_CUBE_MAP, GL.GL_SAMPLER_3D: GL.GL_TEXTURE_3D,
-    GL.GL_SAMPLER_2D_ARRAY: GL.GL_TEXTURE_2D_ARRAY,
+    'sampler2D': TextureKind.TEXTURE_2D, 'sampler2DShadow': TextureKind.TEXTURE_2D,
+    'samplerCube': TextureKind.CUBE, 'sampler3D': TextureKind.TEXTURE_3D,
+    'sampler2DArray': TextureKind.TEXTURE_2D_ARRAY,
 }
 
-_TEXTURE_BINDINGS = {
-    GL.GL_TEXTURE_2D: GL.GL_TEXTURE_BINDING_2D,
-    GL.GL_TEXTURE_CUBE_MAP: GL.GL_TEXTURE_BINDING_CUBE_MAP,
-    GL.GL_TEXTURE_3D: GL.GL_TEXTURE_BINDING_3D,
-    GL.GL_TEXTURE_2D_ARRAY: GL.GL_TEXTURE_BINDING_2D_ARRAY,
+#: The GLSL type of a uniform by its component kind and width, for ``render.uniforms.set_foreign``;
+#: a matrix is its kind (``'m3'``) and its size.
+_GLSL_TYPES = {
+    ('f', 1): 'float', ('f', 2): 'vec2', ('f', 3): 'vec3', ('f', 4): 'vec4',
+    ('i', 1): 'int', ('i', 2): 'ivec2', ('i', 3): 'ivec3', ('i', 4): 'ivec4',
+    ('u', 1): 'uint', ('u', 2): 'uvec2', ('u', 3): 'uvec3', ('u', 4): 'uvec4',
 }
-
-_VECTOR_UPLOADS = {
-    ('f', 1): GL.glUniform1fv, ('f', 2): GL.glUniform2fv, ('f', 3): GL.glUniform3fv,
-    ('f', 4): GL.glUniform4fv, ('i', 1): GL.glUniform1iv, ('i', 2): GL.glUniform2iv,
-    ('i', 3): GL.glUniform3iv, ('i', 4): GL.glUniform4iv, ('u', 1): GL.glUniform1uiv,
-    ('u', 2): GL.glUniform2uiv, ('u', 3): GL.glUniform3uiv, ('u', 4): GL.glUniform4uiv,
-}
-_MATRIX_UPLOADS = {'m2': GL.glUniformMatrix2fv, 'm3': GL.glUniformMatrix3fv,
-                   'm4': GL.glUniformMatrix4fv}
+for _size in (2, 3, 4):
+    _GLSL_TYPES[('m%d' % _size, _size * _size)] = 'mat%d' % _size
 
 
 class LinkedProgram:
@@ -256,8 +246,10 @@ class LinkedProgram:
     is not sent again.
     """
 
-    def __init__(self, program: int, prepared: Sequence[x3dglsl.Prepared],
+    def __init__(self, program: Any, prepared: Sequence[x3dglsl.Prepared],
                  stages: Sequence[str]) -> None:
+        #: The program's introspection: what it declares.
+        self.introspected = program
         self.program = int(program)
         #: Identifiers renamed in translated parts, by the field name.
         self.renamed: dict[str, str] = {}
@@ -265,34 +257,30 @@ class LinkedProgram:
             self.renamed.update(entry.renamed)
         #: Whether the program tessellates, so the geometry is drawn as patches.
         self.patches = 'TESS_EVALUATION' in stages
-        #: name -> (GL type, size), for every active uniform; an array also
-        #: under its name without ``[0]``.
-        self.declared: dict[str, tuple[int, int]] = {}
+        #: name -> (GLSL type, size), for every active uniform; an array also
+        #: under its name with ``[0]``.
+        self.declared: dict[str, tuple[str, int]] = {}
         self._locations: dict[str, int] = {}
         self._uploaded: dict[int, bytes] = {}
         #: The user values last uploaded, by the node they came from.
         self.user_values: 'weakref.WeakKeyDictionary[Any, Any]' = weakref.WeakKeyDictionary()
-        #: sampler name -> (texture unit, target), every sampler its own unit.
-        self.samplers: dict[str, tuple[int, int]] = {}
-        count = int(GL.glGetProgramiv(self.program, GL.GL_ACTIVE_UNIFORMS) or 0)
+        #: sampler name -> (texture unit, kind of texture), every sampler its own unit.
+        self.samplers: dict[str, tuple[int, TextureKind]] = {}
         unit = 0
-        GL.glUseProgram(self.program)
-        for index in range(count):
-            name, size, kind = GL.glGetActiveUniform(self.program, index)
-            name = name.decode('ascii', 'replace') if isinstance(name, bytes) else str(name)
-            self.declared[name] = (int(kind), int(size))
-            if name.endswith('[0]'):
-                self.declared[name[:-3]] = (int(kind), int(size))
-            target = _SAMPLERS.get(int(kind))
+        programs.use_program(self.program)
+        for found in self.introspected.uniforms().values():
+            name, kind, size = found.name, found.kind, found.size
+            self.declared[name] = (kind, size)
+            if found.array:
+                self.declared[name + '[0]'] = (kind, size)
+            target = _SAMPLERS.get(kind)
             if target is None:
                 continue
-            base = name[:-3] if name.endswith('[0]') else name
-            elements = [base] if int(size) == 1 and not name.endswith('[0]') else [
-                '%s[%d]' % (base, element) for element in range(int(size))]
+            elements = ['%s[%d]' % (name, element) for element in range(size)] if found.array else [name]
             for element in elements:
                 location = self.location(element)
                 if location != -1:
-                    GL.glUniform1i(location, unit)
+                    uniforms.set_foreign(self.program, element, 'int', unit, location)
                     self.samplers[element] = (unit, target)
                     unit += 1
 
@@ -303,11 +291,11 @@ class LinkedProgram:
         """The uniform's location; -1 for one the program does not use"""
         found = self._locations.get(name)
         if found is None:
-            found = self._locations[name] = int(GL.glGetUniformLocation(self.program, name))
+            found = self._locations[name] = programs.uniform_location(self.program, name)
         return found
 
-    def kind(self, name: str) -> Optional[tuple[int, int]]:
-        """(GL type, size) the program declares `name` with; None for none"""
+    def kind(self, name: str) -> Optional[tuple[str, int]]:
+        """(GLSL type, size) the program declares `name` with; None for none"""
         return self.declared.get(name)
 
     def set(self, name: str, values: Any) -> None:
@@ -333,10 +321,7 @@ class LinkedProgram:
         if self._uploaded.get(location) == packed:
             return
         self._uploaded[location] = packed
-        if kind.startswith('m'):
-            _MATRIX_UPLOADS[kind](location, elements, GL.GL_FALSE, data)
-        else:
-            _VECTOR_UPLOADS[(kind, width)](location, elements, data)
+        uniforms.set_foreign(self.program, name, _GLSL_TYPES[(kind, width)], data, location)
 
     def set_field(self, name: str, found: x3dglsl.Uniform) -> None:
         """Upload a field's value to the uniform of its name, fitted to its declaration"""
@@ -391,41 +376,11 @@ def delete_program(name: int) -> None:
     """
     release_geometry_stage_hold([name])
     GEOMETRY_STAGE_PROGRAMS.discard(int(name))
-    GL.glDeleteProgram(name)
+    programs.delete_program(name)
 
 
 _STATES = contextresources.ContextNames(
     '_x3dShaderStates', delete_program, names=lambda state: list(state.names()))
-
-
-#: More error flags than an implementation keeps (one per kind of error, at most).
-_ERROR_FLAGS = 16
-
-
-def _compile(stage: str, text: str) -> int:
-    kind = GL_STAGES[stage]
-    try:
-        shader = GL.glCreateShader(kind)
-    except gl_error.GLError as err:
-        raise RuntimeError('this context has no %s stage' % (stage.lower(),)) from err
-    if not shader:
-        # Without error checking the refusal is a pending GL_INVALID_ENUM, which
-        # the next checked call would otherwise report as its own.
-        for _flag in range(_ERROR_FLAGS):
-            if GL.glGetError() == GL.GL_NO_ERROR:
-                break
-        raise RuntimeError('this context has no %s stage' % (stage.lower(),))
-    GL.glShaderSource(shader, text)
-    GL.glCompileShader(shader)
-    if GL.glGetShaderiv(shader, GL.GL_COMPILE_STATUS) != GL.GL_TRUE:
-        message = GL.glGetShaderInfoLog(shader)
-        GL.glDeleteShader(shader)
-        raise RuntimeError('%s stage: %s' % (stage.lower(), _text(message)))
-    return int(shader)
-
-
-def _text(message: Any) -> str:
-    return message.decode('utf-8', 'replace') if isinstance(message, bytes) else str(message)
 
 
 def link(sources: Sequence[tuple[str, str]], layout: Sequence[tuple[str, int]],
@@ -436,36 +391,20 @@ def link(sources: Sequence[tuple[str, str]], layout: Sequence[tuple[str, int]],
     GLSL 1.x translated where `translate`); the engine's and X3D's vertex
     input names are bound to the engine's locations, and each attribute of
     `layout` to its own. Raises RuntimeError with the compiler's or
-    linker's log.
+    linker's log, and ValueError for stages that make no program.
     """
     prepared = [x3dglsl.prepare_source(text, stage, max_lights, translate=translate)
                 for stage, text in sources]
-    shaders: list[int] = []
-    program = int(GL.glCreateProgram())
-    try:
-        for (stage, _source), ready in zip(sources, prepared):
-            shaders.append(_compile(stage, ready.text))
-        for shader in shaders:
-            GL.glAttachShader(program, shader)
-        bind_engine_attributes(program)
-        for name, semantic in x3dglsl.X3D_INPUTS:
-            GL.glBindAttribLocation(program, vertexsemantics.location(semantic), name)
-        for name, location in layout:
-            GL.glBindAttribLocation(program, location, name)
-        for ready in prepared:
-            for output in ready.outputs:
-                GL.glBindFragDataLocation(program, 0, output)
-        GL.glLinkProgram(program)
-        if GL.glGetProgramiv(program, GL.GL_LINK_STATUS) != GL.GL_TRUE:
-            raise RuntimeError('link: %s' % (_text(GL.glGetProgramInfoLog(program)),))
-    except BaseException:
-        GL.glDeleteProgram(program)
-        raise
-    finally:
-        for shader in shaders:
-            GL.glDeleteShader(shader)
+    attributes = engine_attributes()
+    for name, semantic in x3dglsl.X3D_INPUTS:
+        attributes[name] = vertexsemantics.location(semantic)
+    attributes.update(layout)
+    outputs = [output for ready in prepared for output in ready.outputs]
+    description = programs.stage_description(
+        *((STAGES[stage], ready.text) for (stage, _source), ready in zip(sources, prepared)))
+    program = programs.create_program(description, attributes, outputs=outputs)
     if any(stage == 'GEOMETRY' for stage, _source in sources):
-        GEOMETRY_STAGE_PROGRAMS.add(program)
+        GEOMETRY_STAGE_PROGRAMS.add(program.id)
     return LinkedProgram(program, prepared, [stage for stage, _ in sources])
 
 
@@ -651,7 +590,7 @@ class X3DShader:
         layout, translate = variant
         try:
             return link(sources, layout, max_lights, translate=translate)
-        except RuntimeError as err:
+        except (RuntimeError, ValueError) as err:
             state.log = str(err)
             log.warning('%s does not link: %s', self, err)
             return None
@@ -844,7 +783,7 @@ class X3DShaderDraw(ShaderAppearanceProgram):
         self.shader = shader
         self.mode = mode
         self.shape = shape
-        self._restore: list[tuple[int, int, int]] = []
+        self._restore: list[tuple[int, TextureKind, int]] = []
 
     # -- what the geometry asks of it
     def set_matrices(self, modelview: Any, projection: Any, program: Any = None) -> None:
@@ -860,16 +799,16 @@ class X3DShaderDraw(ShaderAppearanceProgram):
             linked.set('x3d_NormalMatrix', normal_matrix(mv))
 
     def use(self, lit: bool = True, vertex_colors: bool = False) -> bool:
-        GL.glUseProgram(self.program)
+        programs.use_program(self.program)
         return True
 
     # -- binding
     def begin(self) -> None:
         """Bind the program and give it everything it declares for this shape"""
         mode, linked = self.mode, self.linked
-        GL.glUseProgram(linked.program)
+        programs.use_program(linked.program)
         if linked.patches:
-            GL.glPatchParameteri(GL.GL_PATCH_VERTICES, 3)
+            immediate.set_patch_vertices(3)
             mode.patchVertices = 3
         appearance = getattr(self.shape, 'appearance', None)
         if not getattr(mode, 'shader_mode', False):
@@ -922,11 +861,10 @@ class X3DShaderDraw(ShaderAppearanceProgram):
 
     def end(self) -> None:
         """Put back the texture bindings the shape's samplers replaced"""
-        for unit, target, previous in reversed(self._restore):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(target, previous)
+        for unit, kind, previous in reversed(self._restore):
+            resources.bind_texture(kind, previous, unit)
         if self._restore:
-            GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.select_texture_unit(0)
         self._restore = []
         if self.linked.patches:
             self.mode.patchVertices = 0
@@ -1005,16 +943,16 @@ class X3DShaderDraw(ShaderAppearanceProgram):
         if not linked.samplers:
             return
         wanted: dict[str, Any] = {}
-        counts = {GL.GL_TEXTURE_2D: 0, GL.GL_TEXTURE_CUBE_MAP: 0, GL.GL_TEXTURE_3D: 0}
-        names = {GL.GL_TEXTURE_2D: 'x3d_Texture2D', GL.GL_TEXTURE_CUBE_MAP: 'x3d_TextureCube',
-                 GL.GL_TEXTURE_3D: 'x3d_Texture3D'}
+        counts = {TextureKind.TEXTURE_2D: 0, TextureKind.CUBE: 0, TextureKind.TEXTURE_3D: 0}
+        names = {TextureKind.TEXTURE_2D: 'x3d_Texture2D', TextureKind.CUBE: 'x3d_TextureCube',
+                 TextureKind.TEXTURE_3D: 'x3d_Texture3D'}
         for texture in _textures(appearance):
             held = texture.cached(mode) if hasattr(texture, 'cached') else None
-            target = int(getattr(held, 'target', GL.GL_TEXTURE_2D) or GL.GL_TEXTURE_2D)
-            if target not in counts:
+            kind = getattr(held, 'kind', TextureKind.TEXTURE_2D)
+            if kind not in counts:
                 continue
-            wanted['%s[%d]' % (names[target], counts[target])] = held
-            counts[target] += 1
+            wanted['%s[%d]' % (names[kind], counts[kind])] = held
+            counts[kind] += 1
         transforms = _transforms(appearance)
         for index in range(x3dglsl.MAX_TEXTURES):
             name = 'x3d_TextureMatrix[%d]' % index
@@ -1026,14 +964,14 @@ class X3DShaderDraw(ShaderAppearanceProgram):
             for name, texture in user_values(owner)[1]:
                 wanted[linked.renamed.get(name, name)] = (
                     texture.cached(mode) if hasattr(texture, 'cached') else None)
-        for name, (unit, target) in linked.samplers.items():
+        for name, (unit, kind) in linked.samplers.items():
             held = wanted.get(name)
             texture = int(getattr(held, 'texture', 0) or 0) if held is not None else 0
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            previous = int(GL.glGetIntegerv(_TEXTURE_BINDINGS[target]))
-            self._restore.append((unit, target, previous))
-            GL.glBindTexture(target, texture)
-        GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.select_texture_unit(unit)
+            previous = resources.bound_texture(kind)
+            self._restore.append((unit, kind, previous))
+            resources.bind_texture(kind, texture)
+        resources.select_texture_unit(0)
 
 
 def appearance_shaders(appearance: Any) -> bool:

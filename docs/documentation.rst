@@ -60,8 +60,12 @@ Optional extras add the packages for particular features:
    Basis Universal textures, through ``opengl_basisu``: glTF's
    :ref:`KHR_texture_basisu <gltf-basisu>`, and KTX 2 or ``.basis`` files named
    by X3D's texture nodes, uploaded in the block formats the GPU samples.
+``OpenGLContext[webgpu]``
+   WebGPU as a :doc:`graphics API <rendering-apis>` (``api='webgpu'``,
+   ``--api webgpu``), through wgpu-py, with ``rendercanvas`` and GLFW for the
+   window it presents into.
 ``OpenGLContext[all]``
-   GLFW, Pygame, Draco, OpenEXR and audio playback together.
+   GLFW, Pygame, Draco, OpenEXR, audio playback and WebGPU together.
 
 The wxPython window system needs ``wxPython`` installed separately. The Tk
 window system needs Tcl/Tk, which some Linux distributions package apart from
@@ -360,6 +364,23 @@ Rendering
 - :doc:`Core vs. Compatibility Contexts <profiles>` -- the two OpenGL
   profiles, which one a program gets, declaring the one it needs, and what
   each pass does differently.
+
+- :doc:`Choosing a Graphics API <rendering-apis>` - desktop OpenGL, OpenGL ES
+  and WebGPU: when to choose which, installing the ``webgpu`` extra, selecting
+  the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
+  what each API draws, measured frame times and the platforms it has been run on.
+
+- :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
+  OpenGL ES 3 and WebGPU), the render package and the backends, the device
+  description every pass asks what a driver can do, the shader dialect that
+  rewrites GLSL 330 core for ES, the calls that desktop GL and ES spell
+  differently, and testing on each API.
+
+- :doc:`Adding a Graphics API <adding-a-graphics-api>` - what a graphics API
+  package contains: the backend object and its members, call-driven and
+  device-driven APIs, registration by entry point or in code, the window system,
+  capability reporting, shader text, threading and lifetime rules, the
+  conformance suite, per-frame cost, and a worked example the test suite runs.
 
 Geometry and text
 ~~~~~~~~~~~~~~~~~

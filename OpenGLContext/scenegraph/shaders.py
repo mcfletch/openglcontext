@@ -7,15 +7,17 @@ from functools import reduce
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import *
-from OpenGL.GL import glBindAttribLocation, glUseProgram
-from OpenGL.GL import shaders as GL_shaders
-from OpenGL._bytes import as_str, as_8_bit
-from OpenGL import error
-from OpenGL.arrays import vbo
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import programs, uniforms
+from OpenGLContext.render.programs import ProgramError
+from OpenGLContext.textconv import as_bytes as as_8_bit, as_str
 from OpenGLContext.arrays import array, reshape
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage, PrimitiveTopology, ShaderStage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext import context
 from OpenGLContext.loaders import background
+from OpenGLContext.render import draws
+from OpenGLContext.render.capabilities import RenderCapabilities
 from vrml.vrml97 import shaders
 import operator
 from vrml import field, node, fieldtypes, protofunctions
@@ -29,19 +31,58 @@ LOCAL_ORIGIN = array([[0, 0, 0, 1.0]], "f")
 import logging
 
 
-VBO = vbo.VBO
-
-
 log = logging.getLogger(__name__)
+
+#: The format of a row of 1 to 4 floats.
+_FLOAT_ROWS = {1: VertexFormat.FLOAT32, 2: VertexFormat.FLOAT32X2, 3: VertexFormat.FLOAT32X3, 4: VertexFormat.FLOAT32X4}
 
 def glsl_version() -> list[int]:
     """``GL_SHADING_LANGUAGE_VERSION`` as ``[major, minor]``
 
-    A driver may append its own text after the version -- "3.30 NVIDIA via Cg
-    compiler" -- so only the leading word is read.
+    A driver may put its own text around the version, "3.30 NVIDIA via Cg
+    compiler" on desktop and "OpenGL ES GLSL ES 3.20" on OpenGL ES, so the
+    number is read where it is. The minor is the two digits of ``#version``:
+    ``[3, 30]``, ``[3, 20]``.
     """
-    version = as_str(glGetString(GL_SHADING_LANGUAGE_VERSION)).split()[0]
-    return [int(x) for x in version.split(".")[:2]]
+    number = RenderCapabilities.detect().glsl_version
+    return [number // 100, number % 100]
+
+
+#: The error numbers a lookup in a program that cannot be queried raises: ``GL_INVALID_VALUE`` and
+#: ``GL_INVALID_OPERATION``, which desktop GL and OpenGL ES share.
+_INVALID_CALL = (0x0501, 0x0502)
+
+_INT = uniforms.foreign_setter('int')
+
+
+def _set_sampler(location: int, index: int) -> None:
+    """Give the sampler at ``location`` its texture unit."""
+    _INT(location, index)
+
+
+#: The GLSL type of each vector uniform class, by its suffix.
+_VECTOR_KINDS = {
+    '1f': 'float', '2f': 'vec2', '3f': 'vec3', '4f': 'vec4',
+    '1i': 'int', '2i': 'ivec2', '3i': 'ivec3', '4i': 'ivec4',
+}
+
+
+def _vector_function(kind: str) -> Any:
+    """The ``glUniform*v`` form of a uniform class: ``function(location, count, value)``."""
+    setter = uniforms.foreign_setter(kind)
+
+    def set_vector(location: int, size: int, value: Any) -> None:  # noqa: ARG001 the value holds its elements
+        setter(location, value)
+    return set_vector
+
+
+def _matrix_function(kind: str) -> Any:
+    """The ``glUniformMatrix*fv`` form of a uniform class: ``function(location, count, transpose, value)``."""
+    setter = uniforms.foreign_setter(kind)
+
+    def set_matrix(location: int, size: int, transpose: bool, value: Any) -> None:  # noqa: ARG001 the value holds its elements
+        setter(location, value, transpose)
+    return set_matrix
 
 
 class _Buffer(object):
@@ -55,40 +96,42 @@ class _Buffer(object):
         type: Any
         usage: Any
 
-    GL_USAGE_MAPPING = {
-        "STREAM_DRAW": GL_STREAM_DRAW,
-        "STREAM_READ": GL_STREAM_READ,
-        "STREAM_COPY": GL_STREAM_COPY,
-        "STATIC_DRAW": GL_STATIC_DRAW,
-        "STATIC_READ": GL_STATIC_READ,
-        "STATIC_COPY": GL_STATIC_COPY,
-        "DYNAMIC_DRAW": GL_DYNAMIC_DRAW,
-        "DYNAMIC_READ": GL_DYNAMIC_READ,
-        "DYNAMIC_COPY": GL_DYNAMIC_COPY,
+    #: How often the contents change, by the field's name for it: the read and copy forms
+    #: are hints about who reads the buffer, which a driver is free to ignore.
+    USAGE_MAPPING = {
+        "STREAM_DRAW": BufferHint.STREAM,
+        "STREAM_READ": BufferHint.STREAM,
+        "STREAM_COPY": BufferHint.STREAM,
+        "STATIC_DRAW": BufferHint.STATIC,
+        "STATIC_READ": BufferHint.STATIC,
+        "STATIC_COPY": BufferHint.STATIC,
+        "DYNAMIC_DRAW": BufferHint.DYNAMIC,
+        "DYNAMIC_READ": BufferHint.DYNAMIC,
+        "DYNAMIC_COPY": BufferHint.DYNAMIC,
     }
-    GL_TYPE_MAPPING = {
-        "ARRAY": GL_ARRAY_BUFFER,
-        "ELEMENT": GL_ELEMENT_ARRAY_BUFFER,
-        "UNIFORM": GL_UNIFORM_BUFFER,
-        "TEXTURE": GL_TEXTURE_BUFFER,
-        "TRANSFORM_FEEDBACK": GL_TRANSFORM_FEEDBACK_BUFFER,
+    #: What the buffer is bound as, by the field's name for it.
+    TYPE_MAPPING = {
+        "ARRAY": BufferUsage.VERTEX,
+        "ELEMENT": BufferUsage.INDEX,
+        "UNIFORM": BufferUsage.UNIFORM,
+        "TEXTURE": BufferUsage.TEXEL,
+        "TRANSFORM_FEEDBACK": BufferUsage.TRANSFORM_FEEDBACK,
     }
 
-    def gl_usage(self) -> int:
-        return self.GL_USAGE_MAPPING[as_str(self.usage)]
+    def buffer_hint(self) -> BufferHint:
+        """How often the buffer's contents change"""
+        return self.USAGE_MAPPING[as_str(self.usage)]
 
-    def gl_target(self) -> int:
-        return self.GL_TYPE_MAPPING[as_str(self.type)]
+    def buffer_usage(self) -> BufferUsage:
+        """What the buffer is bound as"""
+        return self.TYPE_MAPPING[as_str(self.type)]
 
     def vbo(self, mode: Any) -> Any:
         """Render this buffer on the mode"""
         uploaded = mode.cache.getData(self, "buffer")
         if uploaded is None:
-            uploaded = VBO(
-                self.buffer,
-                usage=self.gl_usage(),
-                target=self.gl_target(),
-            )  # TODO: stream type
+            uploaded = resources.array_buffer(
+                self.buffer, self.buffer_usage(), self.buffer_hint())
             holder = mode.cache.holder(self, uploaded, "buffer")
             holder.depend(self, "buffer")
         return uploaded
@@ -125,10 +168,7 @@ class ShaderAttribute(shaders.ShaderAttribute):
         location = shader.getLocation(mode, self.name, uniform=False)
         if location is not None and location != -1:
             vbo = self.buffer.bind(mode)
-            glVertexAttribPointer(
-                location, self.size, GL_FLOAT, False, self.stride, vbo + self.offset
-            )
-            glEnableVertexAttribArray(location)
+            resources.point_attribute(location, _FLOAT_ROWS[self.size], self.stride, self.offset)
             return (vbo, location)
         return None
 
@@ -144,7 +184,7 @@ class ShaderAttribute(shaders.ShaderAttribute):
         if token:
             vbo, location = token
             vbo.unbind()
-            glDisableVertexAttribArray(location)
+            resources.disable_attribute(location)
 
     def bufferView(self) -> Any:
         """Retrieve a view of our buffer that is just this attribute's values"""
@@ -292,7 +332,7 @@ class _TextureUniform(_Uniform):
 class TextureUniform(_TextureUniform, shaders.TextureUniform):
     """Uniform (variable) binding for a texture sampler"""
 
-    baseFunction = staticmethod(glUniform1i)
+    baseFunction = staticmethod(_set_sampler)
 
     def render(self, shader: Any, mode: Any, index: int) -> bool:
         """Bind the actual uniform value"""
@@ -301,7 +341,7 @@ class TextureUniform(_TextureUniform, shaders.TextureUniform):
             value = self.currentValue(shader, mode)
             if value:
                 self.baseFunction(location, index)
-                glActiveTexture(GL_TEXTURE0 + index)
+                resources.select_texture_unit(index)
                 value.render(mode.visible, mode.lighting, mode)
                 return True
         return False
@@ -310,16 +350,25 @@ class TextureUniform(_TextureUniform, shaders.TextureUniform):
 class TextureBufferUniform(_TextureUniform, shaders.TextureBufferUniform):
     """Uniform (variable) finding for a VBO-based texture sampler"""
 
-    baseFunction = staticmethod(glUniform1i)
+    baseFunction = staticmethod(_set_sampler)
 
-    def get_format(self) -> Any:
-        return globals().get("GL_%s" % (self.format))
+    #: What each of the field's format names stores.
+    FORMATS = {
+        "R8": TextureFormat.R8_UNORM, "RG8": TextureFormat.RG8_UNORM, "RGBA8": TextureFormat.RGBA8_UNORM,
+        "R16F": TextureFormat.R16_FLOAT, "RG16F": TextureFormat.RG16_FLOAT, "RGBA16F": TextureFormat.RGBA16_FLOAT,
+        "R32F": TextureFormat.R32_FLOAT, "RG32F": TextureFormat.RG32_FLOAT, "RGBA32F": TextureFormat.RGBA32_FLOAT,
+        "R32UI": TextureFormat.R32_UINT,
+    }
+
+    def get_format(self) -> TextureFormat:
+        """The format the texels are read as"""
+        return self.FORMATS[as_str(self.format)]
 
     def texture(self, mode: Any) -> Any:
-        """Render this buffer on the mode"""
+        """The texture that views this buffer, made once on the mode"""
         texture = mode.cache.getData(self, "texture")
         if texture is None:
-            texture = glGenTextures(1)
+            texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
             mode.cache.holder(self, texture, "texture")
         return texture
 
@@ -330,14 +379,9 @@ class TextureBufferUniform(_TextureUniform, shaders.TextureBufferUniform):
             value = self.currentValue(shader, mode)
             if value:
                 self.baseFunction(location, index)
-                glActiveTexture(GL_TEXTURE0 + index)
-                glBindTexture(GL_TEXTURE_BUFFER, self.texture(mode))
-                vbo = value.vbo(mode)
-                vbo.bind()
-                try:
-                    glTexBuffer(GL_TEXTURE_BUFFER, self.get_format(), int(vbo))
-                finally:
-                    vbo.unbind()
+                texture = self.texture(mode)
+                texture.bind(index)
+                texture.attach_buffer(value.vbo(mode), self.get_format())
                 return True
         return False
 
@@ -355,7 +399,7 @@ def _uniformCls(suffix: str) -> None:
             {
                 "suffix": suffix,
                 "PROTO": name,
-                "baseFunction": function,
+                "baseFunction": staticmethod(function),
                 "shape": size,
                 "NEED_TRANSPOSE": NEED_TRANSPOSE,
             },
@@ -364,7 +408,7 @@ def _uniformCls(suffix: str) -> None:
 
     if suffix.startswith("m"):
         dimensions = suffix[1:]
-        function = globals()["glUniformMatrix%sfv" % (dimensions,)]
+        function = _matrix_function('mat' + dimensions)
         extent = [int(x) for x in dimensions.split("x")]
         if len(extent) == 1:
             extent = [extent[0], extent[0]]
@@ -376,7 +420,7 @@ def _uniformCls(suffix: str) -> None:
             base, prefix = IntUniform, "IntUniform"
         else:
             base, prefix = FloatUniform, "FloatUniform"
-        function = globals()["glUniform%sv" % (suffix,)]
+        function = _vector_function(_VECTOR_KINDS[suffix])
         buildCls(prefix + suffix, suffix, (int(suffix[:1]),), function, base)
 
 
@@ -491,51 +535,49 @@ class GLSLShader(shaders.GLSLShader):
         holder.depend(self, "source")
         holder.depend(self, "type")
 
-    def compile(self) -> Any:
+    #: The stage each ``type`` names.
+    STAGES = {"VERTEX": ShaderStage.VERTEX, "FRAGMENT": ShaderStage.FRAGMENT}
+
+    def stage_source(self) -> Optional[tuple[ShaderStage, str]]:
+        """The stage this shader is and its text, or None until its source and imports are loaded.
+
+        Logs a ``type`` that is not a stage and answers None for it.
+        """
         if not self.source:
-            return False
+            return None
         source = []
         if self.version:
             source.append(b"#version %s\n" % as_8_bit(self.version))
         for import_lib in self.imports:
             if not import_lib.source:
-                return False
+                return None
             source.extend([as_8_bit(x) for x in import_lib.source])
         if isinstance(self.source, (bytes, str)):
             source.append(as_8_bit(self.source))
         else:
             source.extend([as_8_bit(x) for x in self.source])
-        try:
-            if self.type == "VERTEX":
-                shader = GL_shaders.compileShader(source, GL_VERTEX_SHADER)
-            elif self.type == "FRAGMENT":
-                shader = GL_shaders.compileShader(source, GL_FRAGMENT_SHADER)
-            else:
-                log.error(
-                    "Unknown shader type: %s in %s",
-                    self.type,
-                    self,
-                )
-                return None
-        except RuntimeError as err:
-            # log.warning("Error compiling: %s", (b'\n'.join(source)).decode('ascii'))
-            self.compileLog = err.args[0]
+        stage = self.STAGES.get(self.type)
+        if stage is None:
+            log.error(
+                "Unknown shader type: %s in %s",
+                self.type,
+                self,
+            )
             return None
-        return shader
+        return stage, b"".join(source).decode("utf-8", "replace")
 
     def visible(self, *args: Any, **named: Any) -> bool:
         return True
 
 
-def bind_engine_attributes(program: Any) -> None:
-    """Bind the engine's vertex input names to their locations in `program`, before it links
+def engine_attributes() -> dict[str, int]:
+    """The engine's vertex input names, each with the location it reads at in a program that links them
 
     ``aPosition``, ``aNormal`` and the rest, at the locations
     :mod:`OpenGLContext.scenegraph.vertexsemantics` declares, which is where
     every geometry node writes its arrays.
     """
-    for entry in vertexsemantics.SEMANTICS:
-        glBindAttribLocation(program, entry.location, as_8_bit(entry.attribute))
+    return {as_str(entry.attribute): entry.location for entry in vertexsemantics.SEMANTICS}
 
 
 class ShaderInput(node.Node):
@@ -588,8 +630,8 @@ class GLSLObject(shaders.GLSLObject):
                 )
         if renderer not in (None, False):
             try:
-                glUseProgram(renderer)
-            except error.GLError:
+                programs.use_program(renderer)
+            except render_backend.current_gl().api_error:
                 log.error(
                     """Failure compiling/linking: %s""",
                     "\n".join(
@@ -631,64 +673,71 @@ class GLSLObject(shaders.GLSLObject):
         return holder
 
     def compile(self, mode: Any, shader: Any = None) -> Any:
-        """Compile into GLSL linked object"""
+        """Compile into GLSL linked object
+
+        The program's name; None while a shader's source is not loaded or a shader would not
+        compile, False where the program would not link or validate.  The compiler's and
+        linker's logs are in :attr:`compileLog` and the shader's own ``compileLog``.
+        """
         holder = self.holderDepend(mode.cache.holder(self, None))
         # TODO: depend on shader.material as well...
         # TODO: the compiled shader needs to depend on *everything*
         # down the set of objects...
-        program = glCreateProgram()
-        holder.data = program
-        subShaders = []
-        for shader in self.shaders:
+        stages = []
+        for member in self.shaders:
             # TODO: cache links...
-            subShader = shader.compile()
-            if subShader:
-                glAttachShader(program, subShader)
-                subShaders.append(subShader)
-            elif shader.source:
+            found = member.stage_source()
+            if found is not None:
+                stages.append(found)
+            elif member.source:
                 log.warning(
                     "Failure compiling: %s\n%s",
-                    as_str(shader.compileLog),
-                    shader.url or "".join([as_str(s) for s in shader.source]),
+                    as_str(member.compileLog),
+                    member.url or "".join([as_str(s) for s in member.source]),
                 )
                 holder.data = None
                 return None
-        if len(subShaders) == len(self.shaders):
-            self.bindAttributeLocations(program)
-            glLinkProgram(program)
-            glUseProgram(program)
-            # TODO: retrieve maximum texture count and restrict to that...
-            i = 0
-            for texture in self.textures:
-                if texture.bind(self, mode, i):
-                    i += 1
-
-            glValidateProgram(program)
-            validation = glGetProgramiv(program, GL_VALIDATE_STATUS)
-            if validation == GL_FALSE:
-                self.compileLog += """Validation failure (%s): %s""" % (
-                    validation,
-                    glGetProgramInfoLog(program),
-                )
-                program = False
-            else:
-                link_status = glGetProgramiv(program, GL_LINK_STATUS)
-                if link_status == GL_FALSE:
-                    self.compileLog += """Link failure (%s): %s""" % (
-                        link_status,
-                        glGetProgramInfoLog(program),
-                    )
-                    program = False
-            for subShader in subShaders:
-                glDeleteShader(subShader)
-            holder.data = program
-            return program
-        else:
+        if len(stages) != len(self.shaders):
             log.debug("Not done loading shader source yet")
-        holder.data = 0
-        return None
+            holder.data = 0
+            return None
+        try:
+            program = programs.create_program(
+                programs.stage_description(*stages), self.attributeLocations())
+        except ProgramError as err:
+            if err.stage in ("link", "validate"):
+                self.compileLog += """Link failure: %s""" % (err,)
+                holder.data = False
+                return False
+            for member in self.shaders:
+                if member.STAGES.get(member.type, ShaderStage.VERTEX).value == err.stage:
+                    member.compileLog = str(err)
+            log.warning("Failure compiling: %s", err)
+            holder.data = None
+            return None
+        except ValueError as err:
+            self.compileLog += """Shader set refused: %s""" % (err,)
+            holder.data = None
+            return None
+        # A texture's binding asks the cache for this program's name.
+        holder.data = program.id
+        programs.use_program(program.id)
+        # TODO: retrieve maximum texture count and restrict to that...
+        i = 0
+        for texture in self.textures:
+            if texture.bind(self, mode, i):
+                i += 1
+        try:
+            program.validate()
+        except ProgramError as err:
+            self.compileLog += """Validation failure: %s""" % (err,)
+            program.delete()
+            holder.data = False
+            return False
+        holder.data = program.id
+        return program.id
 
-    def bindAttributeLocations(self, program: Any) -> None:
+    def attributeLocations(self) -> dict[str, int]:
         """Say where each vertex input arrives, before the program is linked.
 
         Every geometry node in the engine writes its arrays to the locations
@@ -702,16 +751,12 @@ class GLSLObject(shaders.GLSLObject):
         (GLSL 3.30 4.3.8.2), so a shader that states its own locations keeps
         them.
         """
-        bind_engine_attributes(program)
+        found = engine_attributes()
         for declared in self.attributes:
             name = as_str(declared.name)
-            if not name:
-                continue
-            glBindAttribLocation(
-                program,
-                vertexsemantics.location(as_str(declared.semantic)),
-                as_8_bit(name),
-            )
+            if name:
+                found[name] = vertexsemantics.location(as_str(declared.semantic))
+        return found
 
     def program(self, mode: Any) -> Any:
         """Retrieve our program ID"""
@@ -723,7 +768,7 @@ class GLSLObject(shaders.GLSLObject):
     def renderPost(self, token: Any, mode: Any) -> None:
         """Post-render cleanup..."""
         if token:
-            glUseProgram(0)
+            programs.use_program(0)
             # TODO: unbind our attributes...
 
     def getVariable(self, name: Any) -> Any:
@@ -749,14 +794,14 @@ class GLSLObject(shaders.GLSLObject):
             if program:
                 try:
                     if uniform:
-                        location = glGetUniformLocation(program, as_8_bit(name))
+                        location = programs.uniform_location(program, name)
                     else:
-                        location = glGetAttribLocation(program, as_8_bit(name))
-                except error.GLError as err:
-                    if err.err in (GL_INVALID_VALUE, GL_INVALID_OPERATION):
+                        location = programs.attribute_location(program, name)
+                except render_backend.current_gl().api_error as err:
+                    if getattr(err, 'err', None) in _INVALID_CALL:
                         self.compileLog += """Attribute access failure (%s): %s""" % (
                             name,
-                            glGetProgramInfoLog(program) if program else 'No program',
+                            programs.info_log(program) if program else 'No program',
                         )
                         raise RuntimeError(self.compileLog) from err
                     raise
@@ -852,9 +897,9 @@ class ShaderGeometry(shaders.ShaderGeometry):
                 self._renderAttributes(current, mode)
             finally:
                 self.appearance.renderPost(token, mode)
-                glBindBuffer(GL_ARRAY_BUFFER, 0)
+                resources.unbind_buffer(BufferUsage.VERTEX)
                 if previous:
-                    glUseProgram(previous)
+                    programs.use_program(previous)
 
     def _renderAttributes(self, current: Any, mode: Any) -> Any:
         """Draw the slices with this shape's attributes bound.
@@ -869,7 +914,7 @@ class ShaderGeometry(shaders.ShaderGeometry):
         if not program:
             return False
 
-        def build() -> None:
+        def build(_vao: Any) -> None:
             for attribute in self.attributes:
                 attribute.render(current, mode)
 
@@ -881,12 +926,12 @@ class ShaderGeometry(shaders.ShaderGeometry):
         if cached is None:
             # Nowhere to keep one, so this VAO lives for this draw and is
             # deleted below; the attributes have to be specified again.
-            vao = int(glGenVertexArrays(1))
-            glBindVertexArray(vao)
-            build()
+            vao = resources.create_vertex_array()
+            vao.bind()
+            build(vao)
         else:
             vao = cached
-            glBindVertexArray(vao)
+            vao.bind()
         try:
             if self.uniforms:
                 for uniform in self.uniforms:
@@ -896,15 +941,15 @@ class ShaderGeometry(shaders.ShaderGeometry):
                 for slice in self.slices:
                     for uniform in slice.uniforms:
                         uniform.render(current, mode)
-                    glDrawArrays(GL_TRIANGLES, slice.offset, slice.count)
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, slice.count, slice.offset)
             else:
                 # TODO: don't currently have a good way to get
                 # the proper dimension for the arrays...
-                glDrawArrays(GL_TRIANGLES, 0, len(self.indices))
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self.indices))
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
             if transient:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
+                vao.delete()
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
         """Produce the sorting key for this shape's appearance/shaders/etc"""

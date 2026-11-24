@@ -161,6 +161,14 @@ calls after it stay queued. A program that drives its own loop calls
 builds ``SceneLoader()``, waits with ``request.wait( timeout )`` and calls
 ``poll()``.
 
+A scene that is being drawn is changed on the render thread: ``children``, a
+Switch's ``whichChoice`` and ``visible`` are set from queued calls, a frame
+hook or an ``OnIdle``. The passes keep a table of the paths of the scene that
+those fields change as they are set. A worker builds the nodes of a load, and
+attaching them to the scene is the call it queues. An ``Inline`` is read on the
+loader pool and sets its ``inlined`` nodes there; the passes walk them at the
+start of the next frame.
+
 A bounded run (``OPENGLCONTEXT_AUTO_EXIT_FRAMES``, a capture) does not count a
 frame while a request is pending, or while a load on the loader pool -- an
 ``Inline``, a texture a node's url names -- is under way, and its clock stands
@@ -541,7 +549,9 @@ stop its worker threads, and ``terrain.dispose()`` with the context it was
 drawn in current, to delete the GL objects of its ground, trees and ground
 cover where the context goes on drawing another world.
 ``instancedgl.dispose_subtree(node)`` does the same for any subtree of
-terrain, vegetation or particle nodes. :doc:`Streamed 3D Tiles <tiles3d>` covers the rest:
+terrain, vegetation or particle nodes. Each of these nodes disposes its GL objects
+as the context they were made in is lost, where that context is current, and
+drops them without deleting a name where it is not. :doc:`Streamed 3D Tiles <tiles3d>` covers the rest:
 generating a world, tuning detail and memory, and what the loader supports.
 
 .. _background-loading:

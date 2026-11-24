@@ -27,7 +27,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'nonblack': -1, 'via_ip': False}
 try:
     import glfw, numpy as np
-    from OpenGL.GL import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph.indexedfaceset import IndexedPolygonsCompiler
@@ -68,7 +68,7 @@ try:
         glfw.poll_events()
         inst.OnDraw(force=1)
     STATE['gl_ok'] = True
-    px = glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE)
+    px = read_pixels_rgb(0, 0, w, h).tobytes()
     arr = np.frombuffer(bytes(px), dtype=np.uint8).reshape(h, w, 3)
     STATE['nonblack'] = int((arr.sum(axis=2) > 60).sum())
 except SystemExit:

@@ -187,6 +187,29 @@ class TestTheSkin:
         assert instancing.geometry_content_key(shape) is None
 
 
+class TestWhatItLeavesBehind:
+    def test_a_humanoid_that_has_gone_leaves_no_deformer_or_cache_entry(self):
+        import gc
+        import weakref
+
+        from vrml import cache
+
+        gc.collect()
+        before = len(coordinatedeform._DEFORMERS)   # noqa: SLF001 the registry's size is what is tested
+        scene = load(arm())
+        humanoid = scene.getDEF('H')
+        humanoid.rig()
+        held = id(humanoid)
+        assert held in cache.CACHE
+        assert len(coordinatedeform._DEFORMERS) == before + 1   # noqa: SLF001 as above
+        gone = weakref.ref(humanoid)
+        del scene, humanoid
+        gc.collect()
+        assert gone() is None
+        assert held not in cache.CACHE
+        assert len(coordinatedeform._DEFORMERS) == before   # noqa: SLF001 as above
+
+
 class TestSegments:
     DOCUMENT = '''<X3D version="4.0"><Scene><HAnimHumanoid DEF="H">
       <HAnimJoint containerField="skeleton" name="humanoid_root">

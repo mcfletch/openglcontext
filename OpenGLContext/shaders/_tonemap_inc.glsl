@@ -8,11 +8,20 @@
 // Hill's ACES fit with its input and output matrices, the same with the
 // colour divided by 0.6, and the Khronos PBR Neutral curve.
 
-uniform int toneMapping;   // the curve, as above; 0 is none
-// Which materials are lit in linear light: 0 srgb, 1
-// linear_when_physical_material, 2 linear. With 1 or 2 the frame is
-// encoded to sRGB as it is written.
-uniform int colorSpace;
+// The frame's display (OpenGLContext.passes.tonemapping, render.blocks.DISPLAY):
+//   toneMapping     the curve, as above; 0 is none
+//   colorSpace      which materials are lit in linear light: 0 srgb, 1
+//                   linear_when_physical_material, 2 linear. With 1 or 2 the
+//                   frame is encoded to sRGB as it is written.
+//   documentDisplay a VRML97 or X3D document: colours X3D gives as displayed
+//                   take the exposure and the tone curve
+//   exposure        the display's exposure
+layout(std140) uniform DisplayBlock {
+    int toneMapping;
+    int colorSpace;
+    bool documentDisplay;
+    float exposure;
+};
 
 // Whether the frame's colours are encoded to sRGB as they are written
 bool frameLinear() {

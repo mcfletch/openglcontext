@@ -2,7 +2,7 @@
 from typing import Any, Optional
 
 from OpenGLContext.events import event, eventmanager
-from OpenGL._bytes import as_str
+from OpenGLContext.textconv import as_str
 
 
 class KeyboardEvent (event.Event):

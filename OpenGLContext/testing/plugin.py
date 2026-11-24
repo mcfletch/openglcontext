@@ -23,6 +23,11 @@ different size, profile or hint. All three **skip** rather than fail where no GL
 target exists, which is what a headless runner without an offscreen platform
 should get -- see :mod:`OpenGLContext.testing.display` for what counts as one.
 
+:func:`webgpu_device` is a WebGPU device on the software adapter for one test, and
+:func:`webgpu_device_shared` one for a module.  :func:`conformance` is a
+:class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn,
+which the cases of :mod:`OpenGLContext.testing.conformance` take.
+
 The plugin also supplies the ``performance`` marker. A test that measures how
 *fast* something draws is asking about the renderer as much as about the code,
 so on a CPU rasteriser -- a CI runner with no GPU, say -- those are skipped
@@ -64,12 +69,15 @@ from __future__ import annotations
 import contextlib
 import os
 import warnings
-from collections.abc import Callable, Iterator, Mapping
-from typing import Any, Literal, get_args
+from collections.abc import Callable, Generator, Iterator, Mapping
+from typing import Any, Literal, Optional, get_args
 
 import pytest
 
+from OpenGLContext import renderoptions
+from OpenGLContext.render import api as render_api
 from OpenGLContext.testing import drivercull, gl_env, glfwteardown
+from OpenGLContext.testing.desktopgl import DesktopGLImported, desktop_gl_forbidden, forbid_desktop_gl, refusal_message
 
 # Before anything here imports OpenGL, because the platform module is chosen at
 # import and cannot be changed afterwards.  This is why no test module needs to
@@ -90,6 +98,9 @@ from OpenGLContext.testing.glcontext import (
 
 #: Runs the ``performance`` tests, or refuses to, whatever the renderer is.
 PERFORMANCE_TESTS = 'OPENGLCONTEXT_PERFORMANCE_TESTS'
+
+#: ``1`` refuses every import of desktop OpenGL for the whole run, as ``--forbid-desktop-gl`` does.
+FORBID_DESKTOP_GL = 'OPENGLCONTEXT_FORBID_DESKTOP_GL'
 
 _TRUE = ('1', 'true', 'yes', 'on')
 _FALSE = ('0', 'false', 'no', 'off')
@@ -246,6 +257,13 @@ def pytest_addoption(parser: Any) -> None:
         '--open-audit', choices=OPEN_AUDIT_MODES, default=None,
         help='off, report or fail; overrides the open_audit ini setting')
     parser.addoption(
+        '--forbid-desktop-gl', action='store_true', default=False,
+        help='refuse every import of desktop OpenGL for the whole run, for a '
+             'run on OpenGL ES (OPENGLCONTEXT_API=gles); a test that imports '
+             'it itself or makes the desktop backend is skipped, one that '
+             'reaches it through the engine or PyOpenGL fails. %s=1 does the '
+             'same' % FORBID_DESKTOP_GL)
+    parser.addoption(
         '--numpy-errors', choices=NUMPY_ERROR_ACTIONS, default=None,
         help='what a floating-point error in NumPy does during each test; '
              'overrides the numpy_errors ini setting')
@@ -355,6 +373,12 @@ def pytest_configure(config: Any) -> None:
         'on -- see OpenGLContext.testing.gl_env.')
     config.addinivalue_line(
         'markers',
+        'no_desktop_gl: the test imports no desktop OpenGL module; an import of '
+        'OpenGL.GL, OpenGL.GLU or OpenGL.GLUT fails it. Meant for tests of the '
+        'OpenGL ES path (OPENGLCONTEXT_API=gles); see '
+        'OpenGLContext.testing.desktopgl for what the guard can and cannot see')
+    config.addinivalue_line(
+        'markers',
         'serial: measures against the clock, so it needs the machine to '
         'itself; run these alone with -m serial after a -m "not serial" pass')
     # Before any fixture runs, because what it settles is what happens when the
@@ -366,9 +390,159 @@ def pytest_configure(config: Any) -> None:
         # Before this process makes a GL context, because the driver reads
         # AMD_DEBUG once, as it starts.
         _CULLING['decided'] = drivercull.settle()
+    # A run that refuses desktop OpenGL keeps the one thing that answers the
+    # suite's RGB reads out of this process: it reads through OpenGL.GL.
+    forbidding = bool(config.getoption('forbid_desktop_gl', False)
+                      or os.environ.get(FORBID_DESKTOP_GL, '').lower() in _TRUE)
+    if forbidding:
+        config._desktop_gl_guard = forbid_desktop_gl()
+    # A run on OpenGL ES answers the suite's RGB pixel reads, which ES refuses.
+    elif render_api.default_api() == 'gles':
+        from OpenGLContext.testing import esreadback
+        esreadback.install()
     # A handler that raises fails the test that runs it, rather than being logged.
     os.environ.setdefault('OPENGLCONTEXT_PHYSICS_HANDLER_ERRORS', 'raise')
     _start_open_audit(config)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector: Any) -> Generator[None, Any, Any]:
+    """A module that imports desktop OpenGL where a run refuses it is skipped, not failed.
+
+    Such a module is a test of desktop OpenGL, which an ES run has nothing to
+    say about; see :mod:`OpenGLContext.testing.desktopgl`.
+    """
+    before = _refusals(collector)
+    report = yield
+    guard = getattr(collector.config, '_desktop_gl_guard', None)
+    if (report.failed and guard is not None and _stopped_by_a_refusal(report, guard.refused[before:])
+            and _refused_for_desktop_gl(collector, before, str(collector.path.parent))):
+        report.outcome = 'skipped'
+        report.longrepr = (str(collector.path), 0, 'Skipped: imports desktop OpenGL, which this run refuses')
+        _count_a_desktop_skip(collector.config)
+    return report
+
+
+def _stopped_by_a_refusal(report: Any, refused: list[tuple[str, str]]) -> bool:
+    """Whether a failed collection's report carries the message of one of the imports the guard ``refused``.
+
+    A refusal that was raised, or wrapped by the code that imported it, is in the report's text
+    as the guard worded it, with the place that asked; a report that only mentions the guard's
+    name is not one.
+    """
+    text = str(report.longrepr)
+    return any(refusal_message(*each) in text for each in refused)
+
+
+def _count_a_desktop_skip(config: Any) -> None:
+    config._desktop_gl_skips = getattr(config, '_desktop_gl_skips', 0) + 1
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: Any) -> None:
+    """Say how many tests and modules were skipped for importing desktop OpenGL."""
+    skipped = getattr(config, '_desktop_gl_skips', 0)
+    if skipped:
+        terminalreporter.write_line('%d skipped because they import desktop OpenGL, which this run refuses' % skipped)
+
+
+def pytest_unconfigure(config: Any) -> None:
+    guard = getattr(config, '_desktop_gl_guard', None)
+    if guard is not None:
+        guard.remove()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: Any) -> Iterator[None]:
+    """A test body that raises :class:`GLUnavailable` is skipped with its reason.
+
+    The fixtures already turn it into a skip where they make the context; a
+    test that makes its own (a scene, a window, a probe) raises it from inside
+    the body, and the machine's inability to give the context asked for is not
+    a failure of the test.  In a run that refuses desktop OpenGL, a test that
+    fails after importing it for its own reasons is skipped.
+    """
+    before = _refusals(item)
+    try:
+        return (yield)
+    except GLUnavailable as err:
+        pytest.skip(str(err))
+    except Exception as err:
+        _skip_a_desktop_test(item, before, err)
+        raise
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item: Any) -> Iterator[None]:
+    """In a run that refuses desktop OpenGL, a fixture that makes a desktop backend skips its test."""
+    before = _refusals(item)
+    try:
+        return (yield)
+    except Exception as err:
+        _skip_a_desktop_test(item, before, err)
+        raise
+
+
+#: The window-system modules that make desktop GL contexts.
+_DESKTOP_WINDOWING = ('tk', 'glut', 'glx', 'wgl', 'cgl')
+
+
+def _refusals(item: Any) -> int:
+    """How many imports the run's guard has refused so far; 0 where the run has no guard."""
+    guard = getattr(item.config, '_desktop_gl_guard', None)
+    return 0 if guard is None else len(guard.refused)
+
+
+def _is_desktop_import(chain: str, tests: str) -> bool:
+    """Whether an import refused at ``chain`` (the places that led to it, nearest first) was a test's or the desktop backend's.
+
+    A test's own import statement, the desktop backend being made, and the
+    desktop window systems are about desktop OpenGL.  The nearest place that is
+    not pytest's own applies first.
+    """
+    places = [place.rpartition(':')[0].replace(os.sep, '/') for place in chain.split(' <- ')]
+    if any('/backends/gl/' in place
+           or any(place.endswith('/backends/windowing/%s.py' % name) for name in _DESKTOP_WINDOWING)
+           for place in places):
+        return True
+    own = [place for place in places if '/_pytest/' not in place and '/pluggy/' not in place]
+    return bool(own) and os.path.dirname(own[0]) == tests.replace(os.sep, '/')
+
+
+def _refused_for_desktop_gl(holder: Any, before: int, tests: str) -> bool:
+    """Whether the guard refused an import since ``before`` and every one it refused was made for desktop OpenGL's own sake."""
+    guard = getattr(holder.config, '_desktop_gl_guard', None)
+    if guard is None or len(guard.refused) <= before:
+        return False
+    return all(_is_desktop_import(chain, tests) for _, chain in guard.refused[before:])
+
+
+def _caused_by_a_refusal(error: BaseException) -> bool:
+    """Whether ``error``, or an exception it was raised from or while handling, is a refused import."""
+    seen: list[BaseException] = []
+    pending: list[Optional[BaseException]] = [error]
+    while pending:
+        found = pending.pop()
+        if found is None or any(found is each for each in seen):
+            continue
+        seen.append(found)
+        if isinstance(found, DesktopGLImported):
+            return True
+        pending.extend((found.__cause__, found.__context__))
+    return False
+
+
+def _skip_a_desktop_test(item: Any, before: int, error: BaseException) -> None:
+    """Skip ``item`` where ``error`` came from an import the guard refused, and every refusal since ``before`` was made for desktop OpenGL's own sake.
+
+    Such a test is about desktop OpenGL and a run that refuses it has nothing to
+    say about it. An import made from the engine or from PyOpenGL is the defect
+    the run is looking for, and the test stays a failure, as does one that
+    failed for another reason after a refusal it caught.
+    """
+    if _caused_by_a_refusal(error) and _refused_for_desktop_gl(item, before, str(item.path.parent)):
+        _count_a_desktop_skip(item.config)
+        new = item.config._desktop_gl_guard.refused[before]
+        pytest.skip('imports desktop OpenGL, which this run refuses (%s)' % new[1].split(' <- ')[0])
 
 
 def glfw_teardown() -> str:
@@ -516,6 +690,117 @@ def gl_window() -> Iterator[Callable[..., Any]]:
 def gl_context(gl_window: Callable[..., Any]) -> Any:
     """A hidden core-profile 3.3 window, current for the test."""
     return gl_window('gl_context')
+
+
+@pytest.fixture
+def es_window() -> Iterator[Callable[..., Any]]:
+    """Make OpenGL ES contexts on the EGL device; every one is destroyed when the test ends.
+
+    The factory takes the arguments of
+    :func:`~OpenGLContext.testing.glcontext.hidden_window` with ``api='gles'``
+    and returns the context object, current.  Skips where the machine has no
+    ES context to give.
+    """
+    with contextlib.ExitStack() as windows:
+        def make(title: str = 'OpenGLContext ES test', **named: Any) -> Any:
+            try:
+                return windows.enter_context(
+                    hidden_window(title, api='gles', **named))
+            except GLUnavailable as err:
+                unavailable(err)
+        yield make
+
+
+@pytest.fixture
+def desktop_gl(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make desktop OpenGL the API of this test, whatever ``OPENGLCONTEXT_API`` says.
+
+    A test of what a desktop context or a compatibility definition does asks
+    for this, so a run with ``OPENGLCONTEXT_API=gles`` leaves it as written.
+    """
+    monkeypatch.setenv('OPENGLCONTEXT_API', 'gl')
+    renderoptions.reset_env_cache()
+
+
+@pytest.fixture
+def no_desktop_gl() -> Iterator[Any]:
+    """Refuse every import of desktop OpenGL while the test runs, and fail it if one was tried.
+
+    Takes a :class:`~OpenGLContext.testing.desktopgl.DesktopGLGuard`.  The desktop
+    modules this process has already imported are hidden for the test, so code
+    that imports them where it uses them is refused; a module that bound
+    their names at import keeps them.  A test of the whole ES path in a process
+    of its own is :func:`~OpenGLContext.testing.desktopgl.run_without_desktop_gl`.
+    """
+    with desktop_gl_forbidden() as guard:
+        yield guard
+
+
+@pytest.fixture(autouse=True)
+def _no_desktop_gl_marker(request: pytest.FixtureRequest) -> None:
+    """Apply :func:`no_desktop_gl` to a test marked ``no_desktop_gl``, before the fixtures it asks for."""
+    if request.node.get_closest_marker('no_desktop_gl') is not None:
+        request.getfixturevalue('no_desktop_gl')
+
+
+@pytest.fixture
+def api_unnamed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make nothing name the API for this test: ``OPENGLCONTEXT_API`` is unset.
+
+    A test of what a definition, a window or a command line carries when the
+    user chose no API asks for this, so a run with ``OPENGLCONTEXT_API=gles``
+    leaves it as written.
+    """
+    monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
+    renderoptions.reset_env_cache()
+
+
+@pytest.fixture
+def es_context(es_window: Callable[..., Any]) -> Any:
+    """An OpenGL ES 3 context on the EGL device, current for the test."""
+    return es_window('es_context')
+
+
+def _software_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter for the body of a fixture, skipping the test where there is none."""
+    reason = glcontext.webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    with glcontext.webgpu_device() as device:
+        yield device
+
+
+@pytest.fixture
+def webgpu_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter, closed when the test ends; a fresh one for each test.
+
+    The adapter is the CPU rasteriser unless ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Skips where
+    the machine has no such adapter, with the reason.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(scope='module')
+def webgpu_device_shared() -> Iterator[Any]:
+    """:func:`webgpu_device`, one for every test of a module, for a module whose tests only read the device.
+
+    A test that closes the device, loses it or leaves state in it takes :func:`webgpu_device`.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(params=render_api.names())
+def conformance(request: pytest.FixtureRequest) -> Iterator[Any]:
+    """A :class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn.
+
+    The API has a context current (a device, for an API driven through one) for the test.  The case skips,
+    saying why, where the machine cannot make one.  The cases are the classes of
+    :mod:`OpenGLContext.testing.conformance`.
+    """
+    from OpenGLContext.testing import conformance as checks
+
+    with checks.open_target(request.param) as target:
+        yield target
 
 
 @pytest.fixture

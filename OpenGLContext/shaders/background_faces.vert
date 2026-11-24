@@ -7,7 +7,9 @@
 layout(location = 2) in vec3 aPosition;   // required: the corner on the cube
 layout(location = 0) in vec2 aTexCoord;   // required: the corner in the side's image
 
-uniform mat4 mvpMatrix;
+layout(std140) uniform FacesBlock {   // render.blocks.FACES
+    mat4 mvpMatrix;
+};
 
 out vec2 vTexCoord;
 

@@ -43,8 +43,8 @@ def test_draw_is_abstract():
         _node()._draw(None)  # noqa: SLF001 the hooks a vegetation layer subclass implements
 
 
-def test_base_upload_constants_is_a_noop():
-    assert _node()._upload_constants({}) is None  # noqa: SLF001 the hooks a vegetation layer subclass implements
+def test_base_constants_are_none():
+    assert _node()._constants() == {}  # noqa: SLF001 the hooks a vegetation layer subclass implements
 
 
 class _Path:

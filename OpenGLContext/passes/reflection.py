@@ -38,6 +38,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from numpy.typing import ArrayLike
 
+from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph import coordinates
 from OpenGLContext.scenegraph.reflector import WATER, WATER_DISTORTION, PlanarReflector
 
@@ -146,6 +147,7 @@ def is_reflector(record: Any) -> bool:
 
 
 _mirror_changes = 0
+_watching = False
 
 
 def mirror_generation() -> int:
@@ -157,7 +159,12 @@ def mirror_generation() -> int:
     :attr:`~OpenGLContext.scenegraph.pbrmesh.PBRMesh.appearance`. A
     pass that remembers which of the scene's shapes are mirrors keeps the
     answer while this and its set of paths stay as they were.
+
+    The fields are watched from the first call, since a count is read before an
+    answer is kept against it.
     """
+    if not _watching:
+        _watch_mirror_fields()
     return _mirror_changes
 
 
@@ -167,20 +174,23 @@ def _mirrors_changed(*_args: Any, **_named: Any) -> None:
 
 
 def _watch_mirror_fields() -> None:
+    """Count the sets of the fields :func:`mirror_generation` names, once
+
+    A mesh's own appearance is not a field a shape's state watches, but the
+    state does watch the mesh, so it is made again by the signal the mesh sends.
+    """
+    global _watching
     from pydispatch import dispatcher
     from OpenGLContext.scenegraph.appearance import Appearance
     from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
     from OpenGLContext.scenegraph.pbrmesh import APPEARANCE_CHANGE_SIGNAL, PBRMesh
     from OpenGLContext.scenegraph.shape import Shape
+    _watching = True
     for owner, name in ((Shape, 'appearance'), (Shape, 'geometry'),
                         (Appearance, 'material'), (PhysicalMaterial, 'reflector'),
                         (PlanarReflector, 'enabled'), (PBRMesh, 'waveStyle')):
-        dispatcher.connect(_mirrors_changed, signal=('set', getattr(owner, name)),
-                           weak=False)
-    dispatcher.connect(_mirrors_changed, signal=APPEARANCE_CHANGE_SIGNAL, weak=False)
-
-
-_watch_mirror_fields()
+        dispatcher.connect(_mirrors_changed, signal=('set', getattr(owner, name)))
+    dispatcher.connect(_mirrors_changed, signal=APPEARANCE_CHANGE_SIGNAL)
 
 
 # --- the plane of a mesh ------------------------------------------------------

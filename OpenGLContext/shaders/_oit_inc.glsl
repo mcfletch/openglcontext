@@ -4,7 +4,10 @@
 // (MIT licence, see license.txt). Included after the fragColor and
 // fragObjectId outputs are declared; main() calls oitAccumulate() last.
 
-uniform bool oitPass;   // the transparent surfaces of a view drawn into the OIT targets
+// (render.blocks.PASS, passes.frameblocks.commit_oit)
+layout(std140) uniform PassBlock {
+    bool oitPass;   // the transparent surfaces of a view drawn into the OIT targets
+};
 
 void oitAccumulate() {
     if (!oitPass) return;

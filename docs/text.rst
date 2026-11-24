@@ -12,6 +12,9 @@ extruded into solid letters, or as screen-aligned bitmap text.
 
 Text on a HUD or an overlay panel is drawn by the overlay renderer rather
 than by a ``Text`` node; see :doc:`hud` and :doc:`overlayui`.
+On ``api='webgpu'`` a ``Text`` node is drawn in the formats a core-profile GL pass draws: the ``texture`` font, the
+``solid`` font and the ``bitmap`` font (:ref:`webgpu-text`); a ``FontStyle`` that names ``outline`` is drawn in the
+``texture`` font on both APIs. The overlay is drawn on both (:ref:`webgpu-overlay`).
 
 A first example
 ---------------
@@ -205,6 +208,14 @@ places, turns and scales it as it does any geometry. All the lines of one
 ``OpenGLContext.scenegraph.text.pillowtext`` draws and measures a line with
 no GL, ``snippetatlas`` packs the lines, and ``pillowfont`` holds the atlas
 textures and draws.
+
+In the lit pass a ``Text`` shape of this format draws from a record
+(``OpenGLContext.passes.textdraw``, :ref:`shape-records`) that keeps the text's layout:
+its lines, their places in the atlas and the quads' buffers, for the pixel em the text is drawn at. Each frame the
+record reads the text's size on screen, keeps the layout while the pixel em is the same and asks the
+atlas to keep the pages the lines are on (``SnippetAtlas.renew``) instead of finding each line. A change of the string,
+of the ``FontStyle`` or of a ``FontLibrary`` font makes the layout again. A screen-space text (``ScreenFontStyle``)
+and a text of another format draw through ``Text.render``.
 
 Bitmap text from the texture atlas
 ----------------------------------

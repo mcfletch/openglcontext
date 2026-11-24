@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from OpenGLContext.render.device import PolygonMode
+
 __all__ = ['SHADINGS', 'CHOICES', 'LABELS', 'resolve', 'chosen', 'polygon_mode',
            'default_shading', 'frame_shading']
 
@@ -66,7 +68,6 @@ def frame_shading(source: Any, scene: Any = None) -> str:
     return resolve(chosen(source), lighting.scene_x3d_lit(scene, 'auto'))
 
 
-def polygon_mode(shading: str) -> Optional[int]:
-    """``GL_POINT`` or ``GL_LINE`` for ``point`` and ``wireframe``, else None"""
-    from OpenGL.GL import GL_LINE, GL_POINT  # noqa: PLC0415 the rest of the module needs no GL
-    return {'point': GL_POINT, 'wireframe': GL_LINE}.get(shading)
+def polygon_mode(shading: str) -> Optional[PolygonMode]:
+    """``PolygonMode.POINT`` or ``PolygonMode.LINE`` for ``point`` and ``wireframe``, else None"""
+    return {'point': PolygonMode.POINT, 'wireframe': PolygonMode.LINE}.get(shading)

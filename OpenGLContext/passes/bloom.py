@@ -18,36 +18,30 @@ it, so a bright object at the edge of one view does not glow into the next.
 """
 from __future__ import annotations
 
-import numpy as np
 import logging
 import os
 from dataclasses import dataclass
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_TEXTURE_2D, GL_TEXTURE0, GL_RGBA16F, GL_RGBA, GL_FLOAT,
-    GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_BINDING,
-    GL_CLAMP_TO_EDGE, GL_LINEAR,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S,
-    GL_TEXTURE_WRAP_T, GL_DEPTH_TEST, GL_BLEND, GL_SCISSOR_TEST,
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT,
-    GL_DEPTH_COMPONENT24, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-    glGenFramebuffers, glBindFramebuffer, glFramebufferTexture2D, glDeleteFramebuffers,
-    glGenTextures, glBindTexture, glTexImage2D, glTexParameteri, glDeleteTextures,
-    glGenRenderbuffers, glBindRenderbuffer, glRenderbufferStorage,
-    glFramebufferRenderbuffer, glDeleteRenderbuffers,
-    glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays, glDeleteProgram,
-    glViewport, glClear, glClearColor, glUseProgram,
-    glDrawArrays, glActiveTexture, glEnable, glDisable, glGetIntegerv,
-    glGetUniformLocation, glUniform1i, glUniform1f, glUniform2f, glUniform4f,
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import DepthState, PrimitiveTopology
+from OpenGLContext.render import blocks, programs, resources, targets, uniforms
+from OpenGLContext.render.device import (
+    ColorOps, DepthOps, FilterMode, LoadOp, MipmapMode, Renderbuffer, SamplerDescription, TextureDescription,
+    TextureFormat, TextureTarget, TextureUsage, WrapMode,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import resolve_includes
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
+
+#: Records of the block's ring: a tile takes twelve draws, so a frame of five tiles fits.
+RING_RECORDS = 64
 
 
 def bloom_enabled(source: Any = None) -> bool:
@@ -64,11 +58,20 @@ def bloom_enabled(source: Any = None) -> bool:
     return renderoptions.flag(source, 'bloom', default)
 
 
+#: Every program of the chain declares this block, which each draw writes whole
+#: (``render.blocks.BLOOM``).
+_BLOCK = """layout(std140) uniform BloomBlock {
+    vec4 region;      // the part of the target the viewport covers: offset and size in texture coordinates
+    vec4 bounds;      // the texel centres a sample may reach: min.xy, max.xy
+    vec2 direction;   // the blur's texel-sized step along one axis
+    float threshold;  // luminance above which pixels bloom
+    float strength;   // the bloom's add-back weight
+};
+"""
+
 _FS_VERT = """#version 330 core
 out vec2 uv;
-// The part of the target the viewport covers, as (offset, size) in texture
-// coordinates: all of it, or one view's rectangle.
-uniform vec4 region;
+""" + _BLOCK + """
 void main(){
     // fullscreen triangle from gl_VertexID (no VBO)
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -78,8 +81,8 @@ void main(){
 
 _BRIGHT_FRAG = """#version 330 core
 in vec2 uv; out vec4 frag;
-uniform sampler2D scene; uniform float threshold;
-uniform vec4 bounds;    // the texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D scene;
 void main(){
     vec3 c = texture(scene, clamp(uv, bounds.xy, bounds.zw)).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -90,8 +93,8 @@ void main(){
 
 _BLUR_FRAG = """#version 330 core
 in vec2 uv; out vec4 frag;
-uniform sampler2D image; uniform vec2 direction;   // texel-sized step along one axis
-uniform vec4 bounds;    // the texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D image;
 vec3 tap(vec2 at){ return texture(image, clamp(at, bounds.xy, bounds.zw)).rgb; }
 void main(){
     float w[5] = float[](0.227027, 0.194594, 0.121621, 0.054054, 0.016216);
@@ -109,8 +112,8 @@ _COMPOSITE_FRAG = """#version 330 core
 #include "_common_inc.glsl"
 #include "_tonemap_inc.glsl"
 in vec2 uv; out vec4 frag;
-uniform sampler2D scene; uniform sampler2D bloom; uniform float strength;
-uniform vec4 bounds;    // the bloom texel centres a sample may reach: min.xy, max.xy
+""" + _BLOCK + """
+uniform sampler2D scene; uniform sampler2D bloom;
 void main(){
     vec3 hdr = texture(scene, uv).rgb
              + strength * texture(bloom, clamp(uv, bounds.xy, bounds.zw)).rgb;
@@ -154,22 +157,18 @@ def tile_uniforms(rect: Rect, size: tuple[int, int]) -> tuple[
 
 
 def _compile(vert: str, frag: str) -> Any:
-    return GL_shaders.compileProgram(
-        GL_shaders.compileShader(vert, GL_VERTEX_SHADER),
-        GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER), validate=False)
+    return programs.build_program(vertex=vert, fragment=frag, label='bloom').id
 
 
-def _color_tex(w: int, h: int, filt: int = GL_LINEAR) -> int:
-    # int(), because glGenTextures answers a numpy scalar for a count of one.
-    t = int(glGenTextures(1))
-    glBindTexture(GL_TEXTURE_2D, t)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, None)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filt)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filt)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-    glBindTexture(GL_TEXTURE_2D, 0)
-    return t
+def _color_tex(w: int, h: int) -> TextureObject:
+    """A linear-filtered RGBA16F texture of ``w`` by ``h``, clamped at its edges."""
+    texture = resources.create_texture(TextureDescription(
+        w, h, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+        WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
+    return texture
 
 
 @dataclass(frozen=True)
@@ -179,7 +178,7 @@ class _Chain:
     Made once and kept: nothing about them depends on the window size.
     """
 
-    vao: int
+    vao: VertexArrayObject
     bright: int
     blur: int
     composite: int
@@ -187,7 +186,7 @@ class _Chain:
 
 @dataclass(frozen=True)
 class _Targets:
-    """The framebuffers and textures a frame of one size is drawn into.
+    """The render targets and textures a frame of one size is drawn into.
 
     One record rather than seven attributes because they are made together and
     released together, and a half-built set is not a thing a frame can be drawn
@@ -197,11 +196,11 @@ class _Targets:
 
     size: tuple[int, int]
     bloom_size: tuple[int, int]
-    scene_fbo: int
-    scene_tex: int
-    depth_rb: int
-    ping_fbo: tuple[int, int]
-    ping_tex: tuple[int, int]
+    scene: RenderTarget
+    scene_tex: TextureObject
+    depth_rb: Renderbuffer
+    ping: tuple[RenderTarget, RenderTarget]
+    ping_tex: tuple[TextureObject, TextureObject]
 
 
 class BloomPass(object):
@@ -212,14 +211,19 @@ class BloomPass(object):
     BLUR_ITERATIONS = 5    # ping-pong passes (each = one H + one V blur)
 
     def __init__(self) -> None:
-        self._prev_fbo: int = 0
+        #: The target that was bound when :meth:`begin` ran, which the glow goes to, and the pass drawing the scene.
+        self._previous: Optional[RenderTarget] = None
+        self._scene_pass: Optional[RenderPass] = None
         self._chain: Optional[_Chain] = None
         self._targets: Optional[_Targets] = None
+        #: Every draw of the chain takes a record of its own.
+        self._block = uniforms.BlockState(blocks.BLOOM, records=RING_RECORDS)
 
-    @property
-    def previous(self) -> int:
-        """The framebuffer that was bound when :meth:`begin` ran, which the glow goes to."""
-        return self._prev_fbo
+    def abandon(self) -> None:
+        """End the scene pass without compositing, which binds what was bound when :meth:`begin` ran."""
+        ended, self._scene_pass = self._scene_pass, None
+        if ended is not None:
+            ended.end()
 
     @property
     def size(self) -> Optional[tuple[int, int]]:
@@ -236,49 +240,35 @@ class BloomPass(object):
         """The chain and the targets for a frame this size, made if need be."""
         if self._chain is None:
             self._chain = _Chain(
-                vao=glGenVertexArrays(1),
+                vao=resources.create_vertex_array(),
                 bright=_compile(_FS_VERT, _BRIGHT_FRAG),
                 blur=_compile(_FS_VERT, _BLUR_FRAG),
                 composite=_compile(_FS_VERT, resolve_includes(_COMPOSITE_FRAG)),
             )
+            uniforms.set_sampler_units(self._chain.bright, {'scene': 0})
+            uniforms.set_sampler_units(self._chain.blur, {'image': 0})
+            uniforms.set_sampler_units(self._chain.composite, {'scene': 0, 'bloom': 1})
         if self._targets is not None and self._targets.size == (w, h):
             return self._chain, self._targets
         self._release_targets()
         scene_tex = _color_tex(w, h)
-        scene_fbo = glGenFramebuffers(1)
-        glBindFramebuffer(GL_FRAMEBUFFER, scene_fbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                               scene_tex, 0)
-        depth_rb = glGenRenderbuffers(1)
-        glBindRenderbuffer(GL_RENDERBUFFER, depth_rb)
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h)
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-                                  depth_rb)
+        depth_rb = targets.create_renderbuffer(w, h, TextureFormat.DEPTH24)
+        scene = targets.create_target([TextureTarget(scene_tex)], TextureTarget(depth_rb), 'bloom scene')
         bw, bh = max(1, w // 2), max(1, h // 2)     # half-res bloom
-        ping_tex, ping_fbo = [], []
-        for _index in range(2):
-            ping_tex.append(_color_tex(bw, bh))
-            ping_fbo.append(glGenFramebuffers(1))
-            glBindFramebuffer(GL_FRAMEBUFFER, ping_fbo[-1])
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   ping_tex[-1], 0)
-        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        ping_tex = (_color_tex(bw, bh), _color_tex(bw, bh))
+        ping = tuple(targets.create_target([TextureTarget(texture)], None, 'bloom blur') for texture in ping_tex)
         self._targets = _Targets(
-            size=(w, h), bloom_size=(bw, bh),
-            scene_fbo=scene_fbo, scene_tex=scene_tex, depth_rb=depth_rb,
-            ping_fbo=(ping_fbo[0], ping_fbo[1]),
-            ping_tex=(ping_tex[0], ping_tex[1]),
+            size=(w, h), bloom_size=(bw, bh), scene=scene, scene_tex=scene_tex, depth_rb=depth_rb,
+            ping=(ping[0], ping[1]), ping_tex=ping_tex,
         )
         return self._chain, self._targets
 
     def begin(self, w: int, h: int) -> bool:
-        """Bind the HDR scene target and clear it; returns True if bloom is active."""
-        _chain, targets = self._ensure(w, h)
-        self._prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        glBindFramebuffer(GL_FRAMEBUFFER, targets.scene_fbo)
-        glViewport(0, 0, w, h)
-        glClearColor(0.0, 0.0, 0.0, 1.0)
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        """Begin a pass on the HDR scene target, cleared; returns True if bloom is active."""
+        _chain, held = self._ensure(w, h)
+        self.abandon()
+        self._previous = targets.current_target()
+        self._scene_pass = held.scene.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, w, h))
         return True
 
     def composite(self, rects: Optional[Sequence[Rect]] = None,
@@ -297,15 +287,19 @@ class BloomPass(object):
         Does nothing where :meth:`begin` has not run: there is no scene to
         composite, and every name below would be missing.
         """
-        chain, targets = self._chain, self._targets
-        if chain is None or targets is None:
+        chain, held = self._chain, self._targets
+        if chain is None or held is None:
             return
-        w, h = targets.size
-        bw, bh = targets.bloom_size
+        self.abandon()
+        previous = self._previous
+        assert previous is not None
+        w, h = held.size
+        bw, bh = held.bloom_size
         tiles = list(rects) if rects else [(0, 0, w, h)]
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_BLEND)
-        glBindVertexArray(chain.vao)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, blend=None))
+        chain.vao.bind()
 
         blurred = 0
         for tile in tiles:
@@ -314,72 +308,68 @@ class BloomPass(object):
             _region, full_bounds = tile_uniforms(tile, (w, h))
 
             # 1. bright pass -> ping[0] (half res)
-            glBindFramebuffer(GL_FRAMEBUFFER, targets.ping_fbo[0])
-            glViewport(*half)
-            glUseProgram(chain.bright)
-            self._bind_tex(chain.bright, 'scene', targets.scene_tex, 0)
-            glUniform1f(glGetUniformLocation(chain.bright, 'threshold'), self.THRESHOLD)
-            glUniform4f(glGetUniformLocation(chain.bright, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.bright, 'bounds'), *full_bounds)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            with held.ping[0].begin([ColorOps(load=LoadOp.LOAD)], viewport=half) as render:
+                programs.use_program(chain.bright)
+                self._bind_tex(chain.bright, 'scene', held.scene_tex, 0)
+                self._draw_values(region, full_bounds, threshold=self.THRESHOLD)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
-            # 2. separable Gaussian blur, ping-ponging between the two half-res
-            # targets. Every tile takes the same number of steps, so every
-            # tile's result ends in the same one.
-            glUseProgram(chain.blur)
-            glUniform4f(glGetUniformLocation(chain.blur, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.blur, 'bounds'), *half_bounds)
-            src, dst = 0, 1
-            for i in range(self.BLUR_ITERATIONS * 2):
-                horizontal = (i % 2 == 0)
-                glBindFramebuffer(GL_FRAMEBUFFER, targets.ping_fbo[dst])
-                glViewport(*half)
-                self._bind_tex(chain.blur, 'image', targets.ping_tex[src], 0)
-                dx = (1.0 / bw) if horizontal else 0.0
-                dy = 0.0 if horizontal else (1.0 / bh)
-                glUniform2f(glGetUniformLocation(chain.blur, 'direction'), dx, dy)
-                glDrawArrays(GL_TRIANGLES, 0, 3)
-                src, dst = dst, src
-            blurred = src
+                # 2. separable Gaussian blur, ping-ponging between the two half-res
+                # targets in the same pass, which puts the framebuffer back once. Every
+                # tile takes the same number of steps, so every tile's result ends in
+                # the same one.
+                programs.use_program(chain.blur)
+                src, dst = 0, 1
+                for i in range(self.BLUR_ITERATIONS * 2):
+                    horizontal = (i % 2 == 0)
+                    render.switch(held.ping[dst], [ColorOps(load=LoadOp.LOAD)], viewport=half)
+                    self._bind_tex(chain.blur, 'image', held.ping_tex[src], 0)
+                    dx = (1.0 / bw) if horizontal else 0.0
+                    dy = 0.0 if horizontal else (1.0 / bh)
+                    self._draw_values(region, half_bounds, direction=(dx, dy))
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
+                    src, dst = dst, src
+                blurred = src
 
         # 3. composite scene + bloom -> the target that was bound before begin()
-        glBindFramebuffer(GL_FRAMEBUFFER, self._prev_fbo)
         if clear:
-            glDisable(GL_SCISSOR_TEST)
-            glViewport(0, 0, w, h)
-            glClearColor(0.0, 0.0, 0.0, 1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        glUseProgram(chain.composite)
-        self._bind_tex(chain.composite, 'scene', targets.scene_tex, 0)
-        self._bind_tex(chain.composite, 'bloom', targets.ping_tex[blurred], 1)
-        glUniform1f(glGetUniformLocation(chain.composite, 'strength'), self.STRENGTH)
-        shown = display if display is not None else tonemapping.Display()
-        glUniform1i(glGetUniformLocation(chain.composite, 'toneMapping'),
-                    tonemapping.operator_code(shown.operator))
-        glUniform1i(glGetUniformLocation(chain.composite, 'colorSpace'),
-                    tonemapping.color_space_code(shown.color_space))
-        for tile in tiles:
-            region, _full = tile_uniforms(tile, (w, h))
-            _half_region, half_bounds = tile_uniforms(
-                scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
-            glViewport(*tile)
-            glUniform4f(glGetUniformLocation(chain.composite, 'region'), *region)
-            glUniform4f(glGetUniformLocation(chain.composite, 'bounds'), *half_bounds)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
-        glViewport(0, 0, w, h)
+            pipeline.set_scissor_test(False)
+        ops = ColorOps(clear=(0.0, 0.0, 0.0, 1.0)) if clear else ColorOps(load=LoadOp.LOAD)
+        with previous.begin([ops], DepthOps() if clear else None, viewport=(0, 0, w, h)) as drawing:
+            programs.use_program(chain.composite)
+            self._bind_tex(chain.composite, 'scene', held.scene_tex, 0)
+            self._bind_tex(chain.composite, 'bloom', held.ping_tex[blurred], 1)
+            shown = display if display is not None else tonemapping.Display()
+            tonemapping.commit_display(shown)
+            for tile in tiles:
+                region, _full = tile_uniforms(tile, (w, h))
+                _half_region, half_bounds = tile_uniforms(
+                    scaled_rect(tile, (w, h), (bw, bh)), (bw, bh))
+                drawing.set_viewport(*tile)
+                self._draw_values(region, half_bounds, strength=self.STRENGTH)
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
-        glBindVertexArray(0)
-        glUseProgram(0)
-        glActiveTexture(GL_TEXTURE0)
-        glEnable(GL_DEPTH_TEST)
+        resources.unbind_vertex_array()
+        programs.use_program(0)
+        resources.select_texture_unit(0)
+        pipeline.apply(before.but(depth=before.depth or DepthState()))
+
+    def _draw_values(self, region: Sequence[float], bounds: Sequence[float],
+                     direction: Sequence[float] = (0.0, 0.0), threshold: float = 0.0,
+                     strength: float = 0.0) -> None:
+        """Give the next draw its record of the block: the tile, the clamp and the pass's own value."""
+        block = self._block
+        block.set('region', region)
+        block.set('bounds', bounds)
+        block.set('direction', direction)
+        block.set('threshold', threshold)
+        block.set('strength', strength)
+        block.commit()
 
     @staticmethod
-    def _bind_tex(prog: int, name: str, tex: int, unit: int) -> None:
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_2D, tex)
-        loc = glGetUniformLocation(prog, name)
-        if loc >= 0:
-            glUniform1i(loc, unit)
+    def _bind_tex(prog: int, name: str, tex: TextureObject, unit: int) -> None:
+        """Bind ``tex`` on ``unit``; the program's sampler ``name`` reads that unit from its link."""
+        tex.bind(unit)
 
     # -- cleanup ----------------------------------------------------------
     def release(self) -> None:
@@ -388,16 +378,17 @@ class BloomPass(object):
         The next :meth:`begin` makes them again.
         """
         self._release_targets()
+        self._block.release()
         chain, self._chain = self._chain, None
         if chain is None:
             return
         for program in (chain.bright, chain.blur, chain.composite):
             try:
-                glDeleteProgram(program)
+                programs.delete_program(program)
             except Exception:
                 log.debug('deleting a bloom program failed', exc_info=True)
         try:
-            glDeleteVertexArrays(1, np.array([chain.vao], dtype=np.uint32))
+            chain.vao.delete()
         except Exception:
             log.debug('deleting the bloom vertex array failed', exc_info=True)
 
@@ -407,20 +398,21 @@ class BloomPass(object):
         A delete that fails leaks one name; stopping here would leave the pass
         holding names it has already half-freed, which is worse.
         """
-        targets, self._targets = self._targets, None
-        if targets is None:
+        self.abandon()
+        held, self._targets = self._targets, None
+        if held is None:
             return
-        for fbo in (targets.scene_fbo,) + targets.ping_fbo:
+        for target in (held.scene,) + held.ping:
             try:
-                glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
+                target.delete()
             except Exception:
                 pass
-        for tex in (targets.scene_tex,) + targets.ping_tex:
+        for tex in (held.scene_tex,) + held.ping_tex:
             try:
-                glDeleteTextures(1, np.array([tex], dtype=np.uint32))
+                tex.delete()
             except Exception:
                 pass
         try:
-            glDeleteRenderbuffers(1, np.array([targets.depth_rb], dtype=np.uint32))
+            held.depth_rb.delete()
         except Exception:
             pass

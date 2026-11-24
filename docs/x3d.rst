@@ -1504,6 +1504,8 @@ ball. Its keys: ``d`` takes the vase's harmonics above degree 0 away and
 gives them back, ``s`` switches both sets' ``castShadow``, ``g`` writes the
 vase as a glTF and ``w`` writes the scene back as X3D in each encoding.
 
+The splats are drawn on GL and on WebGPU (:ref:`webgpu-splats`).
+
 A ``GaussianSplats`` node is a set of 3D Gaussians, one per value of
 ``positions``: each is spread along its own axes by ``scales`` (metres, one
 deviation), turned by ``orientations`` (unit quaternions, x y z w), and
@@ -1561,7 +1563,10 @@ for the half-float coefficients of degree 0 to 3, uploaded when a field
 changes; a sort linear in N (about 15 ms for a million splats) and an upload
 of 4 bytes a splat when the camera moves far enough to change the order;
 one instanced draw of four vertices a splat. A shadow map draws the cores
-without sorting.
+without sorting. The vertex stage evaluates the harmonics in the two vertices
+of the quad that carry its flat colour, and a draw of ``SEND_AT`` (4096)
+splats or more is sent to the GPU as soon as it is issued, so the GPU draws
+it while the CPU finishes the frame.
 
 A glTF primitive carrying ``KHR_gaussian_splatting`` is read as the same
 node, by ``Loader``, ``Inline`` and ``oglc-view`` alike, and
@@ -1673,11 +1678,23 @@ compatibility-profile context of OpenGL 3.3 or later draws them as a core
 one does. Where the depth buffer cannot be copied the volume is drawn over
 the opaque geometry inside it, and the failure is logged once.
 
+A context of ``api='webgpu'`` draws the same volumes through
+``shaders/volume.wgsl`` (``OpenGLContext.passes.webgpuvolume``), written
+from the same plan as the GLSL: every node, style and pick above is drawn
+and picked there, the rays stopping at the opaque geometry in the frame's
+depth buffer, which the volume's pass holds read-only in place of a copy.
+See :ref:`webgpu-volumes`.
+
 The costs: one depth copy a view in each frame that draws a volume, and per
 pixel the box covers, one texture read a sample, six more where a style
 reads normals. A still frame compiles and makes nothing. On a Radeon 8060S
 at 1280x720, a 512 x 512 x 230 scan filling the view takes about 2 ms
 unshaded and 8 ms through ``ShadedVolumeStyle``.
+
+The march clamps each sample half a texel inside the volume by the volume's size in the block
+(``uVoxels``) and does not ask the texture for its size at each sample, which on desktop GL is a
+fetch of its own. A ball of 128 voxels a side at 1280x720 takes 0.25 ms of GPU time unshaded, 0.32 ms shaded,
+0.38 ms tone mapped and 0.48 ms as a maximum projection.
 
 Where X_ITE 16.4.3's renders of Web3D's VolumeRendering examples differ:
 X_ITE lights the default style by the headlight, where the specification

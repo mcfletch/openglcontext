@@ -22,7 +22,7 @@ import logging
 from typing import Any, Union
 
 import numpy as np
-from OpenGL.GL import GL_LINES, GL_POINTS, GL_TRIANGLES
+from OpenGLContext.render.device import PrimitiveTopology
 
 from OpenGLContext.loaders import base
 from OpenGLContext.loaders.gltf.meshes import estimate_tangents, reads_tangents
@@ -36,7 +36,8 @@ __all__ = ['OBJHandler', 'defaultHandler']
 
 log = logging.getLogger(__name__)
 
-DRAW_MODES = {'triangles': GL_TRIANGLES, 'lines': GL_LINES, 'points': GL_POINTS}
+DRAW_MODES = {'triangles': PrimitiveTopology.TRIANGLE_LIST.mode, 'lines': PrimitiveTopology.LINE_LIST.mode,
+              'points': PrimitiveTopology.POINT_LIST.mode}
 
 
 def tangents_of(mesh: ObjMesh, material: Any) -> Any:

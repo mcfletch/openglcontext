@@ -15,30 +15,26 @@ import logging
 import weakref
 from types import MappingProxyType
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, GL_TEXTURE0, GL_TEXTURE_2D,
-    GL_UNIFORM_BUFFER, GL_STATIC_DRAW, GL_DYNAMIC_DRAW, GL_INVALID_INDEX,
-    GL_MAX_TEXTURE_IMAGE_UNITS, GL_FALSE,
-    glUseProgram, glActiveTexture, glBindTexture, glGetIntegerv,
-    glGenBuffers, glBindBuffer, glBufferData, glBindBufferBase, glDeleteBuffers,
-    glGetUniformBlockIndex, glUniformBlockBinding, glUniformMatrix4fv,
-    glUniform1f, glUniform1fv, glUniform1i, glUniform1iv, glUniform3fv, glUniform4fv,
-)
-from OpenGL.GL import shaders as GL_shaders
 from vrml import cache
 from vrml.x3d import xite
 
 from OpenGLContext import contextresources, renderoptions
-from OpenGLContext.passes import flatcore, tonemapping
+from OpenGLContext.passes import flatcore, frameblocks, materialpool, shapestate, tonemapping
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import programs, resources, uniforms
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureKind
+from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.shaderfeatures import (  # noqa: F401 re-exported: callers import them from here
     SHADER_FEATURES, appearance_needs, frame_needs, is_automatic, shader_features, shape_needs,
 )
 from OpenGLContext.passes.depthprepass import DepthPrepassMixin
+from OpenGLContext.passes.shapedraw import ShapeDrawMixin
 from OpenGLContext.passes.instancing import instance_collapse_is_enabled
 from OpenGLContext.passes.shaderpass import (
     VRML97ShaderProgram, link_program, load_fragment_source, resolve_shadow_config,
@@ -70,9 +66,6 @@ from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
 from OpenGLContext.scenegraph.skinning import SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 
-if TYPE_CHECKING:
-    from OpenGLContext.passes.instancing import Batchers
-
 log = logging.getLogger(__name__)
 
 # Sentinel distinct from any real material (including None) so the first shape of
@@ -93,7 +86,7 @@ _DOCUMENT_UNLIT = UnlitMaterial(emissiveColor=(1.0, 1.0, 1.0))
 #: version)}``: deleted when the material is collected or the context is lost.
 _MATERIAL_BLOCKS = contextresources.ContextNames(
     '_materialBlocks',
-    lambda name: glDeleteBuffers(1, np.array([name], dtype=np.uint32)),
+    lambda buffer: buffer.delete(),
     names=lambda entry: (entry[0],))
 
 # Fragment texture-unit budget. GL 3.3 core only guarantees 16 units
@@ -303,12 +296,12 @@ def ext_textures_supported(budget: int) -> bool:
 MATERIAL_BLOCK_WORDS = 56   # 224 B; must match the Material struct in pbr.frag
 MATERIAL_UBO_BINDING = 1        # glUniformBlockBinding / glBindBufferBase point
 
-def _upload_codes(location: int, codes: "tuple[int, ...]") -> None:
-    glUniform1iv(location, len(codes), np.asarray(codes, np.int32))
-
-
-def _upload_rows(location: int, rows: "tuple[float, ...]") -> None:
-    glUniform4fv(location, len(rows) // 4, np.asarray(rows, np.float32))
+#: Loose uniforms by GLSL type: a value is one element or an array of them.
+_INT = uniforms.foreign_setter('int')
+_FLOAT = uniforms.foreign_setter('float')
+_VEC3 = uniforms.foreign_setter('vec3')
+_VEC4 = uniforms.foreign_setter('vec4')
+_MAT4 = uniforms.foreign_setter('mat4')
 
 
 #: The shader's code for each alpha mode.
@@ -490,6 +483,11 @@ MATERIAL_BLOCK_KEY = 'material-block'
 _repacks = 0
 
 
+def material_repacks() -> int:
+    """A count that moves whenever every material block is to be packed again (:func:`invalidate_material_ubo`)"""
+    return _repacks
+
+
 def pack_material_block(material: Any) -> np.ndarray:
     """Pack a material into the std140 MaterialBlock byte layout (float32 array).
 
@@ -579,16 +577,6 @@ def _compile_file(vert_name: str, frag_name: str, validate: bool = True,
     return link_program(vert, frag, validate, geometry_source=geometry)
 
 
-def _delete_shaders(*shaders: Any) -> None:
-    """Flag standalone shader objects for deletion after they are linked."""
-    from OpenGL.GL import glDeleteShader
-    for sh in shaders:
-        try:
-            glDeleteShader(sh)
-        except Exception:
-            pass
-
-
 def _compile_shadow_frag(vert_name: str, frag_name: str, max_shadow_lights: int,
                          cube_array: bool, validate: bool = False,
                          extra_defines: Optional[list] = None,
@@ -637,6 +625,11 @@ class LitVariant:
     zone_probes_supported: bool
     layer_samplers_supported: bool
     volume_scatter_supported: bool
+    #: Every material map the program samples, with its unit (:attr:`PBRShaderProgram.texture_units`).
+    texture_units: tuple[tuple[str, int], ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.texture_units = tuple(PBR_UNITS.items()) + tuple(self.ext_channels.items())
 
 
 #: Parts every program keeps while the driver has them. A program that reads zone probes
@@ -648,7 +641,7 @@ ALWAYS_COMPILED = frozenset({'zone-probes'})
 _UNBUILT: Any = object()
 
 
-class PBRShaderProgram(VRML97ShaderProgram):
+class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     """Cook-Torrance metallic/roughness program (+ the inherited shadow machinery)."""
 
     #: Every material map this program samples, with its unit: the core maps,
@@ -692,26 +685,28 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_seen: Any = _APPEARANCE_UNSET
         self._appearance_tmode = None
         self.repeatState = None
+        self.drawState = None
         #: The programs made for the parts a draw needs, by those parts; None for one
         #: that would not compile.
         self._variants: dict[frozenset[str], Optional[LitVariant]] = {}
+        #: Moves whenever a variant is made or refused, which changes the program a set of parts is drawn with.
+        self.variants_version = 0
         #: The programs being compiled on another thread, with the parts they hold.
         self._pending: dict[frozenset[str], tuple[Any, LitParts]] = {}
 
     def release(self) -> None:
         """Delete the programs; the materials' blocks stay with their materials."""
-        from OpenGL.GL import glDeleteProgram
         if self._base is not None:
             self._apply_variant(self._base)     # `program` is the one the base compiled
         for variant in self._variants.values():
             if variant is not None and variant.program:
                 try:
-                    glDeleteProgram(int(variant.program))
+                    programs.delete_program(int(variant.program))
                 except Exception:
                     log.debug('deleting program %s failed', variant.program, exc_info=True)
         for future, _parts in self._pending.values():
             try:
-                glDeleteProgram(int(future.result()))
+                programs.delete_program(int(future.result()))
             except Exception:
                 log.debug('deleting a program compiled on another thread failed', exc_info=True)
         self._pending.clear()
@@ -719,6 +714,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._base = self._selected = None
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
         self._impostor = PBRShaderProgram._impostor
         super().release()
 
@@ -856,7 +852,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         try:
             parts = self._lit_parts(key)
             arguments = ('pbr.vert', 'pbr.frag', self.MAX_SHADOW_LIGHTS, self.shadow_cube_array)
-            options = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
+            options: dict[str, Any] = {'extra_defines': parts.defines, 'vertex_defines': self._defines[1]}
             thread = self.compile_thread() if self.compile_thread is not None else None
             if thread is not None:
                 try:
@@ -889,6 +885,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         log.error("Failed to compile the PBR program for %s: %s; drawing with the full one",
                   ', '.join(sorted(key)) or 'no optional parts', err)
         self._variants[key] = None
+        self.variants_version += 1
 
     def _install(self, key: frozenset[str], program: int, parts: LitParts) -> LitVariant:
         """Set up a compiled program for drawing: its samplers, blocks and the state it starts from"""
@@ -896,6 +893,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
                              parts.planar_reflection_supported, parts.zone_probes_supported,
                              parts.layer_samplers_supported, parts.volume_scatter_supported)
         self._variants[key] = variant
+        self.variants_version += 1
         previous = self._selected
         assert previous is not None
         self._apply_variant(variant)
@@ -930,6 +928,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_material = _APPEARANCE_UNSET
         self._appearance_seen = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
         return self.program
 
     def prepare_variants(self, variants: Iterable[LitVariant]) -> None:
@@ -964,7 +963,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             self.MAX_SHADOW_LIGHTS, self.shadow_cube_array = resolve_shadow_config()
             # What the application declared (``shaderFeatures``); None is every
             # feature the driver has units for.
-            self.texture_budget = int(glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS))
+            self.texture_budget = int(RenderCapabilities.detect().limit('max_texture_units', 16) or 16)
             parts = self._lit_parts(self.features)
             self.ext_channels = parts.ext_channels
             self.planar_reflection_supported = parts.planar_reflection_supported
@@ -1003,9 +1002,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
                                                vertex_defines=skin_defines)
 
             self._init_program_set()
-            glUseProgram(self.depth_program)
+            programs.use_program(self.depth_program)
             self._init_skinning(self.depth_program)
-            glUseProgram(0)
+            programs.use_program(0)
             self._compiled = True
             self._ok = True
             self._base = self._selected = self._current_variant(self._features_of(self.features, parts))
@@ -1081,9 +1080,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
         if tex is None or not getattr(tex, 'texture', None):
             self._set_uniform1i('phongSpecularSlot', -1, self.program)
             return
-        glActiveTexture(GL_TEXTURE0 + self.slot_unit(slots.specular))
-        glBindTexture(GL_TEXTURE_2D, tex.texture)
-        glActiveTexture(GL_TEXTURE0)
+        backend = render_backend.current_gl()
+        backend.bind_texture(TextureKind.TEXTURE_2D, tex.texture, self.slot_unit(slots.specular))
+        backend.select_texture_unit(0)
         self._set_uniform1i('phongSpecularSlot', slots.specular, self.program)
         # The unit holds a map of this draw's, which the next material's own
         # binds have to put back
@@ -1133,11 +1132,10 @@ class PBRShaderProgram(VRML97ShaderProgram):
     def _init_program_set(self) -> None:
         """Shadow and material samplers, the material block and the skin palette."""
         super()._init_program_set()
-        glUseProgram(self.program or 0)
+        programs.use_program(self.program or 0)
         self._init_pbr_samplers()
-        self._init_material_block()
         self._init_skinning(self.program)
-        glUseProgram(0)
+        programs.use_program(0)
 
     # Transmission render path for this frame: 'off' | 'full' | 'blend'. Set by
     # the pass before drawing; configure_appearance consults it per shape.
@@ -1160,8 +1158,10 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def reset_appearance_cache(self) -> None:
         """Forget the last-configured material (call once per frame/pass)."""
+        self._pool_page = None
         self._appearance_material = _APPEARANCE_UNSET
         self.repeatState = None
+        self.drawState = None
 
     def _init_pbr_samplers(self) -> None:
         for channel, unit in PBR_UNITS.items():
@@ -1191,7 +1191,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
             samples, least = scatter_samples()
             loc = self._get_location('scatterSamples[0]', self.program)
             if loc != -1:
-                glUniform3fv(loc, len(samples), samples)
+                _VEC3(loc, samples)
             self._set_uniform1f('scatterMinRadius', least, self.program)
 
     def set_fog_depths(self, owner: Any, depths: Optional[np.ndarray]) -> None:
@@ -1216,26 +1216,15 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('hasScatterBuffer', 1 if buffer is not None else 0, self.program)
 
     # -- per-material uniform block (UBO) ----------------------------------
-    def _init_material_block(self) -> None:
-        """Point the MaterialBlock uniform block at its binding index (once)."""
-        program = self.program
-        if program is None:
-            return                      # nothing compiled, so no block to point
-        idx = glGetUniformBlockIndex(program, 'MaterialBlock')
-        if idx != GL_INVALID_INDEX:
-            glUniformBlockBinding(program, idx, self.MATERIAL_UBO_BINDING)
-
-    def _upload_material_ubo(self, material: Any, buf: Optional[int] = None) -> int:
+    def _upload_material_ubo(self, material: Any, buf: Optional[BufferObject] = None) -> BufferObject:
         """Fill ``buf``, or a new buffer, with ``material``'s block; the buffer filled."""
         data = pack_material_block(material)
         if buf is None:
-            buf = int(glGenBuffers(1))
-        glBindBuffer(GL_UNIFORM_BUFFER, buf)
-        glBufferData(GL_UNIFORM_BUFFER, data.nbytes, data, GL_STATIC_DRAW)
-        glBindBuffer(GL_UNIFORM_BUFFER, 0)
+            return resources.create_buffer(BufferUsage.UNIFORM, data=data)
+        buf.replace(data)
         return buf
 
-    def _material_ubo(self, material: Any) -> int:
+    def _material_ubo(self, material: Any) -> BufferObject:
         """The GL buffer holding ``material``'s factor block in this context.
 
         Built on first use and shared by every program in the context. A live
@@ -1254,29 +1243,63 @@ class PBRShaderProgram(VRML97ShaderProgram):
             buf = self._upload_material_ubo(material, entry[0] if entry is not None else None)
             entries['block'] = (buf, version)
             return buf
-        found: int = entry[0]
+        found: BufferObject = entry[0]
         return found
 
     def invalidate_material_ubo(self, material: Any = None) -> None:
         """Have ``material``'s block packed again at its next draw; every block's where None"""
         global _repacks
+        shapestate.touched()
         if material is None:
             _repacks += 1
             return
+        materialpool.stale(material)
         held = cache.CACHE.getHolder(material, MATERIAL_BLOCK_KEY)
         if held is not None:
             held.data = None
-        entries = _MATERIAL_BLOCKS.entries(material)
-        if entries and 'block' in entries:
-            entries['block'] = (entries['block'][0], None)
+        for entries in _MATERIAL_BLOCKS.in_every_context(material):
+            if 'block' in entries:
+                entries['block'] = (entries['block'][0], None)
 
-    def bind_material_block(self, material: Any) -> None:
+    def material_slot(self, material: Any) -> materialpool.Slot:
+        """The record of ``material``'s factor block in the current context's pool
+
+        Written again where the material has been edited (``factorVersion``) or its
+        blocks invalidated (:meth:`invalidate_material_ubo`); the page is uploaded
+        when a draw next uses it.
+        """
+        owner = _NO_MATERIAL if material is None else material
+        version = (_repacks, int(getattr(material, 'factorVersion', 0)))
+        return materialpool.slot_of(owner, version, lambda: pack_material_block(material))
+
+    #: The page of the pool bound at the material binding, or None where something else may be bound there.
+    _pool_page: Optional[materialpool.Page] = None
+
+    def use_material_slot(self, slot: materialpool.Slot) -> None:
+        """Have the draws that follow read ``slot``'s record: bind its page where it is not bound, and set ``materialIndex`` to its index"""
+        page = slot.page
+        if page is not self._pool_page:
+            page.bind(self.MATERIAL_UBO_BINDING)
+            self._pool_page = page
+        else:
+            page.upload()
+        self._set_uniform1i('materialIndex', slot.index, self.program)
+
+    def use_material_buffer(self, buffer: BufferObject) -> None:
+        """Have the draws that follow read ``buffer``, a block of one material, as record 0"""
+        buffer.bind_base(self.MATERIAL_UBO_BINDING)
+        self._pool_page = None
+        self._set_uniform1i('materialIndex', 0, self.program)
+
+    def bind_material_block(self, material: Any, mode: Any = None) -> None:
         """Bind ``material``'s factor block for the shapes that follow."""
         self.flushDraws()
         if self.program is None:
             return
-        glBindBufferBase(GL_UNIFORM_BUFFER, self.MATERIAL_UBO_BINDING,
-                         self._material_ubo(material))
+        if materialpool.pooling(mode):
+            self.use_material_slot(self.material_slot(material))
+        else:
+            self.use_material_buffer(self._material_ubo(material))
 
     def bind_transmission_backdrop(self, buffer: TransmissionBuffer) -> None:
         """Make the captured opaque backdrop available to the transmission path."""
@@ -1303,8 +1326,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._set_uniform1i('hasPlanarReflection', 1, target)
         loc = self._get_location('planarMatrix', target)
         if loc != -1:
-            glUniformMatrix4fv(loc, 1, GL_FALSE,
-                               np.asarray(lookup.matrix, 'f').reshape(4, 4))
+            _MAT4(loc, np.asarray(lookup.matrix, 'f').reshape(4, 4))
         self._set_uniform4f('planarTile', lookup.transform, target)
         self._set_uniform4f('planarBounds', lookup.bounds, target)
         self._set_uniform3f('planarNormal', lookup.normal, target)
@@ -1370,18 +1392,18 @@ class PBRShaderProgram(VRML97ShaderProgram):
             return
         loc = self._get_location('zoneKind', target)
         if loc != -1:
-            glUniform1iv(loc, MAX_ZONE_LAYERS, pack.kinds)
+            _INT(loc, pack.kinds)
         loc = self._get_location('zoneToLocal', target)
         if loc != -1:
             # Row-vector, as the engine's matrices are, which GL reads as the
             # column-vector matrix the shader multiplies by.
-            glUniformMatrix4fv(loc, MAX_ZONE_LAYERS, GL_FALSE, pack.to_local)
+            _MAT4(loc, pack.to_local)
         loc = self._get_location('zoneShape', target)
         if loc != -1:
-            glUniform4fv(loc, MAX_ZONE_LAYERS, pack.shape)
+            _VEC4(loc, pack.shape)
         loc = self._get_location('zoneLight', target)
         if loc != -1:
-            glUniform4fv(loc, MAX_ZONE_LAYERS, pack.light)
+            _VEC4(loc, pack.light)
         self._set_uniform1i('zoneLayers', pack.count, target)
 
     def set_vertex_color(self, enabled: bool) -> None:
@@ -1441,7 +1463,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         if state[2]:
             loc = self._get_location('texGenParameter', self.program)
             if loc != -1:
-                glUniform1fv(loc, len(state[2]), np.asarray(state[2], dtype=np.float32))
+                _FLOAT(loc, state[2])
         self._texgen = state
 
     # -- skinning ----------------------------------------------------------
@@ -1519,9 +1541,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
         The material's own maps are put back when the next shape is set up.
         """
-        glActiveTexture(GL_TEXTURE0 + PBR_UNITS['baseColor'])
-        glBindTexture(GL_TEXTURE_2D, texture)
-        glActiveTexture(GL_TEXTURE0)
+        backend = render_backend.current_gl()
+        backend.bind_texture(TextureKind.TEXTURE_2D, texture, PBR_UNITS['baseColor'])
+        backend.select_texture_unit(0)
         self._set_uniform1i('materialTextures', PBR_TEXTURE_BITS['baseColor'], self.program)
         alpha, cutoff = self._alpha
         self.set_alpha(alpha, _ALPHA_MODES['BLEND'], cutoff)
@@ -1588,13 +1610,14 @@ class PBRShaderProgram(VRML97ShaderProgram):
         # Which maps are sampled is one uniform, a bit per map, rather than a
         # uniform per map: a draw of a new material sets one value.
         sampled = 0
+        backend = render_backend.current_gl()
+        bind = backend.bind_texture
         for channel, unit, texture in found:
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(GL_TEXTURE_2D, texture)
+            bind(TextureKind.TEXTURE_2D, texture, unit)
             sampled |= PBR_TEXTURE_BITS[channel]
         self._sampled = sampled
         self._set_uniform1i('materialTextures', sampled, self.program)
-        glActiveTexture(GL_TEXTURE0)
+        backend.select_texture_unit(0)
 
     #: The ``materialTextures`` bits :meth:`bind_pbr_textures` last set.
     _sampled: int = 0
@@ -1611,9 +1634,9 @@ class PBRShaderProgram(VRML97ShaderProgram):
 
     def set_texture_mapping(self, mapping: TextureMapping) -> None:
         """Each material channel's texture coordinates and transform, for the next draw"""
-        self._set_uniform('channelCodes', mapping.codes, self.program, _upload_codes)
+        self._set_uniform('channelCodes', mapping.codes, self.program, self.setters.int)
         self._set_uniform('uvTransformRows', mapping.rows, self.program,
-                          _upload_rows)
+                          self.setters.vec4)
 
     def configure_appearance(self, appearance: Any, mode: Any, geometry: Any = None,
                              back: bool = False) -> None:
@@ -1656,7 +1679,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         self._appearance_tmode = self.transmission_mode
         # Static factors (base color, metallic/roughness, KHR extensions, volume)
         # come from the material's cached UBO -- one bind, no per-shape re-box.
-        self.bind_material_block(material)
+        self.bind_material_block(material, mode)
         alpha_mode, cutoff = appearance_alpha(appearance)
         code = _ALPHA_MODES[alpha_mode]
         alpha = 1.0 - float(getattr(material, 'transparency', 0.0) or 0.0)
@@ -1705,7 +1728,7 @@ class PBRShaderProgram(VRML97ShaderProgram):
         """Set the camera exposure multiplier (1.0 = neutral). Scenes lit by
         absolute-unit KHR_lights_punctual lights stop down from here so they don't
         clip to white; everything else stays at 1.0."""
-        self._set_uniform1f('exposure', float(exposure), self.program)
+        self._set_uniform1f('cameraExposure', float(exposure), self.program)
 
     def set_display(self, display: tonemapping.Display, metered: float = 1.0) -> None:
         """Set the tone curve, the colour space and the exposure a frame is written with
@@ -1714,26 +1737,11 @@ class PBRShaderProgram(VRML97ShaderProgram):
         display's own exposure multiplies it.
         """
         self.set_exposure(float(metered) * display.exposure)
-        self._set_uniform1i('toneMapping', tonemapping.operator_code(display.operator),
-                            self.program)
-        self._set_uniform1i('colorSpace', tonemapping.color_space_code(display.color_space),
-                            self.program)
-        self._set_uniform1i('documentDisplay', int(display.document), self.program)
-        # The programs drawing colours X3D gives as displayed (_displayed_inc.glsl)
-        values = tonemapping.display_uniforms(display)
-        self._set_on_programs(
-            (self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('toneMapping', int(values['toneMapping']), glUniform1i),
-             ('documentDisplay', int(values['documentDisplay']), glUniform1i),
-             ('exposure', float(values['exposure']), glUniform1f)))
+        tonemapping.commit_display(display)
 
     def set_oit(self, enabled: bool) -> None:
         """Have the scene's programs write the order-independent targets' values (_oit_inc.glsl)"""
-        self._set_on_programs(
-            (self.program, self.unlit_program, self.vertex_color_program, self.point_program,
-             self.line_program, self.wide_line_program),
-            (('oitPass', int(bool(enabled)), glUniform1i),))
+        frameblocks.commit_oit(enabled, before=self.flushDraws)
 
     def set_shading(self, shading: str) -> None:
         """Shade the frame by ``shading``, one of :data:`OpenGLContext.passes.shading.SHADINGS`
@@ -1776,11 +1784,11 @@ def instancing_is_enabled(source: Any = None) -> bool:
     """Whether instanced-geometry batching is on.
 
     ``ContextDefinition.instancing`` when a pass asks (``source``), otherwise
-    ``OPENGLCONTEXT_INSTANCING``. Default on; off forces the per-shape path,
-    which is how the performance win is A/B'd. Read per call, so a benchmark or
-    a settings screen can toggle it between frames.
+    ``OPENGLCONTEXT_INSTANCING``, which is read once. Default on; off forces
+    the per-shape path, which is how the performance win is A/B'd. The field
+    is read per call, so a settings screen can toggle it between frames.
     """
-    default = renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True)
+    default = renderoptions.env_flag_once('OPENGLCONTEXT_INSTANCING', True)
     if source is None:
         return default
     return renderoptions.flag(source, 'instancing', default)
@@ -1798,7 +1806,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
     #: ``context.gltf_scene_ambient`` adds one.
     DEFAULT_AMBIENT: tuple[float, float, float] = (0.0, 0.0, 0.0)
     #: The one buffer every instanced group's material array is uploaded to.
-    _instance_material_ubo: Optional[int] = None
+    _instance_material_ubo: Optional[BufferObject] = None
     #: What :attr:`_instance_material_ubo` was last filled with.
     _instance_material_data: Optional[np.ndarray] = None
 
@@ -1807,7 +1815,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         buffer, self._instance_material_ubo = self._instance_material_ubo, None
         if buffer is not None:
             try:
-                glDeleteBuffers(1, np.array([buffer], dtype=np.uint32))
+                buffer.delete()
             except Exception:
                 log.debug('deleting the instance material buffer failed', exc_info=True)
         super().disposeResources()
@@ -1879,66 +1887,6 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             return False
         return hasattr(geometry, 'instanceGPU')
 
-    def batchers(self) -> Batchers:
-        """The ``(key, instanceable)`` pair for one grouping, remembered per shape.
-
-        What a shape batches on is read from its geometry and its appearance,
-        and they change far less often than a frame is drawn, so the answer is
-        kept against what it was made from and asked again only when one of
-        them differs: the identities of the geometry, appearance, material and
-        texture, the material's
-        :meth:`~OpenGLContext.scenegraph.physicalmaterial.PhysicalMaterial.batchingVersion`,
-        :func:`~OpenGLContext.passes.reflection.mirror_generation`, which
-        moves when any shape may have become a mirror or stopped being one,
-        the appearance's alpha mode and cutoff, and whether it brings a program
-        of its own (lists X3D shaders). A
-        geometry that computes its own content key from its fields is asked
-        every time. Whether content collapse is on is read once for the
-        grouping.
-        """
-        collapse = instance_collapse_is_enabled()
-        mirrors = reflection.mirror_generation()
-        memo = self.__dict__.get('_batchMemo')
-        if memo is None:
-            memo = self.__dict__['_batchMemo'] = weakref.WeakKeyDictionary()
-        if len(memo) > 100000:
-            memo.clear()
-
-        def answer(shape: Any) -> tuple[Any, bool]:
-            geometry = getattr(shape, 'geometry', None)
-            appearance = getattr(shape, 'appearance', None)
-            material = getattr(appearance, 'material', None)
-            drawn_as = pbr_material(appearance)
-            version = getattr(drawn_as, 'batchingVersion', None)
-            made_from = (geometry, appearance, material,
-                         getattr(appearance, 'texture', None))
-            stamps = (version() if version is not None
-                      else getattr(drawn_as, 'factorVersion', 0), collapse, mirrors,
-                      appearance_alpha(appearance),
-                      bool(getattr(appearance, 'bringsProgram', False)))
-            held = memo.get(shape)
-            if held is not None and held[1] == stamps and all(
-                    was is now for was, now in zip(held[0], made_from, strict=True)):
-                return held[2], held[3]
-            key = self._keyFor(shape, collapse)
-            flag = key is not None and bool(self._instanceable(shape))
-            if not callable(getattr(geometry, 'instanceContentKey', None)):
-                memo[shape] = (made_from, stamps, key, flag)
-            return key, flag
-
-        # The pair serves one grouping, which asks a shape its key and then whether it can be
-        # drawn instanced: the first asking answers the second.
-        last: list[Any] = [None, None]
-
-        def answered(shape: Any) -> tuple[Any, bool]:
-            if last[0] is None or last[0]() is not shape:
-                last[1] = answer(shape)
-                last[0] = weakref.ref(shape)
-            found: tuple[Any, bool] = last[1]
-            return found
-
-        return (lambda shape: answered(shape)[0]), (lambda shape: answered(shape)[1])
-
     def _keyFor(self, shape: Any, collapse: bool) -> Any:
         from OpenGLContext.passes.instancing import (
             geometry_texture_key, geometry_content_key,
@@ -1950,12 +1898,7 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         share one instanced draw (each instance indexes the material array). With
         opportunistic collapse on, key geometry by CONTENT so distinct nodes with
         identical vertex data batch too."""
-        from OpenGLContext.passes.instancing import (
-            geometry_texture_key, geometry_content_key,
-        )
-        if instance_collapse_is_enabled():
-            return geometry_content_key(shape)
-        return geometry_texture_key(shape)
+        return self._keyFor(shape, instance_collapse_is_enabled())
 
     def _material_chunks(self, members: list, materials: list, indices: list,
                          max_mats: int) -> Iterator[tuple]:
@@ -1985,29 +1928,39 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
         if cm:
             yield cm, cmat, cidx
 
-    def _bind_material_array(self, materials: list) -> int:
+    def _bind_material_array(self, materials: list, group: Any = None) -> BufferObject:
         """Pack N materials into one std140 array UBO and bind it at the material
         binding. Reuses one persistent buffer on the pass, filled (orphaning the
         previous storage) only when the packed materials differ from what it
         holds, so a still frame of one group fills nothing. The array element
         layout matches the single-material block, so the shader indexes
-        ``materials[i]`` for instance material i. Returns the buffer."""
-        blocks = [pack_material_block(m) for m in materials]
-        data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
+        ``materials[i]`` for instance material i. Returns the buffer.
+
+        ``group`` is the group whose whole material table ``materials`` is: the
+        packed array is kept on it while the table is (``group.table``), and a
+        frame that finds the buffer holding that array compares nothing.
+        """
+        data = None
+        stamp = group.table[0] if group is not None and group.table is not None else None
+        if stamp is not None and group.packed is not None and group.packed[0] == stamp:
+            data = group.packed[1]
+        if data is None:
+            blocks = [pack_material_block(m) for m in materials]
+            data = np.ascontiguousarray(np.concatenate(blocks), dtype=np.float32)
+            if stamp is not None:
+                group.packed = (stamp, data)
         buf = self._instance_material_ubo
         if buf is None:
-            buf = int(glGenBuffers(1))
+            buf = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
             self._instance_material_ubo = buf
             self._instance_material_data = None
         held = self._instance_material_data
-        if held is None or held.shape != data.shape or not np.array_equal(held, data):
-            glBindBuffer(GL_UNIFORM_BUFFER, buf)
-            # glBufferData (not SubData) orphans the previous storage, so a still-in-
+        if held is not data and (held is None or held.shape != data.shape or not np.array_equal(held, data)):
+            # New storage, not a sub-upload, orphans the previous: a still-in-
             # flight draw from an earlier chunk this frame keeps its own data.
-            glBufferData(GL_UNIFORM_BUFFER, data.nbytes, data, GL_DYNAMIC_DRAW)
-            glBindBuffer(GL_UNIFORM_BUFFER, 0)
+            buf.replace(data)
             self._instance_material_data = data
-        glBindBufferBase(GL_UNIFORM_BUFFER, MATERIAL_UBO_BINDING, buf)
+        buf.bind_base(MATERIAL_UBO_BINDING)
         return buf
 
     def _drawInstanceGroup(self, group: Any, shader: Any, prog: Any,
@@ -2066,14 +2019,15 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
                 # A member standing for a whole placement set expands to one
                 # instance per placement; its pick id and its material go to all
                 # of them, since they are one node.
-                modelviews = instance_matrices(members, visible=self.visiblePlacements)
+                modelviews = instance_matrices(members, visible=self.visiblePlacements,
+                                               stack=group.stack if members is group.members else None)
                 counts = instance_counts(members, visible=self.visiblePlacements)
                 if id_map is not None:
                     oids = [self._objectIdFor(rec[4]) if self._shapePickable(rec[5])
                             else 0 for rec in members]
                 else:
                     oids = [0] * len(members)
-                self._bind_material_array(chunk_mats)
+                self._bind_material_array(chunk_mats, group if chunk_mats is materials else None)
                 member_bases = (member_joint_bases(bases, members, counts)
                                 if bases is not None else None)
                 draw_instanced_mesh(gpu, modelviews,
@@ -2086,7 +2040,9 @@ class PBRPass(DepthPrepassMixin, flatcore.FlatPass):
             # The transient array UBO replaced the single-material binding; force
             # the next single shape to rebind its own material block.
             shader._appearance_material = _APPEARANCE_UNSET
+            shader._pool_page = None
             shader.repeatState = None
+            shader.drawState = None
 
 
 _renderer_is_pbr_cache: Optional[bool] = None

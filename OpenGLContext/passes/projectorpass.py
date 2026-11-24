@@ -21,26 +21,21 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_DRAW_FRAMEBUFFER,
-    GL_DRAW_FRAMEBUFFER_BINDING, GL_FALSE, GL_LINEAR, GL_READ_FRAMEBUFFER,
-    GL_READ_FRAMEBUFFER_BINDING, GL_RGBA, GL_RGBA8, GL_TEXTURE0, GL_TEXTURE_2D,
-    GL_TEXTURE_2D_ARRAY, GL_TEXTURE_HEIGHT, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_WIDTH, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE,
-    glActiveTexture, glBindFramebuffer, glBindTexture, glBlitFramebuffer,
-    glDeleteFramebuffers, glDeleteTextures, glFramebufferTexture2D,
-    glFramebufferTextureLayer, glGenFramebuffers, glGenTextures, glGetIntegerv,
-    glGetTexLevelParameteriv, glTexImage3D, glTexParameteri, glUniformMatrix4fv,
-    glUniform4fv,
-)
 
 from OpenGLContext.passes import lightscope
+from OpenGLContext.render import resources, targets, uniforms
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureDescription, TextureFormat, TextureKind, TextureTarget,
+    TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderTarget
 from OpenGLContext.scenegraph.textureprojector import is_projector, projector_matrix
 
 log = logging.getLogger(__name__)
 
 __all__ = ['MAX_PROJECTORS', 'PICTURE_SIZE', 'PROJECTOR_SCOPE_BIT', 'ProjectorImages',
-           'ProjectorsMixin', 'cast_projectors']
+           'ProjectorsMixin', 'cast_projectors', 'is_dynamic', 'picture_of']
 
 #: How many projectors cast at once (_projectors_inc.glsl's MAX_PROJECTORS).
 MAX_PROJECTORS = 4
@@ -73,25 +68,25 @@ class ProjectorImages:
 
     def __init__(self, size: int = PICTURE_SIZE) -> None:
         self.size = int(size)
-        self.texture: Optional[int] = None
-        self._fbos: Optional[tuple[int, int]] = None
+        self.texture: Optional[TextureObject] = None
+        #: The targets that read the picture copied and draw into the layer it goes to.
+        self._targets: Optional[tuple[RenderTarget, RenderTarget]] = None
         #: What each layer last had copied into it: the source texture holder.
         self._held: list[Any] = [None] * MAX_PROJECTORS
 
     def _ensure(self) -> None:
         if self.texture is not None:
             return
-        texture = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D_ARRAY, texture)
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, self.size, self.size, MAX_PROJECTORS,
-                     0, GL_RGBA, GL_UNSIGNED_BYTE, None)
-        for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                            (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                            (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, name, value)
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0)
+        texture = resources.create_texture(TextureDescription(
+            self.size, self.size, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER,
+            layers=MAX_PROJECTORS))
+        texture.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        texture.unbind()
         self.texture = texture
-        self._fbos = (int(glGenFramebuffers(1)), int(glGenFramebuffers(1)))
+        self._targets = (targets.create_target([], None, 'projector source'),
+                         targets.create_target([], None, 'projector layer'))
 
     def copy(self, layer: int, holder: Any, again: bool) -> None:
         """Copy the 2D texture ``holder`` into ``layer``, resampled
@@ -103,49 +98,37 @@ class ProjectorImages:
         if not again and self._held[layer] is holder:
             return
         self._ensure()
-        assert self._fbos is not None and self.texture is not None
-        read, draw = self._fbos
-        previous = (int(glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING)),
-                    int(glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING)))
-        glBindTexture(GL_TEXTURE_2D, holder.texture)
-        width = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH))
-        height = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT))
-        glBindTexture(GL_TEXTURE_2D, 0)
-        try:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, read)
-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                   holder.texture, 0)
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw)
-            glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, self.texture,
-                                      0, layer)
-            glBlitFramebuffer(0, 0, max(1, width), max(1, height), 0, 0, self.size, self.size,
-                              GL_COLOR_BUFFER_BIT, GL_LINEAR)
-        finally:
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, previous[0])
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous[1])
+        assert self._targets is not None and self.texture is not None
+        read, draw = self._targets
+        width, height = resources.texture_level_size(TextureKind.TEXTURE_2D, holder.texture)
+        read.set_color(0, TextureTarget(resources.adopt_texture(holder.texture)))
+        draw.set_color(0, TextureTarget(self.texture, 0, layer))
+        read.blit(draw, (0, 0, max(1, width), max(1, height)), (0, 0, self.size, self.size),
+                  filter=FilterMode.LINEAR)
         self._held[layer] = holder
 
     def release(self) -> None:
         """Let go of the GL objects"""
         try:
-            if self._fbos is not None:
-                glDeleteFramebuffers(2, np.array(self._fbos, dtype=np.uint32))
+            if self._targets is not None:
+                for target in self._targets:
+                    target.delete()
             if self.texture is not None:
-                glDeleteTextures(1, np.array([self.texture], dtype=np.uint32))
+                self.texture.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('projector images teardown: %s', err)
         self.texture = None
-        self._fbos = None
+        self._targets = None
         self._held = [None] * MAX_PROJECTORS
 
 
-def _dynamic(texture: Any) -> bool:
+def is_dynamic(texture: Any) -> bool:
     """Whether a texture changes its picture in place"""
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept beside its one use
     return isinstance(texture, (x3d.MovieTexture, x3d.RenderedTexture))
 
 
-def _picture(texture: Any) -> Any:
+def picture_of(texture: Any) -> Any:
     """The 2D texture node a projector casts: its texture, or a MultiTexture's first"""
     from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept beside its one use
     if isinstance(texture, x3d.MultiTexture):
@@ -186,10 +169,10 @@ class ProjectorsMixin:
         images = self._projectorImages
         for path in cast_projectors(light_paths):
             node = path[-1]
-            picture = _picture(node.texture)
+            picture = picture_of(node.texture)
             holder = picture.cached(owner) if picture is not None else None
-            if holder is None or not getattr(holder, 'texture', None) or int(
-                    getattr(holder, 'target', GL_TEXTURE_2D)) != GL_TEXTURE_2D:
+            if holder is None or not getattr(holder, 'texture', None) or getattr(
+                    holder, 'kind', TextureKind.TEXTURE_2D) is not TextureKind.TEXTURE_2D:
                 continue
             aspect = self._aspect(picture, holder)
             if node.__dict__.get('_sentAspect') != aspect:
@@ -201,7 +184,7 @@ class ProjectorsMixin:
             if images is None:
                 images = self._projectorImages = ProjectorImages()
             slot = len(cast)
-            images.copy(slot, holder, _dynamic(picture))
+            images.copy(slot, holder, is_dynamic(picture))
             cast.append((path, node, found))
         self.castProjectors = [path for path, _node, _found in cast]
         shader._set_uniform1i('projectorCount', len(cast), program)
@@ -220,22 +203,18 @@ class ProjectorsMixin:
         if location != -1:
             # Row vectors, as the engine's matrices are, which GL reads as the
             # column-vector matrix the shader multiplies by.
-            glUniformMatrix4fv(location, MAX_PROJECTORS, GL_FALSE, matrices)
+            uniforms.foreign_setter('mat4')(location, matrices)
         for name, values in (('projectorColor', colours), ('projectorPlace', places),
                              ('projectorAim', aims)):
             location = shader._get_location(name, program)
             if location != -1:
-                glUniform4fv(location, MAX_PROJECTORS, values)
+                uniforms.foreign_setter('vec4')(location, values)
         assert images is not None and images.texture is not None
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_2D_ARRAY, images.texture)
-        glActiveTexture(GL_TEXTURE0)
+        images.texture.bind(unit)
+        resources.select_texture_unit(0)
 
     @staticmethod
     def _aspect(picture: Any, holder: Any) -> float:
         """The picture's width over its height, sent as the projector's ``aspectRatio``"""
-        glBindTexture(GL_TEXTURE_2D, holder.texture)
-        width = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH))
-        height = int(glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT))
-        glBindTexture(GL_TEXTURE_2D, 0)
+        width, height = resources.texture_level_size(TextureKind.TEXTURE_2D, holder.texture)
         return width / height if width > 0 and height > 0 else 1.0

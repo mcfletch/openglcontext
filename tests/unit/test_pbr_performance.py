@@ -19,7 +19,7 @@ import pytest
 
 import numpy as np
 from vrml.cache import Cache
-from OpenGL.GL import GL_CCW, GL_CW
+from OpenGLContext.render.device import FrontFace
 
 from OpenGLContext.scenegraph import pbrmesh
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
@@ -70,21 +70,21 @@ def test_front_face_winding_from_determinant_sign():
     """Front-face winding follows the modelview parity (direct 3x3 determinant)."""
 
     mesh = _mesh()
-    assert mesh._front_face(np.identity(4, 'f')) == GL_CCW
+    assert mesh._front_face(np.identity(4, 'f')) is FrontFace.CCW
     # odd negative scale -> flipped parity -> CW
-    assert mesh._front_face(np.diag([-1.0, 1.0, 1.0, 1.0]).astype('f')) == GL_CW
+    assert mesh._front_face(np.diag([-1.0, 1.0, 1.0, 1.0]).astype('f')) is FrontFace.CW
     # even negative scale -> parity restored -> CCW
-    assert mesh._front_face(np.diag([-1.0, -1.0, 1.0, 1.0]).astype('f')) == GL_CCW
+    assert mesh._front_face(np.diag([-1.0, -1.0, 1.0, 1.0]).astype('f')) is FrontFace.CCW
     # a rotation (determinant +1) stays CCW; must ignore the translation row
     a = pi / 3
     R = np.identity(4, 'f')
     R[:3, :3] = [[cos(a), -sin(a), 0], [sin(a), cos(a), 0], [0, 0, 1]]
     R[3, :3] = [5.0, -2.0, 9.0]
-    assert mesh._front_face(R) == GL_CCW
+    assert mesh._front_face(R) is FrontFace.CCW
 
 
 def test_front_face_handles_missing_matrix():
-    assert _mesh()._front_face(None) == GL_CCW
+    assert _mesh()._front_face(None) is FrontFace.CCW
 
 
 # -- subprocess perf test (needs GL) ----------------------------------------

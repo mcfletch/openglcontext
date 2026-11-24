@@ -6,6 +6,7 @@ from vrml import node, field
 
 from OpenGLContext import renderoptions
 from OpenGLContext.audio import settings as audiosettings
+from OpenGLContext.render import api as render_api
 from OpenGLContext.physics import settings as physicssettings
 from OpenGLContext.passes import quality, shading as shadingmodes, tonemapping
 from OpenGLContext.passes.oit import default_enabled as _default_oit
@@ -46,6 +47,15 @@ def version_for_profile(profile: str) -> tuple[int, int]:
     wants: asking for a version there only narrows what the driver may give.
     """
     return (3, 3) if profile == 'core' else (0, 0)
+
+
+def _get_default_api() -> str:
+    """The graphics API a definition asks for: ``OPENGLCONTEXT_API``, else ``'gl'``.
+
+    One of :func:`~OpenGLContext.render.api.names`; see
+    :func:`~OpenGLContext.render.api.default_api`, the one reader of the variable.
+    """
+    return render_api.default_api()
 
 
 def _get_default_version() -> tuple[int, int]:
@@ -223,6 +233,21 @@ class ContextDefinition( node.Node ):
     # OpenGL profile selection - can be overridden by OPENGLCONTEXT_PROFILE env var
     # "core" requires GLFW or another backend that supports core profile contexts
     profile = field.newField( "profile", "SFString", 1, _get_default_profile )
+    # The graphics API the context is made for, by the name it is registered
+    # under: 'gl' (desktop OpenGL), 'gles' (OpenGL ES 3, shader path only),
+    # 'webgpu', or one a package registers. env: OPENGLCONTEXT_API. See
+    # OpenGLContext.render.api and OpenGLContext.renderapi.contexts.
+    api = field.newField( "api", "SFString", 1, _get_default_api )
+    # The APIs to try, in order, where `api` cannot run on this machine: a
+    # context prefers `api` and accepts these. Empty requires `api`. See
+    # OpenGLContext.render.device.APIUnavailable.
+    apiFallback = field.newField( "apiFallback", "MFString", 1, list )
+    # The WebGPU adapter an api='webgpu' context draws on: 'software' or 'hardware',
+    # a backend ('vulkan', 'opengl', 'metal', 'd3d12') or a part of a device name,
+    # joined by ':' as in 'hardware:vulkan'. Empty takes the first hardware adapter.
+    # env OPENGLCONTEXT_WEBGPU_ADAPTER outranks it. See
+    # OpenGLContext.renderapi.webgpu.device.choose_adapter.
+    webgpuAdapter = field.newField( "webgpuAdapter", "SFString", 1, '' )
     version = field.newField( "version", "SFVec2f", 1, _get_default_version )
 
     # -- rendering features -------------------------------------------------
@@ -396,6 +421,16 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_INSTANCING).
     instancing = field.newField( "instancing", "SFBool", 1,
                                  lambda: renderoptions.env_flag('OPENGLCONTEXT_INSTANCING', True))
+    #: Draw each shape that is one mesh from the record of what it sets and draws, which holds while
+    #: nothing it was made from changes (env: OPENGLCONTEXT_SHAPE_RECORDS). See docs/renderpasses.rst.
+    shapeRecords = field.newField(
+        "shapeRecords", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_SHAPE_RECORDS', True))
+    #: Keep the factors of every material in the pages of one uniform buffer, which a draw binds and indexes, in place of a
+    #: buffer for each material (env: OPENGLCONTEXT_MATERIAL_POOL). See docs/renderpasses.rst.
+    materialPool = field.newField(
+        "materialPool", "SFBool", 1,
+        lambda: renderoptions.env_flag('OPENGLCONTEXT_MATERIAL_POOL', False))
     #: Keep a streamed world's static meshes in shared buffers and draw runs of them in one call (env:
     #: OPENGLCONTEXT_MESH_POOL). See docs/renderpasses.rst.
     meshPool = field.newField(
@@ -564,6 +599,8 @@ class ContextDefinition( node.Node ):
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
         'meshPool': {'label': 'Pooled static meshes'},
+        'shapeRecords': {'label': 'Draw shapes from records'},
+        'materialPool': {'label': 'Pool material blocks'},
         'uploadMilliseconds': {'label': 'Upload time per frame', 'minimum': 0.0, 'maximum': 33.0, 'step': 1.0, 'suffix': ' ms'},
         'backgroundUploads': {'label': 'Uploads on a thread of their own'},
         'gpuSkinning': {'label': 'Skinning on the GPU'},
@@ -592,7 +629,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'meshPool', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'meshPool', 'shapeRecords', 'materialPool', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

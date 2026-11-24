@@ -76,3 +76,26 @@ def test_a_payload_is_kept_while_the_snippet_is_placed():
     atlas.tick()
     atlas.place('new', 60, 60)
     assert atlas.payload('old') is None
+
+
+def test_a_lease_keeps_its_pages_in_use_while_they_are_renewed():
+    atlas = SnippetAtlas(page_size=64, pages=1)
+    atlas.place('kept', 60, 60)
+    lease = atlas.lease([0])
+    for _ in range(3):
+        atlas.tick()
+        assert atlas.renew(lease)
+    other = atlas.place('other', 60, 60)    # the page is in use this frame, so the atlas takes another
+    assert other.page == 1 and atlas.find('kept') is not None
+
+
+def test_a_lease_of_a_page_that_was_cleared_is_not_renewed():
+    atlas = SnippetAtlas(page_size=64, pages=2)
+    atlas.place('old', 60, 60)
+    lease = atlas.lease([0])
+    atlas.tick()
+    atlas.place('b', 60, 60)
+    atlas.tick()
+    atlas.place('c', 60, 60)                # both pages are full, the least recently used is cleared
+    assert atlas.find('old') is None
+    assert not atlas.renew(lease)

@@ -7,7 +7,7 @@ job is dynamic points. When the point data is unchanged, none of that should
 recur.
 
 The driver renders a static coloured PointSet for several frames while counting
-glGenBuffers inside the pointset module, and asserts it reaches steady state.
+the vertex arrays the pointset module makes, and asserts it reaches steady state.
 Skips when GL is unavailable.
 """
 import os
@@ -27,17 +27,17 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 STATE = {'gl_ok': False, 'warm': None, 'final': None, 'nonblack': -1}
 try:
     import glfw, numpy as np
-    from OpenGL.GL import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph import pointset as pointset_mod
 
     counter = {'buf': 0}
-    _real = pointset_mod.glGenVertexArrays
+    _real = pointset_mod.resources.create_vertex_array
     def counting(*a, **k):
         counter['buf'] += 1
         return _real(*a, **k)
-    pointset_mod.glGenVertexArrays = counting
+    pointset_mod.resources.create_vertex_array = counting
 
     pts = [(x * 0.2 - 2, (x % 5) * 0.3 - 0.6, 0) for x in range(40)]
     cols = [(1, (x % 3) * 0.5, 0.5) for x in range(40)]
@@ -64,7 +64,7 @@ try:
         if i == 5:
             STATE['warm'] = counter['buf']
     STATE['final'] = counter['buf']
-    px = glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE)
+    px = read_pixels_rgb(0, 0, w, h).tobytes()
     arr = np.frombuffer(bytes(px), dtype=np.uint8).reshape(h, w, 3)
     STATE['nonblack'] = int((arr.sum(axis=2) > 60).sum())
     STATE['gl_ok'] = True

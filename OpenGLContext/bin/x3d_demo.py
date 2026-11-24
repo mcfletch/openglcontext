@@ -128,15 +128,22 @@ class Gallery:
         return '\n'.join('  %s  %s' % item for item in cls.KEYS.items())
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Open the gallery in a window"""
+def build_parser() -> argparse.ArgumentParser:
+    """The command line of ``oglc-x3d``."""
+    from OpenGLContext import apioption  # noqa: PLC0415 kept with the command line
     parser = argparse.ArgumentParser(
         prog='oglc-x3d', description=__doc__.split('\n')[0],
         epilog=Gallery.help(), formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--directory', help='where the document and its files are written '
                         '(default: the user cache directory)')
-    options = parser.parse_args(argv)
-    from OpenGLContext import testingcontext, userpaths  # noqa: PLC0415 a window only for main
+    apioption.add_api_argument(parser)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Open the gallery in a window"""
+    options = build_parser().parse_args(argv)
+    from OpenGLContext import apioption, testingcontext, userpaths  # noqa: PLC0415 a window only for main
     from OpenGLContext.contextdefinition import ContextDefinition  # noqa: PLC0415 a window only for main
     directory = options.directory or os.path.join(userpaths.cachedirectory(), 'x3d-gallery')
     base: Any = testingcontext.getInteractive()
@@ -155,8 +162,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 print(said)
                 self.triggerRedraw(1)
 
+    apioption.apply_api(options.api)
     GalleryContext.ContextMainLoop(definition=ContextDefinition(
-        title='OpenGLContext X3D gallery', size=(1280, 720), renderer='pbr'))
+        title='OpenGLContext X3D gallery', size=(1280, 720), renderer='pbr',
+        **apioption.definition_fields(options.api)))
     return 0
 
 

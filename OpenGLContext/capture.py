@@ -1,7 +1,7 @@
 """Reading the finished frame out of the framebuffer, and writing it to a PNG
 
-``glReadBuffer`` + ``glReadPixels`` + a vertical flip (GL numbers rows from the
-bottom of the buffer, an image from the top) + a Pillow save, in one place for
+A read of the window target + a vertical flip (a target numbers rows from the
+bottom, an image from the top) + a Pillow save, in one place for
 the auto-exit hook, the interactive save-image handler, the regression harness
 and the test capture runners.
 
@@ -14,37 +14,10 @@ from collections.abc import Callable
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    glReadPixels, glReadBuffer, glGetIntegerv, glBindFramebuffer,
-    glGetFramebufferAttachmentParameteriv,
-    GL_VIEWPORT, GL_BACK, GL_FRONT, GL_RGB, GL_UNSIGNED_BYTE,
-    GL_FRAMEBUFFER, GL_BACK_LEFT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, GL_NONE,
-)
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets
 
 log = logging.getLogger(__name__)
-
-
-def presented_buffer(target: int = GL_FRAMEBUFFER) -> int:
-    """Which colour buffer of the default framebuffer holds the finished frame.
-
-    target -- the binding point the default framebuffer is current on.  A
-        caller that has it bound only for reading names ``GL_READ_FRAMEBUFFER``;
-        the query is about whichever framebuffer is bound there, so the default
-        one has to be.
-
-    ``GL_BACK`` where the framebuffer has a back buffer, and ``GL_FRONT`` where
-    it does not -- a surface nothing presents may carry a single colour buffer,
-    and naming a buffer that is not there is ``GL_INVALID_OPERATION`` rather
-    than a quiet fallback, in either direction.
-
-    The framebuffer is asked which buffers it *has*, rather than asked whether
-    it is double buffered.  Those are different questions: an EGL window
-    surface reports ``GL_DOUBLEBUFFER`` false and still keeps its one colour
-    buffer in ``GL_BACK``, with no front buffer to read at all.
-    """
-    attachment = glGetFramebufferAttachmentParameteriv(
-        target, GL_BACK_LEFT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)
-    return GL_FRONT if int(attachment) == GL_NONE else GL_BACK
 
 
 def ensure_pillow() -> Any:
@@ -57,27 +30,34 @@ def ensure_pillow() -> Any:
         return None
 
 
-def read_back_buffer(hud_height: int = 0) -> tuple[Any, int, int]:
+def read_back_buffer(hud_height: int = 0, context: Any = None) -> tuple[Any, int, int]:
     """Read the current back buffer as a top-down RGB uint8 array.
 
     hud_height -- pixels to drop from the *bottom* of the frame (where the HUD /
         frame-rate counter is drawn), so regression captures ignore it.
+    context - the context the frame is of.  One whose window system does not
+        draw with GL (a WebGPU context) answers the frame its window system
+        reads back, with no GL call.
 
     Returns ``(pixels, width, height)`` where ``pixels`` has shape
     ``(height, width, 3)`` and is already flipped to top-down image order.
     """
-    _vx, _vy, vp_width, vp_height = (int(v) for v in glGetIntegerv(GL_VIEWPORT))
+    if context is not None and not context.windowsystem.drawsWithGL:
+        frame = context.windowsystem.readFrame()
+        frame = frame[:max(1, frame.shape[0] - hud_height)] if hud_height > 0 else frame
+        return frame, frame.shape[1], frame.shape[0]
+    # The viewport the window system set, asked of the context rather than kept.
+    cache = render_state.cache()
+    cache.forget_framebuffers()
+    _vx, _vy, vp_width, vp_height = cache.viewport()
     y = hud_height if hud_height > 0 else 0
     height = max(1, vp_height - hud_height) if hud_height > 0 else vp_height
     width = vp_width
 
-    # Read the on-screen result. Bind the default framebuffer first: a post-process
-    # pass (bloom) may leave its own FBO bound, and naming a default-framebuffer
-    # colour buffer is invalid unless the default framebuffer is current.
-    glBindFramebuffer(GL_FRAMEBUFFER, 0)
-    glReadBuffer(presented_buffer())
-    raw = glReadPixels(0, y, width, height, GL_RGB, GL_UNSIGNED_BYTE)
-    pixels = np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3)).copy()
+    # Read the on-screen result from the window, whatever a post-process pass left bound:
+    # the window target reads the buffer that holds the finished frame.
+    rows = targets.window_target().read_color(0, y, width, height)
+    pixels = np.flipud(rows[..., :3]).copy()
     return pixels, width, height
 
 
@@ -95,15 +75,16 @@ def save_png(filepath: str, pixels: Any) -> bool:
 
 
 def capture_to_png(filepath: str, hud_height: int = 0,
-                   skip_blank: bool = True) -> bool:
+                   skip_blank: bool = True, context: Any = None) -> bool:
     """Read the back buffer and save it to ``filepath``.
 
     skip_blank -- when True, an all-black frame is not written (the renderer often
         produces a blank first frame; callers that save every frame want the last
         good one to survive). Returns True only when a file was written.
+    context - the context the frame is of, as :func:`read_back_buffer` takes it.
     """
     try:
-        pixels, _w, _h = read_back_buffer(hud_height)
+        pixels, _w, _h = read_back_buffer(hud_height, context)
     except Exception as err:  # pragma: no cover - diagnostic only
         log.warning("back-buffer read failed: %r", err)
         return False
@@ -124,8 +105,10 @@ class SettleCapture:
     """
 
     def __init__(self, path: str, delay: float = 0.0, min_frames: int = 1,
-                 hud_height: int = 0) -> None:
+                 hud_height: int = 0, context: Any = None) -> None:
         self.path = path
+        #: The context the frame is of, as :func:`read_back_buffer` takes it.
+        self.context = context
         self.delay = float(delay)
         self.min_frames = max(1, int(min_frames))
         self.hud_height = hud_height
@@ -156,6 +139,8 @@ class SettleCapture:
             return False
         if perf_counter() - self._start < self.delay:
             return False
-        save_png(self.path, read_back_buffer(self.hud_height)[0])
+        taken = (read_back_buffer(self.hud_height) if self.context is None
+                 else read_back_buffer(self.hud_height, self.context))
+        save_png(self.path, taken[0])
         self.done = True
         return True

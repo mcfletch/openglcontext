@@ -3,24 +3,30 @@
 from typing import Any, Optional
 
 from numpy import array, concatenate, cross, dot
-from OpenGL.arrays import vbo
-from OpenGL.GL import *
-from OpenGL.GL import shaders
-from OpenGL.GL import glBindVertexArray, glGenVertexArrays
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
 from vrml.x3d import binding
 
 from OpenGLContext import contextresources, texture
 from OpenGLContext.passes import glstate, tonemapping
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
+from OpenGLContext.render.device import CullMode, PrimitiveTopology
+from OpenGLContext.render.state import BLEND_ALPHA
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureKind, VertexFormat, WrapMode,
+)
 from OpenGLContext.passes.shadersource import preprocess_shader
 from OpenGLContext.scenegraph import bindable, imagetexture
 from OpenGLContext.scenegraph.vertexsemantics import LOC_POSITION, LOC_TEXCOORD
+from OpenGLContext.render import draws
 
 
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
+#: How a side is sampled: smooth, mipmapped because it is seen at every scale as the
+#: view turns, and clamped at its edges.
+SIDE_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 
 #: Where the faces' buffers and textures are kept in the pass's cache: a key of
 #: its own, as `Background` mixes this class with the sky sphere's.
@@ -63,7 +69,7 @@ LAYOUTS = ('X3D', 'CUBEMAP')
 #: The faces' program, per GL context that compiled one.
 _programs: dict[Optional[contextresources.ContextKey], Any] = {}
 #: The six faces' vertex buffer and vertex array, per GL context and face layout.
-_quads: dict[tuple[Optional[contextresources.ContextKey], str], tuple[Any, int]] = {}
+_quads: dict[tuple[Optional[contextresources.ContextKey], str], resources.VertexArrayObject] = {}
 
 
 @contextresources.on_context_lost
@@ -75,14 +81,22 @@ def _drop_context_resources() -> None:
         del _quads[found]
 
 
-def _faces(layout: str) -> tuple[Any, int]:
-    """The vertex buffer and vertex array of the six faces in `layout`, for the
-    current context"""
+def _faces(layout: str) -> resources.VertexArrayObject:
+    """The vertex array reading the six faces in `layout`, for the current context
+
+    The array holds the faces' vertex buffer: positions and texture coordinates,
+    twenty bytes a vertex.
+    """
     key = (contextresources.context_key(), layout)
     found = _quads.get(key)
     if found is None:
         quads = [concatenate(face_quad(side, layout), axis=1) for side in FACES]
-        found = _quads[key] = (VBO(concatenate(quads).astype('f')), glGenVertexArrays(1))
+        vertices = resources.array_buffer(concatenate(quads).astype('f'))
+        found = _quads[key] = resources.create_vertex_array()
+        found.attribute(LOC_POSITION, vertices, VertexFormat.FLOAT32X3, 20, 0)
+        found.attribute(LOC_TEXCOORD, vertices, VertexFormat.FLOAT32X2, 20, 12)
+        found.unbind()
+        vertices.unbind()
     return found
 
 
@@ -108,18 +122,16 @@ def has_image(side: Any) -> bool:
                 and getattr(side, 'image', None) is not None)
 
 
-def _program() -> tuple[Any, int, int]:
-    """The faces' program and its two uniforms, for the current context"""
+def _program() -> Any:
+    """The faces' program, for the current context"""
     key = contextresources.context_key()
-    found: Optional[tuple[Any, int, int]] = _programs.get(key)
+    found: Optional[Any] = _programs.get(key)
     if found is None:
         sources = [preprocess_shader(name)
                    for name in ('background_faces.vert', 'background_faces.frag')]
-        program = shaders.compileProgram(
-            shaders.compileShader(sources[0], GL_VERTEX_SHADER),
-            shaders.compileShader(sources[1], GL_FRAGMENT_SHADER))
-        found = (program, glGetUniformLocation(program, 'mvpMatrix'),
-                 glGetUniformLocation(program, 'faceImage'))
+        program = programs.build_program(vertex=sources[0], fragment=sources[1], label='background faces').id
+        uniforms.set_sampler_units(program, {'faceImage': 0})
+        found = program
         _programs[key] = found
     return found
 
@@ -161,38 +173,29 @@ class _CubeBackground( object ):
         if render_data is None:
             render_data = self.compile(mode)
         if clear:
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0, stencil=0)
         textures, layout = render_data
         if not textures:
             return 0
-        vertices, vao = _faces(layout)
-        program, mvp_location, image_location = _program()
+        vao = _faces(layout)
+        program = _program()
         matrix = dot(mode.matrix, mode.projection).astype('f')
-        blending = (int(glGetIntegerv(GL_BLEND_SRC_RGB)), int(glGetIntegerv(GL_BLEND_DST_RGB)),
-                    int(glGetIntegerv(GL_BLEND_SRC_ALPHA)), int(glGetIntegerv(GL_BLEND_DST_ALPHA)))
-        glActiveTexture(GL_TEXTURE0)
-        with glstate.program(program), glstate.disabled(GL_DEPTH_TEST, GL_CULL_FACE), \
-                glstate.enabled(GL_BLEND):
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-            glDepthMask(GL_FALSE)
-            glUniformMatrix4fv(mvp_location, 1, GL_FALSE, matrix)
-            glUniform1i(image_location, 0)
-            tonemapping.upload_display(program, tonemapping.frame_display(mode))
-            glBindVertexArray(vao)
+        resources.select_texture_unit(0)
+        pipeline = render_state.cache()
+        drawing = pipeline.snapshot().but(depth=None, cull=CullMode.NONE, blend=BLEND_ALPHA)
+        with glstate.program(program), pipeline.scoped(drawing):
+            faces = uniforms.shared_blocks().state(blocks.FACES)
+            faces.set('mvpMatrix', matrix)
+            faces.commit()
+            tonemapping.commit_display(tonemapping.frame_display(mode))
+            vao.bind()
             try:
-                with vertices:
-                    glEnableVertexAttribArray(LOC_POSITION)
-                    glEnableVertexAttribArray(LOC_TEXCOORD)
-                    glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, 20, vertices)
-                    glVertexAttribPointer(LOC_TEXCOORD, 2, GL_FLOAT, GL_FALSE, 20, vertices + 12)
-                    for index, tex in textures:
-                        glBindTexture(GL_TEXTURE_2D, tex.texture)
-                        glDrawArrays(GL_TRIANGLE_FAN, index * 4, 4)
+                for index, tex in textures:
+                    tex.gpu.bind()
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_FAN, 4, index * 4)
             finally:
-                glBindTexture(GL_TEXTURE_2D, 0)
-                glBindVertexArray(0)
-                glDepthMask(GL_TRUE)
-                glBlendFuncSeparate(*blending)
+                resources.bind_texture(TextureKind.TEXTURE_2D, 0)
+                vao.unbind()
         return 1
 
     def compile( self, mode: Any ) -> Any:
@@ -204,15 +207,9 @@ class _CubeBackground( object ):
             source = getattr(self, side)
             if has_image(source):
                 tex = texture.Texture(source.image)
-                glBindTexture(GL_TEXTURE_2D, tex.texture)
-                # Mipmapped: a side is seen at every scale as the view turns
-                glGenerateMipmap(GL_TEXTURE_2D)
-                for parameter, value in ((GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                                         (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE),
-                                         (GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
-                                         (GL_TEXTURE_MAG_FILTER, GL_LINEAR)):
-                    glTexParameteri(GL_TEXTURE_2D, parameter, value)
-                glBindTexture(GL_TEXTURE_2D, 0)
+                tex.gpu.generate_mipmaps()
+                tex.gpu.set_sampling(SIDE_SAMPLING)
+                tex.gpu.unbind()
                 textures.append((index, tex))
         render_data = (textures, layout)
         holder = mode.cache.holder(self, render_data, CACHE_KEY)

@@ -1,4 +1,7 @@
 """Meshes in shared buffers: where their ranges are, and how queued draws are made together."""
+import sys
+import threading
+
 import numpy as np
 import pytest
 
@@ -124,12 +127,81 @@ def test_a_flush_of_nothing_makes_no_call():
     assert made == []
 
 
-def test_the_arguments_of_a_multi_draw_are_each_slots_counts_offsets_and_bases():
+def test_the_arguments_of_a_multi_draw_are_each_slots_counts_first_indices_and_bases():
     pool = object.__new__(MeshPool)
-    counts, offsets, bases = multi_draw_arguments([_slot(pool, base=0, first=0, count=6), _slot(pool, base=4, first=6, count=12)])
-    assert counts.tolist() == [6, 12]
-    assert bases.tolist() == [0, 4]
-    assert [v or 0 for v in offsets] == [0, 24]
+    counts, firsts, bases = multi_draw_arguments([_slot(pool, base=0, first=0, count=6), _slot(pool, base=4, first=6, count=12)])
+    assert counts == [6, 12]
+    assert bases == [0, 4]
+    assert firsts == [0, 6]
+
+
+# --- releases from another thread -----------------------------------------------
+
+def test_slots_released_by_another_thread_never_overlap_those_reserved():
+    pool = MeshPool((('position', 2, 3),), vertices=4096, indices=4096)
+    handed: list[PoolSlot] = []
+    stop = threading.Event()
+
+    def finalizer_thread():
+        while not stop.is_set() or handed:
+            try:
+                slot = handed.pop()
+            except IndexError:
+                continue
+            slot.release()
+
+    switch = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    thread = threading.Thread(target=finalizer_thread)
+    thread.start()
+    live: list[PoolSlot] = []
+    try:
+        for i in range(4000):
+            slot = pool.reserve(1 + i % 7, 1 + i % 5)
+            if slot is None:
+                continue
+            live.append(slot)
+            if len(live) > 40:
+                handed.append(live.pop(0))
+    finally:
+        stop.set()
+        thread.join()
+        sys.setswitchinterval(switch)
+    ranges = sorted((s.base_vertex, s.base_vertex + s.vertex_count) for s in live)
+    assert all(a[1] <= b[0] for a, b in zip(ranges, ranges[1:])), 'two meshes share vertex space'
+    for slot in live:
+        slot.release()
+    assert pool.reserve(4096, 4096) is not None
+
+
+def test_a_slot_released_while_the_pool_is_reserving_is_returned_by_the_next_call():
+    pool = MeshPool((('position', 2, 3),), vertices=100, indices=100)
+    held = pool.reserve(60, 60)
+    assert held is not None
+    reserving = pool.vertex_ranges.allocate
+    seen = []
+
+    def interrupted(size):
+        # What a collector does when it runs inside the allocation.
+        held.release()
+        seen.append(pool.vertex_ranges.free)
+        return reserving(size)
+
+    pool.vertex_ranges.allocate = interrupted
+    assert pool.reserve(10, 10) is not None
+    pool.vertex_ranges.allocate = reserving
+    assert seen == [40]
+    assert pool.reserve(60, 60) is not None
+
+
+def test_a_slot_released_twice_returns_its_ranges_once():
+    pool = MeshPool((('position', 2, 3),), vertices=100, indices=100)
+    slot = pool.reserve(10, 10)
+    assert slot is not None
+    pool.release(slot)
+    pool.release(slot)
+    assert pool.vertex_ranges.free == 100
+    assert pool.index_ranges.free == 100
 
 
 # --- in the pass ---------------------------------------------------------------

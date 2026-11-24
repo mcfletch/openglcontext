@@ -130,6 +130,11 @@ class ScreenMixin(object):
         None until there is a GL context with a built font atlas: measuring
         against a zero-sized character would collapse every widget in the tree.
         """
+        if not getattr(getattr(self, 'windowsystem', None), 'drawsWithGL', True):
+            from OpenGLContext.ui.draw import OverlayRenderer
+
+            drawn = OverlayRenderer.forContext(self, self.overlayFontSize())
+            return None if drawn is None else drawn.metrics
         from OpenGLContext.scenegraph.text.shadertext import get_text_renderer
         renderer = get_text_renderer(self.overlayFontSize())
         try:
@@ -176,6 +181,13 @@ class ScreenMixin(object):
                 self.triggerRedraw()
                 return
 
+    def overlayShown(self) -> bool:
+        """Whether any HUD layer is visible: what there is to lay out and draw"""
+        return any(layer.visible for layer in self.hudLayers)
+
+    #: Whether the overlay's font was measured once, which builds its atlas.
+    _overlayMeasured = False
+
     def renderShaderOverlay(self, pass_: Any) -> None:
         """Draw the HUD and any screens over the finished frame.
 
@@ -183,8 +195,14 @@ class ScreenMixin(object):
         program current.  Everything is drawn through one
         :class:`~OpenGLContext.ui.draw.OverlayRenderer`, so a whole HUD and the
         screen over it are two or three draw calls rather than one per element.
+
+        A frame with nothing shown measures nothing, after the first frame has built the font
+        atlas that the first screen to open measures against.
         """
+        if self._overlayMeasured and not self.overlayShown():
+            return
         metrics = self.overlayMetrics()
+        self._overlayMeasured = True
         if metrics is None:
             return
         now = systemtime.systemTime()
@@ -194,5 +212,8 @@ class ScreenMixin(object):
         from OpenGLContext.ui.draw import OverlayRenderer
         renderer = OverlayRenderer.forContext(self, self.overlayFontSize())
         if renderer is not None:
+            attach = getattr(renderer, 'attach', None)
+            if attach is not None:
+                attach(pass_)
             renderer.drawTrees(trees, self.getViewPort(), now=now)
             self.redrawWhileAnimating(trees, now)

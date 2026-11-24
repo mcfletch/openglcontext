@@ -4,11 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from OpenGLContext.scenegraph.text import fontprovider, font
-from OpenGL.WGL import *
-# The WGL structures arrive from the declaration tables at import time, so
-# they need naming to be seen.
-from OpenGL.WGL import GLYPHMETRICSFLOAT
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
 import win32ui
 import win32con
 import logging
@@ -88,7 +84,7 @@ class WGLFont(font.Font):
         ### Need to generate a new display-list
         if __debug__:
             log.debug("""  generating displaylists, %s""", repr(source))
-        wgldc = wglGetCurrentDC()  # the DC that's doing the work
+        wgldc = render_compat.of_mode(mode).current_device_context()  # the DC that's doing the work
         dc = win32ui.CreateDCFromHandle(wgldc)
         uiFont = self._uiFont()
         dc.SelectObject(uiFont)
@@ -166,27 +162,21 @@ class WGLFont(font.Font):
             polygonal geometry versions, though the metrics
             returned are rather less than useful for bitmap :(
         """
+        compat = render_compat.current()
         if base is None:
-            base = glGenLists(1)
-        metrics = GLYPHMETRICSFLOAT()
+            base = compat.create_list()
+        advance, height = 0.0, 0.0
         try:
-            wglUseFontOutlinesW(
+            advance, height = compat.make_outline_glyph(
                 wgldc,  # the win32-specific OpenGL Context handle
-                ord(char),  # character to create
-                1,  # create a single character
+                char,  # character to create
                 base,  # display list to fill
                 self.deviation,
                 self.extrusion,
-                WGL_FONT_POLYGONS,
-                metrics,  # metrics float structure to be filled
             )
         except Exception:
             log.warning("""Unable to get an outline for character %r""", char)
-        realMetrics = font.CharacterMetrics(
-            char,
-            metrics.gmfCellIncX,
-            metrics.gmfptGlyphOrigin.y + metrics.gmfBlackBoxY,
-        )
+        realMetrics = font.CharacterMetrics(char, advance, height)
         return base, realMetrics
 
     def createChar(self, char: str, mode: Any = None) -> tuple[Any, font.CharacterMetrics]:
@@ -234,10 +224,9 @@ class WGLBitmapFont(font.NoDepthBufferMixIn, font.BitmapFontMixIn, WGLFont):
         but I don't see a better way at the moment.
         """
         base, metrics = super(WGLBitmapFont, self)._createSingleChar(wgldc, char, base)
-        wglUseFontBitmapsW(
+        render_compat.current().make_bitmap_glyph(
             wgldc,  # the win32-specific OpenGL Context handle
-            ord(char),  # character to create
-            1,  # create a single character
+            char,  # character to create
             base,  # display list to fill, overwrites the outline version
         )
         return base, metrics

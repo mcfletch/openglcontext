@@ -22,7 +22,8 @@ CLICK_MARKER = "PICKED_CLICK_DISPATCHED"
 def test_picked_click_reaches_an_on_demand_application(interactive_runner):
     """One click, through the selection pass, with nothing else asking to draw."""
     events = [
-        {'type': 'wait', 'duration': 2.0},
+        # The first frame compiles the programs, which takes several seconds with no shader cache.
+        {'type': 'wait', 'duration': 8.0},
         {'type': 'mousebutton', 'x': 200, 'y': 200, 'button': 0, 'state': 1,
          'pick': True},
         # Long enough that a click waiting for an unrelated redraw would be seen

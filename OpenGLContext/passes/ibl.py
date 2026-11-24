@@ -23,41 +23,28 @@ rasteriser fallback and the degraded tier, and is a correct fix in its own right
 """
 from __future__ import annotations
 
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, DepthState, PrimitiveTopology
+from OpenGLContext.render import immediate
 import os
 import logging
 from collections.abc import Callable
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Protocol
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_TRIANGLES, GL_TEXTURE_2D, GL_TEXTURE0,
-    GL_RGBA16F, GL_RGB16F, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
-    GL_TEXTURE_CUBE_MAP_SEAMLESS,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_LEVEL,
-    GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R,
-    GL_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_CLAMP_TO_EDGE, GL_REPEAT,
-    GL_TEXTURE_CUBE_MAP_ARRAY,
-    GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_COMPLETE,
-    GL_FRAMEBUFFER_BINDING, GL_TEXTURE_BINDING_2D,
-    GL_VIEWPORT, GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND, GL_CURRENT_PROGRAM,
-    GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
-    GL_RGB, GL_FLOAT,
-    glGenTextures, glDeleteTextures, glBindTexture, glActiveTexture,
-    glTexStorage2D, glTexStorage3D, glTexSubImage2D, glTexSubImage3D, glTexParameteri,
-    glGenerateMipmap, glGenFramebuffers, glDeleteFramebuffers, glBindFramebuffer,
-    glFramebufferTexture2D, glFramebufferTextureLayer, glCheckFramebufferStatus,
-    glCopyImageSubData,
-    glGenVertexArrays, glDeleteVertexArrays, glBindVertexArray,
-    glDrawArrays, glViewport, glUseProgram, glEnable, glDisable, glIsEnabled,
-    glGetIntegerv, glGetUniformLocation, glUniform1i, glUniform1f, glUniform3f,
-    glUniformMatrix3fv, GL_FALSE,
-    glGetString, GL_VERSION,
+from OpenGLContext.render import blocks, programs, resources, targets, uniforms
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import (
+    ColorOps, DeviceUnavailable, FilterMode, LoadOp, MipmapMode, SamplerDescription, TargetIncomplete,
+    TextureDescription, TextureFormat, TextureKind, TextureTarget, TextureUsage, WrapMode,
 )
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderTarget
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes.shaderpass import preprocess_shader
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +80,15 @@ _CUBE_EXTS = ('.jpg', '.jpeg', '.png', '.bmp')
 STUDIO_FILL = 0.15
 
 
-def fill_scale(mode: str, probe: Optional['IBLProbe'], scene_lit: bool = True,
+class HasStudio(Protocol):
+    """An environment that is, or is not, the built-in studio: an :class:`IBLProbe`, or a WebGPU probe."""
+
+    @property
+    def studio(self) -> bool:
+        """Whether the environment is the built-in studio rather than one the scene supplied."""
+
+
+def fill_scale(mode: str, probe: Optional[HasStudio], scene_lit: bool = True,
                strength: float = STUDIO_FILL) -> float:
     """The factor on the environment's fill of a non-metal for ``mode`` and its ``probe``.
 
@@ -111,7 +106,7 @@ def fill_scale(mode: str, probe: Optional['IBLProbe'], scene_lit: bool = True,
     return 1.0
 
 
-def scene_mode(mode: str, probe: Optional['IBLProbe'], document: bool) -> str:
+def scene_mode(mode: str, probe: Optional[HasStudio], document: bool) -> str:
     """The environment-lighting mode a scene is drawn with
 
     A scene read from a VRML97 or X3D document is lit by its own lights
@@ -257,53 +252,63 @@ _FLOAT_RENDER_CAP: dict[str, bool] = {'checked': False, 'ok': False}
 
 
 def _gl_context_present() -> bool:
-    """True if a current GL context can answer queries.
+    """True if a current context can answer queries.
 
-    ``glGetString(GL_VERSION)`` returns None with no current context, letting the
+    The device report is not ``detected`` with no current context, letting the
     probe tell 'no context to test yet' (assume capable, don't cache) apart from
     'a context that fails the test' (degrade).
     """
     try:
-        return bool(glGetString(GL_VERSION))
+        return RenderCapabilities.detect().detected
     except Exception:
         return False
 
 
-def _run_float_render_capability_probe() -> bool:
-    """Trial an RGBA16F FBO: create 4x4 RGBA16F, attach, check completeness.
+def _make_probe_cube(size: int, levels: int, layers: int, array: bool = False) -> TextureObject:
+    """A cube map (or an array of cube maps, ``layers`` faces in all) of RGBA16F, clamped, trilinear where it has mips."""
+    tex = resources.create_texture(TextureDescription(
+        size, size, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER,
+        layers=layers, cube=True, array=array, mip_levels=levels))
+    tex.set_sampling(SamplerDescription(
+        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR if levels > 1 else MipmapMode.NONE,
+        WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    tex.unbind()
+    return tex
 
-    Assumes a current context. Restores the prior FBO binding and frees the trial
+
+def _run_float_render_capability_probe() -> bool:
+    """Trial an RGBA16F target: create 4x4 RGBA16F, attach, check completeness.
+
+    Assumes a current context. Leaves the framebuffer binding as it was and frees the trial
     objects before returning. Any failure (missing immutable storage, an
     incomplete framebuffer, a raised GL error) yields False.
     """
-    if not bool(glTexStorage2D):
+    if not RenderCapabilities.detect().has('immutable_storage'):
         return False
-    # Restore the caller's FBO and GL_TEXTURE_2D binding: the probe may run in the
-    # middle of another routine's texture setup (the HDR skybox upload), so leaving
-    # a different texture/FBO bound would corrupt that in-progress work.
-    prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-    prev_tex = int(glGetIntegerv(GL_TEXTURE_BINDING_2D))
-    tex = fbo = None
+    # Restore the caller's 2D texture binding: the probe may run in the middle of
+    # another routine's texture setup (the HDR skybox upload), so leaving a
+    # different texture bound would corrupt that in-progress work. The target's
+    # check puts the framebuffer bindings back itself.
+    prev_tex = resources.bound_texture(TextureKind.TEXTURE_2D)
+    tex: Any = None
+    target: Any = None
     try:
-        # int(), because glGenTextures answers a numpy scalar for a count of one.
-        tex = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, tex)
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, 4, 4)
-        fbo = glGenFramebuffers(1)
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                               GL_TEXTURE_2D, tex, 0)
-        return int(glCheckFramebufferStatus(GL_FRAMEBUFFER)) == GL_FRAMEBUFFER_COMPLETE
+        tex = resources.create_texture(
+            TextureDescription(4, 4, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        target = targets.create_target([TextureTarget(tex)], None, 'ibl probe')
+        target.check()
+        return True
+    except TargetIncomplete:
+        return False
     except Exception as err:
         log.warning("RGBA16F render capability probe failed: %s", err)
         return False
     finally:
-        glBindFramebuffer(GL_FRAMEBUFFER, prev_fbo)
-        glBindTexture(GL_TEXTURE_2D, prev_tex)
-        if fbo is not None:
-            glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
+        resources.bind_texture(TextureKind.TEXTURE_2D, prev_tex)
+        if target is not None:
+            target.delete()
         if tex is not None:
-            glDeleteTextures(1, np.array([tex], dtype=np.uint32))
+            tex.delete()
 
 
 def probe_float_render_capability(force: bool = False) -> bool:
@@ -388,21 +393,18 @@ def _compile(frag_name: str) -> int:
     # the fullscreen vert has none but round-trips unchanged.
     vert = preprocess_shader('ibl_fullscreen.vert')
     frag = preprocess_shader(frag_name)
-    v = GL_shaders.compileShader(vert, GL_VERTEX_SHADER)
-    fr = GL_shaders.compileShader(frag, GL_FRAGMENT_SHADER)
-    return GL_shaders.compileProgram(v, fr, validate=False)
+    program = programs.build_program(vertex=vert, fragment=frag, label=frag_name).id
+    uniforms.set_sampler_units(program, {'envMap': 0, 'equirectMap': 0})
+    return program
 
 
-def _uni1i(prog: int, name: str, value: int) -> None:
-    loc = glGetUniformLocation(prog, name)
-    if loc != -1:
-        glUniform1i(loc, int(value))
+#: Records of the ring the convolutions write: one for each face of a level.
+_RING_RECORDS = 64
 
 
-def _uni1f(prog: int, name: str, value: float) -> None:
-    loc = glGetUniformLocation(prog, name)
-    if loc != -1:
-        glUniform1f(loc, float(value))
+def _block() -> uniforms.BlockState:
+    """The current context's ``IblBlock`` state; a convolution writes it, then commits before each face."""
+    return uniforms.shared_blocks().state(blocks.IBL, _RING_RECORDS)
 
 
 def roughness_lod(level: int, count: int, levels: int) -> float:
@@ -446,14 +448,12 @@ class EnvironmentRead(NamedTuple):
 PLAIN_READ = EnvironmentRead()
 
 
-def _read_uniforms(prog: int, read: EnvironmentRead) -> None:
-    loc = glGetUniformLocation(prog, 'envTurn')
-    if loc != -1:
-        turn = np.identity(3) if read.turn is None else np.asarray(read.turn, np.float64)
-        glUniformMatrix3fv(loc, 1, GL_FALSE, np.ascontiguousarray(turn, np.float32))
-    loc = glGetUniformLocation(prog, 'envScale')
-    if loc != -1:
-        glUniform3f(loc, *(float(value) for value in read.scale))
+def _read_values(read: EnvironmentRead) -> None:
+    """Write how the environment is read into the block's values."""
+    state = _block()
+    turn = np.identity(3) if read.turn is None else np.asarray(read.turn, np.float64)
+    state.set('envTurn', np.ascontiguousarray(turn, np.float32))
+    state.set('envScale', [float(value) for value in read.scale])
 
 
 class IBLProbe(object):
@@ -483,10 +483,10 @@ class IBLProbe(object):
         #: Whether layer 0 holds the built-in studio rather than an
         #: environment the scene supplied.
         self.studio = True
-        self.env: Optional[int] = None
-        self.irradiance: Optional[int] = None
-        self.prefilter: Optional[int] = None
-        self.brdf: Optional[int] = None
+        self.env: Optional[TextureObject] = None
+        self.irradiance: Optional[TextureObject] = None
+        self.prefilter: Optional[TextureObject] = None
+        self.brdf: Optional[TextureObject] = None
         #: The convolution programs, kept while the probe lives once a layer
         #: other than the scene's has been filled, since zones fill theirs
         #: one at a time over many frames.
@@ -540,55 +540,33 @@ class IBLProbe(object):
         return self.ready
 
     # -- construction ------------------------------------------------------
-    def _make_map(self, size: int, levels: int = 1) -> int:
+    def _make_map(self, size: int, levels: int = 1) -> TextureObject:
         """An irradiance or prefiltered map: a cube, or an array of :attr:`layers`."""
         if not self.arrayed:
             return self._make_cube(size, levels)
-        tex = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, tex)
-        glTexStorage3D(GL_TEXTURE_CUBE_MAP_ARRAY, levels, GL_RGBA16F, size, size,
-                       6 * self.layers)
-        for name in (GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R):
-            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, name, GL_CLAMP_TO_EDGE)
-        minf = GL_LINEAR_MIPMAP_LINEAR if levels > 1 else GL_LINEAR
-        glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MIN_FILTER, minf)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, 0)
-        return tex
+        return _make_probe_cube(size, levels, 6 * self.layers, array=True)
 
-    def _make_cube(self, size: int, levels: int = 1) -> int:
-        # Immutable storage: glTexStorage2D allocates all 6 faces x all mip levels
-        # consistently, so every level is attachment-complete. Per-level
-        # glTexImage2D left higher mips incomplete on this driver. glTexStorage is
-        # GL 4.2 core / ARB_texture_storage (present on every desktop GPU since
-        # ~2012); it lifts the effective floor for the IBL path above the 3.3 the
-        # shaders target. A driver without it raises here and IBL falls back to
-        # analytic (ensure_built), rather than there being a glTexImage path.
-        # int(), because glGenTextures answers a numpy scalar for a count of one.
-        tex = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_CUBE_MAP, tex)
-        glTexStorage2D(GL_TEXTURE_CUBE_MAP, levels, GL_RGBA16F, size, size)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
-        minf = GL_LINEAR_MIPMAP_LINEAR if levels > 1 else GL_LINEAR
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, minf)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
-        return tex
+    def _make_cube(self, size: int, levels: int = 1) -> TextureObject:
+        # Immutable storage allocates all 6 faces x all mip levels consistently, so
+        # every level is attachment-complete; per-level specification left higher
+        # mips incomplete on one driver. That is GL 4.2 core / ARB_texture_storage
+        # (present on every desktop GPU since ~2012), which lifts the effective
+        # floor for the IBL path above the 3.3 the shaders target. A driver
+        # without it raises here and IBL falls back to analytic (ensure_built).
+        return _make_probe_cube(size, levels, 6)
 
     def _upload_env_faces(self, faces: dict[int, np.ndarray]) -> None:
         """Upload loaded cubemap faces (linear float) into ``self.env``."""
         if self.env is None:
             return                      # nothing built, so nothing to upload into
-        glBindTexture(GL_TEXTURE_CUBE_MAP, self.env)
         for offset, arr in faces.items():
-            glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + offset, 0, 0, 0,
-                            arr.shape[1], arr.shape[0], GL_RGB, GL_FLOAT,
-                            np.ascontiguousarray(arr, dtype=np.float32))
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+            # The env cube is RGBA16F, and ES takes float data for one only as RGBA.
+            rgba = np.ones((arr.shape[0], arr.shape[1], 4), dtype=np.float32)
+            rgba[..., :3] = arr
+            self.env.write(rgba, layer=offset)
+        self.env.unbind()
 
-    def _render_equirect_env(self, fbo: int, equirect: np.ndarray) -> None:
+    def _render_equirect_env(self, target: RenderTarget, equirect: np.ndarray) -> None:
         """Project an equirectangular HDR panorama onto the six env-cube faces.
 
         Uploads ``equirect`` (H, W, 3 linear float32) to a temporary float 2D
@@ -598,45 +576,40 @@ class IBLProbe(object):
         """
         arr = np.ascontiguousarray(equirect, dtype=np.float32)
         h, w = arr.shape[0], arr.shape[1]
-        src = glGenTextures(1)
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, src)
+        resources.select_texture_unit(0)
         # A mip chain on the source panorama: the 128^2 env-cube faces minify a far
         # larger equirect, so sampling only the base level aliases the sun into a
-        # jagged sparkle. glGenerateMipmap + a trilinear min filter pre-average it.
-        src_levels = max(1, max(w, h).bit_length())
-        glTexStorage2D(GL_TEXTURE_2D, src_levels, GL_RGB16F, w, h)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGB, GL_FLOAT, arr)
+        # jagged sparkle. Generated mips and a trilinear min filter pre-average it.
+        src = resources.create_texture(TextureDescription(
+            w, h, TextureFormat.RGB16_FLOAT, TextureUsage.SAMPLED | TextureUsage.COPY_DST,
+            mip_levels=max(1, max(w, h).bit_length())))
+        src.write(arr)
         # Longitude wraps around the sphere; latitude clamps at the poles.
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glGenerateMipmap(GL_TEXTURE_2D)
+        src.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR, WrapMode.REPEAT, WrapMode.CLAMP_TO_EDGE))
+        src.generate_mipmaps()
 
         prog = _compile('ibl_equirect.frag')
 
         def bind_equirect(p: int) -> None:
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_2D, src)
-            _uni1i(p, 'equirectMap', 0)
+            src.bind(0)
         env = self.env
         if env is None:
             return                      # nothing built, so no cube to render into
         try:
-            self._render_cube_faces(fbo, prog, env, self.ENV_SIZE, 0,
+            self._render_cube_faces(target, prog, env, self.ENV_SIZE, 0,
                                     setup=bind_equirect)
         finally:
             try:
-                glDeleteTextures(1, np.array([src], dtype=np.uint32))
+                src.delete()
             except Exception as err:
                 log.debug("IBL equirect source-texture teardown: %s", err)
             try:
-                glDeleteProgram(prog)
+                programs.delete_program(prog)
             except Exception as err:
                 log.debug("IBL equirect program teardown: %s", err)
 
-    def _render_cube_faces(self, fbo: int, prog: int, cube: int, size: int,
+    def _render_cube_faces(self, target: RenderTarget, prog: int, cube: TextureObject, size: int,
                            level: int,
                            setup: Optional[Callable[[int], None]] = None,
                            layer: Optional[int] = None) -> None:
@@ -646,25 +619,18 @@ class IBLProbe(object):
         and None for a plain cube map.
         """
         for face in range(6):
-            if layer is None:
-                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                                       GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, level)
-            else:
-                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                                          cube, level, 6 * layer + face)
-            if face == 0:
-                st = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
-                if st != GL_FRAMEBUFFER_COMPLETE:
-                    raise RuntimeError("cube FBO incomplete 0x%x (size %d level %d)"
-                                       % (st, size, level))
-            glViewport(0, 0, size, size)
-            glUseProgram(prog)
-            _uni1i(prog, 'faceIndex', face)
-            if setup is not None:
-                setup(prog)
-            glDrawArrays(GL_TRIANGLES, 0, 3)
+            target.set_color(0, TextureTarget(cube, level, face if layer is None else 6 * layer + face))
+            # Every texel of the face is written by the draw, so what the face held is not needed.
+            with target.begin([ColorOps(load=LoadOp.DONT_CARE)], viewport=(0, 0, size, size)):
+                programs.use_program(prog)
+                if setup is not None:
+                    setup(prog)
+                block = _block()
+                block.set('faceIndex', face)
+                block.commit()
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
-    def _build_env_cube(self, fbo: int, env_prog: int) -> None:
+    def _build_env_cube(self, target: RenderTarget, env_prog: int) -> None:
         """Build the environment cube (mip-chained) from the best available source.
 
         Source priority: a registered/loaded equirectangular HDR panorama
@@ -681,27 +647,26 @@ class IBLProbe(object):
                  if (equirect is None and prefix) else None)
         self.studio = equirect is None and faces is None
         if equirect is not None:
-            self._render_equirect_env(fbo, equirect)
+            self._render_equirect_env(target, equirect)
             log.info("IBL environment loaded from equirect HDR %s", equirect.shape)
         elif faces is not None:
             self._upload_env_faces(faces)
             log.info("IBL environment loaded from cubemap %r", prefix)
         else:
-            self._render_cube_faces(fbo, env_prog, env, self.ENV_SIZE, 0)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, env)
-        glGenerateMipmap(GL_TEXTURE_CUBE_MAP)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+            self._render_cube_faces(target, env_prog, env, self.ENV_SIZE, 0)
+        env.generate_mipmaps()
+        env.unbind()
 
-    def _build_irradiance(self, fbo: int, irr_prog: int) -> None:
+    def _build_irradiance(self, target: RenderTarget, irr_prog: int) -> None:
         """Convolve the env cube into a diffuse-irradiance cube (Lambertian ambient)."""
         self.irradiance = self._make_map(self.IRR_SIZE, levels=1)
-        self._fill_irradiance(fbo, irr_prog, self.env, 0)
+        self._fill_irradiance(target, irr_prog, self.env.id if self.env is not None else None, 0)
 
     def _layer(self, layer: int) -> Optional[int]:
         """The array layer to draw into, or None where the maps are plain cubes."""
         return layer if self.arrayed else None
 
-    def _fill_irradiance(self, fbo: int, irr_prog: int, env: Optional[int],
+    def _fill_irradiance(self, target: RenderTarget, irr_prog: int, env: Optional[int],
                          layer: int, read: EnvironmentRead = PLAIN_READ) -> None:
         """Convolve the cube ``env``, read as ``read`` says, into the irradiance map's ``layer``."""
         irradiance = self.irradiance
@@ -709,19 +674,17 @@ class IBLProbe(object):
             return
 
         def bind_env(prog: int) -> None:
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_CUBE_MAP, env or 0)
-            _uni1i(prog, 'envMap', 0)
-            _read_uniforms(prog, read)
-        self._render_cube_faces(fbo, irr_prog, irradiance, self.IRR_SIZE, 0,
+            resources.bind_texture(TextureKind.CUBE, env or 0, 0)
+            _read_values(read)
+        self._render_cube_faces(target, irr_prog, irradiance, self.IRR_SIZE, 0,
                                 setup=bind_env, layer=self._layer(layer))
 
-    def _build_prefilter(self, fbo: int, pre_prog: int) -> None:
+    def _build_prefilter(self, target: RenderTarget, pre_prog: int) -> None:
         """GGX-importance-sample the env cube into a per-roughness specular mip chain."""
         self.prefilter = self._make_map(self.PRE_SIZE, levels=self.PRE_LEVELS)
-        self._fill_prefilter(fbo, pre_prog, self.env, 0)
+        self._fill_prefilter(target, pre_prog, self.env.id if self.env is not None else None, 0)
 
-    def _fill_prefilter(self, fbo: int, pre_prog: int, env: Optional[int],
+    def _fill_prefilter(self, target: RenderTarget, pre_prog: int, env: Optional[int],
                         layer: int, read: EnvironmentRead = PLAIN_READ,
                         resolution: Optional[int] = None) -> None:
         """Prefilter the cube ``env``, read as ``read`` says and of ``resolution``
@@ -736,59 +699,51 @@ class IBLProbe(object):
             roughness = lvl / float(max(1, self.PRE_LEVELS - 1))
 
             def bind_env_rough(prog: int, roughness: float = roughness) -> None:
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_CUBE_MAP, env or 0)
-                _uni1i(prog, 'envMap', 0)
-                _uni1f(prog, 'roughness', roughness)
-                _uni1f(prog, 'envResolution', side)
-                _read_uniforms(prog, read)
-            self._render_cube_faces(fbo, pre_prog, prefilter, size, lvl,
+                resources.bind_texture(TextureKind.CUBE, env or 0, 0)
+                block = _block()
+                block.set('roughness', roughness)
+                block.set('envResolution', side)
+                _read_values(read)
+            self._render_cube_faces(target, pre_prog, prefilter, size, lvl,
                                     setup=bind_env_rough, layer=self._layer(layer))
 
-    def _build_brdf_lut(self, fbo: int, brdf_prog: int) -> int:
+    def _build_brdf_lut(self, target: RenderTarget, brdf_prog: int) -> None:
         """Render the environment-independent split-sum BRDF integration LUT.
 
         RGBA: .rg = the GGX split-sum (scale, bias); .b = the Charlie sheen
         directional albedo (KHR_materials_sheen energy compensation + IBL sheen).
-        Returns the framebuffer completeness status after the final draw; the
-        caller raises on it only once GL state has been restored.
+        Raises :class:`~OpenGLContext.render.device.TargetIncomplete` where the
+        driver cannot draw into the LUT.
         """
-        self.brdf = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, self.brdf)
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, self.LUT_SIZE, self.LUT_SIZE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                               GL_TEXTURE_2D, self.brdf, 0)
-        glViewport(0, 0, self.LUT_SIZE, self.LUT_SIZE)
-        glUseProgram(brdf_prog)
-        glDrawArrays(GL_TRIANGLES, 0, 3)
-        return int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
+        self.brdf = brdf = resources.create_texture(TextureDescription(
+            self.LUT_SIZE, self.LUT_SIZE, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        brdf.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        target.set_color(0, TextureTarget(brdf))
+        with target.begin([ColorOps(load=LoadOp.DONT_CARE)], viewport=(0, 0, self.LUT_SIZE, self.LUT_SIZE)):
+            programs.use_program(brdf_prog)
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
 
     def _build(self) -> None:
-        prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        prev_vp = glGetIntegerv(GL_VIEWPORT)
-        # The build binds a private probe FBO/viewport and disables depth+cull. If
-        # any step raises -- most importantly the framebuffer-completeness check on a
+        # The build draws through a private target and disables depth+cull. If
+        # any step raises, most importantly the framebuffer-completeness check on a
         # GPU that cannot render a float cube (exactly the case the analytic fallback
-        # exists for) -- the caller's GL state and this frame's target must be
-        # restored regardless, or every subsequent frame renders into the orphaned
-        # probe FBO with depth testing off. So the transient objects and the state
-        # restore live in a finally; the completeness verdict is raised after it.
-        vao = fbo = None
+        # exists for), the caller's GL state must be restored regardless, or every
+        # subsequent frame renders with depth testing off. Each pass puts the
+        # caller's framebuffer and viewport back as it ends; the transient objects
+        # and the pipeline state restore live in a finally.
+        vao: Any = None
+        target: Optional[RenderTarget] = None
         progs = []
-        status = None
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_BLEND)
-        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE, blend=None))
+        immediate.set_seamless_cube_maps(True)
         try:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            fbo = glGenFramebuffers(1)
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+            vao = resources.create_vertex_array()
+            vao.bind()
+            target = targets.create_target([], None, 'ibl build')
 
             env_prog = _compile('ibl_env.frag')
             irr_prog = _compile('ibl_irradiance.frag')
@@ -796,35 +751,31 @@ class IBLProbe(object):
             brdf_prog = _compile('ibl_brdf.frag')
             progs = [env_prog, irr_prog, pre_prog, brdf_prog]
 
-            self._build_env_cube(fbo, env_prog)
-            self._build_irradiance(fbo, irr_prog)
-            self._build_prefilter(fbo, pre_prog)
-            status = self._build_brdf_lut(fbo, brdf_prog)
+            self._build_env_cube(target, env_prog)
+            self._build_irradiance(target, irr_prog)
+            self._build_prefilter(target, pre_prog)
+            self._build_brdf_lut(target, brdf_prog)
         finally:
             # Free transient objects and restore the caller's target/viewport/state
             # whether the build succeeded or raised. Persistent probe textures are
             # left for release() (called by ensure_built on failure). Seamless-cube
             # and blend are intentionally left as set, matching the success path the
             # PBR sampling relies on.
-            glUseProgram(0)
-            glBindVertexArray(0)
+            programs.use_program(0)
+            resources.unbind_vertex_array()
             if vao is not None:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
-            glBindFramebuffer(GL_FRAMEBUFFER, prev_fbo)
-            if fbo is not None:
-                glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
+                vao.delete()
+            if target is not None:
+                target.delete()
             for prog in progs:
                 try:
-                    glDeleteProgram(prog)
+                    programs.delete_program(prog)
                 except Exception as err:
                     log.debug("IBL build program teardown: %s", err)
-            glActiveTexture(GL_TEXTURE0)
-            glViewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
-            glEnable(GL_DEPTH_TEST)
-            glEnable(GL_CULL_FACE)
-
-        if status != GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError("IBL framebuffer incomplete: 0x%x" % status)
+            resources.select_texture_unit(0)
+            pipeline.apply(before.but(
+                depth=before.depth or DepthState(), blend=None,
+                cull=CullMode.BACK if before.cull is CullMode.NONE else before.cull))
 
     # -- per-frame binding -------------------------------------------------
     def bind(self, program: Any) -> None:
@@ -836,14 +787,10 @@ class IBLProbe(object):
         irradiance, prefilter, brdf = self.irradiance, self.prefilter, self.brdf
         if irradiance is None or prefilter is None or brdf is None:
             return
-        target = GL_TEXTURE_CUBE_MAP_ARRAY if self.arrayed else GL_TEXTURE_CUBE_MAP
-        glActiveTexture(GL_TEXTURE0 + IBL_UNITS['irradiance'])
-        glBindTexture(target, irradiance)
-        glActiveTexture(GL_TEXTURE0 + IBL_UNITS['prefilter'])
-        glBindTexture(target, prefilter)
-        glActiveTexture(GL_TEXTURE0 + IBL_UNITS['brdf'])
-        glBindTexture(GL_TEXTURE_2D, brdf)
-        glActiveTexture(GL_TEXTURE0)
+        irradiance.bind(IBL_UNITS['irradiance'])
+        prefilter.bind(IBL_UNITS['prefilter'])
+        brdf.bind(IBL_UNITS['brdf'])
+        resources.select_texture_unit(0)
         program._set_uniform1f('prefilterMaxLod', self.max_lod, program.program)
 
     # -- layers past the scene's --------------------------------------------
@@ -875,11 +822,11 @@ class IBLProbe(object):
 
     def _convolveInto(self, env: int, layer: int, read: EnvironmentRead,
                       resolution: Optional[int], irradiance: bool = True) -> bool:
-        def fill(fbo: int) -> None:
+        def fill(target: RenderTarget) -> None:
             if irradiance:
-                self._fill_irradiance(fbo, self._program('ibl_irradiance.frag'),
+                self._fill_irradiance(target, self._program('ibl_irradiance.frag'),
                                       env, layer, read)
-            self._fill_prefilter(fbo, self._program('ibl_prefilter.frag'),
+            self._fill_prefilter(target, self._program('ibl_prefilter.frag'),
                                  env, layer, read, resolution)
         return self._drawInto(layer, fill)
 
@@ -892,41 +839,34 @@ class IBLProbe(object):
             program = self._convolvers[frag_name] = _compile(frag_name)
         return program
 
-    def _drawInto(self, layer: int, fill: Callable[[int], None]) -> bool:
-        """Call ``fill`` with a framebuffer to draw ``layer``'s maps through,
+    def _drawInto(self, layer: int, fill: Callable[[RenderTarget], None]) -> bool:
+        """Call ``fill`` with a target to draw ``layer``'s maps through,
         the caller's framebuffer, viewport, program and depth-test, culling and
         blending switches given back afterwards. Returns whether it drew."""
-        prev_fbo = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        prev_vp = glGetIntegerv(GL_VIEWPORT)
-        prev_program = int(glGetIntegerv(GL_CURRENT_PROGRAM))
-        switches = {cap: bool(glIsEnabled(cap))
-                    for cap in (GL_DEPTH_TEST, GL_CULL_FACE, GL_BLEND)}
-        vao = fbo = None
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glDisable(GL_BLEND)
+        prev_program = programs.current_program()
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        vao: Any = None
+        target: Optional[RenderTarget] = None
+        pipeline.apply(before.but(depth=None, cull=CullMode.NONE, blend=None))
         try:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            fbo = glGenFramebuffers(1)
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo)
-            fill(fbo)
+            vao = resources.create_vertex_array()
+            vao.bind()
+            target = targets.create_target([], None, 'ibl layer')
+            fill(target)
             return True
         except Exception as err:
             log.error("IBL layer %d could not be filled: %s", layer, err)
             return False
         finally:
-            glUseProgram(prev_program)
-            glBindVertexArray(0)
+            programs.use_program(prev_program)
+            resources.unbind_vertex_array()
             if vao is not None:
-                glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
-            glBindFramebuffer(GL_FRAMEBUFFER, prev_fbo)
-            if fbo is not None:
-                glDeleteFramebuffers(1, np.array([fbo], dtype=np.uint32))
-            glActiveTexture(GL_TEXTURE0)
-            glViewport(int(prev_vp[0]), int(prev_vp[1]), int(prev_vp[2]), int(prev_vp[3]))
-            for cap, enabled in switches.items():
-                (glEnable if enabled else glDisable)(cap)
+                vao.delete()
+            if target is not None:
+                target.delete()
+            resources.select_texture_unit(0)
+            pipeline.apply(before)
 
     def upload_light(self, light: Any, layer: int = 0) -> bool:
         """Fill ``layer`` from an image-based light.
@@ -947,16 +887,15 @@ class IBLProbe(object):
             return False
         if not light.specular:
             return False                 # nothing to prefilter: the layer is left as it was
-        target = GL_TEXTURE_CUBE_MAP_ARRAY if self.arrayed else GL_TEXTURE_CUBE_MAP
+        irradiance = self.irradiance
         try:
-            glBindTexture(target, self.irradiance)
             for face, pixels in enumerate(light.irradiance_faces(self.IRR_SIZE)):
-                self._upload_face(target, 0, layer, face, pixels)
+                self._upload_face(irradiance, 0, layer, face, pixels)
         except Exception as err:
             log.error("IBL layer %d could not take the image-based light: %s", layer, err)
             return False
         finally:
-            glBindTexture(target, 0)
+            irradiance.unbind()
         from OpenGLContext.scenegraph.imagebasedlight import _rotation_matrix
         intensity = float(light.intensity)
         read = EnvironmentRead(_rotation_matrix(light.rotation) if light.rotated else None,
@@ -966,17 +905,17 @@ class IBLProbe(object):
                                                else light.specular[:1])
         try:
             if prefiltered:
-                filled = self._drawInto(layer, lambda fbo: self._fill_resampled(
-                    fbo, source, count, layer, read))
+                filled = self._drawInto(layer, lambda target: self._fill_resampled(
+                    target, source.id, count, layer, read))
             else:
-                filled = self._convolveInto(source, layer, read, size, irradiance=False)
+                filled = self._convolveInto(source.id, layer, read, size, irradiance=False)
         finally:
-            glDeleteTextures(1, np.array([source], dtype=np.uint32))
+            source.delete()
         if filled and layer == 0:
             self.studio = False
         return filled
 
-    def _light_cube(self, chain: list) -> tuple[int, int, int]:
+    def _light_cube(self, chain: list) -> tuple[TextureObject, int, int]:
         """A mip-mapped cube holding ``chain``'s levels as they are, and its
         face size and level count; a single level is mip-mapped by GL.
 
@@ -987,22 +926,21 @@ class IBLProbe(object):
         levels = max(1, size.bit_length())
         count = min(len(chain), levels)
         cube = self._make_cube(size, levels=levels)
-        glBindTexture(GL_TEXTURE_CUBE_MAP, cube)
         try:
             for level in range(count):
                 wanted = max(1, size >> level)
                 for face, pixels in enumerate(chain[level]):
-                    self._upload_face(GL_TEXTURE_CUBE_MAP, level, 0, face,
+                    self._upload_face(cube, level, 0, face,
                                       _resized(np.asarray(pixels, np.float32)[..., :3], wanted))
             if count == 1:
-                glGenerateMipmap(GL_TEXTURE_CUBE_MAP)
+                cube.generate_mipmaps()
             else:
-                glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, count - 1)
+                cube.set_mip_range(0, count - 1)
         finally:
-            glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+            cube.unbind()
         return cube, size, count
 
-    def _fill_resampled(self, fbo: int, source: int, count: int, layer: int,
+    def _fill_resampled(self, target: RenderTarget, source: int, count: int, layer: int,
                         read: EnvironmentRead) -> None:
         """Draw every level of ``layer``'s prefiltered map from the light's
         cube ``source`` of ``count`` levels, each at :func:`roughness_lod`."""
@@ -1013,12 +951,10 @@ class IBLProbe(object):
         for level in range(self.PRE_LEVELS):
             def bind(prog: int, lod: float = roughness_lod(level, count, self.PRE_LEVELS)
                      ) -> None:
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_CUBE_MAP, source)
-                _uni1i(prog, 'envMap', 0)
-                _uni1f(prog, 'envLod', lod)
-                _read_uniforms(prog, read)
-            self._render_cube_faces(fbo, program, prefilter, max(1, self.PRE_SIZE >> level),
+                resources.bind_texture(TextureKind.CUBE, source, 0)
+                _block().set('envLod', lod)
+                _read_values(read)
+            self._render_cube_faces(target, program, prefilter, max(1, self.PRE_SIZE >> level),
                                     level, setup=bind, layer=self._layer(layer))
 
     def read_layer(self, layer: int = 0) -> tuple[list[np.ndarray], list[list[np.ndarray]]]:
@@ -1028,75 +964,57 @@ class IBLProbe(object):
         irradiance faces, and for each prefilter mip six faces. This is how a
         bake keeps what a capture made (``OpenGLContext_editor.bake.probes``).
         """
-        from OpenGL.GL import glGetTexImage, GL_PACK_ALIGNMENT, glPixelStorei
-        target = GL_TEXTURE_CUBE_MAP_ARRAY if self.arrayed else GL_TEXTURE_CUBE_MAP
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-
-        def faces_of(texture: Optional[int], level: int, size: int) -> list[np.ndarray]:
-            glBindTexture(target, texture or 0)
-            try:
-                if self.arrayed:
-                    data = np.asarray(glGetTexImage(target, level, GL_RGB, GL_FLOAT),
-                                      dtype=np.float32).reshape(-1, size, size, 3)
-                    return [data[6 * layer + face].copy() for face in range(6)]
-                return [np.asarray(glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
-                                                 level, GL_RGB, GL_FLOAT),
-                                   dtype=np.float32).reshape(size, size, 3)
-                        for face in range(6)]
-            finally:
-                glBindTexture(target, 0)
-        irradiance = faces_of(self.irradiance, 0, self.IRR_SIZE)
-        mips = [faces_of(self.prefilter, level, max(1, self.PRE_SIZE >> level))
-                for level in range(self.PRE_LEVELS)]
+        def faces_of(texture: Optional[TextureObject], level: int) -> list[np.ndarray]:
+            if texture is None:
+                return []
+            first = 6 * layer if self.arrayed else 0
+            return [texture.read(level=level, layer=first + face)[..., :3] for face in range(6)]
+        irradiance = faces_of(self.irradiance, 0)
+        mips = [faces_of(self.prefilter, level) for level in range(self.PRE_LEVELS)]
         return irradiance, mips
 
-    def _upload_face(self, target: int, level: int, layer: int, face: int,
+    def _upload_face(self, texture: TextureObject, level: int, layer: int, face: int,
                      pixels: np.ndarray) -> None:
-        data = np.ascontiguousarray(pixels, dtype=np.float32)
-        height, width = data.shape[0], data.shape[1]
-        if target == GL_TEXTURE_CUBE_MAP_ARRAY:
-            glTexSubImage3D(target, level, 0, 0, 6 * layer + face, width, height, 1,
-                            GL_RGB, GL_FLOAT, data)
-        else:
-            glTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, 0, 0,
-                            width, height, GL_RGB, GL_FLOAT, data)
+        rgb = np.asarray(pixels, dtype=np.float32)
+        height, width = rgb.shape[0], rgb.shape[1]
+        # The textures are RGBA16F, and ES takes float data for one only as RGBA.
+        data = np.ones((height, width, 4), dtype=np.float32)
+        data[..., :3] = rgb
+        texture.write(data, level=level, layer=6 * layer + face if texture.kind is TextureKind.CUBE_ARRAY else face)
 
     def grow(self, layers: int) -> None:
         """Make room for at least ``layers`` layers, keeping those already filled.
 
         The arrays are reallocated at the next power of two and the old layers
-        copied across with ``glCopyImageSubData`` (GL 4.3). Where that call is
+        copied across on the GPU (GL 4.3, ES 3.2). Where that call is
         missing the scene's layer is built again and the rest are lost, which
         :attr:`lost` counts.
         """
         if not self.arrayed or layers <= self.layers:
             return
         wanted = 1 << max(0, int(layers) - 1).bit_length()
-        old = (self.irradiance, self.prefilter, self.layers)
-        if not self.ready or old[0] is None or old[1] is None:
+        old_irradiance, old_prefilter, old_layers = self.irradiance, self.prefilter, self.layers
+        if not self.ready or old_irradiance is None or old_prefilter is None:
             self.layers = wanted
             return
         self.layers = wanted
         irradiance = self._make_map(self.IRR_SIZE, levels=1)
         prefilter = self._make_map(self.PRE_SIZE, levels=self.PRE_LEVELS)
         kept = False
-        if bool(glCopyImageSubData):
-            try:
-                depth = 6 * old[2]
-                glCopyImageSubData(old[0], GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, 0,
-                                   irradiance, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, 0,
-                                   self.IRR_SIZE, self.IRR_SIZE, depth)
-                for lvl in range(self.PRE_LEVELS):
-                    size = max(1, self.PRE_SIZE >> lvl)
-                    glCopyImageSubData(old[1], GL_TEXTURE_CUBE_MAP_ARRAY, lvl, 0, 0, 0,
-                                       prefilter, GL_TEXTURE_CUBE_MAP_ARRAY, lvl, 0, 0, 0,
-                                       size, size, depth)
-                kept = True
-            except Exception as err:
-                log.warning("IBL layers could not be copied into the grown arrays: %s",
-                            err)
-        for name in old[:2]:
-            glDeleteTextures(1, np.array([name], dtype=np.uint32))
+        try:
+            depth = 6 * old_layers
+            old_irradiance.copy_to(irradiance, self.IRR_SIZE, self.IRR_SIZE, depth)
+            for lvl in range(self.PRE_LEVELS):
+                size = max(1, self.PRE_SIZE >> lvl)
+                old_prefilter.copy_to(prefilter, size, size, depth, level=lvl)
+            kept = True
+        except DeviceUnavailable:
+            pass                         # no image copy on this context: the layers are lost
+        except Exception as err:
+            log.warning("IBL layers could not be copied into the grown arrays: %s",
+                        err)
+        for texture in (old_irradiance, old_prefilter):
+            texture.delete()
         self.irradiance, self.prefilter = irradiance, prefilter
         if not kept:
             self.lost += 1
@@ -1112,32 +1030,18 @@ class IBLProbe(object):
         if self._convolvers is not None:
             for prog in self._convolvers.values():
                 try:
-                    glDeleteProgram(prog)
+                    programs.delete_program(prog)
                 except Exception as err:
                     log.debug("IBL convolution program teardown: %s", err)
             self._convolvers = None
-        for attr in ('env', 'irradiance', 'prefilter'):
+        for attr in ('env', 'irradiance', 'prefilter', 'brdf'):
             tex = getattr(self, attr, None)
             if tex is not None:
                 try:
-                    glDeleteTextures(1, np.array([tex], dtype=np.uint32))
+                    tex.delete()
                 except Exception as err:
                     log.debug("IBL %s texture teardown: %s", attr, err)
                 setattr(self, attr, None)
-        if self.brdf is not None:
-            try:
-                glDeleteTextures(1, np.array([self.brdf], dtype=np.uint32))
-            except Exception as err:
-                log.debug("IBL brdf texture teardown: %s", err)
-            self.brdf = None
-
-
-# glDeleteProgram is imported lazily (not in the top GL import list on all builds).
-try:
-    from OpenGL.GL import glDeleteProgram
-except Exception:  # pragma: no cover
-    def glDeleteProgram(program: int) -> None:
-        pass
 
 
 class IBLController(object):

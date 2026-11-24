@@ -27,7 +27,7 @@ os.environ['OPENGLCONTEXT_SHADOWS'] = '0'
 os.environ['OPENGLCONTEXT_INSTANCING'] = '0'
 try:
     import glfw, numpy as np
-    from OpenGL.GL import glReadPixels, GL_RGB, GL_UNSIGNED_BYTE
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext.context import Context as Base
     from OpenGLContext.scenegraph import basenodes
     from OpenGLContext.scenegraph import indexedlineset
@@ -71,7 +71,7 @@ try:
         glfw.poll_events()
         inst.OnDraw(force=1)
     w, h = inst.getViewPort()
-    px = inst.drawAndReadFrame(lambda: glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE))
+    px = inst.drawAndReadFrame(lambda: read_pixels_rgb(0, 0, w, h).tobytes())
     arr = np.frombuffer(bytes(px), dtype=np.uint8).reshape(h, w, 3).astype(int)
     red = int(((arr[..., 0] > 150) & (arr[..., 1] < 80)).sum())
     from OpenGLContext.passes import renderpass

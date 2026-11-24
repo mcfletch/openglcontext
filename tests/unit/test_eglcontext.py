@@ -482,7 +482,7 @@ class TestFinishingAFrame:
 
     def test_it_flushes(self, monkeypatch):
         flushed = []
-        monkeypatch.setattr(eglwindowsystem, 'glFlush', lambda: flushed.append(True))
+        monkeypatch.setattr(eglwindowsystem.resources, 'flush', lambda: flushed.append(True))
         instance = _unopened()
         instance.SwapBuffers()
         assert flushed == [True]
@@ -616,6 +616,7 @@ class TestContextAttributes:
         assert eglcontext.contextAttributes('core')[-1] == EGL.EGL_NONE
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestTheDefinitionsProfile:
     """An ``EGLContext`` is made with the profile and version its definition names.
 

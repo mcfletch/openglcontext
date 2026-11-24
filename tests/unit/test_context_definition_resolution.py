@@ -20,6 +20,8 @@ from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.windowsystem.base import WindowSystem
 
+pytestmark = pytest.mark.usefixtures('desktop_gl')
+
 
 class Declared(Context):
     contextDefinition = ContextDefinition(profile='compatibility', title='declared')

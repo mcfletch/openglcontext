@@ -19,10 +19,10 @@ PROG = 7
 @pytest.fixture
 def rec(monkeypatch):
     counts = {'mv4': 0, 'm3': 0, 'normal_solve': 0}
-    monkeypatch.setattr(shaderpass, 'glUniformMatrix4fv',
-                        lambda *_a: counts.__setitem__('mv4', counts['mv4'] + 1))
-    monkeypatch.setattr(shaderpass, 'glUniformMatrix3fv',
-                        lambda *_a: counts.__setitem__('m3', counts['m3'] + 1))
+    monkeypatch.setattr(shaderpass._LAZY_SETTERS, 'mat4',  # noqa: SLF001 the setters a program has before a frame gives it its backend's
+                        lambda *_a, **_k: counts.__setitem__('mv4', counts['mv4'] + 1))
+    monkeypatch.setattr(shaderpass._LAZY_SETTERS, 'mat3',  # noqa: SLF001 the setters a program has before a frame gives it its backend's
+                        lambda *_a, **_k: counts.__setitem__('m3', counts['m3'] + 1))
     real_normal = shaderpass.normal_matrix
 
     def counting_normal(m):

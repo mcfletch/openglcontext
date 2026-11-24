@@ -8,14 +8,14 @@ def profiled_context() -> Any:
     """The viewer's Context class, made with PyOpenGL's error checking off.
 
     Measuring the engine rather than the per-call glGetError is what this
-    harness is for.  PyOpenGL's flags module copies ``OpenGL.ERROR_CHECKING``
-    when the first API namespace imports it, so the switch is thrown here,
-    before the backend is imported; importing this module sets nothing.
+    harness is for.  PyOpenGL reads ``PYOPENGL_ERROR_CHECKING`` when the first
+    API namespace imports it, so the switch is thrown here, before the backend
+    is imported; importing this module sets nothing.
     """
-    import OpenGL  # noqa: PLC0415 configured before anything imports an API namespace
+    from OpenGLContext import renderoptions  # noqa: PLC0415 kept beside its one use
 
-    OpenGL.ERROR_CHECKING = False
-    from OpenGLContext import testingcontext  # noqa: PLC0415 imports OpenGL.GL, so after the switch
+    renderoptions.set_env('PYOPENGL_ERROR_CHECKING', '0')
+    from OpenGLContext import testingcontext  # noqa: PLC0415 imports the API namespace, so after the switch
 
     #: The backend is chosen at run time, so the class this subclasses is not
     #: one a checker can name -- which is what Any says here.

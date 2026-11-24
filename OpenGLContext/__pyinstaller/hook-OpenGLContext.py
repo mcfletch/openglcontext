@@ -13,8 +13,8 @@ Three sets of things the engine reaches by name rather than by importing:
 Each is reported from the source the running engine uses, so a node or a shader
 added to the engine reaches a frozen application without an edit here.
 
-The whole registry is reported, PyOpenGL's own entries included: an application
-built on the engine imports both, and naming a module twice costs nothing.
+The engine's registries are reported here; PyOpenGL's platform and array
+plug-ins are reported by PyOpenGL's own hook.
 Modules for a toolkit that is not installed are reported too and end up as
 missing-import notes in the build log rather than as failures -- the backend
 reports itself unavailable at run time, which is what a bundle wants. To leave
@@ -31,7 +31,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 def _plugin_modules() -> list[str]:
     """Modules the plug-in registries would import, the engine's own included"""
     import OpenGLContext  # imported for its registrations
-    from OpenGL import plugins
+    from OpenGLContext import plugins
 
     modules: list[str] = plugins.registered_modules()
     return modules

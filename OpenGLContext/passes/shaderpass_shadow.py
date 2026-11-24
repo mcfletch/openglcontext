@@ -14,13 +14,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
-from OpenGL.GL import (
-    GL_TEXTURE0, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_CUBE_MAP,
-    GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_NONE, GL_NEAREST,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER,
-    glGenSamplers, glSamplerParameteri, glActiveTexture, glBindTexture,
-    glBindSampler,
-)
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import FilterMode, MipmapMode, SamplerDescription, TextureKind
+from OpenGLContext.render.resources import SamplerObject
 
 from OpenGLContext.passes.shadersource import HARD_MAX_SHADOW_LIGHTS
 
@@ -61,7 +57,7 @@ class _ShadowUniformMixin:
     SHADOW_CUBE_BASE: int = 6       # samplerCubeArrayShadow at 6, OR shadowCube_0.. at 6..
     SHADOW_KIND = {'spot': 0, 'directional': 1, 'point': 2}
 
-    _pcss_sampler: Optional[int] = None
+    _pcss_sampler: Optional[SamplerObject] = None
 
     @property
     def _shadow_prog(self) -> Optional[int]:
@@ -75,14 +71,11 @@ class _ShadowUniformMixin:
         """
         return [p for p in (self.program, self.vertex_color_program) if p is not None]
 
-    def _pcss_sampler_object(self) -> int:
+    def _pcss_sampler_object(self) -> SamplerObject:
         """A sampler object with comparison off, for raw-depth PCSS reads."""
         if self._pcss_sampler is None:
-            samp = glGenSamplers(1)
-            glSamplerParameteri(samp, GL_TEXTURE_COMPARE_MODE, GL_NONE)
-            glSamplerParameteri(samp, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-            glSamplerParameteri(samp, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-            self._pcss_sampler = int(samp)
+            self._pcss_sampler = resources.create_sampler(
+                SamplerDescription(FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE))
         return self._pcss_sampler
 
     def init_shadow_samplers(self) -> None:
@@ -148,10 +141,9 @@ class _ShadowUniformMixin:
         self._set_uniform3f(f'shadowDepthBias[{idx}]',
                             tuple(float(t) for t in terms), self._shadow_prog)
 
-    def _bind_shadow_texture(self, unit: int, target: int, texture_id: int) -> None:
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(target, texture_id)
-        glActiveTexture(GL_TEXTURE0)
+    def _bind_shadow_texture(self, unit: int, kind: TextureKind, texture_id: int) -> None:
+        resources.bind_texture(kind, texture_id, unit)
+        resources.select_texture_unit(0)
 
     def bind_shadow_array(self, texture_id: Optional[int]) -> None:
         """Bind the shared spot+CSM depth array once per frame.
@@ -162,15 +154,15 @@ class _ShadowUniformMixin:
         """
         if self._shadow_prog is None or not texture_id:
             return
-        self._bind_shadow_texture(self.SHADOW_ARRAY_UNIT, GL_TEXTURE_2D_ARRAY, texture_id)
-        self._bind_shadow_texture(self.SHADOW_ARRAY_RAW_UNIT, GL_TEXTURE_2D_ARRAY, texture_id)
-        glBindSampler(self.SHADOW_ARRAY_RAW_UNIT, self._pcss_sampler_object())
+        self._bind_shadow_texture(self.SHADOW_ARRAY_UNIT, TextureKind.TEXTURE_2D_ARRAY, texture_id)
+        self._bind_shadow_texture(self.SHADOW_ARRAY_RAW_UNIT, TextureKind.TEXTURE_2D_ARRAY, texture_id)
+        self._pcss_sampler_object().bind(self.SHADOW_ARRAY_RAW_UNIT)
 
     def bind_cube_array(self, texture_id: Optional[int]) -> None:
         """Bind the shared point-light cube-array once per frame (packed path)."""
         if self._shadow_prog is None or not texture_id or not self.shadow_cube_array:
             return
-        self._bind_shadow_texture(self.SHADOW_CUBE_BASE, GL_TEXTURE_CUBE_MAP_ARRAY, texture_id)
+        self._bind_shadow_texture(self.SHADOW_CUBE_BASE, TextureKind.CUBE_ARRAY, texture_id)
 
     def set_shadow_intensity(self, slot: int, intensity: float) -> None:
         """How dark a slot's shadow is, 0 (none) to 1 (full): its light's `shadowIntensity`"""
@@ -220,7 +212,7 @@ class _ShadowUniformMixin:
         if slot >= self.MAX_SHADOW_LIGHTS or self._shadow_prog is None:
             return
         if not self.shadow_cube_array and cube_texture_id:
-            self._bind_shadow_texture(self.SHADOW_CUBE_BASE + slot, GL_TEXTURE_CUBE_MAP, cube_texture_id)
+            self._bind_shadow_texture(self.SHADOW_CUBE_BASE + slot, TextureKind.CUBE, cube_texture_id)
         self._set_uniform1i(f'shadowLightIndex[{slot}]', light_index, self._shadow_prog)
         self._set_uniform1i(f'shadowKind[{slot}]', self.SHADOW_KIND['point'], self._shadow_prog)
         self._set_uniform3f(f'cubeLightPos[{slot}]', tuple(light_pos_world), self._shadow_prog)

@@ -15,19 +15,14 @@ Per-instance data (position, yaw, scale, and how much of the sun reaches it)
 can be replaced each frame with :meth:`update_instances` for a
 camera-following field.
 """
-import ctypes
 from typing import Any
 
 import numpy as np
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_DEPTH_TEST, GL_FALSE, GL_FLOAT, GL_STATIC_DRAW,
-    GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLES, glActiveTexture, glBindBuffer,
-    glBindTexture, glBindVertexArray, glBufferData, glDrawArraysInstanced,
-    glEnable, glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays,
-    glGetUniformLocation, glUniform1f, glUniform1i, glUniform3f, glVertexAttribPointer,
-)
+from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.scenegraph.instancedgl import (
-    FOG_UNIFORMS, load_program, texture_rgba, delete_gl, setup_instance_attribs,
+    load_program, texture_rgba, delete_gl, setup_instance_attribs,
     instance_rows, InstanceBuffer)
 from OpenGLContext.scenegraph.vegetation.base import (
     InstancedVegBase, _BIG, LOD_NEAR, LOD_FAR)
@@ -88,51 +83,45 @@ class InstancedBillboards(InstancedVegBase):
         # v is flipped (1 at the base) because textures store row 0 at the top.
         mesh = np.array([(-0.5, 0, 0, 0, 1), (0.5, 0, 0, 1, 1), (0.5, 1, 0, 1, 0),
                          (-0.5, 0, 0, 0, 1), (0.5, 1, 0, 1, 0), (-0.5, 1, 0, 0, 0)], np.float32)
-        self._vao = glGenVertexArrays(1)
-        glBindVertexArray(self._vao)
-        self._mvb = glGenBuffers(1)
-        glBindBuffer(GL_ARRAY_BUFFER, self._mvb)
-        glBufferData(GL_ARRAY_BUFFER, mesh.nbytes, mesh, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(0))
-        glEnableVertexAttribArray(0)
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(12))
-        glEnableVertexAttribArray(1)
+        self._vao = resources.create_vertex_array()
+        self._mvb = resources.create_buffer(BufferUsage.VERTEX, data=mesh)
+        self._vao.attribute(0, self._mvb, VertexFormat.FLOAT32X3, 20, 0)
+        self._vao.attribute(1, self._mvb, VertexFormat.FLOAT32X2, 20, 12)
         self._ibuf = InstanceBuffer()
-        glBindBuffer(GL_ARRAY_BUFFER, self._ibuf.id)
-        setup_instance_attribs(2, 3, 4)
-        glBindVertexArray(0)
+        setup_instance_attribs(self._vao, self._ibuf.buffer, 2, 3, 4)
+        self._vao.unbind()
         # A card faces the camera and reaches half its width either side of its base,
         # and its height up.
         self._visible = rows_culler(self._ibuf, reach=0.5 * self.width, rise=1.0,
                                     enabled=self.cull, triangles=2)
         self._pending = True
         self._tex = texture_rgba(self.texture, srgb=True)
-        self.U = {n: glGetUniformLocation(self._prog, n) for n in
-                  ("uModelView", "uProjection", "pine", "uWidth", "uNearFade", "uFarFade",
-                   "uNearCut", "uSunLevel", "uLodStart", "uLodEnd", "sunColor",
-                   "skyAmbient", "groundAmbient", *FOG_UNIFORMS)}
         self._commit_constants("veg_billboard.vert", "veg_billboard.frag")
         self._gl = self._prog
 
-    def _upload_constants(self, U: "dict[str, int]") -> None:
-        glUniform1i(U["pine"], 0)
-        glUniform1f(U["uWidth"], self.width)
-        glUniform1f(U["uNearFade"], 1.0 if self.near_fade else 0.0)
-        glUniform1f(U["uFarFade"], self.far_fade)
-        glUniform1f(U["uNearCut"], self.near_cut)
-        glUniform1f(U["uSunLevel"], self.sun_level)
-        glUniform1f(U["uLodStart"], LOD_NEAR)
-        glUniform1f(U["uLodEnd"], LOD_FAR)
-        glUniform3f(U["sunColor"], 1.3, 1.22, 1.05)
-        glUniform3f(U["skyAmbient"], 0.5, 0.58, 0.66)
-        glUniform3f(U["groundAmbient"], 0.14, 0.16, 0.11)
+    SAMPLERS = {"pine": 0}
+
+    def _constants(self) -> "dict[str, Any]":
+        return {
+            "uWidth": self.width,
+            "uNearFade": 1.0 if self.near_fade else 0.0,
+            "uFarFade": self.far_fade,
+            "uNearCut": self.near_cut,
+            "uSunLevel": self.sun_level,
+            "uLodStart": LOD_NEAR,
+            "uLodEnd": LOD_FAR,
+            "sunColor": (1.3, 1.22, 1.05),
+            "skyAmbient": (0.5, 0.58, 0.66),
+            "groundAmbient": (0.14, 0.16, 0.11),
+        }
 
     def dispose(self) -> None:
         """Free this node's GL objects (VAO, buffers, texture, program). GL thread."""
         if not self._gl:
             return
         self._visible.release()
-        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ibuf.id],
+        self._block.release()
+        delete_gl(vaos=[self._vao], buffers=[self._mvb, self._ibuf.buffer],
                   textures=[self._tex], programs=list(self.programs.programs()))
         self._gl = None
 
@@ -165,10 +154,9 @@ class InstancedBillboards(InstancedVegBase):
         return self._visible.show(mode, self.disc) > 0
 
     def _draw(self, mode: Any) -> None:
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, self._tex)
-        glEnable(GL_DEPTH_TEST)
-        glBindVertexArray(self._vao)
+        self._tex.bind(0)
+        render_state.cache().set_depth_test(True)
+        self._vao.bind()
         with self._instanced(mode) as copies:
             self._visible.draw_arrays(copies)
-        glBindVertexArray(0)
+        self._vao.unbind()

@@ -30,6 +30,8 @@ import numpy as np
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Primitive
 from OpenGLContext.scenegraph import boundingvolume, polygonsort, volumestyles
 
 __all__ = ['IsoSurfaceVolumeData', 'SegmentedVolumeData', 'TABLE_KEY', 'VolumeData',
@@ -121,7 +123,7 @@ class _VolumeData(nodetypes.Rendering, x3d.X3DVolumeDataNode):
         if (mode is not None and not getattr(mode, 'visible', True)
                 and not getattr(mode, 'shader_mode', False)
                 and not getattr(mode, 'shadow_pass', False)):
-            _pick_box(self.dimensions)
+            _pick_box(mode, self.dimensions)
         return 1
 
     def RenderTransparent(self, mode: Any = None) -> int:
@@ -156,16 +158,12 @@ class _VolumeData(nodetypes.Rendering, x3d.X3DVolumeDataNode):
                         pickable)
 
 
-def _pick_box(dimensions: Any) -> None:
+def _pick_box(mode: Any, dimensions: Any) -> None:
     """The box ``dimensions`` across, through the fixed-function pipeline"""
-    from OpenGL import GL  # noqa: PLC0415 only the compatibility pick draws this way
     from OpenGLContext.passes.volumepass import box_corners  # noqa: PLC0415 GL module
-    GL.glBegin(GL.GL_TRIANGLES)
-    try:
-        for corner in box_corners(dimensions):
-            GL.glVertex3f(*corner)
-    finally:
-        GL.glEnd()
+    corners = box_corners(dimensions)
+    if len(corners):
+        render_compat.of_mode(mode).draw_immediate(Primitive.TRIANGLES, corners)
 
 
 class VolumeData(_VolumeData, x3d.VolumeData):

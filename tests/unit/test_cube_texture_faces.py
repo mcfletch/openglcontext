@@ -17,7 +17,7 @@ FACES = ('-x', '+x', '-y', '+y', '-z', '+z')
 def face_size(tex, face):
     GL.glBindTexture(GL.GL_TEXTURE_CUBE_MAP, tex.texture)
     try:
-        target = CubeTexture.CUBE_NAME_MAP[face]
+        target = GL.GL_TEXTURE_CUBE_MAP_POSITIVE_X + CubeTexture.CUBE_NAME_MAP[face]
         return (int(GL.glGetTexLevelParameteriv(target, 0, GL.GL_TEXTURE_WIDTH)),
                 int(GL.glGetTexLevelParameteriv(target, 0, GL.GL_TEXTURE_HEIGHT)))
     finally:
@@ -25,6 +25,15 @@ def face_size(tex, face):
 
 
 def test_photographs_of_several_shapes(gl_context):
+    check_photographs_are_squared()
+
+
+def test_photographs_of_several_shapes_on_es(es_context):
+    """ES 3 has non-power-of-two textures in its core, so 300 stays 300."""
+    check_photographs_are_squared()
+
+
+def check_photographs_are_squared():
     images = {face: Image.new('RGB', (300, 200) if index % 2 else (64, 64), (index * 40, 0, 0))
               for index, face in enumerate(FACES)}
     tex = CubeTexture()

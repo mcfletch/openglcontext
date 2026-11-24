@@ -18,6 +18,8 @@ from typing import Any, Optional, Protocol
 
 from vrml import cache
 
+from OpenGLContext.passes import shapestate
+
 __all__ = ['Deformer', 'deformer_for', 'register', 'unregister']
 
 
@@ -45,13 +47,18 @@ def register(coord: Any, deformer: Deformer) -> None:
         return
     _DEFORMERS[coord] = deformer
     _forget_bounds(coord)
+    shapestate.environment_changed()
 
 
 def unregister(coord: Any, deformer: Deformer) -> None:
-    """Stop drawing `coord` through `deformer`, where that is what it is drawn through"""
-    if _DEFORMERS.get(coord) is deformer:
+    """Stop drawing `coord` through `deformer`, where that is what it is drawn through
+
+    `coord` None is a deformer's coordinates that have gone, which took their entry with them.
+    """
+    if coord is not None and _DEFORMERS.get(coord) is deformer:
         del _DEFORMERS[coord]
         _forget_bounds(coord)
+        shapestate.environment_changed()
 
 
 def deformer_for(geometry: Any) -> Optional[Deformer]:

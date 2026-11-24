@@ -21,9 +21,9 @@ tests lock the parts we control so a newly added shader can't break the contract
 """
 import os
 import re
-import inspect
 
 import pytest
+from OpenGL import GL
 
 from OpenGLContext.passes.shaderpass import SHADER_DIR
 from OpenGLContext.passes import selection
@@ -86,25 +86,27 @@ class TestOffscreenShadersSingleOutput:
         )
 
 
+@pytest.mark.usefixtures('gl_context')
 class TestSelectionFBOProvidesAttachment1:
     """The one runtime path that expects the location-1 writes must actually
     supply attachment 1 and enable both draw buffers."""
 
-    def _src(self):
-        # The selection FBOs (attachment 1 + both draw buffers) live in
-        # selectionbuffers; the pick policy in selection drives them.
-        return inspect.getsource(selection) + inspect.getsource(selectionbuffers)
-
     def test_fbo_creates_color_attachment1(self):
-        src = self._src()
-        assert 'GL_COLOR_ATTACHMENT1' in src
+        buffer = selectionbuffers.SelectionBufferFBO()
+        assert buffer.ensure_size(16, 16)
+        assert len(buffer.target.colors) == 2
+        assert buffer.target.colors[1].texture is buffer.id_texture
 
     def test_both_draw_buffers_enabled(self):
-        src = self._src()
-        assert re.search(
-            r'glDrawBuffers\(\s*2\s*,\s*\[\s*GL_COLOR_ATTACHMENT0\s*,\s*GL_COLOR_ATTACHMENT1\s*\]',
-            src,
-        ), "MRT bind must enable both colour draw buffers so the id write lands"
+        buffer = selectionbuffers.SelectionBufferFBO()
+        assert buffer.ensure_size(16, 16)
+        assert buffer.bind()
+        try:
+            assert int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER0)) == GL.GL_COLOR_ATTACHMENT0
+            assert int(GL.glGetIntegerv(GL.GL_DRAW_BUFFER1)) == GL.GL_COLOR_ATTACHMENT1, \
+                "MRT bind must enable both colour draw buffers so the id write lands"
+        finally:
+            buffer.unbind()
 
 
 if __name__ == '__main__':

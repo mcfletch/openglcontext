@@ -14,7 +14,7 @@ from OpenGL.GL import (
     GL_TRIANGLE_STRIP, GL_UNSIGNED_SHORT,
     GL_VERTEX_ATTRIB_ARRAY_ENABLED, GL_VERTEX_ATTRIB_ARRAY_SIZE,
     GL_VERTEX_ATTRIB_ARRAY_STRIDE,
-    glBindVertexArray, glGetVertexAttribiv,
+    glGetVertexAttribiv,
     glIsVertexArray,
 )
 from OpenGL.arrays import vbo
@@ -86,7 +86,7 @@ class TestBindingThem:
             count=3, positions=a_buffer(), normals=a_buffer(),
             texcoords=a_buffer(columns=2))
         vao = bind_geometry(arrays)
-        glBindVertexArray(vao)
+        vao.bind()
         try:
             for semantic, components in (
                 ('POSITION', 3), ('NORMAL', 3), ('TEXCOORD_0', 2),
@@ -97,25 +97,25 @@ class TestBindingThem:
                 assert int(glGetVertexAttribiv(
                     location, GL_VERTEX_ATTRIB_ARRAY_SIZE)[0]) == components
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
 
     def test_an_interleaved_buffer_records_its_stride(self):
         arrays = GeometryArrays.interleaved(
             a_buffer(columns=8), VertexFormat.T2F_N3F_V3F, count=3)
         vao = bind_geometry(arrays)
-        glBindVertexArray(vao)
+        vao.bind()
         try:
             assert int(glGetVertexAttribiv(
                 vs.LOC_POSITION, GL_VERTEX_ATTRIB_ARRAY_STRIDE)[0]) == 32
         finally:
-            glBindVertexArray(0)
+            vao.unbind()
 
     def test_a_second_bind_of_the_same_arrays_reuses_the_object(self):
         class Owner:
             pass
         owner, arrays = Owner(), GeometryArrays.separate(
             count=3, positions=a_buffer())
-        assert bind_geometry(arrays, owner=owner) == bind_geometry(
+        assert bind_geometry(arrays, owner=owner) is bind_geometry(
             arrays, owner=owner)
 
     def test_new_buffers_rebuild_it_rather_than_binding_stale_pointers(self):
@@ -144,19 +144,19 @@ class TestLettingThemGo:
         keeper, kept = self.Owner(), GeometryArrays.separate(count=3, positions=a_buffer())
         bind_geometry(kept, owner=keeper)
         owner = self.Owner()
-        vao = bind_geometry(GeometryArrays.separate(count=3, positions=a_buffer()),
-                            owner=owner)
-        assert glIsVertexArray(vao)
+        name = bind_geometry(GeometryArrays.separate(count=3, positions=a_buffer()),
+                             owner=owner).id
+        assert glIsVertexArray(name)
         del owner
         gc.collect()
         bind_geometry(kept, owner=keeper)          # builds nothing new
-        assert not glIsVertexArray(vao)
+        assert not glIsVertexArray(name)
 
     def test_a_lost_context_s_objects_are_deleted_and_forgotten(self):
         owner = self.Owner()
         arrays = GeometryArrays.separate(count=3, positions=a_buffer())
-        vao = bind_geometry(arrays, owner=owner)
+        name = bind_geometry(arrays, owner=owner).id
         contextresources.context_lost()
-        assert not glIsVertexArray(vao)
+        assert not glIsVertexArray(name)
         again = bind_geometry(arrays, owner=owner)
-        assert glIsVertexArray(again)
+        assert glIsVertexArray(again.id)

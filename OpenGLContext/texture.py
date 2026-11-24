@@ -1,15 +1,18 @@
 """Resource-manager for textures (with PIL conversions)"""
 
+import enum
 import numpy as np
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any, ClassVar, Optional
 
-from OpenGL.GL import *
-from OpenGL.GL.ARB import texture_non_power_of_two
-from OpenGL.extensions import available
 from OpenGLContext import contextresources
 from OpenGLContext.arrays import ArrayType
 from OpenGLContext.loaders import basisu
+from OpenGLContext.render import resources
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, WrapMode,
+)
 from PIL import Image
 import weakref
 import logging
@@ -17,14 +20,55 @@ import logging
 log = logging.getLogger(__name__)
 
 
-def _textureDeleter(textureID: int) -> Callable[[Any], None]:
-    """Create function to clean up the texture on deletion"""
+class ImageLayout(enum.IntEnum):
+    """How an image stores a pixel: the channels of its source data.
 
-    def cleanup(ref: Any) -> None:
-        if available(glDeleteTextures):
-            glDeleteTextures(1, np.array([textureID], dtype=np.uint32))
+    The values are the numbers graphics headers give ``GL_RGB``, ``GL_RGBA``, ``GL_LUMINANCE`` and
+    ``GL_LUMINANCE_ALPHA``, so code written against those constants can pass them where a layout is
+    asked for.  The luminance layouts name what a sample means (one channel standing for all three)
+    and are stored as one and two channel textures with a swizzle.
+    """
 
-    return cleanup
+    RGB = 0x1907
+    RGBA = 0x1908
+    LUMINANCE = 0x1909
+    LUMINANCE_ALPHA = 0x190A
+
+    @property
+    def channels(self) -> int:
+        """The values in a pixel."""
+        return _LAYOUT_CHANNELS[self]
+
+
+_LAYOUT_CHANNELS = {
+    ImageLayout.LUMINANCE: 1, ImageLayout.LUMINANCE_ALPHA: 2, ImageLayout.RGB: 3, ImageLayout.RGBA: 4,
+}
+
+#: The storage format of each layout, and the swizzle that gives a luminance texture its meaning: it
+#: samples as (R, 0, 0, 1) without one, which annihilates the green and blue of a greyscale light map
+#: that modulates a surface.
+_LAYOUT_STORAGE: dict[ImageLayout, tuple[TextureFormat, Optional[tuple[Swizzle, Swizzle, Swizzle, Swizzle]]]] = {
+    ImageLayout.RGB: (TextureFormat.RGB8_UNORM, None),
+    ImageLayout.RGBA: (TextureFormat.RGBA8_UNORM, None),
+    ImageLayout.LUMINANCE: (TextureFormat.R8_UNORM, (Swizzle.RED, Swizzle.RED, Swizzle.RED, Swizzle.ONE)),
+    ImageLayout.LUMINANCE_ALPHA: (TextureFormat.RG8_UNORM, (Swizzle.RED, Swizzle.RED, Swizzle.RED, Swizzle.GREEN)),
+}
+
+_LINEAR_REPEAT = SamplerDescription(FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE)
+_NEAREST_CLAMPED = SamplerDescription(
+    FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+    WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
+_LINEAR_CLAMPED = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+    WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
+
+
+def _texels(image: Any, width: int, height: int, channels: int) -> Optional[np.ndarray]:
+    """``image``, a buffer of ``width`` by ``height`` pixels or an array, as a ``(height, width, channels)`` array; None for no image."""
+    if image is None:
+        return None
+    array = np.asarray(image) if isinstance(image, np.ndarray) else np.frombuffer(image, dtype=np.uint8)
+    return array.reshape(height, width, channels)
 
 
 class NumpyAdapter(object):
@@ -56,6 +100,15 @@ class NumpyAdapter(object):
         return self
 
 
+def _delete(gpu: Any) -> None:
+    gpu.delete()
+
+
+#: Each texture's GL object, deleted in the context that made it once the texture is collected or the
+#: context is lost.
+_TEXTURES = contextresources.ContextNames('_texture_names', _delete)
+
+
 class Texture(object):
     """Holder for an OpenGL compiled texture
 
@@ -68,22 +121,25 @@ class Texture(object):
         components -- number of components in the image,
             if 0, then there is no currently stored image
         texture -- OpenGL textureID as returned by a call
-            to glGenTextures(1), will be freed when the
-            Texture object is deleted
-        format -- GL_RGB/GL_RGBA/GL_LUMINANCE/GL_LUMINANCE_ALPHA, the format
-            the image was read as.  The luminance names describe what a sample
-            means -- one channel standing for all three -- rather than what is
-            uploaded: a core profile takes neither as a format, so the texture
-            holds GL_R8/GL_RG8 and carries the swizzle that makes a sample of
+            to glGenTextures(1).  The texture is deleted in the context
+            that made it, the next time a texture is made there after
+            the Texture object is collected, or when that context is lost
+        format - the :class:`ImageLayout` the image was read as.  The
+            luminance layouts describe what a sample means (one channel
+            standing for all three) rather than what is uploaded: a core
+            profile takes neither as a format, so the texture holds a one or
+            two channel format and carries the swizzle that makes a sample of
             it (L, L, L, 1) or (L, L, L, A).  See :meth:`store`.
         topFirst -- whether a PIL image's top row is stored first, at t=0.
             VRML97 and X3D put texture coordinate (0, 0) at an image's lower
             left, so their textures store the bottom row first; glTF puts it
             at the upper left.
-        target -- the GL texture target the texture is bound to.
+        kind - what the texture is addressed as (a
+            :class:`~OpenGLContext.render.device.TextureKind`).
+        gpu - the backend's texture object, which holds the GL name.
     """
 
-    target: int = GL_TEXTURE_2D
+    kind: TextureKind = TextureKind.TEXTURE_2D
 
     def __init__(self, image: Any = None, format: Optional[int] = None,
                  topFirst: bool = False) -> None:
@@ -92,10 +148,13 @@ class Texture(object):
         image -- optional PIL image to store
         """
         self.components = 0
-        self.format = format
+        self.format = None if format is None else ImageLayout(format)
         self.topFirst = topFirst
-        self.texture = glGenTextures(1)
-        self.cleanup = _textureDeleter(self.texture)
+        self.gpu = resources.new_texture(self.kind)
+        self.texture = self.gpu.id
+        entries = _TEXTURES.entries(self)
+        if entries is not None:
+            entries['gpu'] = self.gpu
         if image is not None:
             self.fromPIL(image)
 
@@ -110,90 +169,53 @@ class Texture(object):
         """define the texture's parameters...
             components -- number of components (3 or 4 for
                 RGB and RGBA respectively)
-            format -- GL_RGB, GL_RGBA, GL_LUMINANCE
+            format - an :class:`ImageLayout`: RGB, RGBA, LUMINANCE
             x,y -- dimensions of the image
             image -- string, data in raw (unencoded) format
 
-        See:
-            glBindTexture, glPixelStorei, glTexImage2D
+        A one or two channel image is stored as a luminance texture: a core
+        profile takes neither luminance format, so the texture holds one or
+        two channels and the swizzle that makes a sample of it
+        (L, L, L, 1) or (L, L, L, A).  The filters are linear and the wrap
+        is repeat: the default minification filter needs mipmaps, which
+        leaves the texture black where they were not generated.
         """
+        layout = ImageLayout(format)
         self.components = components
-        self.format = format
-        # make our ID current
-        glBindTexture(GL_TEXTURE_2D, self.texture)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        # copy the texture into the current texture ID
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        # Use sized internal format for Core Profile compatibility
-        # Map format to sized internal format (Core Profile requires explicit sizes)
-        internal_format = {
-            GL_RGB: GL_RGB8,
-            GL_RGBA: GL_RGBA8,
-            GL_LUMINANCE: GL_R8,
-            GL_LUMINANCE_ALPHA: GL_RG8,
-        }.get(format, GL_RGBA8)
-        # Map legacy source formats to core-compatible equivalents
-        # GL_LUMINANCE and GL_LUMINANCE_ALPHA are not valid source formats in core profile
-        source_format = {
-            GL_LUMINANCE: GL_RED,
-            GL_LUMINANCE_ALPHA: GL_RG,
-        }.get(format, format)
-        glTexImage2D(
-            GL_TEXTURE_2D, 0, internal_format, x, y, 0, source_format, GL_UNSIGNED_BYTE, image
-        )
-        # A luminance texture means one channel standing for all three, which is
-        # what GL_LUMINANCE did and what GL_R8 does not: it samples as
-        # (R, 0, 0, 1), so a greyscale light map modulating a surface annihilates
-        # its green and blue and leaves it red. The swizzle restores the meaning
-        # -- (R, R, R, 1), and (R, R, R, G) where alpha came with it -- for the
-        # sized formats a core profile will accept.
-        swizzle = {
-            GL_LUMINANCE: (GL_RED, GL_RED, GL_RED, GL_ONE),
-            GL_LUMINANCE_ALPHA: (GL_RED, GL_RED, GL_RED, GL_GREEN),
-        }.get(format)
+        self.format = layout
+        stored, swizzle = _LAYOUT_STORAGE[layout]
+        self.gpu.specify(x, y, stored, _texels(image, x, y, layout.channels))
         if swizzle is not None:
-            for parameter, source in zip(
-                (GL_TEXTURE_SWIZZLE_R, GL_TEXTURE_SWIZZLE_G,
-                 GL_TEXTURE_SWIZZLE_B, GL_TEXTURE_SWIZZLE_A), swizzle):
-                glTexParameteri(GL_TEXTURE_2D, parameter, source)
-        # Set texture parameters for Core Profile compatibility
-        # Without these, the default GL_TEXTURE_MIN_FILTER (GL_NEAREST_MIPMAP_LINEAR)
-        # requires mipmaps, which causes the texture to appear black if not generated
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+            self.gpu.set_swizzle(*swizzle)
+        self.gpu.set_sampling(_LINEAR_REPEAT)
 
     def bind(self) -> 'Texture':
-        """Make this the texture bound to ``GL_TEXTURE_2D``, and return it.
+        """This texture, bound for its kind on the active unit.
 
         All a shader needs, and all that uploading into the texture needs.
-        ``GL_TEXTURE_2D`` as an *enable* switches on a fixed-function texture
-        unit, which a core profile does not have; see :meth:`__call__`.
+        Switching texturing on for a fixed-function texture unit is another
+        thing, which a core profile does not have; see :meth:`__call__`.
         """
-        glBindTexture(GL_TEXTURE_2D, self.texture)
+        self.gpu.bind()
         return self
 
     def __call__(self) -> 'Texture':
         """Bind the texture and switch the fixed-function texture unit on.
 
-        The compatibility-profile entry point: ``glEnable(GL_TEXTURE_2D)`` is
-        what makes the fixed-function pipeline sample from the bound texture,
-        and is ``GLError(1280, 'invalid enumerant')`` in a core context.  Code
-        that samples through a shader calls :meth:`bind` instead.
-
-        See:
-            glBindTexture, glEnable(GL_TEXTURE_2D)
+        The compatibility-profile entry point: switching texturing on is what
+        makes the fixed-function pipeline sample from the bound texture, and
+        is a GL error in a core context.  Code that samples through a shader
+        calls :meth:`bind` instead.
         """
         self.bind()
-        glEnable(GL_TEXTURE_2D)
+        resources.set_fixed_function_texturing(self.kind, True)
         return self
 
     __enter__ = __call__
 
     def __exit__(self, typ: Any, val: Any, tb: Any) -> None:
         """Disable for context-manager behaviour"""
-        glDisable(GL_TEXTURE_2D)
+        resources.set_fixed_function_texturing(self.kind, False)
 
     def update(self, lower_left: Sequence[int], size: Sequence[int],
                data: Any) -> Any:
@@ -206,21 +228,10 @@ class Texture(object):
             raise RuntimeError(
                 """Cannot update a texture that has had no image stored"""
             )
-        glBindTexture(GL_TEXTURE_2D, self.texture)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        # copy the texture into the current texture ID
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        return glTexSubImage2D(
-            GL_TEXTURE_2D,
-            0,
-            lower_left[0],
-            lower_left[1],
-            size[0],
-            size[1],
-            self.format,
-            GL_UNSIGNED_BYTE,
-            data,
-        )
+        texels = _texels(data, size[0], size[1], self.format.channels)
+        if texels is None:
+            raise ValueError('an update needs pixels')
+        self.gpu.write(texels, lower_left[0], lower_left[1])
 
     def fromPIL(self, image: Any) -> int:
         """Automated storage of image data from a PIL Image instance
@@ -273,8 +284,6 @@ class Texture(object):
             image = image.convert("RGB")
         return image
 
-    NPOT_SUPPORT: Optional[bool] = None
-
     def ensurePow2(self, image: Any) -> Any:
         """Ensure that the PIL image is pow2 x pow2 dimensions
 
@@ -282,18 +291,16 @@ class Texture(object):
             This method will create a _new_ PIL image if
             the image is not a valid size (It will use BICUBIC
             filtering (from PIL) to do the resizing). Otherwise
-            just returns the same image object.
+            just returns the same image object. A context with
+            non-power-of-two textures (every OpenGL 2.0 and ES 3.0
+            context) gets the image as it is.
         """
-
-        if self.NPOT_SUPPORT is None:
-            self.__class__.NPOT_SUPPORT = (
-                texture_non_power_of_two.glInitTextureNonPowerOfTwoARB()
+        npot = RenderCapabilities.detect().has('npot_textures')
+        if not npot:
+            log.warning(
+                "Implementation requires Power-of-Two textures (very old device?)"
             )
-            if not self.NPOT_SUPPORT:
-                log.warning(
-                    "Implementation requires Power-of-Two textures (very old device?)"
-                )
-        if not self.NPOT_SUPPORT:
+        if not npot:
             ### Now resize non-power-of-two images...
             # should check whether it needs it first!
             newSize = bestSize(image.size[0]), bestSize(image.size[1])
@@ -335,16 +342,8 @@ def compressed_capabilities() -> basisu.Capabilities:
 
 
 def _query_capabilities() -> basisu.Capabilities:
-    from OpenGL import extensions as glextensions  # noqa: PLC0415 kept with the one query that needs it
-    version = glextensions.GLQuerier.getVersion()
-    names = glextensions.GLQuerier.getExtensions() or ()
-    text = glGetString(GL_VERSION) or b''
-    return basisu.Capabilities(
-        frozenset(name.decode('latin-1') if isinstance(name, bytes) else str(name)
-                  for name in names),
-        (int(version[0]), int(version[1])) if version else (0, 0),
-        es=bytes(text).startswith(b'OpenGL ES'),
-    )
+    device = RenderCapabilities.detect()
+    return basisu.Capabilities(device.extensions, device.version, es=device.api == 'gles')
 
 
 class BasisTexture(Texture):
@@ -354,7 +353,7 @@ class BasisTexture(Texture):
     transcoded to the best block format the context's extensions and version
     offer (:func:`compressed_capabilities`), or to RGBA8 where it offers none,
     and every mip level the file holds is uploaded: compressed ones with
-    ``glCompressedTexImage2D``. ``mip_levels`` is how many, which tells
+    uploaded as compressed data. ``mip_levels`` is how many, which tells
     :func:`~OpenGLContext.scenegraph.sampler.apply_sampler` not to generate
     them; ``target_format`` is the format's name (``'bc7'``, ``'rgba8'``).
 
@@ -373,44 +372,37 @@ class BasisTexture(Texture):
     def store_basis(self, image: basisu.BasisImage) -> None:
         """Transcode and upload ``image``, replacing whatever the texture held"""
         target, levels = basisu.plan(image, compressed_capabilities(), top_first=self.topFirst)
-        glBindTexture(GL_TEXTURE_2D, self.texture)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         for level in levels:
             if level.compressed:
-                # PyOpenGL's wrapper passes the array's byte count as
-                # imageSize; its stub lists imageSize as an argument.
-                glCompressedTexImage2D(
-                    GL_TEXTURE_2D, level.level, level.internal_format, level.width,
-                    level.height, 0, level.data)  # type: ignore[call-arg]  # the wrapper computes imageSize
+                self.gpu.specify_compressed(
+                    level.width, level.height, level.internal_format, level.data, level=level.level)
             else:
-                glTexImage2D(GL_TEXTURE_2D, level.level, level.internal_format, level.width,
-                             level.height, 0, level.gl_format, level.gl_type, level.data)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, len(levels) - 1)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                        GL_LINEAR_MIPMAP_LINEAR if len(levels) > 1 else GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+                self.gpu.specify(level.width, level.height, TextureFormat.RGBA8_UNORM, level.data,
+                                 level=level.level)
+        self.gpu.set_mip_range(0, len(levels) - 1)
+        self.gpu.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR,
+            MipmapMode.LINEAR if len(levels) > 1 else MipmapMode.NONE))
         self.mip_levels = len(levels)
         self.target_format = target
         self.components = 4 if image.has_alpha else 3
-        # No format to update with: a block format takes no glTexSubImage2D of pixels.
+        # No format to update with: a block format takes no sub-image of pixels.
         self.format = None
 
 
 class CubeTexture(Texture):
     """Texture class for use with Cube samplers"""
 
-    target = GL_TEXTURE_CUBE_MAP
+    kind = TextureKind.CUBE
 
+    #: Each face's number, in the order a cube map is laid out: +x, -x, +y, -y, +z, -z.
     CUBE_NAME_MAP: ClassVar[dict[str, int]] = {
-        "-x": GL_TEXTURE_CUBE_MAP_NEGATIVE_X,
-        "+x": GL_TEXTURE_CUBE_MAP_POSITIVE_X,
-        "-y": GL_TEXTURE_CUBE_MAP_NEGATIVE_Y,
-        "+y": GL_TEXTURE_CUBE_MAP_POSITIVE_Y,
-        "-z": GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
-        "+z": GL_TEXTURE_CUBE_MAP_POSITIVE_Z,
+        "+x": 0,
+        "-x": 1,
+        "+y": 2,
+        "-y": 3,
+        "+z": 4,
+        "-z": 5,
     }
 
     def __init__(self, images: Any = None, format: Optional[int] = None) -> None:
@@ -476,42 +468,19 @@ class CubeTexture(Texture):
         images: Any,
     ) -> None:
         """Store our images in the appropriate format"""
+        layout = {3: ImageLayout.RGB, 4: ImageLayout.RGBA}.get(int(format), ImageLayout(format))
         self.components = components
-        self.format = format
-
-        glBindTexture(GL_TEXTURE_CUBE_MAP, self.texture)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
-        # Use sized internal format for Core Profile compatibility
-        internal_format = {
-            GL_RGB: GL_RGB8,
-            GL_RGBA: GL_RGBA8,
-            3: GL_RGB8,
-            4: GL_RGBA8,
-        }.get(format, GL_RGBA8)
+        self.format = layout
+        stored, _swizzle = _LAYOUT_STORAGE[layout]
         if isinstance(images, dict):
             images = images.items()
         for key, image in images:
-            glTexImage2D(
-                self.CUBE_NAME_MAP[key],
-                0,
-                internal_format,
-                x,
-                y,
-                0,
-                format,
-                GL_UNSIGNED_BYTE,
-                image,
-            )
+            self.gpu.specify(x, y, stored, _texels(image, x, y, layout.channels), layer=self.CUBE_NAME_MAP[key])
+        self.gpu.set_sampling(_NEAREST_CLAMPED)
 
     def bind(self) -> 'CubeTexture':
-        """Make this the texture bound to ``GL_TEXTURE_CUBE_MAP``, and return it."""
-        glBindTexture(GL_TEXTURE_CUBE_MAP, self.texture)
+        """This texture, bound as a cube map."""
+        self.gpu.bind()
         return self
 
     def __call__(self) -> 'CubeTexture':
@@ -520,8 +489,6 @@ class CubeTexture(Texture):
         A cube map is sampled through a shader's sampler, so there is no
         fixed-function unit to enable: binding is the whole operation.
 
-        See:
-            glBindTexture
         """
         return self.bind()
 
@@ -529,18 +496,13 @@ class CubeTexture(Texture):
 
     def __exit__(self, typ: Any, val: Any, tb: Any) -> None:
         """Disable for context-manager behaviour"""
-        # Unbind the texture
-        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+        self.gpu.unbind()
 
 
-#: Sized internal format, source format and swizzle for 1 to 4 channels of
-#: unsigned bytes, under a core profile: one channel is luminance and two are
+#: The layout of 1 to 4 channels of unsigned bytes: one channel is luminance and two are
 #: luminance with alpha, as :meth:`Texture.store` reads them.
-_CHANNEL_FORMATS: dict[int, tuple[int, int, Optional[tuple[int, int, int, int]]]] = {
-    1: (GL_R8, GL_RED, (GL_RED, GL_RED, GL_RED, GL_ONE)),
-    2: (GL_RG8, GL_RG, (GL_RED, GL_RED, GL_RED, GL_GREEN)),
-    3: (GL_RGB8, GL_RGB, None),
-    4: (GL_RGBA8, GL_RGBA, None),
+_CHANNEL_LAYOUTS = {
+    1: ImageLayout.LUMINANCE, 2: ImageLayout.LUMINANCE_ALPHA, 3: ImageLayout.RGB, 4: ImageLayout.RGBA,
 }
 
 
@@ -549,11 +511,10 @@ class VolumeTexture(Texture):
 
     The first slice is r=0 and the first row of a slice t=0. One channel is
     luminance and two luminance with alpha, as for a 2D texture. Sampled
-    through a shader's ``sampler3D``, or the fixed-function ``GL_TEXTURE_3D``
-    unit.
+    through a shader's ``sampler3D``, or the fixed-function 3D texture unit.
     """
 
-    target = GL_TEXTURE_3D
+    kind = TextureKind.TEXTURE_3D
 
     def __init__(self, volume: Any = None) -> None:
         super().__init__()
@@ -567,48 +528,38 @@ class VolumeTexture(Texture):
         if volume.ndim == 3:
             volume = volume[..., None]
         depth, height, width, channels = volume.shape
-        internal, source, swizzle = _CHANNEL_FORMATS[channels]
+        layout = _CHANNEL_LAYOUTS[channels]
+        stored, swizzle = _LAYOUT_STORAGE[layout]
         self.components = channels
-        self.format = source
+        self.format = layout
         self.size = (width, height, depth)
-        glBindTexture(GL_TEXTURE_3D, self.texture)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glTexImage3D(GL_TEXTURE_3D, 0, internal, width, height, depth, 0, source,
-                     GL_UNSIGNED_BYTE, volume)
+        self.gpu.specify(width, height, stored, volume, depth=depth)
         if swizzle is not None:
-            for parameter, value in zip(
-                    (GL_TEXTURE_SWIZZLE_R, GL_TEXTURE_SWIZZLE_G,
-                     GL_TEXTURE_SWIZZLE_B, GL_TEXTURE_SWIZZLE_A), swizzle):
-                glTexParameteri(GL_TEXTURE_3D, parameter, value)
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        for wrap in (GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R):
-            glTexParameteri(GL_TEXTURE_3D, wrap, GL_CLAMP_TO_EDGE)
+            self.gpu.set_swizzle(*swizzle)
+        self.gpu.set_sampling(_LINEAR_CLAMPED)
 
     def bind(self) -> 'VolumeTexture':
-        """Make this the texture bound to ``GL_TEXTURE_3D``, and return it."""
-        glBindTexture(GL_TEXTURE_3D, self.texture)
+        """This texture, bound as a 3D texture."""
+        self.gpu.bind()
         return self
 
     def __call__(self) -> 'VolumeTexture':
         """Bind the volume and switch the fixed-function 3D texture unit on."""
         self.bind()
-        glEnable(GL_TEXTURE_3D)
+        resources.set_fixed_function_texturing(self.kind, True)
         return self
 
     __enter__ = __call__
 
     def __exit__(self, typ: Any, val: Any, tb: Any) -> None:
-        glDisable(GL_TEXTURE_3D)
+        resources.set_fixed_function_texturing(self.kind, False)
 
 
 class MMTexture(Texture):
     """Mip-mapped texture object
 
-    Note: You'll want your images to use
-    minFilter = GL_LINEAR_MIPMAP_NEAREST
-    to actually see any effect from using a
-    MMTexture.
+    Note: a minification filter that reads the mip levels is what shows any
+    effect from using a MMTexture.
     """
 
     def store(
@@ -619,13 +570,9 @@ class MMTexture(Texture):
         y: int,
         image: Any,
     ) -> None:
-        """Store the image as :meth:`Texture.store` does, and its mipmap chain
-
-        See:
-            glGenerateMipmap
-        """
+        """Store the image as :meth:`Texture.store` does, and its mipmap chain"""
         super().store(components, format, x, y, image)
-        glGenerateMipmap(GL_TEXTURE_2D)
+        self.gpu.generate_mipmaps()
 
     def ensurePow2(self, image: Any) -> Any:
         """Return the image unchanged: a texture of any size has mipmaps."""
@@ -635,25 +582,24 @@ class MMTexture(Texture):
 def getLengthFormat(image: Any) -> tuple[int, int]:
     """Return PIL image component-length and format
 
-    This returns the number of components, and the OpenGL
-    mode constant describing the PIL image's format.  It
-    currently only supports GL_RGBA, GL_RGB and GL_LUMINANCE
-    formats (PIL: RGBA, RGBX, RGB, and L), the Texture
+    This returns the number of components, and the
+    :class:`ImageLayout` describing the PIL image's format
+    (RGBA, RGBX, RGB, L and LA), the Texture
     object's ensureRGB converts Paletted images to RGB
     before they reach this function.
     """
     if image.mode == "RGB":
         length = 3
-        format = GL_RGB
+        format = ImageLayout.RGB
     elif image.mode in ("RGBA", "RGBX"):
         length = 4
-        format = GL_RGBA
+        format = ImageLayout.RGBA
     elif image.mode == "L":
         length = 1
-        format = GL_LUMINANCE
+        format = ImageLayout.LUMINANCE
     elif image.mode == "LA":
         length = 2
-        format = GL_LUMINANCE_ALPHA
+        format = ImageLayout.LUMINANCE_ALPHA
     else:
         raise TypeError(
             "Currently only support Luminance, RGB and RGBA images. Image is type %s"
@@ -666,9 +612,9 @@ def bestSize(dim: int) -> int:
     """Try to figure out the best power-of-2 size for the given dimension
 
     At the moment, this is the next-largest power-of-two
-    which is also <= glGetIntegerv( GL_MAX_TEXTURE_SIZE ).
+    which is also <= the context's largest texture.
     """
-    boundary = min((int(glGetIntegerv(GL_MAX_TEXTURE_SIZE)), dim))
+    boundary = min((int(RenderCapabilities.detect().limit('max_texture_size', dim) or dim), dim))
     test = 1
     while test < boundary:
         test = test * 2

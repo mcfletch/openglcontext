@@ -69,7 +69,7 @@ control them:
        as far as the farthest caster); see :ref:`the shadow distance <shadows-distance>`
    * - ``OPENGLCONTEXT_SHADOW_FAR_INTERVAL=n``
      - frames between draws of each cascade beyond the nearest (default 1: every
-       frame); see :ref:`drawing the far cascades less often <shadows-far-interval>`
+       frame the shadows' inputs change); see :ref:`drawing the far cascades less often <shadows-far-interval>`
 
 Each variable sets the default of a ``ContextDefinition`` field
 (``shadows``, ``shadowsSoft``, ``shadowCascades``, ``shadowDistance``, ``shadowFarInterval``), which a settings screen
@@ -176,10 +176,14 @@ in another view of a :doc:`multi-view <multiview>` window the shadows are not fa
 .. _shadows-far-interval:
 
 Each cascade is a depth draw of every caster that reaches it, so a scene with three cascades
-draws its casters three times a frame. ``ContextDefinition.shadowFarInterval``
+draws its casters three times a frame. A directional light draws no cascade in a frame where the
+camera, the casters, the light, the occluders in view and the shadow settings (cascade count and
+distance, map size, bias) are as the frame before left them, and answers the same bindings. A still view,
+a paused game or a menu over a level pays for its shadows once. One caster that moves, or one step of the
+camera, draws every cascade again. ``ContextDefinition.shadowFarInterval``
 (``OPENGLCONTEXT_SHADOW_FAR_INTERVAL``) is the number of frames between draws of each cascade
 beyond the nearest, which holds what moves and is seen closely and is drawn every frame. At
-``1``, the default, every cascade is drawn every frame. Above ``1`` each of the others is fitted
+``1``, the default, every cascade is drawn in every frame whose inputs have changed. Above ``1`` each of the others is fitted
 to a slice 5 per cent larger for each frame of the interval, drawn in its turn, and
 used again while the slice of the view it serves stays inside it. A cascade is drawn at once
 when the slice leaves it, the light turns, or the number or size of the maps changes. The cost is
@@ -187,6 +191,27 @@ a shadow at distance that lags the camera by up to the interval, and the resolut
 takes: a slice fitted 10 per cent larger has 10 per cent fewer texels to the metre. A
 caster that moves in the farther slices is drawn where it was until its cascade's turn.
 Captures that must match another run's pixels leave it at ``1``.
+
+A caster whose mesh a joint palette poses (a skinned figure) is drawn into the maps again when the pose its mesh holds changes
+(``PBRMesh.skin_version``), with no transform or bound moving. A figure the processor poses changes it every frame; a figure a
+compute pass poses (:doc:`characters`, ``Crowd``) has the pose the crowd refreshes every ``Crowd.BOUNDS_INTERVAL`` frames, and its shadow is
+drawn from that one.
+
+When the camera moves over casters that do not, the fit and the cull read the pool's boxes and corners made
+for the pool, which is made again when a caster moves, appears or goes. A spot or point map and a
+directional light that draw into the same layer each drop the other's claim on it.
+
+The WebGPU pass keeps its maps by what each was drawn from. A map is drawn from its light's view and projection,
+the casters (each one's mesh, world matrix and pose, a layer node's own key) and its size; a map whose key is the one
+it was last drawn from is not drawn again, and the frame encodes no depth pass for it. A frame whose lights, casters,
+camera and shadow settings are those of the frame before fits and culls nothing and reuses the plan. A spot or point
+light's maps follow the casters and the light alone, so a camera that moves keeps them; a directional light's
+cascades are fitted to the camera and are drawn again where the fit changes. The number of cascades of a directional light on WebGPU follows the frame rate by the rules the GL pass uses
+(``passes/shadowcascades.py``): one cascade, a second once the frame rate has been above 90 for 45 frames, one fewer as soon as it falls to 60 with no
+climbing for the next 600 frames, and no more than two, since a WebGPU device does not report its video memory. ``shadowCascades`` (or
+``OPENGLCONTEXT_SHADOW_CASCADES``) pins the count, up to four, as it does on GL. A skinned caster's pose is part of the key as on GL (``skin_version``). A clipped
+or waving caster, and a layer node that does not say what its draws are made from (``NodeDrawer.shadow_key``), are drawn
+in every frame. ``WebGPUPass.shadow_passes_drawn`` is the number of depth passes the last frame encoded.
 
 With :doc:`several views <multiview>` in one window, the slices are fitted to
 the active view's camera, and every view reads the same maps. Where the active
@@ -441,7 +466,18 @@ Implementation Notes
 Shadow storage is pooled in immutable depth textures, allocated once with
 ``glTexStorage*``: a 2D array holding all spot maps and directional cascades
 (``ShadowMapArray``), and a cube-map array (or a single-cube fallback) for
-point lights (``passes/shadowmap.py``). The depth textures use hardware
+point lights (``passes/shadowmap.py``). The 2D array has the layers the casting
+lights use: slot ``s`` of a directional light takes layers ``s * 4`` up to its cascades (at most the
+pinned or VRAM-budgeted count) and a spot light takes layer ``s * 4``, so a scene with one sun and two
+cascades allocates two layers where the shader's slot arithmetic could address sixteen. A driver works
+over every layer of an array it samples after drawing into it, and the array grows, with the maps made
+again, when a light that needs more is added. A driver that clears an array one layer at a time also
+expands the depth of the whole array before the next pass samples it. When one light is the only one
+drawing into the array and every one of its cascades is drawn, ``ShadowMapArray.clear_all`` clears every
+layer in one ``glClearBufferfv`` on an attachment of the whole array and each layer is then drawn with its
+contents kept. On a Radeon 8060S that took the two depth passes of a moving camera from 0.62 to 0.36 ms of
+GPU time. A scene with two casting lights, kept far cascades (``shadowFarInterval`` above 1) or an OpenGL ES
+3.0 or 3.1 context (no ``glFramebufferTexture``) clears each layer as it is drawn. The depth textures use hardware
 comparison sampling (``GL_COMPARE_REF_TO_TEXTURE`` / ``GL_LEQUAL``), so the
 sampler does the 2×2 PCF tap and the shader adds only the extra taps. Cascade
 fitting (splitting the view frustum and fitting a light-space box to each

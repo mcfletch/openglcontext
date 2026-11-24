@@ -29,45 +29,51 @@ import math
 from collections.abc import Sequence
 from typing import Any, Optional
 
-import ctypes
-
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_CLAMP_TO_EDGE, GL_CULL_FACE, GL_DEPTH_TEST,
-    GL_DYNAMIC_DRAW, GL_FLOAT, GL_FALSE, GL_FRAGMENT_SHADER, GL_LINEAR,
-    GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_RGBA, GL_RGBA8, GL_SCISSOR_TEST,
-    GL_SRC_ALPHA, GL_TEXTURE0, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TRIANGLES,
-    GL_UNSIGNED_BYTE, GL_VERTEX_SHADER,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray,
-    glBlendFunc, glBufferData, glDeleteBuffers, glDeleteTextures,
-    glDeleteProgram, glDeleteVertexArrays, glDisable, glDrawArrays, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGetUniformLocation, glScissor, glTexImage2D, glTexParameteri,
-    glUniform1i, glUniform2f, glUseProgram, glVertexAttribPointer,
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, DepthState, PrimitiveTopology
+from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render.device import (
+    BufferHint, BufferUsage, FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind,
+    VertexAttribute, VertexFormat, VertexLayout, WrapMode,
 )
-from OpenGL.GL import shaders as GL_shaders
 
 import numpy as np
 
 from OpenGLContext.ui.geometry import Rect
 from OpenGLContext.ui.pictures import PictureCache
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['OverlayRenderer']
+__all__ = ['DISC_SIZE', 'STRIDE', 'OverlayRenderer', 'disc_coverage']
 
 #: Floats per vertex: x, y, u, v, r, g, b, a, mask.
-_STRIDE = 9
+STRIDE = 9
+#: The batch's vertex buffer: position, texture coordinate, colour and mask, at the shader's locations.
+_LAYOUT = VertexLayout(STRIDE * 4, (
+    VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),
+    VertexAttribute(VertexFormat.FLOAT32X2, 8, 1),
+    VertexAttribute(VertexFormat.FLOAT32X4, 16, 2),
+    VertexAttribute(VertexFormat.FLOAT32, 32, 3),
+))
+#: A picture is clamped, not repeated: a nine-slice edge sampled past its border would otherwise wrap
+#: round and show the opposite corner.
+_PICTURE_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 #: Side of the generated disc texture.  Large enough that a knob drawn at any
 #: interface scale samples it up rather than down, small enough to be free.
-_DISC_SIZE = 64
+DISC_SIZE = 64
 
 _VERTEX = """#version 330 core
 layout(location = 0) in vec2 aPosition;   // pixels, bottom-left origin
 layout(location = 1) in vec2 aTexCoord;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in float aMask;      // 1 = sample alpha only (glyphs)
-uniform vec2 viewport;
+layout(std140) uniform OverlayBlock {
+    vec2 viewport;
+};
 out vec2 vTexCoord;
 out vec4 vColor;
 out float vMask;
@@ -110,7 +116,7 @@ def _rgba(colour: Any) -> tuple[float, float, float, float]:
     return (values[0], values[1], values[2], values[3])
 
 
-def _disc_coverage(size: int) -> bytes:
+def disc_coverage(size: int) -> bytes:
     """A white RGBA square whose alpha is the coverage of an inscribed circle.
 
     The edge is softened over a couple of texels so the shape stays clean when
@@ -132,6 +138,8 @@ def _disc_coverage(size: int) -> bytes:
 class OverlayRenderer:
     """Draws an overlay stack with one program and one vertex buffer."""
 
+    #: The rendering API this renderer draws with.
+    api = 'gl'
     #: Blend modes a quad can be drawn in.
     BLEND, ADD = 'blend', 'add'
 
@@ -140,8 +148,13 @@ class OverlayRenderer:
         self.metrics: Any = None
         self.skin: Any = None
         self._program: Any = None
+        #: The pipeline state cache of the context the overlay draws in, found at :meth:`begin`.
+        self._pipeline: Any = None
+        self._block = uniforms.BlockState(blocks.OVERLAY)
         self._vao: Any = None
         self._vbo: Any = None
+        #: The calls of the backend the frame draws with, resolved once a frame.
+        self._bind_texture: Any = None
         self._white: Any = None
         self._disc: Any = None
         self._text: Any = None
@@ -171,8 +184,11 @@ class OverlayRenderer:
         exactly when that happens.
         """
         renderer = getattr(context, '_overlayRenderer', None)
+        if renderer is not None and renderer.outlived(context):
+            renderer.close()
+            renderer = None
         if renderer is None:
-            renderer = cls(font_size)
+            renderer = cls.createFor(context, font_size)
             # A picture finishing on a worker thread is news: a context that
             # only draws when something asks it to would otherwise show it
             # whenever the next unrelated event happened to cause a frame.
@@ -185,6 +201,19 @@ class OverlayRenderer:
         if not renderer.initialize():
             return None
         return renderer
+
+    @classmethod
+    def createFor(cls, context: Any, font_size: int) -> 'OverlayRenderer':
+        """The renderer of the API ``context`` draws with: this one for GL, the WebGPU one (:mod:`OpenGLContext.passes.webgpuoverlay`) for a context with no GL."""
+        if getattr(getattr(context, 'windowsystem', None), 'drawsWithGL', True):
+            return cls(font_size)
+        from OpenGLContext.passes.webgpuoverlay import WebGPUOverlayRenderer
+
+        return WebGPUOverlayRenderer(font_size, context.windowsystem.device)
+
+    def outlived(self, context: Any) -> bool:
+        """Whether the objects of this renderer belong to a device ``context`` no longer draws on."""
+        return False
 
     def useFontSize(self, font_size: int) -> None:
         """Draw with another atlas from here on.
@@ -211,19 +240,18 @@ class OverlayRenderer:
     def _buildProgram(self) -> bool:
         """Compile the shader and make the buffers and generated textures."""
         try:
-            self._program = GL_shaders.compileProgram(
-                GL_shaders.compileShader(_VERTEX, GL_VERTEX_SHADER),
-                GL_shaders.compileShader(_FRAGMENT, GL_FRAGMENT_SHADER),
-                validate=False,
-            )
-            self._vao = glGenVertexArrays(1)
-            self._vbo = glGenBuffers(1)
+            self._program = programs.build_program(vertex=_VERTEX, fragment=_FRAGMENT, label='overlay').id
+            uniforms.set_sampler_units(self._program, {'image': 0})
+            self._vao = resources.create_vertex_array()
+            self._vbo = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
+            self._vao.layout(self._vbo, _LAYOUT)
+            self._vao.unbind()
             self._white = self._uploadTexture(1, 1, b'\xff\xff\xff\xff')
-            self._disc = self._uploadTexture(_DISC_SIZE, _DISC_SIZE,
-                                             _disc_coverage(_DISC_SIZE))
+            self._disc = self._uploadTexture(DISC_SIZE, DISC_SIZE,
+                                             disc_coverage(DISC_SIZE))
         except Exception:                       # pragma: no cover - driver
             log.warning("overlay renderer unavailable", exc_info=True)
-            self._program = None
+            self._discard()
             return False
         return True
 
@@ -250,36 +278,35 @@ class OverlayRenderer:
         and an object still held here would then belong to a context that no
         longer exists.
         """
-        if self._program is not None:
-            glDeleteProgram(self._program)
-        for deleter, value in ((glDeleteVertexArrays, self._vao),
-                               (glDeleteBuffers, self._vbo)):
-            if value is not None:
-                deleter(1, [value])
+        self._discard()
         self._pictures.close()
+
+    def _discard(self) -> None:
+        """Delete what :meth:`_buildProgram` made, however far it got."""
+        if self._program is not None:
+            programs.delete_program(self._program)
+        self._block.release()
+        for owned in (self._vao, self._vbo):
+            if owned is not None:
+                owned.delete()
         alive = []
         for generated in (self._white, self._disc):
             if generated is not None:
                 alive.append(int(generated))
         if alive:
-            glDeleteTextures(len(alive), alive)
+            resources.delete_textures(alive)
         self._vao = self._vbo = self._white = self._program = None
         self._disc = None
 
     @staticmethod
     def _uploadTexture(width: int, height: int, data: bytes) -> Any:
-        texture = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_2D, texture)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        # Clamped, not repeated: a nine-slice edge sampled past its border
-        # would otherwise wrap round and show the opposite corner.
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, data)
-        glBindTexture(GL_TEXTURE_2D, 0)
-        return texture
+        """The GL name of a new RGBA picture of ``width`` by ``height`` pixels."""
+        texture = resources.new_texture()
+        texture.specify(width, height, TextureFormat.RGBA8_UNORM,
+                        np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4))
+        texture.set_sampling(_PICTURE_SAMPLING)
+        texture.unbind()
+        return texture.id
 
     def imageTexture(self, url: str,
                      blocking: bool = True) -> Optional[tuple[Any, int, int]]:
@@ -306,7 +333,7 @@ class OverlayRenderer:
 
     @staticmethod
     def _deleteTexture(texture: Any) -> None:
-        glDeleteTextures(1, np.array([int(texture)], dtype=np.uint32))
+        resources.delete_textures([int(texture)])
 
     # -- the batch --------------------------------------------------------
     def _state(self, texture: Any, mode: str) -> None:
@@ -344,22 +371,11 @@ class OverlayRenderer:
         if not self._vertices:
             return
         data = np.array(self._vertices, dtype='f')
-        glBindVertexArray(self._vao)
-        glBindBuffer(GL_ARRAY_BUFFER, self._vbo)
-        glBufferData(GL_ARRAY_BUFFER, data.nbytes, data, GL_DYNAMIC_DRAW)
-        stride = _STRIDE * 4
-        for index, size, offset in ((0, 2, 0), (1, 2, 8), (2, 4, 16), (3, 1, 32)):
-            glEnableVertexAttribArray(index)
-            glVertexAttribPointer(index, size, GL_FLOAT, GL_FALSE, stride,
-                                  ctypes.c_void_p(offset))
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D,
-                      self._white if self._texture is None else self._texture)
-        if self._mode == self.ADD:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE)
-        else:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDrawArrays(GL_TRIANGLES, 0, len(self._vertices) // _STRIDE)
+        self._vao.bind()
+        self._vbo.replace(data)
+        self._bind_texture(TextureKind.TEXTURE_2D, self._white if self._texture is None else self._texture, 0)
+        self._pipeline.set_blend(BLEND_ADDITIVE if self._mode == self.ADD else BLEND_ALPHA)
+        draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, len(self._vertices) // STRIDE)
         self._vertices = []
 
     # -- primitives the widgets use ---------------------------------------
@@ -603,9 +619,7 @@ class OverlayRenderer:
         previous = self._scissor
         clipped = rect if previous is None else rect.clip(previous)
         self._scissor = clipped
-        glEnable(GL_SCISSOR_TEST)
-        glScissor(clipped.x, clipped.y, max(0, clipped.width),
-                  max(0, clipped.height))
+        self._pipeline.set_scissor((clipped.x, clipped.y, clipped.width, clipped.height))
         return previous
 
     def popScissor(self, previous: Optional[Rect]) -> None:
@@ -613,10 +627,9 @@ class OverlayRenderer:
         self.flush()
         self._scissor = previous
         if previous is None:
-            glDisable(GL_SCISSOR_TEST)
+            self._pipeline.set_scissor(None)
         else:
-            glScissor(previous.x, previous.y, max(0, previous.width),
-                      max(0, previous.height))
+            self._pipeline.set_scissor((previous.x, previous.y, previous.width, previous.height))
 
     # -- the frame --------------------------------------------------------
     def begin(self, viewport: tuple[int, int]) -> bool:
@@ -632,13 +645,14 @@ class OverlayRenderer:
         if not width or not height or not self.initialize():
             return False
         self._viewport = (width, height)
-        glUseProgram(self._program)
-        glUniform2f(glGetUniformLocation(self._program, 'viewport'),
-                    float(width), float(height))
-        glUniform1i(glGetUniformLocation(self._program, 'image'), 0)
-        glDisable(GL_DEPTH_TEST)
-        glDisable(GL_CULL_FACE)
-        glEnable(GL_BLEND)
+        programs.use_program(self._program)
+        self._bind_texture = render_backend.current_gl().bind_texture
+        self._block.set('viewport', (width, height))
+        self._block.commit()
+        self._pipeline = pipeline = render_state.cache()
+        pipeline.set_depth(None)
+        pipeline.set_cull(CullMode.NONE)
+        pipeline.set_blend(BLEND_ALPHA)
         self._texture = None
         self._mode = self.BLEND
         self._scissor = None
@@ -666,13 +680,13 @@ class OverlayRenderer:
         try:
             self.flush()
         finally:
-            glDisable(GL_SCISSOR_TEST)
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
-            glBindTexture(GL_TEXTURE_2D, 0)
-            glDisable(GL_BLEND)
-            glEnable(GL_DEPTH_TEST)
-            glUseProgram(0)
+            self._pipeline.set_scissor(None)
+            self._vao.unbind()
+            self._vbo.unbind()
+            self._bind_texture(TextureKind.TEXTURE_2D, 0, None)
+            self._pipeline.set_blend(None)
+            self._pipeline.set_depth(DepthState())
+            programs.use_program(0)
 
     def drawTrees(self, trees: Sequence[Any], viewport: tuple[int, int],
                   now: Optional[float] = None) -> None:

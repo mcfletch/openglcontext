@@ -17,6 +17,7 @@ from OpenGL.GL import (
 from PIL import Image
 from OpenGL import GL
 
+from OpenGLContext.render import uniforms
 from OpenGLContext.scenegraph.terrain import ground
 from OpenGLContext.scenegraph.terrain.ground import (
     GROUND_MATERIAL, GroundPatch, GroundShading,
@@ -135,30 +136,28 @@ def test_a_tile_placed_by_its_transform_reads_the_ground_there(tmp_path):
 
 
 @pytest.mark.usefixtures('gl_context')
-def test_the_constants_are_sent_once_not_per_patch(tmp_path):
-    """What does not change from patch to patch is set when the program is
-    made; a patch sends only where it is and how it is seen."""
+def test_the_constants_are_written_once_not_per_patch(tmp_path, monkeypatch):
+    """What does not change from patch to patch is written when the program is
+    made; a patch writes only where it is and how it is seen."""
     shading = _shading(tmp_path)
     vertices, indices = _quad()
     patch = GroundPatch(shading, vertices, indices)
-    sent = []
-    original = GL.glUniform1f
+    written = []
+    original = uniforms.BlockState.set
 
-    def counting(*args):
-        sent.append(args)
-        return original(*args)
+    def spy(self, name, value, transpose=False):
+        if self.block.name == 'GroundBlock':
+            written.append(name)
+        return original(self, name, value, transpose)
     try:
         _draw(patch, np.eye(4))
-        ground.glUniform1f, before = counting, ground.glUniform1f
-        try:
-            _draw(patch, np.eye(4))
-        finally:
-            ground.glUniform1f = before
-        assert sent == []
-        program = shading._gl['prog']  # noqa: SLF001 the program the ground shading compiled, which it does not expose
-        found = np.zeros(1, 'f')
-        glGetUniformfv(program, glGetUniformLocation(program, 'detailScale'), found)
-        assert found[0] == pytest.approx(ground.DETAIL_SCALE)
+        monkeypatch.setattr(uniforms.BlockState, 'set', spy)
+        _draw(patch, np.eye(4))
+        monkeypatch.undo()
+        assert sorted(set(written)) == [
+            'sunDirEye', 'uModel', 'uModelView', 'uNormalMatrix', 'uProjection']
+        held = shading._gl['block'].values  # noqa: SLF001 the block the ground shading made, which it does not expose
+        assert float(held.get('detailScale')[0]) == pytest.approx(ground.DETAIL_SCALE)
     finally:
         patch.dispose()
         shading.dispose()

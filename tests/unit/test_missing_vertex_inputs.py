@@ -10,7 +10,7 @@ be drawn without.
 import numpy as np
 import pytest
 from OpenGL.GL import GL_FRAGMENT_SHADER, GL_VERTEX_SHADER
-from OpenGL.GL import shaders as gl_shaders
+from OpenGLContext.render import shading as gl_shaders
 from OpenGL.arrays import vbo
 
 from OpenGLContext.passes.shadersource import input_markers, preprocess_shader, required_inputs

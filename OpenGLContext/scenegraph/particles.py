@@ -34,6 +34,7 @@ writes depth. Neither enters a shadow map.
 
 from __future__ import annotations
 
+from OpenGLContext.render import immediate
 import logging
 import math
 from collections.abc import Sequence
@@ -41,22 +42,18 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE, GL_FLOAT, GL_LINES,
-    GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_POINTS, GL_PROGRAM_POINT_SIZE, GL_SRC_ALPHA,
-    GL_STATIC_DRAW, GL_TEXTURE0, GL_TEXTURE_2D, GL_TRIANGLE_STRIP, GL_TRUE,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray, glBlendFunc,
-    glBufferData, glDepthMask, glDisable, glDrawArraysInstanced, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenVertexArrays, glGetUniformLocation,
-    glUniform1f, glUniform1i, glUniform2f, glUniform2fv, glUniform3f, glUniform3fv,
-    glUniform4f, glUniform4fv, glUniformMatrix3fv, glUniformMatrix4fv, glUseProgram,
-    glVertexAttribDivisor, glVertexAttribPointer,
-)
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendState, FrontFace, PrimitiveTopology
+from OpenGLContext.render.state import BLEND_ADDITIVE, BLEND_ALPHA
 from vrml import field, node
 from vrml.vrml97 import nodetypes
 
+from OpenGLContext.passes import frameblocks
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render.device import BufferUsage, VertexFormat
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.instancedgl import (
     GLLayer, InstanceBuffer, delete_gl, load_program, texture_rgba,
 )
@@ -72,7 +69,8 @@ __all__ = [
     'ParticleEmitter', 'ParticlePool', 'PRESETS', 'preset', 'ramp_colors',
     'MAX_STEP', 'MIN_LIFETIME', 'INSTANCE_POSITION', 'INSTANCE_SIZE',
     'INSTANCE_ROTATION', 'INSTANCE_LIFE', 'INSTANCE_RANDOM', 'INSTANCE_FRAME',
-    'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS',
+    'INSTANCE_COLOR', 'INSTANCE_VELOCITY', 'INSTANCE_FLOATS', 'CORNERS', 'DRAWS', 'WIDE_LINE',
+    'OPAQUE_CUTOFF', 'BLENDED_CUTOFF',
 ]
 
 log = logging.getLogger(__name__)
@@ -84,9 +82,9 @@ Vector = Sequence[float] | np.ndarray
 #: light -- fire, sparks, explosions, muzzle flashes -- and light adds.  Alpha is
 #: for the things that block light instead: smoke, dust, steam.  An opaque
 #: system blends nothing and writes depth.
-BLEND_MODES: dict[str, Optional[tuple[int, int]]] = {
-    'additive': (GL_SRC_ALPHA, GL_ONE),
-    'alpha': (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA),
+BLEND_MODES: dict[str, Optional[BlendState]] = {
+    'additive': BLEND_ADDITIVE,
+    'alpha': BLEND_ALPHA,
     'opaque': None,
 }
 
@@ -97,7 +95,7 @@ SHAPES: dict[str, int] = {'sprite': 0, 'quad': 1, 'line': 2, 'point': 3}
 
 #: The most texture-coordinate frames a system steps through; the shader's
 #: ``MAX_FRAMES``.
-MAX_FRAMES = 16
+MAX_FRAMES = blocks.MAX_FRAMES
 
 #: The fragments an opaque system cuts out of its texture, and the ones a
 #: blended system does not bother to blend: those with no more alpha than this.
@@ -106,21 +104,18 @@ BLENDED_CUTOFF = 0.002
 
 #: The vertices every particle is drawn from: the four corners of the quad as a
 #: triangle strip, the two ends of a line, and a point.
-_CORNERS = np.array([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
+CORNERS = np.array([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
                      [0.0, -0.5], [0.0, 0.5], [0.0, 0.0]], dtype=np.float32)
 #: (primitive, first vertex, vertex count) for each shape.
-_DRAWS: dict[int, tuple[int, int, int]] = {
-    0: (GL_TRIANGLE_STRIP, 0, 4), 1: (GL_TRIANGLE_STRIP, 0, 4),
-    2: (GL_LINES, 4, 2), 3: (GL_POINTS, 6, 1),
+DRAWS: dict[int, tuple[PrimitiveTopology, int, int]] = {
+    0: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4), 1: (PrimitiveTopology.TRIANGLE_STRIP, 0, 4),
+    2: (PrimitiveTopology.LINE_LIST, 4, 2), 3: (PrimitiveTopology.POINT_LIST, 6, 1),
 }
 #: A line wider than a pixel: the quad's corners, as a strip across it.
-_WIDE_LINE = (GL_TRIANGLE_STRIP, 0, 4)
+WIDE_LINE = (PrimitiveTopology.TRIANGLE_STRIP, 0, 4)
 
-_UNIFORMS = ('uModelView', 'uProjection', 'uShape', 'uSize', 'uSizeRange',
-             'uStartColor', 'uEndColor', 'uFrameCount', 'uFrames', 'uPointSize',
-             'uPointAttenuation', 'uTexture', 'uHasTexture', 'uRound', 'uCutoff',
-             'uLineWidth', 'uViewport', 'uNormalMatrix', 'uTexRows', 'uLit', 'uEmissive',
-             'uSpecular', 'uAmbientIntensity', 'uShininess', 'clipPlaneCount', 'clipPlanes')
+#: Systems a frame may draw before the block's ring starts over.
+_RING_RECORDS = 32
 
 Color4 = tuple[float, float, float, float]
 
@@ -132,8 +127,8 @@ class ParticleLook:
     ``shape`` is a key of :data:`SHAPES`. ``size`` is the width and height in
     world units, multiplied over a particle's life from ``size_range[0]`` to
     ``size_range[1]``; the colour likewise goes from ``start_color`` to
-    ``end_color``, multiplied by each particle's own. ``texture`` is a GL
-    texture name, 0 for none; a particle with no texture is a soft dot where
+    ``end_color``, multiplied by each particle's own. ``texture`` is a texture
+    object, None for none; a particle with no texture is a soft dot where
     ``round`` and its flat colour otherwise. ``frames`` holds four texture
     coordinates per frame, at most :data:`MAX_FRAMES` frames. ``blending`` is
     a key of :data:`BLEND_MODES`. A point is ``point_size`` pixels (scale,
@@ -151,7 +146,7 @@ class ParticleLook:
     size_range: tuple[float, float] = (1.0, 1.0)
     start_color: Color4 = (1.0, 1.0, 1.0, 1.0)
     end_color: Color4 = (1.0, 1.0, 1.0, 1.0)
-    texture: int = 0
+    texture: Optional[resources.TextureObject] = None
     round: bool = True
     frames: Optional[np.ndarray] = None
     blending: str = 'additive'
@@ -168,8 +163,8 @@ class ParticleLook:
         return self.blending == 'opaque'
 
 
-def blend_factors(name: str) -> Optional[tuple[int, int]]:
-    """The GL blend factors for a blending name; None for an opaque system.
+def blend_factors(name: str) -> Optional[BlendState]:
+    """The blend state for a blending name; None for an opaque system.
 
     An unrecognised name falls back to additive rather than raising: a
     misspelled string in a scene file should cost the effect its look, not
@@ -202,128 +197,113 @@ class ParticleRenderer:
     """
 
     def __init__(self) -> None:
-        from OpenGLContext.passes.volumepass import light_locations  # noqa: PLC0415 GL module
         self.program = load_program('particle.vert', 'particle.frag')
-        self.uniforms = {name: int(glGetUniformLocation(self.program, name))
-                         for name in _UNIFORMS}
-        self.lights = light_locations(self.program)
-        self.vao = int(glGenVertexArrays(1))
-        glBindVertexArray(self.vao)
-        self.corners = int(glGenBuffers(1))
-        glBindBuffer(GL_ARRAY_BUFFER, self.corners)
-        glBufferData(GL_ARRAY_BUFFER, _CORNERS.nbytes, _CORNERS, GL_STATIC_DRAW)
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, None)
-        glEnableVertexAttribArray(0)
+        uniforms.set_sampler_units(self.program, {'uTexture': 0})
+        self.block = uniforms.BlockState(blocks.PARTICLE, records=_RING_RECORDS)
+        self.vao = resources.create_vertex_array()
+        self.corners = resources.create_buffer(BufferUsage.VERTEX, data=CORNERS)
+        self.vao.attribute(0, self.corners, VertexFormat.FLOAT32X2, 8, 0)
         self.instances = InstanceBuffer()
-        glBindBuffer(GL_ARRAY_BUFFER, self.instances.id)
         stride = INSTANCE_FLOATS * 4
-        _instance_attribute(1, 4, stride, INSTANCE_POSITION * 4)   # position, size
-        _instance_attribute(2, 4, stride, INSTANCE_ROTATION * 4)   # spin, life, random, frame
-        _instance_attribute(3, 4, stride, INSTANCE_COLOR * 4)
-        _instance_attribute(4, 3, stride, INSTANCE_VELOCITY * 4)
-        glBindVertexArray(0)
+        for location, fmt, offset in (
+                (1, VertexFormat.FLOAT32X4, INSTANCE_POSITION),     # position, size
+                (2, VertexFormat.FLOAT32X4, INSTANCE_ROTATION),     # spin, life, random, frame
+                (3, VertexFormat.FLOAT32X4, INSTANCE_COLOR),
+                (4, VertexFormat.FLOAT32X3, INSTANCE_VELOCITY)):
+            self.vao.attribute(location, self.instances.buffer, fmt, stride, offset * 4, 1)
+        self.vao.unbind()
 
     def dispose(self) -> None:
         """Delete the GL objects, with their context current"""
         self.instances.delete()
+        self.block.release()
         delete_gl(vaos=[self.vao], buffers=[self.corners], programs=[self.program])
 
     def draw(self, rows: np.ndarray, look: ParticleLook, mode: Any,
              modelview: Any) -> None:
         """Draw ``rows`` in ``look``, placed by ``modelview``"""
         from OpenGLContext.passes.instancing import set_cull_state
-        uniforms = self.uniforms
+        block = self.block
         shape = SHAPES.get(look.shape, 0)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(self.program)
-        glBindVertexArray(self.vao)
+        programs.use_program(self.program)
+        self.vao.bind()
         self.instances.upload(rows)
-        glUniformMatrix4fv(uniforms['uModelView'], 1, GL_FALSE,
-                           np.ascontiguousarray(modelview, np.float32))
-        glUniformMatrix4fv(uniforms['uProjection'], 1, GL_FALSE,
-                           np.ascontiguousarray(mode.projection, np.float32))
-        glUniform1i(uniforms['uShape'], shape)
-        glUniform2f(uniforms['uSize'], *look.size)
-        glUniform2f(uniforms['uSizeRange'], *look.size_range)
-        glUniform4f(uniforms['uStartColor'], *look.start_color)
-        glUniform4f(uniforms['uEndColor'], *look.end_color)
+        block.set('uModelView', modelview)
+        block.set('uProjection', mode.projection)
+        block.set('uShape', shape)
+        block.set('uSize', look.size)
+        block.set('uSizeRange', look.size_range)
+        block.set('uStartColor', look.start_color)
+        block.set('uEndColor', look.end_color)
         frames = look.frames if shape in (0, 1) else None
         count = 0 if frames is None else min(len(frames), MAX_FRAMES)
-        glUniform1i(uniforms['uFrameCount'], count)
+        block.set('uFrameCount', count)
         if count:
-            corners = np.ascontiguousarray(np.asarray(frames, np.float32)[:count]
-                                           .reshape(-1, 2))
-            glUniform2fv(uniforms['uFrames'], len(corners), corners)
-        glUniform3f(uniforms['uPointSize'], *look.point_size)
-        glUniform3f(uniforms['uPointAttenuation'], *look.point_attenuation)
+            block.set('uFrames', np.asarray(frames, np.float32)[:count].reshape(-1, 2))
+        block.set('uPointSize', look.point_size)
+        block.set('uPointAttenuation', look.point_attenuation)
         wide = shape == 2 and look.line_width > 1.0
-        glUniform1f(uniforms['uLineWidth'], float(look.line_width))
+        block.set('uLineWidth', float(look.line_width))
         viewport = getattr(mode, 'viewport', None) or (0, 0, 1, 1)
-        glUniform2f(uniforms['uViewport'], float(max(viewport[2], 1)), float(max(viewport[3], 1)))
-        glUniform3fv(uniforms['uTexRows'], 2, np.asarray(look.texture_matrix, np.float32))
+        block.set('uViewport', (float(max(viewport[2], 1)), float(max(viewport[3], 1))))
+        block.set('uTexRows', np.asarray(look.texture_matrix, np.float32))
         self._light(look, mode, modelview)
         self._clip(mode)
-        glUniform1i(uniforms['uRound'], 1 if look.round else 0)
-        glUniform1i(uniforms['uHasTexture'], 1 if look.texture else 0)
+        block.set('uRound', 1 if look.round else 0)
+        block.set('uHasTexture', 1 if look.texture else 0)
         if look.texture:
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_2D, look.texture)
-            glUniform1i(uniforms['uTexture'], 0)
+            look.texture.bind(0)
         factors = blend_factors(look.blending)
-        glUniform1f(uniforms['uCutoff'], OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
-        glEnable(GL_DEPTH_TEST)
+        block.set('uCutoff', OPAQUE_CUTOFF if factors is None else BLENDED_CUTOFF)
+        block.commit()
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
         if factors is not None:
             # Depth *tested* so particles disappear behind walls, depth *writes*
             # off so they never occlude each other -- which is what makes a
             # cloud read as a cloud instead of as a pile of squares.
-            glEnable(GL_BLEND)
-            glBlendFunc(*factors)
-            glDepthMask(GL_FALSE)
+            pipeline.set_blend(factors)
+            pipeline.set_depth_write(False)
         else:
-            glDisable(GL_BLEND)
-            glDepthMask(GL_TRUE)
+            pipeline.set_blend(None)
+            pipeline.set_depth_write(True)
         # Only the cull disable is ours, so it goes through the pass's cull memo
         # (a particle quad is seen from both sides) rather than a glGet snapshot.
-        set_cull_state(mode, False, GL_CCW)
-        primitive, first, vertices = _WIDE_LINE if wide else _DRAWS[shape]
+        set_cull_state(mode, False, FrontFace.CCW)
+        primitive, first, vertices = WIDE_LINE if wide else DRAWS[shape]
         if shape == 3:
-            glEnable(GL_PROGRAM_POINT_SIZE)
+            immediate.set_program_point_size(True)
         try:
-            glDrawArraysInstanced(primitive, first, vertices, self.instances.count)
+            draws.draw_arrays(primitive, vertices, first, self.instances.count)
         finally:
             if shape == 3:
-                glDisable(GL_PROGRAM_POINT_SIZE)
+                immediate.set_program_point_size(False)
             _restore_phase(mode)
-            glBindVertexArray(0)
-            glUseProgram(previous)
+            self.vao.unbind()
+            programs.use_program(previous)
 
 
     def _light(self, look: ParticleLook, mode: Any, modelview: Any) -> None:
         """The frame's lights and the material, for a lit look"""
         from OpenGLContext.passes.shaderpass import normal_matrix  # noqa: PLC0415 GL module
         from OpenGLContext.passes.volumepass import upload_frame_lights  # noqa: PLC0415 GL module
-        uniforms = self.uniforms
-        glUniform1i(uniforms['uLit'], 1 if look.lit else 0)
+        block = self.block
+        block.set('uLit', 1 if look.lit else 0)
         if not look.lit:
             return
-        glUniformMatrix3fv(uniforms['uNormalMatrix'], 1, GL_FALSE, np.ascontiguousarray(
-            normal_matrix(np.asarray(modelview, np.float64))[:3, :3], np.float32))
+        block.set('uNormalMatrix', normal_matrix(np.asarray(modelview, np.float64))[:3, :3])
         emissive, specular = look.material[:3], look.material[3:6]
-        glUniform3f(uniforms['uEmissive'], *emissive)
-        glUniform3f(uniforms['uSpecular'], *specular)
-        glUniform1f(uniforms['uAmbientIntensity'], float(look.material[6]))
-        glUniform1f(uniforms['uShininess'], float(look.material[7]))
-        upload_frame_lights(self.lights, mode)
+        block.set('uEmissive', emissive)
+        block.set('uSpecular', specular)
+        block.set('uAmbientIntensity', float(look.material[6]))
+        block.set('uShininess', float(look.material[7]))
+        upload_frame_lights(mode)
 
     def _clip(self, mode: Any) -> None:
         """The clip planes reaching the system, in eye space (X3D's ClipPlane)"""
-        uniforms = self.uniforms
         planes = clip_planes_in_eye(mode)
-        glUniform1i(uniforms['clipPlaneCount'], len(planes))
-        if len(planes):
-            padded = np.zeros((8, 4), np.float32)
-            padded[:len(planes)] = planes
-            glUniform4fv(uniforms['clipPlanes'], 8, padded)
+        frameblocks.commit_clip_planes(planes)
         shader = getattr(mode, 'shader_program', None)
         enable = getattr(shader, 'enable_clip_distances', None)
         if enable is not None:
@@ -353,23 +333,13 @@ def _restore_phase(mode: Any) -> None:
     the opaque phase does neither. A particle system draws in its own blend
     and leaves the shapes after it the phase's.
     """
+    pipeline = render_state.cache()
     if getattr(mode, 'transparent', False):
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDepthMask(GL_FALSE)
+        pipeline.set_blend(BLEND_ALPHA)
+        pipeline.set_depth_write(False)
     else:
-        glDisable(GL_BLEND)
-        glDepthMask(GL_TRUE)
-
-
-def _instance_attribute(location: int, size: int, stride: int, offset: int) -> None:
-    """One per-instance vertex attribute on the bound VAO."""
-    import ctypes
-
-    glVertexAttribPointer(location, size, GL_FLOAT, GL_FALSE, stride,
-                          ctypes.c_void_p(offset))
-    glEnableVertexAttribArray(location)
-    glVertexAttribDivisor(location, 1)
+        pipeline.set_blend(None)
+        pipeline.set_depth_write(True)
 
 
 def models_of(nodes: Any, **named: Any) -> list[ParticleModel]:
@@ -524,7 +494,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             self._emission.burst(self.burst)
         self._clock = StepClock(longest=math.inf)
         self._gl: Any = None
-        self._texture = 0
+        self._texture: Optional[resources.TextureObject] = None
 
     # ------------------------------------------------------------------
     # Simulation
@@ -703,8 +673,8 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
             'endColor': tuple(self.endColor) + (float(self.endAlpha),),
         }
 
-    def blendMode(self) -> tuple[int, int]:
-        """The GL blend factors for this emitter's ``blending``.
+    def blendMode(self) -> BlendState:
+        """The blend state for this emitter's ``blending``.
 
         An unrecognised name, or ``opaque``, which an effect does not take,
         falls back to additive rather than raising: a misspelled string in a
@@ -712,7 +682,7 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         """
         factors = blend_factors(self.blending)
         if factors is None:
-            return BLEND_MODES['additive'] or (GL_SRC_ALPHA, GL_ONE)
+            return BLEND_MODES['additive'] or BLEND_ADDITIVE
         return factors
 
     def look(self) -> ParticleLook:
@@ -829,10 +799,10 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
     def _init_gl(self) -> None:
         """Make the renderer, and load the sprite texture where there is one."""
         renderer = ParticleRenderer()
-        texture = 0
+        texture = None
         if self.texture:
             try:
-                texture = int(texture_rgba(self.texture, clamp=True))
+                texture = texture_rgba(self.texture, clamp=True)
             except Exception as error:
                 log.warning('particle texture %r not loaded: %s', self.texture, error)
         self._texture = texture
@@ -855,9 +825,9 @@ class ParticleEmitter(nodetypes.Rendering, nodetypes.Children, node.Node, GLLaye
         renderer, self._gl = self._gl, None
         if renderer is not None:
             renderer.dispose()
-        if self._texture:
-            delete_gl(textures=[self._texture])
-            self._texture = 0
+        if self._texture is not None:
+            self._texture.delete()
+            self._texture = None
 
 
 def _rotation(matrix: np.ndarray) -> np.ndarray:

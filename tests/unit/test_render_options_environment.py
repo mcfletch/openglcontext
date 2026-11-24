@@ -76,3 +76,29 @@ class TestTheWholeEnvironment:
         monkeypatch.setenv('OPENGLCONTEXT_SHADOWS', '0')
         monkeypatch.setenv('HOME', '/home/somebody')
         assert renderoptions.rendering_settings() == {'OPENGLCONTEXT_SHADOWS': '0'}
+
+
+def test_scoped_env_sets_and_removes_variables_for_the_body_and_restores_them(monkeypatch):
+    from OpenGLContext import renderoptions
+
+    monkeypatch.setenv('OGLC_SCOPED_KEPT', 'before')
+    monkeypatch.delenv('OGLC_SCOPED_ABSENT', raising=False)
+    monkeypatch.setenv('OGLC_SCOPED_REMOVED', 'present')
+    with renderoptions.scoped_env({'OGLC_SCOPED_KEPT': 'during', 'OGLC_SCOPED_ABSENT': 'set', 'OGLC_SCOPED_REMOVED': None}):
+        assert renderoptions.environment()['OGLC_SCOPED_KEPT'] == 'during'
+        assert renderoptions.environment()['OGLC_SCOPED_ABSENT'] == 'set'
+        assert 'OGLC_SCOPED_REMOVED' not in renderoptions.environment()
+    assert renderoptions.environment()['OGLC_SCOPED_KEPT'] == 'before'
+    assert 'OGLC_SCOPED_ABSENT' not in renderoptions.environment()
+    assert renderoptions.environment()['OGLC_SCOPED_REMOVED'] == 'present'
+
+
+def test_scoped_env_restores_the_variables_when_the_body_raises(monkeypatch):
+    import pytest
+
+    from OpenGLContext import renderoptions
+
+    monkeypatch.setenv('OGLC_SCOPED_KEPT', 'before')
+    with pytest.raises(RuntimeError), renderoptions.scoped_env({'OGLC_SCOPED_KEPT': 'during'}):
+        raise RuntimeError('stop')
+    assert renderoptions.environment()['OGLC_SCOPED_KEPT'] == 'before'

@@ -10,6 +10,10 @@ import numpy as np
 import pytest
 
 
+
+from OpenGLContext.backends.common import resources as common_resources
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.device import TargetIncomplete
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import IBLProbe
 
@@ -140,10 +144,10 @@ class TestDefensiveTeardown:
         probe = IBLProbe()
         probe.ensure_built()
 
-        def boom(_ids):
+        def boom(_texture):
             raise RuntimeError("delete failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteTextures', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
         probe.release()               # must not raise
         assert probe.env is None
         assert probe.brdf is None
@@ -156,9 +160,7 @@ class TestCapabilityProbeDefensive:
         def boom(*_a, **_k):
             raise RuntimeError("simulated immutable-storage failure")
 
-        # a function object is truthy, so the `not glTexStorage2D` early-out is
-        # skipped and the probe reaches the trial-allocation try/except.
-        monkeypatch.setattr(ibl, 'glTexStorage2D', boom)
+        monkeypatch.setattr(ibl.resources, 'create_texture', boom)
         assert ibl._run_float_render_capability_probe() is False
 
 
@@ -173,18 +175,22 @@ class TestBuildDefensive:
         """An incomplete cube FBO (status != COMPLETE) aborts the build; ensure_built
         swallows it and reports not-ready for the analytic fallback."""
         self._procedural(monkeypatch)
-        monkeypatch.setattr(ibl, 'glCheckFramebufferStatus', lambda _target: 0)
+        monkeypatch.setattr(render_backend.current_gl().resource_kit.api, 'glCheckFramebufferStatus', lambda _target: 0)
         probe = IBLProbe()
         assert probe.ensure_built() is False
         assert probe.ready is False
         assert probe._failed is True
 
     def test_incomplete_final_fbo_raises_and_degrades(self, monkeypatch):
-        """A BRDF-LUT stage that returns an incomplete status raises out of _build;
+        """A BRDF-LUT stage that finds its target incomplete raises out of _build;
         ensure_built degrades to not-ready."""
         self._procedural(monkeypatch)
         probe = IBLProbe()
-        monkeypatch.setattr(probe, '_build_brdf_lut', lambda _fbo, _prog: 0)
+
+        def incomplete(_target, _prog):
+            raise TargetIncomplete('the LUT target is incomplete', 'FRAMEBUFFER_UNSUPPORTED')
+
+        monkeypatch.setattr(probe, '_build_brdf_lut', incomplete)
         assert probe.ensure_built() is False
         assert probe._failed is True
 
@@ -197,7 +203,7 @@ class TestBuildDefensive:
         def boom(_prog):
             raise RuntimeError("delete program failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteProgram', boom)
+        monkeypatch.setattr(ibl.programs, 'delete_program', boom)
         assert probe.ensure_built() is True
         assert probe.ready is True
         probe.release()
@@ -211,8 +217,8 @@ class TestBuildDefensive:
         def boom(*_a, **_k):
             raise RuntimeError("teardown delete failed")
 
-        monkeypatch.setattr(ibl, 'glDeleteTextures', boom)
-        monkeypatch.setattr(ibl, 'glDeleteProgram', boom)
+        monkeypatch.setattr(common_resources.Texture, 'delete', boom)
+        monkeypatch.setattr(ibl.programs, 'delete_program', boom)
         probe = IBLProbe()
         try:
             assert probe.ensure_built() is True

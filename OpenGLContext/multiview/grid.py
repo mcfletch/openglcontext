@@ -32,6 +32,10 @@ from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.multiview.views import View
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import draws, resources
+from OpenGLContext.render.compat import Feature, MatrixStack, Primitive, StateGroup
+from OpenGLContext.render.device import PrimitiveTopology, TextureKind
 
 __all__ = ['Grid', 'GridLines', 'lines_for', 'spacing_for',
            'DECADE', 'WANTED_PIXELS', 'HEAVY_EVERY', 'MAXIMUM_LINES']
@@ -252,9 +256,7 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
 
     def _drawShader(self, mode: Any, rows: np.ndarray) -> None:
         """The lines through the pass's per-vertex-colour line program."""
-        import ctypes
-
-        from OpenGL import GL as gl
+        from OpenGLContext.render.device import BufferHint, BufferUsage, VertexFormat
         from OpenGLContext.scenegraph.vertexsemantics import LOC_COLOR, LOC_POSITION
         shader = getattr(mode, 'shader_program', None)
         if shader is None or not shader.use_line():
@@ -264,48 +266,36 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
                                 program=shader.line_program)
             buffers = mode.cache.getData(self, key='grid_gpu')
             if buffers is None:
-                vao, vbo = int(gl.glGenVertexArrays(1)), int(gl.glGenBuffers(1))
-                gl.glBindVertexArray(vao)
-                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, vbo)
+                vao = resources.create_vertex_array()
+                vbo = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.STREAM)
                 stride = rows.strides[0]
-                gl.glEnableVertexAttribArray(LOC_POSITION)
-                gl.glVertexAttribPointer(LOC_POSITION, 3, gl.GL_FLOAT, gl.GL_FALSE,
-                                         stride, None)
-                gl.glEnableVertexAttribArray(LOC_COLOR)
-                gl.glVertexAttribPointer(LOC_COLOR, 3, gl.GL_FLOAT, gl.GL_FALSE,
-                                         stride, ctypes.c_void_p(12))
-                gl.glBindVertexArray(0)
+                vao.attribute(LOC_POSITION, vbo, VertexFormat.FLOAT32X3, stride, 0)
+                vao.attribute(LOC_COLOR, vbo, VertexFormat.FLOAT32X3, stride, 12)
+                vao.unbind()
                 buffers = (vao, vbo)
                 mode.cache.holder(self, buffers, key='grid_gpu')
             vao, vbo = buffers
-            gl.glBindBuffer(gl.GL_ARRAY_BUFFER, vbo)
-            gl.glBufferData(gl.GL_ARRAY_BUFFER, rows.nbytes, rows, gl.GL_STREAM_DRAW)
-            gl.glBindVertexArray(vao)
+            vbo.replace(rows)
+            vao.bind()
             try:
-                gl.glDrawArrays(gl.GL_LINES, 0, len(rows))
+                draws.draw_arrays(PrimitiveTopology.LINE_LIST, len(rows))
             finally:
-                gl.glBindVertexArray(0)
-                gl.glBindBuffer(gl.GL_ARRAY_BUFFER, 0)
+                vao.unbind()
+                vbo.unbind()
         finally:
             shader.use(lit=True)
 
     def _drawLegacy(self, mode: Any, rows: np.ndarray) -> None:
         """The lines with the fixed-function pipeline, in the camera's frame."""
-        from OpenGL import GL as gl
-        gl.glPushAttrib(gl.GL_ENABLE_BIT | gl.GL_CURRENT_BIT)
-        gl.glMatrixMode(gl.GL_MODELVIEW)
-        gl.glPushMatrix()
+        compat = render_compat.of_mode(mode)
+        compat.push_attributes(StateGroup.ENABLE | StateGroup.CURRENT)
+        compat.matrix_mode(MatrixStack.MODELVIEW)
+        compat.push_matrix()
         try:
-            gl.glLoadMatrixf(np.asarray(mode.getModelView(), dtype=np.float32))
-            gl.glDisable(gl.GL_LIGHTING)
-            gl.glDisable(gl.GL_TEXTURE_2D)
-            gl.glBegin(gl.GL_LINES)
-            try:
-                for row in rows:
-                    gl.glColor3f(float(row[3]), float(row[4]), float(row[5]))
-                    gl.glVertex3f(float(row[0]), float(row[1]), float(row[2]))
-            finally:
-                gl.glEnd()
+            compat.load_matrix(np.asarray(mode.getModelView(), dtype=np.float32))
+            compat.disable(Feature.LIGHTING)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+            compat.draw_immediate(Primitive.LINES, rows[:, :3], colors=rows[:, 3:6])
         finally:
-            gl.glPopMatrix()
-            gl.glPopAttrib()
+            compat.pop_matrix()
+            compat.pop_attributes()

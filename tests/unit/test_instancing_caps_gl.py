@@ -8,9 +8,11 @@ exercised end-to-end by test_passes_render_gl.
 
 import pytest
 import OpenGL.GL as GL
+import OpenGL.GLES3 as GLES3
 
 
 from OpenGLContext.passes import instancing
+from OpenGLContext.render.capabilities import RenderCapabilities
 
 
 @pytest.fixture
@@ -30,7 +32,8 @@ def test_detect_capabilities_reports_live_context():
     caps = instancing.detect_capabilities(force=True)
     # A real GL 3.3+ context reports a plausible version and a non-trivial UBO
     # size, and enumerates at least one extension.
-    assert caps.version >= (3, 3)
+    es = RenderCapabilities.detect().api == 'gles'
+    assert caps.version >= ((3, 0) if es else (3, 3))
     assert caps.max_uniform_block_size >= 16384
     assert len(caps.extensions) > 0
     assert caps.max_materials() >= 1
@@ -51,7 +54,10 @@ def test_detect_capabilities_degrades_on_query_failure(monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("simulated driver query failure")
 
-    monkeypatch.setattr(GL, 'glGetIntegerv', boom)
+    # The backend of the context under test reads through its own binding.
+    for binding in (GL, GLES3):
+        monkeypatch.setattr(binding, 'glGetIntegerv', boom)
+        monkeypatch.setattr(binding, 'glGetString', boom)
     caps = instancing.detect_capabilities(force=True)
     assert caps.version == (3, 3)
     assert caps.max_uniform_block_size == 16384

@@ -459,6 +459,7 @@ class TestFinishingAFrame:
         assert flushed == [True]
 
 
+@pytest.mark.usefixtures('desktop_gl')
 class TestAFailedConstructionSaysWhatIsMissing:
     """The module invites an application to try WGL and fall back, so a failure
     is an expected outcome rather than the end of the process."""

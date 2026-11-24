@@ -74,6 +74,16 @@ video = ["pyopengl-video>=1.0.0a2"]
 # opengl_basisu compiles Binomial's transcoder (Apache-2.0) into a wheel. Not
 # in `all` until opengl_basisu is on PyPI, where `dev` installs from.
 basisu = ["opengl_basisu>=0.1.0a1"]
+# WebGPU as a rendering API (`api='webgpu'`, `--api webgpu`): wgpu-py binds
+# wgpu, the Rust WebGPU implementation that reaches Vulkan, Metal and Direct3D
+# 12, and rendercanvas is the canvas wgpu-py's surfaces are made from. glfw is
+# the window a WebGPU context presents into. The lower bounds are the versions
+# the suite runs against (wgpu 0.33.0, rendercanvas 3.0.1, glfw 2.10.2). The
+# upper bounds are the next minor of wgpu, whose 0.x API moves between minor
+# versions and whose private modules the device and the surface reach into
+# (`wgpu.backends.wgpu_native._api` and the canvas context's
+# `_get_capabilities`), and the next major of rendercanvas and glfw.
+webgpu = ["wgpu>=0.33.0,<0.34", "rendercanvas>=3.0.1,<4", "glfw>=2.0,<3"]
 # gltf is now pretty much core to OpenGLContext...
 gltf = []
 draco = ["DracoPy>=1.4"]
@@ -95,7 +105,7 @@ audio = ["omi_audio[playback]"]
 # accelerate is now part of the core install; kept as an empty set so external
 # setups that still request OpenGLContext[accelerate] don't break.
 accelerate = []
-all = ["OpenGLContext[pygame,glfw,gltf,draco,exr,audio,accelerate]"]
+all = ["OpenGLContext[pygame,glfw,gltf,draco,exr,audio,accelerate,webgpu]"]
 # What `build-docs.py` needs to build the documentation set. The generator for
 # the module pages is PyOpenGL's `directdocs`, which is in the PyOpenGL
 # repository rather than in the PyOpenGL distribution, so it is not here: point
@@ -185,6 +195,7 @@ OpenGLContext = [
     # declarations and this ships them.
     "scenegraph/*.pyi",
     "shaders/*.vert", "shaders/*.frag", "shaders/*.geom", "shaders/*.comp", "shaders/*.glsl",
+    "shaders/*.wgsl",
     "resources/environment/*.jpg",
     # The X3D documents `oglc-x3d`, `oglc-x3d-nurbs`, `oglc-x3d-shaders`,
     # `oglc-x3d-particles`, `oglc-x3d-rigidbody`, `oglc-x3d-sound`,
@@ -338,7 +349,7 @@ module = [
     "DracoPy", "OpenEXR", "PyInstaller", "PyInstaller.*", "fontTools", "fontTools.*",
     "psutil", "pygame", "pygame.*", "pygltflib", "pygltflib.*", "pyopengl_video",
     "pyopengl_video.*", "resourcepackage", "scipy", "scipy.*", "ttfquery", "ttfquery.*",
-    "win32con", "win32ui", "wx", "wx.*",
+    "wgpu", "wgpu.*", "win32con", "win32ui", "wx", "wx.*",
 ]
 ignore_missing_imports = true
 
@@ -492,7 +503,7 @@ markers = [
 # The OGC rules (openglcontext-checks) this project is clean of, held by the
 # workspace preflight. A rule joins the list once the engine is clean of it.
 [tool.openglcontext-checks]
-select = ["OGC101", "OGC102", "OGC111", "OGC121", "OGC131", "OGC141", "OGC161", "OGC201", "OGC221", "OGC222", "OGC223"]
+select = ["OGC101", "OGC102", "OGC111", "OGC121", "OGC131", "OGC141", "OGC161", "OGC171", "OGC201", "OGC221", "OGC222", "OGC223"]
 
 # The modules the test rules (OGC221 to OGC223) read: the unit tests and the
 # modules beside them that they import, and the pytest modules of tests/.
@@ -523,6 +534,9 @@ script = [
 # The modules that draw, which OGC151 holds to restoring the GL state they
 # change: every module of the engine.
 pass = ["OpenGLContext/**"]
+# The modules OGC171 keeps from importing a graphics API: the engine, less
+# the backends (per-file-ignores below).
+boundary = ["OpenGLContext/**"]
 loader = [
     "OpenGLContext/loaders/**",
     "OpenGLContext/scenegraph/*hooks.py",
@@ -537,17 +551,14 @@ loader = [
     "OpenGLContext/telemetry/replay.py",
 ]
 
-# The engine's GL state managers (passes/glstate.py), which OGC151 accepts a
-# state change inside.
+# The engine's GL state managers (passes/glstate.py) and pipeline state scopes
+# (render/state.py), which OGC151 accepts a state change inside.
 [tool.openglcontext-checks.sanctioned]
 OGC151 = [
-    "OpenGLContext.passes.glstate.enabled",
-    "OpenGLContext.passes.glstate.disabled",
-    "OpenGLContext.passes.glstate.switched",
     "OpenGLContext.passes.glstate.bound_framebuffer",
     "OpenGLContext.passes.glstate.program",
     "OpenGLContext.passes.glstate.scissor",
-    "OpenGLContext.passes.glstate.cull_face",
+    "OpenGLContext.render.state.scissor",
 ]
 
 [tool.openglcontext-checks.per-file-ignores]
@@ -567,6 +578,17 @@ OGC151 = [
 # state managers change the state they restore.
 "OpenGLContext/loaders/resolver.py" = ["OGC102"]
 "OpenGLContext/passes/glstate.py" = ["OGC151"]
+
+# OGC171: a graphics API is imported inside OpenGLContext/backends/ and nowhere
+# else. The modules below still import one, one line each and nothing else on
+# the line; each seam of plans/RENDERING-BACKENDS.md shortens the list.
+# `python tools/gl_surface.py --ignores` writes the lines, and
+# tests/unit/test_backend_boundary.py fails when they and the tree disagree.
+"OpenGLContext/backends/**" = ["OGC171"]
+# BEGIN graphics-api imports
+"OpenGLContext/renderapi/webgpu/device.py" = ["OGC171"]
+"OpenGLContext/testing/esreadback.py" = ["OGC171"]
+# END graphics-api imports
 
 # uv decides whether its cached metadata for a source tree is still current
 # from pyproject.toml, setup.py and setup.cfg alone. This project's version

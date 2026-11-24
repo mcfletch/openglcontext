@@ -82,6 +82,7 @@ class TestUsableWithoutACommandLine:
         assert 'OPENGLCONTEXT_PHYSICS' in caplog.text
 
 
+@pytest.mark.usefixtures('api_unnamed')
 class TestTheWindow:
     """What ``oglc-view`` asks of the window it opens."""
 

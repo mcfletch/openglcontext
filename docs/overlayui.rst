@@ -16,6 +16,8 @@ Screen elements that must not take input, such as a reticule, a health bar
 or the developer overlay, are HUD layers rather than panels. They are drawn
 under the panels; see :doc:`HUD & developer overlay <hud>`.
 
+The overlay is drawn on GL, and on WebGPU by the same widgets through the same renderer calls (:ref:`webgpu-overlay`).
+
 .. _overlayui-quickstart:
 
 The overlay stack
@@ -313,6 +315,16 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
+   * - ``shapeRecords``
+     - bool
+     - Draw each shape that is one mesh from the record of what it sets and draws, kept while nothing it was made from changes.
+       See :ref:`shape-records`.
+     - ``OPENGLCONTEXT_SHAPE_RECORDS``
+   * - ``materialPool``
+     - bool
+     - Keep the factors of every material in the pages of one uniform buffer and index them, in place of a buffer for each
+       material. See :ref:`material-pool`.
+     - ``OPENGLCONTEXT_MATERIAL_POOL``
    * - ``uploadMilliseconds``
      - float, 0-33
      - Milliseconds of a frame that may go to making GL buffers and textures for what has arrived; the

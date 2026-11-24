@@ -11,7 +11,8 @@ from OpenGLContext.context import Context
 from OpenGLContext.windowsystem.egl import (
     DEVICE_VARIABLE, PROFILES, EGLContextError, PbufferContext, chooseConfig,
     chooseDevice, closeDisplay, configAttributes, contextAttributes,
-    createContext, createPbufferSurface, definitionAttributes, devices,
+    createContext, createFirstContext, createPbufferSurface, definitionAttributeLists,
+    definitionAttributes, devices,
     openDisplay, prefersSoftware, selectDevice,
 )
 
@@ -28,6 +29,8 @@ __all__ = (
     'contextAttributes',
     'createContext',
     'createPbufferSurface',
+    'createFirstContext',
+    'definitionAttributeLists',
     'definitionAttributes',
     'devices',
     'openDisplay',

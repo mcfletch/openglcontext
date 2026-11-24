@@ -287,6 +287,14 @@ drawn again once its own reflection is. A reflection inside
 a reflection weighs by its size in its parent's tile, so under a short budget
 it waits behind the mirrors in view.
 
+A scene with one mirror looks for no mirror in a mirror's view: a mirror's own surface is left out of its view.
+
+What a mirror view works out from the scene is kept with the walk of the scene while the walk stands: which
+shapes a mirror view draws apart from a shared draw, where each shape is and how far it reaches, and
+what the frustum of a camera keeps (the last eight cameras). A mirror whose camera, plane and screen
+rectangle are those of the frame before keeps its view, and a mirror that has not moved keeps its plane in the
+world.
+
 Settling and still scenes
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -408,6 +416,10 @@ reuses its reflections reads ``0, 0 draws, 0 texels``. Session :doc:`telemetry` 
 wall-clock time of the mirror views as the ``reflections`` phase of the frame,
 and samples the overlay's rows.
 
+The mirror views are sent to the GPU (``flush``) as soon as they are drawn, before the viewer's views are recorded, so the
+GPU draws the atlas while the CPU records the frame that reads it. On a Radeon 8060S at 1280 by 720 a lake frame
+with one mirror view takes 1.0 ms less for it, all of it GPU wait.
+
 .. _reflections-demo:
 
 Demos
@@ -489,6 +501,8 @@ Limits
   the scene's HDR or cubemap sky where it has one, and a procedural one
   otherwise, which a VRML97 ``Background``'s colours do not change.
 - Sixteen mirror views per submission; more cost another submission.
+- On WebGPU each mirror view is a pass of its own, as under ``sequential``: ``reflectionViews`` of 0 means 2. Water is drawn and
+  is a mirror (:ref:`webgpu-mirrors`, :ref:`webgpu-water`).
 - A driver whose fragment stage has fewer than 32 texture units compiles
   reflections out, and every mirror reflects the probe.
 - An exception while drawing reflections -- a driver refusing the atlas's

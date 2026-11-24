@@ -8,7 +8,7 @@ back against :func:`OpenGLContext.passes.tonemapping.tone_map` and
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGL.GL import shaders
+from OpenGLContext.render import shading as shaders
 
 from OpenGLContext.passes import tonemapping
 from OpenGLContext.passes.shadersource import _resolve_includes
@@ -70,8 +70,7 @@ def _drawn(program, operator, colours, inverse=False):
         GL.glViewport(0, 0, count, 1)
         GL.glUseProgram(program)
         GL.glUniform1i(GL.glGetUniformLocation(program, 'count'), count)
-        GL.glUniform1i(GL.glGetUniformLocation(program, 'toneMapping'),
-                       tonemapping.operator_code(operator))
+        tonemapping.commit_display(tonemapping.Display(operator=operator))
         GL.glUniform1i(GL.glGetUniformLocation(program, 'inverse'), int(inverse))
         GL.glBindVertexArray(vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)

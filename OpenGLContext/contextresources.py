@@ -37,6 +37,8 @@ import weakref
 from collections.abc import Callable, Hashable, Iterable
 from typing import Any, Optional
 
+from OpenGLContext.render import backend as render_backend
+
 log = logging.getLogger(__name__)
 
 __all__ = [
@@ -120,12 +122,10 @@ def context_key() -> Optional[ContextKey]:
 def _current_key() -> Optional[ContextKey]:
     """The key of the context current on this thread, or ``None``."""
     try:
-        from OpenGL import contextdata
-
-        handle = contextdata.getContext()
+        handle = render_backend.current().context_key()
     except Exception:
         return None
-    return ContextKey(handle, _ASKED)
+    return None if handle is None else ContextKey(handle, _ASKED)
 
 
 def key_for(handle: Hashable) -> ContextKey:
@@ -209,7 +209,7 @@ def context_lost(gone: Optional[ContextKey] = None) -> None:
         _announcing.gone = previous
 
 
-def _itself(entry: Any) -> Iterable[int]:
+def _itself(entry: Any) -> Iterable[Any]:
     """An entry that is a GL name on its own."""
     return (entry,)
 
@@ -223,6 +223,9 @@ class _Held:
 
 class ContextNames:
     """GL names objects hold in each context, deleted in the context that issued them.
+
+    A name is an integer, or any object ``delete`` takes to delete one GL object (a resource
+    object of :mod:`OpenGLContext.render.resources`, whose ``delete`` is the call).
 
     An owner keeps its entries per context, since a name means nothing outside
     the context that issued it: :meth:`entries` answers the owner's entries for
@@ -245,8 +248,8 @@ class ContextNames:
         lists = _LISTS.entries(font)          # this context's, made on first use
     """
 
-    def __init__(self, attribute: str, delete: Callable[[int], None],
-                 names: Callable[[Any], Iterable[int]] = _itself) -> None:
+    def __init__(self, attribute: str, delete: Callable[[Any], None],
+                 names: Callable[[Any], Iterable[Any]] = _itself) -> None:
         self.attribute = attribute
         self._delete = delete
         self._names = names
@@ -255,7 +258,7 @@ class ContextNames:
         #: Names whose owner was collected, by the context that issued them,
         #: waiting for that context to be current. Appended from a finaliser,
         #: which may run on any thread, so guarded.
-        self._orphans: dict[Optional[ContextKey], list[int]] = {}
+        self._orphans: dict[Optional[ContextKey], list[Any]] = {}
         self._lock = threading.Lock()
         on_context_lost(self._context_lost)
 
@@ -277,6 +280,16 @@ class ContextNames:
         context = context_key()
         self.collect(context)
         return held.by_context.setdefault(context, {})
+
+    def in_every_context(self, owner: Any) -> list[dict[Hashable, Any]]:
+        """``owner``'s entries in every context that has some, the current one or not
+
+        For a change to what the owner's entries were made from, which every
+        context's entries then have to answer. Nothing is made for a context
+        that has none, and no GL name is touched.
+        """
+        held: Optional[_Held] = getattr(owner, self.attribute, None)
+        return [] if held is None else list(held.by_context.values())
 
     def collect(self, context: Optional[ContextKey] = None) -> None:
         """Delete the names collected owners left in ``context``, which is current.
@@ -315,7 +328,7 @@ class ContextNames:
                 self._delete_all(
                     [name for entry in entries.values() for name in self._names(entry)])
 
-    def _delete_all(self, names: Iterable[int]) -> None:
+    def _delete_all(self, names: Iterable[Any]) -> None:
         for name in names:
             try:
                 self._delete(name)

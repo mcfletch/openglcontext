@@ -84,6 +84,20 @@ Choosing the renderer
        throughout; ``compatibility`` provides the fixed-function pipeline. See
        :ref:`OpenGL core profile support <core-profile>` and
        :doc:`Core-profile rendering <renderpasses>`.
+   * - ``OPENGLCONTEXT_API``
+     - a registered API: ``gl``, ``gles``, ``webgpu``, or one a package registers
+     - ``gl``
+     - The graphics API a definition's ``api`` field names where it names none.
+       Either case is accepted, the variable is read once, and a value that names no
+       registered API is logged once and ignored.
+       ``gles`` makes an OpenGL ES 3 context through ``egl`` or ``glfw``;
+       ``webgpu`` draws through wgpu with no GL context, on the ``webgpu``
+       window system. Neither has a compatibility profile. See
+       :doc:`rendering-apis` and :ref:`WebGPU <webgpu-window-system>`. ``OPENGLCONTEXT_WEBGPU_ADAPTER`` chooses the WebGPU adapter:
+       ``hardware`` or ``software``, a backend (``vulkan``, ``opengl``, ``metal``,
+       ``d3d12``), or a part of an adapter's name, joined by ``:`` as in
+       ``hardware:vulkan`` or ``software:opengl``. With it unset the definition's
+       ``webgpuAdapter`` applies, and then ``LIBGL_ALWAYS_SOFTWARE`` selects software.
    * - ``OPENGLCONTEXT_BACKEND``
      - ``glfw``, ``glut``, ``pygame``, ``tk``, ``wx``, ``qt``, ``egl``,
        ``wgl``, ``offscreen``, or the name a third-party window system
@@ -155,7 +169,7 @@ Lighting and shadows
      - integer 1 to 4
      - ``1``
      - Frames between draws of each cascade beyond the nearest. ``1`` draws every
-       cascade every frame; above ``1`` they are drawn in turn and used again while the
+       cascade in every frame whose camera, casters or light changed; above ``1`` they are drawn in turn and used again while the
        slice each serves stays inside it. See :ref:`drawing the far cascades less often <shadows-far-interval>`.
    * - ``OPENGLCONTEXT_MAXIMUM_LIGHTS``
      - integer 0 to 8
@@ -314,6 +328,18 @@ How much work per frame
      - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_SHAPE_RECORDS``
+     - yes/no
+     - on
+     - Draw each opaque shape that is one mesh from a record of what it sets and draws. The picture is the same
+       either way; ``no`` draws every shape through ``Shape.Render``, for A/B timing and for debugging. See
+       :ref:`shape-records`.
+   * - ``OPENGLCONTEXT_MATERIAL_POOL``
+     - yes/no
+     - off
+     - Keep the factors of every material in the pages of one uniform buffer, bound once for each 73 materials and
+       indexed by a uniform, in place of a buffer for each material. The picture is the same either way. See
+       :ref:`material-pool`.
    * - ``OPENGLCONTEXT_UPLOAD_MS``
      - number
      - ``0``

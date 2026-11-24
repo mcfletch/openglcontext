@@ -32,10 +32,15 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL import GL
 
 from OpenGLContext.passes import lightscope
-from OpenGLContext.passes.projectorpass import MAX_PROJECTORS, _picture, cast_projectors
+from OpenGLContext.passes.projectorpass import MAX_PROJECTORS, cast_projectors, picture_of
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import Feature, MatrixStack, TextureGeneration, TextureFunction
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, TextureFormat, TextureKind, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.scenegraph.sampler import SMALL_IMAGE
 from OpenGLContext.scenegraph.textureprojector import projector_matrix
 
@@ -47,11 +52,9 @@ __all__ = ['BIAS', 'FixedProjectorsMixin', 'cast_factor', 'picture_image', 'pict
 BIAS = np.array([[0.5, 0.0, 0.0, 0.0], [0.0, 0.5, 0.0, 0.0],
                  [0.0, 0.0, 0.5, 0.0], [0.5, 0.5, 0.5, 1.0]])
 
-#: The generated coordinates and the eye plane each is measured along.
-_COORDINATES = ((GL.GL_S, GL.GL_TEXTURE_GEN_S, (1.0, 0.0, 0.0, 0.0)),
-                (GL.GL_T, GL.GL_TEXTURE_GEN_T, (0.0, 1.0, 0.0, 0.0)),
-                (GL.GL_R, GL.GL_TEXTURE_GEN_R, (0.0, 0.0, 1.0, 0.0)),
-                (GL.GL_Q, GL.GL_TEXTURE_GEN_Q, (0.0, 0.0, 0.0, 1.0)))
+#: The generated coordinates and the switch of each, measured along the eye planes the verbs give them.
+_COORDINATES = (('s', Feature.TEXTURE_GEN_S), ('t', Feature.TEXTURE_GEN_T),
+                ('r', Feature.TEXTURE_GEN_R), ('q', Feature.TEXTURE_GEN_Q))
 
 
 def cast_factor(pixels: np.ndarray, color: Sequence[float], intensity: float) -> np.ndarray:
@@ -94,8 +97,10 @@ class _Cast:
 class FixedProjectorsMixin:
     """The compatibility pass's side of texture projectors"""
 
-    #: Each projector's factor texture: (what it was made from, GL name).
-    _factorTextures: Optional[weakref.WeakKeyDictionary[Any, tuple[Any, int]]] = None
+    #: The pass's fixed-function verbs (:attr:`FlatPass.compat`).
+    compat: Any
+    #: Each projector's factor texture: (what it was made from, the texture).
+    _factorTextures: Optional[weakref.WeakKeyDictionary[Any, tuple[Any, TextureObject]]] = None
     #: The units this view casts through, in slot order.
     _fixedCasts: list[_Cast] = []
     _fixedScopes: lightscope.ScopeMasks = lightscope.ScopeMasks()
@@ -105,11 +110,11 @@ class FixedProjectorsMixin:
         held = self._factorTextures
         self._factorTextures = None
         if held:
-            names = [name for _signature, name in held.values()]
-            try:
-                GL.glDeleteTextures(np.asarray(names, np.uint32))
-            except Exception:     # pragma: no cover - teardown after the context
-                log.debug('projector factor teardown failed', exc_info=True)
+            for _signature, texture in held.values():
+                try:
+                    texture.delete()
+                except Exception:     # pragma: no cover - teardown after the context
+                    log.debug('projector factor teardown failed', exc_info=True)
         super().disposeResources()  # type: ignore[misc]  # the pass's chain of mixins ends in one
 
     def setupFixedProjectors(self, light_paths: Sequence[Any], view: Any) -> None:
@@ -118,7 +123,8 @@ class FixedProjectorsMixin:
         `view` is the view's modelview, world to eye.
         """
         self.endFixedProjectors()
-        units = int(GL.glGetIntegerv(GL.GL_MAX_TEXTURE_UNITS))
+        compat = self.compat
+        units = compat.max_texture_units()
         casts: list[_Cast] = []
         try:
             inverse = np.linalg.inv(np.asarray(view, np.float64))
@@ -129,7 +135,7 @@ class FixedProjectorsMixin:
             if unit >= min(units, MAX_PROJECTORS + 1):
                 break
             node = path[-1]
-            picture = _picture(node.texture)
+            picture = picture_of(node.texture)
             image = picture_image(picture) if picture is not None else None
             if image is None:
                 continue
@@ -139,16 +145,16 @@ class FixedProjectorsMixin:
             if found is None:
                 continue
             texture = self._factorTexture(node, image)
-            self._configureUnit(unit, texture, inverse @ np.asarray(found.matrix, np.float64)
+            self._configureUnit(compat, unit, texture, inverse @ np.asarray(found.matrix, np.float64)
                                 @ BIAS)
             casts.append(_Cast(unit, path))
-        GL.glActiveTexture(GL.GL_TEXTURE0)
+        resources.select_texture_unit(0)
         self._fixedCasts = casts
         self._fixedScopes = self._fixedScopes.following(
             lightscope.scoped_lights([cast.path for cast in casts]))
 
-    def _factorTexture(self, node: Any, image: Any) -> int:
-        """The GL texture of `node`'s cast factor, made again when its image,
+    def _factorTexture(self, node: Any, image: Any) -> TextureObject:
+        """The texture of `node`'s cast factor, made again when its image,
         colour or intensity changes"""
         held = self._factorTextures
         if held is None:
@@ -157,42 +163,30 @@ class FixedProjectorsMixin:
         found = held.get(node)
         if found is not None and found[0][0] is image and found[0][1] == tint:
             return found[1]
-        name = int(GL.glGenTextures(1)) if found is None else found[1]
+        texture = resources.new_texture() if found is None else found[1]
         signature = (image, tint)
         # Turned so the picture's top row is at t=1, where the projection puts it
         factor = np.ascontiguousarray(
             cast_factor(picture_pixels(image), node.color, node.intensity)[::-1])
-        GL.glBindTexture(GL.GL_TEXTURE_2D, name)
-        GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
-        GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGB8, factor.shape[1], factor.shape[0], 0,
-                        GL.GL_RGB, GL.GL_UNSIGNED_BYTE, factor)
-        for wrap in (GL.GL_TEXTURE_WRAP_S, GL.GL_TEXTURE_WRAP_T):
-            GL.glTexParameteri(GL.GL_TEXTURE_2D, wrap, GL.GL_CLAMP_TO_BORDER)
-        GL.glTexParameterfv(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_BORDER_COLOR, (1.0, 1.0, 1.0, 1.0))
+        texture.specify(factor.shape[1], factor.shape[0], TextureFormat.RGB8_UNORM, factor)
         # A small picture's texels are drawn as squares, as a document's are
-        filtered = GL.GL_LINEAR if max(factor.shape[:2]) >= SMALL_IMAGE else GL.GL_NEAREST
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, filtered)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, filtered)
-        held[node] = (signature, name)
-        return name
+        filtered = FilterMode.LINEAR if max(factor.shape[:2]) >= SMALL_IMAGE else FilterMode.NEAREST
+        texture.set_sampling(SamplerDescription(
+            filtered, filtered, MipmapMode.NONE, WrapMode.CLAMP_TO_BORDER, WrapMode.CLAMP_TO_BORDER,
+            border_color=(1.0, 1.0, 1.0, 1.0)))
+        held[node] = (signature, texture)
+        return texture
 
     @staticmethod
-    def _configureUnit(unit: int, texture: int, matrix: np.ndarray) -> None:
+    def _configureUnit(compat: Any, unit: int, texture: TextureObject, matrix: np.ndarray) -> None:
         """Point `unit` at `texture` through eye-linear coordinates and `matrix`"""
-        GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-        GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
-        GL.glMatrixMode(GL.GL_MODELVIEW)
-        GL.glPushMatrix()
-        # An eye plane is taken through the modelview as it is set
-        GL.glLoadIdentity()
-        for coordinate, _switch, plane in _COORDINATES:
-            GL.glTexGeni(coordinate, GL.GL_TEXTURE_GEN_MODE, GL.GL_EYE_LINEAR)
-            GL.glTexGenfv(coordinate, GL.GL_EYE_PLANE, plane)
-        GL.glPopMatrix()
-        GL.glMatrixMode(GL.GL_TEXTURE)
-        GL.glLoadMatrixf(np.ascontiguousarray(matrix, np.float32))
-        GL.glMatrixMode(GL.GL_MODELVIEW)
+        texture.bind(unit)
+        compat.set_texture_function(TextureFunction.MODULATE)
+        for axis, _switch in _COORDINATES:
+            compat.set_texture_generation(axis, TextureGeneration.EYE_LINEAR)
+        compat.matrix_mode(MatrixStack.TEXTURE)
+        compat.load_matrix(np.ascontiguousarray(matrix, np.float32))
+        compat.matrix_mode(MatrixStack.MODELVIEW)
 
     def applyFixedProjectors(self, path: Any) -> None:
         """Switch each projector's unit on for the draw of `path`, or off outside its scope"""
@@ -201,17 +195,16 @@ class FixedProjectorsMixin:
         mask = self._fixedScopes.mask(path)
         for slot, cast in enumerate(self._fixedCasts):
             self._switchUnit(cast, not mask & (1 << slot))
-        GL.glActiveTexture(GL.GL_TEXTURE0)
+        resources.select_texture_unit(0)
 
-    @staticmethod
-    def _switchUnit(cast: _Cast, on: bool) -> None:
+    def _switchUnit(self, cast: _Cast, on: bool) -> None:
         if cast.on == on:
             return
-        GL.glActiveTexture(GL.GL_TEXTURE0 + cast.unit)
-        switch = GL.glEnable if on else GL.glDisable
-        switch(GL.GL_TEXTURE_2D)
-        for _coordinate, generator, _plane in _COORDINATES:
-            switch(generator)
+        compat = self.compat
+        resources.select_texture_unit(cast.unit)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, on)
+        for _coordinate, generator in _COORDINATES:
+            (compat.enable if on else compat.disable)(generator)
         cast.on = on
 
     def endFixedProjectors(self) -> None:
@@ -220,9 +213,10 @@ class FixedProjectorsMixin:
         self._fixedCasts = []
         for cast in casts:
             self._switchUnit(cast, False)
-            GL.glActiveTexture(GL.GL_TEXTURE0 + cast.unit)
-            GL.glMatrixMode(GL.GL_TEXTURE)
-            GL.glLoadIdentity()
-            GL.glMatrixMode(GL.GL_MODELVIEW)
+            resources.select_texture_unit(cast.unit)
+            compat = self.compat
+            compat.matrix_mode(MatrixStack.TEXTURE)
+            compat.load_identity()
+            compat.matrix_mode(MatrixStack.MODELVIEW)
         if casts:
-            GL.glActiveTexture(GL.GL_TEXTURE0)
+            resources.select_texture_unit(0)

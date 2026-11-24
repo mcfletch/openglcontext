@@ -1,0 +1,153 @@
+"""A WebGPU pass given a new device starts as a new pass does: nothing made on the first one, and nothing planned for the frames drawn on it, is left."""
+
+import ast
+import collections
+import enum
+import inspect
+import textwrap
+import weakref
+
+import numpy as np
+import pytest
+
+from OpenGLContext.passes import webgpupass
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit import webgpu_mirror_scenes as mirror_scenes
+from tests.unit import webgpu_scenes as scenes
+
+SIZE = (48, 48)
+DEPTH = 6
+
+_WEAK = (weakref.WeakKeyDictionary, weakref.WeakValueDictionary, weakref.WeakSet)
+_PLAIN = (str, bytes, int, float, bool, type(None), frozenset, range, enum.Enum)
+
+
+def differences(held, fresh, path, depth=0):
+    """Where ``held`` is not what a new pass holds: the paths of the attributes whose values differ in kind, contents or size.
+
+    What is nested more than ``DEPTH`` objects deep is not compared.
+    """
+    if held is fresh or depth > DEPTH:
+        return []
+    if type(held) is not type(fresh):
+        return ['%s is a %s, a new pass has a %s' % (path, type(held).__name__, type(fresh).__name__)]
+    if isinstance(held, np.ndarray):
+        return [] if np.array_equal(held, fresh) else [path]
+    if isinstance(held, _WEAK):
+        return [] if len(held) == len(fresh) else ['%s holds %d' % (path, len(held))]
+    if isinstance(held, _PLAIN):
+        return [] if held == fresh else ['%s is %r' % (path, held)]
+    if isinstance(held, (dict, collections.OrderedDict)):
+        if set(held) != set(fresh):
+            return ['%s has %d entries, a new pass has %d' % (path, len(held), len(fresh))]
+        return [each for key in held for each in differences(held[key], fresh[key], '%s[%r]' % (path, key), depth + 1)]
+    if isinstance(held, (list, tuple)):
+        if len(held) != len(fresh):
+            return ['%s has %d items, a new pass has %d' % (path, len(held), len(fresh))]
+        return [each for at, (a, b) in enumerate(zip(held, fresh)) for each in differences(a, b, '%s[%d]' % (path, at), depth + 1)]
+    if isinstance(held, set):
+        return [] if held == fresh else ['%s has %d items' % (path, len(held))]
+    if callable(held) and not hasattr(held, '__dict__'):
+        return []
+    slots = [name for klass in type(held).__mro__ for name in getattr(klass, '__slots__', ())]
+    names = list(getattr(held, '__dict__', {})) + slots
+    if not names:
+        return [] if held == fresh else [path]
+    return [each for name in names for each in differences(getattr(held, name, None), getattr(fresh, name, None), '%s.%s' % (path, name), depth + 1)]
+
+
+SCENES = {
+    'a lit sphere that scatters': scenes.sphere_that_scatters,
+    'lights, shadows and a floor': scenes.sun_and_spot_shadows,
+    'a sky and two lights': scenes.sky_and_two_lights,
+    'a mirror on the wall': mirror_scenes.a_mirror_on_the_wall,
+    'blended surfaces': scenes.transparency,
+    'text': scenes.text,
+}
+
+
+@pytest.fixture(autouse=True)
+def available():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+
+
+class TestForgettingTheDevice:
+    @pytest.mark.parametrize('name', sorted(SCENES))
+    def test_the_pass_is_what_a_new_one_is_except_for_what_it_keeps_between_devices(self, name):
+        with scene_context(SCENES[name](), size=SIZE, api='webgpu') as context:
+            drawn_image(context)
+            drawn_image(context)
+            held = context._webgpuPass
+            fresh = webgpupass.WebGPUPass(context)
+            held._forget(context.windowsystem.device)
+            skipped = set(webgpupass.WebGPUPass.PERSISTENT) | {'_device'}
+            found = [each for name_ in vars(fresh) if name_ not in skipped
+                     for each in differences(getattr(held, name_), getattr(fresh, name_), name_)]
+            assert not found, '\n'.join(found)
+            assert held._device is context.windowsystem.device
+
+    def test_a_pass_that_forgot_draws_the_frame_it_drew(self):
+        with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:
+            before = drawn_image(context)
+            context._webgpuPass._forget(context.windowsystem.device)
+            assert np.array_equal(drawn_image(context), before)
+
+    def test_what_a_pass_keeps_between_devices_is_the_context_the_counters_and_the_controllers(self):
+        with scene_context(scenes.sun_and_spot_shadows(), size=SIZE, api='webgpu') as context:
+            drawn_image(context)
+            held = context._webgpuPass
+            kept = {name: getattr(held, name) for name in webgpupass.WebGPUPass.PERSISTENT}
+            held._forget(context.windowsystem.device)
+            assert all(getattr(held, name) is value for name, value in kept.items())
+
+
+def assigned_in(function):
+    """The names ``function`` assigns on ``self``."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    found = set()
+    for node in ast.walk(tree):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        for target in targets:
+            for each in ast.walk(target):
+                if isinstance(each, ast.Attribute) and isinstance(each.value, ast.Name) and each.value.id == 'self':
+                    found.add(each.attr)
+    return found
+
+
+class TestANewAttributeCannotBeMissed:
+    def test_the_constructor_sets_only_what_a_new_device_leaves(self):
+        assert assigned_in(webgpupass.WebGPUPass.__init__) == set(webgpupass.WebGPUPass.PERSISTENT)
+
+    def test_every_other_attribute_is_set_where_a_new_device_sets_it_again(self):
+        reset = assigned_in(webgpupass.WebGPUPass._reset_device_state)
+        assert not reset & set(webgpupass.WebGPUPass.PERSISTENT)
+        made = webgpupass.WebGPUPass(object())
+        assert set(vars(made)) == set(webgpupass.WebGPUPass.PERSISTENT) | reset
+
+
+class TestPicksInFlightWhenTheDeviceChanges:
+    """Their texels went with the device, so each event is answered with no surface, and the staging memory is given back without a wait."""
+
+    def test_forgetting_answers_them(self):
+        from OpenGLContext.passes import webgpupick
+
+        answered, released = [], []
+
+        class Read:
+            def release(self):
+                released.append(True)
+
+        class Pass(webgpupass.WebGPUPass):
+            def deliver_batch(self, batch):
+                answered.append(batch.read.result())
+
+        made = Pass(object())
+        batch = webgpupass._PickBatch([object(), object()], Read(), [(1, 1), (2, 2)], [], np.eye(4), np.eye(4), (0, 0, 8, 8))
+        made._pick_batches = [batch]
+        made._forget(object())
+        assert released == [True]
+        assert answered == [[(webgpupick.NOTHING, webgpupick.FAR)] * 2]
+        assert made._pick_batches == []

@@ -4,9 +4,12 @@
 // fogDensity 1 / range: LINEAR leaves an object (range - d) / range of its own
 // colour, EXPONENTIAL exp(-d / (range - d)).
 
-uniform int   fogMode;
-uniform float fogDensity;
-uniform vec3  fogColor;
+// The frame's fog (render.blocks.FOG, passes.frameblocks.commit_fog).
+layout(std140) uniform FogBlock {
+    int   fogMode;
+    float fogDensity;
+    vec3  fogColor;
+};
 
 vec3 x3dFogged(vec3 color, float eyeDistance) {
     if (fogMode <= 0 || fogDensity <= 0.0) {

@@ -50,12 +50,11 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from OpenGL.GL import (
-    GL_PATCHES, GL_TRIANGLES, glDrawArrays, glDrawArraysInstanced, glDrawElements, glDrawElementsInstanced,
-)
-
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.multiview.views import MAX_VIEWS, Rect, View
+from OpenGLContext.render import draws, programs
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import IndexFormat, PrimitiveTopology
 
 log = logging.getLogger(__name__)
 
@@ -234,21 +233,10 @@ class MultiviewCapabilities:
     @classmethod
     def _detect(cls) -> 'MultiviewCapabilities':
         """The driver's answer; see :meth:`detect`."""
-        from OpenGL import extensions as glextensions
-        from OpenGL.GL import glGetIntegerv, GL_MAX_VIEWPORTS
-
-        version = glextensions.GLQuerier.getVersion()
-        names = glextensions.GLQuerier.getExtensions()
-        if not version or not names:
+        device = RenderCapabilities.detect()
+        if not device.detected or not device.extensions:
             return cls()
-        found = cls.from_features(
-            {name.decode('latin-1') if isinstance(name, bytes) else name
-             for name in names},
-            (int(version[0]), int(version[1])), 1)
-        viewports = 1
-        if found.gl_version >= (4, 1) or 'GL_ARB_viewport_array' in found.extensions:
-            viewports = int(glGetIntegerv(GL_MAX_VIEWPORTS))
-        return cls(found.gl_version, set(found.extensions), viewports, detected=True)
+        return cls(device.version, set(device.extensions), int(device.limit('max_viewports', 1) or 1), detected=True)
 
 
 @dataclass
@@ -366,23 +354,11 @@ def driver_view_offsets(program: int) -> dict[str, int]:
     What :func:`view_record_offsets` is held to; a program whose block is
     missing answers an empty mapping.
     """
-    from OpenGL import GL
-
-    def indices_of(names: list[str]) -> Any:
-        found = np.zeros(len(names), 'I')
-        GL.glGetUniformIndices(program, len(names), names, found)
-        return found
-
     count = 0
-    while int(indices_of(['views[%d].eye' % count])[0]) != GL.GL_INVALID_INDEX:
+    while programs.uniform_offsets(program, ['views[%d].eye' % count]):
         count += 1
     names = list(view_record_offsets(count))
-    if not names:
-        return {}
-    indices = indices_of(names)
-    offsets = np.zeros(len(names), 'i')
-    GL.glGetActiveUniformsiv(program, len(names), indices, GL.GL_UNIFORM_OFFSET, offsets)
-    return {name: int(offset) for name, offset in zip(names, offsets)}
+    return programs.uniform_offsets(program, names) if names else {}
 
 
 def view_mask(indices: Iterable[int]) -> int:
@@ -403,6 +379,11 @@ def view_list(mask: int) -> tuple[int, list[int]]:
     return len(indices), indices + [0] * (MAX_VIEWS - len(indices))
 
 
+#: The topology of each primitive mode and the format of each index type a geometry carries, found by one lookup.
+_TOPOLOGIES = {int(number): PrimitiveTopology.from_mode(number) for number in (0, 1, 2, 3, 4, 5, 6, 14)}
+_INDEX_FORMATS = {5123: IndexFormat.UINT16, 5125: IndexFormat.UINT32}
+
+
 def drawn_primitive(mode: Any, primitive: int) -> int:
     """`primitive`, or patches where the bound program tessellates triangles
 
@@ -410,32 +391,39 @@ def drawn_primitive(mode: Any, primitive: int) -> int:
     draws (an X3D shader's); its triangles go to the tessellator as patches
     of that many vertices.
     """
-    if primitive == GL_TRIANGLES and getattr(mode, 'patchVertices', None):
-        return int(GL_PATCHES)
+    if primitive == PrimitiveTopology.TRIANGLE_LIST.mode and getattr(mode, 'patchVertices', None):
+        return PrimitiveTopology.PATCH_LIST.mode
     return primitive
 
 
 def draw_arrays(mode: Any, primitive: int, first: int, count: int) -> None:
-    """``glDrawArrays``, once for every view the draw in progress serves.
+    """Draw ``count`` vertices from ``first``, once for every view the draw in progress serves.
 
-    ``mode.viewCopies`` is how many views a shared draw of the ``vertex``
-    strategy reaches; the draw is then instanced that many times and the
-    vertex stage routes each copy to its view. Otherwise it is one draw.
+    ``primitive`` is a primitive mode as glTF numbers them. ``mode.viewCopies`` is how many views a
+    shared draw of the ``vertex`` strategy reaches; the draw is then instanced that many times and
+    the vertex stage routes each copy to its view. Otherwise it is one draw.
     """
     primitive = drawn_primitive(mode, primitive)
+    topology = _TOPOLOGIES.get(primitive) or PrimitiveTopology.from_mode(primitive)
     copies = int(getattr(mode, 'viewCopies', 0) or 0)
-    if copies:
-        glDrawArraysInstanced(primitive, first, count, copies)
-    else:
-        glDrawArrays(primitive, first, count)
+    backend = getattr(getattr(mode, 'shader_program', None), 'draw_backend', None)
+    (draws if backend is None else backend).draw_arrays(topology, count, first, copies or 1)
 
 
 def draw_elements(mode: Any, primitive: int, count: int, index_type: int,
                   indices: Any) -> None:
-    """``glDrawElements``, once for every view; see :func:`draw_arrays`."""
+    """Draw ``count`` indices of the bound index buffer, once for every view; see :func:`draw_arrays`.
+
+    ``index_type`` is a component type as glTF numbers them. ``indices`` is None to read the index
+    buffer from its start, or an array in client memory (the compatibility profile's form).
+    """
     primitive = drawn_primitive(mode, primitive)
+    topology = _TOPOLOGIES.get(primitive) or PrimitiveTopology.from_mode(primitive)
     copies = int(getattr(mode, 'viewCopies', 0) or 0)
-    if copies:
-        glDrawElementsInstanced(primitive, count, index_type, indices, copies)
+    backend = getattr(getattr(mode, 'shader_program', None), 'draw_backend', None)
+    drawn = draws if backend is None else backend
+    if indices is not None:
+        drawn.draw_elements_from(topology, indices, copies or 1)
     else:
-        glDrawElements(primitive, count, index_type, indices)
+        drawn.draw_elements(topology, count, _INDEX_FORMATS.get(index_type) or IndexFormat.from_component_type(index_type),
+                            0, copies or 1)

@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from vrml.vrml97 import nodetypes
 
+from OpenGLContext import apioption
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.light import Light
 from OpenGLContext.scenegraph.walk import reachable
@@ -214,6 +215,7 @@ def apply_render_env(args: ViewerOptions) -> None:
     :mod:`OpenGLContext.renderoptions`), so they are set before a context exists
     rather than carried on the options object.
     """
+    apioption.apply_api(getattr(args, 'api', None))
     if args.shadows is not None:
         os.environ['OPENGLCONTEXT_SHADOWS'] = '1' if args.shadows else '0'
     if args.ibl_intensity is not None:

@@ -384,7 +384,10 @@ a texture's first row as the top of the picture. The copy into the capture
 texture reverses its destination Y coordinates, so the frame is turned over
 during the blit at no extra cost. That copy is ``copy_frame()``, and it is
 public, for an application that encodes by some other route and needs the
-same copy.
+same copy. ``source`` is the framebuffer to read (the window by default, read at the
+buffer that holds the finished frame) and ``attachment`` the colour attachment of a
+``source`` that is not the window. The destination is a framebuffer of any origin; the
+frame is scaled into ``size`` where the viewport differs.
 
 .. code-block:: python
 

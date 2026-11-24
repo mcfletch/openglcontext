@@ -27,19 +27,14 @@ from collections.abc import Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_COLOR_CLEAR_VALUE,
-    GL_DEPTH_ATTACHMENT, GL_DEPTH_BUFFER_BIT, GL_DEPTH_COMPONENT, GL_DEPTH_COMPONENT24,
-    GL_FLOAT, GL_FRAMEBUFFER, GL_FRAMEBUFFER_BINDING, GL_FRAMEBUFFER_COMPLETE, GL_LINEAR,
-    GL_LINEAR_MIPMAP_LINEAR, GL_NONE, GL_ONE, GL_RED, GL_RGBA, GL_RGBA8, GL_TEXTURE_2D,
-    GL_TEXTURE_COMPARE_MODE, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER,
-    GL_TEXTURE_MIN_FILTER, GL_TEXTURE_SWIZZLE_A, GL_TEXTURE_SWIZZLE_B, GL_TEXTURE_SWIZZLE_G,
-    GL_TEXTURE_SWIZZLE_R, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNSIGNED_BYTE, GL_VIEWPORT,
-    glBindFramebuffer, glBindTexture, glCheckFramebufferStatus, glClear, glClearColor,
-    glDeleteFramebuffers, glDeleteTextures, glFramebufferTexture2D, glGenFramebuffers,
-    glGenTextures, glGenerateMipmap, glGetFloatv, glGetIntegerv, glTexImage2D,
-    glTexParameteri, glViewport,
+
+from OpenGLContext.render import resources, targets
+from OpenGLContext.render.device import (
+    ColorOps, DepthOps, FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, TextureTarget,
+    WrapMode,
 )
+from OpenGLContext.render.resources import TextureObject
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +49,7 @@ class GLTexture(NamedTuple):
     """A texture the pass draws, as a texture node's ``cached`` answers one"""
 
     texture: int
-    target: int
+    kind: TextureKind
     #: Channels, as a texture holder gives them.
     components: int = 4
 
@@ -142,83 +137,60 @@ class PictureTarget:
 
     def __init__(self, width: int, height: int) -> None:
         self.width, self.height = max(1, int(width)), max(1, int(height))
-        self.colour: Optional[int] = None
-        self.depth: Optional[int] = None
-        self._fbo: Optional[int] = None
-        self._previous = 0
-        self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
-        self._clear: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+        self.colour: Optional[TextureObject] = None
+        self.depth: Optional[TextureObject] = None
+        self._target: Optional[RenderTarget] = None
+        self._pass: Optional[RenderPass] = None
 
     def _ensure(self) -> None:
         if self.colour is not None:
             return
-        colour = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, colour)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, self.width, self.height, 0, GL_RGBA,
-                     GL_UNSIGNED_BYTE, None)
-        for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR),
-                            (GL_TEXTURE_MAG_FILTER, GL_LINEAR)):
-            glTexParameteri(GL_TEXTURE_2D, name, value)
-        depth = int(glGenTextures(1))
-        glBindTexture(GL_TEXTURE_2D, depth)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, self.width, self.height, 0,
-                     GL_DEPTH_COMPONENT, GL_FLOAT, None)
+        colour = resources.new_texture()
+        colour.specify(self.width, self.height, TextureFormat.RGBA8_UNORM)
+        colour.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.LINEAR))
+        depth = resources.new_texture()
+        depth.specify(self.width, self.height, TextureFormat.DEPTH24)
         # Read as a luminance picture of the depth: no comparison, the depth
         # in every channel and an opaque alpha.
-        for name, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR), (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                            (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                            (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE),
-                            (GL_TEXTURE_COMPARE_MODE, GL_NONE),
-                            (GL_TEXTURE_SWIZZLE_R, GL_RED), (GL_TEXTURE_SWIZZLE_G, GL_RED),
-                            (GL_TEXTURE_SWIZZLE_B, GL_RED), (GL_TEXTURE_SWIZZLE_A, GL_ONE)):
-            glTexParameteri(GL_TEXTURE_2D, name, value)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        depth.set_sampling(SamplerDescription(
+            FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE,
+            WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        depth.set_swizzle(Swizzle.RED, Swizzle.RED, Swizzle.RED, Swizzle.ONE)
+        depth.unbind()
         self.colour, self.depth = colour, depth
-        self._fbo = int(glGenFramebuffers(1))
+        self._target = targets.create_target([TextureTarget(colour)], TextureTarget(depth), 'rendered texture')
 
     def begin(self) -> None:
         """Draw into the picture, cleared, from here on; :meth:`end` puts back the
-        caller's target, viewport and clear colour"""
-        self._previous = int(glGetIntegerv(GL_FRAMEBUFFER_BINDING))
-        x, y, width, height = (int(v) for v in glGetIntegerv(GL_VIEWPORT))
-        self._viewport = (x, y, width, height)
-        red, green, blue, alpha = (float(v) for v in glGetFloatv(GL_COLOR_CLEAR_VALUE))
-        self._clear = (red, green, blue, alpha)
+        caller's target and viewport"""
         self._ensure()
-        assert self._fbo is not None and self.colour is not None and self.depth is not None
-        glBindFramebuffer(GL_FRAMEBUFFER, self._fbo)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                               self.colour, 0)
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
-                               self.depth, 0)
-        status = int(glCheckFramebufferStatus(GL_FRAMEBUFFER))
-        if status != GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError('rendered texture target incomplete: 0x%x' % (status,))
-        glViewport(0, 0, self.width, self.height)
-        glClearColor(0.0, 0.0, 0.0, 1.0)
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        assert self._target is not None
+        self.end(mips=False)
+        self._pass = self._target.begin(
+            [ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], DepthOps(), viewport=(0, 0, self.width, self.height))
 
-    def end(self) -> None:
+    def end(self, mips: bool = True) -> None:
         """Give the caller's target back, and make the picture's mips"""
-        glBindFramebuffer(GL_FRAMEBUFFER, self._previous)
-        glViewport(*self._viewport)
-        glClearColor(*self._clear)
-        if self.colour is not None:
-            glBindTexture(GL_TEXTURE_2D, self.colour)
-            glGenerateMipmap(GL_TEXTURE_2D)
-            glBindTexture(GL_TEXTURE_2D, 0)
+        ended, self._pass = self._pass, None
+        if ended is not None:
+            ended.end()
+        if mips and self.colour is not None:
+            self.colour.generate_mipmaps()
+            self.colour.unbind()
 
     def release(self) -> None:
         """Let go of the GL objects"""
         try:
-            if self._fbo is not None:
-                glDeleteFramebuffers(1, np.array([self._fbo], dtype=np.uint32))
-            for name in (self.colour, self.depth):
-                if name is not None:
-                    glDeleteTextures(1, np.array([name], dtype=np.uint32))
+            self.end(mips=False)
+            if self._target is not None:
+                self._target.delete()
+            for texture in (self.colour, self.depth):
+                if texture is not None:
+                    texture.delete()
         except Exception as err:     # pragma: no cover - teardown after the context
             log.debug('rendered texture target teardown: %s', err)
-        self.colour = self.depth = self._fbo = None
+        self.colour = self.depth = self._target = None
 
 
 class _SceneWalk:
@@ -280,9 +252,9 @@ class GeneratedTexturesMixin:
         if target is None or not self.generatedSchedule().drawn(node):
             return None
         if isinstance(target, PictureTarget):
-            name = target.depth if bool(getattr(node, 'depthMap', False)) else target.colour
-            return None if name is None else GLTexture(name, GL_TEXTURE_2D)
-        return None if target.cube is None else GLTexture(target.cube, GL_TEXTURE_CUBE_MAP)
+            picture = target.depth if bool(getattr(node, 'depthMap', False)) else target.colour
+            return None if picture is None else GLTexture(picture.id, TextureKind.TEXTURE_2D)
+        return None if target.cube is None else GLTexture(target.cube.id, TextureKind.CUBE)
 
     def requestGenerated(self, node: Any, path: Any) -> Optional[GLTexture]:
         """Ask for ``node`` to be drawn from where ``path`` places it, as a
@@ -296,7 +268,7 @@ class GeneratedTexturesMixin:
         if target is None or not self.generatedSchedule().drawn(node) or isinstance(
                 target, PictureTarget) or target.cube is None:
             return None
-        return GLTexture(target.cube, GL_TEXTURE_CUBE_MAP)
+        return GLTexture(target.cube.id, TextureKind.CUBE)
 
     def disposeResources(self) -> None:
         """Release the generated textures' targets"""

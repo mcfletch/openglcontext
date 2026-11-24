@@ -16,10 +16,11 @@ pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 from OpenGL import dispatch
 from OpenGL.arrays.vbo import VBO
 from OpenGL.GL import (
-    GL_ARRAY_BUFFER, glBindBuffer, glGetBufferSubData, glIsBuffer,
+    GL_ARRAY_BUFFER, glBindBuffer, glIsBuffer,
 )
 from OpenGL.EGL.devices import devices
 
+from OpenGLContext.render import immediate
 from OpenGLContext import eglcontext
 from OpenGLContext.gpuupload import UploadThread
 from OpenGLContext.windowsystem.base import WindowSystem
@@ -50,7 +51,7 @@ def uploads(context):
 def _read(buffer_name, count):
     glBindBuffer(GL_ARRAY_BUFFER, buffer_name)
     try:
-        return np.asarray(glGetBufferSubData(GL_ARRAY_BUFFER, 0, count * 4)).view(np.float32).copy()
+        return np.frombuffer(immediate.read_buffer(GL_ARRAY_BUFFER, 0, count * 4), dtype=np.float32).copy()
     finally:
         glBindBuffer(GL_ARRAY_BUFFER, 0)
 

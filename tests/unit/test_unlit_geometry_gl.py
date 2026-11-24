@@ -32,6 +32,7 @@ try:
     import glfw
     import numpy as np
     from OpenGL import GL as gl
+    from OpenGLContext.render.immediate import read_pixels_rgb
     from OpenGLContext import testingcontext
     from OpenGLContext.scenegraph.basenodes import (
         sceneGraph, Coordinate, IndexedLineSet, PointSet, Viewpoint)
@@ -70,7 +71,7 @@ try:
         glfw.poll_events()
         v.OnDraw(force=1)
     width, height = v.getViewPort()
-    pixels = gl.glReadPixels(0, 0, width, height, gl.GL_RGB, gl.GL_UNSIGNED_BYTE)
+    pixels = read_pixels_rgb(0, 0, width, height).tobytes()
     frame = np.frombuffer(pixels, np.uint8).reshape(height, width, 3).astype(int)
     lit = frame.sum(axis=2) > 40
     columns = np.flatnonzero(lit.any(axis=0))

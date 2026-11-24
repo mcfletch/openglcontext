@@ -17,6 +17,7 @@ import os
 import logging
 from typing import TYPE_CHECKING, Any, Optional
 
+from OpenGLContext.passes import shadowcascades
 from OpenGLContext.passes.shadowmap import ShadowMapArray, ShadowMapCube, ShadowMapCubeArray
 from OpenGLContext.passes.shadowcaps import ShadowCapabilities
 from OpenGLContext.passes.disposal import PassResources
@@ -37,10 +38,10 @@ class _CascadeControllerMixin:
     _adaptive_cascades: int = 1     # current effective count (ramps up with headroom)
     _cascade_up_streak: int = 0
     _cascade_cooldown: int = 0      # frames to wait before probing upward again
-    _CASCADE_FPS_UP: float = 90.0   # need to be comfortably above 60 to add a cascade
-    _CASCADE_FPS_DOWN: float = 60.0 # drop a cascade the moment we fall to 60
-    _CASCADE_UP_FRAMES: int = 45    # sustain the headroom ~<1s before ramping up
-    _CASCADE_COOLDOWN: int = 600    # after shedding, don't re-probe for ~10s (no oscillation)
+    _CASCADE_FPS_UP: float = shadowcascades.FPS_UP
+    _CASCADE_FPS_DOWN: float = shadowcascades.FPS_DOWN
+    _CASCADE_UP_FRAMES: int = shadowcascades.UP_FRAMES
+    _CASCADE_COOLDOWN: int = shadowcascades.COOLDOWN
 
     def _vramCascadeCap(self) -> int:
         """Max cascades the GPU's VRAM budget allows (cascades are a premium)."""
@@ -55,6 +56,16 @@ class _CascadeControllerMixin:
         if vram < 6000:
             return min(budget, 2)
         return budget                  # >=6 GB ("lots of VRAM"): full budget
+
+    def _cascadeCeiling(self) -> int:
+        """The most cascades :meth:`_effectiveCascades` can answer: the pinned count, else what the VRAM budget allows"""
+        from OpenGLContext import renderoptions
+        forced = int(renderoptions.number(
+            self, 'shadowCascades',
+            renderoptions.env_number('OPENGLCONTEXT_SHADOW_CASCADES', 0,
+                                     integer=True)))
+        most = self.shader_program.MAX_CASCADES
+        return int(max(1, min(forced or self._vramCascadeCap(), most)))
 
     def _effectiveCascades(self) -> int:
         """Adaptive cascade count: ramp up only with VRAM and fps headroom.
@@ -116,11 +127,14 @@ class _ShadowMapPoolMixin(PassResources):
     # point lights share one cube-array when the driver supports it, else fall
     # back to one cube map per slot.
     _shared_array: Optional[ShadowMapArray] = None
+    #: The layers the shared depth array is allocated with; 0 until the shadow pass says what its lights need.
+    _shadow_layers: int = 0
     _shared_cube_array: Optional[ShadowMapCubeArray] = None
     _maps_cube: Optional[dict[int, ShadowMapCube]] = None
     #: The frame's per-light shadow bindings, built by the shadow pass and
     #: dropped with the maps they refer to.
     _shadow_bindings: Optional[list[dict]] = None
+    _directional_held: Optional[dict[Any, Any]] = None
 
     def disposeResources(self) -> None:
         """Release the shadow maps; see :meth:`disposeShadowMaps`."""
@@ -150,22 +164,35 @@ class _ShadowMapPoolMixin(PassResources):
             except Exception as err:
                 log.debug("cube shadow map cleanup failed: %s", err)
         self._shared_array = None
+        self._shadow_layers = 0
         self._shared_cube_array = None
         self._maps_cube = None
         self._shadow_bindings = None
         # Drop the per-light depth-map reuse cache: its entries key on the
-        # now-freed textures + light identities, so a fresh allocation must
-        # re-render rather than trust a stale hit.
+        # now-freed textures, so a fresh allocation must re-render rather than
+        # reuse a stale hit.
         self._depth_map_cache = None
+        self._directional_held = None
         # Drop the depth grouping cache: it holds render records for the
         # outgoing scene.
         self._depth_grouping_cache = None
 
     # -- map pools ---------------------------------------------------------
     def _array_layers(self) -> int:
-        """Layer count of the shared spot+CSM depth array."""
+        """Layer count of the shared spot+CSM depth array: the layers the casting lights use, else every slot's block"""
         s = self.shader_program
-        return int(s.MAX_SHADOW_LIGHTS * s.MAX_CASCADES)
+        full = int(s.MAX_SHADOW_LIGHTS * s.MAX_CASCADES)
+        return min(self._shadow_layers, full) if self._shadow_layers else full
+
+    def _reserveLayers(self, needed: int) -> None:
+        """Have the shared depth array hold at least ``needed`` layers
+
+        A driver works over every layer of an array sampled after a pass drew into it, so the array holds
+        the layers the casting lights use. It grows when a light that needs more is added, which makes the
+        maps again, and is not made smaller.
+        """
+        if needed > self._shadow_layers:
+            self._shadow_layers = needed
 
     def _shared_map(self) -> ShadowMapArray:
         """The single depth array holding every spot map and CSM cascade.

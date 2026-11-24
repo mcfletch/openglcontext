@@ -14,27 +14,29 @@ a context and caches the choice across frames.
 """
 from __future__ import annotations
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Feature, MatrixStack
+from OpenGLContext.render import immediate, resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace, PolygonMode
+from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
+import functools
+import operator
 import threading
 import weakref
 from types import MappingProxyType
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import Any, NamedTuple, Optional, TYPE_CHECKING
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
 
 from OpenGLContext.scenegraph import nodepath,switch,boundingvolume,lod,lightgrid,billboard,layering
 from OpenGLContext.scenegraph import rendermodes
 from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import bindable
-from OpenGLContext.passes import glstate
+from OpenGLContext.passes import glstate, shapestate
+from OpenGLContext.render import targets as render_targets
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
-from OpenGL.GL import *
-from OpenGL.GL import (
-    glEnable, glDisable, glDisablei, glBlendFunc, glDepthMask, glDepthFunc,
-    glClear, glClearColor, glPolygonMode, glScissor,
-    GL_BLEND, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_LEQUAL, GL_DEPTH_TEST,
-    GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT, GL_FILL, GL_FRONT_AND_BACK,
-    GL_LINE, GL_SCISSOR_TEST,
-)
 from OpenGLContext.arrays import (
     arange, array, asarray, dot, flatnonzero, zeros,
 )
@@ -43,15 +45,18 @@ import numpy
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import lighting, renderoptions
-from OpenGLContext.passes import lightscope
+from OpenGLContext.passes import levelchoice, lightscope
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
+from OpenGLContext.passes.pathanswers import PathAnswers
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
+from OpenGLContext.passes.shapedraw import frame_allows, plan_run
 from OpenGLContext.passes.variantdraw import VariantSelection
+from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
-from vrml import olist
+from vrml import cache, olist
 from vrml.x3d import binding
 from vrml.x3d import nodes as x3dnodes
 from OpenGLContext.scenegraph import shaders
@@ -82,7 +87,7 @@ log = logging.getLogger( __name__ )
 if TYPE_CHECKING:
     from OpenGLContext.multiview.strategy import ViewFrame
     from OpenGLContext.passes.flateffects import Lighting
-    from OpenGLContext.passes.instancing import Batchers
+    from OpenGLContext.passes.instancing import Batchers, Classifier
     from OpenGLContext.passes.uploadbudget import UploadBudget
     from OpenGLContext.passes.renderfailures import RenderFailureLog
     from OpenGLContext.passes.renderstats import RenderStats
@@ -130,7 +135,7 @@ def disable_object_id_blend() -> None:
     simply keep the prior (harmless in the single-attachment case) behaviour.
     """
     try:
-        glDisablei(GL_BLEND, OBJECT_ID_ATTACHMENT)
+        immediate.disable_attachment_blend(OBJECT_ID_ATTACHMENT)
     except Exception as err:
         log.debug("indexed blend disable unavailable: %s", err)
 
@@ -171,6 +176,14 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
                                             rank[material(item[1])], -item[1][1][3][2]))
 
 
+#: The state a frame's opaque shapes are drawn in.
+FRAME_STATE = PipelineState(
+    cull=CullMode.BACK, front_face=FrontFace.CCW, depth=DepthState(True, CompareFunction.LESS))
+#: Transparent shapes write no depth and pass at equal depth; the opaque state after them keeps the equal-depth function.
+TRANSPARENT_DEPTH = DepthState(False, CompareFunction.LESS_EQUAL)
+OPAQUE_DEPTH = DepthState(True, CompareFunction.LESS_EQUAL)
+
+
 class GatheredPaths( NamedTuple ):
     """One frame's answers about every renderable path in the scene.
 
@@ -196,6 +209,190 @@ class GatheredPaths( NamedTuple ):
     bounded: numpy.ndarray
     #: Which paths have anything to put on screen at all.
     drawing: numpy.ndarray
+    #: Which paths draw with a volume that has no extent: one that offers no corners at all.
+    unbounded: numpy.ndarray
+    #: Each path's sort key where it is the same every frame and nothing else is asked of the node to
+    #: place it (:attr:`WalkedPath.fixed`), else None.
+    fixed: list[Any]
+    #: What a stage works out from the table alone, kept with it (:meth:`derive`).
+    derived: dict[Hashable, Any]
+
+    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
+        """What ``make()`` answers for ``key``, worked out once for this table"""
+        held = self.derived
+        if key not in held:
+            held[key] = make()
+        return held[key]
+
+
+class WalkedPath( NamedTuple ):
+    """What the walk of the scene keeps of one path between frames."""
+
+    node: Any
+    #: The path's matrix as the transform cache handed it over: the path has not moved while it is the same object.
+    matrix: Any
+    #: The matrix the node is placed with: ``matrix``, or that placed from the node's own origin.
+    own: Any
+    volume: Any
+    bounded: bool
+    drawing: bool
+    #: Whether the entry is read again from the matrix and the volume alone.
+    kept: bool
+    #: The corners ``volume`` answered, which it answers as the same object until its extent changes.
+    corners: Any
+    #: The node's state (:mod:`OpenGLContext.passes.shapestate`) the entry was made from.
+    state: Any
+    #: The sort key a state holds for the node, where its sort key is that and it has no set of placements;
+    #: :data:`shapestate.BY_VIEW` where the key is made from the node's fields and the view alone; else None.
+    fixed: Any = None
+
+    def unchanged( self ) -> bool:
+        """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
+        if not self.kept or shapestate.state_of( self.node ) is not self.state:
+            return False
+        volume = boundingvolume.getCachedVolume( self.node )
+        if volume is not self.volume:
+            return False
+        if volume is None:
+            return True
+        try:
+            return bool( volume.getPoints() is self.corners )
+        except (AttributeError, boundingvolume.UnboundedObject):
+            return False
+
+
+#: Where vrml's node paths keep the matrix `transformMatrix()` answers (vrml.vrml97.nodepath).
+_MATRIX_KEY = ('matrix', True, True, True)
+
+
+def matrixHolder( path: Any ) -> Any:
+    """The cache holder of ``path``'s world matrix, whose ``data`` is the matrix while it is current
+
+    The holder is cleared when a transform above the path changes, so the matrix
+    the path answers is the one it answered before while ``holder.data`` is it.
+    """
+    found = cache.CACHE.get( id( path ) )  # noqa: OGC131 vrml's cache is keyed by id and the caller holds the path
+    return None if found is None else found.get( _MATRIX_KEY )
+
+
+#: Sets of records :meth:`FlatPass.renderSet` keeps: the views of a frame, a mirror's each. Together they keep at
+#: most :data:`RECORD_MEMO_ROWS` records, so a camera moving over a large scene holds the sets of a frame or two.
+RECORD_MEMOS = 6
+RECORD_MEMO_ROWS = 20000
+
+
+def _make_room( memos: dict[Any, Any], walk_of: Callable[[Any], Any], rows_of: Callable[[Any], int],
+                gathered: GatheredPaths, incoming: int ) -> None:
+    """Drop from ``memos``, oldest first, what a set of ``incoming`` records made from ``gathered`` has no room beside
+
+    Everything made from another walk goes, and then the oldest until fewer than :data:`RECORD_MEMOS` sets are
+    held and they and the incoming set hold at most :data:`RECORD_MEMO_ROWS` records.
+    """
+    for stale in [key for key, held in memos.items() if walk_of( held ) is not gathered]:
+        del memos[stale]
+    while memos and (len( memos ) >= RECORD_MEMOS
+                     or sum( rows_of( held ) for held in memos.values() ) + incoming > RECORD_MEMO_ROWS):
+        del memos[next( iter( memos ) )]
+
+
+class _Layout( NamedTuple ):
+    """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
+
+    gathered: GatheredPaths
+    #: The frame's layer mask, projection and viewport, which the keys were made under.
+    inputs: tuple[Any, ...]
+    #: The walk's rows the frustum kept.
+    keep: Any
+    placed: list[int]
+    keys: list[Any]
+    columns: list[list[Any]]
+    #: The order the records were sorted into, or None where they were in order.
+    order: Optional[list[int]]
+    #: The records' walk rows and whether each is blended, in record order.
+    rows: Any
+    blended: Any
+    unbounded: bool
+    seen: dict[int, Any]
+
+
+class _Ordered( list ):
+    """``(position, record)`` pairs of a record set in drawing order, with the positions as an array"""
+
+    __slots__ = ('positions',)
+    positions: Any
+
+
+class RenderSet( list ):
+    """The records :meth:`FlatPass.renderSet` answers, with what the walk knew about their volumes
+
+    The same set is answered again while the walk, the view and the frustum are the ones it was
+    made for, so what a stage works out from the records alone is kept on it (:meth:`derive`)
+    and lasts exactly as long as they do.
+    """
+
+    __slots__ = ('blended', 'depths', 'derived', 'rows', 'stack', 'unbounded', 'walked')
+
+    def __init__( self ) -> None:
+        super().__init__()
+        #: Whether a record's volume has no extent, so the projection cannot be trimmed to the records.
+        self.unbounded = False
+        self.derived: dict[Hashable, Any] = {}
+        #: The walk the records were made from, and each record's row in it, whether its key says it is
+        #: blended, and how far in front of the eye its origin is placed (the modelview's ``[3][2]``).
+        self.walked: Optional[GatheredPaths] = None
+        self.rows: Any = None
+        self.blended: Any = None
+        self.depths: Any = None
+        #: Every record's modelview as one ``(N,4,4)`` float32 array, row ``i`` the matrix of record ``i``.
+        self.stack: Any = None
+
+    def derive( self, key: Hashable, make: Callable[[], Any] ) -> Any:
+        """What ``make()`` answers for ``key``, worked out once for these records"""
+        held = self.derived
+        if key not in held:
+            held[key] = make()
+        return held[key]
+
+
+class WalkMemo:
+    """The walk of the scene one frame made, kept for the frames that follow
+
+    A scene that is not being edited has the same paths in the same places
+    from frame to frame. The walk is made again for a path whose matrix, volume
+    or shape state is not what it was, and every other path keeps its entry
+    (:class:`WalkedPath`) and its rows of the frame's arrays. The table the
+    walk answers is the one before while no path changed.
+    """
+
+    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'raws', 'result', 'volatile')
+
+    def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
+        self.paths = list( paths )
+        self.nodes = [path[-1] for path in paths]
+        self.entries: list[Optional[WalkedPath]] = [None] * len( self.paths )
+        self.points = points
+        self.matrices = matrices
+        self.result: Optional[GatheredPaths] = None
+        #: :func:`shapestate.generation` before the walk that made :attr:`result`: while it is the
+        #: same, no shape's state or volume has been cleared since.
+        self.generation = -1
+        #: Each path's matrix holder, and the matrix the entry was made from, so that a path
+        #: that has not moved is told by an identity comparison of two lists.
+        self.holders: list[Any] = [None] * len( self.paths )
+        self.raws: list[Any] = [None] * len( self.paths )
+        #: The paths whose entry is made again every frame (:attr:`WalkedPath.kept` is false).
+        self.volatile: list[int] = list( range( len( self.paths ) ) )
+
+    def moved( self ) -> list[int]:
+        """The paths whose matrix is not the one their entry was made from"""
+        return [index for index, (holder, raw) in enumerate( zip( self.holders, self.raws ) )
+                if holder is None or holder.data is not raw]
+
+    def fits( self, paths: Sequence[Any], points: Any, matrices: Any ) -> bool:
+        """Whether the walk was made over these paths, into these arrays"""
+        held = self.paths
+        return (self.points is points and self.matrices is matrices and len( held ) == len( paths )
+                and all( map( operator.is_, held, paths ) ))
 
 
 class SGObserver( object ):
@@ -219,21 +416,28 @@ class SGObserver( object ):
     #: The ``(N,8,4)`` array :meth:`_boundingArrays` stacks corners into, kept
     #: so a frame allocates nothing for a scene whose size has not changed.
     _pointsBuffer: Optional[Any] = None
+    #: The walk of the last frame, kept while its paths are the ones walked: :class:`WalkMemo`.
+    _walk: Optional['WalkMemo'] = None
+    #: The last few records :meth:`renderSet` made, by the view, frustum and mask they were made for: the walk
+    #: they were made from, the records and the placements the frustum kept. A frame draws several views.
+    _recordMemo: Optional[dict[tuple[Any, ...], tuple[GatheredPaths, 'RenderSet', dict[int, Any]]]] = None
+
+    #: What the last record set of each view was made of besides its modelviews, by the mask, projection and viewport
+    #: of the view, for the next frame whose frustum keeps the same paths of the same walk.
+    _layoutMemo: Optional[dict[tuple[Any, ...], '_Layout']] = None
+
+    #: What the last opaque orders were worked out from, besides the depths: the walk, the records' rows and blended
+    #: flags, the skipped records and the program order. One for each of the last :data:`RECORD_MEMOS` record sets.
+    _orderMemo: Optional[list[tuple[Any, ...]]] = None
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
-    #: Each path whose geometry is drawn from an origin of its own, by
-    #: ``id`` of the path: (the path, its world matrix as the transform cache
-    #: handed it over, the origin, the matrix placing the geometry). The path
-    #: is held, so its ``id`` is not reused while the entry is kept.
-    _placings: Optional[dict[int, tuple[Any, Any, Any, Any]]] = None
+    #: Each path whose geometry is drawn from an origin of its own: (its world
+    #: matrix as the transform cache handed it over, the origin, the matrix
+    #: placing the geometry). An entry goes when its path is freed.
+    _placings: Optional[PathAnswers[tuple[Any, Any, Any]]] = None
     #: The frame being drawn, from :meth:`drawingFrame`; None between frames.
     frameState: Optional[FrameState] = None
-    #: What the last :meth:`chooseLevels` chose for: the path generation, the
-    #: level-of-detail fields' generation, the nodes' world matrices as the
-    #: transform cache handed them over, and the cameras. A frame matching all
-    #: four is choosing again what it chose last time.
-    _levelChoice: Optional[tuple[tuple[int, int], list[Any], bytes]] = None
     #: Which copies of each declared set this gather's frustum kept, by ``id``
     #: of the record's path. Belongs to the gather rather than to the shapes: a
     #: depth pass culling against a light must not read the camera's answer.
@@ -396,6 +600,13 @@ class SGObserver( object ):
 
         Sent from whichever thread replaced them (an Inline's from the loader
         pool), so the walk waits for :meth:`walkPending` on the render thread.
+
+        The other handlers that change the path tables (:meth:`onChildAdd`,
+        :meth:`onChildRemove`, :meth:`onSwitchChange`, :meth:`onVisibleChange`)
+        run on the thread that set the field. A scene that is being drawn is
+        changed on the render thread, as the render queue and the physics
+        thread's updates do, and an Inline's read is the one loader that
+        changes it from another thread.
         """
         with self._pendingLock:
             self._pendingWalks.add( sender )
@@ -413,15 +624,24 @@ class SGObserver( object ):
         if pending:
             self.purge()
     def onChildAdd( self, sender: Any, value: Any ) -> None:
-        """Sender has a new child named value"""
-        if hasattr( sender, 'renderedChildren' ):
-            children = sender.renderedChildren()
-            if value in children:
-                for path in list( self.nodePaths.get( sender, () ) ):
+        """Sender has a new child named value
+
+        Every pass is told of every node's new children, whichever scene the
+        node is in; one that holds no path to `sender` leaves it alone, since
+        asking it for its rendered children can build what a node of another
+        scene, still being read, is not ready to answer.
+        """
+        paths = list( self.nodePaths.get( sender, () ) )
+        if paths and hasattr( sender, 'renderedChildren' ):
+            if value in sender.renderedChildren():
+                for path in paths:
                     self.integrate( value, path )
     def onChildRemove( self, sender: Any, value: Any ) -> None:
-        """Invalidate all paths where sender has value as its child IFF child no longer in renderedChildren"""
-        if hasattr( sender, 'renderedChildren' ):
+        """Invalidate all paths where sender has value as its child IFF child no longer in renderedChildren
+
+        A sender this pass holds no path to is left alone, as in :meth:`onChildAdd`.
+        """
+        if self.nodePaths.get( sender ) and hasattr( sender, 'renderedChildren' ):
             children = sender.renderedChildren()
             if value not in children:
                 for path in self.nodePaths.get( sender, () ):
@@ -498,7 +718,7 @@ def get_inv_modelproj( shader: Any, mode: Any ) -> Any:
 
 def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any],
                          events: dict[Any, Any], *,
-                         id_shift: int, read_format: int,
+                         id_shift: int, read_alpha: bool,
                          setup_fixed_function: bool,
                          require_pick_enabled: bool,
                          missed: Optional[list[Any]] = None) -> None:
@@ -516,11 +736,11 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     fallback; the modern path is ``SelectionMixin`` (MRT).
     """
     self = pass_obj
-    glClearColor(0, 0, 0, 0)
-    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT)
+    compat = self.compat
+    render_targets.clear(color=(0, 0, 0, 0), depth=1.0)
     if setup_fixed_function:
-        glDisable(GL_LIGHTING)
-        glEnable(GL_COLOR_MATERIAL)
+        compat.disable(Feature.LIGHTING)
+        compat.enable(Feature.COLOR_MATERIAL)
 
     self.visible = False
     self.transparent = False
@@ -551,30 +771,29 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
     cd = mode.context.contextDefinition
     debug_selection = cd.debugSelection and (cd.pickEnabled or not require_pick_enabled)
     if not debug_selection:
-        glScissor(min_x, min_y, int(max_x) - min_x, int(max_y) - min_y)
-        glEnable(GL_SCISSOR_TEST)
+        render_state.set_scissor((min_x, min_y, int(max_x) - min_x, int(max_y) - min_y))
 
-    glMatrixMode(GL_MODELVIEW)
+    compat.matrix_mode(MatrixStack.MODELVIEW)
     try:
         id_holder = array([0, 0, 0, 0], 'B')
         id_setter = id_holder.view('<I')
         for index, (_key, mvmatrix, _tmatrix, _bvolume, path, node) in enumerate(toRender):
             color_id = (index + 1) << id_shift
             id_setter[0] = color_id
-            glColor4ubv(id_holder)
+            compat.set_color_bytes(id_holder)
             self.matrix = mvmatrix
             self.renderPath = path
-            glstate.load_matrix(mvmatrix)
+            compat.load_matrix(mvmatrix)
             node.Render(mode=self)
             id_map[color_id] = path
-        pixel = array([0, 0, 0, 0], 'B')
         depth_pixel = array([[0]], 'f')
         for point, event_set in pick_points.items():
             px, py = int(point[0]), int(point[1])
-            glReadPixels(px, py, 1, 1, read_format, GL_UNSIGNED_BYTE, pixel)
-            lpixel = int(pixel.view('<I')[0])
+            texel = render_targets.window_target().read_color(px, py, 1, 1)
+            # A pick drawn without alpha has no fourth byte: it is not what the id packed.
+            lpixel = int(numpy.ascontiguousarray(texel).view('<u4')[0, 0, 0]) & (0xFFFFFFFF if read_alpha else 0xFFFFFF)
             paths = id_map.get(lpixel, [])
-            glReadPixels(px, py, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, depth_pixel)
+            depth_pixel[0][0] = render_targets.window_target().read_depth(px, py)[0, 0]
             for event in event_set:
                 if missed is not None and not paths:
                     missed.append(event)
@@ -583,10 +802,10 @@ def _color_select_render(pass_obj: 'FlatPass', mode: Any, toRender: Sequence[Any
                     mode, event, [paths], point[0], point[1], depth_pixel[0][0],
                     matrix, self.projection, self.viewport, layer=layer)
     finally:
-        glColor4f(1.0, 1.0, 1.0, 1.0)
-        glDisable(GL_COLOR_MATERIAL)
-        glEnable(GL_LIGHTING)
-        glDisable(GL_SCISSOR_TEST)
+        compat.set_color(1.0, 1.0, 1.0, 1.0)
+        compat.disable(Feature.COLOR_MATERIAL)
+        compat.enable(Feature.LIGHTING)
+        render_state.set_scissor(None)
 
 
 def presentFrame( context: Any ) -> Any:
@@ -669,6 +888,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     #: See OpenGLContext.passes.renderfailures.
     _failures: Optional['RenderFailureLog'] = None
 
+    _pipeline: Any = None
+
+    @property
+    def pipeline(self) -> Any:
+        """The pipeline state cache of the context this pass draws in; see :mod:`OpenGLContext.render.state`."""
+        held = self._pipeline
+        return held if held is not None else render_state.cache()
+
+    @pipeline.setter
+    def pipeline(self, cache: Any) -> None:
+        self._pipeline = cache
+
     @property
     def stats(self) -> 'RenderStats':
         """This pass's frame counts, made on first use and then reused.
@@ -718,7 +949,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         leaves them bound, and the next shape's matrices would be set at the
         lit program's uniform locations on the wrong program.
         """
-        glBindVertexArray(0)
+        resources.unbind_vertex_array()
         shader.use(lit=True)
 
     def reportFailures(self) -> None:
@@ -972,21 +1203,36 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 background.Render(mode=self, clear=True)
         else:
             # Default VRML background is black
-            glClearColor(0.0, 0.0, 0.0, 1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
+
+    def classifier(self) -> Classifier:
+        """The function that answers a shape's ``(key, instanceable)`` for an instance grouping.
+
+        The answer is the pass's own :meth:`_instanceKey` and :meth:`_instanceable`, kept on the
+        shape's state (:mod:`OpenGLContext.passes.shapestate`) under this class of pass and the
+        content-collapse setting it was asked with, so a shape no field has touched is asked once.
+        """
+        from OpenGLContext.passes.instancing import instance_collapse_is_enabled  # noqa: PLC0415 kept with its use
+        kind = (type(self), instance_collapse_is_enabled())
+
+        def compute(shape: Any) -> tuple[Any, bool]:
+            key = self._instanceKey(shape)
+            return key, key is not None and bool(self._instanceable(shape))
+
+        def classify(shape: Any) -> tuple[Any, bool]:
+            if shapestate.has_state(shape):
+                return shapestate.state_of(shape).batched(kind, shape, compute)
+            return compute(shape)
+        return classify
+
+    def batchers(self) -> Batchers:
+        """The ``(key, instanceable)`` functions of :meth:`classifier`, for a grouping made from two"""
+        classify = self.classifier()
+        return (lambda shape: classify(shape)[0]), (lambda shape: classify(shape)[1])
 
     def batchingFunctions(self) -> Batchers:
-        """The ``(key, instanceable)`` functions an instance grouping is made with.
-
-        A pass that remembers them per shape (the PBR pass's ``batchers``)
-        offers those; otherwise the pass's own ``_instanceKey`` and
-        ``_instanceable``.
-        """
-        batchers = getattr(self, 'batchers', None)
-        if batchers is not None:
-            functions: Batchers = batchers()
-            return functions
-        return self._instanceKey, self._instanceable
+        """The ``(key, instanceable)`` functions an instance grouping is made with"""
+        return self.batchers()
 
     def renderDepthPrepass(self, records: Sequence[Any]) -> int:
         """Write the depth of the opaque records ahead of the lit draws; the count drawn
@@ -1025,14 +1271,43 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # reject occluded fragments before the (expensive) PBR fragment shader
         # runs -- this cuts overdraw cost, which dominates at high resolution.
         # The original toRender index is kept as the stable picking object id.
-        opaque: list[tuple[Optional[int], Any]] = [(i, rec) for i, rec in enumerate(toRender)
-                  if not rec[0][0] and not (skip and i in skip)]
         selection = VariantSelection.for_pass(self, shader, id_map is not None)
         instancing = bool(getattr(self, 'instancing_enabled', False))
         # An instanced group is drawn by the program its members need together, so
         # the shapes batching leaves alone are ordered by program once it is done.
-        opaque = opaqueDrawOrder(
-            opaque, selection.program_key if selection and not instancing else None)
+        program = selection.program_key if selection and not instancing else None
+
+        def ordering() -> tuple[list[tuple[Optional[int], Any]], list[tuple], Any]:
+            # The original toRender index is kept as the stable picking object id.
+            pairs = None
+            if program is None or selection is not None:
+                pairs = self._orderedByColumns( toRender, skip, None if program is None else selection )
+            if pairs is None:
+                pairs = opaqueDrawOrder(
+                    [(i, rec) for i, rec in enumerate(toRender) if not rec[0][0] and not (skip and i in skip)],
+                    program)
+            records = [rec for _i, rec in pairs]
+            if not instancing:
+                return pairs, records, None
+            stack = toRender.stack if isinstance(toRender, RenderSet) else None
+            if stack is not None:
+                found = getattr( pairs, 'positions', None )
+                stack = stack[[at for at, _rec in pairs] if found is None else found]
+            return pairs, records, ([rec[5] for rec in records],
+                                    winding_signs(stack if stack is not None else [rec[1] for rec in records]),
+                                    stack)
+        if program is None:
+            # The same records are ordered and grouped the same way: what orders them is their
+            # states, and what groups them is their shapes and the winding of their matrices.
+            opaque, opaque_records, prepared = shapestate.derived(
+                toRender, ('opaque', frozenset(skip) if skip else None), ordering)
+        else:
+            # What orders them is as above and the lit program each is drawn with.
+            assert selection is not None  # a program key comes from the selection
+            opaque, opaque_records, prepared, seen = shapestate.derived(
+                toRender, ('opaque-by-program', frozenset(skip) if skip else None, selection.order_key()),
+                lambda: (*ordering(), selection.needs_seen()))
+            selection.note(seen)
 
         prog = shader.program
 
@@ -1048,27 +1323,30 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # so it draws reading no reflection.
         self.clearPlanarReflection()
         if getattr(self, 'instancing_enabled', False):
-            from OpenGLContext.passes.instancing import GroupingBackoff, build_instance_groups
+            from OpenGLContext.passes.instancing import GroupingBackoff, GroupMemo, build_instance_groups
             backoff = self.__dict__.get('_groupingBackoff')
             if backoff is None:
                 backoff = self.__dict__['_groupingBackoff'] = GroupingBackoff()
+            memo = self.__dict__.get('_groupMemo')
+            if memo is None:
+                memo = self.__dict__['_groupMemo'] = GroupMemo()
             if backoff.due():
-                key, instanceable = self.batchingFunctions()
                 # One draw has one light mask, so records the scoped lights reach
                 # differently are batched apart, and a clipped record is drawn
                 # by itself.
                 scopes = self.lightScopes
                 groups, single_recs = build_instance_groups(
-                    [rec for (_i, rec) in opaque],
+                    opaque_records,
                     min_instances=self.instanceMinimum(),
-                    key=key,
-                    instanceable=instanceable,
+                    classify=self.classifier(),
                     apart=(lambda record: (scopes.mask(record[4]), self.clipApart(record)))
                     if scopes or self.clipPlanes else None,
+                    memo=memo,
+                    prepared=prepared,
                 )
                 backoff.found(bool(groups))
             else:
-                groups, single_recs = [], [rec for (_i, rec) in opaque]
+                groups, single_recs = [], list(opaque_records)
             # Batching puts what it leaves alone first; a shape with its own
             # blend or depth state is still drawn after the others.
             singles = sorted(((None, rec) for rec in single_recs),
@@ -1110,11 +1388,49 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         begin = getattr(shader, 'beginDrawQueue', None)
         if begin is not None:
             begin()
+        # The shapes' matrices are worked out together, and each draw reads its row.
+        install = getattr(shader, 'set_draw_records', None)
+        if install is not None:
+            install([record[1] for _obj_index, record in singles])
+        records = getattr(shader, '_draw_records', None) if install is not None else None
+        planned = (plan_run(self, shader, singles, selection, records)
+                   if records is not None and frame_allows(self, shader, id_map) else None)
+        # The first shape drawn by each program is set up as any shape is, which leaves the program holding what a
+        # frame with nothing to say per shape needs of it; the shapes after it are drawn from their records.
+        settled: set[Any] = set()
+        replaying = False
+        planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
+        mirrored = bool(getattr(self, 'mirroredDraw', False))
+        reflecting = bool(self._reflection_lookups)
         try:
-            for _obj_index, record in singles:
+            for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                if planned is not None and (found := planned[index]) is not None:
+                    try:
+                        if selection is not None:
+                            prog = selection.select(found.variant)
+                        if prog not in settled:
+                            settled.add(prog)
+                            shader.set_matrices(mvmatrix, self.projection, program=prog)
+                            self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
+                            self.applyZones(shader, path, tmatrix, bvolume, prog)
+                            self.applyPlanarReflection(shader, record, prog)
+                        elif reflecting:
+                            # A mirror drawn since left its reflection set, which a shape that is not one reads none of.
+                            self.applyPlanarReflection(shader, record, prog)
+                        planner.draw_planned(found, index, mirrored, self)
+                        replaying = True
+                    except Exception as err:
+                        planner.end_planned()
+                        replaying = False
+                        self.renderFailed('opaque', node, err)
+                        self.recoverFromFailedDraw(shader)
+                    continue
+                if replaying:
+                    planner.end_planned()
+                    replaying = False
                 if selection is not None:
                     prog = selection.select(selection.variant_of(node))
 
@@ -1147,9 +1463,13 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 finally:
                     self._restoreShapeId(masked)
         finally:
+            if replaying:
+                planner.end_planned()
             end_queue = getattr(shader, 'endDrawQueue', None)
             if end_queue is not None:
                 end_queue()
+            if install is not None:
+                shader.clear_draw_records()
             if selection is not None:
                 selection.finish()
 
@@ -1183,7 +1503,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         assert shader is not None  # shader passes only run with a program bound
         shader._pick_active = id_map is not None
         shader.use(lit=True)
-        glEnable(GL_BLEND)
+        pipeline = self.pipeline
+        pipeline.set_blend(BLEND_ALPHA)
         if id_map is not None:
             disable_object_id_blend()   # don't blend the picking id
         # Straight (non-premultiplied) alpha src-over: src*srcA + dst*(1-srcA).
@@ -1191,51 +1512,87 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # PBR fragment shaders emit alpha as opacity, as the fixed-function
         # Material does (renderTransparent below uses the same factors).
         # tests/unit/test_transparent_blend.py holds both profiles to it.
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDepthMask(0)
-        glDepthFunc(GL_LEQUAL)
+        pipeline.set_depth(TRANSPARENT_DEPTH)
         prog = shader.program
 
         self.refreshZones([record for _obj_index, record in transparent])
 
         def draw_all(records: list, ids: Optional[dict]) -> None:
-            for _obj_index, record in records:
-                _key, mvmatrix, tmatrix, bvolume, path, node = record
-                self.matrix = mvmatrix
-                self.renderPath = path
+            # The run's matrices are worked out together and each draw reads its row.
+            install = getattr(shader, 'set_draw_records', None)
+            if install is not None:
+                install([record[1] for _obj_index, record in records])
+            try:
+                draw_each(records, ids)
+            finally:
+                if install is not None:
+                    shader.clear_draw_records()
 
-                # Set matrices for this object (pass program to avoid a
-                # per-draw glGetIntegerv round-trip).
-                shader.set_matrices(mvmatrix, self.projection, program=prog)
+        def draw_each(records: list, ids: Optional[dict]) -> None:
+            # Shapes whose geometry draws itself are drawn from their records where the frame allows it.
+            drawn = getattr(shader, '_draw_records', None)
+            planned = (plan_run(self, shader, records, None, drawn, own_only=True)
+                       if drawn is not None and frame_allows(self, shader, ids) else None)
+            replaying = False
+            planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
+            try:
+                for index, (_obj_index, record) in enumerate(records):
+                    _key, mvmatrix, tmatrix, bvolume, path, node = record
+                    self.matrix = mvmatrix
+                    self.renderPath = path
+                    if planned is not None and (found := planned[index]) is not None:
+                        try:
+                            planner.draw_planned(found, index, bool(getattr(self, 'mirroredDraw', False)), self)
+                            replaying = True
+                        except Exception as err:
+                            planner.end_planned()
+                            replaying = False
+                            self.renderFailed('transparent', node, err)
+                            self.recoverFromFailedDraw(shader)
+                        continue
+                    if replaying:
+                        planner.end_planned()
+                        replaying = False
+                    draw_one(record, ids)
+            finally:
+                if replaying:
+                    planner.end_planned()
 
-                # Set object ID for MRT selection buffer (stable per-path id),
-                # or mask it for a non-pickable shape.
-                masked = self._writeShapeId(shader, path, node, prog, ids)
-                self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
-                self.applyZones(shader, path, tmatrix, bvolume, prog)
-                self.applyPlanarReflection(shader, record, prog)
+        def draw_one(record: Any, ids: Optional[dict]) -> None:
+            _key, mvmatrix, tmatrix, bvolume, path, node = record
 
-                try:
-                    node.RenderTransparent(mode=self)
-                    if debugFrustum and bvolume:
-                        bvolume.debugRender()
-                except Exception as err:
-                    self.renderFailed('transparent', node, err)
-                    self.recoverFromFailedDraw(shader)
-                finally:
-                    self._restoreShapeId(masked)
+            # Set matrices for this object (pass program to avoid a
+            # per-draw glGetIntegerv round-trip).
+            shader.set_matrices(mvmatrix, self.projection, program=prog)
+
+            # Set object ID for MRT selection buffer (stable per-path id),
+            # or mask it for a non-pickable shape.
+            masked = self._writeShapeId(shader, path, node, prog, ids)
+            self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
+            self.applyZones(shader, path, tmatrix, bvolume, prog)
+            self.applyPlanarReflection(shader, record, prog)
+
+            try:
+                node.RenderTransparent(mode=self)
+                if debugFrustum and bvolume:
+                    bvolume.debugRender()
+            except Exception as err:
+                self.renderFailed('transparent', node, err)
+                self.recoverFromFailedDraw(shader)
+            finally:
+                self._restoreShapeId(masked)
         try:
             for weighted, records in self._weightingRuns(transparent):
                 targets = self._beginOrderIndependent(shader) if weighted else None
                 if targets is None:
                     # The colours alone: the ids are drawn below, nearest first
                     if id_map is not None:
-                        glColorMaski( OBJECT_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE )
+                        pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
                     try:
                         draw_all(records, None)
                     finally:
                         if id_map is not None:
-                            glColorMaski( OBJECT_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE )
+                            pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
                 else:
                     try:
                         draw_all(records, None)
@@ -1246,20 +1603,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 # which a pick reads its shape and its point from: drawn again
                 # with the colour attachment masked and depth written.
                 disable_object_id_blend()
-                glColorMaski(0, False, False, False, False)
-                glDepthMask(1)
+                pipeline.set_color_mask(ColorMask.NONE, 0)
+                pipeline.set_depth_write(True)
                 try:
                     draw_all(transparent, id_map)
                 finally:
-                    glColorMaski(0, True, True, True, True)
-                    glDepthMask(0)
+                    pipeline.set_color_mask(ColorMask.ALL, 0)
+                    pipeline.set_depth_write(False)
         finally:
             self.transparent = False
             shader.unuse()
-            glDisable(GL_BLEND)
-            glDepthMask(1)
-            glDepthFunc(GL_LEQUAL)
-            glEnable(GL_DEPTH_TEST)
+            pipeline.set_blend(None)
+            pipeline.set_depth(OPAQUE_DEPTH)
 
     INTERESTING_TYPES = [
         nodetypes.Rendering,
@@ -1332,15 +1687,24 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         paid for only where there is baked light to look up -- and skipped
         again for a surface that brought its own lightmap, which is most of a
         baked world by count.  The shader would ignore the sample for those
-        anyway; taking it would still cost a lookup per surface per frame.
+        anyway; taking it would still cost a lookup per surface per frame, and the grid
+        light of the surface before is cleared from the program.
         """
         grid = self._lightGrid
-        if grid is None or self._carriesLightmap(node):
+        if grid is None:
             return
         apply = getattr(shader, 'set_light_grid', None)
         if apply is None:
             return
+        live = self.__dict__.setdefault('_gridLive', set())
+        if self._carriesLightmap(node):
+            if program in live:
+                # The sample of the draw before is still set, and a lightmap with no picture yet is not bound for the shader to prefer.
+                apply(program=program)
+                live.discard(program)
+            return
         apply(*grid.sample(self.objectCentre(tmatrix, bvolume)), program=program)
+        live.add(program)
 
     @staticmethod
     def _carriesLightmap(shape: Any) -> bool:
@@ -1476,8 +1840,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         shader.set_oit(False)
         targets.compose()
         shader.use(lit=True)
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        self.pipeline.set_blend(BLEND_ALPHA)
 
     def frameShading( self ) -> str:
         """The shading this pass draws its scene with
@@ -1488,7 +1851,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         from OpenGLContext.passes import shading  # noqa: PLC0415 contextdefinition imports it first
         return shading.frame_shading( self, getattr( self, 'scene', None ) )
 
-    def polygonMode( self, frame: 'ViewFrame' ) -> Optional[int]:
+    def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]:
         """``GL_POINT`` or ``GL_LINE`` where ``frame``'s geometry is drawn as points or lines
 
         A view styled wireframe (:class:`OpenGLContext.multiview.views.ViewStyle`)
@@ -1497,7 +1860,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         from OpenGLContext.passes import shading  # noqa: PLC0415 contextdefinition imports it first
         if frame.view.style.wireframe:
-            return GL_LINE
+            return PolygonMode.LINE
         return shading.polygon_mode( self.frameShading() )
 
     def x3dLighting( self ) -> bool:
@@ -1585,13 +1948,13 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if self._shapePickable( node ):
             shader.set_object_id( self._objectIdFor( path ), program=prog )
             return False
-        glColorMaski( OBJECT_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE )
+        self.pipeline.set_color_mask(ColorMask.NONE, OBJECT_ID_ATTACHMENT)
         return True
 
     def _restoreShapeId( self, masked: bool ) -> None:
         """Re-enable writes to the id attachment after a masked (non-pickable) draw."""
         if masked:
-            glColorMaski( OBJECT_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE )
+            self.pipeline.set_color_mask(ColorMask.ALL, OBJECT_ID_ATTACHMENT)
 
     def _objectIdFor( self, path: Any ) -> int:
         """Return this path's stable object-id, allocating on first sight.
@@ -1702,40 +2065,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         Each viewer costs one product of the stacked world matrices and two
         array expressions, as a single camera does.
         """
-        paths = self.paths.get( lod.Levelled, () )
-        if not paths or not viewers:
-            return
-        placed = []
-        for path in paths:
-            try:
-                placed.append( (path[-1], path.transformMatrix()) )
-            except Exception as err:
-                self._levelFailed( path[-1], err )
-        if not placed:
-            return
-        own = [ world for _node, world in placed ]
-        if self._levelsAlreadyChosen( viewers, own ):
-            return
-        worlds = asarray( own, 'd' )
-        centres = [ node.distanceCentre() for node, _world in placed ]
-        answers: list[list[tuple[float, float, float]]] = [ [] for _ in placed ]
-        for viewer in viewers:
-            modelviews = worlds @ asarray( viewer.modelview, 'd' )
-            distances = lod.viewer_distances( centres, modelviews )
-            scales = lod.uniform_scales( modelviews )
-            tangents = viewer.tangents( distances )
-            for index, (distance, scale, tangent) in enumerate(
-                    zip( distances, scales, tangents ) ):
-                answers[index].append( ( float(distance), float(scale), float(tangent) ) )
-        for (node, _world), asked in zip( placed, answers ):
-            try:
-                if len( asked ) == 1:
-                    node.selectAt( *asked[0] )
-                else:
-                    node.show( lod.finest(
-                        [ node.levelAt( *numbers ) for numbers in asked ] ) )
-            except Exception as err:
-                self._levelFailed( node, err )
+        self.levels.choose( self.paths.get( lod.Levelled, () ), viewers, self._pathGeneration )
 
     def faceBillboards( self, modelview: Any ) -> None:
         """Turn every Billboard toward the camera whose modelview is ``modelview``
@@ -1754,56 +2084,15 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     #: What turns the Billboards, holding what each was last turned for.
     _facing: Optional[billboard.Facing] = None
 
-    #: The level-of-detail nodes already reported as unable to choose a level.
-    _levelsFailed: Optional['weakref.WeakSet[Any]'] = None
+    #: What chooses the level of each LOD node of a frame, made when the first is chosen.
+    _levels: Optional[levelchoice.LevelChoice] = None
 
-    def _levelFailed( self, node: Any, err: Exception ) -> None:
-        """Report a node that could not choose its level, once for that node.
-
-        It is asked again every frame, and fails the same way every frame.
-        """
-        failed = self._levelsFailed
-        if failed is None:
-            failed = self._levelsFailed = weakref.WeakSet()
-        try:
-            if node in failed:
-                return
-            failed.add( node )
-        except TypeError:
-            pass                    # a node that cannot be referred to weakly
-        log.warning( 'could not place an LOD node: %s', err )
-
-    def _levelsAlreadyChosen( self, viewers: Sequence['lod.Viewer'],
-                              own: list[Any] ) -> bool:
-        """Whether this frame's levels are the ones already chosen.
-
-        Nothing moved, no camera did either and no field deciding a level was
-        set (:func:`~OpenGLContext.scenegraph.lod.level_generation`), so every
-        node would work out the coverage it worked out last frame and announce
-        no change. How
-        often that holds is the application's business; asking costs one
-        identity comparison per node, because the scenegraph's transform cache
-        hands back the same matrix object while a node is unmoved.
-
-        The matrices themselves are kept rather than their ``id()`` values: a freed
-        matrix's address can be handed to the one that replaced it, and a
-        comparison against an address nothing holds would then read a move as a
-        stillness. Holding them also costs one frame of four-by-fours.
-        """
-        previous = self._levelChoice
-        generations = ( self._pathGeneration, lod.level_generation() )
-        camera = b''.join(
-            asarray( viewer.modelview, 'f' ).tobytes()
-            + array( (viewer.tangent, float(viewer.orthographic)), 'd' ).tobytes()
-            for viewer in viewers )
-        if ( previous is not None
-             and previous[0] == generations
-             and previous[2] == camera
-             and len(previous[1]) == len(own)
-             and all( a is b for a, b in zip( previous[1], own ) ) ):
-            return True
-        self._levelChoice = ( generations, own, camera )
-        return False
+    @property
+    def levels( self ) -> levelchoice.LevelChoice:
+        """The pass's level choice, which holds what the last frame's was made from."""
+        if self._levels is None:
+            self._levels = levelchoice.LevelChoice()
+        return self._levels
 
     def fieldOfView( self ) -> Optional[float]:
         """The viewer's vertical field of view in degrees, where it has one.
@@ -1816,6 +2105,89 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if platform is None:
             return None
         return float( platform().frustum[0] )
+
+    def _orderedByColumns( self, toRender: Any, skip: Optional[set],
+                           selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
+        """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where they cannot say
+
+        The walk holds each shape's appearance group, the parts of the lit program it needs and whether its
+        appearance sets its own blend or depth state; a record set holds each record's row in the walk and its
+        depth. The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
+        with a ``selection`` the shapes of one lit program together in the order their first shape comes, a
+        group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
+        """
+        walked = getattr( toRender, 'walked', None )
+        if walked is None or not shapestate.all_shapes( toRender ):
+            return None
+        looks = walked.derive( 'looks', functools.partial( self._looksOf, walked ) )
+        if looks is None:
+            return None
+        group, moded, needs_id, needs_list = looks
+        # A selection that does not say what its variants were made under is asked again.
+        keyed = selection is None or hasattr( selection, 'order_key' )
+        stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
+        held = None
+        if keyed and self._orderMemo is not None:
+            held = next( (each for each in self._orderMemo if each[0] is walked and each[1] is toRender.rows
+                          and each[2] is toRender.blended and each[3] == stamp), None )
+        if held is not None:
+            positions, ranks = held[4], held[5]
+        else:
+            mask = ~toRender.blended
+            if skip:
+                mask[list( skip )] = False
+            positions = flatnonzero( mask )
+            rows = toRender.rows[positions]
+            ranks = [self._firstSeenRank( group[rows] )]
+            if selection is not None:
+                table = numpy.zeros( len( needs_list ), dtype=int )
+                variants: dict[Any, int] = {}
+                for each in numpy.unique( needs_id[rows] ).tolist():
+                    needs = needs_list[each]
+                    table[each] = variants.setdefault(
+                        None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
+                ranks.append( self._firstSeenRank( table[needs_id[rows]] ) )
+            ranks.append( moded[rows] )
+            if keyed:
+                orders = self._orderMemo = [each for each in self._orderMemo or () if each[0] is walked][-(RECORD_MEMOS - 1):]
+                orders.append( (walked, toRender.rows, toRender.blended, stamp, positions, ranks) )
+        keys = [-toRender.depths[positions], *ranks]
+        wanted = positions[numpy.lexsort( keys )]
+        listed = wanted.tolist()
+        ordered = _Ordered( zip( listed, map( toRender.__getitem__, listed ) ) )
+        ordered.positions = wanted
+        return ordered
+
+    @staticmethod
+    def _firstSeenRank( labels: Any ) -> Any:
+        """The rank of each of ``labels`` among the distinct ones, in the order each first appears"""
+        _unique, first, inverse = numpy.unique( labels, return_index=True, return_inverse=True )
+        rank = numpy.empty( len( first ), dtype=int )
+        rank[numpy.argsort( first, kind='stable' )] = numpy.arange( len( first ) )
+        found: Any = rank[inverse.reshape( -1 )]
+        return found
+
+    @staticmethod
+    def _looksOf( walked: GatheredPaths ) -> Optional[tuple[Any, Any, Any, list[Optional[frozenset[str]]]]]:
+        """Each path's appearance group (the material and appearance it is drawn with), whether its appearance
+        sets its own blend or depth state, and the parts of the lit program it needs (an index into the list of
+        distinct ones, which has None for a geometry drawn by a program of its own); None where a path's node is not a shape"""
+        from OpenGLContext.passes.shaderfeatures import shape_needs
+        ids: dict[Any, int] = {}
+        wanted: dict[Optional[frozenset[str]], int] = {}
+        group: list[int] = []
+        moded: list[bool] = []
+        needs_id: list[int] = []
+        for node in walked.nodes:
+            if not shapestate.has_state( node ):
+                return None
+            appearance = getattr( node, 'appearance', None )
+            group.append( ids.setdefault( (getattr( appearance, 'material', None ), appearance), len( ids ) ) )
+            moded.append( bool( rendermodes.has_modes( appearance ) ) )
+            own = getattr( getattr( node, 'geometry', None ), 'drawsOwnProgram', False )
+            needs_id.append( wanted.setdefault( None if own else shape_needs( node ), len( wanted ) ) )
+        return (numpy.array( group, dtype=int ), numpy.array( moded, dtype=bool ),
+                numpy.array( needs_id, dtype=int ), list( wanted ))
 
     def renderSet( self, matrix: Any,
                    gathered: Optional[GatheredPaths] = None,
@@ -1851,9 +2223,24 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                                          gathered.matrices, gathered.own)
         if not paths:
             return []
+        hidden = self._zoneHidden
+        inputs = None
+        if not hidden:
+            projection, viewport = getattr( self, 'projection', None ), getattr( self, 'viewport', None )
+            inputs = (asarray( matrix, 'd' ).tobytes(), asarray( self.frustum.planes, 'd' ).tobytes(),
+                      None if among is None else asarray( among ).tobytes(),
+                      None if projection is None else asarray( projection, 'd' ).tobytes(),
+                      None if viewport is None else tuple( viewport ))
+            memos = self._recordMemo
+            held = None if memos is None else memos.get( inputs )
+            if memos is not None and held is not None and held[0] is gathered:
+                self.visiblePlacements = held[2]
+                memos[inputs] = memos.pop( inputs )
+                return held[1]
         drawing = gathered.drawing if among is None else gathered.drawing & among
-        keep = self._frustumSurvivors( matrices, gathered.points,
-                                       gathered.bounded, drawing )
+        extents = gathered.derive( 'extents', functools.partial( self._extentsOf, gathered.points ) )
+        keep = self._frustumSurvivors( matrices, gathered.points, gathered.bounded, drawing, extents,
+                                       gathered.derive( 'placed', lambda: frustum.place_boxes( extents[0], extents[1], matrices ) ) )
         if not len(keep):
             return []
         kept = matrices[keep]
@@ -1862,15 +2249,55 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         # are double precision and only the product, relative to the camera,
         # is single, so a scene far from the origin keeps its millimetres.
         modelviews = ( kept @ asarray( matrix, 'd' ) ).astype( 'f' )
-        toRender = []
+        toRender = RenderSet()
+        layouts = self._layoutMemo
+        layout = None if layouts is None or inputs is None else layouts.get( inputs[2:] )
+        if (layouts is not None and inputs is not None and layout is not None and layout.gathered is gathered
+                and layout.inputs == inputs[2:] and numpy.array_equal( layout.keep, keep )):
+            # The frustum keeps the paths it kept, and every key is one a state holds: what the
+            # records are made of other than their modelviews is what the frame before made.
+            self.visiblePlacements = layout.seen
+            # The layouts that go first are those of views no frame has drawn lately.
+            layouts[inputs[2:]] = layouts.pop( inputs[2:] )
+            stack = modelviews[layout.placed]
+            toRender.extend( zip( layout.keys, list( stack ), *layout.columns ) )
+            toRender.unbounded = layout.unbounded
+            if layout.order is not None:
+                toRender[:] = [toRender[at] for at in layout.order]
+                stack = stack[layout.order]
+            toRender.walked = gathered
+            toRender.stack = stack
+            toRender.rows = layout.rows
+            toRender.blended = layout.blended
+            toRender.depths = stack[:, 3, 2]
+            self._keepRecords( inputs, gathered, toRender, layout.seen )
+            return toRender
+        unbounded = gathered.unbounded[keep]
         seen = self.visiblePlacements = {}
-        hidden = self._zoneHidden
-        for at, index in enumerate( keep ):
+        fixed = gathered.fixed
+        nodes = gathered.nodes
+        plain = shapestate.PLAIN_SORT_KEY
+        byView = shapestate.BY_VIEW
+        dynamic = False
+        # A key made from a shape's fields and the view is the window depth of its origin, from its world
+        # matrix and the projection: neither moves with the camera, so the walk keeps the keys it has made.
+        viewKeys = None if inputs is None else gathered.derive( ( 'viewKeys', inputs[3], inputs[4] ), dict )
+        # The surviving paths, by position in `keep`: all of them, or those a zone leaves visible.
+        indices: list[int] = keep.tolist()
+        placed: list[int] = list( range( len( indices ) ) )
+        if hidden:
+            placed = [at for at in placed if self.zoneVisible( paths[indices[at]] )]
+            indices = [indices[at] for at in placed]
+        keys = [fixed[index] for index in indices]
+        dropped: set[int] = set()
+        for at in [at for at, key in enumerate( keys ) if key is None or key is byView]:
+            index = indices[at]
             path = paths[index]
-            if hidden and not self.zoneVisible( path ):
-                continue
+            node = nodes[index]
             tmatrix = own[index]
-            node = gathered.nodes[index]
+            key = keys[at]
+            if key is None:
+                dynamic = True
             # A declared set is one object to the test above, so its whole box
             # survived if any of it did. Ask it which of its copies this frustum
             # actually keeps, and drop the record if the answer is none.
@@ -1879,14 +2306,76 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 found = within( self.frustum, tmatrix, mode=self )
                 if found is not None:
                     if not len(found):
+                        dropped.add( at )
                         continue
-                    seen[id(path)] = (path, found)
-            toRender.append( (
-                node.sortKey( self, tmatrix ),
-                modelviews[at], tmatrix, volumes[index], path, node,
-            ) )
-        toRender.sort( key = lambda x: x[0])
+                    seen[id(path)] = (path, found)  # noqa: OGC131 the entry holds the path
+            if key is byView and within is None and viewKeys is not None:
+                key = viewKeys.get( index )
+                if key is None:
+                    key = viewKeys[index] = node.sortKey( self, tmatrix )
+            else:
+                key = node.sortKey( self, tmatrix )
+            keys[at] = key
+        if dropped:
+            left = [at for at in range( len( indices ) ) if at not in dropped]
+            placed = [placed[at] for at in left]
+            indices = [indices[at] for at in left]
+            keys = [keys[at] for at in left]
+        columns = [[column[index] for index in indices] for column in (own, volumes, paths, nodes)]
+        stack = modelviews[placed]
+        toRender.extend( zip( keys, list( stack ), *columns ) )
+        rows = keep[placed]
+        blended = numpy.array( [bool( key[0] ) for key in keys], dtype=bool )
+        depths = stack[:, 3, 2]
+        if bool( unbounded.any() ) and unbounded[placed].any():
+            toRender.unbounded = True
+        order = None
+        if not all( key is plain for key in keys ):
+            # The columns follow the records through the sort.
+            order = sorted( range( len( keys ) ), key = keys.__getitem__ )
+            toRender[:] = [toRender[at] for at in order]
+            rows, blended, depths, stack = rows[order], blended[order], depths[order], stack[order]
+        toRender.walked = gathered
+        toRender.stack = stack
+        toRender.rows = rows
+        toRender.blended = blended
+        toRender.depths = depths
+        if inputs is not None and not dynamic:
+            # Every key is one a state holds, and nothing is asked of a node or a zone, so these
+            # records are what the same walk, view and frustum make again.
+            self._keepRecords( inputs, gathered, toRender, seen )
+            if not seen and not dropped:
+                self._keepLayout( _Layout( gathered, inputs[2:], keep, placed, keys, columns, order, rows, blended,
+                                           toRender.unbounded, seen ) )
+            elif self._layoutMemo is not None:
+                # What this view's frustum keeps has a placement set a frame with the same paths would not have.
+                self._layoutMemo.pop( inputs[2:], None )
         return toRender
+
+    def _keepRecords( self, inputs: tuple[Any, ...], gathered: GatheredPaths, records: 'RenderSet', seen: dict[int, Any] ) -> None:
+        """Keep ``records``, made for ``inputs``, for the frame that asks for the same view
+
+        At most :data:`RECORD_MEMOS` sets are kept and :data:`RECORD_MEMO_ROWS` records between them, the oldest
+        going first, and none made from a walk other than ``gathered``.
+        """
+        memos = self._recordMemo
+        if memos is None:
+            memos = self._recordMemo = {}
+        memos.pop( inputs, None )
+        _make_room( memos, lambda held: held[0], lambda held: len( held[1] ), gathered, len( records ) )
+        memos[inputs] = (gathered, records, seen)
+
+    def _keepLayout( self, layout: '_Layout' ) -> None:
+        """Keep ``layout`` for the next frame of its view, which is the one with the same mask, projection and viewport
+
+        The layouts of the last :data:`RECORD_MEMOS` views are kept, :data:`RECORD_MEMO_ROWS` records between them.
+        """
+        layouts = self._layoutMemo
+        if layouts is None:
+            layouts = self._layoutMemo = {}
+        layouts.pop( layout.inputs, None )
+        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered, len( layout.keep ) )
+        layouts[layout.inputs] = layout
 
     @contextlib.contextmanager
     def drawingFrame( self ) -> Iterator[FrameState]:
@@ -1986,49 +2475,94 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             matrices = zeros( (count, 4, 4), 'd' )
             if not fresh:
                 self._matrixBuffer = matrices
-        nodes: list[Any] = []
-        own: list[Any] = []
-        volumes: list[Any] = []
-        bounded: list[bool] = []
-        drawing: list[bool] = []
-        for index, path in enumerate( paths ):
-            node = path[-1]
-            nodes.append( node )
-            matrix = path.transformMatrix()
+        walk = None if fresh else self._walk
+        if walk is not None and not walk.fits( paths, points, matrices ):
+            walk = None
+        if walk is None:
+            walk = WalkMemo( paths, points, matrices )
+            if not fresh:
+                self._walk = walk
+        walked = walk.entries
+        changed = False
+        generation = shapestate.generation()
+        if walk.result is not None and walk.generation == generation:
+            # No state or volume has been cleared since the walk was made: only a path whose matrix
+            # moved, and one whose entry is made afresh every frame, can differ from its entry.
+            candidates: Iterable[int] = sorted( {*walk.moved(), *walk.volatile} )
+        else:
+            candidates = range( len( paths ) )
+        for index in candidates:
+            path = paths[index]
+            held = walked[index]
+            # A shape no field has touched is where it was while its matrix is the one it had, and
+            # its volume is the one it had with the corners it had.
+            if held is not None and path.transformMatrix() is held.matrix and held.unchanged():
+                continue
+            entry = walked[index] = self._walkPath( index, path, points, matrices )
+            walk.holders[index] = matrixHolder( path )
+            walk.raws[index] = entry.matrix
+            changed = True
+        if changed:
+            walk.volatile = [index for index, entry in enumerate( walked ) if entry is not None and not entry.kept]
+        walk.generation = generation
+        if not changed and walk.result is not None:
+            return walk.result
+        entries = cast( 'list[WalkedPath]', walked )
+        result = GatheredPaths(
+            list(paths), walk.nodes, matrices, [entry.own for entry in entries],
+            [entry.volume for entry in entries], points,
+            array( [entry.bounded for entry in entries], dtype=bool ),
+            array( [entry.drawing for entry in entries], dtype=bool ),
+            array( [entry.corners is None for entry in entries], dtype=bool ),
+            [entry.fixed for entry in entries], {},
+        )
+        walk.result = result
+        return result
+
+    def _walkPath( self, index: int, path: Any, points: Any, matrices: Any ) -> 'WalkedPath':
+        """What the walk keeps of one path: its matrices, volume and corners, written into row ``index``"""
+        node = path[-1]
+        raw = matrix = path.transformMatrix()
+        stateful = shapestate.stateful( node )
+        state = None
+        if stateful:
+            state = shapestate.state_of( node )
+            origin = state.origin
+            nothing = not state.drawing
+        else:
             placing = getattr( node, 'meshOrigin', None )
             origin = placing() if placing is not None else None
-            if origin is not None:
-                matrix = self.placedMatrix( path, matrix, origin )
-            own.append( matrix )
-            matrices[index] = matrix
-            nothing = getattr( node, 'drawsNothing', None )
-            if nothing is not None and nothing():
-                volumes.append( None )
-                bounded.append( False )
-                drawing.append( False )
-                continue
-            drawing.append( True )
-            if origin is not None:
-                volume = node.meshVolume( self )
-            else:
-                volume = node.boundingVolume( self ) if hasattr(
-                    node, 'boundingVolume' ) else None
-            volumes.append( volume )
-            corners = None
-            if volume is not None:
-                try:
-                    corners = asarray( volume.getPoints(), 'f' )
-                except (AttributeError, boundingvolume.UnboundedObject):
-                    corners = None
-            if corners is not None and corners.shape == (8, 4):
-                points[index] = corners
-                bounded.append( True )
-            else:
-                bounded.append( False )
-        return GatheredPaths(
-            list(paths), nodes, matrices, own, volumes, points,
-            array( bounded, dtype=bool ), array( drawing, dtype=bool ),
-        )
+            drawsNothing = getattr( node, 'drawsNothing', None )
+            nothing = drawsNothing is not None and drawsNothing()
+        if origin is not None:
+            matrix = self.placedMatrix( path, matrix, origin )
+        matrices[index] = matrix
+        fixed = None
+        if state is not None and shapestate.sorts_by_state( node ):
+            fixed = state.sort_fixed if state.sort_fixed is not None else (
+                shapestate.BY_VIEW if state.by_view else None )
+        if nothing:
+            return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
+        if origin is not None:
+            volume = node.meshVolume( self )
+        else:
+            volume = node.boundingVolume( self ) if hasattr(
+                node, 'boundingVolume' ) else None
+        corners = None
+        found = None
+        if volume is not None:
+            try:
+                found = volume.getPoints()
+                corners = asarray( found, 'f' )
+            except (AttributeError, boundingvolume.UnboundedObject):
+                corners = None
+        has_corners = corners is not None and corners.shape == (8, 4)
+        if has_corners:
+            points[index] = corners
+        # Only a shape drawn from its own coordinates with a volume it holds is read again from its
+        # matrix: a volume that is asked for each frame answers for the frame.
+        kept = stateful and origin is None and not nothing and boundingvolume.getCachedVolume( node ) is volume
+        return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state, fixed )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:
         """`matrix` with the geometry's `origin` moved to first, in double precision
@@ -2041,39 +2575,47 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         placings = self._placings
         if placings is None:
-            placings = self._placings = {}
-        held = placings.get( id(path) )
-        if (held is not None and held[0] is path and held[1] is matrix
-                and numpy.array_equal( held[2], origin )):
-            return held[3]
+            placings = self._placings = PathAnswers()
+        held = placings.get( path )
+        if held is not None and held[0] is matrix and numpy.array_equal( held[1], origin ):
+            return held[2]
         moved = numpy.identity( 4 )
         moved[3, :3] = origin
         placed = moved @ asarray( matrix, 'd' )
-        if len( placings ) >= lightscope.ScopeMasks.KEPT_LIMIT:
-            placings.clear()
-        placings[id(path)] = (path, matrix, numpy.array( origin, 'd' ), placed)  # noqa: OGC131 the entry holds the path, so its id is not reused while kept
+        placings.set( path, (matrix, numpy.array( origin, 'd' ), placed) )
         return placed
 
+    @staticmethod
+    def _extentsOf( points: Any ) -> tuple[Any, Any]:
+        """The centre and half-extents of each path's box, from its ``(N,8,4)`` corners"""
+        # Reduced over the corners as the leading axis: numpy reduces a short
+        # trailing axis one row at a time.
+        corners = numpy.ascontiguousarray( points[:, :, :3].transpose( 1, 0, 2 ) )
+        low = corners.min( axis=0 )
+        high = corners.max( axis=0 )
+        return (low + high) * 0.5, (high - low) * 0.5
+
     def _frustumSurvivors( self, matrices: Any, points: Any, bounded: Any,
-                           drawing: Any ) -> Any:
+                           drawing: Any, extents: Optional[tuple[Any, Any]] = None,
+                           placed: Optional[tuple[Any, Any]] = None ) -> Any:
         """Indices of the paths the frustum does not reject.
 
         A shape is rejected when some clipping plane has all eight of its
         corners behind it, which is the same decision
         :meth:`OpenGLContext.scenegraph.boundingvolume.BoundingBox.visible`
         makes one shape at a time, made for the whole scene by
-        :func:`OpenGLContext.frustum.boxes_outside`.
+        :func:`OpenGLContext.frustum.boxes_outside`. ``extents`` is
+        :meth:`_extentsOf` of ``points``, where the caller holds it, and ``placed``
+        the boxes carried into world space (:func:`~OpenGLContext.frustum.place_boxes`).
         """
         planes = asarray( self.frustum.planes, 'd' )
         if not len(planes):
             return flatnonzero( drawing )
-        # Reduced over the corners as the leading axis: numpy reduces a short
-        # trailing axis one row at a time.
-        corners = numpy.ascontiguousarray( points[:, :, :3].transpose( 1, 0, 2 ) )
-        low = corners.min( axis=0 )
-        high = corners.max( axis=0 )
-        outside = frustum.boxes_outside(
-            (low + high) * 0.5, (high - low) * 0.5, matrices, planes ) & bounded
+        if placed is not None:
+            outside = frustum.placed_boxes_outside( placed, planes ) & bounded
+            return flatnonzero( drawing & ~outside )
+        centres, halves = extents if extents is not None else self._extentsOf( points )
+        outside = frustum.boxes_outside( centres, halves, matrices, planes ) & bounded
         return flatnonzero( drawing & ~outside )
 
     def greatestDepth( self, toRender: Sequence[Any] ) -> float:
@@ -2092,13 +2634,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         shapes therefore means changing that floor as well, which changes the
         projection every scene is drawn with.
         """
+        if isinstance( toRender, RenderSet ):
+            return 0 if toRender.unbounded else self.TRIMMED_DEPTH
         for (_key,_mv,_tm,bv,_path,_node) in toRender:
             try:
                 bv.getPoints()
             except (AttributeError,boundingvolume.UnboundedObject):
                 return 0
-        # 101 is to allow the 100 unit background to show... sigh
-        return -(101*1.01)
+        return self.TRIMMED_DEPTH
+
+    #: Enough to keep the 100-unit background inside the frustum.
+    TRIMMED_DEPTH = -(101*1.01)
 
     _render_mode_logged = False
 
@@ -2118,14 +2664,11 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # misconfigured container) -- warn loudly, since it silently caps
             # performance ~100x below the real GPU.
             try:
-                from OpenGL.GL import (
-                    glGetString, GL_VENDOR, GL_RENDERER, GL_VERSION,
-                )
-                vendor = (glGetString(GL_VENDOR) or b'?').decode('latin-1')
-                renderer = (glGetString(GL_RENDERER) or b'?').decode('latin-1')
-                version = (glGetString(GL_VERSION) or b'?').decode('latin-1')
+                device = RenderCapabilities.detect()
+                renderer = device.renderer or '?'
                 self._gl_renderer = renderer
-                log.info("GL vendor=%s renderer=%s version=%s", vendor, renderer, version)
+                log.info("GL vendor=%s renderer=%s version=%s", device.vendor or '?', renderer,
+                         '%d.%d' % device.version)
                 if any(s in renderer.lower() for s in ('llvmpipe', 'softpipe', 'swrast', 'software')):
                     log.warning(
                         "GL is running on a SOFTWARE rasteriser (%s) -- the GPU "
@@ -2143,9 +2686,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             # the context current is enough; a pass that turns it on owns
             # restoring it.
             try:
-                glDisable(GL_FRAMEBUFFER_SRGB)
+                immediate.set_srgb_framebuffer(False)
             except Exception as err:
-                log.debug("GL_FRAMEBUFFER_SRGB not available to disable: %s", err)
+                log.debug("sRGB framebuffer conversion not available to disable: %s", err)
 
         # Reset per-frame caches
         self.stats.reset()
@@ -2176,6 +2719,16 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         else:
             self.shader_mode = False
             self.shader_program = None
+        #: The state cache of the context this frame draws in.
+        self.pipeline = render_state.cache()
+        # What the window system or the application bound since the last frame is asked of the
+        # context by the first pass of this one.
+        self.pipeline.forget_framebuffers()
+        if self.shader_program is not None:
+            self.shader_program.pipeline = self.pipeline
+            self.pipeline.before_change = self.shader_program.flushDraws
+        else:
+            self.pipeline.before_change = None
 
         frames = self.prepareViews()
         self.clearUncovered( context, frames )
@@ -2231,11 +2784,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self.textured = True
 
             # Set up generic "geometric" rendering parameters
-            glFrontFace( GL_CCW )
-            glEnable(GL_DEPTH_TEST)
-            glDepthFunc( GL_LESS )
-            glEnable(GL_CULL_FACE)
-            glCullFace(GL_BACK)
+            self.pipeline.forget()
+            self.pipeline.apply(FRAME_STATE)
 
             if self.use_shaders:
                 shader_program = self.shader_program
@@ -2359,7 +2909,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         self.matrix = frame.modelView
         polygons = self.polygonMode( frame )
         if polygons is not None:
-            glPolygonMode( GL_FRONT_AND_BACK, polygons )
+            immediate.polygon_mode( polygons )
 
     def _drawBackground( self, frame: 'ViewFrame' ) -> None:
         """Clear the view the pass is looking through to its background.
@@ -2375,7 +2925,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             if not part.first:
                 return
             if self.currentBackground() is None:
-                glClear( GL_DEPTH_BUFFER_BIT )
+                render_targets.clear(depth=1.0)
                 return
             if self.use_shaders:
                 self.shaderBackgroundRender( frame.camera, frame.modelView )
@@ -2384,8 +2934,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             return
         colour = frame.view.style.clear_colour()
         if colour is not None:
-            glClearColor( *colour )
-            glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+            render_targets.clear(color=tuple(colour), depth=1.0)
         elif self.use_shaders:
             self.shaderBackgroundRender( frame.camera, frame.modelView )
         else:
@@ -2407,7 +2956,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
     def _endView( self, frame: 'ViewFrame' ) -> None:
         """Undo what :meth:`_beginView` set that the next view must not inherit."""
         if self.polygonMode( frame ) is not None:
-            glPolygonMode( GL_FRONT_AND_BACK, GL_FILL )
+            immediate.polygon_mode( PolygonMode.FILL )
 
     def setupViewLighting( self, matrix: Any, lighting: Optional['Lighting'],
                            fitted: bool = False ) -> None:
@@ -2549,8 +3098,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             bPath[-1].Render( mode=self, clear=True )
         else:
             ### default VRML background is black
-            glClearColor(0.0,0.0,0.0,1.0)
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+            render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def legacyLightRender( self, matrix: Any ) -> None:
         """Do legacy light-rendering operation"""
@@ -2622,14 +3170,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 if key[0]:
                     if not setup:
                         setup = True
-                        glEnable(GL_BLEND)
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-                        glDepthMask( 0 )
-                        glDepthFunc( GL_LEQUAL )
+                        self.pipeline.set_blend(BLEND_ALPHA)
+                        self.pipeline.set_depth(TRANSPARENT_DEPTH)
 
                     self.matrix = mvmatrix
                     self.renderPath = path
-                    glstate.load_matrix( mvmatrix )
+                    self.compat.load_matrix( mvmatrix )
                     self.applyFixedClipPlanes( path, _tmatrix )
                     self.applyLegacyLights( path, _tmatrix, bvolume )
                     try:
@@ -2642,10 +3188,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             self.transparent = False
             self.endFixedClipPlanes()
             if setup:
-                glDisable( GL_BLEND )
-                glDepthMask( 1 )
-                glDepthFunc( GL_LEQUAL )
-                glEnable( GL_DEPTH_TEST )
+                self.pipeline.set_blend(None)
+                self.pipeline.set_depth(OPAQUE_DEPTH)
         # Draw shapes deferred from the opaque pass.
         self._renderDeferredTransparent()
     def addTransparent( self, other: Any ) -> None:
@@ -2671,25 +3215,21 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if not deferred:
             return
         self.transparent = True
-        glEnable( GL_BLEND )
-        glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA )
-        glDepthMask( 0 )
-        glDepthFunc( GL_LEQUAL )
+        self.pipeline.set_blend(BLEND_ALPHA)
+        self.pipeline.set_depth(TRANSPARENT_DEPTH)
         try:
             for matrix, path, shape in deferred:
                 self.matrix = matrix
                 self.renderPath = path
-                glstate.load_matrix( matrix )
+                self.compat.load_matrix( matrix )
                 try:
                     shape.RenderTransparent( mode = self )
                 except Exception as err:
                     self.renderFailed( 'deferred transparent', shape, err )
         finally:
             self._deferredTransparent = []
-            glDisable( GL_BLEND )
-            glDepthMask( 1 )
-            glDepthFunc( GL_LEQUAL )
-            glEnable( GL_DEPTH_TEST )
+            self.pipeline.set_blend(None)
+            self.pipeline.set_depth(OPAQUE_DEPTH)
             self.transparent = False
 
     def selectRender( self, mode: Any, toRender: Sequence[Any],
@@ -2701,15 +3241,34 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         _color_select_render(
             self, mode, toRender, events,
-            id_shift=12, read_format=GL_RGBA,
+            id_shift=12, read_alpha=True,
             setup_fixed_function=False, require_pick_enabled=False, missed=missed)
 
     MAX_LIGHTS = -1
 
+    @functools.cached_property
+    def compat(self) -> Any:
+        """The fixed-function verbs of the context's backend, found once; see :mod:`OpenGLContext.render.compat`.
+
+        A pass with no context or a context that names no backend (a stand-in for one) answers the backend the thread draws with.
+        Raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on a backend with no fixed-function pipeline.
+        """
+        backend = getattr(getattr(self, 'context', None), 'backend', None)
+        return render_compat.current() if backend is None else render_compat.of(backend)
+
     def __call__( self, context: Any ) -> bool:
-        """Draw one frame of ``context``'s scene; see :meth:`drawingFrame`."""
-        with self.drawingFrame():
-            return self._drawFrame( context )
+        """Draw one frame of ``context``'s scene; see :meth:`drawingFrame`.
+
+        The pipeline cache's ``before_change`` hook is the program's ``flushDraws``, set for the frame
+        and cleared when it ends, however it ends: the cache outlives the frame and the hook holds the program.
+        """
+        try:
+            with self.drawingFrame():
+                return self._drawFrame( context )
+        finally:
+            held = self._pipeline
+            if held is not None:
+                held.before_change = None
 
     def _drawFrame( self, context: Any ) -> bool:
         """Everything a frame does, from placing the views to presenting it."""

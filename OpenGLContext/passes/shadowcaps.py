@@ -15,6 +15,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.capabilities import RenderCapabilities, reset_detected as _reset_device
+
 log = logging.getLogger(__name__)
 
 
@@ -33,8 +36,7 @@ def _current_gl_context() -> Any:
     to offer, only the knowledge that a context is current.
     """
     try:
-        from OpenGL import platform
-        return platform.GetCurrentContext() or None
+        return render_backend.current().context_key()
     except Exception:
         return None
 
@@ -47,6 +49,7 @@ def reset_detected() -> None:
     calls this between tests.
     """
     _DETECTED.clear()
+    _reset_device()
 
 
 class ShadowCapabilities:
@@ -68,6 +71,7 @@ class ShadowCapabilities:
         max_texture_units: int = 16,
         total_vram_mb: int = 0,
         detected: bool = False,
+        has_layered_clear: bool = False,
     ) -> None:
         self.gl_version = gl_version
         self.has_texture_gather = has_texture_gather   # shadowmixin: PCSS gather hint
@@ -75,6 +79,7 @@ class ShadowCapabilities:
         self.has_cube_array = has_cube_array           # shaderpass: packed cube-array path
         self.has_depth_clamp = has_depth_clamp         # shadowmixin: depth-pass clamp
         self.max_texture_units = max_texture_units     # max_shadow_lights budget
+        self.has_layered_clear = has_layered_clear     # shadowmap: every layer of the depth array cleared in one call
         self.total_vram_mb = total_vram_mb  # 0 = unknown (no NVX/ATI meminfo); cascade cap
         #: Whether this came from a real GL context rather than the fallback.
         #: Only a real answer is worth remembering; see :meth:`detect`.
@@ -108,21 +113,26 @@ class ShadowCapabilities:
 
     # -- construction ------------------------------------------------------
     @classmethod
+    def from_render_capabilities(cls, caps: 'RenderCapabilities') -> 'ShadowCapabilities':
+        """The shadow subsystem's view of a device (pure, GL-free)."""
+        return cls(
+            gl_version=caps.version,
+            has_texture_gather=caps.has('texture_gather'),
+            has_cube_shadow=caps.version >= (3, 0),
+            has_cube_array=caps.has('cube_map_array'),
+            has_depth_clamp=caps.has('depth_clamp'),
+            max_texture_units=int(caps.limit('max_texture_units', 16) or 16),
+            has_layered_clear=caps.has('framebuffer_texture'),
+        )
+
+    @classmethod
     def from_features(cls, extensions: set[str], gl_version: tuple[int, int],
                       max_texture_units: int = 16) -> 'ShadowCapabilities':
-        """Build from an extension-name set and version (pure, GL-free)."""
-        def has(name: str) -> bool:
-            return name in extensions or ('GL_' + name) in extensions
-
-        ge = gl_version
-        return cls(
-            gl_version=gl_version,
-            has_texture_gather=has('ARB_texture_gather') or ge >= (4, 0),
-            has_cube_shadow=ge >= (3, 0),
-            has_cube_array=has('ARB_texture_cube_map_array') or ge >= (4, 0),
-            has_depth_clamp=has('ARB_depth_clamp') or ge >= (3, 2),
-            max_texture_units=max_texture_units,
-        )
+        """Build from an extension-name set and a desktop version (pure, GL-free)."""
+        names = {n if n.startswith('GL_') else 'GL_' + n for n in extensions}
+        return cls.from_render_capabilities(RenderCapabilities.from_strings(
+            '%d.%d' % gl_version, names,
+            limits={'max_texture_units': max_texture_units}))
 
     @classmethod
     def detect(cls, context: Optional[object] = None) -> 'ShadowCapabilities':
@@ -155,88 +165,16 @@ class ShadowCapabilities:
     @classmethod
     def _detect(cls, context: Optional[object] = None) -> 'ShadowCapabilities':
         """The actual query; see :meth:`detect`."""
-        try:
-            from OpenGL.GL import (
-                glGetString, glGetIntegerv, GL_VERSION,
-                GL_MAX_TEXTURE_IMAGE_UNITS,
-            )
-            version = cls._parse_version(glGetString(GL_VERSION))
-            extensions = cls._list_extensions(context)
-            try:
-                # Per-stage (fragment) limit -- the one the lit program actually
-                # spends shadow samplers against, not the combined all-stage total.
-                units = int(glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS))
-            except Exception:
-                units = 16
-            caps = cls.from_features(extensions, version, units)
-            caps.total_vram_mb = cls._query_vram_mb(extensions)
-            caps.detected = True
-            log.info(
-                "Shadow capabilities: GL %s, gather=%s cube=%s cube_array=%s "
-                "depth_clamp=%s units=%s",
-                version, caps.has_texture_gather, caps.has_cube_shadow,
-                caps.has_cube_array, caps.has_depth_clamp, units,
-            )
+        device = RenderCapabilities.detect()
+        caps = cls.from_render_capabilities(device)
+        if not device.detected:
             return caps
-        except Exception as err:
-            log.warning("Shadow capability detection failed (%s); using 3.3 baseline", err)
-            return cls()
-
-    @staticmethod
-    def _query_vram_mb(extensions: set[str]) -> int:
-        """Total dedicated VRAM in MB, or 0 if the GPU exposes no meminfo query.
-
-        Uses GL_NVX_gpu_memory_info (NVIDIA) or GL_ATI_meminfo (AMD). Intel/mesa
-        typically report neither, leaving 0 (treated as "unknown -> conservative").
-        """
-        try:
-            from OpenGL.GL import glGetIntegerv
-            if 'GL_NVX_gpu_memory_info' in extensions:
-                # 0x9048 = TOTAL_AVAILABLE_MEMORY, in KB
-                kb = int(glGetIntegerv(0x9048))
-                if kb > 0:
-                    return kb // 1024
-            if 'GL_ATI_meminfo' in extensions:
-                # 0x87FC = TEXTURE_FREE_MEMORY_ATI: [total, ...] in KB
-                vals = glGetIntegerv(0x87FC)
-                kb = int(vals[0]) if hasattr(vals, '__len__') else int(vals)
-                if kb > 0:
-                    return kb // 1024
-        except Exception:
-            pass
-        return 0
-
-    @staticmethod
-    def _parse_version(raw: Any) -> tuple[int, int]:
-        try:
-            if isinstance(raw, bytes):
-                raw = raw.decode('ascii', 'replace')
-            # e.g. "3.3.0 NVIDIA ..." or "4.6 (Core Profile) ..."
-            head = raw.strip().split(' ')[0]
-            parts = head.split('.')
-            return (int(parts[0]), int(parts[1]))
-        except Exception:
-            return (3, 3)
-
-    @staticmethod
-    def _list_extensions(context: Optional[object]) -> set[str]:
-        # Prefer the context's ExtensionManager if available
-        if context is not None and hasattr(context, 'extensions'):
-            try:
-                names = context.extensions.listGL()
-                return {n.decode() if isinstance(n, bytes) else n for n in names}
-            except Exception:
-                pass
-        # Fall back to core-profile glGetStringi enumeration
-        try:
-            from OpenGL.GL import (
-                glGetIntegerv, glGetStringi, GL_NUM_EXTENSIONS, GL_EXTENSIONS,
-            )
-            count = int(glGetIntegerv(GL_NUM_EXTENSIONS))
-            out: set[str] = set()
-            for i in range(count):
-                name = glGetStringi(GL_EXTENSIONS, i)
-                out.add(name.decode() if isinstance(name, bytes) else name)
-            return out
-        except Exception:
-            return set()
+        caps.total_vram_mb = int(device.limit('video_memory_kb', 0) or 0) // 1024
+        caps.detected = True
+        log.info(
+            "Shadow capabilities: %s %s, gather=%s cube=%s cube_array=%s "
+            "depth_clamp=%s units=%s",
+            device.api, device.version, caps.has_texture_gather, caps.has_cube_shadow,
+            caps.has_cube_array, caps.has_depth_clamp, caps.max_texture_units,
+        )
+        return caps

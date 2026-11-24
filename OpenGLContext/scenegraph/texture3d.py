@@ -38,6 +38,11 @@ from vrml import cache, field, node
 from vrml.x3d import loadsensor, xite
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import Feature, TextureFunction, TextureGeneration
+from OpenGLContext.render.device import TextureKind
+
 from OpenGLContext.scenegraph.imagetexture import (
     ImageURLField, PILImage, URLRead, decode_picture, load_first, sfimage_pixels,
 )
@@ -154,34 +159,32 @@ class _Texture3D(node.Node):
         tex = self.cached(mode)
         if tex is None:
             return None
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
         from OpenGLContext.passes.texturelayerpass import box_of  # noqa: PLC0415 GL module
+        compat = render_compat.of_mode(mode)
         low, size = box_of(getattr(mode, '_texturedGeometry', None), mode)
-        GL.glBindTexture(GL.GL_TEXTURE_3D, tex.texture)
-        GL.glEnable(GL.GL_TEXTURE_3D)
-        for axis, (coordinate, switch) in enumerate(_GENERATORS):
+        resources.bind_texture(TextureKind.TEXTURE_3D, tex.texture)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_3D, True)
+        for axis, (coordinate, feature) in enumerate(_GENERATORS):
             plane = [0.0, 0.0, 0.0, 0.0]
             scale = 1.0 / size[axis] if size[axis] > 1e-9 else 0.0
             plane[axis] = scale
             plane[3] = -low[axis] * scale
-            GL.glTexGeni(getattr(GL, coordinate), GL.GL_TEXTURE_GEN_MODE, GL.GL_OBJECT_LINEAR)
-            GL.glTexGenfv(getattr(GL, coordinate), GL.GL_OBJECT_PLANE,
-                          np.asarray(plane, np.float32))
-            GL.glEnable(getattr(GL, switch))
-        GL.glTexEnvi(GL.GL_TEXTURE_ENV, GL.GL_TEXTURE_ENV_MODE, GL.GL_MODULATE)
+            compat.set_texture_generation(coordinate, TextureGeneration.OBJECT_LINEAR, plane)
+            compat.enable(feature)
+        compat.set_texture_function(TextureFunction.MODULATE)
         return 1 if self.hasAlpha() else 0
 
     def renderPost(self, mode: Any = None) -> None:
         """Switch the fixed-function 3D unit and its generators off again"""
-        from OpenGL import GL  # noqa: PLC0415 only the fixed-function pipeline draws this way
-        for _coordinate, switch in _GENERATORS:
-            GL.glDisable(getattr(GL, switch))
-        GL.glDisable(GL.GL_TEXTURE_3D)
+        compat = render_compat.of_mode(mode)
+        for _coordinate, feature in _GENERATORS:
+            compat.disable(feature)
+        resources.set_fixed_function_texturing(TextureKind.TEXTURE_3D, False)
 
 
 #: The fixed-function texture coordinate generators, and their switches.
-_GENERATORS = (('GL_S', 'GL_TEXTURE_GEN_S'), ('GL_T', 'GL_TEXTURE_GEN_T'),
-               ('GL_R', 'GL_TEXTURE_GEN_R'))
+_GENERATORS = (('s', Feature.TEXTURE_GEN_S), ('t', Feature.TEXTURE_GEN_T),
+               ('r', Feature.TEXTURE_GEN_R))
 
 
 class PixelTexture3D(_Texture3D, x3d.PixelTexture3D):

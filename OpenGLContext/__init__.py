@@ -36,7 +36,7 @@ __version__ = "3.0.0a9"
 __author__ = "Michael Colin Fletcher"
 __license__ = "BSD-Style, see license.txt for details and exceptions"
 
-from OpenGLContext.plugins import Context,InteractiveContext,VRMLContext,Loader,Node,Adapter,WindowSystem,MovementMode,ViewGestures
+from OpenGLContext.plugins import Context,InteractiveContext,VRMLContext,Loader,Node,Adapter,WindowSystem,RenderAPI,MovementMode,ViewGestures
 
 # The window systems a context opens on, by the name ContextDefinition's
 # `windowsystem` field gives.  Each module imports its toolkit, so none is
@@ -52,6 +52,32 @@ WindowSystem( 'wx', 'OpenGLContext.windowsystem.wx.WxWindowSystem' )
 # one a machine can actually create is a question its answer already gives.
 WindowSystem( 'egl', 'OpenGLContext.windowsystem.egl.EGLWindowSystem' )
 WindowSystem( 'wgl', 'OpenGLContext.windowsystem.wgl.WGLWindowSystem' )
+# WebGPU through wgpu: a device and offscreen targets, no GL context at all.
+WindowSystem( 'webgpu', 'OpenGLContext.windowsystem.webgpu.WebGPUWindowSystem' )
+# WebGPU frames presented into a GLFW window.  A WebGPU context asks for it by naming `glfw`.
+WindowSystem( 'webgpu-glfw', 'OpenGLContext.windowsystem.webgpuwindow.WebGPUGLFWWindowSystem' )
+
+# The graphics APIs a definition's `api` field names, each by the dotted path of
+# its Backend class, so none is imported until a context asks for it.  WebGPU
+# has window systems of its own: `webgpu` draws offscreen, and a context that
+# names a GL toolkit presents through the WebGPU system for it.  See
+# OpenGLContext.render.api.
+RenderAPI( 'gl', 'OpenGLContext.backends.gl.GLBackend', compatibility=True )
+RenderAPI(
+    'gles', 'OpenGLContext.backends.gles.GLESBackend',
+    install=(
+        "api='gles' draws through EGL, which needs the platform's EGL and OpenGL ES "
+        'libraries (libEGL and libGLESv2, from Mesa or the GPU driver) and the '
+        'OpenGL.EGL binding' ),
+)
+RenderAPI(
+    'webgpu', 'OpenGLContext.backends.webgpu.WebGPUBackend',
+    install="api='webgpu' needs the wgpu package: pip install OpenGLContext[webgpu]",
+    windowsystem='webgpu',
+    windowsystems={
+        'egl': 'webgpu', 'wgl': 'webgpu', 'offscreen': 'webgpu', 'glfw': 'webgpu-glfw',
+    },
+)
 
 # The movement modes a navigation declaration names, and the gestures a view
 # is moved by, each a factory making a new node.  See

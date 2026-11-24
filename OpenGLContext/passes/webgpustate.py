@@ -1,0 +1,189 @@
+"""What a few draws of a WebGPU frame have that the others do not: a LocalFog, ClipPlanes, a baked light, a fog depth for each vertex the wave of water and the card of an octahedral impostor.
+
+A lit draw carries an index into the frame's table of states in the second float of the object block's scope row (``Object.scope.y``).
+The state at index 0 is all zeros, which is what a draw with none of these reads.  A state is 16 vectors of four floats
+(``DrawState`` in ``shaders/pbr_lit.wgsl``): the LocalFog's colour and density; its mode plus one, whether the geometry has a
+FogCoordinate, how many planes clip the draw and whether the light grid lights it; the grid's light at the object; and up to
+8 planes in the object's own space, the water's wave (two vectors) and the impostor's card (one).
+
+The state is worked out with no device: :func:`pack_state` for one draw, :class:`StateTable` for the draws of a frame, and
+:func:`grid_light` and :func:`carries_lightmap` for the baked light.  The GL pass's own scope rules
+(:mod:`~OpenGLContext.passes.localfog`, :mod:`~OpenGLContext.passes.clipscope`) say which fog and planes reach a draw.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+import numpy as np
+
+__all__ = ['CARDS', 'CLIPS', 'MAX_PLANES', 'MIRRORS', 'READS_STATE', 'STATE_BYTES', 'StateTable', 'WAVES', 'ZONES', 'card_row', 'carries_lightmap', 'fog_depths_of',
+           'grid_light', 'pack_state', 'raised', 'shader_features', 'state_scope', 'wave_reach', 'wave_rows']
+
+#: Planes that clip one draw, the GL pass's own limit (``clipscope.MAX_PLANES``).
+MAX_PLANES = 8
+
+#: Bytes of one state: ``DrawState``'s 13 vectors.
+STATE_BYTES = (5 + MAX_PLANES + 3) * 16
+
+#: The state of a draw that has none.
+NO_STATE = bytes(STATE_BYTES)
+
+#: What a lit draw's fragment stage reads of its state, the bits of the shader's ``FEATURES`` constant (``FEATURE_*`` in ``pbr_lit.wgsl``):
+#: the table entry (the LocalFog, the fog depths, the baked light), the planes that clip, the zones' layers and the mirror's reflection.
+#: A pipeline is compiled for the union of what its draws read, so that a draw with none pays for none of it.
+READS_STATE = 1
+CLIPS = 2
+ZONES = 4
+MIRRORS = 8
+WAVES = 16
+CARDS = 32
+
+
+def shader_features(index: int, clipped: bool, zoned: bool, mirrored: bool, waved: bool = False, carded: bool = False) -> int:
+    """The ``FEATURES`` of a draw whose state is at ``index`` of the table (0 for none), clipped by planes, in zones, reading a mirror, moved by a wave and drawn as an impostor's card."""
+    if not index:
+        return 0
+    return (READS_STATE | (CLIPS if clipped else 0) | (ZONES if zoned else 0) | (MIRRORS if mirrored else 0) | (WAVES if waved else 0) | (CARDS if carded else 0))
+
+
+#: Each train's share of the amplitude (``WAVE_TRAINS`` of ``pbr_lit.wgsl``), which sum to the highest the surface rises.
+WAVE_SHARES = (1.0, 0.55, 0.34)
+
+
+def wave_reach(geometry: Any) -> float:
+    """How far above and below its sheet the wave of a water ``geometry`` moves it, in the geometry's own units; 0 for a geometry that is not water."""
+    style = getattr(geometry, 'waveStyle', None)
+    return float(style.amplitude) * sum(WAVE_SHARES) if style else 0.0
+
+
+def raised(corners: Any, reach: float) -> np.ndarray:
+    """The ``(8, 3)`` or ``(8, 4)`` ``corners`` of a box, in the order :func:`~OpenGLContext.passes.webgpuscene.box_corners` makes them, with the
+    four on its upper face raised by ``reach`` and the four on its lower face lowered by it."""
+    found = np.array(corners, dtype=np.float64)
+    upper = (np.arange(len(found)) // 2) % 2 == 1
+    found[:, 1] += np.where(upper, reach, -reach)
+    return found
+
+
+def card_row(material: Any, width: int) -> Optional[np.ndarray]:
+    """The vector that draws a shape of ``material`` as an octahedral impostor's card, or None for a material that is not one.
+
+    The views along a side of the atlas, 1 for the upper hemisphere only, and half a texel of an atlas ``width`` texels across: a view's tile is
+    read from that far inside its edge, so the filter does not reach the view next door.
+    """
+    views = int(getattr(material, 'octahedralViews', 0) or 0)
+    if views <= 0:
+        return None
+    return np.array([views, 1.0 if getattr(material, 'octahedralHemi', True) else 0.0, 0.5 / max(float(width), 1.0), 0.0], dtype=np.float32)
+
+
+def wave_rows(geometry: Any) -> Optional[np.ndarray]:
+    """The two vectors of the wave a water ``geometry`` is moved by, or None for a geometry that is not water.
+
+    Amplitude, wavelength, speed and steepness; then the ripple's scale, the flow in x and z and the time the geometry's ``wave_time`` says,
+    as ``PBRShaderProgram.set_wave`` sets the uniforms of the same names.
+    """
+    style = getattr(geometry, 'waveStyle', None)
+    if not style:
+        return None
+    return np.array([(style.amplitude, style.wavelength, style.speed, style.steepness),
+                     (style.ripple, style.flow[0], style.flow[1], float(getattr(geometry, 'wave_time', 0.0) or 0.0))], dtype=np.float32)
+
+
+def pack_state(fog: Optional[tuple[int, float, tuple[float, float, float]]] = None, fog_depths: bool = False,
+               planes: Any = None, grid: Optional[tuple[Any, Any, Any]] = None, zone: int = 0, mirror: int = 0,
+               wave: Optional[np.ndarray] = None, card: Optional[np.ndarray] = None) -> bytes:
+    """The state of a draw as the bytes of a ``DrawState``.
+
+    ``fog`` is a LocalFog's ``(mode, density, colour)`` as :meth:`~OpenGLContext.scenegraph.fog.FogCurve.fogParameters` answers
+    it; ``fog_depths`` is whether the geometry has a FogCoordinate; ``planes`` the ``(n, 4)`` planes in the object's space that
+    clip it, at most :data:`MAX_PLANES` of them; ``grid`` the ``(ambient, directional, direction)`` of the light grid at the object;
+    ``zone`` the index of the zones that reach it in the table of zone states (:mod:`~OpenGLContext.passes.webgpuzones`) and ``mirror`` the
+    index of the reflection it reads in the table of mirror states (:mod:`~OpenGLContext.passes.webgpumirrors`), 0 for none.  ``wave`` is the
+    two vectors :func:`wave_rows` makes and ``card`` the vector :func:`card_row` makes, in the last three rows.
+    """
+    block = np.zeros((5 + MAX_PLANES + 3, 4), dtype=np.float32)
+    if fog is not None:
+        mode, density, colour = fog
+        block[0] = (*colour[:3], density)
+        block[1, 0] = float(mode) + 1.0
+    block[1, 1] = 1.0 if fog_depths else 0.0
+    if planes is not None and len(planes):
+        kept = np.asarray(planes, dtype=np.float32).reshape(-1, 4)[:MAX_PLANES]
+        block[1, 2] = float(len(kept))
+        block[5:5 + len(kept)] = kept
+    if grid is not None:
+        ambient, directional, direction = grid
+        block[1, 3] = 1.0
+        block[2, :3] = ambient
+        block[3, :3] = directional
+        block[4, :3] = direction
+    block[4, 3] = float(zone)
+    block[2, 3] = float(mirror)
+    if wave is not None:
+        block[5 + MAX_PLANES:7 + MAX_PLANES] = wave
+    if card is not None:
+        block[7 + MAX_PLANES] = card
+    return block.tobytes()
+
+
+def state_scope(tail: bytes, index: int) -> bytes:
+    """``tail``, the material half of an object block, with ``index`` as the draw's place in the table of states."""
+    if not index:
+        return tail
+    return tail[:-12] + np.array([float(index)], dtype=np.float32).tobytes() + tail[-8:]
+
+
+class StateTable:
+    """The states of a frame's draws, each distinct one once, with the empty state, ``size`` bytes of zeros, at index 0."""
+
+    def __init__(self, size: int = STATE_BYTES) -> None:
+        self._empty = bytes(size)
+        self._index: dict[bytes, int] = {self._empty: 0}
+        self._blocks: list[bytes] = [self._empty]
+
+    def __len__(self) -> int:
+        return len(self._blocks)
+
+    def reset(self) -> None:
+        """Forget every state, as a frame begins."""
+        self._index = {self._empty: 0}
+        self._blocks = [self._empty]
+
+    def add(self, block: bytes) -> int:
+        """The index of ``block``, which a draw carries; the state is added where the table has not got it."""
+        found = self._index.get(block)
+        if found is None:
+            found = self._index[block] = len(self._blocks)
+            self._blocks.append(block)
+        return found
+
+    def data(self) -> bytes:
+        """The table as the bytes of the storage buffer."""
+        return b''.join(self._blocks)
+
+
+def carries_lightmap(shape: Any) -> bool:
+    """Whether the shape's material brings baked light of its own, which the grid then leaves alone."""
+    appearance = getattr(shape, 'appearance', None)
+    material = getattr(appearance, 'material', None)
+    textures = getattr(material, 'textures', None)
+    return textures is not None and textures.get('lightmap') is not None
+
+
+def grid_light(grid: Any, world: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(ambient, directional, direction)`` of the baked ``grid`` at the middle of the shape ``bounds`` bounds, placed by ``world``.
+
+    The middle of what is drawn and not the origin it hangs from, as the GL pass samples it.
+    """
+    centre = getattr(bounds, 'center', None)
+    local = (0.0, 0.0, 0.0) if centre is None else tuple(float(value) for value in centre)
+    point = np.dot(np.array(local + (1.0,), dtype=np.float64), np.asarray(world, dtype=np.float64))[:3]
+    found: tuple[np.ndarray, np.ndarray, np.ndarray] = grid.sample(point)
+    return found
+
+
+def fog_depths_of(geometry: Any) -> Optional[np.ndarray]:
+    """The FogCoordinate depth of each vertex ``geometry``'s ``meshArrays()`` has, or None where it has no FogCoordinate."""
+    answer = getattr(geometry, 'fogDepths', None)
+    return None if answer is None else answer()

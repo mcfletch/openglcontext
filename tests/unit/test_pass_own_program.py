@@ -11,7 +11,7 @@ import pytest
 from vrml import node
 from vrml.vrml97 import nodetypes
 
-from OpenGLContext.passes import shaderpass
+from OpenGLContext.passes import pbrpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -56,20 +56,31 @@ def _clear():
 
 
 @pytest.mark.usefixtures('gl_context')
-def test_matrices_are_set_for_the_meshes_and_not_for_the_layers(monkeypatch):
-    sets = []
-    real = shaderpass.VRML97ShaderProgram.set_matrices
-    monkeypatch.setattr(shaderpass.VRML97ShaderProgram, 'set_matrices',
+@pytest.mark.parametrize('records', [True, False], ids=['from_records', 'through_render'])
+def test_matrices_are_set_for_the_meshes_and_not_for_the_layers(monkeypatch, records):
+    """Matrices are set for the two meshes and for none of the three layers.
+
+    Through ``Shape.Render`` each mesh has a ``set_matrices`` call. From records the first mesh settles
+    the program with one ``set_matrices`` call, and each mesh's matrices are its row of the run's records.
+    """
+    sets: list = []
+    planned: list = []
+    real = pbrpass.PBRShaderProgram.set_matrices
+    real_planned = pbrpass.PBRShaderProgram.draw_planned
+    monkeypatch.setattr(pbrpass.PBRShaderProgram, 'set_matrices',
                         lambda self, *a, **k: sets.append(1) or real(self, *a, **k))
+    monkeypatch.setattr(pbrpass.PBRShaderProgram, 'draw_planned',
+                        lambda self, *a, **k: planned.append(1) or real_planned(self, *a, **k))
     scene = [basenodes.Viewpoint(position=(0, 0, 3)), basenodes.NavigationInfo(headlight=True),
              _mesh(-2), _mesh(1), _layer(-1), _layer(0), _layer(2)]
-    with scene_context(scene, size=(64, 64), shadows=False) as context:
+    with scene_context(scene, size=(64, 64), shadows=False, shapeRecords=records) as context:
         context.OnDraw(force=1)
         sets.clear()
+        planned.clear()
         DRAWN.clear()
         drawn_image(context)
     assert len(DRAWN) == 3
-    assert len(sets) == 2
+    assert (len(sets), len(planned)) == ((1, 2) if records else (2, 0))
 
 
 @pytest.mark.usefixtures('gl_context')

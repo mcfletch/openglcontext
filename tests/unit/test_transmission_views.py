@@ -12,10 +12,11 @@ glfw = pytest.importorskip("glfw")
 
 from OpenGL.GL import (
     GL_COLOR_BUFFER_BIT, GL_RGB, GL_SCISSOR_TEST, GL_TEXTURE_2D, GL_UNSIGNED_BYTE,
-    glBindTexture, glClear, glClearColor, glDisable, glEnable, glGetTexImage,
+    glBindTexture, glClear, glClearColor, glDisable, glEnable,
     glScissor, glViewport,
 )
 
+from OpenGLContext.render import immediate
 from OpenGLContext.move.viewplatform import ViewPlatform
 from OpenGLContext.multiview.views import View, ViewLayout, ViewStyle
 from OpenGLContext.passes import renderpass
@@ -39,12 +40,7 @@ def _clear_rect(rect, colour):
 
 
 def _texture_pixels(buffer):
-    glBindTexture(GL_TEXTURE_2D, buffer.tex)
-    try:
-        data = glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE)
-    finally:
-        glBindTexture(GL_TEXTURE_2D, 0)
-    return np.frombuffer(data, np.uint8).reshape(buffer.h, buffer.w, 3)
+    return buffer.tex.read(floats=False)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')

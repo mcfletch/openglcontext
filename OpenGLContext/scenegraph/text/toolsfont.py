@@ -5,35 +5,34 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
-# PyOpenGL generates the type-inferring entry points at import time, so they
-# need naming to be seen.
-from OpenGL.GL import glColor, glNormal, glTranslate, glVertex, glVertexPointerd
-from OpenGL.GLE import *
-from OpenGL.arrays import vbo
 from OpenGLContext.scenegraph import polygontessellator, vertex
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_NORMAL, LOC_POSITION,
 )
 from OpenGLContext import contextresources
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import ArrayKind, Feature, Primitive
+from OpenGLContext.render.device import BufferUsage, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph.text import _toolsfont, font, fontprovider
+from OpenGLContext.render import draws
 import logging
 log = logging.getLogger( __name__ )
 
 #: Each solid font's glyph geometry in each GL context it is drawn in: the
-#: buffer holding it and the vertex array reading it, as ``(name, version)``,
+#: buffer holding it and the vertex array reading it, as ``(object, version)``,
 #: where the version is the font's :attr:`ToolsSolidFont._shader_version` the
-#: name was filled from.  A font is shared by every context in the process,
+#: buffer was filled from.  A font is shared by every context in the process,
 #: and a GL name means something only in the one that made it.
 _GLYPH_BUFFERS = contextresources.ContextNames(
     '_shaderGlyphBuffers',
-    lambda name: glDeleteBuffers(1, np.array([name], dtype=np.uint32)),
-    names=lambda entry: (entry[0],),
+    lambda name: resources.delete_buffers([name]),
+    names=lambda entry: (entry[0].id,),
 )
 _VERTEX_ARRAYS = contextresources.ContextNames(
     '_shaderVertexArrays',
-    lambda name: glDeleteVertexArrays(1, np.array([name], dtype=np.uint32)),
-    names=lambda entry: (entry[0],),
+    lambda name: resources.delete_vertex_arrays([name]),
+    names=lambda entry: (entry[0].id,),
 )
 import numpy as np
 
@@ -56,8 +55,8 @@ if TYPE_CHECKING:
 else:
     _ToolsHost = object
 
-#: What ``buildShaderGeometry`` hands back: the vertex buffer, how many
-#: vertices are in it, and how far the pen moves after the glyph.
+#: What ``buildShaderGeometry`` hands back: the vertex rows, how many
+#: vertices are in them, and how far the pen moves after the glyph.
 ShaderGeometry = dict[str, Any]
 
 ### Now the OpenGL-specific stuff...
@@ -68,44 +67,40 @@ class OutlineGlyph( _toolsfont.Glyph ):
     def renderOutlines( self, scale: float = 400.0 ) -> None:
         """Simplistic rendering of the compiled outlines
         """
-        glEnableClientState(GL_VERTEX_ARRAY)
+        compat = render_compat.current()
         try:
             ## NOTE: with lighting enabled the line-loop can crash OpenGL when
             ## entered into a display-list!!! Darned if I can see how/why, but
             ## for now, no lighting is allowed!
-            glDisable( GL_LIGHTING )
+            compat.disable( Feature.LIGHTING )
             try:
                 for contour in self.outlines:
-                    glVertexPointerd( asarray(contour,'d')/scale )
-                    glDrawArrays(GL_LINE_LOOP, 0, len(contour))
+                    compat.set_array( ArrayKind.VERTEX, asarray(contour,'d')/scale, 2, double=True )
+                    compat.draw_arrays( Primitive.LINE_LOOP, 0, len(contour) )
             finally:
-                glEnable( GL_LIGHTING )
+                compat.enable( Feature.LIGHTING )
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays( ArrayKind.VERTEX )
     def renderAdvance( self, scale: float = 400.0) -> None:
         """Advance the rendering position by our advance width"""
-        glTranslate( self.width/scale, 0,0 )
+        render_compat.current().translate( self.width/scale, 0,0 )
     def renderContours(self, scale: float = 400.0) -> None:
         """Render the contour "hulls" which control the outline"""
+        positions: list[tuple[float, float, float]] = []
+        colours: list[tuple[float, float, float]] = []
         def contourPoint( record: Any ) -> None:
             ((x,y),f) = record
-            if f:
-                glColor3f( .3,.5,0)
-            else:
-                glColor3f( 1,1,0)
-            glVertex( x/scale,y/scale,0 )
-        glBegin( GL_LINES )
-        try:
-            for contour in self.contours:
-                if contour:
-                    contourPoint( contour[0] )
-                for item in contour[1:-1]:
-                    contourPoint( item )
-                    contourPoint( item )
-                if len(contour) >=2:
-                    contourPoint( contour[-1] )
-        finally:
-            glEnd()
+            colours.append( (.3,.5,0) if f else (1,1,0) )
+            positions.append( (x/scale, y/scale, 0.0) )
+        for contour in self.contours:
+            if contour:
+                contourPoint( contour[0] )
+            for item in contour[1:-1]:
+                contourPoint( item )
+                contourPoint( item )
+            if len(contour) >=2:
+                contourPoint( contour[-1] )
+        render_compat.current().draw_immediate( Primitive.LINES, positions, colors=colours )
     def renderControlPoints (self, scale: float = 400.0) -> None:
         """Render the contour control points as dots
 
@@ -113,23 +108,20 @@ class OutlineGlyph( _toolsfont.Glyph ):
         end, so the winding order is visible, and red marks the off-curve
         control points.
         """
-        glPointSize( 4)
-        glBegin( GL_POINTS )
-        try:
-            for contour in self.contours:
-                if not len(contour):
-                    continue
-                # index runs to len-1, so the ramp stays inside [0, 1)
-                delta = 1.0/len(contour)
-                for index, ((x,y),f) in enumerate( contour ):
-                    c = index*delta
-                    if f:
-                        glColor3f( 0,0,c )
-                    else:
-                        glColor3f( 1,0,c )
-                    glVertex3f( x/scale, y/scale, 0 )
-        finally:
-            glEnd()
+        positions: list[tuple[float, float, float]] = []
+        colours: list[tuple[float, float, float]] = []
+        for contour in self.contours:
+            if not len(contour):
+                continue
+            # index runs to len-1, so the ramp stays inside [0, 1)
+            delta = 1.0/len(contour)
+            for index, ((x,y),f) in enumerate( contour ):
+                c = index*delta
+                colours.append( (0,0,c) if f else (1,0,c) )
+                positions.append( (x/scale, y/scale, 0.0) )
+        compat = render_compat.current()
+        compat.set_point_size( 4 )
+        compat.draw_immediate( Primitive.POINTS, positions, colors=colours )
 
 class SolidGlyph( OutlineGlyph ):
     """Glyph composed of triangle geometry"""
@@ -145,33 +137,28 @@ class SolidGlyph( OutlineGlyph ):
         we can only specify one normal for each vertex on
         the outline.
         """
-        gleSetJoinStyle( TUBE_CONTOUR_CLOSED|TUBE_JN_RAW )
+        compat = render_compat.current()
         ## TTF defines everything in clockwise order, GLE assumes CCW,
         ## so need to reverse the rendering mode...
-        glFrontFace( GL_CW )
+        compat.set_front_face( True )
         try:
             data = self._calculateExtrusionData( scale )
             for points, normals in data:
-                gleExtrusion(
+                compat.extrude_contour(
                     points, normals,
                     array((0,1,0),'d'), # up
                     array([(0,0,1),(0,0,0),(0,0,-distance),(0,0,-distance-1.0)],'d'), # spine
-                    None,
                 )
                 if __debug__:
                     if self.DEBUG_RENDER_EXTRUSION_NORMALS:
-                        glBegin( GL_LINES )
-                        try:
-                            for ((x,y), (dx,dy)) in zip( points, normals ):
-                                glColor( 0,1,0)
-                                glVertex2d( x,y )
-                                glColor( 1,0,0)
-                                glVertex2d( x+dx,y+dy )
-                        finally:
-                            glEnd()
-                    
+                        ends = []
+                        for ((x,y), (dx,dy)) in zip( points, normals ):
+                            ends.append( (x,y) )
+                            ends.append( (x+dx,y+dy) )
+                        compat.draw_immediate(
+                            Primitive.LINES, ends, colors=[(0,1,0),(1,0,0)]*len(points) )
         finally:
-            glFrontFace( GL_CCW )
+            compat.set_front_face( False )
         return data
     def _calculateExtrusionData( self, scale: float = 400.0 ) -> list[tuple[Any, Any]]:
         """Calculate extrusion points + normals for the glyph"""
@@ -211,22 +198,22 @@ class SolidGlyph( OutlineGlyph ):
         if self.DEBUG_RENDER_CONTROL_POINTS:
             self.renderControlPoints( scale )
         contours = self._calculateCapData( scale )
+        compat = render_compat.current()
         if front:
-            glNormal( 0,0,1 )
-            glFrontFace( GL_CCW )
+            compat.set_normal( 0,0,1 )
+            compat.set_front_face( False )
         else:
-            glNormal( 0,0,-1)
-            glFrontFace( GL_CW )
+            compat.set_normal( 0,0,-1)
+            compat.set_front_face( True )
         try:
             try:
-                glEnableClientState( GL_VERTEX_ARRAY )
                 for type, vertices in contours:
-                    glVertexPointerd( vertices )
-                    glDrawArrays(type, 0, len(vertices))
+                    compat.set_array( ArrayKind.VERTEX, vertices, 3, double=True )
+                    compat.draw_arrays( Primitive.of(type), 0, len(vertices) )
             finally:
-                glDisableClientState(GL_VERTEX_ARRAY)
+                compat.disable_arrays( ArrayKind.VERTEX )
         finally:
-            glFrontFace( GL_CCW )
+            compat.set_front_face( False )
         return contours
 
     def _calculateCapData(self, scale: float = 400.0 ) -> list[tuple[int, Any]]:
@@ -247,10 +234,10 @@ class SolidGlyph( OutlineGlyph ):
     def buildShaderGeometry(self, scale: float = 400.0, thickness: float = 0.0,
                             renderFront: bool = True, renderBack: bool = True,
                             renderSides: bool = True) -> ShaderGeometry:
-        """Build VBO-compatible geometry for shader rendering.
+        """Build the triangles of the glyph for shader rendering, with no GL object.
 
         Returns a dict with:
-            'vertices': VBO of interleaved normal(3) + position(3) data
+            'vertices': an array of rows of a normal(3) and a position(3), or None
             'vertex_count': number of vertices
             'advance': x advance for this glyph
         """
@@ -286,11 +273,8 @@ class SolidGlyph( OutlineGlyph ):
             }
 
         # Convert to numpy array: each vertex is [nx, ny, nz, px, py, pz]
-        vertex_array = np.array(all_vertices, dtype='f')
-        vertex_vbo = vbo.VBO(vertex_array)
-
         return {
-            'vertices': vertex_vbo,
+            'vertices': np.array(all_vertices, dtype='f'),
             'vertex_count': len(all_vertices),
             'advance': self.width / scale
         }
@@ -469,10 +453,9 @@ class ToolsFontMixIn( _ToolsHost ):
             )
             if getattr( mode, 'shader_mode', False ):
                 return None, metrics
-            list = glGenLists (1)
-            if list == 0:
-                raise RuntimeError( """Unable to generate display list for %s"""%( self, ))
-            glNewList( list, GL_COMPILE )
+            compat = render_compat.of_mode( mode )
+            list = compat.create_list()
+            compat.begin_list( list )
             try:
                 try:
                     if glyph.outlines and glyph.contours:
@@ -480,10 +463,10 @@ class ToolsFontMixIn( _ToolsHost ):
                     else:
                         glyph.renderAdvance( self.getScale())
                 except Exception:
-                    glDeleteLists( list, 1 )
+                    compat.delete_list( list )
                     raise
             finally:
-                glEndList()
+                compat.end_list()
             return list, metrics
         else:
             # nothing in the file for this character; it takes up no room
@@ -556,6 +539,7 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
             contours
             control-points
         """
+        compat = render_compat.of_mode( mode )
         scale = self.getScale()
         renderFront, renderBack, renderSides, thickness = 1,1,1, 0.0
         if self.fontStyle and hasattr( self.fontStyle, 'renderFront') and not self.fontStyle.renderFront:
@@ -569,18 +553,18 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
         if renderFront:
             if (not thickness) and renderBack:
-                glDisable( GL_CULL_FACE )
+                compat.disable( Feature.CULL_FACE )
                 try:
                     glyph.renderCap( scale )
                 finally:
-                    glEnable( GL_CULL_FACE )
+                    compat.enable( Feature.CULL_FACE )
                 renderBack = 0
             else:
                 glyph.renderCap( scale )
         if renderBack:
-            glTranslate( 0,0, -thickness)
+            compat.translate( 0,0, -thickness)
             glyph.renderCap( scale, front = 0)
-            glTranslate( 0,0, thickness)
+            compat.translate( 0,0, thickness)
         if renderSides and thickness > 0.0:
             # Hmm :( there is something about
             # gleExtrusion that makes this call
@@ -636,8 +620,8 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
                 if geom['vertices'] is not None and geom['vertex_count'] > 0:
                     start_index = len(all_vertices)
-                    # Extract raw array from VBO for combining
-                    all_vertices.extend(geom['vertices'].data.tolist())
+                    # Rows to join with the other glyphs
+                    all_vertices.extend(geom['vertices'].tolist())
                     glyph_index[char] = {
                         'start': start_index,
                         'count': geom['vertex_count'],
@@ -664,6 +648,41 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
 
         self._shader_glyph_index = glyph_index
         self._shader_vbo_chars = all_chars
+
+    def prepare(self, lines: Any) -> int:
+        """Build the geometry of every character of ``lines`` the font has not built; the geometry's version
+
+        The version changes whenever a character is added, so what was made from the geometry is made again.
+        """
+        text = ''.join(line.base for line in lines)
+        self.font.ensureGlyphs(text.replace('\n', '').replace('\t', ''))
+        self._ensureShaderVBO(text)
+        return self._shader_version
+
+    def placed_vertices(self, lines: Any, fontStyle: Any = None, mode: Any = None) -> np.ndarray:
+        """The triangles of ``lines`` where the font lays them out, as rows of a normal and a position, ``(n, 6)``
+
+        Each line starts at the place its justification gives (:meth:`layout`), and each glyph follows the
+        last by its advance, as :meth:`renderShader` draws them.  A character with no outline
+        takes up its advance and adds no triangle; one the font has no glyph for takes nothing.
+        """
+        self.prepare(lines)
+        vertices = self._shader_vertices
+        placed: list[np.ndarray] = []
+        if vertices is not None:
+            for line, x, y in self.layout(lines, fontStyle if fontStyle is not None else self.fontStyle, mode=mode):
+                cursor = x
+                for char in line.base:
+                    found = self._shader_glyph_index.get(char)
+                    if char in '\n\t' or found is None:
+                        continue
+                    if found['count'] > 0:
+                        rows = vertices[found['start']:found['start'] + found['count']].copy()
+                        rows[:, 3] += cursor
+                        rows[:, 4] += y
+                        placed.append(rows)
+                    cursor += found['advance']
+        return np.concatenate(placed) if placed else np.zeros((0, 6), np.float32)
 
     def renderShader(self, text: str, mode: Any) -> None:
         """Render text using shader pipeline.
@@ -692,7 +711,8 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
         # turns them inside out unless the front face follows it.
         from OpenGLContext.scenegraph.winding import apply_winding_cull
         apply_winding_cull(mode, True, True)
-        glBindVertexArray(self._shaderVertexArray())
+        vertexArray = self._shaderVertexArray()
+        vertexArray.bind()
         try:
             # Render each character with its transform
             x_offset = 0.0
@@ -713,7 +733,7 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
                         shader_program.program
                     )
 
-                    glDrawArrays(GL_TRIANGLES, glyph_info['start'], glyph_info['count'])
+                    draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, glyph_info['count'], glyph_info['start'])
 
                 x_offset += glyph_info['advance']
 
@@ -724,17 +744,15 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
                 shader_program.program
             )
         finally:
-            glBindVertexArray(0)
+            vertexArray.unbind()
 
-    def _shaderVertexArray(self) -> int:
+    def _shaderVertexArray(self) -> resources.VertexArrayObject:
         """This context's vertex array over its copy of the glyph geometry.
 
         Made once per context and kept; the buffer behind it is filled again
         when the geometry has been rebuilt for characters it did not hold.  A
         text node drawn every frame then allocates nothing after its first.
         """
-        from ctypes import c_void_p
-
         vertices = self._shader_vertices
         version = self._shader_version
         arrays = _VERTEX_ARRAYS.entries(self)
@@ -742,29 +760,22 @@ class ToolsSolidFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
         assert arrays is not None and buffers is not None, 'a font holds names'
         held = arrays.get('glyphs')
         if held is not None and held[1] == version:
-            return int(held[0])
+            return held[0]  # type: ignore[no-any-return]  # the entries are held as (object, version)
         buffer = buffers.get('glyphs')
-        if buffer is None:
-            buffer = buffers['glyphs'] = (int(glGenBuffers(1)), version)
-        vertexArray = int(held[0]) if held is not None else int(glGenVertexArrays(1))
-        glBindVertexArray(vertexArray)
-        try:
-            glBindBuffer(GL_ARRAY_BUFFER, buffer[0])
-            glBufferData(GL_ARRAY_BUFFER, vertices, GL_STATIC_DRAW)
+        glyphs = buffer[0] if buffer is not None else resources.create_buffer(BufferUsage.VERTEX)
+        glyphs.replace(vertices)
+        if held is not None:
+            vertexArray = held[0]
+        else:
+            vertexArray = resources.create_vertex_array()
             # normal(3) + position(3) = 6 floats = 24 bytes a vertex
-            stride = 24
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(12))
-            glEnableVertexAttribArray(LOC_NORMAL)
-            glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(0))
-        finally:
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
-        buffers['glyphs'] = (buffer[0], version)
+            vertexArray.attribute(LOC_POSITION, glyphs, VertexFormat.FLOAT32X3, 24, 12)
+            vertexArray.attribute(LOC_NORMAL, glyphs, VertexFormat.FLOAT32X3, 24, 0)
+            vertexArray.unbind()
+            glyphs.unbind()
+        buffers['glyphs'] = (glyphs, version)
         arrays['glyphs'] = (vertexArray, version)
-        return vertexArray
+        return vertexArray  # type: ignore[no-any-return]  # the entries are held as (object, version)
 
 class ToolsOutlineFont( ToolsFontMixIn, font.PolygonalFontMixIn, font.Font ):
     """A FontTools-provided Outline (line-set) Font

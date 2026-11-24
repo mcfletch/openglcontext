@@ -18,16 +18,18 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy
-from OpenGL.GL import (
-    GL_CCW, GL_COLOR_BUFFER_BIT, GL_CW, GL_DEPTH_BUFFER_BIT, GL_SCISSOR_TEST,
-    glClear, glClearColor, glDeleteBuffers, glDisable, glEnable, glFrontFace,
-    glScissor, glViewport,
-)
 
+from OpenGLContext.render import immediate
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render import targets as render_targets
+from OpenGLContext.render.device import FrontFace, PolygonMode
 from OpenGLContext.arrays import array, asarray, dot
 from vrml.x3d.nodes import X3DEnvironmentalSensorNode, X3DPickSensorNode
 
 from OpenGLContext.passes import reflection
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import BufferHint, BufferUsage
+from OpenGLContext.render.resources import BufferObject
 from OpenGLContext.passes.disposal import PassResources
 import logging
 
@@ -46,6 +48,7 @@ class MultiviewPassMixin( PassResources ):
     """The views of a frame: their cameras, culls, shared draw and events."""
 
     if TYPE_CHECKING:
+        pipeline: Any
         context: Any
         shader_program: Any
         use_shaders: bool
@@ -69,7 +72,7 @@ class MultiviewPassMixin( PassResources ):
         _zoneHidden: Any
 
         def setViewPlatform( self, vp: Any ) -> None: ...
-        def polygonMode( self, frame: 'ViewFrame' ) -> Optional[int]: ...
+        def polygonMode( self, frame: 'ViewFrame' ) -> Optional[PolygonMode]: ...
         def calculateFrustum( self ) -> Any: ...
         def chooseLevels( self, viewers: Sequence['lod.Viewer'] ) -> None: ...
         def faceBillboards( self, modelview: Any ) -> None: ...
@@ -174,14 +177,14 @@ class MultiviewPassMixin( PassResources ):
         return groups
 
     #: The uniform buffer the ``ViewBlock`` table is uploaded to.
-    _viewTable: Optional[int] = None
+    _viewTable: Optional[BufferObject] = None
 
     def disposeResources( self ) -> None:
         """Release the view table."""
         table, self._viewTable = self._viewTable, None
         if table is not None:
             try:
-                glDeleteBuffers( 1, numpy.array([table], dtype=numpy.uint32))
+                table.delete()
             except Exception:
                 log.debug( 'deleting the view table failed', exc_info=True )
         super().disposeResources()
@@ -194,17 +197,14 @@ class MultiviewPassMixin( PassResources ):
         the block is filled out to. Returns the records, whose eyes the shapes
         measure their detail to.
         """
-        from OpenGL import GL
         from OpenGLContext.multiview.strategy import (
             VIEW_BLOCK_BINDING, pack_view_table, view_records,
         )
         if self._viewTable is None:
-            self._viewTable = int( GL.glGenBuffers( 1 ) )
+            self._viewTable = resources.create_buffer(BufferUsage.UNIFORM, hint=BufferHint.DYNAMIC)
         data = pack_view_table( frames, reference, capacity )
-        GL.glBindBuffer( GL.GL_UNIFORM_BUFFER, self._viewTable )
-        GL.glBufferData( GL.GL_UNIFORM_BUFFER, len( data ), data, GL.GL_DYNAMIC_DRAW )
-        GL.glBindBuffer( GL.GL_UNIFORM_BUFFER, 0 )
-        GL.glBindBufferBase( GL.GL_UNIFORM_BUFFER, VIEW_BLOCK_BINDING, self._viewTable )
+        self._viewTable.replace( data )
+        self._viewTable.bind_base( VIEW_BLOCK_BINDING )
         return view_records( frames, reference )
 
     def renderShared( self, frames: Sequence['ViewFrame'],
@@ -232,7 +232,6 @@ class MultiviewPassMixin( PassResources ):
         for a caller whose count of views changes from frame to frame and
         would otherwise meet a compile at each new count.
         """
-        from OpenGL import GL
         shader = self.shader_program
         assert shader is not None, 'a shared draw is made with the pass program'
         reference = self.activeFrame if self.activeFrame is not None else frames[0]
@@ -247,9 +246,8 @@ class MultiviewPassMixin( PassResources ):
         try:
             self.applyViewFrame( reference, gl=False )
             rects = array( [ frame.rect for frame in frames ], 'f' )
-            GL.glViewportArrayv( 0, len( frames ), rects )
-            GL.glScissorArrayv( 0, len( frames ), rects.astype( 'i' ) )
-            glEnable( GL_SCISSOR_TEST )
+            immediate.set_viewport_array( rects )
+            render_state.cache().set_scissor_test( True )
             records = self.uploadViewTable( frames, reference, shader.program_set )
             matrix = reference.modelView
             self.matrix = matrix
@@ -266,7 +264,7 @@ class MultiviewPassMixin( PassResources ):
                 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
                 self.mirroredDraw = True
                 PBRMesh.reset_draw_state( self )
-                glFrontFace( GL_CW )
+                self.pipeline.set_front_face( FrontFace.CW )
             for mask, group in groups.items():
                 shader.set_view_mask( mask )
                 self.viewerEyes = [ record.eye for index, record in enumerate( records )
@@ -282,7 +280,7 @@ class MultiviewPassMixin( PassResources ):
             self.viewCopies = 0
             if mirrored:
                 self.mirroredDraw = False
-                glFrontFace( GL_CCW )
+                self.pipeline.set_front_face( FrontFace.CCW )
             shader.select_program_set( 0 )
         return drawn
 
@@ -489,10 +487,9 @@ class MultiviewPassMixin( PassResources ):
         if covers( [ frame.rect for frame in frames
                      if frame.part is None or frame.part.bottom ], width, height ):
             return
-        glDisable( GL_SCISSOR_TEST )
-        glViewport( 0, 0, int( width ), int( height ) )
-        glClearColor( 0.0, 0.0, 0.0, 1.0 )
-        glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT )
+        render_state.cache().set_scissor_test( False )
+        render_state.set_viewport( 0, 0, int( width ), int( height ) )
+        render_targets.clear(color=(0.0, 0.0, 0.0, 1.0), depth=1.0)
 
     def applyViewFrame( self, frame: 'ViewFrame', gl: bool = True ) -> None:
         """Look through ``frame``'s view: its camera, its rectangle, its draw list.
@@ -515,10 +512,9 @@ class MultiviewPassMixin( PassResources ):
         self.visiblePlacements = frame.visiblePlacements
         self.matrix = frame.modelView
         if gl:
-            glViewport( *frame.rect )
+            render_state.set_viewport( *frame.rect )
             if self._scissorViews:
-                glScissor( *frame.rect )
-                glEnable( GL_SCISSOR_TEST )
+                render_state.set_scissor( tuple( frame.rect ) )
 
     def prepareViews( self ) -> list['ViewFrame']:
         """Cull and sort the scene once per view, from one walk of it.
@@ -687,6 +683,6 @@ class MultiviewPassMixin( PassResources ):
         that stopped part-way through its views leaves nothing confined to a
         tile for the frame after it.
         """
-        glDisable( GL_SCISSOR_TEST )
+        render_state.cache().set_scissor_test( False )
         width, height = self.context.getViewPort()
-        glViewport( 0, 0, int(width), int(height) )
+        render_state.set_viewport( 0, 0, int(width), int(height) )

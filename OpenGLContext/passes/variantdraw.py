@@ -17,24 +17,25 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, Optional
 
-from OpenGLContext.passes import shaderfeatures
+from OpenGLContext.passes import shaderfeatures, shapestate
 from OpenGLContext.scenegraph import rendermodes
 
-__all__ = ['PASS_MEMOS', 'VariantSelection']
+__all__ = ['PASS_MEMOS', 'SHARED_MEMOS', 'VariantSelection']
 
 #: The attributes of a pass that say what its draws have left set on the program.
-PASS_MEMOS: tuple[str, ...] = (
-    '_zoneApplied', '_lightsOffApplied', '_reflection_applied', '_localFogApplied',
-    '_clipApplied')
+PASS_MEMOS: tuple[str, ...] = ('_zoneApplied', '_reflection_applied')
+
+#: The attributes of a pass that say what its draws have left in a shared uniform block (the
+#: light mask, the local fog, the clip planes).  Every program reads that state, so a switch
+#: of program leaves these as they are.
+SHARED_MEMOS: tuple[str, ...] = ('_lightsOffApplied', '_localFogApplied', '_clipApplied')
 
 
 _STALE = object()
 
 #: What each memo is set to for a program whose state it no longer describes: a value no
 #: draw leaves it at, so that the next draw sets the state it wants and the memo with it.
-STALE_MEMOS: dict[str, Any] = {
-    '_zoneApplied': _STALE, '_lightsOffApplied': -1, '_reflection_applied': _STALE,
-    '_localFogApplied': _STALE, '_clipApplied': True}
+STALE_MEMOS: dict[str, Any] = {'_zoneApplied': _STALE, '_reflection_applied': _STALE}
 
 
 class VariantSelection:
@@ -78,6 +79,23 @@ class VariantSelection:
                 self.used.append(found)
         return found
 
+    def variant_for_needs(self, needs: frozenset[str]) -> Any:
+        """The variant a draw needing the parts ``needs`` is made with"""
+        return self._variant_for(needs)
+
+    def order_key(self) -> tuple[Any, ...]:
+        """A value that is the same while the same shapes are given the same variants: what an order of shapes by program was made under"""
+        return (self._frame, getattr(self.shader, 'variants_version', 0))
+
+    def needs_seen(self) -> frozenset[frozenset[str]]:
+        """The parts the shapes asked about so far need, for :meth:`note` to ask again for an order that is kept"""
+        return frozenset(self._by_needs)
+
+    def note(self, needs: Iterable[frozenset[str]]) -> None:
+        """Make the variants for ``needs`` in use, as asking about the shapes that need them does"""
+        for each in needs:
+            self._variant_for(each)
+
     def variant_of(self, node: Any) -> Any:
         """The variant a draw of ``node`` is made with; None for a node that draws with a program of its own"""
         if getattr(getattr(node, 'geometry', None), 'drawsOwnProgram', False):
@@ -89,6 +107,10 @@ class VariantSelection:
 
     def variant_of_group(self, group: Any) -> Any:
         """The variant an instanced group is made with: the parts any of its members needs"""
+        stamp = shapestate.generation()
+        held = group.needs
+        if held is not None and held[0] == stamp:
+            return self._variant_for(held[1])
         needs: frozenset[str] = frozenset()
         seen: set[Any] = set()
         for member in group.members:
@@ -97,6 +119,7 @@ class VariantSelection:
                 continue
             seen.add(appearance)
             needs |= shaderfeatures.shape_needs(member[5])
+        group.needs = (stamp, needs)
         return self._variant_for(needs)
 
     def program_key(self, record: Sequence[Any]) -> Any:

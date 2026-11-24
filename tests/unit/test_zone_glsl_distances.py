@@ -10,7 +10,7 @@ cylinder.
 import numpy as np
 import pytest
 from OpenGL import GL
-from OpenGL.GL import shaders
+from OpenGLContext.render import shading as shaders
 
 from OpenGLContext.scenegraph import zones
 from OpenGLContext.passes.shadersource import _resolve_includes
@@ -97,8 +97,8 @@ def _drawn(program, kind, params, points):
         GL.glEnableVertexAttribArray(0)
         GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, GL.GL_FALSE, 0, None)
         GL.glDrawArrays(GL.GL_POINTS, 0, count)
-        raw = GL.glReadPixels(0, 0, count, 1, GL.GL_RED, GL.GL_FLOAT)
-        return np.frombuffer(raw, dtype='f4').reshape(-1)[:count].astype('d')
+        raw = GL.glReadPixels(0, 0, count, 1, GL.GL_RGBA, GL.GL_FLOAT)
+        return np.frombuffer(raw, dtype='f4').reshape(-1, 4)[:count, 0].astype('d')
     finally:
         GL.glBindVertexArray(0)
         GL.glUseProgram(0)

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render.compat import TextureGeneration
 from OpenGLContext.scenegraph import texgen
 
 
@@ -94,16 +95,17 @@ def test_the_local_modes_are_given_the_camera_in_the_shapes_space(gl_context):
     origin taken back into the shape's own space"""
     import ctypes  # noqa: PLC0415 kept with its use
 
-    from OpenGL.GL import glGetUniformfv, glGetUniformLocation, glUseProgram  # noqa: PLC0415 GL
     from OpenGLContext.passes.pbrpass import PBRShaderProgram  # noqa: PLC0415 GL
+    from OpenGLContext.testing.glcontext import current_binding  # noqa: PLC0415 GL
+    GL = current_binding()
     shader = PBRShaderProgram()
     assert shader.compile()
-    glUseProgram(shader.program)
+    GL.glUseProgram(shader.program)
     modelview = np.identity(4)
     modelview[3, :3] = (1.0, -2.0, -5.0)          # the shape 5 ahead, 1 right, 2 down
     shader.set_texgen(texgen.TexGen(texgen.MODES['SPHERE_LOCAL'], (0.0,) * 8), modelview)
     value = (ctypes.c_float * 3)()
-    glGetUniformfv(shader.program, glGetUniformLocation(shader.program, 'texGenLocalEye'), value)
+    GL.glGetUniformfv(shader.program, GL.glGetUniformLocation(shader.program, 'texGenLocalEye'), value)
     assert list(value) == pytest.approx([-1.0, 2.0, 5.0])
 
 
@@ -119,15 +121,15 @@ def test_the_fixed_function_pipeline_generates_eye_coordinates(gl_context_compat
     assert image.reshape(-1, 3).max(axis=0)[:2].min() > 100
 
 
-@pytest.mark.parametrize('mode, gl_mode', [
-    ('COORD', 'GL_OBJECT_LINEAR'), ('COORD_EYE', 'GL_EYE_LINEAR'),
-    ('CAMERA_SPACE_POSITION', 'GL_EYE_LINEAR'), ('CAMERA_SPACE_NORMAL', 'GL_NORMAL_MAP'),
-    ('CAMERA_SPACE_REFLECTION_VECTOR', 'GL_REFLECTION_MAP'), ('SPHERE', 'GL_SPHERE_MAP'),
-    ('SPHERE_LOCAL', 'GL_SPHERE_MAP'),
+@pytest.mark.parametrize('mode, generation', [
+    ('COORD', 'OBJECT_LINEAR'), ('COORD_EYE', 'EYE_LINEAR'),
+    ('CAMERA_SPACE_POSITION', 'EYE_LINEAR'), ('CAMERA_SPACE_NORMAL', 'NORMAL_MAP'),
+    ('CAMERA_SPACE_REFLECTION_VECTOR', 'REFLECTION_MAP'), ('SPHERE', 'SPHERE_MAP'),
+    ('SPHERE_LOCAL', 'SPHERE_MAP'),
 ])
-def test_each_mode_the_fixed_function_pipeline_has(mode, gl_mode):
+def test_each_mode_the_fixed_function_pipeline_has(mode, generation):
     found = texgen.fixed_function(texgen.TexGen(texgen.MODES[mode], (0.0,) * 8))
-    assert found == gl_mode
+    assert found is TextureGeneration[generation]
 
 
 @pytest.mark.parametrize('mode', ['NOISE', 'NOISE_EYE', 'SPHERE_REFLECT', 'SPHERE_REFLECT_LOCAL'])

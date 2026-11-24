@@ -38,7 +38,7 @@ from OpenGLContext.scenegraph import zone as zonenodes
 from OpenGLContext.scenegraph import zones as zonemath
 from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight
 from OpenGLContext.scenegraph.zone import (
-    ENVIRONMENT, LIGHTS, MIRRORS, VISIBILITY, PlacedZone, Zone, ZoneVisibility,
+    ENVIRONMENT, LIGHTS, MIRRORS, PlacedZone, Zone,
 )
 
 log = logging.getLogger(__name__)
@@ -48,10 +48,6 @@ __all__ = ['ENVIRONMENT_SCOPE_BIT', 'ZonesMixin']
 #: The bit of the lit program's ``lightsOff`` set for a draw outside a scoped
 #: EnvironmentLight's group (``ENVIRONMENT_SCOPE_BIT`` in pbr.frag).
 ENVIRONMENT_SCOPE_BIT = 24
-
-#: The half-size of the box an object with no bounds is taken to fill: large
-#: enough to cross every zone, so it is weighted per fragment.
-_UNBOUNDED = 1.0e7
 
 
 class _ObjectZones:
@@ -98,9 +94,7 @@ class _ObjectZones:
         self.row: Optional[int] = None
 
 
-def _largest_scale(matrix: Any) -> float:
-    """The largest scale a row-vector matrix applies along any of its axes."""
-    return float(np.linalg.norm(np.asarray(matrix, dtype='d')[:3, :3], axis=1).max())
+_largest_scale = zonelayers.largest_scale
 
 
 def _same(these: Sequence[Any], those: Sequence[Any]) -> bool:
@@ -483,49 +477,8 @@ class ZonesMixin(PassResources):
 
     def _measure(self, items: Sequence[tuple[Any, Any]]
                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The world boxes and bounding spheres of many ``(matrix, bounds)``.
-
-        Returns ``(lows, highs, scales, radii, centres)``: each object's world
-        box as :meth:`worldBox` gives it, the largest scale of its matrix, and
-        the sphere about its origin that holds its bounds however it turns,
-        whose radius is NaN for an object with no bounds. The sphere is
-        centred on the origin rather than on the bounds, so telling whether
-        the object has moved out of it takes the origin alone
-        (:meth:`_current`). Bounds of eight corners, which are most, are
-        measured together in one product.
-        """
-        count = len(items)
-        lows, highs = np.empty((count, 3)), np.empty((count, 3))
-        scales, radii = np.zeros(count), np.full(count, np.nan)
-        centres = np.zeros((count, 3))
-        corners, matrices, where = [], [], []
-        for index, (matrix, bounds) in enumerate(items):
-            try:
-                points = bounds.getPoints() if bounds is not None else ()
-            except Exception:
-                points = ()
-            if points is not None and len(points) == 8 and np.shape(points)[-1] == 4:
-                corners.append(points)
-                matrices.append(matrix)
-                where.append(index)
-                continue
-            lows[index], highs[index] = self.worldBox(matrix, bounds)
-            m = np.asarray(matrix, dtype='d')
-            scales[index] = _largest_scale(m)
-            centres[index] = m[3, :3]
-            if points is not None and len(points):
-                local = np.asarray(points, dtype='d')[:, :3]
-                radii[index] = float(np.linalg.norm(local, axis=1).max()) * scales[index]
-        if where:
-            local = np.asarray(corners, dtype='d')
-            placed = np.asarray(matrices, dtype='d')
-            world = np.einsum('mci,mij->mcj', local, placed)[..., :3]
-            lows[where], highs[where] = world.min(axis=1), world.max(axis=1)
-            scale = np.linalg.norm(placed[:, :3, :3], axis=2).max(axis=1)
-            scales[where] = scale
-            radii[where] = np.linalg.norm(local[:, :, :3], axis=2).max(axis=1) * scale
-            centres[where] = placed[:, 3, :3]
-        return lows, highs, scales, radii, centres
+        """The world boxes and bounding spheres of many ``(matrix, bounds)``: :func:`~OpenGLContext.passes.zonelayers.measure_objects`."""
+        return zonelayers.measure_objects(items)
 
     def _forgetObject(self, path: Any) -> None:
         """Let go of what ``path`` was worked out to get."""
@@ -678,18 +631,7 @@ class ZonesMixin(PassResources):
     @staticmethod
     def worldBox(tmatrix: Any, bvolume: Any) -> tuple[np.ndarray, np.ndarray]:
         """The world-space box around an object's bounds, or a vast one without."""
-        try:
-            points = bvolume.getPoints() if bvolume is not None else ()
-        except Exception:
-            points = ()
-        if points is None or not len(points):
-            big = np.full(3, _UNBOUNDED)
-            return -big, big
-        local = np.asarray(points, dtype='d')
-        if local.shape[-1] == 3:
-            local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
-        world = (local @ np.asarray(tmatrix, dtype='d'))[:, :3]
-        return world.min(axis=0), world.max(axis=0)
+        return zonelayers.world_box(tmatrix, bvolume)
 
     def _zoneWarn(self, message: str) -> None:
         """Say once, for the pass, that an object crosses more zones than it can take."""
@@ -819,8 +761,9 @@ class ZonesMixin(PassResources):
         if cube is None:
             return
         drawn = self.generatedSchedule().drawn(source)  # type: ignore[attr-defined]  # the pass's
-        mark = (id(scene), probe.lost, id(probe.prefilter), drawn)
-        if mark == self._sceneLightMark:
+        mark = (scene, probe.lost, probe.prefilter, drawn)
+        held = self._sceneLightMark
+        if held is not None and held[0] is scene and held[1] == probe.lost and held[2] is probe.prefilter and held[3] == drawn:
             return
         red, green, blue = (float(value) * float(scene.intensity) for value in scene.tint[:3])
         turn = _rotation_matrix(scene.rotation) if scene.rotated else None
@@ -885,7 +828,7 @@ class ZonesMixin(PassResources):
         """Draw this frame's share of the zone captures, before any view is drawn."""
         self._zoneLighting = lighting
         probe = getattr(self, '_ibl_probe', None)
-        signature = (None if lighting is None else lighting[0], id(probe),
+        signature = (None if lighting is None else lighting[0], probe,
                      None if probe is None else (probe.arrayed, probe.ready))
         if signature != self._probeSignature:
             self._probeSignature = signature
@@ -947,7 +890,7 @@ class ZonesMixin(PassResources):
             layer = schedule.layer_of(key)
             target = self._captureTarget
             if target is not None and target.cube is not None and layer is not None \
-                    and probe.convolve(target.cube, layer):
+                    and probe.convolve(target.cube.id, layer):
                 schedule.finished(key)
                 self._probeVersion += 1
                 log.info('zone %r captured into probe layer %d (capture %d)',
@@ -1101,30 +1044,7 @@ class ZonesMixin(PassResources):
         """
         if point is None or not self._zones:
             return frozenset()
-        named: dict[Any, list[tuple[tuple[int, float], bool, float]]] = {}
-        weights: Optional[dict[PlacedZone, float]] = None
-        for zone in self._zones:
-            setting = zone.setting(VISIBILITY)
-            if not isinstance(setting, ZoneVisibility) or not bool(setting.enabled):
-                continue
-            if weights is None:
-                weights = self.zoneWeightsAt(point)
-            weight = weights[zone]
-            for node in getattr(setting, 'nodes', None) or ():
-                named.setdefault(node, []).append(
-                    ((zone.priority, -zone.volume), bool(setting.visible), weight))
-        if not named:
-            return frozenset()
-        hidden: set[Any] = set()
-        for node, entries in named.items():
-            inside = [entry for entry in entries if entry[2] > 0.0]
-            if inside:
-                shown = max(inside, key=lambda entry: entry[0])[1]
-            else:
-                shown = not max(entries, key=lambda entry: entry[0])[1]
-            if not shown:
-                hidden.add(node)
-        return frozenset(hidden)
+        return zonelayers.hidden_nodes(self._zones, lambda: self.zoneWeightsAt(point))
 
     def zoneVisible(self, path: Any) -> bool:
         """Whether no node of ``path`` is hidden from the view being culled."""

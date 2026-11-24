@@ -3,9 +3,13 @@
 No window: the entry points a measurement needs are stood in for, which is also
 how the case for a context that does not resolve them is written.
 """
+import pytest
 from OpenGL import GL as gl
 
 from OpenGLContext.passes.gputimer import GpuTimer
+
+#: The entry points stood in for are desktop OpenGL's: OpenGL ES has no timer queries.
+pytestmark = pytest.mark.usefixtures('desktop_gl')
 
 
 class _Unresolved:

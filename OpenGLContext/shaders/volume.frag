@@ -58,22 +58,15 @@
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragObjectId;
 
-uniform mat4 uProjection;
-uniform mat4 uInverseModelView;
-uniform mat4 uInverseProjection;
-uniform vec3 uDimensions;          // the box's size in the volume's own units
-uniform vec3 uVoxels;              // the data's size in voxels: width, height, depth
-uniform vec4 uViewport;            // the view's rectangle in the window, pixels
+// The volume's block, declared by the pass (VolumePrograms): the matrices, uDimensions (the
+// box's size in the volume's own units), uVoxels (the data's size in voxels), uViewport (the
+// view's rectangle in the window, pixels), uHasSceneDepth, uStep (voxels between samples),
+// uMaxSteps, hdrOutput, objectId (the pick's id for the volume) and uPickPass (a pick's draw:
+// the depth of the first sample where the volume is half opaque, and nothing where it never
+// is, 19775-1, 41.2.4.3), then the styles' values.
+// @VOLUME_BLOCK@
 uniform sampler3D uVolume;
 uniform sampler2D uSceneDepth;     // the opaque scene's depth, the view's size
-uniform bool uHasSceneDepth;
-uniform float uStep;               // voxels between samples
-uniform int uMaxSteps;
-uniform bool hdrOutput;
-uniform uint objectId;             // the pick's id for the volume
-// A pick's draw: the depth of the first sample where the volume is half opaque,
-// and nothing where it never is (19775-1, 41.2.4.3).
-uniform bool uPickPass;
 
 // The generated section declares the rest: the styles' values and textures,
 // `segments` and `segmentsOff`, `gradients`, the isosurfaces (isoCount,
@@ -98,15 +91,30 @@ vec3 texCoord(vec3 local) {
     return local / uDimensions + 0.5;
 }
 
-// `tc` held half a texel inside the texture, so linear filtering never reaches
-// across to the opposite face of a repeating texture.
-vec3 inside(sampler3D tex, vec3 tc) {
-    vec3 half_ = 0.5 / vec3(textureSize(tex, 0));
+// `tc` held half a texel inside a texture of `size` texels, so linear filtering never reaches across to the
+// opposite face of a repeating texture.
+vec3 insideSize(vec3 size, vec3 tc) {
+    vec3 half_ = 0.5 / size;
     return clamp(tc, half_, 1.0 - half_);
+}
+
+// The same for a texture asked for its size.
+vec3 inside(sampler3D tex, vec3 tc) {
+    return insideSize(vec3(textureSize(tex, 0)), tc);
 }
 
 float valueAt(sampler3D tex, vec3 tc) {
     return textureLod(tex, inside(tex, tc), 0.0).r;
+}
+
+// The volume's own data, whose size the block holds. A march reads it at every sample, and a texture
+// asked for its size at every sample is a fetch each time.
+vec3 insideVolume(vec3 tc) {
+    return insideSize(uVoxels, tc);
+}
+
+float volumeValue(vec3 tc) {
+    return textureLod(uVolume, insideVolume(tc), 0.0).r;
 }
 
 // A direction in the volume's own coordinates, as a unit vector in eye space;
@@ -117,14 +125,16 @@ vec3 eyeNormal(vec3 local, vec3 fallback) {
     return size > 1e-6 ? eye / size : fallback;
 }
 
-// The normal and |grad f| at s from the first component of `tex`.
-void gradientOf(inout VSample s, sampler3D tex) {
-    vec3 size = vec3(textureSize(tex, 0));
+// The normal and |grad f| at s from the first component of `tex`, which is `size` texels across.
+void gradientOf(inout VSample s, sampler3D tex, vec3 size) {
     vec3 d = 1.0 / size;
     vec3 g = 0.5 * vec3(
-        valueAt(tex, s.tc + vec3(d.x, 0.0, 0.0)) - valueAt(tex, s.tc - vec3(d.x, 0.0, 0.0)),
-        valueAt(tex, s.tc + vec3(0.0, d.y, 0.0)) - valueAt(tex, s.tc - vec3(0.0, d.y, 0.0)),
-        valueAt(tex, s.tc + vec3(0.0, 0.0, d.z)) - valueAt(tex, s.tc - vec3(0.0, 0.0, d.z)));
+        textureLod(tex, insideSize(size, s.tc + vec3(d.x, 0.0, 0.0)), 0.0).r
+            - textureLod(tex, insideSize(size, s.tc - vec3(d.x, 0.0, 0.0)), 0.0).r,
+        textureLod(tex, insideSize(size, s.tc + vec3(0.0, d.y, 0.0)), 0.0).r
+            - textureLod(tex, insideSize(size, s.tc - vec3(0.0, d.y, 0.0)), 0.0).r,
+        textureLod(tex, insideSize(size, s.tc + vec3(0.0, 0.0, d.z)), 0.0).r
+            - textureLod(tex, insideSize(size, s.tc - vec3(0.0, 0.0, d.z)), 0.0).r);
     s.gradient = length(g);
     // Per unit length in the volume's own coordinates; the normal points from
     // higher values to lower.
@@ -194,7 +204,7 @@ vec3 nearEye, rayEye, nearLocal, rayLocal, viewer;
 // besides.
 VSample voxelAt(float t) {
     VSample s;
-    s.tc = inside(uVolume, texCoord(nearLocal + rayLocal * t));
+    s.tc = insideVolume(texCoord(nearLocal + rayLocal * t));
     s.voxel = textureLod(uVolume, s.tc, 0.0);
     s.position = nearEye + rayEye * t;
     s.V = viewer;
@@ -207,7 +217,7 @@ VSample voxelAt(float t) {
 
 void complete(inout VSample s) {
 #if VOLUME_GRADIENT
-    gradientOf(s, uVolume);
+    gradientOf(s, uVolume, uVoxels);
 #endif
 #if VOLUME_SEGMENTED
     ivec3 size = textureSize(segments, 0);
@@ -291,7 +301,7 @@ void main() {
     float sum = 0.0, sumAlpha = 0.0;
     for (int i = 0; i < steps; i++) {
         float t = enter + (float(i) + jitter) * dt;
-        vec4 voxel = textureLod(uVolume, inside(uVolume, texCoord(nearLocal + rayLocal * t)), 0.0);
+        vec4 voxel = textureLod(uVolume, insideVolume(texCoord(nearLocal + rayLocal * t)), 0.0);
         float intensity = (voxel.r + voxel.g + voxel.b) / 3.0;
         sum += intensity;
         sumAlpha += voxel.a;
@@ -326,10 +336,10 @@ void main() {
 #else
     vec4 acc = vec4(0.0);
     float tBefore = enter + jitter * dt;
-    float before = valueAt(uVolume, texCoord(nearLocal + rayLocal * tBefore));
+    float before = volumeValue(texCoord(nearLocal + rayLocal * tBefore));
     for (int i = 1; i < steps + 1; i++) {
         float t = min(enter + (float(i) + jitter) * dt, leave);
-        float value = valueAt(uVolume, texCoord(nearLocal + rayLocal * t));
+        float value = volumeValue(texCoord(nearLocal + rayLocal * t));
         float nearest = 2.0;
         int which = -1;
         if (value != before) {

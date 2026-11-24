@@ -13,13 +13,13 @@ import numpy as np
 import pytest
 from OpenGL.GL import (
     glBindTexture,
-    glGetTexImage,
     GL_TEXTURE_CUBE_MAP,
     GL_TEXTURE_CUBE_MAP_POSITIVE_X,
     GL_RGB,
     GL_FLOAT,
 )
 
+from OpenGLContext.render import immediate
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import _compile
 from OpenGLContext.scenegraph.hdrbackground import HDRBackground
@@ -41,11 +41,7 @@ def _striped_equirect(h=64, w=128):
 
 
 def _read_cube_face(tex, face_offset, size):
-    glBindTexture(GL_TEXTURE_CUBE_MAP, tex)
-    raw = glGetTexImage(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face_offset, 0,
-                        GL_RGB, GL_FLOAT)
-    arr = np.asarray(raw, dtype=np.float32).reshape(size, size, 3)
-    return arr
+    return tex.read(layer=face_offset)[..., :3]
 
 
 @pytest.mark.usefixtures('gl_context')
@@ -102,7 +98,7 @@ def test_shared_include_compiles_both_shaders():
     assert reflection, "reflection env shader failed to compile"
     program, locations = HDRBackground._compile_shader()  # noqa: SLF001 the skybox shader's compile, which only the node's first draw reaches
     assert program, "skybox shader failed to compile"
-    assert locations['equirectMap'] != -1
+    assert locations['aPosition'] != -1
 
 
 if __name__ == '__main__':

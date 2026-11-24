@@ -11,6 +11,9 @@ import numpy as np
 import pytest
 from OpenGL import GL
 
+from OpenGLContext.backends.common import resources as common_resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.passes import ibl
 from OpenGLContext.passes.ibl import IBLProbe
 from OpenGLContext.scenegraph import imagebasedlight
@@ -178,8 +181,9 @@ class TestConvolvingALayer:
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_CULL_FACE)
         GL.glEnable(GL.GL_BLEND)
+        render_state.cache().forget()      # the calls above changed state behind the cache's memo
         try:
-            assert probe.convolve(probe.env, 1)
+            assert probe.convolve(probe.env.id, 1)
             assert int(GL.glGetIntegerv(GL.GL_CURRENT_PROGRAM)) == program
             assert not GL.glIsEnabled(GL.GL_DEPTH_TEST)
             assert not GL.glIsEnabled(GL.GL_CULL_FACE)
@@ -191,12 +195,12 @@ class TestConvolvingALayer:
             GL.glDeleteProgram(program)
 
     def test_the_scenes_own_layer_is_refused(self, probe):
-        assert not probe.convolve(probe.env, 0)
+        assert not probe.convolve(probe.env.id, 0)
 
 
 class TestGrowingTheArrays:
     def test_the_filled_layers_are_kept(self, probe):
-        if not bool(ibl.glCopyImageSubData):
+        if not bool(GL.glCopyImageSubData):
             pytest.skip('this driver cannot copy between textures')
         assert probe.upload_light(_light(0.25), layer=3)
         lost = probe.lost
@@ -208,7 +212,10 @@ class TestGrowingTheArrays:
 
     def test_a_loss_is_counted_once(self, probe, monkeypatch):
         """Without a copy the layers are lost, and the rebuild that follows is the same loss."""
-        monkeypatch.setattr(ibl, 'glCopyImageSubData', None)
+        def refuse(*_args, **_kwargs):
+            raise DeviceUnavailable('no copy between images')
+
+        monkeypatch.setattr(common_resources.Texture, 'copy_to', refuse)
         lost = probe.lost
         probe.grow(6)
         assert probe.lost == lost + 1

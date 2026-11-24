@@ -43,7 +43,7 @@ class SettleCaptureMixin(object):
             self.settleCapture = None
             return
         from OpenGLContext.capture import SettleCapture
-        self.settleCapture = SettleCapture(path, delay=delay, min_frames=frames)
+        self.settleCapture = SettleCapture(path, delay=delay, min_frames=frames, context=self)
         # Tell the renderer to stop adapting, as a bounded run does: a settle
         # capture draws until the scene converges and then reads one frame.
         self._capturing = True
@@ -109,7 +109,8 @@ class SettleCaptureMixin(object):
                 rate = counter.recentFps()
             except Exception:
                 rate = ''
-        sys.stdout.write('CAPTURE_STATS load_seconds=%s fps=%s\n'
-                         % (self.loadSeconds, rate))
+        backend = getattr(self, 'backend', None)
+        sys.stdout.write('CAPTURE_STATS load_seconds=%s fps=%s api=%s\n'
+                         % (self.loadSeconds, rate, getattr(backend, 'api', '')))
         sys.stdout.flush()
         self.OnQuit()

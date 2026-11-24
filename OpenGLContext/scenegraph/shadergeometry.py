@@ -21,15 +21,11 @@ interleaved layouts the engine's own geometry is built in:
 """
 from __future__ import annotations
 
-import numpy as np
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
-from OpenGL.GL import (
-    glGenVertexArrays, glBindVertexArray, glDeleteVertexArrays,
-)
-
 from OpenGLContext import contextresources
+from OpenGLContext.render import resources
 
 __all__ = ['VertexFormat', 'VBO_STRIDE', 'SHARED_LAYOUT', 'get_or_build_vao']
 
@@ -77,23 +73,23 @@ def _same_refs(a: Sequence[Any], b: Sequence[Any]) -> bool:
 #: the locations :mod:`OpenGLContext.scenegraph.vertexsemantics` declares.
 SHARED_LAYOUT = 0
 
-#: One layout's entry: the VBOs the VAO records, and the VAO's name.
-_Entry = tuple[Sequence[Any], int]
+#: One layout's entry: the VBOs the VAO records, and the vertex array object.
+_Entry = tuple[Sequence[Any], resources.VertexArrayObject]
 
 
 def _entry_names(entry: _Entry) -> tuple[int]:
-    return (entry[1],)
+    return (entry[1].id,)
 
 
 #: Every node's vertex array objects, by context and then by layout, kept on
 #: the node as ``_shader_vao_cache``.
 _ARRAYS = contextresources.ContextNames(
-    '_shader_vao_cache', lambda vao: glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32)), _entry_names)
+    '_shader_vao_cache', lambda vao: resources.delete_vertex_arrays([vao]), _entry_names)
 
 
 def get_or_build_vao(owner: Any, program: Any, vbo_refs: Sequence[Any],
-                     build: Callable[[], None],
-                     layout_key: Any = None) -> Optional[int]:
+                     build: Callable[[resources.VertexArrayObject], None],
+                     layout_key: Any = None) -> Optional[resources.VertexArrayObject]:
     """Return a VAO cached on ``owner``, building it once via ``build``.
 
     A VAO records attribute layout once, so it should be created once and merely
@@ -108,8 +104,8 @@ def get_or_build_vao(owner: Any, program: Any, vbo_refs: Sequence[Any],
     :data:`SHARED_LAYOUT` instead, and its one VAO then serves the lit pass, the
     unlit pass and the depth pass alike.
 
-    ``build`` runs with the new VAO bound and must set up (and leave enabled) the
-    vertex attributes; it must NOT draw or disable them. Returns the VAO name.
+    ``build`` is called with the new vertex array, bound, and must set up (and leave enabled) the
+    vertex attributes; it must NOT draw or disable them. Returns the vertex array.
     Falls back to a transient VAO (returns None) if ``owner`` cannot hold a cache.
 
     The VAO is kept for the context current now, and deleted in that context
@@ -125,15 +121,13 @@ def get_or_build_vao(owner: Any, program: Any, vbo_refs: Sequence[Any],
         if _same_refs(cached_refs, vbo_refs):
             return vao
         # VBOs were replaced (data changed) -> the recorded pointers are stale.
-        glDeleteVertexArrays(1, np.array([vao], dtype=np.uint32))
-    # One name asked for is one name answered; the entry point's result follows
-    # the count it was given, so the caller is what knows the shape.
-    vao = int(glGenVertexArrays(1))
-    glBindVertexArray(vao)
+        vao.delete()
+    vao = resources.create_vertex_array()
+    vao.bind()
     try:
-        build()
+        build(vao)
     finally:
-        glBindVertexArray(0)
+        vao.unbind()
     cache[key] = (vbo_refs, vao)
     return vao
 

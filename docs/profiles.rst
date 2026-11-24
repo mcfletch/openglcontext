@@ -12,6 +12,10 @@ draws with GLSL shaders on an OpenGL 3.3 or later context. The
 OpenGLContext renders a scene in either, and every window system can create
 both.
 
+OpenGL ES has no profiles to choose between: ``api='gles'`` is always the
+shader path, and asking it for the compatibility profile is an error. See
+:doc:`rendering-apis` and :doc:`renderapi`.
+
 The core profile
 ----------------
 
@@ -35,6 +39,14 @@ of these exist in a core context. A fixed-function call made in a core context
 raises ``GLError(1282)``. The render pass catches it for that node and draws
 the rest of the frame, so a program run in the wrong profile keeps running and
 shows nothing where that node should be.
+
+The fixed-function calls are the ``gl`` backend's: a node's legacy branch and the
+compatibility pass reach them through :mod:`OpenGLContext.render.compat`
+(``mode.compat``), implemented by ``OpenGLContext.backends.gl.compat``, and no other
+backend has them (:ref:`render-compat`). A program that asks for ``api='gles'`` or
+``api='webgpu'`` with a legacy node in its scene gets a
+:class:`~OpenGLContext.render.device.DeviceUnavailable` that names the missing pipeline.
+The engine's own geometry and render passes do not use them.
 
 A glTF model loaded into a compatibility-profile context is drawn with
 ``glMaterial`` lighting from its material factors; :doc:`Loading glTF <gltf>`

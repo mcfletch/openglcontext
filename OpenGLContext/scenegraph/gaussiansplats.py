@@ -37,7 +37,6 @@ makes their cores pickable, with the picked point on the core;
 """
 from __future__ import annotations
 
-import ctypes
 import itertools
 import logging
 import math
@@ -45,31 +44,25 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BLEND, GL_CCW, GL_DEPTH_TEST, GL_FALSE,
-    GL_MAX_TEXTURE_BUFFER_SIZE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_RGBA16F,
-    GL_DYNAMIC_DRAW, GL_RGBA32F, GL_SRC_ALPHA, GL_STATIC_DRAW, GL_TEXTURE_BUFFER,
-    GL_TEXTURE0, GL_TRIANGLE_STRIP, GL_TRUE, GL_UNSIGNED_INT, GL_VIEWPORT,
-    glActiveTexture, glBindBuffer, glBindTexture, glBindVertexArray, glBlendFunc,
-    glBufferData, glColorMaski, glDeleteBuffers, glDeleteProgram, glDeleteTextures,
-    glDeleteVertexArrays, glDepthMask, glDrawArraysInstanced, glEnable,
-    glEnableVertexAttribArray, glGenBuffers, glGenTextures, glGenVertexArrays,
-    glGetIntegerv, glGetUniformLocation, glTexBuffer, glUniform1i, glUniform1ui,
-    glUniform2f, glUniformMatrix3fv, glUniformMatrix4fv, glUseProgram,
-    glVertexAttribDivisor, glVertexAttribIPointer,
-)
 from pydispatch import dispatcher
 from vrml.vrml97 import nodetypes
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext import contextresources
 from OpenGLContext.passes import tonemapping
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendFactor, BlendState, FrontFace, PrimitiveTopology
+from OpenGLContext.render.state import BLEND_ALPHA, ColorMask
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume, splatmath
 from OpenGLContext.scenegraph.instancedgl import load_program
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['GaussianSplats', 'HARMONIC_FIELDS', 'ORDER_SLOTS', 'SORT_TOLERANCE',
+__all__ = ['GaussianSplats', 'HARMONIC_FIELDS', 'ORDER_SLOTS', 'SEND_AT', 'SORT_TOLERANCE',
            'from_arrays']
 
 #: The coefficient fields, degree 0 first, as X3D names them.
@@ -93,47 +86,55 @@ ORDER_SLOTS = 4
 #: Attribute location of the per-instance splat index in gaussian_splat.vert.
 _SPLAT_INDEX = 0
 
-#: Uniforms the program's draws set.
-_UNIFORMS = ('uModelView', 'uProjection', 'uViewport', 'uTurn',
-             'uGeometry', 'uHarmonics', 'uDegree', 'uHarmonicTexels',
-             'uLinearColour', 'uHdrOutput', 'uShadeColour', 'uObjectId')
+#: A draw of at least this many splats is sent to the GPU as soon as it is issued: it keeps the GPU busy for longer
+#: than the CPU takes to finish the frame, which the driver would otherwise hold back until the frame ends.
+SEND_AT = 4096
+
+#: Draws of splats a frame may make before the block's ring starts over.
+_RING_RECORDS = 16
+
+#: The texture unit each sampler of the program reads.
+_SAMPLER_UNITS = {'uGeometry': 0, 'uHarmonics': 1}
 
 #: The object-id attachment of the picking framebuffer
 #: (OpenGLContext.passes._flat.OBJECT_ID_ATTACHMENT).
 _ID_ATTACHMENT = 1
 
 
-def _first(entry: Any) -> tuple[int]:
-    return (int(entry[0]),)
+def _first(entry: Any) -> tuple[Any]:
+    return (entry[0],)
 
 
-def _delete_buffer(name: int) -> None:
-    glDeleteBuffers(1, np.array([name], np.uint32))
+def _delete_object(held: Any) -> None:
+    held.delete()
 
 
-def _delete_texture(name: int) -> None:
-    glDeleteTextures(1, np.array([name], np.uint32))
+def _entries(table: contextresources.ContextNames, node: Any) -> dict[Any, Any]:
+    """``node``'s entries of ``table`` for the current context; a node that cannot hold them is a ``RuntimeError``."""
+    found = table.entries(node)
+    if found is None:
+        raise RuntimeError('%s cannot hold GL names' % (type(node).__name__,))
+    return found
 
 
-def _delete_array(name: int) -> None:
-    glDeleteVertexArrays(1, np.array([name], np.uint32))
-
-
-#: Each node's buffers per context: 'geometry' and 'harmonics' as (name,
+#: Each node's buffers per context: 'geometry' and 'harmonics' as (buffer,
 #: generation, splat count), each order slot as (name, DepthOrder, when it
-#: was last drawn by :data:`_CLOCK`), and 'unordered' as (name, splat count).
-_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_buffer, _first)
-#: Each node's buffer textures per context, by the buffer they read.
-_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_texture)
-#: Each node's vertex arrays per context, by order slot or 'unordered', as (name,).
-_ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_array, _first)
+#: was last drawn by :data:`_CLOCK`), and 'unordered' as (buffer, splat count).
+_BUFFERS = contextresources.ContextNames('_splat_buffers', _delete_object, _first)
+#: Each node's texel-buffer textures per context, by the buffer they read.
+_TEXTURES = contextresources.ContextNames('_splat_textures', _delete_object)
+#: Each node's vertex arrays per context, by order slot or 'unordered', as (vertex array,).
+_ARRAYS = contextresources.ContextNames('_splat_arrays', _delete_object, _first)
 #: The program per context, as (name, uniform locations, texel limit).
-_PROGRAMS = contextresources.ContextNames('_splat_programs', glDeleteProgram, _first)
+_PROGRAMS = contextresources.ContextNames('_splat_programs', programs.delete_program, _first)
 
 
 #: Ticks once per ordered draw: which order slot was drawn longest ago.
 _CLOCK = itertools.count(1)
 
+
+#: Premultiplied alpha: the splat's colour already carries its opacity.
+PREMULTIPLIED = BlendState.same(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
 class _Programs:
     """What :data:`_PROGRAMS` hangs each context's program on"""
@@ -267,30 +268,28 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
             self.failed = True
             log.error('GaussianSplats %s not drawn: %s', self.DEF or '', err, exc_info=err)
 
-    def _program(self) -> tuple[int, dict[str, int], int]:
-        """This context's program, its uniform locations and its texel limit"""
+    def _program(self) -> tuple[int, int]:
+        """This context's program and its texel limit"""
         held = _PROGRAMS.entries(_PROGRAM_OWNER)
         if held is None:
             raise RuntimeError('no GL context is current')
         found = held.get('program')
         if found is None:
             program = load_program('gaussian_splat.vert', 'gaussian_splat.frag')
-            locations = {name: int(glGetUniformLocation(program, name)) for name in _UNIFORMS}
-            glUseProgram(program)
-            glUniform1i(locations['uGeometry'], 0)
-            glUniform1i(locations['uHarmonics'], 1)
-            limit = int(glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE))
-            found = held['program'] = (program, locations, limit)
+            uniforms.set_sampler_units(program, _SAMPLER_UNITS)
+            limit = RenderCapabilities.detect().limit('max_texture_buffer_size')
+            if limit is None:
+                raise RuntimeError('this context reports no texel buffer size')
+            found = held['program'] = (program, limit)
         return found
 
     def _upload(self, packed: splatmath.SplatSet, limit: int) -> tuple[int, int]:
         """Upload the packed splats where this context's copy is older; (count, texels)"""
-        buffers = _BUFFERS.entries(self)
-        textures = _TEXTURES.entries(self)
-        assert buffers is not None and textures is not None
+        buffers = _entries(_BUFFERS, self)
+        textures = _entries(_TEXTURES, self)
         generation = self._generation
         held = buffers.get('geometry')
-        harmonic_texels = packed.harmonic_rows().shape[1] // 4
+        harmonic_texels = packed.harmonic_texels
         count = min(packed.count, limit // 3, limit // max(harmonic_texels, 1))
         if count < packed.count and 'limit' not in self._warned:
             self._warned.add('limit')
@@ -299,145 +298,127 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         if held is not None and held[1] == generation:
             return held[2], harmonic_texels
         for key, rows, layout in (
-                ('geometry', packed.geometry_rows()[:count], GL_RGBA32F),
-                ('harmonics', packed.harmonic_rows()[:count].astype(np.float16), GL_RGBA16F)):
+                ('geometry', packed.geometry_rows()[:count], TextureFormat.RGBA32_FLOAT),
+                ('harmonics', packed.harmonic_rows()[:count].astype(np.float16), TextureFormat.RGBA16_FLOAT)):
             entry = buffers.get(key)
-            name = int(glGenBuffers(1)) if entry is None else entry[0]
-            glBindBuffer(GL_TEXTURE_BUFFER, name)
-            data = np.ascontiguousarray(rows) if len(rows) else np.zeros(4, rows.dtype)
-            glBufferData(GL_TEXTURE_BUFFER, data.nbytes, data, GL_STATIC_DRAW)
-            buffers[key] = (name, generation, count)
+            buffer = resources.create_buffer(BufferUsage.TEXEL) if entry is None else entry[0]
+            buffer.replace(np.ascontiguousarray(rows) if len(rows) else np.zeros(4, rows.dtype))
+            buffers[key] = (buffer, generation, count)
             texture = textures.get(key)
             if texture is None:
-                texture = textures[key] = int(glGenTextures(1))
-            glBindTexture(GL_TEXTURE_BUFFER, texture)
-            glTexBuffer(GL_TEXTURE_BUFFER, layout, name)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
-        glBindTexture(GL_TEXTURE_BUFFER, 0)
+                texture = textures[key] = resources.new_texture(TextureKind.TEXEL_BUFFER)
+            texture.attach_buffer(buffer, layout)
+            texture.unbind()
         return count, harmonic_texels
 
     def _ordered(self, packed: splatmath.SplatSet, modelview: Any, perspective: bool,
-                 count: int) -> int:
+                 count: int) -> Any:
         """The vertex array whose order is back to front for `modelview`
 
         The slot whose order is still good for this view, or else the one used
         longest ago, sorted again.
         """
-        buffers = _BUFFERS.entries(self)
-        assert buffers is not None
+        buffers = _entries(_BUFFERS, self)
         slots = [buffers.get(('order', slot)) for slot in range(ORDER_SLOTS)]
         generation = (self._generation, count)
         held = next(((slot, entry) for slot, entry in enumerate(slots)
                      if entry is not None and entry[1].holds(modelview, generation, perspective)),
                     None)
         if held is not None:
-            chosen, (name, keeper, _drawn) = held
+            chosen, (buffer, keeper, _drawn) = held
         else:
             chosen = min(range(ORDER_SLOTS),
                          key=lambda slot: -1 if (entry := slots[slot]) is None else entry[2])
             entry = slots[chosen]
             if entry is None:
-                name, keeper = int(glGenBuffers(1)), splatmath.DepthOrder(SORT_TOLERANCE)
+                buffer = resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
+                keeper = splatmath.DepthOrder(SORT_TOLERANCE)
             else:
-                name, keeper, _drawn = entry
+                buffer, keeper, _drawn = entry
             order, _sorted = keeper.update(packed.centres[:count], modelview, generation,
                                            perspective)
-            self._fill_order(name, order)
-        buffers[('order', chosen)] = (name, keeper, next(_CLOCK))
-        return self._array(chosen, name)
+            self._fill_order(buffer, order)
+        buffers[('order', chosen)] = (buffer, keeper, next(_CLOCK))
+        return self._array(chosen, buffer)
 
-    def _unordered(self, count: int) -> int:
+    def _unordered(self, count: int) -> Any:
         """The vertex array drawing the splats in their own order, for a depth-tested draw"""
-        buffers = _BUFFERS.entries(self)
-        assert buffers is not None
+        buffers = _entries(_BUFFERS, self)
         entry = buffers.get('unordered')
         if entry is None or entry[1] != count:
-            name = int(glGenBuffers(1)) if entry is None else entry[0]
-            self._fill_order(name, np.arange(count, dtype=np.uint32))
-            buffers['unordered'] = (name, count)
+            buffer = (resources.create_buffer(BufferUsage.VERTEX, hint=BufferHint.DYNAMIC)
+                      if entry is None else entry[0])
+            self._fill_order(buffer, np.arange(count, dtype=np.uint32))
+            buffers['unordered'] = (buffer, count)
         return self._array('unordered', buffers['unordered'][0])
 
     @staticmethod
-    def _fill_order(name: int, order: np.ndarray) -> None:
-        """Upload `order` into buffer `name`"""
-        glBindBuffer(GL_ARRAY_BUFFER, name)
-        data = order if len(order) else np.zeros(1, np.uint32)
-        glBufferData(GL_ARRAY_BUFFER, data.nbytes, data, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_ARRAY_BUFFER, 0)
+    def _fill_order(buffer: Any, order: np.ndarray) -> None:
+        """Upload `order` into `buffer`"""
+        buffer.replace(order if len(order) else np.zeros(1, np.uint32))
 
-    def _array(self, key: Any, name: int) -> int:
-        """The vertex array reading splat indices from buffer `name`, made on first use"""
-        arrays = _ARRAYS.entries(self)
-        assert arrays is not None
+    def _array(self, key: Any, buffer: Any) -> Any:
+        """The vertex array reading splat indices from `buffer`, made on first use"""
+        arrays = _entries(_ARRAYS, self)
         if key not in arrays:
-            vao = int(glGenVertexArrays(1))
-            glBindVertexArray(vao)
-            glBindBuffer(GL_ARRAY_BUFFER, name)
-            glEnableVertexAttribArray(_SPLAT_INDEX)
-            glVertexAttribIPointer(_SPLAT_INDEX, 1, GL_UNSIGNED_INT, 4, ctypes.c_void_p(0))
-            glVertexAttribDivisor(_SPLAT_INDEX, 1)
-            glBindVertexArray(0)
-            glBindBuffer(GL_ARRAY_BUFFER, 0)
+            vao = resources.create_vertex_array()
+            vao.attribute(_SPLAT_INDEX, buffer, VertexFormat.UINT32, 4, 0, divisor=1)
+            vao.unbind()
             arrays[key] = (vao,)
-        return int(arrays[key][0])
+        return arrays[key][0]
 
     def _draw(self, mode: Any, shadow: bool) -> None:
         packed = self.splats()
         if not packed.count:
             return
-        program, uniforms, limit = self._program()
+        program, limit = self._program()
         count, harmonic_texels = self._upload(packed, limit)
         modelview = np.asarray(mode.matrix, np.float64)
         projection = np.asarray(mode.projection, np.float64)
         shader = getattr(mode, 'shader_program', None)
         previous = mode.current_program() if hasattr(mode, 'current_program') else 0
-        glUseProgram(program)
+        programs.use_program(program)
         if shadow:
             # A depth map's draw keeps the cores and depth-tests them, which
             # writes the same map in any order. The map's size is whichever
             # the pass bound: the cascades', a spot light's or a cube face's.
             vao = self._unordered(count)
-            viewport = tuple(float(value) for value in glGetIntegerv(GL_VIEWPORT)[2:4])
+            viewport = tuple(float(value) for value in render_state.viewport()[2:4])
         else:
             vao = self._ordered(packed, modelview, bool(projection[3, 3] == 0.0), count)
             viewport = tuple(float(value) for value in mode.viewport[2:4])
-        glUniformMatrix4fv(uniforms['uModelView'], 1, GL_FALSE,
-                           np.ascontiguousarray(modelview, np.float32))
-        glUniformMatrix4fv(uniforms['uProjection'], 1, GL_FALSE,
-                           np.ascontiguousarray(projection, np.float32))
-        glUniformMatrix3fv(uniforms['uTurn'], 1, GL_FALSE, np.ascontiguousarray(
-            splatmath.turn_of(modelview[:3, :3].T).T, np.float32))
-        glUniform2f(uniforms['uViewport'], *viewport)
-        glUniform1i(uniforms['uDegree'], packed.degree)
-        glUniform1i(uniforms['uHarmonicTexels'], harmonic_texels)
-        glUniform1i(uniforms['uLinearColour'], int(self.colorSpace == 'LIN_REC709_DISPLAY'))
-        glUniform1i(uniforms['uHdrOutput'], int(bool(getattr(shader, 'hdr_output', False))))
-        tonemapping.upload_display(program, tonemapping.frame_display(mode))
-        glUniform1ui(uniforms['uObjectId'], int(getattr(shader, '_current_object_id', 0)))
-        textures = _TEXTURES.entries(self)
-        assert textures is not None
-        for unit, key in ((0, 'geometry'), (1, 'harmonics')):
-            glActiveTexture(GL_TEXTURE0 + unit)
-            glBindTexture(GL_TEXTURE_BUFFER, textures[key])
-        glActiveTexture(GL_TEXTURE0)
+        block = uniforms.shared_blocks().state(blocks.SPLAT, _RING_RECORDS)
+        block.set('uModelView', modelview)
+        block.set('uProjection', projection)
+        block.set('uTurn', splatmath.turn_of(modelview[:3, :3].T).T)
+        block.set('uViewport', viewport)
+        block.set('uDegree', packed.degree)
+        block.set('uHarmonicTexels', harmonic_texels)
+        block.set('uLinearColour', int(self.colorSpace == 'LIN_REC709_DISPLAY'))
+        block.set('uHdrOutput', int(bool(getattr(shader, 'hdr_output', False))))
+        block.set('uObjectId', int(getattr(shader, '_current_object_id', 0)))
+        tonemapping.commit_display(tonemapping.frame_display(mode))
+        textures = _entries(_TEXTURES, self)
+        # Unit 0 last, which leaves it the active unit.
+        textures['harmonics'].bind(1)
+        textures['geometry'].bind(0)
         from OpenGLContext.passes.instancing import set_cull_state  # noqa: PLC0415 passes import scenegraph
-        set_cull_state(mode, False, GL_CCW)
-        glBindVertexArray(vao)
+        set_cull_state(mode, False, FrontFace.CCW)
+        vao.bind()
         try:
             if shadow:
-                glUniform1i(uniforms['uShadeColour'], 0)
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+                block.set('uShadeColour', 0)
+                block.commit()
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
             else:
-                self._drawBlended(mode, uniforms, count)
+                self._drawBlended(mode, block, count)
         finally:
-            glBindVertexArray(0)
-            glActiveTexture(GL_TEXTURE0 + 1)
-            glBindTexture(GL_TEXTURE_BUFFER, 0)
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_BUFFER, 0)
-            glUseProgram(previous)
+            vao.unbind()
+            textures['harmonics'].unbind(1)
+            textures['geometry'].unbind(0)
+            programs.use_program(previous)
 
-    def _drawBlended(self, mode: Any, uniforms: dict[str, int], count: int) -> None:
+    def _drawBlended(self, mode: Any, block: uniforms.BlockState, count: int) -> None:
         """The colour draw, and in a picking frame the cores' id draw after it
 
         The transparent phase's blend factors and depth mask are put back
@@ -445,29 +426,33 @@ class GaussianSplats(nodetypes.Rendering, x3d.GaussianSplats):
         """
         shader = getattr(mode, 'shader_program', None)
         picking = bool(getattr(shader, '_pick_active', False)) and self.pickable
-        glEnable(GL_BLEND)
-        glEnable(GL_DEPTH_TEST)
-        glDepthMask(GL_FALSE)
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+        pipeline = render_state.cache()
+        pipeline.set_depth_test(True)
+        pipeline.set_depth_write(False)
+        pipeline.set_blend(PREMULTIPLIED)
         if picking:
             from OpenGLContext.passes._flat import disable_object_id_blend  # noqa: PLC0415 passes import scenegraph
             disable_object_id_blend()
-            glColorMaski(_ID_ATTACHMENT, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
+            pipeline.set_color_mask(ColorMask.NONE, _ID_ATTACHMENT)
         try:
-            glUniform1i(uniforms['uShadeColour'], 1)
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+            block.set('uShadeColour', 1)
+            block.commit()
+            draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
+            if count >= SEND_AT:
+                resources.flush()
             if picking:
-                glColorMaski(_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-                glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE)
-                glDepthMask(GL_TRUE)
-                glUniform1i(uniforms['uShadeColour'], 0)
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count)
+                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+                pipeline.set_color_mask(ColorMask.NONE, 0)
+                pipeline.set_depth_write(True)
+                block.set('uShadeColour', 0)
+                block.commit()
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_STRIP, 4, 0, count)
         finally:
             if picking:
-                glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-                glColorMaski(_ID_ATTACHMENT, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
-            glDepthMask(GL_FALSE)
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                pipeline.set_color_mask(ColorMask.ALL, 0)
+                pipeline.set_color_mask(ColorMask.ALL, _ID_ATTACHMENT)
+            pipeline.set_depth_write(False)
+            pipeline.set_blend(BLEND_ALPHA)
 
 
 def from_arrays(positions: Any, rotations: Any, scales: Any, opacities: Any,

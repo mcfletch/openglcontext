@@ -44,14 +44,28 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import importlib
 import os
 import socket
 import sys
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any, NoReturn, Optional
+from typing import Any, NoReturn, Optional, cast
 
-from OpenGLContext import contextresources
+from OpenGLContext import backends, contextresources, renderoptions
+from OpenGLContext.render import api as render_api
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render.capabilities import RenderCapabilities
+
+
+def _gl_backend() -> render_backend.GLFamilyBackend:
+    """The desktop GL backend, which a test context's probes of its own context go through."""
+    return cast(render_backend.GLFamilyBackend, backends.for_api('gl'))
+
+
+def _gl() -> Any:
+    """The binding the desktop GL backend draws through."""
+    return backends.binding('gl')
 
 #: The profile names :func:`hidden_window` accepts. ``'core'`` is the profile
 #: the shader passes want; ``'compatibility'`` additionally has the
@@ -364,14 +378,11 @@ def _check_compatibility(glfw: Any, window: Any) -> None:
     surfaces much later as an unrelated GL error. ``GL_LIGHTING`` is the cheapest
     thing to ask about, so ask.
     """
-    from OpenGL.GL import GL_LIGHTING, glIsEnabled
-    try:
-        glIsEnabled(GL_LIGHTING)
-    except Exception as err:
+    if not _gl_backend().compatibility_context():
         glfw.destroy_window(window)
         raise GLUnavailable(
             'the driver gave a core-only context where compatibility was '
-            'asked for; GL_LIGHTING is unavailable: %s' % (err,)) from err
+            'asked for; GL_LIGHTING is unavailable')
 
 
 #: Which GLFW hint names a buffer CGL also takes, and what CGL calls it.
@@ -451,8 +462,7 @@ def color_buffer_attachment() -> Any:
     ``GL_COLOR_ATTACHMENT0``, since it is a framebuffer object. A test asking
     the framebuffer about its own colour buffer has to name the right one.
     """
-    from OpenGL import GL as gl
-
+    gl = _gl()
     if _BACKEND == 'cgl':
         return gl.GL_COLOR_ATTACHMENT0
     return gl.GL_BACK_LEFT
@@ -494,7 +504,7 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
                 hints: Mapping[str, int] | None) -> Iterator[Any]:
     """A CGL context with an offscreen target bound, current for the body."""
     try:
-        from OpenGL import CGL
+        from OpenGLContext.backends.windowing import cgl as cgl_binding
     except ImportError as err:                     # pragma: no cover - old PyOpenGL
         raise GLUnavailable('this PyOpenGL has no CGL: %s' % (err,)) from err
     cgl_profile = cgl_profile_for(profile, version)
@@ -503,13 +513,14 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
     # The pixel format is not what a caller reads back from: with no drawable
     # there is nothing behind it, and the target below is the framebuffer that
     # answers.  So a request for no alpha has to reach the target's own format.
-    from OpenGL import GL as gl
-    color_format = gl.GL_RGB8 if sizes.get('alpha_size') == 0 else gl.GL_RGBA8
+    CGL = cgl_binding.CGL
+    color_format = cgl_binding.RGB8 if sizes.get('alpha_size') == 0 else cgl_binding.RGBA8
     try:
         with CGL.headless_context(profile=cgl_profile, **sizes) as context:
             target = CGL.OffscreenTarget(width, height, color_format=color_format)
             try:
-                yield OffscreenWindow(context, target, (width, height))
+                with render_backend.use(backends.for_api('gl')):
+                    yield OffscreenWindow(context, target, (width, height))
             finally:
                 contextresources.context_lost()
                 target.release()
@@ -520,7 +531,7 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
 
 @contextlib.contextmanager
 def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
-                 forward_compatible: bool) -> Iterator[Any]:
+                 forward_compatible: bool, api: str = 'gl') -> Iterator[Any]:
     """A GL context on an EGL pbuffer, current for the body.
 
     The windowless path on Linux.  EGL renders on a *device* rather than on a
@@ -531,7 +542,7 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
     # The binding alone is asked about: an engine module that fails to import
     # where the binding is here is a defect, not a machine without EGL.
     try:
-        import OpenGL.EGL
+        importlib.import_module('OpenGLContext.backends.windowing.egl')  # only the availability of the binding is asked
     except ImportError as err:
         raise GLUnavailable('no EGL here: %s' % (err,)) from err
     from OpenGLContext.windowsystem.egl import EGLContextError, PbufferContext
@@ -547,13 +558,15 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
             # window: it is the pair the engine's own backends ask for, and a
             # test must get the same context whichever mode the run is in.
             forwardCompatible=forward_compatible or profile == 'core',
+            api=api,
         )
     except EGLContextError as err:
         refuse('the driver would not give a %dx%d %s offscreen context: %s'
-               % (width, height, profile, err), err)
+               % (width, height, profile if api == 'gl' else 'OpenGL ES', err), err)
     given_a_surface()
     try:
-        yield context
+        with render_backend.use(backends.for_api(api)):
+            yield context
     finally:
         # Made current again first: the caches let go of whichever context is
         # current, and a caller that opened two and released the inner one has
@@ -575,8 +588,11 @@ def offscreen_window(title: str = 'OpenGLContext test',
                      profile: str = 'core',
                      version: Sequence[int] = DEFAULT_VERSION,
                      forward_compatible: bool = False,
-                     hints: Mapping[str, int] | None = None) -> Iterator[Any]:
+                     hints: Mapping[str, int] | None = None,
+                     api: str = 'gl') -> Iterator[Any]:
     """A GL context on no window at all, current for the body.
+
+    ``api='gles'`` makes an OpenGL ES context, which only the EGL backend can.
 
     Takes the same arguments as :func:`hidden_window` and yields the offscreen
     context object in place of a window handle. ``hints`` are GLFW's vocabulary
@@ -601,10 +617,13 @@ def offscreen_window(title: str = 'OpenGLContext test',
     # OpenGLContext context inside this one gets the offscreen backend too.
     os.environ.setdefault('OPENGLCONTEXT_BACKEND', backend)
     if backend == 'egl':
-        with _egl_pbuffer(size, profile, version, forward_compatible) as context:
+        with _egl_pbuffer(size, profile, version, forward_compatible, api) as context:
             yield context
         return
-    from OpenGL.WGL import offscreen
+    if api != 'gl':
+        raise GLUnavailable('the %r offscreen backend makes desktop GL contexts only, '
+                            'not api=%r' % (backend, api))
+    from OpenGLContext.backends.windowing.wgl import offscreen
 
     missing = offscreen.available('legacy' if profile == 'any' else profile)
     if missing:
@@ -629,7 +648,8 @@ def offscreen_window(title: str = 'OpenGLContext test',
                % (width, height, profile, err), err)
     given_a_surface()
     try:
-        yield context
+        with render_backend.use(backends.for_api('gl')):
+            yield context
     finally:
         # Still current, so the engine's caches can let go of this context's GL
         # names.  A suite opens hundreds of these in one process, which is the
@@ -644,8 +664,18 @@ def hidden_window(title: str = 'OpenGLContext test',
                   profile: str = 'core',
                   version: Sequence[int] = DEFAULT_VERSION,
                   forward_compatible: bool = False,
-                  hints: Mapping[str, int] | None = None) -> Iterator[Any]:
+                  hints: Mapping[str, int] | None = None,
+                  api: str | None = None) -> Iterator[Any]:
     """A GL context, current for the body, gone afterwards.
+
+    ``api`` defaults to ``OPENGLCONTEXT_API`` (``gl`` where unset), so a run of
+    the suite with ``OPENGLCONTEXT_API=gles`` makes OpenGL ES contexts; a test
+    that asks for the compatibility profile is then refused with
+    :class:`GLUnavailable`, which is a skip.
+
+    ``api='gles'`` is an OpenGL ES context, made on the EGL device with no
+    window (``version`` is then the highest ES version to ask for, and ``profile``
+    is not used).
 
     ``title`` names the window (a diagnostic; nothing shows it), ``size`` is
     ``(width, height)`` in pixels, and ``profile`` is one of :data:`PROFILES`.
@@ -676,6 +706,16 @@ def hidden_window(title: str = 'OpenGLContext test',
     window.
     """
     global _BACKEND
+    if api is None:
+        api = render_api.default_api()
+    if api == 'gles' and profile == 'compatibility':
+        raise GLUnavailable('OpenGL ES has no compatibility profile')
+    if api == 'gles':
+        with offscreen_window(title, size, 'core', version, False, hints,
+                              api='gles') as context:
+            _BACKEND = 'offscreen'
+            yield context
+        return
     if windowing() == 'offscreen':
         # Asked for outright, so neither of the window paths below is tried:
         # the point of asking is that this machine is not to open one.
@@ -711,12 +751,11 @@ def release_foreign_context() -> bool:
     The context let go of belongs to whatever opened it, and that owner is done
     with it: a test window is made between tests, not during one.
     """
-    from OpenGL import platform
-
+    backend = _gl_backend()
     try:
-        if not platform.PLATFORM.GetCurrentContext():
+        if not backend.context_key():
             return False
-        return bool(platform.PLATFORM.releaseCurrentContext())
+        return bool(backend.release_current_context())
     except Exception:                   # pragma: no cover - no GL at all
         return False
 
@@ -744,7 +783,8 @@ def _glfw_window(title: str, size: Sequence[int], profile: str,
     if profile == 'compatibility':
         _check_compatibility(glfw, window)
     try:
-        yield window
+        with render_backend.use(backends.for_api('gl')):
+            yield window
     finally:
         # *This* window current first.  `contextresources.context_lost` names
         # the context that is current, and a test that drove a second window
@@ -784,7 +824,7 @@ def release_current() -> None:
     """
     if windowing() == 'offscreen':
         if offscreen_backend() == 'egl':
-            from OpenGL import EGL
+            from OpenGLContext.backends.windowing.egl import EGL
 
             # The display to let go of is the one this thread is drawing
             # through; with nothing current there is nothing to release.
@@ -793,8 +833,7 @@ def release_current() -> None:
                 EGL.eglMakeCurrent(display, EGL.EGL_NO_SURFACE,
                                    EGL.EGL_NO_SURFACE, EGL.EGL_NO_CONTEXT)
             return
-        from OpenGL import WGL
-        from OpenGL.raw.WGL._types import HDC, HGLRC
+        from OpenGLContext.backends.windowing.wgl import HDC, HGLRC, WGL
 
         WGL.wglMakeCurrent(HDC(0), HGLRC(0))
         return
@@ -849,14 +888,9 @@ def describe_gl() -> GLDescription | None:
     if _DESCRIPTION is None:
         try:
             with hidden_window('probe', profile='any'):
-                from OpenGL.GL import (
-                    GL_RENDERER, GL_VENDOR, GL_VERSION, glGetString,
-                )
+                device = RenderCapabilities.detect(force=True)
                 _DESCRIPTION = GLDescription(
-                    vendor=_string(glGetString(GL_VENDOR)),
-                    renderer=_string(glGetString(GL_RENDERER)),
-                    version=_string(glGetString(GL_VERSION)),
-                )
+                    vendor=device.vendor, renderer=device.renderer, version=device.version_text)
         except GLUnavailable:
             _DESCRIPTION = False
         except Exception:                          # pragma: no cover - driver-specific
@@ -864,13 +898,12 @@ def describe_gl() -> GLDescription | None:
     return _DESCRIPTION if isinstance(_DESCRIPTION, GLDescription) else None
 
 
-def _string(value: Any) -> str:
-    """One ``glGetString`` answer as text, however the binding returned it."""
-    if value is None:
-        return ''
-    if isinstance(value, bytes):
-        return value.decode('utf-8', 'replace')
-    return str(value)
+def current_binding() -> Any:
+    """The binding module the current context's API draws through: ``OpenGL.GL`` on desktop GL, ``OpenGL.GLES3`` on ES.
+
+    A test that reads GL state back asks for it by this, so it runs on either API.
+    """
+    return backends.binding(RenderCapabilities.detect().api)
 
 
 def gl_available() -> bool:
@@ -904,6 +937,80 @@ def profile_unavailable(profile: str) -> str | None:
                 'this test is about a %s context and asking for one here '
                 'failed: %s' % (profile, err))
     return _PROFILE_REFUSALS[profile]
+
+
+_ES_REFUSAL: list[Optional[str]] = []
+
+
+def es_unavailable() -> str | None:
+    """Why this machine will not give an OpenGL ES context, or ``None``.
+
+    One probe context for the process; the answer cannot change while it lives.
+    """
+    if not _ES_REFUSAL:
+        try:
+            with hidden_window('probe es', api='gles'):
+                _ES_REFUSAL.append(None)
+        except GLUnavailable as err:
+            _ES_REFUSAL.append('the driver here will not give an OpenGL ES context: %s' % (err,))
+        except Exception as err:               # pragma: no cover - driver-specific
+            _ES_REFUSAL.append('asking for an OpenGL ES context here failed: %s' % (err,))
+    return _ES_REFUSAL[0]
+
+
+_WEBGPU_REFUSAL: dict[str, Optional[str]] = {}
+
+
+def webgpu_unavailable(prefer: str = '') -> str | None:
+    """Why this machine will not give a WebGPU device, or ``None``.
+
+    One probe device for each ``prefer`` for the process.  ``prefer`` is the adapter to ask for, as
+    :meth:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice.create` takes it; ``OPENGLCONTEXT_WEBGPU_ADAPTER``
+    outranks it, and with neither the adapter is the one the environment chooses.
+    """
+    if prefer not in _WEBGPU_REFUSAL:
+        from OpenGLContext.render.device import DeviceUnavailable
+        from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+        try:
+            WebGPUDevice.create(prefer).close()
+        except DeviceUnavailable as err:
+            _WEBGPU_REFUSAL[prefer] = 'no WebGPU device here: %s' % (err,)
+        except Exception as err:               # pragma: no cover - driver-specific
+            _WEBGPU_REFUSAL[prefer] = 'asking for a WebGPU device here failed: %s' % (err,)
+        else:
+            _WEBGPU_REFUSAL[prefer] = None
+    return _WEBGPU_REFUSAL[prefer]
+
+
+@contextlib.contextmanager
+def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
+    """A WebGPU device for the body, closed afterwards.
+
+    ``prefer`` is the adapter, as :func:`webgpu_unavailable` takes it: the CPU rasteriser unless
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Raises
+    :class:`~OpenGLContext.render.device.DeviceUnavailable` where there is none; a test asks
+    :func:`webgpu_unavailable` first or takes the ``webgpu_device`` fixture, which skips.
+    """
+    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+    device = WebGPUDevice.create(prefer)
+    try:
+        yield device
+    finally:
+        device.close()
+
+
+def api_unavailable(api: str, profile: str = 'core') -> str | None:
+    """Why this machine will not give a context of ``api``, or ``None``.
+
+    ``profile`` is asked about for desktop GL; an ES context has none.
+    """
+    if api == 'gles':
+        return es_unavailable()
+    if api == 'webgpu':
+        return webgpu_unavailable()
+    return profile_unavailable(profile)
 
 
 #: Why a windowless context of each profile asked about could not be had, by

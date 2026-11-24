@@ -10,13 +10,12 @@ import sys
 import numpy as np
 import pytest
 from OpenGL.GL import (
-    GL_BACK, GL_COLOR_ATTACHMENT0, GL_COLOR_BUFFER_BIT, GL_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT,
-    GL_FRONT, GL_FRONT_LEFT, GL_RGB, GL_RGBA, GL_SCISSOR_TEST, GL_TEXTURE_2D, GL_UNSIGNED_BYTE,
-    GL_VIEWPORT, glBindFramebuffer, glBindTexture, glClear, glClearColor, glDisable, glEnable,
-    glGetTexImage, glReadBuffer, glReadPixels, glScissor, glViewport,
+    GL_COLOR_BUFFER_BIT, GL_SCISSOR_TEST, glClear, glClearColor, glDisable, glEnable, glScissor, glViewport,
 )
-from OpenGLContext import capture
-from OpenGLContext.capture import presented_buffer
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import immediate
+from OpenGLContext.render import resources
+from OpenGLContext.render.device import ColorOps, TextureDescription, TextureFormat, TextureTarget, TextureUsage
 from OpenGLContext.events import systemtime
 from OpenGLContext.video import recorder, recorder as recorder_module
 from OpenGLContext.video.recorder import CaptureTarget, copy_frame, VideoRecorder
@@ -60,66 +59,52 @@ def draw_a_distinctive_frame(index=0):
     glDisable(GL_SCISSOR_TEST)
     glScissor(0, 0, width, height)
     glDisable(GL_SCISSOR_TEST)
+    render_backend.current_gl().target_kit.cache().forget_framebuffers()
 
 
 def read_back_buffer():
     """The finished frame as an array, in OpenGL's bottom-up order."""
 
     width, height = SIZE
-    glBindFramebuffer(GL_FRAMEBUFFER, 0)
-    # Asked rather than assumed: an offscreen surface has no back buffer, and
-    # naming one is GL_INVALID_OPERATION rather than a quiet fallback.
-    glReadBuffer(presented_buffer())
-    raw = glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE)
-    return np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3)
+    return render_backend.current_gl().window_target().read_color(0, 0, width, height)[..., :3]
 
 
-class TestWhichBufferAFrameIsCopiedFrom:
-    """``copy_frame`` reads the default framebuffer, and which of its colour
-    buffers holds the frame depends on whether it has two.  A surface nothing
-    presents -- an offscreen pbuffer -- has one, and asking it for ``GL_BACK``
-    fails the whole recording on its first frame.
-    """
+@pytest.mark.usefixtures('gl_context')
+class TestWhichFramebufferAFrameIsCopiedFrom:
+    """``copy_frame`` reads the default framebuffer, at the buffer that holds the
+    finished frame, and any other framebuffer at one of its colour attachments."""
 
-    def _asked_for(self, monkeypatch, source, has_back_buffer, **named):
-        asked = []
-        monkeypatch.setattr(recorder, 'glReadBuffer', asked.append)
-        monkeypatch.setattr(recorder, 'glBindFramebuffer', lambda _t, _f: None)
-        monkeypatch.setattr(recorder, 'glBlitFramebuffer',
-                            lambda *_arguments: None)
-        monkeypatch.setattr(
-            recorder, 'glGetIntegerv',
-            lambda enum: (0, 0, 4, 4) if enum == GL_VIEWPORT else 0)
-        monkeypatch.setattr(
-            capture, 'glGetFramebufferAttachmentParameteriv',
-            lambda *_args: GL_FRAMEBUFFER_DEFAULT if has_back_buffer
-            else capture.GL_NONE)
-        recorder.copy_frame(1, (4, 4), source=source, **named)
-        return asked
+    def test_another_framebuffer_is_read_at_its_colour_attachment(self):
+        backend = render_backend.current_gl()
+        picture = resources.create_texture(TextureDescription(
+            *SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        source = backend.create_target([TextureTarget(picture)])
+        with source.begin([ColorOps(clear=(1.0, 0.0, 0.0, 1.0))]):
+            pass
+        target = CaptureTarget(*SIZE)
+        try:
+            copy_frame(target.framebuffer, SIZE, source=source.framebuffer)
+            captured = read_texture(target.texture)[..., :3]
+        finally:
+            target.close()
+        assert np.all(captured == (255, 0, 0))
 
-    def test_a_frame_comes_from_the_back_buffer_where_there_is_one(self, monkeypatch):
-        assert self._asked_for(monkeypatch, 0, True) == [GL_BACK]
-
-    def test_a_frame_comes_from_the_front_buffer_where_there_is_not(self, monkeypatch):
-        assert self._asked_for(monkeypatch, 0, False) == [GL_FRONT]
-
-    def test_another_framebuffer_is_read_at_its_colour_attachment(self, monkeypatch):
-        """``GL_BACK`` means nothing on a framebuffer object, whatever the
-        default framebuffer happens to have."""
-
-        assert self._asked_for(monkeypatch, 7, False) == [GL_COLOR_ATTACHMENT0]
-
-    def test_a_caller_naming_a_buffer_is_obeyed(self, monkeypatch):
-        assert self._asked_for(
-            monkeypatch, 0, True, buffer=GL_FRONT_LEFT) == [GL_FRONT_LEFT]
+    def test_a_frame_of_another_size_is_scaled_into_the_destination(self):
+        draw_a_distinctive_frame()
+        half = (SIZE[0] // 2, SIZE[1] // 2)
+        target = CaptureTarget(*half)
+        try:
+            copy_frame(target.framebuffer, half)
+            captured = immediate.read_texture_rgba(target.texture, *half, floats=False)[..., :3]
+        finally:
+            target.close()
+        assert captured[0, 0, 2] > 150 and captured[-1, 0, 0] > 150
 
 
 def read_texture(texture):
     """A GL_RGBA8 texture as an array, first row first."""
     width, height = SIZE
-    glBindTexture(GL_TEXTURE_2D, texture)
-    raw = glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE)
-    return np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
+    return immediate.read_texture_rgba(texture, width, height, floats=False)
 
 
 @pytest.mark.usefixtures('gl_context')

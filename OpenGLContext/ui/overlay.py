@@ -289,6 +289,7 @@ if TYPE_CHECKING:
         def triggerRedraw(self, force: int = 0) -> Any: ...
         def redrawAt(self, when: float) -> None: ...
         def overlayMetrics(self) -> Optional[FontMetrics]: ...
+        def overlayShown(self) -> bool: ...
         def setPointerShape(self, name: str) -> bool: ...
         def screenTrees(self, metrics: FontMetrics,
                         now: Optional[float] = None) -> list[Any]: ...
@@ -594,6 +595,11 @@ class OverlayStackMixin(_Host):
             return False
         stack.layout(viewport, metrics)
         return True
+
+    def overlayShown(self) -> bool:
+        """Whether a HUD layer is visible or a panel is open"""
+        stack = self._overlays
+        return super(OverlayStackMixin, self).overlayShown() or (stack is not None and stack.visible)
 
     def screenTrees(self, metrics: FontMetrics,
                     now: Optional[float] = None) -> list[Any]:

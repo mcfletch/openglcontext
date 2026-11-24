@@ -1,9 +1,9 @@
 """Object managing OpenGL extension loading for a Context"""
 from typing import Any
-from OpenGL.GL import glGetString, GL_EXTENSIONS
-from OpenGL.GLU import gluGetString, GLU_EXTENSIONS
 import traceback
 import logging
+
+from OpenGLContext.render import backend as render_backend
 
 log = logging.getLogger(__name__)
 
@@ -28,12 +28,21 @@ class ExtensionManager(object):
             the extension)
     """
 
-    def __init__(self) -> None:
+    def __init__(self, backend: Any = None) -> None:
         """Initialise the extension manager
 
-        This implementation simply creates the modules attribute.
+        ``backend`` is the context's backend, which lists the extensions; the
+        calling thread's current backend answers where it is None.
         """
         self.modules: dict[str, Any] = {}
+        self._backend = backend
+
+    def _names(self, listing: str) -> list[bytes]:
+        """What the backend's ``listing`` method answers; a backend with no such list, WebGPU's, has no extensions to name."""
+        backend = self._backend if self._backend is not None else render_backend.current()
+        method = getattr(backend, listing, None)
+        names: list[bytes] = method() if method is not None else []
+        return names
 
     def hasExtension(self, moduleName: str) -> bool:
         """Query whether an extension is currently loaded
@@ -91,15 +100,11 @@ class ExtensionManager(object):
     # convenience queries...
     def listGL(self) -> list[bytes]:
         """Return list of OpenGL extension names"""
-        names: list[bytes] = glGetString(GL_EXTENSIONS).split()
-        return names
+        return self._names('list_extensions')
 
     def listGLU(self) -> list[bytes]:
         """Return list of GLU extension names, empty where GLU is not installed"""
-        if not bool(gluGetString):
-            return []
-        names: list[bytes] = gluGetString(GLU_EXTENSIONS).split()
-        return names
+        return self._names('list_glu_extensions')
 
     def listWGL(self) -> list[bytes]:
         """Return list of WGL extension names"""
@@ -148,8 +153,6 @@ if __name__ == "__main__":
     #: one a checker can name -- which is what Any says here.
 
     BaseContext: Any = testingcontext.getInteractive()
-    from OpenGL import WGL
-
     class TestContext(BaseContext):
         def OnInit(self) -> None:
             e = self.extensions

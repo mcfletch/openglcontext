@@ -26,9 +26,17 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-import numpy as np
-from OpenGL import GL
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import BlendFactor, BlendOperation, BlendState, PrimitiveTopology
+from OpenGLContext.render.state import ColorMask
+from OpenGLContext.render import blocks, programs, resources, targets, uniforms
+from OpenGLContext.render.device import (
+    ColorOps, FilterMode, MipmapMode, SamplerDescription, TargetIncomplete, TextureDescription, TextureFormat,
+    TextureTarget, TextureUsage, WrapMode,
+)
+from OpenGLContext.render.resources import TextureObject, VertexArrayObject
+from OpenGLContext.render import draws
+from OpenGLContext.render.targets import RenderPass, RenderTarget
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +72,9 @@ void main() {
 _COMPOSE = """#version 330 core
 uniform sampler2D accumulated;   // sum(c a w), product(1 - a)
 uniform sampler2D weights;       // sum(a w)
-uniform vec2 origin;             // the view's lower left corner in the window
+layout(std140) uniform OitComposeBlock {
+    vec2 origin;                 // the view's lower left corner in the window
+};
 out vec4 fragColor;
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy - origin);
@@ -76,17 +86,21 @@ void main() {
 }"""
 
 
-def _texture(width: int, height: int, internal: int, layout: int) -> int:
-    texture = int(GL.glGenTextures(1))
-    GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-    GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, internal, width, height, 0, layout, GL.GL_FLOAT, None)
-    for parameter, value in ((GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST),
-                             (GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST),
-                             (GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE),
-                             (GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)):
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, parameter, value)
-    GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+def _texture(width: int, height: int, format: TextureFormat) -> TextureObject:
+    """A float colour target of ``format``, read without filtering and clamped at its edges."""
+    texture = resources.create_texture(TextureDescription(
+        width, height, format, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    texture.set_sampling(SamplerDescription(
+        FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+        WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    texture.unbind()
     return texture
+
+
+#: Weighted blended accumulation: colour and weight added, alpha product kept in the second target.
+ACCUMULATE = BlendState(BlendFactor.ONE, BlendFactor.ONE, BlendOperation.ADD, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)
+#: The composite over the view: premultiplied colour over what is there.
+COMPOSE = BlendState.same(BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA)
 
 
 class OITTargets:
@@ -98,32 +112,26 @@ class OITTargets:
 
     def __init__(self) -> None:
         self.size: Optional[tuple[int, int]] = None
-        self.framebuffer = 0
-        self.textures: tuple[int, int] = (0, 0)
+        self.target: Optional[RenderTarget] = None
+        self.textures: tuple[TextureObject, ...] = ()
         self.program = 0
-        self.vertex_array = 0
-        self._previous = 0
+        self.vertex_array: Optional[VertexArrayObject] = None
+        self._block = uniforms.BlockState(blocks.OIT_COMPOSE)
+        self._pass: Optional[RenderPass] = None
         self._viewport: tuple[int, int, int, int] = (0, 0, 0, 0)
 
     def _ensure(self, width: int, height: int) -> None:
         if self.size != (width, height):
             self._release_targets()
-            self.textures = (_texture(width, height, GL.GL_RGBA16F, GL.GL_RGBA),
-                             _texture(width, height, GL.GL_R16F, GL.GL_RED))
-            self.framebuffer = int(GL.glGenFramebuffers(1))
-            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.framebuffer)
-            for attachment, texture in zip((GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1),
-                                           self.textures):
-                GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, attachment, GL.GL_TEXTURE_2D,
-                                          texture, 0)
-            GL.glDrawBuffers(2, np.array([GL.GL_COLOR_ATTACHMENT0, GL.GL_COLOR_ATTACHMENT1],
-                                         np.uint32))
+            self.textures = (_texture(width, height, TextureFormat.RGBA16_FLOAT),
+                             _texture(width, height, TextureFormat.R16_FLOAT))
+            self.target = targets.create_target(
+                [TextureTarget(texture) for texture in self.textures], None, 'oit')
             self.size = (width, height)
         if not self.program:
-            self.program = int(GL_shaders.compileProgram(
-                GL_shaders.compileShader(_VERTEX, GL.GL_VERTEX_SHADER),
-                GL_shaders.compileShader(_COMPOSE, GL.GL_FRAGMENT_SHADER), validate=False))
-            self.vertex_array = int(GL.glGenVertexArrays(1))
+            self.program = programs.build_program(vertex=_VERTEX, fragment=_COMPOSE, label='oit composite').id
+            uniforms.set_sampler_units(self.program, {'accumulated': 0, 'weights': 1})
+            self.vertex_array = resources.create_vertex_array()
 
     def begin(self, viewport: tuple[int, int, int, int], depth: int) -> bool:
         """Draw what follows into the targets, depth-tested against the texture ``depth``
@@ -133,71 +141,66 @@ class OITTargets:
         changed and the caller blends in order.
         """
         x, y, width, height = (int(value) for value in viewport)
-        self._previous = int(GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING))
         self._ensure(max(1, width), max(1, height))
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.framebuffer)
-        GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, GL.GL_DEPTH_ATTACHMENT, GL.GL_TEXTURE_2D,
-                                  depth, 0)
-        if GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) != GL.GL_FRAMEBUFFER_COMPLETE:
-            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
+        assert self.target is not None
+        self.target.set_depth(TextureTarget(resources.adopt_texture(depth)))
+        try:
+            self._pass = self.target.begin([ColorOps(clear=(0.0, 0.0, 0.0, 1.0))], None, viewport=(0, 0, width, height))
+        except TargetIncomplete:
             return False
         self._viewport = (x, y, width, height)
-        GL.glViewport(0, 0, width, height)
-        scissored = GL.glIsEnabled(GL.GL_SCISSOR_TEST)
-        GL.glDisable(GL.GL_SCISSOR_TEST)
-        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
-        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
-        if scissored:
-            GL.glEnable(GL.GL_SCISSOR_TEST)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFuncSeparate(GL.GL_ONE, GL.GL_ONE, GL.GL_ZERO, GL.GL_ONE_MINUS_SRC_ALPHA)
+        render_state.cache().set_blend(ACCUMULATE)
         return True
 
     def compose(self) -> None:
         """Lay the targets over the view in the framebuffer :meth:`begin` found bound"""
         from OpenGLContext.passes._flat import OBJECT_ID_ATTACHMENT  # noqa: PLC0415 the pass imports this module
         x, y, width, height = self._viewport
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._previous)
-        GL.glViewport(x, y, width, height)
-        GL.glUseProgram(self.program)
-        for unit, (name, texture) in enumerate(zip(('accumulated', 'weights'), self.textures)):
-            GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-            GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
-            GL.glUniform1i(GL.glGetUniformLocation(self.program, name), unit)
-        GL.glUniform2f(GL.glGetUniformLocation(self.program, 'origin'), float(x), float(y))
-        depth_test = GL.glIsEnabled(GL.GL_DEPTH_TEST)
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE_MINUS_SRC_ALPHA)
-        GL.glBindVertexArray(self.vertex_array)
+        drawing, self._pass = self._pass, None
+        if drawing is not None:
+            drawing.end()
+        render_state.set_viewport(x, y, width, height)
+        programs.use_program(self.program)
+        for unit, texture in enumerate(self.textures):
+            texture.bind(unit)
+        self._block.set('origin', (x, y))
+        self._block.commit()
+        vertex_array = self.vertex_array
+        if vertex_array is not None:
+            vertex_array.bind()
         # The composite writes the colour only. A frame that picks draws into
         # a second buffer of object ids, which a program with no output for it
         # leaves undefined, so it is masked off for this draw.
-        ids_written = GL.glGetBooleani_v(GL.GL_COLOR_WRITEMASK, OBJECT_ID_ATTACHMENT).tolist()
-        GL.glColorMaski(OBJECT_ID_ATTACHMENT, False, False, False, False)
+        pipeline = render_state.cache()
+        before = pipeline.snapshot()
+        masks = dict(before.attachment_masks)
+        masks[OBJECT_ID_ATTACHMENT] = ColorMask.NONE
+        composing = before.but(depth=None, blend=COMPOSE, attachment_masks=tuple(sorted(masks.items())))
         try:
-            GL.glDrawArrays(GL.GL_TRIANGLES, 0, 3)
+            with pipeline.scoped(composing):
+                draws.draw_arrays(PrimitiveTopology.TRIANGLE_LIST, 3)
         finally:
-            GL.glColorMaski(OBJECT_ID_ATTACHMENT, *(bool(value) for value in ids_written))
-            GL.glBindVertexArray(0)
+            resources.unbind_vertex_array()
             for unit in (1, 0):
-                GL.glActiveTexture(GL.GL_TEXTURE0 + unit)
-                GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
-            GL.glUseProgram(0)
-            if depth_test:
-                GL.glEnable(GL.GL_DEPTH_TEST)
+                self.textures[unit].unbind(unit)
+            programs.use_program(0)
 
     def _release_targets(self) -> None:
-        if self.framebuffer:
-            GL.glDeleteFramebuffers(1, np.array([self.framebuffer], np.uint32))
-        if any(self.textures):
-            GL.glDeleteTextures(2, np.array(self.textures, np.uint32))
-        self.framebuffer, self.textures, self.size = 0, (0, 0), None
+        if self._pass is not None:
+            self._pass.end()
+            self._pass = None
+        if self.target is not None:
+            self.target.delete()
+        for texture in self.textures:
+            texture.delete()
+        self.target, self.textures, self.size = None, (), None
 
     def release(self) -> None:
         """Delete the targets, the composite program and its vertex array"""
         self._release_targets()
+        self._block.release()
         if self.program:
-            GL.glDeleteProgram(self.program)
-            GL.glDeleteVertexArrays(1, np.array([self.vertex_array], np.uint32))
-        self.program = self.vertex_array = 0
+            programs.delete_program(self.program)
+            if self.vertex_array is not None:
+                self.vertex_array.delete()
+        self.program, self.vertex_array = 0, None

@@ -10,31 +10,26 @@ is blended with the transparent shapes. Text casts no shadow.
 """
 from __future__ import annotations
 
+import functools
 from collections import OrderedDict
+from collections.abc import Iterable
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.arrays import vbo
-from OpenGL.GL import (
-    GL_CLAMP_TO_EDGE, GL_COMBINE, GL_COMBINE_ALPHA, GL_COMBINE_RGB, GL_LINEAR,
-    GL_MODELVIEW_MATRIX, GL_MODULATE, GL_ONE, GL_PREVIOUS, GL_PRIMARY_COLOR,
-    GL_PROJECTION_MATRIX, GL_QUADS, GL_R8, GL_RED, GL_REPLACE, GL_SRC0_ALPHA,
-    GL_SRC0_RGB, GL_SRC1_ALPHA, GL_SRC1_RGB, GL_TEXTURE, GL_TEXTURE_2D,
-    GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER,
-    GL_TEXTURE_SWIZZLE_RGBA, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_UNPACK_ALIGNMENT,
-    GL_UNSIGNED_BYTE, GL_VIEWPORT, glBegin, glBindTexture, glDeleteTextures, glDisable,
-    glEnable, glEnd, glGenTextures, glGetDoublev, glGetIntegerv, glNormal3f,
-    glPixelStorei, glTexCoord2f, glTexEnvi, glTexImage2D, glTexParameteri,
-    glTexParameteriv, glTexSubImage2D, glVertex3f,
-)
 
 from OpenGLContext import contextresources
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.compat import MatrixStack, Primitive, TextureCombine, TextureFunction, TextureSource
+from OpenGLContext.render.device import (
+    FilterMode, MipmapMode, SamplerDescription, Swizzle, TextureFormat, TextureKind, WrapMode,
+)
 from OpenGLContext.scenegraph.text import font, fontprovider, pillowtext
 from OpenGLContext.scenegraph.text.snippetatlas import Placement, SnippetAtlas
 
 __all__ = ['PillowTextFont', 'PillowTextProvider', 'TextAtlas']
 
-VBO: Any = vbo.VBO
 
 #: The texels along a side of an atlas page.
 PAGE_SIZE = 2048
@@ -42,23 +37,16 @@ PAGE_SIZE = 2048
 #: How many drawn layouts each context keeps vertex buffers for.
 KEPT_LAYOUTS = 512
 
-#: The fixed-function texture environment drawing a page: the lit colour,
-#: its alpha times the coverage. GL_MODULATE would keep the fragment's alpha,
-#: since the environment's table goes by the page's base format (red).
-COVERAGE_ENVIRONMENT = (
-    (GL_TEXTURE_ENV_MODE, GL_COMBINE),
-    (GL_COMBINE_RGB, GL_REPLACE), (GL_SRC0_RGB, GL_PRIMARY_COLOR),
-    (GL_COMBINE_ALPHA, GL_MODULATE), (GL_SRC0_ALPHA, GL_PRIMARY_COLOR),
-    (GL_SRC1_ALPHA, GL_TEXTURE),
-)
+#: How a page is sampled: smooth, with no mip chain, clamped at its edges.
+PAGE_SAMPLING = SamplerDescription(
+    FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE)
 
-#: The texture environment's initial values, put back after a page is drawn.
-INITIAL_ENVIRONMENT = (
-    (GL_TEXTURE_ENV_MODE, GL_MODULATE),
-    (GL_COMBINE_RGB, GL_MODULATE), (GL_SRC0_RGB, GL_TEXTURE), (GL_SRC1_RGB, GL_PREVIOUS),
-    (GL_COMBINE_ALPHA, GL_MODULATE), (GL_SRC0_ALPHA, GL_TEXTURE),
-    (GL_SRC1_ALPHA, GL_PREVIOUS),
-)
+#: The fixed-function texture environment drawing a page: the lit colour,
+#: its alpha times the coverage. A modulating environment would keep the
+#: fragment's alpha, since the environment's table goes by the page's base
+#: format (red).
+COVERAGE_COLOUR = TextureCombine(TextureFunction.REPLACE, (TextureSource.PRIMARY_COLOR,))
+COVERAGE_ALPHA = TextureCombine(TextureFunction.MODULATE, (TextureSource.PRIMARY_COLOR, TextureSource.TEXTURE))
 
 
 class _Drawn:
@@ -70,6 +58,11 @@ class _Drawn:
         self.page = page
         self.count = count
         self.buffers = buffers
+        #: What a draw from a record makes of it (:mod:`OpenGLContext.passes.textdraw`): the arrays, the draw and the programs it was checked against.
+        self.arrays: Any = None
+        self.draw_call: Any = None
+        self.vertex_array: Any = None
+        self.checked: set[Any] = set()
 
 
 class TextAtlas:
@@ -78,7 +71,7 @@ class TextAtlas:
     def __init__(self, page_size: int = PAGE_SIZE) -> None:
         self.packing = SnippetAtlas(page_size)
         self.page_size = page_size
-        self.textures: list[int] = []
+        self.textures: list[resources.TextureObject] = []
         self.layouts: OrderedDict[tuple[Any, ...], list[_Drawn]] = OrderedDict()
         self._frame: Optional[int] = None
 
@@ -87,6 +80,14 @@ class TextAtlas:
         if frame is not None and frame != self._frame:
             self._frame = frame
             self.packing.tick()
+
+    def lease(self, pages: Iterable[int]) -> tuple[tuple[int, Any], ...]:
+        """The atlas pages `pages` as they are now, for :meth:`renew`"""
+        return self.packing.lease(pages)
+
+    def renew(self, lease: tuple[tuple[int, Any], ...]) -> bool:
+        """Mark the leased pages used in this frame; False where one was cleared since"""
+        return self.packing.renew(lease)
 
     def snippet(self, face: pillowtext.Face, text: str, em: float
                 ) -> Optional[tuple[Placement, Any]]:
@@ -107,37 +108,34 @@ class TextAtlas:
         self._upload(placed, line.image)
         return placed, box
 
-    def texture(self, page: int) -> int:
-        """The GL texture of `page`, made the first time it is asked for"""
+    def page_texture(self, page: int) -> resources.TextureObject:
+        """The texture of `page`, made the first time it is asked for"""
         while len(self.textures) <= page:
-            name = int(glGenTextures(1))
-            glBindTexture(GL_TEXTURE_2D, name)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, self.page_size, self.page_size, 0,
-                         GL_RED, GL_UNSIGNED_BYTE, None)
-            for parameter, value in ((GL_TEXTURE_MIN_FILTER, GL_LINEAR),
-                                     (GL_TEXTURE_MAG_FILTER, GL_LINEAR),
-                                     (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                                     (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-                glTexParameteri(GL_TEXTURE_2D, parameter, value)
+            made = resources.new_texture()
+            made.specify(self.page_size, self.page_size, TextureFormat.R8_UNORM)
+            made.set_sampling(PAGE_SAMPLING)
             # White, with the coverage as alpha
-            glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA,
-                             np.array((GL_ONE, GL_ONE, GL_ONE, GL_RED), 'i'))
-            self.textures.append(name)
+            made.set_swizzle(Swizzle.ONE, Swizzle.ONE, Swizzle.ONE, Swizzle.RED)
+            self.textures.append(made)
         return self.textures[page]
+
+    def texture(self, page: int) -> int:
+        """The GL name of the texture of `page`, made the first time it is asked for"""
+        return self.page_texture(page).id
 
     def _upload(self, placed: Placement, image: Any) -> None:
         # Bottom row first, so (u0, v0) is the image's lower left
         coverage = np.ascontiguousarray(np.asarray(image.getchannel('A'))[::-1])
-        glBindTexture(GL_TEXTURE_2D, self.texture(placed.page))
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, placed.x, placed.y, placed.width, placed.height,
-                        GL_RED, GL_UNSIGNED_BYTE, coverage)
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        self.page_texture(placed.page).write(coverage[..., None], placed.x, placed.y)
 
     def release(self) -> None:
         """Delete the page textures, in the context that made them"""
-        if self.textures:
-            glDeleteTextures(self.textures)
+        for page in self.textures:
+            page.delete()
+        self.forget()
+
+    def forget(self) -> None:
+        """Let go of the page textures without deleting them, for a context that cannot be made current"""
         self.textures = []
 
 
@@ -147,10 +145,13 @@ _ATLASES: dict[Optional[contextresources.ContextKey], TextAtlas] = {}
 
 @contextresources.on_context_lost
 def _drop_context_atlas() -> None:
-    """Forget the atlas of the context now being destroyed"""
+    """Forget the atlas of the context now being destroyed, deleting its textures where that context is current"""
     atlas = _ATLASES.pop(contextresources.context_key(), None)
     if atlas is not None:
-        atlas.release()
+        if contextresources.deletable():
+            atlas.release()
+        else:
+            atlas.forget()
 
 
 def text_atlas() -> TextAtlas:
@@ -209,11 +210,7 @@ class PillowTextFont(font.Font):
         frame = getattr(getattr(mode, 'frameState', None), 'number', None)
         atlas.begin(frame)
         em = pillowtext.em_pixels(self._on_screen(mode) * self.size)
-        placed = []
-        for line, x, y in self.layout(lines, fontStyle, mode=mode):
-            found = atlas.snippet(self.face, line.base, em)
-            if found is not None:
-                placed.append((found[0], found[1], x, y))
+        placed = self.placed(atlas, lines, fontStyle, em, mode)
         if not placed:
             return 1
         visible = getattr(mode, 'visible', True)
@@ -228,43 +225,74 @@ class PillowTextFont(font.Font):
             shader.release_coverage()
         return 1
 
+    def placed(self, atlas: TextAtlas, lines: Any, fontStyle: Any, em: float, mode: Any
+               ) -> list[tuple[Placement, Any, float, float]]:
+        """Each of `lines` with ink, as `(place in the atlas, ink box in ems, x, y)`, drawn into the atlas at an `em` pixel em where it is not there"""
+        found = []
+        for line, x, y in self.layout(lines, fontStyle, mode=mode):
+            snippet = atlas.snippet(self.face, line.base, em)
+            if snippet is not None:
+                found.append((snippet[0], snippet[1], x, y))
+        return found
+
+    def drawn_pages(self, atlas: TextAtlas, lines: Any, fontStyle: Any, em: float, mode: Any) -> list[_Drawn]:
+        """The quads of `lines` laid out by `fontStyle` at an `em` pixel em, for each atlas page they are on; none for lines with no ink"""
+        placed = self.placed(atlas, lines, fontStyle, em, mode)
+        return self._buffers(atlas, placed) if placed else []
+
     def _draw_fixed(self, atlas: TextAtlas, placed: list[tuple[Placement, Any, float, float]],
                     visible: bool) -> None:
         """Draw `placed` lines through the fixed-function pipeline, the
         page's coverage as the lit colour's alpha"""
+        compat = render_compat.current()
         if visible:
-            glEnable(GL_TEXTURE_2D)
-            for name, value in COVERAGE_ENVIRONMENT:
-                glTexEnvi(GL_TEXTURE_ENV, name, value)
+            resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, True)
+            compat.set_texture_combiners(COVERAGE_COLOUR, COVERAGE_ALPHA)
         try:
-            glNormal3f(0.0, 0.0, 1.0)
+            compat.set_normal(0.0, 0.0, 1.0)
             for where, (left, right, bottom, top), x, y in placed:
                 if visible:
-                    glBindTexture(GL_TEXTURE_2D, atlas.texture(where.page))
+                    atlas.page_texture(where.page).bind()
                 u0, v0, u1, v1 = where.texcoords(atlas.page_size)
-                glBegin(GL_QUADS)
-                for cx, cy, u, v in ((left, bottom, u0, v0), (right, bottom, u1, v0),
-                                     (right, top, u1, v1), (left, top, u0, v1)):
-                    glTexCoord2f(u, v)
-                    glVertex3f(x + cx * self.size, y + cy * self.size, 0.0)
-                glEnd()
+                corners = ((left, bottom, u0, v0), (right, bottom, u1, v0),
+                           (right, top, u1, v1), (left, top, u0, v1))
+                compat.draw_immediate(
+                    Primitive.QUADS,
+                    [(x + cx * self.size, y + cy * self.size, 0.0) for cx, cy, _u, _v in corners],
+                    texcoords=[(u, v) for _cx, _cy, u, v in corners])
         finally:
             if visible:
-                for name, value in INITIAL_ENVIRONMENT:
-                    glTexEnvi(GL_TEXTURE_ENV, name, value)
-                glBindTexture(GL_TEXTURE_2D, 0)
-                glDisable(GL_TEXTURE_2D)
+                compat.reset_texture_environment()
+                if atlas.textures:
+                    atlas.textures[0].unbind()
+                resources.set_fixed_function_texturing(TextureKind.TEXTURE_2D, False)
+
+    @staticmethod
+    def on_screen_in_run(records: Any, row: int, projection: Any, height: float) -> float:
+        """Pixels per unit of the node's coordinates at its origin, for the draw that is the `row` of the run's `records`
+
+        The draws of the run share one product for their size on screen.
+        """
+        table = records.derived('pixels_per_unit', (projection, height), functools.partial(
+            pillowtext.pixels_per_unit_stack, records.exact, projection, height))
+        return float(table[row])
 
     def _on_screen(self, mode: Any) -> float:
         """Pixels per unit of the node's coordinates at its origin"""
         viewport = getattr(mode, 'getViewport', None)
-        height = float(viewport()[3]) if callable(viewport) else float(glGetIntegerv(GL_VIEWPORT)[3])
+        height = float(viewport()[3]) if callable(viewport) else float(render_state.cache().viewport()[3])
         if getattr(mode, 'shader_mode', False):
-            return pillowtext.pixels_per_unit(mode.matrix, mode.getProjection(), height)
+            projection = mode.getProjection()
+            records = getattr(getattr(mode, 'shader_program', None), '_draw_records', None)
+            row = None if records is None else records.row_of(mode.matrix)
+            if records is not None and row is not None:
+                return self.on_screen_in_run(records, row, projection, height)
+            return pillowtext.pixels_per_unit(mode.matrix, projection, height)
         # The fixed-function stacks; read back column by column, which is
         # the engine's row-vector order
-        return pillowtext.pixels_per_unit(glGetDoublev(GL_MODELVIEW_MATRIX),
-                                          glGetDoublev(GL_PROJECTION_MATRIX), height)
+        compat = render_compat.of_mode(mode)
+        return pillowtext.pixels_per_unit(compat.get_matrix(MatrixStack.MODELVIEW),
+                                          compat.get_matrix(MatrixStack.PROJECTION), height)
 
     def _buffers(self, atlas: TextAtlas, placed: list[tuple[Placement, Any, float, float]]
                  ) -> list[_Drawn]:
@@ -290,9 +318,9 @@ class PillowTextFont(font.Font):
                     positions.append((x + cx * self.size, y + cy * self.size, 0.0))
                     texcoords.append((u, v))
             count = len(positions)
-            buffers = (VBO(np.array(positions, 'f')),
-                       VBO(np.tile(np.array((0.0, 0.0, 1.0), 'f'), (count, 1))),
-                       VBO(np.array(texcoords, 'f')))
+            buffers = (resources.array_buffer(np.array(positions, 'f')),
+                       resources.array_buffer(np.tile(np.array((0.0, 0.0, 1.0), 'f'), (count, 1))),
+                       resources.array_buffer(np.array(texcoords, 'f')))
             made.append(_Drawn(page, count, buffers))
         atlas.layouts[key] = made
         while len(atlas.layouts) > KEPT_LAYOUTS:

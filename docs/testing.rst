@@ -281,7 +281,7 @@ as the reason.
 Test markers
 ------------
 
-Four markers say what a test needs from the machine, so a run can select the
+Five markers say what a test needs from the machine, so a run can select the
 tests the machine can run.
 
 ``gl_context(profile=..., backend=..., **options)``
@@ -299,6 +299,10 @@ tests the machine can run.
    profiling the software rasteriser itself. ``=0`` skips them on any
    renderer, which suits a shared or throttled machine. Any other value is
    an error.
+``no_desktop_gl``
+   The test imports no desktop OpenGL module, for a test of the OpenGL ES
+   path. An import of ``OpenGL.GL``, ``OpenGL.GLU`` or ``OpenGL.GLUT`` fails it,
+   including one the code under test caught; see :ref:`testing-es-only`.
 ``serial``
    The test needs a quiet machine, because it measures a wall-clock margin
    that closes under load. Run the suite in two passes: ``-m "not serial"``
@@ -427,6 +431,134 @@ the two:
 A child process started this way gets the machine's variables, the run's
 configuration, the settings of the running test's marker, and whatever the
 call adds. It gets nothing a previous test left behind.
+
+.. _testing-es-only:
+
+OpenGL ES without desktop OpenGL
+--------------------------------
+
+On a platform that has only OpenGL ES (ANGLE on Windows, Android, an embedded
+Linux with no desktop libGL), ``OpenGL.GL`` has no library to load, so an ES
+program imports none of it. ``OpenGLContext.testing.desktopgl`` refuses those
+imports so that a test can show it. The refused modules are ``OpenGL.GL``,
+``OpenGL.GLU``, ``OpenGL.GLUT`` and the function and constant tables under
+``OpenGL.raw.GL``, ``OpenGL.raw.GLU`` and ``OpenGL.raw.GLUT``. The type
+definitions every API shares (``OpenGL.raw.GL._types`` and
+``OpenGL.raw.GL._lookupint``) are allowed. Each refusal is recorded, so an
+import that the code under test caught and ignored still fails the test.
+
+``run_without_desktop_gl(code)`` runs ``code`` in a new interpreter that is
+set up for ES on a software rasteriser with no display
+(``OPENGLCONTEXT_API=gles``, ``PYOPENGL_PLATFORM=egl``, ``EGL_PLATFORM=surfaceless``,
+``LIBGL_ALWAYS_SOFTWARE=1``), installs the guard before anything imports
+OpenGLContext, and returns the completed process. The exit status is non-zero
+when ``code`` fails, when any desktop import was tried, or when
+``OpenGL.GL`` is in ``sys.modules`` at the end:
+
+.. code-block:: python
+
+   from OpenGLContext.testing.desktopgl import run_without_desktop_gl
+
+   done = run_without_desktop_gl("""
+       from OpenGLContext.testing.scenes import scene_context, drawn_image
+       from OpenGLContext.scenegraph import basenodes
+       with scene_context([basenodes.Shape(geometry=basenodes.Box())], api='gles') as context:
+           drawn_image(context)
+   """)
+   assert done.returncode == 0, done.stderr
+
+This is the complete check, because a module imported before the guard keeps
+the names it bound. ``tests/unit/test_gles_without_desktop_gl.py`` uses it to
+draw 34 scenes (lit and textured primitives, shadows, bloom,
+image-based light, transmission, order-independent transparency, instancing,
+text, the overlay, terrain, vegetation, particles, a glTF file), pick, check
+that a settled frame makes no GL objects and that no desktop library is mapped. ``forbid_desktop_gl()`` installs the guard in the
+running process and raises where desktop OpenGL is already imported.
+
+The ``no_desktop_gl`` fixture and marker guard one test in a process that has
+imported desktop OpenGL, as a run of the whole suite has. The desktop modules
+already imported are hidden from ``import`` statements while the test runs, and
+put back after it, so code that imports them where it uses them is refused. A
+module that bound desktop names when it was first imported keeps them, so the
+test records imports made at a call and not those made at module level.
+
+.. code-block:: python
+
+   @pytest.mark.no_desktop_gl
+   def test_the_es_overlay_draws(es_context):
+       ...
+
+A whole run refuses them with ``--forbid-desktop-gl`` (or
+``OPENGLCONTEXT_FORBID_DESKTOP_GL=1``), installed before any test module is
+imported. A test that is about desktop OpenGL is skipped with the import's
+place as the reason: a module that imports it at module level, a test that
+imports it in its body, and a test whose fixture makes the desktop backend. A
+test that reaches it through the engine or PyOpenGL fails, and that failure is
+what the run looks for. A test that fails for another reason fails, whether or
+not it imported desktop OpenGL first. The run ends with a line giving how many
+tests and modules were skipped for importing it. Pair it with ``OPENGLCONTEXT_API=gles`` to run the tests
+that are about the ES path and leave those about desktop OpenGL out:
+
+.. code-block:: console
+
+   OPENGLCONTEXT_API=gles python -m pytest tests/unit --forbid-desktop-gl -m "not serial"
+
+A test that reads GL state back asks ``OpenGLContext.testing.glcontext.current_binding()``
+for the module its context's API draws through (``OpenGL.GL`` or ``OpenGL.GLES3``),
+so that it runs on either API.
+
+The legacy tests and tutorials about desktop OpenGL import ``OpenGL.GL``
+themselves and are not subject to the guard.
+
+.. _conformance:
+
+Testing a graphics API's backend
+--------------------------------
+
+``OpenGLContext.testing.conformance`` holds the cases a graphics API's backend
+has to pass, one class for each protocol of ``OpenGLContext.render``: the
+backend object, resources, programs, targets, draws, pipeline state, errors,
+and the device interface of an API driven through a device.  Each case is a
+method taking the ``conformance`` fixture, a ``ConformanceTarget`` that holds the
+API's backend with a context current (and its device, for WebGPU).  The
+fixture runs every case for each registered API, one after the other, with a
+small hidden context for ``gl`` and ``gles`` and a software device for ``webgpu``.  An
+API the machine cannot make skips, and a case that belongs to the other kind of
+API skips with the reason:
+
+.. code-block:: python
+
+   from OpenGLContext.testing import conformance
+
+   class TestResources(conformance.ResourceConformance): pass
+
+   def test_my_case(conformance):
+       family = conformance.family()         # skips on an API with no calls on a current context
+       conformance.require('compute')        # skips on a context without the feature
+       ...
+
+``requires('compute')`` marks a case that runs only where the context has the
+capability feature.  ``conformance.CONFORMANCE`` lists every class, and a case is an
+ordinary method, so a test can call one on a target of its own making: the
+engine's tests do, on a backend with one verb changed, to show the case fails.
+:ref:`renderapi-conformance` lists what each class holds a backend to and how to add
+a new API.
+
+WebGPU devices in a test
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``webgpu_device`` fixture is a new WebGPU device on the software adapter for each
+test, closed when it ends; ``webgpu_device_shared`` is one device for every test of a
+module, for tests that only read from it.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names
+another adapter, which outranks the software one.  Both skip, with the reason, where the
+machine has no such adapter.  Outside pytest,
+``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
+manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
+
+A window system that presents to a real window is tested against GLFW's native
+surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
+``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display server and a Vulkan driver
+that presents to it.
 
 .. _subprocess:
 

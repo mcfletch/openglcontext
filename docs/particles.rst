@@ -10,6 +10,8 @@ particles it has. The simulation (``OpenGLContext.scenegraph.particlesim``)
 is numpy arrays stepped as whole arrays and uses no OpenGL, so it can be
 driven and tested without a window. X3D's ParticleSystems component is drawn
 by the same simulation and renderer (:ref:`x3d-particles`).
+The draw is the GL renderer's, or on ``api='webgpu'`` the WebGPU one
+(:ref:`webgpu-particles`); both read the same pool.
 
 .. figure:: images/demos/particles_effects.jpg
    :alt: Fire, smoke, sparks and an explosion burning side by side in the dark
@@ -515,7 +517,9 @@ nothing, writes depth and cuts its texture out where alpha is below one half.
 A look may light its sprites and quads by X3D's Phong equation (``lit``,
 ``material``), transform the texture coordinates (``texture_matrix``) and
 draw lines wider than a pixel (``line_width``) as strips across them. The X3D
-ClipPlanes reaching a system clip it, in eye space.
+ClipPlanes reaching a system clip it, in eye space. Lines of a pixel are drawn
+as lines. On a Radeon 8060S at 1280 by 720, 20,000 line particles take 2.0 ms a
+frame on GL (1.7 ms of it CPU) and 2.0 ms on WebGPU.
 
 .. rst-class:: technical
 

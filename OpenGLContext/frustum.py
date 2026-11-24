@@ -16,7 +16,8 @@ import numpy as np
 
 from vrml import fieldtypes, node, protofunctions
 from OpenGLContext.arrays import *
-from OpenGL.GL import *
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import MatrixStack
 import logging
 
 log = logging.getLogger(__name__)
@@ -26,24 +27,22 @@ def viewingMatrix(projection: Any = None, model: Any = None) -> Any:
     """Calculate the total viewing matrix from given data
 
     projection -- the projection matrix, if not provided
-        than the result of glGetDoublev( GL_PROJECTION_MATRIX)
-        will be used.
+        the current fixed-function projection matrix is used.
     model -- the model-view matrix, if not provided
-        than the result of glGetDoublev( GL_MODELVIEW_MATRIX )
-        will be used.
+        the current fixed-function model-view matrix is used.
 
     Note:
         Unless there is a valid projection and model-view
         matrix, the function will raise a RuntimeError
     """
     if projection is None:
-        projection = glGetFloatv(GL_PROJECTION_MATRIX)
+        projection = render_compat.current().get_matrix(MatrixStack.PROJECTION, double=False)
     if model is None:
-        model = glGetFloatv(GL_MODELVIEW_MATRIX)
+        model = render_compat.current().get_matrix(MatrixStack.MODELVIEW, double=False)
     # hmm, this will likely fail on 64-bit platforms :(
     if projection is None or model is None:
         log.warning(
-            """A NULL matrix was returned from glGetFloatv: proj=%s modelView=%s""",
+            """A NULL matrix was returned for the current matrices: proj=%s modelView=%s""",
             projection,
             model,
         )
@@ -87,6 +86,36 @@ def boxes_outside(centres: Any, halves: Any, matrices: Any, planes: Any) -> Any:
     nearest = ((normals * centres).sum(axis=1) + local[:, 3, :]
                + (np.abs(normals) * halves).sum(axis=1))
     return (nearest < 0).any(axis=1)
+
+
+def place_boxes(centres: Any, halves: Any, matrices: Any) -> tuple[Any, Any]:
+    """Boxes carried into the space of ``matrices``, as ``(centres, axes)`` for :func:`placed_boxes_outside`
+
+    The arguments are those of :func:`boxes_outside`. ``centres`` is ``(N, 3)``, the
+    centre of each box where its matrix puts it; ``axes`` is ``(N, 3, 3)``, row ``k`` the
+    half-extent along the box's ``k``-th axis as that matrix turns it. A scene's boxes are
+    placed once and tested against each frame's planes.
+    """
+    matrices = np.asarray(matrices)
+    upper = matrices[:, :3, :3]
+    local = np.reshape(centres, (-1, 3))
+    placed = np.einsum('ni,nij->nj', local, upper) + matrices[:, 3, :3]
+    axes = np.reshape(halves, (-1, 3, 1)) * upper
+    return placed, axes
+
+
+def placed_boxes_outside(placed: Any, planes: Any) -> Any:
+    """Which boxes of :func:`place_boxes` lie wholly behind one of ``planes``, as an ``(N,)`` bool array
+
+    The answer :func:`boxes_outside` gives for the same boxes and planes. The corner of a
+    box furthest in front of a plane is the centre's distance plus the reach of its three
+    axes along the plane's normal, which is one product of the stacked axes with the normals.
+    """
+    centres, axes = placed
+    planes = np.asarray(planes, centres.dtype)
+    normals = planes[:, :3].T
+    reach = np.abs(axes.reshape(-1, 3) @ normals).reshape(len(centres), 3, -1).sum(axis=1)
+    return ((centres @ normals + planes[:, 3] + reach) < 0).any(axis=1)
 
 
 class Frustum(node.Node):

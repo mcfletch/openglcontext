@@ -24,20 +24,19 @@ column vector by it is the row-vector transform.
 
 from __future__ import annotations
 
+import logging
 import weakref
-from typing import Any, Optional
+from collections import deque
+from typing import Any, Optional, Protocol
 
 import numpy as np
-from OpenGL.GL import (
-    GL_DYNAMIC_DRAW, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-    GL_RGBA32F, GL_TEXTURE0, GL_TEXTURE_BUFFER,
-    glActiveTexture, glBindBuffer, glBindTexture, glBufferData, glBufferSubData,
-    glDeleteBuffers, glDeleteTextures, glGenBuffers, glGenTextures,
-    glGetIntegerv, glTexBuffer,
-)
+from OpenGLContext.render import resources
+from OpenGLContext.render.capabilities import RenderCapabilities
+from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
+from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
 __all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
-           'gpu_skinning_is_enabled', 'palette_for', 'palette_supported']
+           'RangedPalette', 'device_backend', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
 
 #: Floats per joint matrix in the palette (four RGBA32F texels).
 MATRIX_FLOATS = 16
@@ -49,6 +48,8 @@ SKIN_PALETTE_UNIT = 30
 
 #: Joints the palette is made to hold before it has to grow. A crowd of a
 #: hundred fifty-seven-bone figures fits without a reallocation.
+log = logging.getLogger(__name__)
+
 INITIAL_JOINTS = 8192
 
 _PALETTE_ATTR = '_oglc_joint_palette'
@@ -71,11 +72,8 @@ def gpu_skinning_is_enabled(source: Any = None) -> bool:
 
 def palette_supported() -> bool:
     """Whether this driver has a texture unit to spare for the palette."""
-    try:
-        combined = int(glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS))
-    except Exception:       # pragma: no cover - needs a driver that refuses the query
-        return False
-    return combined > SKIN_PALETTE_UNIT
+    combined = RenderCapabilities.detect().limit('max_combined_texture_units')
+    return combined is not None and combined > SKIN_PALETTE_UNIT
 
 
 class JointPalette:
@@ -83,41 +81,65 @@ class JointPalette:
 
     A mesh calls :meth:`reserve` once for its joint count and keeps the base it
     is given; :meth:`write` puts that mesh's matrices at the base each frame,
-    and :meth:`bind` makes the whole buffer readable by the shader. Ranges are
-    handed out in order and never moved, so a base stays valid for the life of
-    the context.
+    and :meth:`bind` makes the whole buffer readable by the shader. A range is
+    never moved, so a base stays valid while its owner is alive. When an owner is
+    collected its range is returned, from any thread, and the next :meth:`reserve`
+    can take it, so a crowd streamed in and out holds the buffer to the figures in
+    view.
     """
 
     def __init__(self, capacity: int = INITIAL_JOINTS) -> None:
         self.capacity = int(max(1, capacity))
-        self.used = 0
+        #: The joints that are free.
+        self._ranges = RangeAllocator(self.capacity)
         #: Each owner's first joint index, forgotten with the owner.
         self._reserved: "weakref.WeakKeyDictionary[Any, int]" = weakref.WeakKeyDictionary()
-        self.buffer = int(glGenBuffers(1))
-        self.texture = int(glGenTextures(1))
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferData(GL_TEXTURE_BUFFER, self.capacity * MATRIX_FLOATS * 4,
-                     None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        #: The ranges of collected owners, as ``(base, joints)``; a finalizer on any thread appends here and
+        #: :meth:`reserve` gives them back to the allocator.
+        self._returned: "deque[tuple[int, int]]" = deque()
+        self._buffer = resources.create_buffer(
+            BufferUsage.TEXEL | BufferUsage.STORAGE, self.capacity * MATRIX_FLOATS * 4, hint=BufferHint.DYNAMIC)
+        self._texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
         self._attach()
+
+    @property
+    def buffer(self) -> int:
+        """The GL name of the buffer the matrices are in, which the compute skinning writes."""
+        return self._buffer.id
+
+    @property
+    def texture(self) -> int:
+        """The GL name of the texture the vertex shader reads the buffer through."""
+        return self._texture.id
+
+    @property
+    def used(self) -> int:
+        """The joints in ranges that owners hold"""
+        return self.capacity - self._ranges.free
 
     # -- ranges ------------------------------------------------------------
     def reserve(self, owner: Any, joints: int) -> int:
         """The first joint index of a range of ``joints``, made on first ask.
 
         Keyed by the owner, so a mesh asking again gets the range it already
-        has rather than another one. A collected owner's range is not handed
-        out again.
+        has rather than another one. The range of a collected owner is given
+        out again, and the buffer grows only where no free range is long enough.
         """
         owner = _palette_owner(owner)
         found = self._reserved.get(owner)
         if found is not None:
             return found
-        base = self.used
-        self.used += int(joints)
-        if self.used > self.capacity:
-            self._grow(self.used)
+        joints = int(joints)
+        if joints <= 0:
+            return 0
+        while self._returned:
+            self._ranges.release(*self._returned.popleft())
+        base = self._ranges.allocate(joints)
+        while base is None:
+            self._grow(self.capacity + joints)
+            base = self._ranges.allocate(joints)
         self._reserved[owner] = base
+        weakref.finalize(owner, self._returned.append, (base, joints)).atexit = False
         return base
 
     def reserved_base(self, owner: Any) -> Optional[int]:
@@ -136,10 +158,8 @@ class JointPalette:
         while capacity < wanted:
             capacity *= 2
         self.capacity = capacity
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferData(GL_TEXTURE_BUFFER, capacity * MATRIX_FLOATS * 4,
-                     None, GL_DYNAMIC_DRAW)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        self._ranges.grow(capacity)
+        self._buffer.replace(size=capacity * MATRIX_FLOATS * 4)
         # A texture buffer takes its extent from the buffer object as it stands,
         # so a reallocated buffer has to be attached again for the shader to see
         # past the old end of it.
@@ -149,10 +169,7 @@ class JointPalette:
     def write(self, base: int, matrices: np.ndarray) -> None:
         """Put a ``(J, 4, 4)`` stack of row-vector matrices at ``base``."""
         data = np.ascontiguousarray(matrices, dtype=np.float32)
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        glBufferSubData(GL_TEXTURE_BUFFER, base * MATRIX_FLOATS * 4,
-                        data.nbytes, data)
-        glBindBuffer(GL_TEXTURE_BUFFER, 0)
+        self._buffer.write(data, base * MATRIX_FLOATS * 4)
 
     def write_runs(self, entries: Any) -> int:
         """Write many ``(base, matrices)`` pairs, joining the ones that adjoin.
@@ -166,30 +183,25 @@ class JointPalette:
         if not pending:
             return 0
         uploads = 0
-        glBindBuffer(GL_TEXTURE_BUFFER, self.buffer)
-        try:
-            run: list = []
-            start = expected = pending[0][0]
-            for base, matrices in pending:
-                if base != expected and run:
-                    self._write_run(start, run)
-                    uploads += 1
-                    run, start = [], base
-                run.append(np.ascontiguousarray(matrices, dtype=np.float32))
-                if not len(run) - 1:
-                    start = base
-                expected = base + len(matrices)
-            if run:
+        run: list = []
+        start = expected = pending[0][0]
+        for base, matrices in pending:
+            if base != expected and run:
                 self._write_run(start, run)
                 uploads += 1
-        finally:
-            glBindBuffer(GL_TEXTURE_BUFFER, 0)
+                run, start = [], base
+            run.append(np.ascontiguousarray(matrices, dtype=np.float32))
+            if not len(run) - 1:
+                start = base
+            expected = base + len(matrices)
+        if run:
+            self._write_run(start, run)
+            uploads += 1
         return uploads
 
     def _write_run(self, base: int, run: list) -> None:
         data = run[0] if len(run) == 1 else np.concatenate(run)
-        glBufferSubData(GL_TEXTURE_BUFFER, base * MATRIX_FLOATS * 4,
-                        data.nbytes, data)
+        self._buffer.write(data, base * MATRIX_FLOATS * 4)
 
     def _attach(self, unit: int = SKIN_PALETTE_UNIT) -> None:
         """Point the palette texture at the buffer and leave it bound to its unit.
@@ -199,22 +211,17 @@ class JointPalette:
         else in a frame disturbs it, and a crowd of skinned meshes then costs
         no texture binds at all.
         """
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_BUFFER, self.texture)
-        glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, self.buffer)
-        glActiveTexture(GL_TEXTURE0)
+        self._texture.bind(unit)
+        self._texture.attach_buffer(self._buffer, TextureFormat.RGBA32_FLOAT)
+        resources.select_texture_unit(0)
 
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""
-        for name, deleter in (('texture', glDeleteTextures),
-                              ('buffer', glDeleteBuffers)):
-            handle = getattr(self, name, None)
-            if handle:
-                try:
-                    deleter(1, [handle])
-                except Exception:
-                    pass
-                setattr(self, name, 0)
+        for held in (self._texture, self._buffer):
+            try:
+                held.delete()
+            except Exception as err:
+                log.debug('Deleting the joint palette failed: %s', err)
 
 
 def _palette_owner(mesh: Any) -> Any:
@@ -230,6 +237,15 @@ def _palette_owner(mesh: Any) -> Any:
         seen.add(id(mesh))
         mesh, peer = peer, getattr(peer, '_palette_peer', None)
     return mesh
+
+
+def device_backend(mode: Any) -> Any:
+    """The backend of the context ``mode`` is, or belongs to, where that API draws through a device; None for a call-driven API or a ``mode`` with no context."""
+    target = getattr(mode, 'context', None) or mode
+    backend = getattr(target, 'backend', None)
+    if backend is None or backend.drives_current_context:
+        return None
+    return backend
 
 
 def palette_for(mode: Any) -> Optional[JointPalette]:
@@ -254,3 +270,33 @@ def palette_for(mode: Any) -> Optional[JointPalette]:
     except Exception:       # pragma: no cover - a mode that refuses attributes
         pass
     return palette
+
+
+class RangedPalette(Protocol):
+    """What a mesh and a compute skeleton ask of a joint palette whichever API owns it."""
+
+    @property
+    def buffer(self) -> Any:
+        """The device buffer the matrices are in, which a compute shader writes."""
+
+    def reserve(self, owner: Any, joints: int) -> int:
+        """The first joint of ``owner``'s range of ``joints``, made on first ask."""
+
+    def reserved_base(self, owner: Any) -> Optional[int]:
+        """The range ``owner`` holds, or None if it holds none."""
+
+
+def ranges_for(mode: Any) -> Optional[RangedPalette]:
+    """The joint palette of the context ``mode`` is or belongs to, whatever its API; None where it has none.
+
+    On WebGPU the device's :class:`~OpenGLContext.passes.webgpuskin.SkinPalette`, which the pass keeps; on GL
+    :func:`palette_for`.
+    """
+    backend = device_backend(mode)
+    if backend is not None:
+        target = getattr(mode, 'context', None) or mode
+        owner = backend.drawing_pass(target)
+        make = getattr(owner, 'skin_palette', None)
+        palette: Optional[RangedPalette] = make() if make is not None else None
+        return palette
+    return palette_for(mode)

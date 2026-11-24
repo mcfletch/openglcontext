@@ -52,6 +52,7 @@ from pydispatch import dispatcher
 from vrml import cache, protofunctions
 from vrml.x3d import nodes as x3d
 
+from OpenGLContext.render import resources
 from OpenGLContext.events import systemtime
 from OpenGLContext.scenegraph import boundingvolume, drawproperties, meshdata
 from OpenGLContext.scenegraph.instancedgl import GLLayer
@@ -723,18 +724,24 @@ def _phong_terms(material: Any) -> tuple[float, ...]:
             + (float(material.ambientIntensity), float(material.shininess)))
 
 
-def _texture(appearance: Any, mode: Any) -> tuple[int, bool]:
-    """The GL texture an appearance's (first) texture is, and whether it has alpha
+def _texture(appearance: Any, mode: Any) -> tuple[Optional[resources.TextureObject], bool]:
+    """The texture object an appearance's (first) texture is, and whether it has alpha
 
-    0 where there is no texture, no image yet, or no ``mode`` to make it in.
+    None where there is no texture, no image yet, or no ``mode`` to make it in.
     """
     texture = getattr(appearance, 'texture', None) if appearance else None
     if isinstance(texture, x3d.MultiTexture):
         texture = texture.texture[0] if texture.texture else None
     if not texture or not hasattr(texture, 'cached'):
-        return 0, False
+        return None, False
     alpha = bool(getattr(texture, 'hasAlpha', lambda: False)())
     if mode is None:
-        return 0, alpha
+        return None, alpha
     made = texture.cached(mode)
-    return (int(getattr(made, 'texture', 0) or 0) if made is not None else 0), alpha
+    if made is None:
+        return None, alpha
+    held = getattr(made, 'gpu', None)
+    if held is None:
+        name = int(getattr(made, 'texture', 0) or 0)
+        held = resources.adopt_texture(name) if name else None
+    return held, alpha

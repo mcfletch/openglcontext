@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 import numpy as np
 from vrml.vrml97 import transformmatrix
+
+from OpenGLContext.passes import shapestate
 
 Vec3 = Sequence[float] | np.ndarray
 Matrix4 = np.ndarray
@@ -36,24 +38,33 @@ def look_at_matrix(eye: Vec3, forward: Vec3, up: Vec3 = (0.0, 1.0, 0.0)) -> Matr
     resulting space is right-handed with the view direction along -Z, matching
     OpenGL / gluLookAt, so it composes correctly with
     ``transformmatrix.perspectiveMatrix``.
+
+    Worked out in Python floats: three-component vectors cost a numpy call each
+    and a cascade is fitted at every frame the camera moves.
     """
-    eye = np.asarray(eye, dtype='d')[:3]
-    f = _normalize(np.asarray(forward, dtype='d')[:3])
-    up = np.asarray(up, dtype='d')[:3]
+    ex, ey, ez = (float(v) for v in tuple(eye)[:3])
+    fx, fy, fz = (float(v) for v in tuple(forward)[:3])
+    ux, uy, uz = (float(v) for v in tuple(up)[:3])
+    f_length = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if f_length > 1e-12:
+        fx, fy, fz = fx / f_length, fy / f_length, fz / f_length
+    u_length = math.sqrt(ux * ux + uy * uy + uz * uz)
+    unit_up = (ux / u_length, uy / u_length, uz / u_length) if u_length > 1e-12 else (ux, uy, uz)
     # Guard against forward parallel to up
-    if abs(float(np.dot(f, _normalize(up)))) > 0.999:
-        up = np.array([0.0, 0.0, 1.0]) if abs(f[1]) > 0.9 else np.array([0.0, 1.0, 0.0])
-    s = _normalize(np.cross(f, up))      # right
-    u = np.cross(s, f)                   # true up
-    m = np.zeros((4, 4), dtype='d')
-    m[0, 0], m[1, 0], m[2, 0] = s[0], s[1], s[2]
-    m[0, 1], m[1, 1], m[2, 1] = u[0], u[1], u[2]
-    m[0, 2], m[1, 2], m[2, 2] = -f[0], -f[1], -f[2]
-    m[3, 0] = -float(np.dot(s, eye))
-    m[3, 1] = -float(np.dot(u, eye))
-    m[3, 2] = float(np.dot(f, eye))
-    m[3, 3] = 1.0
-    return m.astype('f')
+    if abs(fx * unit_up[0] + fy * unit_up[1] + fz * unit_up[2]) > 0.999:
+        ux, uy, uz = (0.0, 0.0, 1.0) if abs(fy) > 0.9 else (0.0, 1.0, 0.0)
+    # right = normalize(forward x up), true up = right x forward
+    sx, sy, sz = fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux
+    s_length = math.sqrt(sx * sx + sy * sy + sz * sz)
+    if s_length > 1e-12:
+        sx, sy, sz = sx / s_length, sy / s_length, sz / s_length
+    tx, ty, tz = sy * fz - sz * fy, sz * fx - sx * fz, sx * fy - sy * fx
+    return np.array([
+        [sx, tx, -fx, 0.0],
+        [sy, ty, -fy, 0.0],
+        [sz, tz, -fz, 0.0],
+        [-(sx * ex + sy * ey + sz * ez), -(tx * ex + ty * ey + tz * ez), fx * ex + fy * ey + fz * ez, 1.0],
+    ], dtype='f')
 
 
 def perspective_matrix(fovy: float, aspect: float, near: float, far: float) -> Matrix4:
@@ -82,7 +93,7 @@ def world_bounds(points: np.ndarray, matrices: np.ndarray
     For the whole set at once because a caster's bounding volume is eight rows
     and a scene's is several hundred such: at that size a numpy call costs more
     than the arithmetic it performs, so the number of calls is what the frame
-    pays. :meth:`~OpenGLContext.passes.shadowmixin.ShadowMapMixin._casterGeometryBatch`
+    pays. :func:`caster_geometry_batch`
     is what groups a scene's volumes into the uniform ``n`` this wants.
     """
     points = np.asarray(points, dtype='d')
@@ -172,6 +183,11 @@ def ortho_matrix(left: float, right: float, bottom: float, top: float,
     return m.astype('f')
 
 
+#: The corners of the clip cube in the order :func:`frustum_corners_world` answers them: near plane then far,
+#: x from -1 to 1 and y from -1 to 1 within each. The depth column is filled in per call.
+_CLIP_CORNERS = np.array([[x, y, z, 1.0] for z in (0.0, 1.0) for x in (-1.0, 1.0) for y in (-1.0, 1.0)])
+
+
 def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
                           near_frac: float = 0.0, far_frac: float = 1.0) -> np.ndarray:
     """World-space corners of (a depth slice of) the camera frustum.
@@ -181,16 +197,11 @@ def frustum_corners_world(camera_view: Matrix4, camera_projection: Matrix4,
     sees.
     """
     inv = np.linalg.inv((camera_view.astype('d') @ camera_projection.astype('d')))
-    z_near = near_frac * 2.0 - 1.0
-    z_far = far_frac * 2.0 - 1.0
-    corners = []
-    for z in (z_near, z_far):
-        for x in (-1.0, 1.0):
-            for y in (-1.0, 1.0):
-                clip = np.array([x, y, z, 1.0])
-                world = clip @ inv
-                corners.append(world[:3] / world[3])
-    return np.asarray(corners, dtype='d')
+    clip = _CLIP_CORNERS.copy()
+    clip[:4, 2] = near_frac * 2.0 - 1.0
+    clip[4:, 2] = far_frac * 2.0 - 1.0
+    world = clip @ inv
+    return np.asarray(world[:, :3] / world[:, 3:4], dtype='d')
 
 
 #: The share of a shadow distance, at its far end, over which shadows fade out.
@@ -309,20 +320,19 @@ def _extend_near_for_casters(caster_bounds: np.ndarray, view: Matrix4,
     boxes = np.asarray(caster_bounds, dtype='d')
     if boxes.ndim != 3 or boxes.shape[0] == 0:
         return near
-    k = boxes.shape[0]
-    flat = boxes.reshape(-1, 3)
-    h = np.concatenate([flat, np.ones((flat.shape[0], 1))], axis=1)
-    local = (h @ np.asarray(view, dtype='d'))[:, :3].reshape(k, -1, 3)
-    box_min = local[:, :, :2].min(axis=1)
-    box_max = local[:, :, :2].max(axis=1)
+    view = np.asarray(view, dtype='d')
+    # The corners as the leading axis, which numpy reduces a row at a time where a short trailing one is slow.
+    local = np.ascontiguousarray((boxes.reshape(-1, 3) @ view[:3, :3] + view[3, :3])
+                                 .reshape(boxes.shape).transpose(1, 0, 2))
+    box_min = np.minimum.reduce(local[:, :, :2])
+    box_max = np.maximum.reduce(local[:, :, :2])
     overlap = ((box_max[:, 0] >= mins[0]) & (box_min[:, 0] <= maxs[0]) &
                (box_max[:, 1] >= mins[1]) & (box_min[:, 1] <= maxs[1]))
-    if not np.any(overlap):
+    if not overlap.any():
         return near
     # near is a distance in front of the eye (-z); an up-sun caster has a smaller
     # (possibly negative) distance, so take the closest-to-light overlapping box.
-    caster_near = float(-local[overlap][:, :, 2].max())
-    return min(near, caster_near)
+    return min(near, float(-local[:, overlap, 2].max()))
 
 
 # Cube-map face directions and up vectors (standard GL cubemap conventions).
@@ -361,6 +371,10 @@ def cube_projection(near: float, far: float) -> Matrix4:
 #: a more grazing angle to the light than that, since there is no slope-scaled
 #: term. A light overrides it with its own ``shadowBias`` field.
 SHADOW_DEPTH_BIAS = 3.0
+
+#: The depth pass's polygon offset, the primary control against acne: the slope factor and the constant units.
+SHADOW_POLYGON_OFFSET_FACTOR = 2.0
+SHADOW_POLYGON_OFFSET_UNITS = 4.0
 
 #: Below this, a depth range is a light whose casters collapsed to one distance
 #: rather than a light with a shallow view, and any bias it produced would be
@@ -448,3 +462,170 @@ def shadow_matrix_eye(
     inv_cam = np.linalg.inv(camera_view.astype('d'))
     m: Matrix4 = inv_cam @ light_view.astype('d') @ light_projection.astype('d')
     return m.astype('f')
+
+
+def sphere_reaches_frustum(centre: Vec3, radius: float, planes: Any) -> bool:
+    """Whether the sphere about ``centre`` of ``radius`` is in front of every plane of ``planes``, or touches the frustum.
+
+    ``planes`` are a frustum's normalised plane equations (``(6, 4)``, :class:`OpenGLContext.frustum.Frustum`'s
+    ``planes``), each facing in.  A sphere wholly behind any one is outside the frustum.  This is the test
+    that gives a light's shadow map to a light that reaches a view and not to one that cannot light
+    anything in it.
+    """
+    point = np.array([centre[0], centre[1], centre[2], 1.0], dtype='d')
+    return all(float(np.dot(np.asarray(plane, dtype='d'), point)) >= -radius for plane in planes)
+
+
+def casts_shadow(node: Any) -> bool:
+    """Whether a renderable node is drawn into the shadow maps.
+
+    Not where it says it does not (``castShadow = False``), and not where its
+    material is an octahedral impostor: the card turns to face the camera in
+    the lit pass only, and drawn from a light it would be a fixed rectangle.
+    A shape's answer is read from its state (:mod:`OpenGLContext.passes.shapestate`).
+    """
+    if shapestate.has_state(node):
+        return shapestate.state_of(node).casts
+    return casts_shadow_afresh(node)
+
+
+def casts_shadow_afresh(node: Any) -> bool:
+    """:func:`casts_shadow`, worked out from the node's fields now"""
+    if not getattr(node, 'castShadow', True):
+        return False
+    material = getattr(getattr(node, 'appearance', None), 'material', None)
+    return not getattr(material, 'octahedralViews', 0)
+
+
+def light_depth_bias(light: Any) -> float:
+    """The depth bias ``light`` asks its receivers to use, in shadow texels."""
+    bias = getattr(light, 'shadowBias', None)
+    return SHADOW_DEPTH_BIAS if bias is None else float(bias)
+
+
+def shadow_intensity(light: Any) -> float:
+    """How dark `light`'s shadow is: X3D's `shadowIntensity`, held to 0 (none) to 1 (full)
+
+    A light without the field, or with a value that is not a number, casts
+    full shadows.
+    """
+    value = float(getattr(light, 'shadowIntensity', 1.0))
+    if value != value:
+        return 1.0
+    return min(max(value, 0.0), 1.0)
+
+
+def world_point(local: Any, tmatrix: np.ndarray) -> np.ndarray:
+    """``local``, a point in a node's own frame, placed by its row-vector world transform."""
+    p = np.array([local[0], local[1], local[2], 1.0])
+    world: np.ndarray = p @ tmatrix
+    return world[:3]
+
+
+def world_dir(local: Any, tmatrix: np.ndarray) -> Optional[np.ndarray]:
+    """``local``, a direction in a node's own frame, turned by its world transform; None where it has none."""
+    d: np.ndarray = np.array([local[0], local[1], local[2]]) @ tmatrix[:3, :3]
+    if float(np.dot(d, d)) < 1e-12:
+        return None
+    return d
+
+
+def depth01(camera_proj: np.ndarray, distance: float) -> float:
+    """Window depth (0..1) of an eye-space point ``distance`` in front."""
+    clip = np.array([0.0, 0.0, -float(distance), 1.0]) @ np.asarray(camera_proj, dtype='d')
+    if abs(clip[3]) < 1e-9:
+        return 0.0
+    return float(np.clip(0.5 * (clip[2] / clip[3]) + 0.5, 0.0, 1.0))
+
+
+def scene_depth_range(camera_view: np.ndarray, occluder_points: np.ndarray) -> tuple[float, float]:
+    """Eye-space near/far distances spanning the occluders (for CSM)."""
+    h = np.concatenate([occluder_points, np.ones((occluder_points.shape[0], 1))], axis=1)
+    eye = h @ camera_view
+    depths = -eye[:, 2]
+    near = max(0.1, float(depths.min()))
+    far = max(near + 1.0, float(depths.max()))
+    return near, far
+
+
+def fitted_spot_view_projection(pos: np.ndarray, direction: np.ndarray, cutoff: float,
+                                occluder_points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Spot light shadow (view, projection), fitting near/far to occluders."""
+    view = look_at_matrix(pos, direction)
+    near, far = near_far_from_points(view, occluder_points)
+    return spot_light_view_projection(pos, direction, cutoff, near, far)
+
+
+def caster_local_points(bvolume: Any) -> Optional[np.ndarray]:
+    """A caster's own bounding points, or ``None`` if it offers none.
+
+    A caster with no bounding volume, an unbounded one, or one whose volume
+    yields an empty set contributes nothing to a shadow fit and is left out
+    rather than made to stand for the whole world.
+    """
+    if bvolume is None:
+        return None
+    try:
+        pts = bvolume.getPoints()
+    except Exception:
+        return None
+    if pts is None or len(pts) == 0:
+        return None
+    return np.asarray(pts, dtype='d')
+
+
+def caster_geometry_batch(records: list) -> list[Optional[tuple[np.ndarray, np.ndarray]]]:
+    """Every caster's world points and AABB corners, derived together.
+
+    Each record is ``(sortKey, mvmatrix, tmatrix, bvolume, path, node)``, of
+    which the world transform and the bounding volume are read.  One entry per
+    record, in the records' own order: ``(world points, eight AABB corners)``,
+    or ``None`` where the caster offers no bounding points.
+
+    The arithmetic is a matrix product, a minimum and a maximum over eight
+    rows, so small that numpy's per-call cost dominates it, and a
+    scene of several hundred casters pays that cost several hundred times if
+    it is asked one at a time. Volumes are gathered by how many points they
+    carry, since that is what lets a group become one array, and each group
+    is placed and boxed in a single pass (:func:`world_bounds`). A scene of
+    boxes is one group.
+    """
+    grouped: dict[int, list[tuple[int, np.ndarray]]] = {}
+    for index, record in enumerate(records):
+        points = caster_local_points(record[3])
+        if points is not None:
+            grouped.setdefault(len(points), []).append((index, points))
+    found: list[Optional[tuple[np.ndarray, np.ndarray]]] = [None] * len(records)
+    for members in grouped.values():
+        world, corners = world_bounds(
+            np.stack([points for _index, points in members]),
+            np.stack([np.asarray(records[index][2], dtype='d')
+                      for index, _points in members]),
+        )
+        for at, (index, _points) in enumerate(members):
+            found[index] = (world[at], corners[at])
+    return found
+
+
+# Bounds for a per-light requested shadow-map resolution.
+SHADOW_MIN_RESOLUTION = 256
+SHADOW_MAX_RESOLUTION = 8192
+
+
+def per_light_shadow_resolution(lights: list[Any], default_resolution: int) -> int:
+    """Resolution for the shadow maps, from the casting lights.
+
+    They share one physical depth array, so one resolution serves every slot:
+    the largest any light asks for, which keeps detail for the pickiest of them,
+    clamped to a range a driver will allocate. A light leaving the field unset
+    asks for nothing.
+
+    Bias is not settled here. It is a count of shadow texels, converted into each
+    map's own depth units where that map is built (``shadowmath.depth_bias_terms``),
+    so every light's ``shadowBias`` reaches its own shadow rather than the largest
+    of them reaching all.
+    """
+    resolutions = [int(r) for r in (getattr(light, 'shadowMapResolution', None)
+                                    for light in lights) if r]
+    resolution = max(resolutions) if resolutions else default_resolution
+    return int(max(SHADOW_MIN_RESOLUTION, min(resolution, SHADOW_MAX_RESOLUTION)))

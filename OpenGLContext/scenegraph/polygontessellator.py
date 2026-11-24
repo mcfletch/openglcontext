@@ -16,26 +16,24 @@ from collections.abc import Sequence
 from typing import Any, Optional, Union
 
 import numpy as np
-from OpenGL.GL import GL_TRIANGLES
-from OpenGL.constant import Constant
-from OpenGL.raw.GLU.constants import (
-    GLU_TESS_WINDING_ABS_GEQ_TWO,
-    GLU_TESS_WINDING_NEGATIVE,
-    GLU_TESS_WINDING_NONZERO,
-    GLU_TESS_WINDING_ODD,
-    GLU_TESS_WINDING_POSITIVE,
-)
 from opengl_extrusions import tessellate as triangulate
 from opengl_extrusions.cdt import WINDING_RULES as _INSIDE
 
 from OpenGLContext import utilities
+from OpenGLContext.render.device import PrimitiveTopology
 from OpenGLContext.scenegraph.vertex import Vertex
 
 __all__ = ['PolygonTessellator', 'WINDING_RULES']
 
-#: GLU's winding-rule constants, by the name :mod:`opengl_extrusions` gives
-#: the same rule.
-WINDING_RULES: dict[Union[int, Constant], str] = {
+#: GLU's numbers for the winding rules, which a caller written for GLU's tessellator passes,
+#: by the name :mod:`opengl_extrusions` gives the same rule.
+GLU_TESS_WINDING_ODD = 100130
+GLU_TESS_WINDING_NONZERO = 100131
+GLU_TESS_WINDING_POSITIVE = 100132
+GLU_TESS_WINDING_NEGATIVE = 100133
+GLU_TESS_WINDING_ABS_GEQ_TWO = 100134
+
+WINDING_RULES: dict[int, str] = {
     GLU_TESS_WINDING_ODD: 'odd',
     GLU_TESS_WINDING_NONZERO: 'nonzero',
     GLU_TESS_WINDING_POSITIVE: 'positive',
@@ -60,7 +58,7 @@ class PolygonTessellator(object):
     A tessellator holds no state between calls, so one may be shared.
     """
 
-    def __init__(self, windingRule: Union[int, str, Constant] = GLU_TESS_WINDING_ODD,
+    def __init__(self, windingRule: Union[int, str] = GLU_TESS_WINDING_ODD,
                  ccw: bool = True) -> None:
         self.windingRule = windingRule
         self.ccw = ccw
@@ -79,7 +77,7 @@ class PolygonTessellator(object):
             inside another is a hole or an island as the winding rule says
         forceTriangles -- if true (the default), the result is a flat list of
             vertices, three to a triangle; if false, it is a list of
-            ``(GL_TRIANGLES, vertices)`` primitives, empty for no triangles
+            ``(mode, vertices)`` primitives, ``mode`` being the number of triangles, empty for no triangles
         normal -- the direction the triangles face, counter-clockwise about
             it.  None, or a zero vector, takes the normal the contours define:
             a single contour's triangles then wind as the contour does.
@@ -93,7 +91,7 @@ class PolygonTessellator(object):
             triangles = self._triangles(rings, normal)
         if forceTriangles:
             return triangles
-        return [(GL_TRIANGLES, triangles)] if triangles else []
+        return [(PrimitiveTopology.TRIANGLE_LIST.mode, triangles)] if triangles else []
 
     def tessellate(self, vertices: Sequence[Vertex],
                    forceTriangles: int = 1) -> list[Any]:

@@ -32,7 +32,7 @@ import numpy as np
 
 from OpenGLContext.scenegraph import zones
 from OpenGLContext.scenegraph.zone import (
-    ENVIRONMENT, LIGHTS, REVERB, PlacedZone, ZoneEnvironment,
+    ENVIRONMENT, LIGHTS, REVERB, VISIBILITY, PlacedZone, ZoneEnvironment, ZoneVisibility,
 )
 
 log = logging.getLogger(__name__)
@@ -40,11 +40,11 @@ log = logging.getLogger(__name__)
 __all__ = [
     'MAX_ZONE_LAYERS', 'SCENE_PROBE', 'NO_ENVIRONMENT', 'ZonePack', 'ZoneTable',
     'spatial_order',
-    'ObjectBoxes', 'world_reach',
+    'ObjectBoxes', 'world_reach', 'largest_scale', 'measure_objects', 'world_box',
     'Reach', 'reach', 'classified', 'stacked', 'chosen', 'probe_layers', 'pack_reach',
     'environment_layers', 'lights_off', 'light_decision', 'light_mask',
     'controlled_lights', 'point_weights', 'camera_shares',
-    'reverb_at', 'Reverb',
+    'reverb_at', 'Reverb', 'hidden_nodes',
 ]
 
 #: How many zones one draw can be reached by, which is the length of the
@@ -52,6 +52,9 @@ __all__ = [
 #: and the rest are zones it crosses; a draw crossing more than that keeps the
 #: ones nearest the camera.
 MAX_ZONE_LAYERS = 4
+
+#: The half-size of the box an object with no bounds is taken to fill: large enough to cross every zone.
+UNBOUNDED = 1.0e7
 
 #: A layer's probe index where it reads the scene's environment.
 SCENE_PROBE = -1.0
@@ -82,6 +85,69 @@ class ZonePack:
     #: Whether more zones crossed the object than there are layers, so which
     #: were kept depends on where the camera is.
     limited: bool = False
+
+
+def largest_scale(matrix: Any) -> float:
+    """The largest scale a row-vector matrix applies along any of its axes."""
+    return float(np.linalg.norm(np.asarray(matrix, dtype='d')[:3, :3], axis=1).max())
+
+
+def world_box(matrix: Any, bounds: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The box in the world round an object's ``bounds`` placed by the row-vector ``matrix``; a vast one for an object with none."""
+    try:
+        points = bounds.getPoints() if bounds is not None else ()
+    except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+        points = ()
+    if points is None or not len(points):
+        big = np.full(3, UNBOUNDED)
+        return -big, big
+    local = np.asarray(points, dtype='d')
+    if local.shape[-1] == 3:
+        local = np.concatenate([local, np.ones((len(local), 1))], axis=-1)
+    placed = (local @ np.asarray(matrix, dtype='d'))[:, :3]
+    return placed.min(axis=0), placed.max(axis=0)
+
+
+def measure_objects(items: Sequence[tuple[Any, Any]]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The world boxes and bounding spheres of many ``(matrix, bounds)``.
+
+    Returns ``(lows, highs, scales, radii, centres)``: each object's world box as :func:`world_box` gives it, the largest scale of its
+    matrix, and the sphere about its origin that holds its bounds however it turns, whose radius is NaN for an object with no bounds.  The
+    sphere is centred on the origin rather than on the bounds, so telling whether the object has moved out of it takes the origin alone.
+    Bounds of eight corners, which are most, are measured together in one product.
+    """
+    count = len(items)
+    lows, highs = np.empty((count, 3)), np.empty((count, 3))
+    scales, radii = np.zeros(count), np.full(count, np.nan)
+    centres = np.zeros((count, 3))
+    corners, matrices, where = [], [], []
+    for index, (matrix, bounds) in enumerate(items):
+        try:
+            points = bounds.getPoints() if bounds is not None else ()
+        except Exception:  # noqa: BLE001 a volume with no points to give is an unbounded one
+            points = ()
+        if points is not None and len(points) == 8 and np.shape(points)[-1] == 4:
+            corners.append(points)
+            matrices.append(matrix)
+            where.append(index)
+            continue
+        lows[index], highs[index] = world_box(matrix, bounds)
+        m = np.asarray(matrix, dtype='d')
+        scales[index] = largest_scale(m)
+        centres[index] = m[3, :3]
+        if points is not None and len(points):
+            local = np.asarray(points, dtype='d')[:, :3]
+            radii[index] = float(np.linalg.norm(local, axis=1).max()) * scales[index]
+    if where:
+        local = np.asarray(corners, dtype='d')
+        placed = np.asarray(matrices, dtype='d')
+        world = np.einsum('mci,mij->mcj', local, placed)[..., :3]
+        lows[where], highs[where] = world.min(axis=1), world.max(axis=1)
+        scale = np.linalg.norm(placed[:, :3, :3], axis=2).max(axis=1)
+        scales[where] = scale
+        radii[where] = np.linalg.norm(local[:, :, :3], axis=2).max(axis=1) * scale
+        centres[where] = placed[:, 3, :3]
+    return lows, highs, scales, radii, centres
 
 
 def _params(placed: zones.PlacedShape) -> tuple[float, float, float, float]:
@@ -669,6 +735,40 @@ def camera_shares(placed: Sequence[PlacedZone], point: Any, key: str,
         if candidate[1] is not None:
             mapping[candidate[0]] = list(names(setting))
     return zones.named_shares(zones.layers(candidates), mapping)
+
+
+def hidden_nodes(placed: Sequence[PlacedZone],
+                 weights_of: Callable[[], Mapping[PlacedZone, float]]) -> frozenset[Any]:
+    """The nodes the zones hide from a camera, given each zone's weight there.
+
+    A node a ``ZoneVisibility`` shows is drawn only for a camera inside a
+    zone showing it, and one it hides is drawn only for a camera outside
+    every zone hiding it. Where several zones name one node, the one on top
+    at the camera applies. ``weights_of`` answers every zone's weight at the
+    camera, and is asked only when a zone has a visibility setting.
+    """
+    named: dict[Any, list[tuple[tuple[int, float], bool, float]]] = {}
+    weights: Optional[Mapping[PlacedZone, float]] = None
+    for zone in placed:
+        setting = zone.setting(VISIBILITY)
+        if not isinstance(setting, ZoneVisibility) or not bool(setting.enabled):
+            continue
+        if weights is None:
+            weights = weights_of()
+        weight = weights[zone]
+        for node in getattr(setting, 'nodes', None) or ():
+            named.setdefault(node, []).append(
+                ((zone.priority, -zone.volume), bool(setting.visible), weight))
+    hidden: set[Any] = set()
+    for node, entries in named.items():
+        inside = [entry for entry in entries if entry[2] > 0.0]
+        if inside:
+            shown = max(inside, key=lambda entry: entry[0])[1]
+        else:
+            shown = not max(entries, key=lambda entry: entry[0])[1]
+        if not shown:
+            hidden.add(node)
+    return frozenset(hidden)
 
 
 @dataclass(frozen=True)

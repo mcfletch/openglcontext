@@ -325,6 +325,9 @@ Documentation
    multiview
    particles
    profiles
+   rendering-apis
+   renderapi
+   adding-a-graphics-api
 
 .. toctree::
    :maxdepth: 2

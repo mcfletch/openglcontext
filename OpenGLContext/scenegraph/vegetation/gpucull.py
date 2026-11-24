@@ -23,31 +23,23 @@ from collections.abc import Sequence
 from typing import Any, Optional, Protocol
 
 import numpy as np
-from OpenGL.GL import (
-    GL_ARRAY_BUFFER, GL_BUFFER_UPDATE_BARRIER_BIT, GL_COMMAND_BARRIER_BIT, GL_COMPUTE_SHADER,
-    GL_CURRENT_PROGRAM, GL_DRAW_INDIRECT_BUFFER, GL_DYNAMIC_COPY, GL_EXTENSIONS,
-    GL_MAJOR_VERSION, GL_NUM_EXTENSIONS, GL_SHADER_STORAGE_BUFFER, GL_STATIC_DRAW, GL_TRIANGLES,
-    GL_UNSIGNED_INT, GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT, glBindBuffer, glBindBufferBase,
-    glBufferData, glBufferSubData, glDeleteBuffers, glDeleteProgram, glDispatchCompute,
-    glDrawArraysIndirect, glDrawElementsIndirect, glGenBuffers, glGetBufferSubData,
-    glGetIntegerv, glGetStringi, glGetUniformLocation, glMemoryBarrier, glUniform1i,
-    glUniform1ui, glUniform3f, glUniform4fv, glUseProgram,
-)
-from OpenGL.GL import shaders as GL_shaders
+from OpenGLContext.render import blocks, programs, resources, uniforms
+from OpenGLContext.render.device import BufferHint, BufferUsage, IndexFormat, PrimitiveTopology
+from OpenGLContext.render.programs import MemoryBarrier
 
 from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.scenegraph.instancedgl import INSTANCE_FLOATS, InstanceBuffer
 from OpenGLContext.scenegraph.vegetation.viewcull import CulledRows, Disc
+from OpenGLContext.render import draws
 
 log = logging.getLogger(__name__)
 
-__all__ = ['GPUCulledRows', 'RowCuller', 'gpu_cull_is_available', 'gpu_cull_is_enabled', 'rows_culler',
-           'reset_capability_cache']
+__all__ = ['GPUCulledRows', 'RowCuller', 'gpu_cull_is_available', 'gpu_cull_is_enabled', 'rows_culler']
 
 #: Threads per work group; matches ``local_size_x`` in ``veg_cull.comp``.
 GROUP = 64
 #: The most frustum planes the shader tests; a frustum has six.
-MAX_PLANES = 8
+MAX_PLANES = blocks.MAX_CULL_PLANES
 #: Bytes of an indirect draw command: five 32-bit words, of which an arrays draw
 #: reads four.
 COMMAND_BYTES = 20
@@ -74,10 +66,10 @@ class RowCuller(Protocol):
     def release(self) -> None: ...
 
 
-_UNIFORMS = ('uPlanes', 'uPlaneCount', 'uDisc', 'uExtent', 'uCount', 'uCopies', 'uCommands')
-_AVAILABLE: Optional[bool] = None
+#: Dispatches a frame may make before the block's ring starts over.
+_RING_RECORDS = 32
 #: Each context's culling program and its uniforms' locations.
-_PROGRAMS: dict[Any, tuple[int, dict[str, int]]] = {}
+_PROGRAMS: dict[Any, int] = {}
 
 
 def gpu_cull_is_enabled() -> bool:
@@ -86,51 +78,40 @@ def gpu_cull_is_enabled() -> bool:
 
 
 def gpu_cull_is_available() -> bool:
-    """Whether culling is on and this context can run the compute pass and an indirect draw.
+    """Whether culling is on and the current context can run the compute pass and an indirect draw.
 
-    Compute shaders and shader storage buffers are GL 4.3, and a driver may offer them to
-    an older context as extensions; indirect draws are GL 4.0. Asked once and kept.
+    Compute shaders and shader storage buffers are GL 4.3 and OpenGL ES 3.1, indirect draws
+    GL 4.0 and ES 3.1; a driver may offer them to an older desktop context as extensions.
+    :class:`RenderCapabilities` answers once for each context; with no context current it
+    answers the baseline, and that answer is not kept.
     """
     if not gpu_cull_is_enabled():
         return False
-    global _AVAILABLE
-    if _AVAILABLE is None:
-        try:
-            names = {glGetStringi(GL_EXTENSIONS, i).decode()
-                     for i in range(int(glGetIntegerv(GL_NUM_EXTENSIONS)))}
-            _AVAILABLE = ('GL_ARB_compute_shader' in names
-                          and 'GL_ARB_shader_storage_buffer_object' in names
-                          and (int(glGetIntegerv(GL_MAJOR_VERSION)) >= 4
-                               or 'GL_ARB_draw_indirect' in names))
-        except Exception as err:        # pragma: no cover - needs a driver that refuses
-            log.info('compute-shader detection failed (%s); vegetation is culled on the CPU',
-                     err)
-            _AVAILABLE = False
-    return _AVAILABLE
-
-
-def reset_capability_cache() -> None:
-    """Forget the detected capability, so the next ask reaches the driver."""
-    global _AVAILABLE
-    _AVAILABLE = None
+    try:
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        device = RenderCapabilities.detect()
+        return (device.has('compute') and device.has('storage_buffers')
+                and device.has('indirect_draw'))
+    except Exception as err:        # pragma: no cover - needs a driver that refuses
+        log.info('compute-shader detection failed (%s); vegetation is culled on the CPU',
+                 err)
+        return False
 
 
 def _compile() -> int:
     from OpenGLContext.passes.shadersource import SHADER_DIR
     with open(os.path.join(SHADER_DIR, 'veg_cull.comp')) as source:
         text = source.read()
-    return int(GL_shaders.compileProgram(GL_shaders.compileShader(text, GL_COMPUTE_SHADER),
-                                         validate=False))
+    return programs.build_program(compute=text, label='veg_cull.comp').id
 
 
-def _program() -> tuple[int, dict[str, int]]:
-    """This context's culling program and its uniforms, made on first use."""
+def _program() -> int:
+    """This context's culling program, made on first use."""
     key = contextresources.context_key()
     held = _PROGRAMS.get(key)
     if held is None:
         program = _compile()
-        held = (program, {name: glGetUniformLocation(program, name) for name in _UNIFORMS})
-        _PROGRAMS[key] = held
+        held = _PROGRAMS[key] = program
     return held
 
 
@@ -138,7 +119,7 @@ def _forget_programs() -> None:
     """Drop the program of the context going away, deleting it where that context is current."""
     held = _PROGRAMS.pop(contextresources.context_key(), None)
     if held is not None and contextresources.deletable():
-        glDeleteProgram(held[0])
+        programs.delete_program(held)
 
 
 contextresources.on_context_lost(_forget_programs)
@@ -176,8 +157,8 @@ class GPUCulledRows:
         self._dirty = False
         self._count = 0
         self._copies = 1
-        self._source = 0
-        self._command = 0
+        self._source: Optional[resources.BufferObject] = None
+        self._command: Optional[resources.BufferObject] = None
         counts = tuple(int(n) for n in vertices) if vertices else (3 * self.triangles,)
         if not 0 < len(counts) <= MAX_PARTS:
             raise ValueError('a set is drawn in 1 to %d parts, not %d' % (MAX_PARTS, len(counts)))
@@ -201,19 +182,16 @@ class GPUCulledRows:
         rows = np.ascontiguousarray(self._rows, np.float32).reshape(-1, INSTANCE_FLOATS)
         self._dirty = False
         self._count = len(rows)
-        if not self._source:
-            self._source, self._command = (int(name) for name in glGenBuffers(2))
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-            glBufferData(GL_SHADER_STORAGE_BUFFER, self._fresh.nbytes, self._fresh,
-                         GL_DYNAMIC_COPY)
+        if self._source is None or self._command is None:
+            self._source = resources.create_buffer(BufferUsage.STORAGE)
+            self._command = resources.create_buffer(
+                BufferUsage.STORAGE | BufferUsage.INDIRECT, data=self._fresh, hint=BufferHint.DYNAMIC)
         if not self._count:
             return
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._source)
-        glBufferData(GL_SHADER_STORAGE_BUFFER, rows.nbytes, rows, GL_STATIC_DRAW)
+        self._source.replace(rows)
         if rows.nbytes > self.buffer.capacity:
             self.buffer.capacity = int(rows.nbytes * HEADROOM)
-            glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-            glBufferData(GL_ARRAY_BUFFER, self.buffer.capacity, None, GL_DYNAMIC_COPY)
+            self.buffer.buffer.replace(size=self.buffer.capacity)
 
     # -- the pass --------------------------------------------------------------
     def show(self, mode: Any, disc: Optional[Disc] = None) -> int:
@@ -239,40 +217,42 @@ class GPUCulledRows:
         return planes if len(planes) else None
 
     def _cull(self, planes: Optional[np.ndarray], disc: Optional[Disc]) -> None:
-        program, U = _program()
-        current = int(glGetIntegerv(GL_CURRENT_PROGRAM))
-        glUseProgram(program)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes, self._fresh)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, self._source)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, self.buffer.id)
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, self._command)
+        program = _program()
+        current = programs.current_program()
+        programs.use_program(program)
+        assert self._source is not None and self._command is not None
+        self._command.write(self._fresh)
+        self._source.bind_base(0)
+        self.buffer.buffer.bind_base(1)
+        self._command.bind_base(2)
+        given = uniforms.shared_blocks().state(blocks.CULL, _RING_RECORDS)
         if planes is None:
-            glUniform1i(U['uPlaneCount'], 0)
+            given.set('uPlaneCount', 0)
         else:
-            glUniform4fv(U['uPlanes'], len(planes), planes)
-            glUniform1i(U['uPlaneCount'], len(planes))
-        glUniform3f(U['uDisc'], *(disc if disc is not None else (0.0, 0.0, -1.0)))
-        glUniform3f(U['uExtent'], self.reach, self.rise, self.drop)
-        glUniform1i(U['uCount'], self._count)
-        glUniform1ui(U['uCopies'], self._copies)
-        glUniform1i(U['uCommands'], len(self._fresh))
-        glDispatchCompute((self._count + GROUP - 1) // GROUP, 1, 1)
-        glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT)
-        glUseProgram(current)
+            given.set('uPlanes', planes)
+            given.set('uPlaneCount', len(planes))
+        given.set('uDisc', disc if disc is not None else (0.0, 0.0, -1.0))
+        given.set('uExtent', (self.reach, self.rise, self.drop))
+        given.set('uCount', self._count)
+        given.set('uCopies', self._copies)
+        given.set('uCommands', len(self._fresh))
+        given.commit()
+        programs.dispatch_compute((self._count + GROUP - 1) // GROUP)
+        programs.memory_barrier(MemoryBarrier.VERTEX_ATTRIBUTES | MemoryBarrier.COMMAND)
+        programs.use_program(current)
 
     # -- drawing ---------------------------------------------------------------
     def draw_arrays(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
         """Draw the instances kept as triangles read in order, from the vertex array bound."""
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, self._command)
-        glDrawArraysIndirect(GL_TRIANGLES, ctypes.c_void_p(part * COMMAND_BYTES))
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0)
+        assert self._command is not None
+        self._command.bind()
+        draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, part * COMMAND_BYTES)
 
     def draw_elements(self, copies: int = 1, part: int = 0) -> None:  # noqa: ARG002 the command holds the copies
         """Draw the instances kept as indexed triangles, from the vertex array bound."""
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, self._command)
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, ctypes.c_void_p(part * COMMAND_BYTES))
-        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0)
+        assert self._command is not None
+        self._command.bind()
+        draws.draw_indirect(PrimitiveTopology.TRIANGLE_LIST, part * COMMAND_BYTES, IndexFormat.UINT32)
 
     def vertex_count(self, part: int = 0) -> int:
         """The vertices each instance of ``part`` is drawn with."""
@@ -286,11 +266,10 @@ class GPUCulledRows:
         """
         if self._dirty:
             self._upload()
-        if not self._command:
+        if self._command is None:
             return 0
-        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT)
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, self._command)
-        data = glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, self._fresh.nbytes)
+        programs.memory_barrier(MemoryBarrier.BUFFER_UPDATE)
+        data = self._command.read(0, self._fresh.nbytes)
         return int(np.frombuffer(data, np.uint32).reshape(-1, 5)[part, 1])
 
     def visible_rows(self) -> np.ndarray:
@@ -298,16 +277,15 @@ class GPUCulledRows:
         kept = self.visible_count() // self._copies
         if not kept:
             return np.zeros((0, INSTANCE_FLOATS), np.float32)
-        glBindBuffer(GL_ARRAY_BUFFER, self.buffer.id)
-        data = glGetBufferSubData(GL_ARRAY_BUFFER, 0, kept * INSTANCE_FLOATS * 4)
+        data = self.buffer.buffer.read(0, kept * INSTANCE_FLOATS * 4)
         return np.frombuffer(data, np.float32).reshape(kept, INSTANCE_FLOATS).copy()
 
     def release(self) -> None:
         """Delete the buffers this holds. GL thread; the draw's own buffer is its owner's."""
-        names = [name for name in (self._source, self._command) if name]
-        if names:
-            glDeleteBuffers(len(names), np.array(names, dtype=np.uint32))
-        self._source = self._command = 0
+        for held in (self._source, self._command):
+            if held is not None:
+                held.delete()
+        self._source = self._command = None
 
 
 def rows_culler(buffer: Any, reach: float, rise: float, drop: float = 0.0,

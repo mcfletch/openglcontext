@@ -20,19 +20,22 @@ sibling modules, re-exported below so ``nurbs.X`` resolves:
 """
 
 import logging
-from ctypes import c_void_p
 
 import numpy as np
 from opengl_extrusions.nurbs import NurbsError, curve_points
 from vrml.vrml97 import nurbs, nodetypes
 from vrml import field, protofunctions
 
-from OpenGL.GL import *
-from OpenGL.arrays import vbo
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 log = logging.getLogger(__name__)
+from OpenGLContext.passes import frameblocks
 from OpenGLContext import arrays
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render import resources
+from OpenGLContext.render.compat import ArrayKind, Feature, Primitive
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.device import CullMode, FrontFace, PrimitiveTopology, VertexFormat
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 from OpenGLContext.scenegraph.shadergeometry import (
@@ -51,6 +54,7 @@ from OpenGLContext.scenegraph.nurbssampling import (
     defaultSampling,
 )
 from OpenGLContext.scenegraph.nurbstrim import Polyline2D, NurbsCurve2D, Contour2D
+from OpenGLContext.render import draws
 from OpenGLContext.scenegraph.nurbstess import (
     COLOR_NORMAL_POSITION_STRIDE,
     NORMAL_POSITION_STRIDE,
@@ -59,9 +63,6 @@ from OpenGLContext.scenegraph.nurbstess import (
     report,
     tessellate_surface,
 )
-
-
-VBO = vbo.VBO
 
 
 # Distance-LOD sampling rate per level. Level 0 is None -> keep the node's own
@@ -136,7 +137,7 @@ class _SurfaceRenderer(object):
             return 0
         if mode is not None and getattr(mode, 'shader_mode', False):
             return self._render_shader(mode, vertices, indices, count, has_colors)
-        return self._render_legacy(vertices, indices, count, has_colors, lit)
+        return self._render_legacy(mode, vertices, indices, count, has_colors, lit)
 
     # -- the tessellation, built once per LOD level and cached ---------------
     def _cached_geometry(self, mode: Any) -> Any:
@@ -204,6 +205,8 @@ class _SurfaceRenderer(object):
         # lit one is put back afterwards.
         switched_shader = False
         vc_prog = None
+        #: The frame's lights, which the vertex-colour draw lights itself from its own view of them.
+        frame_lights = frameblocks.snapshot_lights() if has_colors else None
         if has_colors:
             shader_program.use_vertex_color()
             switched_shader = True
@@ -217,7 +220,7 @@ class _SurfaceRenderer(object):
             shader_program._set_uniform1f('ambientIntensity', 0.2, vc_prog)
             shader_program._set_uniform1f('shininess', 0.2, vc_prog)
             shader_program._set_uniform1f('transparency', 0.0, vc_prog)
-            shader_program._set_uniform3f('sceneAmbient', (0.2, 0.2, 0.2), vc_prog)
+            frameblocks.set_scene_ambient((0.2, 0.2, 0.2), before=shader_program.flushDraws)
             self._setup_vertex_color_lights(mode, shader_program, vc_prog)
 
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
@@ -232,18 +235,11 @@ class _SurfaceRenderer(object):
         # change makes new buffers, which rebuilds the VAO, and so does a change
         # of whether the surface carries colours, since that is what the
         # interleaved stride depends on.
-        def _bind_attributes() -> None:
-            vertices.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(vertex_offset))
-            glEnableVertexAttribArray(LOC_NORMAL)
-            glVertexAttribPointer(LOC_NORMAL, 3, GL_FLOAT, GL_FALSE, stride,
-                                  c_void_p(normal_offset))
+        def _bind_attributes(vao: resources.VertexArrayObject) -> None:
+            vao.attribute(LOC_POSITION, vertices, VertexFormat.FLOAT32X3, stride, vertex_offset)
+            vao.attribute(LOC_NORMAL, vertices, VertexFormat.FLOAT32X3, stride, normal_offset)
             if has_colors and color_offset is not None:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 4, GL_FLOAT, GL_FALSE, stride,
-                                      c_void_p(color_offset))
+                vao.attribute(LOC_COLOR, vertices, VertexFormat.FLOAT32X4, stride, color_offset)
             # The element buffer belongs to the VAO too, so it stays bound.
             indices.bind()
 
@@ -252,71 +248,71 @@ class _SurfaceRenderer(object):
                 self, program, (vertices, indices, bool(has_colors)),
                 _bind_attributes, layout_key=SHARED_LAYOUT)
             if vao is not None:
-                glBindVertexArray(vao)
+                vao.bind()
                 try:
-                    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
+                    draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, count)
                 finally:
-                    glBindVertexArray(0)
+                    vao.unbind()
             else:
                 # Owner can't hold a cache -> transient VAO (rare fallback).
-                transient = glGenVertexArrays(1)
-                glBindVertexArray(transient)
+                transient = resources.create_vertex_array()
+                transient.bind()
                 try:
-                    _bind_attributes()
-                    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, None)
+                    _bind_attributes(transient)
+                    draws.draw_elements(PrimitiveTopology.TRIANGLE_LIST, count)
                 finally:
-                    glBindVertexArray(0)
-                    glDeleteVertexArrays(1, np.array([transient], dtype=np.uint32))
+                    transient.unbind()
+                    transient.delete()
         finally:
+            if frame_lights is not None:
+                frameblocks.restore_lights(frame_lights, before=shader_program.flushDraws)
             if switched_shader:
                 shader_program.use(lit=True, vertex_colors=False)
                 shader_program.set_matrices(
                     mode.matrix, mode.getProjection(), shader_program.program)
         return 1
 
-    def _render_legacy(self, vertices: Any, indices: Any, count: int,
+    def _render_legacy(self, mode: Any, vertices: Any, indices: Any, count: int,
                        has_colors: bool, lit: int = 1) -> int:
         """Draw the tessellation through the fixed-function pipeline."""
+        compat = render_compat.of_mode(mode)
         stride, color_offset, normal_offset, vertex_offset = interleaved_layout(
             has_colors)
-        fill = self._fill_mode()
-        if fill != GL_FILL:
-            glPolygonMode(GL_FRONT_AND_BACK, fill)
+        outline = self._outlined()
+        if outline:
+            compat.set_polygon_mode(True)
         vertices.bind()
         indices.bind()
         try:
-            glEnableClientState(GL_VERTEX_ARRAY)
-            glVertexPointer(3, GL_FLOAT, stride, vertices + vertex_offset)
+            compat.set_array(ArrayKind.VERTEX, vertices + vertex_offset, 3, stride)
             if lit:
-                glEnableClientState(GL_NORMAL_ARRAY)
-                glNormalPointer(GL_FLOAT, stride, vertices + normal_offset)
+                compat.set_array(ArrayKind.NORMAL, vertices + normal_offset, None, stride)
             if has_colors and color_offset is not None:
-                glEnable(GL_COLOR_MATERIAL)
-                glEnableClientState(GL_COLOR_ARRAY)
-                glColorPointer(4, GL_FLOAT, stride, vertices + color_offset)
+                compat.enable(Feature.COLOR_MATERIAL)
+                compat.set_array(ArrayKind.COLOR, vertices + color_offset, 4, stride)
             self._apply_face_state()
             try:
-                glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, indices)
+                compat.draw_elements(Primitive.TRIANGLES, indices, count)
             finally:
-                glEnable(GL_CULL_FACE)
-                glFrontFace(GL_CCW)
+                compat.enable(Feature.CULL_FACE)
+                compat.set_front_face(False)
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays(ArrayKind.VERTEX)
             if lit:
-                glDisableClientState(GL_NORMAL_ARRAY)
+                compat.disable_arrays(ArrayKind.NORMAL)
             if has_colors:
-                glDisableClientState(GL_COLOR_ARRAY)
-                glDisable(GL_COLOR_MATERIAL)
+                compat.disable_arrays(ArrayKind.COLOR)
+                compat.disable(Feature.COLOR_MATERIAL)
             indices.unbind()
             vertices.unbind()
-            if fill != GL_FILL:
-                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+            if outline:
+                compat.set_polygon_mode(False)
         return 1
 
-    def _fill_mode(self) -> int:
-        """``GL_FILL`` or ``GL_LINE``, from ``geometryType``."""
+    def _outlined(self) -> bool:
+        """Whether ``geometryType`` asks for the edges of the faces rather than the faces."""
         if self.geometryType in ("edge", "patch"):
-            return GL_LINE
+            return True
         if self.geometryType != "polygon":
             log.warning(
                 """%s declares geometryType of %s -> ignoring""",
@@ -324,18 +320,15 @@ class _SurfaceRenderer(object):
                 repr(self.geometryType),
             )
             self.geometryType = "polygon"
-        return GL_FILL
+        return False
 
     def _apply_face_state(self) -> None:
         """Winding and culling, from the surface's ``ccw`` and ``solid`` fields."""
         surface = self._face_source()
         if surface is None:
             return
-        glFrontFace(GL_CCW if surface.ccw else GL_CW)
-        if surface.solid:
-            glEnable(GL_CULL_FACE)
-        else:
-            glDisable(GL_CULL_FACE)
+        render_state.cache().set_cull(
+            CullMode.BACK if surface.solid else CullMode.NONE, FrontFace.CCW if surface.ccw else FrontFace.CW)
 
     def _face_source(self) -> Any:
         """The node whose ``ccw``/``solid`` fields describe these faces."""
@@ -386,6 +379,7 @@ class _SurfaceRenderer(object):
         from OpenGLContext.passes.shaderpass import configure_light_from_node
         from numpy import dot
 
+        lamps = frameblocks.SharedLights()
         light_count = 0
         paths_dict = getattr(mode, 'paths', {})
         light_paths = paths_dict.get(nodetypes.Light, ())
@@ -399,23 +393,15 @@ class _SurfaceRenderer(object):
                 # Transform light to eye space
                 light_matrix = dot(tmatrix, mode.matrix)
                 # Configure light on the vertex color program
-                configure_light_from_node(shader_program, light_count, light_node,
-                                         light_matrix, program=vc_prog)
+                configure_light_from_node(cast(Any, lamps), light_count, light_node, light_matrix)
                 light_count += 1
 
         if light_count == 0:
             # Set default headlight on vertex color program
-            shader_program._set_uniform1i('numLights', 1, vc_prog)
-            shader_program._set_uniform1i('lightType[0]', 1, vc_prog)  # directional
-            shader_program._set_uniform3f('lightColor[0]', (1.0, 1.0, 1.0), vc_prog)
-            shader_program._set_uniform4f('lightPosition[0]', (0.0, 0.0, 1.0, 0.0), vc_prog)
-            shader_program._set_uniform3f('lightDirection[0]', (0.0, 0.0, -1.0), vc_prog)
-            shader_program._set_uniform3f('lightAttenuation[0]', (1.0, 0.0, 0.0), vc_prog)
-            shader_program._set_uniform1f('lightIntensity[0]', 1.0, vc_prog)
-            shader_program._set_uniform1f('lightBeamWidth[0]', 1.57, vc_prog)
-            shader_program._set_uniform1f('lightCutOffAngle[0]', 0.785, vc_prog)
+            lamps.set_light(0, 'directional')
+            frameblocks.set_num_lights(1, before=shader_program.flushDraws)
         else:
-            shader_program._set_uniform1i('numLights', light_count, vc_prog)
+            frameblocks.set_num_lights(light_count, before=shader_program.flushDraws)
 
     def _get_trimming_contours(self) -> Any:
         """Get trimming contours for this surface.
@@ -570,7 +556,7 @@ class NurbsCurve(nurbs.NurbsCurve):
             return 0
         if mode is not None and getattr(mode, 'shader_mode', False):
             return self._render_shader(mode, points, colors)
-        return self._render_legacy(points, colors)
+        return self._render_legacy(mode, points, colors)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """The box of the control points"""
@@ -624,21 +610,20 @@ class NurbsCurve(nurbs.NurbsCurve):
         return points.astype(np.float32), (
             None if colors is None else colors.astype(np.float32))
 
-    def _render_legacy(self, points: Any, colors: Any) -> int:
+    def _render_legacy(self, mode: Any, points: Any, colors: Any) -> int:
         """Draw the polyline through the fixed-function pipeline."""
-        glEnableClientState(GL_VERTEX_ARRAY)
-        glVertexPointer(3, GL_FLOAT, 0, points)
+        compat = render_compat.of_mode(mode)
+        compat.set_array(ArrayKind.VERTEX, points, 3)
         if colors is not None:
-            glEnable(GL_COLOR_MATERIAL)
-            glEnableClientState(GL_COLOR_ARRAY)
-            glColorPointer(3, GL_FLOAT, 0, colors)
+            compat.enable(Feature.COLOR_MATERIAL)
+            compat.set_array(ArrayKind.COLOR, colors, 3)
         try:
-            glDrawArrays(GL_LINE_STRIP, 0, len(points))
+            compat.draw_arrays(Primitive.LINE_STRIP, 0, len(points))
         finally:
-            glDisableClientState(GL_VERTEX_ARRAY)
+            compat.disable_arrays(ArrayKind.VERTEX)
             if colors is not None:
-                glDisableClientState(GL_COLOR_ARRAY)
-                glDisable(GL_COLOR_MATERIAL)
+                compat.disable_arrays(ArrayKind.COLOR)
+                compat.disable(Feature.COLOR_MATERIAL)
         return 1
 
     def _render_shader(self, mode: Any, points: Any, colors: Any) -> int:
@@ -665,14 +650,10 @@ class NurbsCurve(nurbs.NurbsCurve):
             stride = 12
         curve_vbo = self._curve_vbo(interleaved)
 
-        def _bind_attributes() -> None:
-            curve_vbo.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
+        def _bind_attributes(vao: resources.VertexArrayObject) -> None:
+            vao.attribute(LOC_POSITION, curve_vbo, VertexFormat.FLOAT32X3, stride, 0)
             if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      c_void_p(12))
+                vao.attribute(LOC_COLOR, curve_vbo, VertexFormat.FLOAT32X3, stride, 12)
             curve_vbo.unbind()
 
         try:
@@ -680,20 +661,20 @@ class NurbsCurve(nurbs.NurbsCurve):
                 self, program, (curve_vbo, has_colors), _bind_attributes,
                 layout_key=SHARED_LAYOUT)
             if vao is not None:
-                glBindVertexArray(vao)
+                vao.bind()
                 try:
-                    glDrawArrays(GL_LINE_STRIP, 0, len(points))
+                    draws.draw_arrays(PrimitiveTopology.LINE_STRIP, len(points))
                 finally:
-                    glBindVertexArray(0)
+                    vao.unbind()
             else:
-                transient = glGenVertexArrays(1)
-                glBindVertexArray(transient)
+                transient = resources.create_vertex_array()
+                transient.bind()
                 try:
-                    _bind_attributes()
-                    glDrawArrays(GL_LINE_STRIP, 0, len(points))
+                    _bind_attributes(transient)
+                    draws.draw_arrays(PrimitiveTopology.LINE_STRIP, len(points))
                 finally:
-                    glBindVertexArray(0)
-                    glDeleteVertexArrays(1, np.array([transient], dtype=np.uint32))
+                    transient.unbind()
+                    transient.delete()
         finally:
             shader_program.use(lit=True)
         return 1
@@ -702,7 +683,7 @@ class NurbsCurve(nurbs.NurbsCurve):
         """The curve's vertex buffer, re-uploaded only when its points change."""
         held = getattr(self, '_curve_gpu', None)
         if held is None or held.data.shape != interleaved.shape:
-            held = VBO(interleaved)
+            held = resources.array_buffer(interleaved)
             try:
                 self._curve_gpu = held
             except (AttributeError, TypeError):

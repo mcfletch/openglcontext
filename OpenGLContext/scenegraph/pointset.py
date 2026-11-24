@@ -1,37 +1,32 @@
 """Geometry type for "point-arrays" w/ colour support"""
 
-from OpenGL.GL import *
-from OpenGL.GL import glDeleteVertexArrays
-from OpenGL.arrays import vbo
-from typing import Any
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext import lighting
+from OpenGLContext.render import backend as render_backend
+from OpenGLContext.render import immediate, programs, resources, uniforms
+from OpenGLContext.render.compat import ArrayKind, Feature, MaterialComponent, Primitive
+from OpenGLContext.render import state as render_state
+from OpenGLContext.render.state import BLEND_ALPHA
+from OpenGLContext.render.device import BufferHint, PrimitiveTopology, TextureKind, VertexFormat
+from typing import Any, Optional
 from vrml import field
 from vrml.vrml97 import basenodes
-from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties
+from OpenGLContext.scenegraph import coordinatebounded, coordinates, drawproperties, shadergeometry
 from OpenGLContext.scenegraph.vertexsemantics import (
     LOC_POSITION, LOC_COLOR,
 )
 from OpenGLContext.arrays import array
-from OpenGL.extensions import alternate, available
-from OpenGL.GL.ARB.point_parameters import *
-from OpenGL.GL.EXT.point_parameters import *
-import ctypes
+from OpenGLContext.render import draws
+import functools
 import numpy as np
 import logging
 
-
-#: ``vbo.VBO`` types as ``None``: PyOpenGL binds the name late, to whichever of
-#: the accelerated and the pure-Python class it loaded.
-VBO: Any = vbo.VBO
+_INT = uniforms.foreign_setter('int')
 
 
 log = logging.getLogger(__name__)
 
-glPointParameterf = alternate(
-    glPointParameterf, glPointParameterfARB, glPointParameterfEXT
-)
-glPointParameterfv = alternate(
-    glPointParameterfv, glPointParameterfvARB, glPointParameterfEXT
-)
+#: The distance attenuation that leaves a point's size as it is set.
 RESET_ATTENUATION = array([1, 0, 0], "f")
 
 # MRT draw-buffer index carrying the packed object id (mirrors _flat.py).
@@ -117,37 +112,28 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
 
         # Legacy rendering path. The fields are MFVec3f and MFColor, so both
         # arrays are three components wide.
-        glVertexPointer(3, GL_FLOAT, 0, points)
-        glEnableClientState(GL_VERTEX_ARRAY)
+        compat = render_compat.of_mode(mode)
+        compat.set_array(ArrayKind.VERTEX, points, 3)
 
         colors = self.pointColours() if visible else None
         if colors is not None:
-            glColorMaterial(GL_FRONT_AND_BACK, GL_DIFFUSE)
-            glEnable(GL_COLOR_MATERIAL)
-            glColorPointer(3, GL_FLOAT, 0, colors)
-            glEnableClientState(GL_COLOR_ARRAY)
-        glDisable(GL_LIGHTING)
+            compat.color_material(MaterialComponent.DIFFUSE)
+            compat.enable(Feature.COLOR_MATERIAL)
+            compat.set_array(ArrayKind.COLOR, colors, 3)
+        compat.disable(Feature.LIGHTING)
         if textured:
-            # TODO: check for version/extension first!
             # point-sprites instead of regular points...
-            glEnable(GL_POINT_SPRITE)
-            glTexEnvi(GL_POINT_SPRITE, GL_COORD_REPLACE, GL_TRUE)
-        glPointSize(self.size)
-        if available(glPointParameterf):
-            glPointParameterf(GL_POINT_SIZE_MIN, self.minSize)
-            glPointParameterf(GL_POINT_SIZE_MAX, self.maxSize)
-            glPointParameterfv(GL_POINT_DISTANCE_ATTENUATION, self.attenuation)
-        glDrawArrays(GL_POINTS, 0, len(points))
-        glDisableClientState(GL_VERTEX_ARRAY)
-        glDisable(GL_COLOR_MATERIAL)
+            compat.set_point_sprite(True)
+        compat.set_point_size(self.size)
+        compat.set_point_attenuation(self.minSize, self.maxSize, self.attenuation)
+        compat.draw_arrays(Primitive.POINTS, 0, len(points))
+        compat.disable_arrays(ArrayKind.VERTEX)
+        compat.disable(Feature.COLOR_MATERIAL)
         if textured:
-            glDisable(GL_POINT_SPRITE)
-        if available(glPointParameterf):
-            glPointParameterf(GL_POINT_SIZE_MIN, 0.0)
-            glPointParameterf(GL_POINT_SIZE_MAX, 1.0)
-            glPointParameterfv(GL_POINT_DISTANCE_ATTENUATION, RESET_ATTENUATION)
-        glPointSize(1.0)
-        glDisableClientState(GL_COLOR_ARRAY)
+            compat.set_point_sprite(False)
+        compat.set_point_attenuation(0.0, 1.0, RESET_ATTENUATION)
+        compat.set_point_size(1.0)
+        compat.disable_arrays(ArrayKind.COLOR)
         return 1
 
     def _render_shader(self, mode: Any, points: Any,
@@ -179,91 +165,69 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         # Check if a texture is bound (from Shape/Appearance) for point sprites
         # The texture ID is stored in the mode by Shape._render_shader
         bound_texture = getattr(mode, '_bound_texture_id', None)
-        has_texture_loc = glGetUniformLocation(program, 'hasTexture')
+        has_texture_loc = programs.uniform_location(program, 'hasTexture')
         if has_texture_loc != -1:
             if bound_texture and textured:
-                glUniform1i(has_texture_loc, 1)
+                _INT(has_texture_loc, 1)
                 # Bind the texture and set sampler uniform
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_2D, bound_texture)
-                tex_loc = glGetUniformLocation(program, 'pointTexture')
+                resources.bind_texture(TextureKind.TEXTURE_2D, bound_texture, 0)
+                tex_loc = programs.uniform_location(program, 'pointTexture')
                 if tex_loc != -1:
-                    glUniform1i(tex_loc, 0)
+                    _INT(tex_loc, 0)
             else:
-                glUniform1i(has_texture_loc, 0)
+                _INT(has_texture_loc, 0)
                 # Unbind any texture
-                glActiveTexture(GL_TEXTURE0)
-                glBindTexture(GL_TEXTURE_2D, 0)
+                resources.bind_texture(TextureKind.TEXTURE_2D, 0, 0)
 
-        # Cached VAO+VBO: the point buffer is built once and re-uploaded (into
-        # the same buffer) only when coord/color change, then every warm frame is
-        # just bind-VAO + draw. One VAO serves whichever program the pass chose,
-        # since both read the semantics at the same locations; a data change
-        # drops it so the layout is rebound against the re-uploaded buffer.
-        vbo_obj, stride = self._point_buffer(mode, points, has_colors)
-        gpu = self._point_gpu
-        vao = gpu['vao']
-        if vao is None:
-            vao = glGenVertexArrays(1)
-            glBindVertexArray(vao)
-            vbo_obj.bind()
-            glEnableVertexAttribArray(LOC_POSITION)
-            glVertexAttribPointer(LOC_POSITION, 3, GL_FLOAT, GL_FALSE, stride, None)
-            if has_colors:
-                glEnableVertexAttribArray(LOC_COLOR)
-                glVertexAttribPointer(LOC_COLOR, 3, GL_FLOAT, GL_FALSE, stride,
-                                      ctypes.c_void_p(12))
-            vbo_obj.unbind()
-            glBindVertexArray(0)
-            gpu['vao'] = vao
+        # One buffer and one vertex array serve whichever program the pass chose, since both read the
+        # semantics at the same locations. The data is uploaded again, into the same buffer, only when
+        # coord or color change.
+        vao = self._point_vao(self._point_buffer(mode, points, has_colors), has_colors)
 
-        glEnable(GL_PROGRAM_POINT_SIZE)
+        immediate.set_program_point_size(True)
 
         # Blend for particle effects; the transparent phase has set the blending
         # it draws with, which this leaves as it is
         pass_blends = bool(getattr(mode, 'transparent', False))
-        if not pass_blends:
-            glEnable(GL_BLEND)
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        # Keep the packed object-id MRT attachment out of the blend (finding
-        # 4.6): blending it uses the id's own alpha byte as the factor, which
-        # is 0 for most ids, so the id would be multiplied to zero and the
-        # point would be unpickable. Best-effort; drivers without indexed
-        # blend enables (or a single-attachment target) simply skip it. The
-        # transparent phase has done this for the targets it draws into.
-        if not pass_blends:
-            try:
-                glDisablei(GL_BLEND, _OBJECT_ID_ATTACHMENT)
-            except Exception:
-                pass
-
-        glBindVertexArray(vao)
+        pipeline = render_state.cache()
         try:
-            glDrawArrays(GL_POINTS, 0, len(points))
+            if not pass_blends:
+                pipeline.set_blend(BLEND_ALPHA)
+                # Keep the packed object-id MRT attachment out of the blend (finding
+                # 4.6): blending it uses the id's own alpha byte as the factor, which
+                # is 0 for most ids, so the id would be multiplied to zero and the
+                # point would be unpickable. Drivers without indexed blend enables (or
+                # a single-attachment target) skip it. The transparent phase has done
+                # this for the targets it draws into.
+                try:
+                    immediate.disable_attachment_blend(_OBJECT_ID_ATTACHMENT)
+                except Exception as err:
+                    log.debug('the object id attachment keeps its blend: %s', err)
+
+            vao.bind()
+            try:
+                draws.draw_arrays(PrimitiveTopology.POINT_LIST, len(points))
+            finally:
+                vao.unbind()
         finally:
-            glBindVertexArray(0)
-
-        if not pass_blends:
-            glDisable(GL_BLEND)
-        glDisable(GL_PROGRAM_POINT_SIZE)
-
-        # Restore the lit shader
-        shader_program.use(lit=True)
+            if not pass_blends:
+                pipeline.set_blend(None)
+            immediate.set_program_point_size(False)
+            # Restore the lit shader
+            shader_program.use(lit=True)
         return 1
 
-    def _point_buffer(self, mode: Any, points: Any,
-                      has_colors: bool) -> tuple[Any, int]:
-        """Return (vbo, stride) for the point data, re-uploading only on change.
+    def _point_buffer(self, mode: Any, points: Any, has_colors: bool) -> "_PointGPU":
+        """The buffer of the point data in the context drawing, uploaded again only on change
 
-        A persistent VBO is kept on the node; when coord/color change (tracked
-        through mode.cache field dependencies) the interleaved data is rebuilt and
-        re-uploaded into the same buffer via set_array, and the per-program VAOs
-        are cleared so the layout is rebound.
+        A persistent buffer is kept for each context (in ``mode.cache``); when coord or color change
+        (tracked through field dependencies) the interleaved data is rebuilt and uploaded into the same
+        buffer through ``set_array``.
         """
-        gpu = getattr(self, '_point_gpu', None)
+        gpu: Optional[_PointGPU] = mode.cache.getData(self, key='point_gpu')
         clean = mode.cache.getData(self, key='point_clean')
-        if gpu is not None and clean is not None and gpu['has_colors'] == has_colors:
-            return gpu['vbo'], gpu['stride']
+        if gpu is not None and clean is not None and gpu.has_colors == has_colors:
+            return gpu
 
         points_array = np.asarray(points, dtype='f')
         if has_colors:
@@ -277,32 +241,70 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
             stride = 0
 
         if gpu is None:
-            gpu = self._point_gpu = {
-                'vbo': VBO(interleaved, usage='GL_DYNAMIC_DRAW'),
-                'vao': None,
-                'stride': stride,
-                'has_colors': has_colors,
-            }
+            gpu = _PointGPU(resources.array_buffer(interleaved, hint=BufferHint.DYNAMIC), stride, has_colors)
+            mode.cache.holder(self, gpu, key='point_gpu')
         else:
-            gpu['vbo'].set_array(interleaved)
-            gpu['stride'] = stride
-            gpu['has_colors'] = has_colors
-            if gpu['vao'] is not None:
-                # The layout may have changed with the data; rebind it against
-                # the new upload rather than drawing through stale pointers.
-                glDeleteVertexArrays(1, np.array([gpu['vao']], dtype=np.uint32))
-                gpu['vao'] = None
+            gpu.vbo.set_array(interleaved)
+            gpu.stride = stride
+            gpu.has_colors = has_colors
         # Force the (re-)upload now so the buffer is populated before draw.
-        gpu['vbo'].bind()
-        gpu['vbo'].unbind()
+        gpu.vbo.bind()
+        gpu.vbo.unbind()
 
         holder = mode.cache.holder(self, True, key='point_clean')
         holder.depend(self, 'coord')
+        holder.depend(self, 'color')
         for source, name in coordinates.fields(self.coord):
             holder.depend(source, name)
         if self.color:
             holder.depend(self.color, 'color')
-        return gpu['vbo'], gpu['stride']
+        return gpu
+
+    def _point_vao(self, gpu: "_PointGPU", has_colors: bool) -> Any:
+        """The vertex array reading ``gpu``'s buffer, made once for each context and layout"""
+        def build(vao: Any) -> None:
+            vao.attribute(LOC_POSITION, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 0)
+            if has_colors:
+                vao.attribute(LOC_COLOR, gpu.vbo, VertexFormat.FLOAT32X3, gpu.stride, 12)
+            gpu.vbo.unbind()
+        return shadergeometry.get_or_build_vao(self, 1 + int(has_colors), (gpu.vbo,), build, layout_key=1 + int(has_colors))
+
+    def ownDraw(self, shape: Any, mode: Any, draw: Any = None) -> Any:
+        """What the lit pass draws this point set from, for ``shape``; None where the pass draws it through :meth:`render`
+
+        The program (the point program for points with colours, the unlit one for the rest), the
+        uniforms of the point size and colour, the vertex array and the draw.
+        """
+        from OpenGLContext.passes.selfdraw import POINTS, ArrayDraw, own_state  # noqa: PLC0415 the passes import the scenegraph
+        from OpenGLContext.passes.shaderpass import appearance_solid_color  # noqa: PLC0415 as above
+
+        shader = getattr(mode, 'shader_program', None)
+        if shader is None or not getattr(shader, 'program', None) or not self.coord:
+            return None
+        points = np.asarray(coordinates.points(self.coord), dtype='f')
+        if not len(points):
+            return None
+        has_colors = self.hasPointColours()
+        attribute = 'point_program' if has_colors else 'unlit_program'
+        if not getattr(shader, attribute, None):
+            return None
+        appearance = shape.drawnAppearance
+        size = self.pointSize(getattr(appearance, 'pointProperties', None))
+        uniforms = [
+            ('pointSizeScale', float(size.scale), 'float'),
+            ('pointSizeMinimum', float(size.minimum), 'float'),
+            ('pointSizeMaximum', float(size.maximum), 'float'),
+            ('pointSizeAttenuation', tuple(float(each) for each in size.attenuation), 'vec3'),
+            ('hasTexture', 0, 'int'),
+        ]
+        if not has_colors:
+            # The colour the Shape's material asks for; white where there is no material.
+            uniforms.append(('solidColor', tuple(float(each) for each in appearance_solid_color(
+                appearance, lighting.x3d_lit(self))), 'vec4'))
+            uniforms.append(('fogSolid', 1, 'int'))
+        vao = self._point_vao(self._point_buffer(mode, points, has_colors), has_colors)
+        draw = functools.partial(render_backend.current_gl().draw_arrays, PrimitiveTopology.POINT_LIST, len(points))
+        return ArrayDraw(attribute, own_state(uniforms), vao, draw, POINTS)
 
     def boundingVolume(self, mode: Any = None) -> Any:
         """Create a bounding-volume object for this node"""
@@ -311,3 +313,14 @@ class PointSet(coordinatebounded.CoordinateBounded, basenodes.PointSet):
         return boundingvolume.volumeFromCoordinate(
             self.coord,
         )
+
+
+class _PointGPU:
+    """The buffer a point set's points are drawn from in one context: the interleaved positions and colours, and how far apart a point's are"""
+
+    __slots__ = ('has_colors', 'stride', 'vbo')
+
+    def __init__(self, vbo: Any, stride: int, has_colors: bool) -> None:
+        self.vbo = vbo
+        self.stride = stride
+        self.has_colors = has_colors

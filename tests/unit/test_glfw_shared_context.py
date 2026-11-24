@@ -10,8 +10,9 @@ glfw = pytest.importorskip('glfw')
 
 from OpenGL import dispatch
 from OpenGL.arrays.vbo import VBO
-from OpenGL.GL import GL_ARRAY_BUFFER, glBindBuffer, glGetBufferSubData, glIsBuffer
+from OpenGL.GL import GL_ARRAY_BUFFER, glBindBuffer, glIsBuffer
 
+from OpenGLContext.render import immediate
 from OpenGLContext import contextresources
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.gpuupload import UploadThread
@@ -48,7 +49,7 @@ def _make(count):
 def test_a_buffer_made_on_the_upload_thread_holds_its_data_on_the_window_thread(uploads):
     vbo = uploads.run(_make(500))
     glBindBuffer(GL_ARRAY_BUFFER, int(vbo))
-    data = np.asarray(glGetBufferSubData(GL_ARRAY_BUFFER, 0, 2000)).view(np.float32)
+    data = np.frombuffer(immediate.read_buffer(GL_ARRAY_BUFFER, 0, 2000), dtype=np.float32)
     glBindBuffer(GL_ARRAY_BUFFER, 0)
     assert np.array_equal(data, np.arange(500, dtype=np.float32))
 

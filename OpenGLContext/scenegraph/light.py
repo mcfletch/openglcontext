@@ -1,13 +1,14 @@
 """Standard Light-node types"""
 from typing import TYPE_CHECKING, Any
 
-from OpenGL.GL import *
 from math import pi, sqrt
 from vrml.vrml97 import basenodes, nodetypes
 from vrml.vrml97 import transformmatrix
 from vrml import node, field
 from OpenGLContext.arrays import array, dot, identity
 from OpenGLContext import vectorutilities
+from OpenGLContext.render import compat as render_compat
+from OpenGLContext.render.compat import Feature, Light as LightProperty
 from OpenGLContext.passes.shadowmath import SHADOW_DEPTH_BIAS
 
 if TYPE_CHECKING:
@@ -61,7 +62,10 @@ class Light(_LightHost):#nodetypes.Light, nodetypes.Children, node.Node ):
     """
     pointSource = 1.0
     def Light( self, lightID: int, mode: Any = None ) -> int:
-        """Render light using given light ID for the given mode
+        """Render light as fixed-function light number ``lightID`` for the given mode
+
+        ``lightID`` is 0 for the first light; a desktop program's ``GL_LIGHT0 + n``
+        is read as light ``n``.
 
         This will check for:
             mode.lighting
@@ -75,30 +79,31 @@ class Light(_LightHost):#nodetypes.Light, nodetypes.Children, node.Node ):
         rendering pass.
         """
         if self.on and mode.lighting and (mode.lightingAmbient or mode.lightingDiffuse):
-            glEnable( GL_LIGHTING )
-            glEnable( lightID )
+            compat = render_compat.of_mode(mode)
+            compat.enable( Feature.LIGHTING )
+            compat.set_light_enabled( lightID, True )
             ### The following code allows for ambient-only lighting
             ### and/or diffuse-only
             if mode.lightingAmbient:
                 x,y,z = self.color * self.ambientIntensity
             else:
                 x,y,z = 0.0, 0.0, 0.0
-            glLightfv(lightID, GL_AMBIENT, array((x,y,z,1.0),'f'))
+            compat.set_light_color(lightID, LightProperty.AMBIENT, (x,y,z,1.0))
 
             if mode.lightingDiffuse:
                 x,y,z = self.color
             else:
                 x,y,z = 0.0, 0.0, 0.0
-            glLightfv(
+            compat.set_light_color(
                 lightID,
-                GL_DIFFUSE,
+                LightProperty.DIFFUSE,
                 array((x,y,z,1.0),'f')*self.intensity
             )
             if hasattr( self, 'location' ):
                 x,y,z = self.location
             else:
                 x,y,z = -self.direction
-            glLightfv(lightID, GL_POSITION, array((x,y,z,self.pointSource),'f'))
+            compat.set_light_position(lightID, (x,y,z,self.pointSource))
             return 1
         else:
             return 0
@@ -212,9 +217,7 @@ class PointLight(basenodes.PointLight, Light):
     def Light( self, lightID: int, mode: Any = None) -> int:
         """Render the light (i.e. cause it to alter the scene"""
         if super(PointLight,self).Light( lightID, mode ):
-            glLightf(lightID, GL_CONSTANT_ATTENUATION, self.attenuation[0])
-            glLightf(lightID, GL_LINEAR_ATTENUATION, self.attenuation[1])
-            glLightf(lightID, GL_QUADRATIC_ATTENUATION, self.attenuation[2])
+            render_compat.of_mode(mode).set_light_attenuation(lightID, *self.attenuation[:3])
             return 1
         else:
             return 0
@@ -234,10 +237,8 @@ class SpotLight(basenodes.SpotLight, PointLight):
         """Render the light (i.e. cause it to alter the scene"""
         if super(SpotLight,self).Light( lightID, mode ):
             # now the spotlight-specific stuff
-            glLightfv(lightID, GL_SPOT_DIRECTION, self.direction.astype( 'f'))
-            glLightf(lightID, GL_SPOT_CUTOFF, self.cutOffAngle* (180/pi))
-            # note no support for GL_SPOT_EXPONENT/beamWidth
-            glLightf(lightID, GL_QUADRATIC_ATTENUATION, self.attenuation[2])
+            # note no support for the spot exponent or beamWidth
+            render_compat.of_mode(mode).set_light_spot(lightID, self.direction, self.cutOffAngle* (180/pi))
             return 1
         else:
             return 0

@@ -6,7 +6,7 @@ Before each draw the shader paths call :meth:`~ClipPlanesMixin.applyClipPlanes`,
 which hands the program the planes in the drawn object's frame
 (``set_clip_planes``, ``_clipplane_inc.glsl``); the compatibility profile
 calls :meth:`~ClipPlanesMixin.applyFixedClipPlanes`, which sets them with
-``glClipPlane`` under the object's modelview. A scene without ClipPlanes
+user clip planes under the object's modelview. A scene without ClipPlanes
 costs one test a draw.
 """
 from __future__ import annotations
@@ -15,9 +15,6 @@ from collections.abc import Sequence
 from typing import Any, Optional
 
 import numpy as np
-from OpenGL.GL import (
-    GL_CLIP_PLANE0, GL_MAX_CLIP_PLANES, glClipPlane, glDisable, glEnable, glGetIntegerv,
-)
 from vrml.x3d import nodes as x3dnodes
 
 from OpenGLContext.passes import clipscope
@@ -32,6 +29,8 @@ class ClipPlanesMixin:
     """Gives each draw of a FlatPass the ClipPlanes that clip it"""
 
     paths: Any
+    #: The pass's fixed-function verbs (:attr:`FlatPass.compat`).
+    compat: Any
 
     #: This frame's enabled ClipPlanes.
     clipPlanes: clipscope.ClipPlanes = clipscope.ClipPlanes()
@@ -80,22 +79,24 @@ class ClipPlanesMixin:
         return self.clipPlanes.apart(record[4]) if self.clipPlanes else None
 
     def applyFixedClipPlanes(self, path: Sequence[Any], tmatrix: Any) -> None:
-        """Set the planes clipping `path`'s draw with glClipPlane, under its modelview"""
+        """Set the planes clipping `path`'s draw as user clip planes, under its modelview"""
         if not self.clipPlanes and not self._fixedClipEnabled:
             return
+        compat = self.compat
         if self._fixedClipLimit is None:
-            self._fixedClipLimit = min(clipscope.MAX_PLANES,
-                                       int(glGetIntegerv(GL_MAX_CLIP_PLANES)))
+            self._fixedClipLimit = min(clipscope.MAX_PLANES, compat.max_clip_planes())
         planes = self._planesFor(path, tmatrix)[:self._fixedClipLimit]
         for index, plane in enumerate(planes):
-            glClipPlane(GL_CLIP_PLANE0 + index, np.asarray(plane, dtype=np.float64))
-            glEnable(GL_CLIP_PLANE0 + index)
+            compat.set_clip_plane(index, plane)
         for index in range(len(planes), self._fixedClipEnabled):
-            glDisable(GL_CLIP_PLANE0 + index)
+            compat.set_clip_plane_enabled(index, False)
         self._fixedClipEnabled = len(planes)
 
     def endFixedClipPlanes(self) -> None:
         """Disable the fixed-function planes the draws enabled"""
+        if not self._fixedClipEnabled:
+            return
+        compat = self.compat
         for index in range(self._fixedClipEnabled):
-            glDisable(GL_CLIP_PLANE0 + index)
+            compat.set_clip_plane_enabled(index, False)
         self._fixedClipEnabled = 0

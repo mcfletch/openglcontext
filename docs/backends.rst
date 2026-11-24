@@ -5,18 +5,27 @@ Window Systems
 
 .. rst-class:: introduction
 
-OpenGLContext draws into a window belonging to one of six GUI toolkits, or into
-a pbuffer with no window at all.  With three of the toolkits the scene fills the
-window; the other three put a GL view inside an interface built from ordinary
-widgets, for a tool with menus and panels around the view.  Every window system
-creates a core-profile or a compatibility-profile context, and every one
-provides the :ref:`window-level methods <backend-capabilities>` listed below.
+OpenGLContext draws into a window belonging to one of six GUI toolkits, into
+a pbuffer with no window at all, or through WebGPU.  With three of the toolkits
+the scene fills the window; the other three put a GL view inside an interface
+built from ordinary widgets, for a tool with menus and panels around the view.
+Every window system that makes OpenGL contexts creates a core-profile or a
+compatibility-profile one, and every one provides the :ref:`window-level methods
+<backend-capabilities>` listed below.
 
 A :py:class:`~OpenGLContext.context.Context` *holds* its window system rather
 than being one: ``context.windowsystem`` is a
 :py:class:`~OpenGLContext.windowsystem.WindowSystem`, and ``context.window`` is
 the toolkit's own window or widget.  Which window system is a field of the
 context's definition.
+
+The window system is one choice and the graphics API is another. Every window
+system except ``webgpu`` and ``webgpu-glfw`` makes desktop OpenGL contexts;
+``egl`` and ``glfw`` also make OpenGL ES contexts (``api='gles'``), and the
+``webgpu`` and ``webgpu-glfw`` window systems make WebGPU contexts
+(``api='webgpu'``) and nothing else. :doc:`rendering-apis` says how to
+choose the API, with ``--api`` on the command line, ``OPENGLCONTEXT_API`` or the
+definition's ``api`` field.
 
 .. _choosing-a-window-system:
 
@@ -240,6 +249,137 @@ no window.  The first ``frameCount`` frames run none of it.  :doc:`Rendering off
 <offscreen>` covers choosing a device, what each needs, and what to do on a
 platform with neither.
 
+.. _es-context:
+
+OpenGL ES
+---------
+
+``api='gles'`` asks the window system for an OpenGL ES 3 context.  The ``egl``
+window system makes one on a device with no window, and ``glfw`` asks EGL for
+one through GLFW's client API hints; every other window system refuses it when
+the context is made, with a message naming it and the API.  The version is the
+highest of 3.2, 3.1 and 3.0 the driver gives.  :doc:`renderapi` describes what an
+ES context runs and what differs from desktop GL.
+
+A process that makes ES contexts imports no desktop OpenGL module and loads no
+desktop library, so it runs on a platform that has only OpenGL ES;
+:ref:`renderapi-es-only` says what such a platform needs.
+
+.. _webgpu-window-system:
+
+WebGPU
+------
+
+``api='webgpu'`` draws with WebGPU instead of OpenGL.  The ``webgpu`` window
+system makes a `wgpu <https://github.com/gfx-rs/wgpu>`_ device (through the
+``wgpu`` package, which reaches Vulkan, Metal and Direct3D 12) and a colour and
+a depth target of the definition's size, and there is no GL context at all.  It
+renders offscreen: ``windowsystem.readFrame()`` returns the frame as a
+``(height, width, 3)`` uint8 array, top row first, and the main loop draws the
+context's ``frameCount`` frames and returns, as the ``egl`` window system does.
+
+.. code-block:: python
+
+   from OpenGLContext.context import Context
+
+   context = Context(api='webgpu', size=(640, 360))
+   context.OnDraw(force=1)
+   picture = context.windowsystem.readFrame()
+
+``OPENGLCONTEXT_API=webgpu`` makes it the default.  ``Context(api='webgpu', windowsystem='glfw')`` opens a window
+instead (:ref:`webgpu-window`).  The definition takes the
+core profile, since WebGPU has no other, and ``profile='compatibility'`` is an
+error.  Only the ``webgpu`` and ``webgpu-glfw`` window systems make WebGPU
+contexts, and they make nothing else.
+
+The adapter is chosen from ``OPENGLCONTEXT_WEBGPU_ADAPTER``, then the definition's
+``webgpuAdapter`` field, and with both empty by ``LIBGL_ALWAYS_SOFTWARE``, so one
+environment selects software rendering for both APIs.  The value is one or more
+words joined by ``:``, each narrowing the choice:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Word
+     - Adapters it keeps
+   * - ``hardware``
+     - integrated and discrete GPUs, and the GPUs of wgpu's OpenGL backend
+   * - ``software``
+     - CPU rasterisers: lavapipe, WARP, and llvmpipe through the OpenGL backend
+   * - ``vulkan``, ``metal``, ``d3d12``
+     - the adapters wgpu reaches through that backend
+   * - ``opengl`` (also ``gl``, ``gles``)
+     - the adapters of wgpu's OpenGL and OpenGL ES backends
+   * - any other text
+     - adapters whose device name contains it, in any case
+
+``hardware:vulkan`` is the GPU through Vulkan, ``software:vulkan`` is lavapipe,
+``hardware:opengl`` is the GPU through wgpu's OpenGL backend and ``vulkan:radv``
+is the Vulkan adapter whose name contains ``radv``.  A backend named alone means
+its hardware adapter.  With no backend named, a native backend's adapter comes
+before the OpenGL backend's, so the default is the GPU through Vulkan, Metal or
+Direct3D 12 where there is one.  An empty value is ``hardware``.  A machine with
+no adapter that matches raises ``DeviceUnavailable`` naming what was asked for
+and each adapter that exists with its type and backend.
+
+.. code-block:: python
+
+   Context(api='webgpu', webgpuAdapter='software:vulkan')
+
+What the WebGPU pass draws: the triangles of every shape whose geometry offers
+``meshArrays()``, lit by the engine's directional, point and spot lights and the
+headlight, with metallic/roughness materials (a VRML97 ``Material`` as the GL
+pass converts it), vertex colours, the base colour, metallic-roughness, normal,
+occlusion, emissive and light maps of the material (:ref:`webgpu-material-maps`), and its
+glTF extensions: clearcoat, sheen, specular, index of refraction, iridescence, anisotropy,
+diffuse transmission, retroreflection and emissive strength (:ref:`webgpu-material-extensions`),
+volume scatter (:ref:`webgpu-volume-scatter`), X3D layer stacks and several views (:ref:`webgpu-parts`), ``GeneratedCubeMapTexture`` and ``RenderedTexture`` (:ref:`webgpu-generated`), ``SpecularGlossinessMaterial``, ``MultiTexture`` and cube map and 3D texture layers, and texture projectors (:ref:`webgpu-texture-layers`),
+a document's Material by X3D's lighting with the ``shading`` choices, light scope, ``TwoSidedMaterial`` and
+``FillProperties`` (:ref:`webgpu-document-lighting`),
+the context's exposure and tone curve, the bound ``Background`` of any kind (sky and ground
+gradient, image sides, ``HDRBackground`` panorama, transparency;
+:ref:`webgpu-backgrounds`) and ``Fog`` (linear and exponential, as X3D's equations are
+applied to the displayed colour), ``IndexedLineSet`` (one pixel wide, per-vertex
+or material colour, fogged), ``PointSet`` (squares sized as the GL pass sizes
+points, from ``size`` and the attenuation of ``PointProperties``), ``Text`` in
+the ``texture`` font (the GL pass's atlas of lines drawn by Pillow, in
+``ScreenFontStyle`` too), blended shapes farthest first or order-independently (:ref:`webgpu-oit`), opaque shapes that draw alike as one instanced
+draw (:ref:`instancing-webgpu`), glass (``transmission``, :ref:`webgpu-transmission`) and shadows.  Spot,
+directional and point lights cast shadows from depth maps drawn before the
+colour pass: a perspective map for a spot, ``shadowCascades`` orthographic
+cascades fitted to the view for a sun (where the field is 0, one, and a second once the
+frame rate holds above 90 frames a second; GL adds a third and a fourth where the device
+reports the memory, which a WebGPU device does not), each with the GL pass's bias, 3 by 3 filtering,
+normal offset, ``shadowIntensity``, ``shadowDistance`` fade and ``shadowsSoft``
+(contact-hardening for a spot, a wider kernel for a sun); a point light, and a spot whose cone is wider than one perspective map
+can hold, have a cube of six faces (:ref:`webgpu-point-shadows`); lines and points cast too, and the slots go to the lights that reach the view (:ref:`webgpu-shadow-casters`).  Up to four lights cast
+at once, ``shadows`` and ``OPENGLCONTEXT_SHADOWS`` switch them off, and
+``shadowMapResolution`` sets the map size (2048).  A scene's ``Viewpoint`` and
+``NavigationInfo`` bind as they do for GL.  Image-based light follows GL's ``ibl``:
+``off`` draws the flat ambient fill, ``analytic`` the studio sky, and ``full`` a
+prefiltered probe of the scene's image-based light, a panorama, a face set or the
+studio (:ref:`webgpu-environment-probe`).  ``auto`` is the probe on a hardware adapter
+and the sky on a software one.  A document's own lighting draws no studio, and
+``iblIntensity`` and ``iblStudioFill`` scale the light as they do on GL.  Bloom (``bloom`` and
+``OPENGLCONTEXT_BLOOM``) draws the scene as linear HDR into a half-float target,
+blurs what is brighter than 1 at half size (five horizontal and five vertical
+passes) and composites it at strength 0.6 through the frame's tone curve and
+encoding, as ``bloom.py`` does; a gradient sky and line and point colours keep
+the colour they have without bloom.  The
+lighting, camera, ambient fill and display settings are the GL pass's own, and
+the picture matches desktop GL's to 1 of 255 for the scenes in
+``tests/unit/test_webgpu_parity.py``.  A pointer event is resolved to the same shape and window depth as on GL
+(:ref:`webgpu-picking`).
+
+What it does not draw yet: line width and dashes (lines are one pixel wide), point textures, text in the other fonts, X3D's line and point nodes other than ``IndexedLineSet`` and ``PointSet``, the pieces of :ref:`webgpu-gaps`, and the overlay UI.  A
+shape that needs one of these is drawn without it.  The screenshot key (F2), ``OnSaveImage``, the auto-exit capture
+(``OPENGLCONTEXT_AUTO_EXIT_FRAMES`` with ``_CAPTURE_DIR`` and ``_CAPTURE_NAME``) and
+the settle capture write the frame the window system reads back
+(``readFrame()``), through :func:`OpenGLContext.capture.read_back_buffer`'s
+``context`` argument.  A bounded run draws its frames in the window system's
+loop and captures the last.
+
 .. _backend-capabilities:
 
 What every window system offers
@@ -384,6 +524,8 @@ toolkit's own methods are in its namespace.
 :py:mod:`testingcontext <OpenGLContext.testingcontext>`'s ``getInteractive()``
 answers ``Context`` for the tutorials, and ``getInteractive(name)`` the class
 pinned to that window system.
+
+.. _writing-a-window-system:
 
 Writing a window system
 ~~~~~~~~~~~~~~~~~~~~~~~

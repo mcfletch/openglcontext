@@ -71,7 +71,9 @@ object, ``MaterialBlock``, which the pass binds with one call per shape.
 Each material has one such buffer in each context, shared by every program
 there; it is packed again when the material's ``factorVersion`` moves, and
 deleted when the material is collected or the context is torn down
-(``contextresources.ContextNames``).
+(``contextresources.ContextNames``). With the material pool on
+(:ref:`material-pool`) a material has a row of a shared page in place of a
+buffer, and a draw names the row with the ``materialIndex`` uniform.
 Setting the same data field by field takes about twenty ``glUniform`` calls
 per shape, and in a scene with hundreds of shapes those calls take most of
 the frame's CPU time. The block holds an array of materials, so an instanced
