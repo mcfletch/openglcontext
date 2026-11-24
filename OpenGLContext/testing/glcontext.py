@@ -957,27 +957,47 @@ def es_unavailable() -> str | None:
     return _ES_REFUSAL[0]
 
 
-_WEBGPU_REFUSAL: list[Optional[str]] = []
+_WEBGPU_REFUSAL: dict[str, Optional[str]] = {}
 
 
-def webgpu_unavailable() -> str | None:
+def webgpu_unavailable(prefer: str = '') -> str | None:
     """Why this machine will not give a WebGPU device, or ``None``.
 
-    One probe device for the process, on the adapter the environment chooses.
+    One probe device for each ``prefer`` for the process.  ``prefer`` is the adapter to ask for, as
+    :meth:`~OpenGLContext.renderapi.webgpu.device.WebGPUDevice.create` takes it; ``OPENGLCONTEXT_WEBGPU_ADAPTER``
+    outranks it, and with neither the adapter is the one the environment chooses.
     """
-    if not _WEBGPU_REFUSAL:
+    if prefer not in _WEBGPU_REFUSAL:
         from OpenGLContext.renderapi import rhi
         from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
 
         try:
-            WebGPUDevice.create().close()
+            WebGPUDevice.create(prefer).close()
         except rhi.DeviceUnavailable as err:
-            _WEBGPU_REFUSAL.append('no WebGPU device here: %s' % (err,))
+            _WEBGPU_REFUSAL[prefer] = 'no WebGPU device here: %s' % (err,)
         except Exception as err:               # pragma: no cover - driver-specific
-            _WEBGPU_REFUSAL.append('asking for a WebGPU device here failed: %s' % (err,))
+            _WEBGPU_REFUSAL[prefer] = 'asking for a WebGPU device here failed: %s' % (err,)
         else:
-            _WEBGPU_REFUSAL.append(None)
-    return _WEBGPU_REFUSAL[0]
+            _WEBGPU_REFUSAL[prefer] = None
+    return _WEBGPU_REFUSAL[prefer]
+
+
+@contextlib.contextmanager
+def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
+    """A WebGPU device for the body, closed afterwards.
+
+    ``prefer`` is the adapter, as :func:`webgpu_unavailable` takes it: the CPU rasteriser unless
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Raises
+    :class:`~OpenGLContext.renderapi.rhi.DeviceUnavailable` where there is none; a test asks
+    :func:`webgpu_unavailable` first or takes the ``webgpu_device`` fixture, which skips.
+    """
+    from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+
+    device = WebGPUDevice.create(prefer)
+    try:
+        yield device
+    finally:
+        device.close()
 
 
 def api_unavailable(api: str, profile: str = 'core') -> str | None:

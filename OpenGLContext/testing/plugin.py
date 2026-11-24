@@ -756,6 +756,48 @@ def es_context(es_window: Callable[..., Any]) -> Any:
     return es_window('es_context')
 
 
+def _software_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter for the body of a fixture, skipping the test where there is none."""
+    reason = glcontext.webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    with glcontext.webgpu_device() as device:
+        yield device
+
+
+@pytest.fixture
+def webgpu_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter, closed when the test ends; a fresh one for each test.
+
+    The adapter is the CPU rasteriser unless ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Skips where
+    the machine has no such adapter, with the reason.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(scope='module')
+def webgpu_device_shared() -> Iterator[Any]:
+    """:func:`webgpu_device`, one for every test of a module, for a module whose tests only read the device.
+
+    A test that closes the device, loses it or leaves state in it takes :func:`webgpu_device`.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(params=renderoptions.CHOICES['api'])
+def conformance(request: pytest.FixtureRequest) -> Iterator[Any]:
+    """A :class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn.
+
+    The API has a context current (a device, for an API driven through one) for the test.  The case skips,
+    saying why, where the machine cannot make one.  The cases are the classes of
+    :mod:`OpenGLContext.testing.conformance`.
+    """
+    from OpenGLContext.testing import conformance as checks
+
+    with checks.open_target(request.param) as target:
+        yield target
+
+
 @pytest.fixture
 def gl_context_compat(gl_window: Callable[..., Any]) -> Any:
     """A hidden compatibility-profile 3.3 window, current for the test.
