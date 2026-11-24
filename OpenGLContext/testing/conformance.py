@@ -30,7 +30,7 @@ The classes are:
 - :class:`StateConformance`: the pipeline state cache applies a change once and reapplies after
   ``forget``.
 - :class:`ErrorConformance`: which class each kind of failure raises.
-- :class:`DeviceConformance`: the device interface of :mod:`OpenGLContext.renderapi.rhi`.
+- :class:`DeviceConformance`: the device interface of :mod:`OpenGLContext.render.device`.
 
 :data:`CONFORMANCE` lists them.  Each case is an ordinary method, so a test calls one directly on
 a target it built itself.
@@ -51,9 +51,9 @@ from OpenGLContext.render import api as render_api, backend as render_backend
 from OpenGLContext.render.backend import GLFamilyBackend
 from OpenGLContext.render.capabilities import FEATURES, DriverReport, RenderCapabilities
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, ColorOps, DepthOps, DeviceUnavailable, IndexFormat, LoadOp, PrimitiveTopology, SamplerDescription,
-    ShaderStage, TargetIncomplete, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
-    VertexAttribute, VertexFormat, VertexLayout,
+    BufferHint, BufferUsage, ColorOps, DepthOps, DeviceClosed, DeviceUnavailable, IndexFormat, LoadOp, PipelineDescription,
+    PrimitiveTopology, SamplerDescription, ShaderStage, SourceProgram, TargetIncomplete, TextureDescription, TextureFormat,
+    TextureTarget, TextureUsage, VertexAttribute, VertexFormat, VertexLayout,
 )
 from OpenGLContext.render.draws import DrawBackend
 from OpenGLContext.render.programs import MemoryBarrier, ProgramBackend, ProgramError, stage_description
@@ -107,7 +107,7 @@ class ConformanceTarget:
     """One API under test: its backend, with a context current, and its device where it makes one.
 
     ``backend`` is what :func:`OpenGLContext.render.backend.current` answers while the context is current.
-    ``device`` is a :class:`~OpenGLContext.renderapi.rhi.Device` for an API that is driven through one, and None otherwise.
+    ``device`` is a :class:`~OpenGLContext.render.device.Device` for an API that is driven through one, and None otherwise.
     """
 
     api: str
@@ -922,7 +922,7 @@ DEVICE_SHADERS = {
 
 
 class DeviceConformance:
-    """The device interface of :mod:`OpenGLContext.renderapi.rhi`, for the APIs that make a device."""
+    """The device interface of :mod:`OpenGLContext.render.device`, for the APIs that make a device."""
 
     #: The shader text of the API under test, by API name; an API adds its own.
     shaders = DEVICE_SHADERS
@@ -936,59 +936,50 @@ class DeviceConformance:
         assert device.lost is None
 
     def test_a_texture_written_reads_back_as_written(self, conformance: ConformanceTarget) -> None:
-        from OpenGLContext.renderapi import rhi
-
         device = conformance.the_device()
         texels = rgba(4, 4)
-        texture = device.create_texture(4, 4, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST | rhi.TextureUsage.COPY_SRC)
-        assert (texture.width, texture.height, texture.format) == (4, 4, 'rgba8unorm')
+        texture = device.create_texture(4, 4, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST | TextureUsage.COPY_SRC)
+        assert (texture.width, texture.height, texture.format) == (4, 4, TextureFormat.RGBA8_UNORM)
         texture.write(texels)
         assert np.array_equal(device.read_texture(texture), texels)
 
     def test_a_write_that_does_not_fit_raises_value_error(self, conformance: ConformanceTarget) -> None:
-        from OpenGLContext.renderapi import rhi
-
         device = conformance.the_device()
-        texture = device.create_texture(2, 2, 'rgba8unorm', rhi.TextureUsage.SAMPLED | rhi.TextureUsage.COPY_DST)
+        texture = device.create_texture(2, 2, TextureFormat.RGBA8_UNORM, TextureUsage.SAMPLED | TextureUsage.COPY_DST)
         with pytest.raises(ValueError):
             texture.write(np.zeros((3, 3, 4), np.uint8))
 
     def test_a_buffer_has_the_size_it_was_made_with(self, conformance: ConformanceTarget) -> None:
-        from OpenGLContext.renderapi import rhi
-
         device = conformance.the_device()
-        buffer = device.create_buffer(rhi.BufferUsage.VERTEX, data=np.zeros(8, np.float32))
+        buffer = device.create_buffer(BufferUsage.VERTEX, data=np.zeros(8, np.float32))
         assert buffer.size == 32
         buffer.write(np.ones(2, np.float32), offset=8)
 
     def test_a_triangle_drawn_into_a_texture_reads_back_red(self, conformance: ConformanceTarget) -> None:
-        from OpenGLContext.renderapi import rhi
-
         device = conformance.the_device()
         shader = self.shaders.get(conformance.api)
         if shader is None:
             pytest.skip('no shader of the %s device is given to the conformance suite' % (conformance.api,))
-        color = device.create_texture(SIZE, SIZE, 'rgba8unorm', rhi.TextureUsage.RENDER | rhi.TextureUsage.COPY_SRC)
-        pipeline = device.create_pipeline(rhi.PipelineDescription(
-            shader=shader, vertex_entry='vs', fragment_entry='fs',
-            vertex_layouts=(rhi.VertexLayout(8, (rhi.VertexAttribute('float32x2', 0, 0),)),), color_format='rgba8unorm'))
+        color = device.create_texture(SIZE, SIZE, TextureFormat.RGBA8_UNORM, TextureUsage.RENDER | TextureUsage.COPY_SRC)
+        pipeline = device.create_pipeline(PipelineDescription(
+            program=SourceProgram.of(shader, 'vs', 'fs'),
+            vertex_layouts=(VertexLayout(8, (VertexAttribute(VertexFormat.FLOAT32X2, 0, 0),)),),
+            color_formats=(TextureFormat.RGBA8_UNORM,)))
         frame = device.begin_frame()
         with frame.render_pass(color, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
             encoder.set_pipeline(pipeline)
-            encoder.set_vertex_buffer(0, device.create_buffer(rhi.BufferUsage.VERTEX, data=COVERING))
+            encoder.set_vertex_buffer(0, device.create_buffer(BufferUsage.VERTEX, data=COVERING))
             encoder.draw(3)
         device.submit(frame)
         assert np.all(device.read_texture(color) == [255, 0, 0, 255])
 
     def test_a_closed_device_raises_device_closed(self, conformance: ConformanceTarget) -> None:
-        from OpenGLContext.renderapi import rhi
-
         conformance.the_device()
         assert conformance.new_device is not None
         with conformance.new_device() as other:
             other.close()
-            with pytest.raises(rhi.DeviceClosed):
-                other.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+            with pytest.raises(DeviceClosed):
+                other.create_buffer(BufferUsage.VERTEX, size=16)
 
 
 #: Every conformance class, for a test that runs them all against a target it built.

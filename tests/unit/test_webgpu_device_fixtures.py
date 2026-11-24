@@ -1,7 +1,7 @@
 """The ``webgpu_device`` fixtures of the test plugin: one device for a test, or one for a module."""
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import BufferUsage, DeviceClosed
 from OpenGLContext.testing import glcontext, plugin
 
 SEEN = []
@@ -15,8 +15,8 @@ class TestADevicePerTest:
 
     def test_the_next_test_has_a_new_device_and_the_last_was_closed(self, webgpu_device):
         assert webgpu_device is not SEEN[-1]
-        with pytest.raises(rhi.DeviceClosed):
-            SEEN[-1].create_buffer(rhi.BufferUsage.VERTEX, size=16)
+        with pytest.raises(DeviceClosed):
+            SEEN[-1].create_buffer(BufferUsage.VERTEX, size=16)
 
 
 class TestADevicePerModule:
@@ -28,7 +28,7 @@ class TestADevicePerModule:
 
     def test_the_second_test_has_the_same_device_still_open(self, webgpu_device_shared):
         assert webgpu_device_shared is self.SHARED[0]
-        webgpu_device_shared.create_buffer(rhi.BufferUsage.VERTEX, size=16)
+        webgpu_device_shared.create_buffer(BufferUsage.VERTEX, size=16)
 
 
 class TestWhereThereIsNoAdapter:

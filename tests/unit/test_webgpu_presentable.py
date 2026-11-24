@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi.webgpu import presentable
 from OpenGLContext.renderapi.webgpu.presentable import NotPresentable, presentable_adapters, require_presentable
 
@@ -69,7 +69,7 @@ def test_an_adapter_that_cannot_present_raises_a_device_unavailable_naming_it_an
     request = wgpu_says((('Vulkan', False), RADV), (('Vulkan', True), LAVAPIPE))
     with pytest.raises(NotPresentable) as raised:
         require_presentable(GL, ALL, 'canvas', request)
-    assert isinstance(raised.value, rhi.DeviceUnavailable)
+    assert isinstance(raised.value, DeviceUnavailable)
     message = str(raised.value)
     assert 'Radeon GL (Unknown, OpenGL)' in message
     assert 'Radeon (IntegratedGPU, Vulkan)' in message and 'llvmpipe Vulkan (CPU, Vulkan)' in message

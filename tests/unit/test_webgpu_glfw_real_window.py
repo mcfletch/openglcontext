@@ -102,7 +102,7 @@ _OPEN_CHILD = """
 import sys
 import glfw
 from OpenGLContext.contextdefinition import ContextDefinition
-from OpenGLContext.renderapi.rhi import DeviceUnavailable
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.windowsystem import webgpuwindow
 from tests.unit.test_webgpu_window import StubContext
 

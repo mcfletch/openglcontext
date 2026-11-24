@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Optional
 
 from OpenGLContext import renderoptions
-from OpenGLContext.renderapi import rhi
+from OpenGLContext.render.device import DeviceUnavailable
 from OpenGLContext.renderapi.webgpu.device import _info, _wgpu
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ _POWER = ('high-performance', 'low-power')
 _ENVIRONMENT = threading.Lock()
 
 
-class NotPresentable(rhi.DeviceUnavailable):
+class NotPresentable(DeviceUnavailable):
     """The adapter chosen cannot present to the window's surface.
 
     ``adapter`` and ``presentable`` are descriptions; ``window`` names the window system, ``a window`` until the
