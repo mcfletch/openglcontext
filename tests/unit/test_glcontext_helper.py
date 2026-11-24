@@ -35,6 +35,8 @@ from OpenGL.GL import (
     glViewport,
 )
 
+from OpenGLContext import backends
+from OpenGLContext.render import immediate
 from OpenGLContext.testing import glcontext
 from OpenGLContext.testing.glcontext import (
     GLDescription,
@@ -558,6 +560,48 @@ class TestWhetherAWindowlessContextCanBeHad:
         monkeypatch.setattr(glcontext, 'offscreen_window', broken)
         with pytest.raises(TypeError, match='a defect'):
             glcontext.offscreen_unavailable('core')
+
+
+class TestPyOpenGLIsToldTheContext:
+    """A window system names each context it makes current to PyOpenGL, and the test windows do the same."""
+
+    def test_a_window_is_bound_as_it_opens_and_forgotten_as_it_closes(self, monkeypatch):
+        _require('core')
+        backend = backends.for_api('gl')
+        told = []
+        bind, forget = backend.bind_context, backend.forget_context
+
+        def bound(handle):
+            told.append(('bind', handle))
+            bind(handle)
+
+        def forgotten(handle):
+            told.append(('forget', handle))
+            forget(handle)
+
+        monkeypatch.setattr(backend, 'bind_context', bound)
+        monkeypatch.setattr(backend, 'forget_context', forgotten)
+        with hidden_window('told', size=(16, 16)):
+            handle = backend.context_key()
+            assert handle
+        assert told == [('bind', handle), ('forget', handle)]
+
+    def test_a_context_made_current_by_hand_is_bound(self, monkeypatch):
+        _require('core')
+        backend = backends.for_api('gl')
+        told = []
+        bind = backend.bind_context
+        with hidden_window('first', size=(16, 16)) as first, hidden_window('second', size=(16, 16)):
+            monkeypatch.setattr(backend, 'bind_context', lambda handle: (told.append(handle), bind(handle)))
+            glcontext.make_current(first)
+            assert told == [backend.context_key()]
+
+    def test_the_second_window_reports_the_gl_errors_of_its_own_context(self):
+        """GL_LIGHTING is an invalid enum in a core context; PyOpenGL says so in the window opened after another."""
+        _require('core')
+        for _ in range(3):
+            with hidden_window('core', size=(16, 16)):
+                assert immediate.compatibility_context() is False
 
 
 if __name__ == '__main__':
