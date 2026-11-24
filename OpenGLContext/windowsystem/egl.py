@@ -419,9 +419,33 @@ def closeDisplay(display: Any) -> bool:
     return True
 
 
+#: How many of the configs matching a request :func:`chooseConfig` reads before it picks one.
+_CANDIDATES = 64
+
+#: The configs' colour channel sizes, which a request for a width is a minimum of.
+_CHANNEL_SIZES = (EGL.EGL_RED_SIZE, EGL.EGL_GREEN_SIZE, EGL.EGL_BLUE_SIZE, EGL.EGL_ALPHA_SIZE)
+
+
+def _channelsAsWideAsAsked(display: Any, configs: Sequence[Any], attributes: Sequence[int]) -> Any:
+    """The first of ``configs`` whose colour channels are the widths ``attributes`` ask for, or the first.
+
+    EGL lists a config with wider channels before a narrower one, so a request for 8 bits is
+    answered first with a 10-bit config where the display has one, and bytes read from it are
+    rounded differently from the 8-bit buffer a window gives.
+    """
+    wanted = {token: int(value) for token, value in zip(attributes[::2], attributes[1::2], strict=False)
+              if token in _CHANNEL_SIZES and value > 0}
+    size = EGL.EGLint()
+    for config in configs:
+        if all(EGL.eglGetConfigAttrib(display, config, token, size) and size.value == width
+               for token, width in wanted.items()):
+            return config
+    return configs[0]
+
+
 def chooseConfig(display: Any, attributes: Sequence[int], asked: str = '',
                  api: str = 'gl') -> Any:
-    """The first EGL config on ``display`` matching ``attributes``.
+    """The EGL config on ``display`` matching ``attributes`` whose colour channels are the widths asked for.
 
     ``asked`` describes the request in the error raised where nothing matches,
     since the attribute list itself is a flat array of enum values and tells a
@@ -432,13 +456,13 @@ def chooseConfig(display: Any, attributes: Sequence[int], asked: str = '',
             raise EGLContextError('eglBindAPI(EGL_OPENGL_ES_API) failed; no OpenGL ES here')
     elif not EGL.eglBindAPI(EGL.EGL_OPENGL_API):
         raise EGLContextError('eglBindAPI(EGL_OPENGL_API) failed; no desktop GL here')
-    configs = (EGL.EGLConfig * 1)()
+    configs = (EGL.EGLConfig * _CANDIDATES)()
     found = (EGL.EGLint * 1)()
     if not EGL.eglChooseConfig(
-        display, _eglArray(attributes), configs, 1, found
+        display, _eglArray(attributes), configs, _CANDIDATES, found
     ) or not found[0]:
         raise EGLContextError('no EGL config matched the requested buffers %s' % (asked,))
-    return configs[0]
+    return _channelsAsWideAsAsked(display, configs[:found[0]], attributes)
 
 
 def createContext(display: Any, config: Any,

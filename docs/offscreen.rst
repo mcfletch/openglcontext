@@ -56,7 +56,10 @@ reaches for; ``releaseWindow()`` is the same call.
 
 The context renders into a pbuffer, which is a real default framebuffer.
 Passes that draw to framebuffer zero, read it back or take a screenshot work
-as they do on a window, with no offscreen-specific code.
+as they do on a window, with no offscreen-specific code.  Its colour channels
+are as wide as the definition asks, 8 bits by default: EGL lists a display's
+10-bit configs before its 8-bit ones for a request of 8, and the context takes
+the first config whose channels are the width asked.
 
 The context is made with the profile and version its definition names, as a
 window is (see :doc:`profiles`): a core program gets a forward-compatible core
