@@ -414,3 +414,60 @@ Every frame over 16.7 ms but a handful falls in one stretch of the walk, 200 to 
 stretch the median is 8.3 to 8.5 ms with `auto` and 9.2 to 9.8 ms with `all`, and the p99 is 21 to 26 ms in both. Draw time
 there is 5.6 ms of CPU, so the stretch is GPU-bound. The quietest pair (run 2) shows the modes equal in the stretch;
 the runs where `auto` is worse overlapped bursts of other work. Neither mode has a frame over 33 ms.
+
+
+## The river's reflection as a probe, on the render-API layers (2026-11-24)
+
+The `river-probe` branch (cut 2026-11-21 from the develop before the render-API restructuring) is ported onto the
+layered passes. Where the branch is documented: `docs/reflections.rst` (Probes), `docs/extensions/OGLC_hook.rst`
+(`reflectionProbe`), `docs/rendering-apis.rst` (per API).
+
+What each piece became:
+
+| Branch piece | Port |
+|---|---|
+| `loaders.hdr.save_hdr`, `save_hdr_bytes` | cherry-picked unchanged |
+| `passes.mirrorprobe` (faces, file, store, `equirect`, `box_direction`) | the branch's final module; no GL |
+| `PlanarReflector` `probe`, `probeCentre`, `probeExtent` | unchanged |
+| `passes.mirrorprobegl` (GL calls) | `passes.mirrorprobetextures`: the textures are made through `render.resources` as `RGBA16F`, bound on `REFLECTION_UNIT`; no API import |
+| `pbr.frag` probe lookup | as written, in the `PBR_PLANAR_REFLECTION` block; compiles as GLSL 330 and through the ES dialect |
+| uniforms set by `set_mirror_probe` in `mirrorprobegl` | `PBRShaderProgram.set_mirror_probe` beside `set_planar_reflection` |
+| `reflectionpass` per-draw probe | as on the branch, plus `mirrorsRead` and `readsMirror` for the planned-draw paths of `_flat.py` and `shapedraw.py`, and `_probe_applied` in `variantdraw.PASS_MEMOS` |
+| capture (`drawCubeFaces`, `requestMirrorProbe`, `mirrorprobecapture`) | `read_faces` reads each face with `TextureObject.read`; the rest as on the branch |
+| water tag `reflectionProbe*` | unchanged |
+| the intermediate commits (cube sampler of its own on unit 36) | dropped: the branch's last two commits replaced that design |
+
+Added in the port: `OPENGLCONTEXT_MIRROR_PROBES` (1 reads probes, 0 draws every mirror a view), and the unit's picture is
+tracked apart from the program's uniform memo (`MirrorProbePictures.current`), because the reflection unit is shared by
+every lit program while the memos are per program.
+
+The shapes of a run that read a probe are left to `Shape.Render` as the shapes that read a reflection are, so the shape-draw
+records do not batch a probed mirror with shapes that read none.
+
+Per API: GL and ES read probes (`tests/unit/test_mirror_probe_gl.py` passes on llvmpipe GL, llvmpipe ES and the Radeon 8060S
+through GLFW). WebGPU has no probe lookup: `mirrors.wgsl` and `pbr_lit.wgsl` read the atlas through a `MirrorState` table and a
+texture of group 3, one atlas for a plan, so a second picture per mirror needs a probe texture array and a `MirrorState` of
+two more vectors. A probed mirror is planned a view there and `WebGPUPass.note_mirror_probes` logs one warning. Open: the
+WebGPU lookup.
+
+Pixel parity with the branch: `oglc-view` captures of `tiles-fantasy-night-probe` at three poses along the river (1280 x 720,
+llvmpipe) differ from the branch's by 9, 1172 and 5 pixels of 921600 over 8; the 1172 are the animated mill wheel and its
+building. The probe water against the planar water of the same poses differs over 14000 to 53000 pixels, as on the branch
+(lighter, with the reflected sky as white patches where a ripple tilts the ray).
+
+Walk at 3840 x 2160 (`tools/walkthrough.py`, the day tileset, the offscreen EGL gate on the Radeon 8060S, each run under the bench
+lock after `quiet_run.sh`; other sessions' CPU work ran beside them, so a repeat of the same configuration moves by a few ms):
+
+| World | Engine | Reflection | fps | p50 ms | p99 ms | worst frame ms | frames over 33 ms | worst second |
+|---|---|---|---|---|---|---|---|---|
+| tiles-fantasy-night-probe | develop | planar (the tag's probe not read) | 45.3 | 17.8 | 53.3 | 286.7 | 2422 | 21 fps |
+| tiles-fantasy-night-probe | port, `OPENGLCONTEXT_MIRROR_PROBES=0` | planar | 42.9 | 19.0 | 56.4 | 209.8 | 2685 | 23 fps |
+| tiles-fantasy-night-probe | port | probe | 68.3 | 14.3 | 25.0 | 188.8 | 27 | 42 fps |
+| tiles-fantasy-city-night-probe | develop | planar | 59.2 | 14.2 | 45.8 | 679.3 | 1277 | 15 fps |
+| tiles-fantasy-city-night-probe | port, `OPENGLCONTEXT_MIRROR_PROBES=0` | planar | 49.5 | 15.9 | 51.5 | 718.0 | 2677 | 12 fps |
+| tiles-fantasy-city-night-probe | port | probe | 75.6 | 13.1 | 23.1 | 368.9 | 51 | 34 fps |
+
+The probe cuts the median by 2.9 to 4.7 ms and the p99 by 23 to 31 ms against the planar rows of the same build. The rows
+for develop and for the port with probes off are the same code path and differ by 2.4 ms (night) and 1.7 ms (city) in the
+median, which is the size of the run-to-run movement; the probe's difference is larger than that. Every walk still
+fails the 60 fps gate on its worst frames (tile arrivals, 190 to 370 ms), which the probe does not touch.
