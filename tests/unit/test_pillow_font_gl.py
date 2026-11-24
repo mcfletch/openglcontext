@@ -35,15 +35,15 @@ def test_the_text_is_its_materials_colour_with_soft_edges(gl_context):
 def test_a_texts_lines_are_one_draw(gl_context, monkeypatch, records):
     """Three lines of six vertices each reach the driver as one draw of eighteen, drawn
     from a shape record or by the node."""
-    backend_type = type(render_backend.current_gl())
-    real = backend_type.draw_arrays
+    backend = render_backend.current_gl()
+    real = backend.draw_arrays
     counts = []
 
-    def counting(self, topology, count, *rest, **named):
+    def counting(topology, count, *rest, **named):
         counts.append(count)
-        return real(self, topology, count, *rest, **named)
+        return real(topology, count, *rest, **named)
 
-    monkeypatch.setattr(backend_type, 'draw_arrays', counting)
+    monkeypatch.setattr(backend, 'draw_arrays', counting)
     drawn(text_shape(['one', 'two', 'three']), shapeRecords=records)
     assert 18 in counts
     assert 6 not in counts
