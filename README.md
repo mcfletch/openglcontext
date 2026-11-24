@@ -158,8 +158,11 @@ carries no environment, and a publisher that names one will not match.
   transmission, order-independent transparency, instancing, skinning, planar
   reflections, water, zones, levels of detail, terrain, vegetation, particles,
   Gaussian splats, volumes, text, the overlay UI and picking; the parity scenes
-  match desktop OpenGL to 1 of 255 for most. A frame costs less CPU time than
-  OpenGL's: 1.20 ms against 1.53 ms for 150 spheres. Run on Linux with RADV and
+  match desktop OpenGL to 1 of 255 for most. A frame of 150 spheres and a floor
+  costs 0.76 to 0.82 ms of CPU time without shadows against 0.65 ms for desktop
+  OpenGL, and 1.56 to 1.58 ms with a sun shadow against 0.86 to 0.88 ms. Water,
+  volumes and splats cost less on WebGPU. The extra pins `wgpu>=0.33,<0.34`,
+  `rendercanvas>=3.0.1,<4` and `glfw>=2.0,<3`. Run on Linux with RADV and
   lavapipe; the GLFW window path has run on Wayland with a Radeon and against
   wgpu's offscreen canvas, and Windows and macOS follow from wgpu's backends and
   have not been run. `docs/rendering-apis.rst`.
@@ -170,9 +173,9 @@ carries no environment, and a publisher that names one will not match.
   `docs/viewer.rst`.
 - Cheaper desktop OpenGL frames - per-frame uniforms are std140 blocks held in
   buffers, and what a shape draws with is kept on the shape until one of its
-  fields changes. CPU time of a frame on a Radeon 8060S fell by 2 to 3 times:
-  150 spheres 4.35 to 1.53 ms, 500 mixed shapes 15.72 to 5.34 ms, 1500 spheres
-  34.46 to 10.70 ms. A custom shader that includes the engine's
+  fields changes. A frame of 150 spheres and a floor with a still camera takes
+  0.65 ms of CPU time on a Radeon 8060S, with 0.18 ms of GPU wait after it. A
+  custom shader that includes the engine's
   `_tonemap_inc.glsl`, `_x3d_fog_inc.glsl` or `_clipplane_inc.glsl` reads
   blocks, not loose uniforms. `docs/renderapi.rst`.
 - Missing optional libraries say what to install: `api='webgpu'` without wgpu
@@ -217,16 +220,29 @@ carries no environment, and a publisher that names one will not match.
     `GLSLObject.bindAttributeLocations(program)` is
     `GLSLObject.attributeLocations()`. `GLSLShader.compile()` is
     `stage_source()`; `render.shading.compileProgram` compiles and links.
-  - The shadow-map and selection-buffer classes hold a `RenderTarget`, and their
-    `unbind`, `release`, `readyFramebuffer`, `texture` and `cleanup` methods are
-    removed, as are `PBRPass.batchers` and `BloomPass.previous`.
-  - Builds from the development branch that imported `OpenGLContext.renderapi.glcompat`,
-    `.shaders`, `.dialect`, `.depthprobe` or `.capabilities` find them in
-    `OpenGLContext.render.immediate`, `OpenGLContext.render.shading`,
-    `OpenGLContext.backends.gl.dialect` and `.gles.dialect`,
-    `OpenGLContext.render.depthprobe` and `OpenGLContext.render.capabilities`. `OpenGLContext.renderapi` keeps
-    `contexts`, the WebGPU device interface and its implementation. Development
-    builds also had `Context.renderPass()`, which is `drawingPass()`.
+  - The shadow-map classes hold `target`, a `RenderTarget`, where `fbo` held a
+    GL name, and `depth_texture` is a `TextureObject` whose GL name is `.id`
+    (`texture` still answers the name). The selection-buffer classes hold
+    `color_texture`, `id_texture` and `depth_renderbuffer` as objects of the
+    same kind, and their `fbo` is a read-only property. `BloomPass.previous` is
+    removed. `PBRPass.batchers` is inherited from `FlatPass`.
+  - `Texture.cleanup` is removed, as are `reset_capability_cache` in
+    `character.gpuskeleton` and `scenegraph.vegetation.gpucull`,
+    and `WRAP_MODES`, `MINIFICATION` and `MAGNIFICATION` of `scenegraph.sampler`.
+  - `JointPalette.used` is read-only. `ShaderBuffer.gl_usage()` and
+    `gl_target()` are `buffer_hint()` and `buffer_usage()`. `FLAT` of
+    `passes.volumepass` is in `passes.volumemath`.
+  - `mode.drawnFaces` is `mode.culledFaces`, a `CullMode` naming the faces
+    discarded, where `drawnFaces` named the faces kept. `winding.front_face`
+    returns a `FrontFace`, `multitexture.fixed_function_mode` a
+    `TextureFunction`, `texgen.fixed_function` a `TextureGeneration`,
+    `TextureBufferUniform.get_format` a `TextureFormat`, and
+    `particles.blend_factors` and `ParticleLook.blendMode` a `BlendState`.
+  - `IndexedPolygons.drawTransparent(primitive, mode)` takes a `Primitive`,
+    `geometryarrays.bind_named(arrays, vao)` takes the vertex array,
+    `instancedgl.upload_fog(fog)` and `apply_views(mode)` take no location
+    table, and `setup_instance_attribs(vao, buffer, ...)` takes the array and
+    buffer first.
 
 - Planar reflections - a material carrying a `PlanarReflector` is a mirror,
   drawn from a mirrored camera into a shared atlas under a per-frame budget;
