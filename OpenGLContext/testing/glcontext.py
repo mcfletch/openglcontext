@@ -1001,11 +1001,79 @@ def webgpu_device(prefer: str = 'software') -> Iterator[Any]:
         device.close()
 
 
-def api_unavailable(api: str, profile: str = 'core') -> str | None:
+_SOFTWARE_GL_REFUSAL: list[Optional[str]] = []
+
+
+def software_gl_unavailable() -> str | None:
+    """Why this machine will not give a desktop GL context on a CPU rasteriser, or ``None``.
+
+    Where the GL of the run is a CPU rasteriser already the answer is ``None``.  Where it is a GPU, a windowless
+    context is asked for with ``LIBGL_ALWAYS_SOFTWARE`` set, which only an EGL device can give: Windows and macOS
+    have no such device for desktop GL.  One probe for the process.
+    """
+    if not _SOFTWARE_GL_REFUSAL:
+        _SOFTWARE_GL_REFUSAL.append(_probe_software_gl())
+    return _SOFTWARE_GL_REFUSAL[0]
+
+
+def _probe_software_gl() -> str | None:
+    from OpenGLContext.testing.scenes import scene_environment  # noqa: PLC0415 scenes imports this module
+
+    found = describe_gl()
+    if found is None:
+        return 'no desktop GL context can be made here'
+    if found.software:
+        return None
+    try:
+        with scene_environment({'LIBGL_ALWAYS_SOFTWARE': '1'}), offscreen_window('probe software', profile='any'):
+            device = RenderCapabilities.detect(force=True)
+            renderer = GLDescription(device.vendor, device.renderer, device.version_text)
+    except GLUnavailable as err:
+        return 'desktop GL here is rasterised by a GPU (%s) and a CPU rasteriser is not on offer: %s' % (found.renderer, err)
+    if not renderer.software:
+        return 'desktop GL here is rasterised by a GPU (%s) and the windowless context is too (%s)' % (found.renderer, renderer.renderer)
+    return None
+
+
+def software_settings(api: str) -> tuple[dict[str, Any], dict[str, str]]:
+    """The definition fields and the environment that draw a scene of ``api`` on a CPU rasteriser.
+
+    Desktop GL needs none where the run's GL is a CPU rasteriser; on a GPU it is the EGL window system
+    on the software device (``LIBGL_ALWAYS_SOFTWARE``).  WebGPU is the software adapter, which
+    ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names so that it outranks the adapter a definition or the environment of the run asks for.
+    :func:`software_unavailable` says whether the machine has the device; any other ``api`` is a ``ValueError``.
+    """
+    if api == 'webgpu':
+        return {}, {'OPENGLCONTEXT_WEBGPU_ADAPTER': 'software'}
+    if api == 'gl':
+        found = describe_gl()
+        if found is not None and found.software:
+            return {}, {}
+        return {'windowsystem': 'egl'}, {'LIBGL_ALWAYS_SOFTWARE': '1'}
+    raise ValueError('there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,))
+
+
+def software_unavailable(api: str) -> str | None:
+    """Why this machine will not draw ``api`` on a CPU rasteriser, or ``None``.
+
+    The question :func:`software_settings` is the answer to: a desktop GL context on the software device of
+    an EGL display (:func:`software_gl_unavailable`), or a WebGPU device on the software adapter (:func:`webgpu_unavailable`).
+    """
+    if api == 'webgpu':
+        return webgpu_unavailable('software')
+    if api == 'gl':
+        return software_gl_unavailable()
+    return 'there is no CPU rasteriser setting for the %r API: desktop GL and WebGPU have one' % (api,)
+
+
+def api_unavailable(api: str, profile: str = 'core', *, software: bool = False) -> str | None:
     """Why this machine will not give a context of ``api``, or ``None``.
 
-    ``profile`` is asked about for desktop GL; an ES context has none.
+    ``profile`` is asked about for desktop GL; an ES context has none.  ``software`` asks about the context
+    a scene gets from ``scene_context(..., software=True)``, a CPU rasteriser (:func:`software_unavailable`).
     """
+    if software:
+        return software_unavailable(api) or api_unavailable(api, profile)
     if api == 'gles':
         return es_unavailable()
     if api == 'webgpu':

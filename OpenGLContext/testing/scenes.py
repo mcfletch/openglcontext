@@ -46,7 +46,8 @@ SCENE_ENVIRONMENT: Mapping[str, str] = {
 
 
 @contextlib.contextmanager
-def _environment(settings: Mapping[str, str]) -> Iterator[None]:
+def scene_environment(settings: Mapping[str, str]) -> Iterator[None]:
+    """``settings`` in the process's environment for the body, the old values put back afterwards."""
     from OpenGLContext import renderoptions
     before = {name: os.environ.get(name) for name in settings}
     os.environ.update(settings)
@@ -65,7 +66,7 @@ def _environment(settings: Mapping[str, str]) -> Iterator[None]:
 @contextlib.contextmanager
 def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
                   environment: Optional[Mapping[str, str]] = None,
-                  base: Any = None, **definition: Any) -> Iterator[Any]:
+                  base: Any = None, software: bool = False, **definition: Any) -> Iterator[Any]:
     """A context drawing a scene of ``children``, current until the block ends.
 
     ``children`` is a list of nodes, put in a new ``sceneGraph``, or a scene
@@ -75,13 +76,22 @@ def scene_context(children: Any, *, size: tuple[int, int] = (96, 96),
     :class:`~OpenGLContext.contextdefinition.ContextDefinition` fields.  A context of an API with
     window systems of its own opens that API's offscreen one unless ``windowsystem`` says otherwise.
     Raises :class:`~OpenGLContext.testing.glcontext.GLUnavailable` where no
-    core-profile context can be made here.
+    core-profile context can be made here, or no CPU rasteriser where ``software`` asks for one.
     """
     from OpenGLContext.render import api as render_api
-    from OpenGLContext.testing.glcontext import GLUnavailable, api_unavailable
+    from OpenGLContext.testing.glcontext import GLUnavailable, api_unavailable, software_settings, software_unavailable
     settings = dict(SCENE_ENVIRONMENT)
     settings.update(environment or {})
-    with _environment(settings):
+    if software:
+        api = str(definition.get('api', render_api.default_api()))
+        refused = software_unavailable(api)
+        if refused:
+            raise GLUnavailable(refused)
+        fields, wanted = software_settings(api)
+        for name, value in fields.items():
+            definition.setdefault(name, value)
+        settings.update(wanted)
+    with scene_environment(settings):
         refused = api_unavailable(
             str(definition.get('api', 'gl')),
             settings.get('OPENGLCONTEXT_PROFILE', 'core'))
