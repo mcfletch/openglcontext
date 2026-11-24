@@ -165,6 +165,59 @@ def test_a_shapes_dependencies_leave_out_the_storage_a_node_keeps_for_itself():
         assert sum(1 for each in watched if each is node) == 1
 
 
+# --- the generation, read from another thread ---------------------------------------
+
+def test_a_state_read_while_it_is_being_cleared_is_not_taken_for_current(monkeypatch):
+    """A table tagged with the generation read in the middle of a clear is made again after it
+
+    The writer may be a loader thread preempted anywhere in the clear. Whatever the render thread
+    read of the state and of the generation at that moment, a later read of the generation that
+    gives the same number has to mean the state is the one it read.
+    """
+    from vrml import cache
+
+    shape = _sphere()
+    shapestate.state_of(shape)
+    seen: list = []
+    clear = cache.CacheHolder.clear
+
+    def interleaved(self, signal=None, sender=None):
+        seen.append((shapestate.generation(), shapestate.state_of(shape)))
+        clear(self, signal, sender)
+
+    monkeypatch.setattr(cache.CacheHolder, 'clear', interleaved)
+    cache.CACHE.getHolder(shape, shapestate.STATE_KEY).clear()
+    monkeypatch.undo()
+    assert seen
+    read_generation, read_state = seen[0]
+    assert shapestate.generation() != read_generation or shapestate.state_of(shape) is read_state
+
+
+def test_a_generation_is_counted_under_a_lock(monkeypatch):
+    """Two threads moving the generation at once each move it: the increment is not left to the interpreter"""
+    import threading
+
+    class Counting:
+        def __init__(self):
+            self.held = 0
+            self.inner = threading.Lock()
+
+        def __enter__(self):
+            self.held += 1
+            return self.inner.__enter__()
+
+        def __exit__(self, *failure):
+            return self.inner.__exit__(*failure)
+
+    lock = Counting()
+    monkeypatch.setattr(shapestate, '_lock', lock)
+    before = shapestate.generation()
+    shapestate.touched()
+    shapestate.environment_changed()
+    assert lock.held == 2
+    assert shapestate.generation() == before + 2
+
+
 # --- what the environment decides -------------------------------------------------
 
 @pytest.fixture

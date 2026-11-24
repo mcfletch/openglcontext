@@ -14,6 +14,7 @@ nodes, and ``EXT_mesh_gpu_instancing`` all feed the same batcher.
 """
 from __future__ import annotations
 
+import logging
 import operator
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Optional
@@ -34,6 +35,8 @@ from OpenGLContext.scenegraph.geometryarrays import FLOAT_ROWS
 from OpenGLContext.scenegraph import coordinatedeform, drawproperties, rendermodes
 from OpenGLContext.scenegraph.physicalmaterial import appearance_alpha
 from OpenGLContext.scenegraph.texturemapping import texture_mapping
+
+log = logging.getLogger(__name__)
 
 __all__ = (
     'Batchers',
@@ -243,6 +246,27 @@ def geometry_texture_key(shape: Any) -> Optional[tuple]:
     return (id(geometry), tex_key, _pass_signature(appearance, geometry))
 
 
+#: The arrays of a mesh a content id is hashed from, in the order they are hashed.
+_CONTENT_ARRAYS = ('positions', 'normals', 'texcoords', 'tangents', 'colors', 'indices')
+
+#: The kinds of geometry whose ``instanceContentKey`` has raised, which are each reported once.
+_REPORTED_KEYS: set[type] = set()
+
+
+def _content_stamp(geometry: Any) -> tuple[Any, ...]:
+    """What a content id of ``geometry`` is made from: its deformation count, and the arrays themselves
+
+    Replacing an array, or writing a simulation's positions into it
+    (``deform_version``), changes the stamp, and the next key is hashed afresh. An array
+    edited in place by some other code is not seen.
+    """
+    return (getattr(geometry, 'deform_version', 0), *(getattr(geometry, name, None) for name in _CONTENT_ARRAYS))
+
+
+def _same_stamp(held: tuple[Any, ...], now: tuple[Any, ...]) -> bool:
+    return held[0] == now[0] and all(before is after for before, after in zip(held[1:], now[1:], strict=True))
+
+
 def _geometry_content_id(geometry: Any) -> Any:
     """A content signature for a mesh: two nodes with identical geometry get the
     same id, so distinct-but-identical geometry can batch (a sphere field of many
@@ -252,8 +276,10 @@ def _geometry_content_id(geometry: Any) -> Any:
 
     A geometry can supply a cheap explicit signature via ``instanceContentKey()``
     (e.g. Sphere -> ('Sphere', radius)); otherwise a mesh with vertex arrays is
-    hashed once and cached. A geometry with ``unique`` true has no signature: no
-    other node repeats it, so its arrays are not read to look for a copy.
+    hashed and the hash kept on the mesh with the stamp of what it was made from
+    (:func:`_content_stamp`), until an array is replaced or the mesh is deformed.
+    A geometry with ``unique`` true has no signature: no other node repeats it, so
+    its arrays are not read to look for a copy.
     """
     explicit = getattr(geometry, 'instanceContentKey', None)
     if callable(explicit):
@@ -261,27 +287,32 @@ def _geometry_content_id(geometry: Any) -> Any:
             key = explicit()
             if key is not None:
                 return key
-        except Exception:
-            pass
+        except Exception as err:  # noqa: BLE001 a geometry's own method; the shape batches by node instead
+            kind = type(geometry)
+            if kind not in _REPORTED_KEYS:
+                _REPORTED_KEYS.add(kind)
+                log.warning('%s.instanceContentKey raised %s: %s', kind.__name__, type(err).__name__, err)
     if getattr(geometry, 'unique', False):
         return None
+    stamp = _content_stamp(geometry)
     cached = getattr(geometry, '_instance_content_id', None)
     if cached is not None:
-        return cached
-    positions = getattr(geometry, 'positions', None)
-    if positions is None:
+        held = getattr(geometry, '_instance_content_stamp', None)
+        if held is None or _same_stamp(held, stamp):
+            return cached
+    if stamp[1] is None:
         return None
     import hashlib
     h = hashlib.blake2b(digest_size=16)
-    for name in ('positions', 'normals', 'texcoords', 'tangents', 'colors', 'indices'):
-        arr = getattr(geometry, name, None)
+    for name, arr in zip(_CONTENT_ARRAYS, stamp[1:], strict=True):
         if arr is not None:
             h.update(name.encode('ascii'))
             h.update(np.ascontiguousarray(arr).tobytes())
     cid = h.hexdigest()
     try:
         geometry._instance_content_id = cid
-    except Exception:
+        geometry._instance_content_stamp = stamp
+    except (AttributeError, TypeError):    # a geometry with __slots__ holds neither
         pass
     return cid
 

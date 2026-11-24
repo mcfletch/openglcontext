@@ -43,6 +43,54 @@ class TestContentKey:
         assert getattr(m, '_instance_content_id', None) is not None
 
 
+class TestContentKeyFollowsTheMesh:
+    """The content id is kept on the mesh and made again when the arrays it was hashed from are replaced or moved"""
+
+    def test_the_key_follows_every_input_it_is_made_from(self):
+        from OpenGLContext.testing.memo import check_memo_inputs
+        held = mesh(0)
+
+        def clone():
+            return PBRMesh(positions=held.positions.copy(), normals=held.normals.copy(),
+                           indices=held.indices.copy())
+
+        check_memo_inputs(lambda: geometry_content_key(FakeShape(held)), [
+            ('positions replaced', lambda: setattr(held, 'positions', np.array(
+                [(0, 0, 0), (2, 0, 0), (0, 3, 0)], 'f'))),
+            ('indices replaced', lambda: setattr(held, 'indices', np.array([2, 1, 0], 'u4'))),
+            ('normals replaced', lambda: setattr(held, 'normals', np.array([(0, 1, 0)] * 3, 'f'))),
+            ('positions written in place', lambda: held.set_vertices(
+                np.array([(0, 0, 0), (5, 0, 0), (0, 5, 0)], 'f'))),
+        ], fresh=lambda: geometry_content_key(FakeShape(clone())))
+
+    def test_a_key_that_nothing_changed_is_not_hashed_again(self, monkeypatch):
+        import hashlib
+        held = mesh(0)
+        geometry_content_key(FakeShape(held))
+        made = []
+        real = hashlib.blake2b
+        monkeypatch.setattr(hashlib, 'blake2b', lambda *a, **k: made.append(1) or real(*a, **k))
+        geometry_content_key(FakeShape(held))
+        assert not made
+
+
+class TestAContentKeyThatRaises:
+    def test_the_failure_is_logged_once_for_the_kind_of_geometry(self, caplog):
+        import logging
+
+        class Broken:
+            positions = None
+
+            def instanceContentKey(self):
+                raise RuntimeError('no signature today')
+
+        with caplog.at_level(logging.WARNING, logger='OpenGLContext.passes.instancing'):
+            for _ in range(3):
+                geometry_content_key(FakeShape(Broken()))
+        assert [record.getMessage() for record in caplog.records].count(
+            'Broken.instanceContentKey raised RuntimeError: no signature today') == 1
+
+
 class TestCollapseGrouping:
     def test_identical_distinct_nodes_collapse(self):
         m1, m2, m3 = mesh(0), mesh(0), mesh(0)   # distinct nodes, same content

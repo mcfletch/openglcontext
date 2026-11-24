@@ -286,8 +286,13 @@ the PBR pass: it keys on content, texture set and pass signature, and lets
 material factors vary. ``geometry_content_instance_key`` is used by the VRML97
 lit pass, which binds one material per group and so also splits on material
 identity. A geometry opts in by implementing ``instanceContentKey()``; without
-one, a mesh's vertex arrays are hashed once and cached on the node
-(``_geometry_content_id``). Hashing reads every array of the mesh on the render thread,
+one, a mesh's vertex arrays are hashed and the hash is cached on the node
+(``_geometry_content_id``) until an array is replaced or the mesh is deformed
+(``deform_version``). A key a shape's state holds is made again when a field of a
+node the shape reaches is set, so a mesh whose arrays are replaced after its
+shape was first drawn is regrouped by setting a field of the shape. A
+geometry whose ``instanceContentKey()`` raises is reported once and keyed by its node.
+Hashing reads every array of the mesh on the render thread,
 a few milliseconds for a mesh of a hundred thousand vertices, so a mesh that no other node
 repeats says so with ``PBRMesh(..., unique=True)`` and is keyed by its node instead.
 Streamed terrain tiles are meshes of that kind. Grouping is done by ``build_instance_groups``. The

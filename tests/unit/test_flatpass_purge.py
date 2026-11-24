@@ -126,3 +126,61 @@ class TestNodesOutsideTheScene:
         watcher.onChildAdd(elsewhere, elsewhere.children[0])
         watcher.onChildRemove(elsewhere, elsewhere.children[0])
         assert asked == []
+
+
+class TestAnswersKeptForAPath:
+    """What a pass or a record keeps for a path does not keep the path
+
+    A streamed world drops the paths of the tiles it unloads, and an answer
+    that holds its path holds the path's nodes and geometry until the record
+    that kept the answer is replaced.
+    """
+
+    def test_a_placed_matrix_goes_with_its_path(self, watched) -> None:
+        import numpy as np
+        watcher, scene, subtrees = watched
+        watcher._placings = None
+        path = paths_through(watcher, subtrees[0])[0]
+        matrix = np.identity(4)
+        placed = watcher.placedMatrix(path, matrix, (1.0, 2.0, 3.0))
+        assert watcher.placedMatrix(path, matrix, (1.0, 2.0, 3.0)) is placed
+        for each in paths_through(watcher, subtrees[0]):
+            each.invalidate()
+        watcher.purge()
+        gone = weakref.ref(path)
+        del path, each
+        gc.collect()
+        assert gone() is None
+        assert not watcher._placings
+
+    def test_the_scope_bits_of_a_path_go_with_it(self, watched) -> None:
+        from OpenGLContext.passes import lightscope
+        watcher, scene, subtrees = watched
+        masks = lightscope.ScopeMasks(((0, (scene,)),))
+        path = paths_through(watcher, subtrees[0])[0]
+        masks.mask(path)
+        for each in paths_through(watcher, subtrees[0]):
+            each.invalidate()
+        watcher.purge()
+        gone = weakref.ref(path)
+        del path, each
+        gc.collect()
+        assert gone() is None
+
+    def test_the_clip_planes_reaching_a_path_go_with_it(self, watched) -> None:
+        from OpenGLContext.passes import clipscope
+        from OpenGLContext.scenegraph import basenodes
+        from OpenGLContext.scenegraph.nodepath import NodePath
+        watcher, scene, subtrees = watched
+        plane = basenodes.ClipPlane(plane=(0.0, 1.0, 0.0, 0.0))
+        scene.children = [*scene.children, plane]
+        clipping = clipscope.ClipPlanes([NodePath([scene, plane])])
+        path = paths_through(watcher, subtrees[0])[0]
+        clipping.reaching(path)
+        for each in paths_through(watcher, subtrees[0]):
+            each.invalidate()
+        watcher.purge()
+        gone = weakref.ref(path)
+        del path, each
+        gc.collect()
+        assert gone() is None

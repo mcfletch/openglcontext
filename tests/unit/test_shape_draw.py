@@ -299,6 +299,72 @@ def test_draws_that_set_the_same_uniforms_hold_the_one_state():
     assert shapedraw.state_of(looks[0], fit, True) is not states[0]
 
 
+def test_the_states_that_are_kept_hold_no_node_of_the_scene():
+    """The table of states outlives every scene: a state holds the values it sets, not the nodes they were read from"""
+    import gc
+    import weakref
+
+    from OpenGLContext.passes.pbrpass import _ALPHA_MODES
+    from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+    from OpenGLContext.scenegraph.texturemapping import IDENTITY
+
+    material = PhysicalMaterial(baseColor=(0.5, 0.5, 0.5))
+    texture = ImageDataTexture()
+    appearance = basenodes.Appearance(material=material)
+    look = shapedraw.Look(material, appearance, IDENTITY, (0, True), 1.0, _ALPHA_MODES['OPAQUE'], 0.5, False, 0.0, 1.0,
+                          None, {'baseColor': texture}, ('a look no other test makes',))
+    state = shapedraw.state_of(look, shapedraw.Fit((), 0, None, False), False)
+    assert shapedraw.state_of(look, shapedraw.Fit((), 0, None, False), False) is state
+    held = [weakref.ref(node) for node in (material, appearance, texture)]
+    del look, material, appearance, texture
+    gc.collect()
+    assert [each() for each in held] == [None, None, None]
+
+
+def _drawn_with_texture(texture):
+    shape = basenodes.Shape(geometry=basenodes.Box(size=(0.8, 0.8, 0.8)), appearance=basenodes.Appearance(
+        material=PhysicalMaterial(baseColor=(1, 1, 1), baseTexture=texture)))
+    return shape, [basenodes.DirectionalLight(direction=(-0.4, -1, -0.5)), _placed(0, 0, -3, shape)]
+
+
+def test_a_draw_whose_texture_failed_to_load_is_settled():
+    """A texture whose url names nothing is not coming: the shape draws without the map, from a draw that is kept"""
+    import time
+
+    from vrml.x3d import loadsensor
+
+    from OpenGLContext.scenegraph.imagetexture import ImageTexture
+
+    texture = ImageTexture(url=['/nonexistent/directory/no-such-image.png'])
+    shape, scene = _drawn_with_texture(texture)
+    with scene_context(scene, size=(96, 96), instancing=False) as context:
+        deadline = time.monotonic() + 20
+        while loadsensor.load_state(texture) != loadsensor.FAILED:
+            assert time.monotonic() < deadline, 'the read did not finish'
+            time.sleep(0.01)
+        context.OnDraw(force=1)
+        held = context.cache.getData(shape, shapedraw.DRAW_KEY)
+        assert held.settled
+        context.OnDraw(force=1)
+        assert context.cache.getData(shape, shapedraw.DRAW_KEY) is held
+
+
+def test_a_draw_whose_texture_is_still_loading_is_made_again():
+    from vrml.x3d import loadsensor
+
+    from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+
+    texture = ImageDataTexture()
+    loadsensor.set_load_state(texture, loadsensor.LOADING)
+    shape, scene = _drawn_with_texture(texture)
+    with scene_context(scene, size=(96, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+        held = context.cache.getData(shape, shapedraw.DRAW_KEY)
+        assert not held.settled
+        context.OnDraw(force=1)
+        assert context.cache.getData(shape, shapedraw.DRAW_KEY) is not held
+
+
 def test_a_shape_that_draws_itself_is_set_up_from_its_record(monkeypatch):
     from OpenGLContext.passes import pbrpass
     labels = [_placed(index * 1.5 - 3, 0, -6, basenodes.Shape(

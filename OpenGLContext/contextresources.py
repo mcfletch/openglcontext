@@ -281,6 +281,16 @@ class ContextNames:
         self.collect(context)
         return held.by_context.setdefault(context, {})
 
+    def in_every_context(self, owner: Any) -> list[dict[Hashable, Any]]:
+        """``owner``'s entries in every context that has some, the current one or not
+
+        For a change to what the owner's entries were made from, which every
+        context's entries then have to answer. Nothing is made for a context
+        that has none, and no GL name is touched.
+        """
+        held: Optional[_Held] = getattr(owner, self.attribute, None)
+        return [] if held is None else list(held.by_context.values())
+
     def collect(self, context: Optional[ContextKey] = None) -> None:
         """Delete the names collected owners left in ``context``, which is current.
 

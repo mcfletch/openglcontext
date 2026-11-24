@@ -433,3 +433,18 @@ class TestAContextSayingItIsGoing:
                             lambda gone=None: told.append(gone))
         self._context(None).releaseContextResources(None)
         assert told == [None]
+
+
+class TestEntriesInEveryContext:
+    def test_an_owner_s_entries_are_listed_for_every_context_that_holds_some(self, monkeypatch):
+        current = {'context': 'first'}
+        monkeypatch.setattr(contextresources, 'context_key', lambda: current['context'])
+        kept = contextresources.ContextNames('_listed', lambda _name: None)
+        owner = _Owner()
+        assert kept.in_every_context(owner) == []
+        kept.entries(owner)['a'] = 1
+        current['context'] = 'second'
+        kept.entries(owner)['a'] = 2
+        current['context'] = 'third'
+        assert sorted(entries['a'] for entries in kept.in_every_context(owner)) == [1, 2]
+        assert kept.entries(owner) == {}          # asking made none for the third

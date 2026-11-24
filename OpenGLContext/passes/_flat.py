@@ -48,6 +48,7 @@ from OpenGLContext import lighting, renderoptions
 from OpenGLContext.passes import levelchoice, lightscope
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
+from OpenGLContext.passes.pathanswers import PathAnswers
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
@@ -280,6 +281,20 @@ RECORD_MEMOS = 6
 RECORD_MEMO_ROWS = 20000
 
 
+def _make_room( memos: dict[Any, Any], walk_of: Callable[[Any], Any], rows_of: Callable[[Any], int],
+                gathered: GatheredPaths, incoming: int ) -> None:
+    """Drop from ``memos``, oldest first, what a set of ``incoming`` records made from ``gathered`` has no room beside
+
+    Everything made from another walk goes, and then the oldest until fewer than :data:`RECORD_MEMOS` sets are
+    held and they and the incoming set hold at most :data:`RECORD_MEMO_ROWS` records.
+    """
+    for stale in [key for key, held in memos.items() if walk_of( held ) is not gathered]:
+        del memos[stale]
+    while memos and (len( memos ) >= RECORD_MEMOS
+                     or sum( rows_of( held ) for held in memos.values() ) + incoming > RECORD_MEMO_ROWS):
+        del memos[next( iter( memos ) )]
+
+
 class _Layout( NamedTuple ):
     """What a record set is made of other than its modelviews, kept for a frame that keeps the same paths of the same walk"""
 
@@ -417,11 +432,10 @@ class SGObserver( object ):
     #: The ``(N,4,4)`` array :meth:`_worldMatrices` fills each frame, kept so a
     #: frame allocates nothing for a scene whose size has not changed.
     _matrixBuffer: Optional[Any] = None
-    #: Each path whose geometry is drawn from an origin of its own, by
-    #: ``id`` of the path: (the path, its world matrix as the transform cache
-    #: handed it over, the origin, the matrix placing the geometry). The path
-    #: is held, so its ``id`` is not reused while the entry is kept.
-    _placings: Optional[dict[int, tuple[Any, Any, Any, Any]]] = None
+    #: Each path whose geometry is drawn from an origin of its own: (its world
+    #: matrix as the transform cache handed it over, the origin, the matrix
+    #: placing the geometry). An entry goes when its path is freed.
+    _placings: Optional[PathAnswers[tuple[Any, Any, Any]]] = None
     #: The frame being drawn, from :meth:`drawingFrame`; None between frames.
     frameState: Optional[FrameState] = None
     #: Which copies of each declared set this gather's frustum kept, by ``id``
@@ -586,6 +600,13 @@ class SGObserver( object ):
 
         Sent from whichever thread replaced them (an Inline's from the loader
         pool), so the walk waits for :meth:`walkPending` on the render thread.
+
+        The other handlers that change the path tables (:meth:`onChildAdd`,
+        :meth:`onChildRemove`, :meth:`onSwitchChange`, :meth:`onVisibleChange`)
+        run on the thread that set the field. A scene that is being drawn is
+        changed on the render thread, as the render queue and the physics
+        thread's updates do, and an Inline's read is the one loader that
+        changes it from another thread.
         """
         with self._pendingLock:
             self._pendingWalks.add( sender )
@@ -2341,11 +2362,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if memos is None:
             memos = self._recordMemo = {}
         memos.pop( inputs, None )
-        for stale in [key for key, held in memos.items() if held[0] is not gathered]:
-            del memos[stale]
-        while memos and (len( memos ) >= RECORD_MEMOS
-                         or sum( len( held[1] ) for held in memos.values() ) + len( records ) > RECORD_MEMO_ROWS):
-            del memos[next( iter( memos ) )]
+        _make_room( memos, lambda held: held[0], lambda held: len( held[1] ), gathered, len( records ) )
         memos[inputs] = (gathered, records, seen)
 
     def _keepLayout( self, layout: '_Layout' ) -> None:
@@ -2357,11 +2374,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if layouts is None:
             layouts = self._layoutMemo = {}
         layouts.pop( layout.inputs, None )
-        for stale in [key for key, held in layouts.items() if held.gathered is not layout.gathered]:
-            del layouts[stale]
-        while layouts and (len( layouts ) >= RECORD_MEMOS
-                           or sum( len( held.keep ) for held in layouts.values() ) + len( layout.keep ) > RECORD_MEMO_ROWS):
-            del layouts[next( iter( layouts ) )]
+        _make_room( layouts, lambda held: held.gathered, lambda held: len( held.keep ), layout.gathered, len( layout.keep ) )
         layouts[layout.inputs] = layout
 
     @contextlib.contextmanager
@@ -2562,17 +2575,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         placings = self._placings
         if placings is None:
-            placings = self._placings = {}
-        held = placings.get( id(path) )
-        if (held is not None and held[0] is path and held[1] is matrix
-                and numpy.array_equal( held[2], origin )):
-            return held[3]
+            placings = self._placings = PathAnswers()
+        held = placings.get( path )
+        if held is not None and held[0] is matrix and numpy.array_equal( held[1], origin ):
+            return held[2]
         moved = numpy.identity( 4 )
         moved[3, :3] = origin
         placed = moved @ asarray( matrix, 'd' )
-        if len( placings ) >= lightscope.ScopeMasks.KEPT_LIMIT:
-            placings.clear()
-        placings[id(path)] = (path, matrix, numpy.array( origin, 'd' ), placed)  # noqa: OGC131 the entry holds the path, so its id is not reused while kept
+        placings.set( path, (matrix, numpy.array( origin, 'd' ), placed) )
         return placed
 
     @staticmethod

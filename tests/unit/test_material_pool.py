@@ -390,3 +390,20 @@ def test_the_pool_is_switched_by_the_environment(monkeypatch):
     monkeypatch.setenv('OPENGLCONTEXT_MATERIAL_POOL', '0')
     assert renderoptions.env_flag('OPENGLCONTEXT_MATERIAL_POOL', True) is False
     assert pbrpass.MATERIAL_UBO_BINDING == 1
+
+
+def test_an_edit_that_stales_a_material_stales_its_record_and_block_in_every_context(monkeypatch):
+    """The context an edit is made in is not the only one that holds the material's record and block"""
+    current = {'context': 'first'}
+    monkeypatch.setattr(contextresources, 'context_key', lambda: current['context'])
+    material = PhysicalMaterial()
+    for context in ('first', 'second'):
+        current['context'] = context
+        materialpool.MATERIAL_SLOTS.entries(material)['slot'] = (context, (0, 0))
+        pbrpass._MATERIAL_BLOCKS.entries(material)['block'] = (context, (0, 0))
+    current['context'] = 'first'
+    PBRShaderProgram.invalidate_material_ubo(None, material)
+    for context in ('first', 'second'):
+        current['context'] = context
+        assert materialpool.MATERIAL_SLOTS.entries(material)['slot'] == (context, None)
+        assert pbrpass._MATERIAL_BLOCKS.entries(material)['block'] == (context, None)

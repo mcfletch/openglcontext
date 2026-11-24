@@ -21,6 +21,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.passes.pathanswers import PathAnswers
+
 __all__ = ['MAX_PLANES', 'ClipPlanes', 'clipped_by_pass', 'object_plane', 'world_plane']
 
 log = logging.getLogger(__name__)
@@ -77,14 +79,11 @@ class ClipPlanes:
     places; the planes themselves are read again each frame (:meth:`following`).
     """
 
-    #: How many paths' answers are kept before the record starts afresh.
-    KEPT_LIMIT = 50000
-
     def __init__(self, paths: Iterable[Sequence[Any]] = ()) -> None:
         self.paths: tuple[Any, ...] = tuple(path for path in paths if _enabled(path))
         self.ancestors = tuple(tuple(path[:-1]) for path in self.paths)
         self.world = np.zeros((len(self.paths), 4))
-        self._reaching: dict[int, tuple[Any, tuple[int, ...]]] = {}
+        self._reaching: PathAnswers[tuple[int, ...]] = PathAnswers()
         self._read()
 
     def __bool__(self) -> bool:
@@ -106,9 +105,9 @@ class ClipPlanes:
         """The planes that clip the node at the end of `path`, nearest group first"""
         if not self.paths:
             return ()
-        found = self._reaching.get(id(path))
-        if found is not None and found[0] is path:
-            return found[1]
+        found = self._reaching.get(path)
+        if found is not None:
+            return found
         reach = [(len(ancestors), index) for index, ancestors in enumerate(self.ancestors)
                  if len(path) > len(ancestors)
                  and all(path[step] is node for step, node in enumerate(ancestors))]
@@ -117,9 +116,7 @@ class ClipPlanes:
             log.warning('%d ClipPlanes reach %s; the nearest %d clip it',
                         len(reach), path[-1], MAX_PLANES)
         value = tuple(index for _depth, index in reach[:MAX_PLANES])
-        if len(self._reaching) >= self.KEPT_LIMIT:
-            self._reaching.clear()
-        self._reaching[id(path)] = (path, value)  # noqa: OGC131 the entry holds the path, so its id is not reused while kept
+        self._reaching.set(path, value)
         return value
 
     def object_planes(self, path: Sequence[Any], matrix: Any) -> np.ndarray:

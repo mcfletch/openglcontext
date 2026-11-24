@@ -16,6 +16,7 @@ not hold it, and draws. The material's own maps are set up again by the next sha
 from __future__ import annotations
 
 import functools
+import weakref
 from typing import Any, Optional
 
 from OpenGLContext.passes import selfdraw, shapedraw
@@ -31,10 +32,13 @@ class TextDraw(selfdraw.OwnDraw):
 
     ``look``, ``fit`` and ``state`` are those of the shape's record with the alpha mode blended and the
     page of coverage as the base colour map, so the uniforms they set are what drawing a page leaves.
+
+    The shape and its :class:`~OpenGLContext.passes.shapedraw.ShapeDraw` are held weakly: this draw is held by
+    that ``ShapeDraw``, which is held by the cache entry of the shape.
     """
 
-    __slots__ = ('atlas', 'data', 'drawn', 'em', 'fit', 'font', 'geometry', 'holder', 'lease', 'lines', 'look',
-                 'on_screen', 'shape', 'shape_draw', 'state', 'style')
+    __slots__ = ('_shape', '_shape_draw', 'atlas', 'data', 'drawn', 'em', 'fit', 'font', 'geometry', 'holder', 'lease',
+                 'lines', 'look', 'on_screen', 'state', 'style')
 
     attribute = 'program'
     phase = selfdraw.COVERAGE
@@ -42,8 +46,8 @@ class TextDraw(selfdraw.OwnDraw):
     def __init__(self, geometry: Any, shape: Any, shape_draw: Any, look: Any, fit: Any, state: Any,
                  data: Any, mode: Any) -> None:
         self.geometry = geometry
-        self.shape = shape
-        self.shape_draw = shape_draw
+        self._shape = weakref.ref(shape)
+        self._shape_draw = weakref.ref(shape_draw)
         self.look = look
         self.fit = fit
         self.state = state
@@ -59,6 +63,16 @@ class TextDraw(selfdraw.OwnDraw):
         self.font: Any = None
         self.lines: Any = None
         self.remade(data, mode)
+
+    @property
+    def shape(self) -> Any:
+        """The shape whose Text node this draws"""
+        return self._shape()
+
+    @property
+    def shape_draw(self) -> Any:
+        """The :class:`~OpenGLContext.passes.shapedraw.ShapeDraw` holding this draw"""
+        return self._shape_draw()
 
     def remade(self, data: Any, mode: Any) -> None:
         """Take the provider, font and lines a compile of the text made, and keep no layout of an earlier one"""
@@ -83,7 +97,7 @@ class TextDraw(selfdraw.OwnDraw):
             shader._draw_records, row, mode.projection, float(mode.getViewport()[3])))  # noqa: SLF001 the run's records
         if not drawn:
             return
-        shader.set_up_draw(self.shape_draw, self.look, self.fit, self.state, mode)
+        shader.set_up_draw(self._shape_draw(), self.look, self.fit, self.state, mode)
         shader.pipeline.set_cull(CullMode.NONE, front)
         for page in drawn:
             shader.bind_coverage_page(atlas.texture(page.page))

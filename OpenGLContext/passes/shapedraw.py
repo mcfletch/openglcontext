@@ -28,6 +28,7 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import numpy as np
+from vrml.x3d import loadsensor
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import materialpool, shapestate
@@ -110,13 +111,24 @@ class DrawState:
     """The uniforms a draw leaves set that are neither its material block nor its maps
 
     One is made for each distinct set of values, so two draws that leave the program
-    alike hold the same object and a pass compares them with ``is``.
+    alike hold the same object and a pass compares them with ``is``. The values are
+    copied from the :class:`Look`, which holds the scene's material, appearance and maps:
+    the states are kept in a table that outlives every scene.
     """
 
-    __slots__ = ('borrowing', 'look', 'sampled', 'vertex_colors')
+    __slots__ = ('alpha', 'alpha_code', 'borrowing', 'channel', 'cutoff', 'fill', 'impostor', 'lightmap', 'mapping',
+                 'sampled', 'transmission', 'vertex_colors')
 
     def __init__(self, look: Look, sampled: int, borrowing: bool, vertex_colors: bool) -> None:
-        self.look = look
+        self.mapping = look.mapping
+        self.impostor = look.impostor
+        self.alpha = look.alpha
+        self.alpha_code = look.alpha_code
+        self.cutoff = look.cutoff
+        self.channel = look.channel
+        self.transmission = look.transmission
+        self.lightmap = look.lightmap
+        self.fill = look.fill
         self.sampled = sampled
         self.borrowing = borrowing
         self.vertex_colors = vertex_colors
@@ -164,14 +176,15 @@ class ShapeDraw:
 
     ``look`` is None for a shape the pass draws through ``Shape.Render``. ``settled`` is False
     while something the draw needs has not arrived (a texture whose image is loading), which makes
-    the next read make the draw again.
+    the next read make the draw again. A texture whose urls could not be read is not waited for:
+    the shape is drawn without that map.
     """
 
-    __slots__ = ('_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes', 'needs',
-                 'own_maker', 'packed', 'radius', 'settled', 'ubo')
+    __slots__ = ('__weakref__', '_fit_last', '_fit_units', '_fits', '_own', '_pieces', 'environment', 'look', 'meshes',
+                 'needs', 'own_maker', 'packed', 'radius', 'settled', 'ubo')
 
     def __init__(self, look: Optional[Look], needs: frozenset[str], meshes: Optional[Callable[[int], Any]],
-                 radius: Optional[float], own_maker: Optional[Callable[[Any, 'ShapeDraw'], Any]] = None) -> None:
+                 radius: Optional[float], own_maker: Optional[Callable[[Any, Any, 'ShapeDraw'], Any]] = None) -> None:
         self.environment = shapestate.environment_stamp()
         self.look = look
         self.needs = needs
@@ -179,7 +192,9 @@ class ShapeDraw:
         self.meshes = meshes
         #: The local radius the level of detail is chosen by, None where the geometry has one level.
         self.radius = radius
-        #: ``make(mode, draw)`` answers the :class:`~OpenGLContext.passes.selfdraw.OwnDraw` of a geometry that draws itself, or None.
+        #: ``make(shape, mode, draw)`` answers the :class:`~OpenGLContext.passes.selfdraw.OwnDraw` of a geometry that
+        #: draws itself, or None. The shape is given at each call: the draw is held by the cache entry of its
+        #: shape, so a reference to the shape from here would keep the entry, and the shape, for as long as the context lives.
         self.own_maker = own_maker
         self._own: Any = _UNMADE
         self.settled = True
@@ -204,8 +219,8 @@ class ShapeDraw:
             found: Optional[Piece] = made
             return found
 
-    def own(self, mode: Any) -> Any:
-        """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw`, made the first time it is asked for; None where the geometry draws itself some other way
+    def own(self, mode: Any, shape: Any) -> Any:
+        """The geometry's :class:`~OpenGLContext.passes.selfdraw.OwnDraw` for ``shape``, made the first time it is asked for; None where the geometry draws itself some other way
 
         A maker that raises answers None for this call and is asked again at the next, so the shape is drawn
         through ``Shape.Render``, which meets the same error where the pass reports it.
@@ -216,7 +231,7 @@ class ShapeDraw:
                 self._own = None
             else:
                 try:
-                    self._own = maker(mode, self)
+                    self._own = maker(shape, mode, self)
                 except Exception:  # noqa: BLE001 Shape.Render draws the shape and reports what it raises
                     return None
         return self._own
@@ -369,7 +384,7 @@ def plan_run(owner: Any, shader: Any, singles: Sequence[Any], selection: Any, re
         look = draw.look
         assert look is not None
         if draw.meshes is None:
-            own = draw.own(owner)
+            own = draw.own(owner, singles[at][1][5])
             if own is not None:
                 variant = selection.variant_for_needs(draw.needs) if selection is not None else None
                 found[at] = Planned(draw, look, None, None, None, variant, negative[at], own)
@@ -515,7 +530,7 @@ class ShapeDrawMixin:
         look = Look(material, appearance, mapping, impostor, alpha, code, cutoff, channel, transmission, lightmap, fill,
                     dict(textures), key)
         maker = getattr(geometry, 'ownDraw', None) if meshes is None else None
-        return ShapeDraw(look, needs, meshes, radius, functools.partial(maker, shape) if maker is not None else None)
+        return ShapeDraw(look, needs, meshes, radius, maker)
 
     def make_fit(self, draw: ShapeDraw, mode: Any, waiting: bool, variant: Any = None) -> Any:
         """The :class:`Fit` of ``draw``'s look in the lit program ``variant``, or the one selected where that is None: its maps found and put on the program's units
@@ -539,7 +554,7 @@ class ShapeDrawMixin:
             tex = holder.cached(mode) if holder is not None else None
             if tex is not None and getattr(tex, 'texture', None):
                 found.append((channel, unit, tex))
-            elif holder is not None:
+            elif holder is not None and not _failed(holder):
                 draw.settled = False
         hosts = {channel for channel, _unit, _texture in found}
         for guest, host in pbrpass.PBR_SHARED_CHANNELS.items():
@@ -551,7 +566,7 @@ class ShapeDrawMixin:
             if tex is not None and getattr(tex, 'texture', None):
                 found.append((guest, shared, tex))
                 hosts.add(host)
-            else:
+            elif not _failed(holder):
                 draw.settled = False
         sampled = 0
         for channel, _unit, _texture in found:
@@ -589,20 +604,19 @@ class ShapeDrawMixin:
     def apply_draw_state(self, state: DrawState, tmode: str) -> None:
         """Set the uniforms ``state`` stands for, as a draw through ``Shape.Render`` leaves them"""
         from OpenGLContext.passes import pbrpass  # noqa: PLC0415 pbrpass imports this module
-        look = state.look
-        self.set_texture_mapping(look.mapping)
-        self.set_impostor(*look.impostor)
-        alpha, code, transmission = look.alpha, look.alpha_code, look.transmission
-        if look.channel:
+        self.set_texture_mapping(state.mapping)
+        self.set_impostor(*state.impostor)
+        alpha, code, transmission = state.alpha, state.alpha_code, state.transmission
+        if state.channel:
             if transmission > 0.0 and tmode == 'blend':
                 alpha, code, transmission = max(1.0 - transmission, pbrpass.GLASS_MIN_OPACITY), 2, 0.0
             elif tmode != 'full':
                 transmission = 0.0
-        self.set_fill_style(look.fill)
-        self.set_alpha(alpha, code, look.cutoff)
+        self.set_fill_style(state.fill)
+        self.set_alpha(alpha, code, state.cutoff)
         self.set_transmission(transmission)
-        if look.channel:
-            self.set_lightmap_strength(look.lightmap)
+        if state.channel:
+            self.set_lightmap_strength(state.lightmap)
         program = self.program
         self._set_uniform1i('materialTextures', state.sampled, program)
         self._set_uniform1i('brdfLUT', pbrpass.BORROWED_BRDF_UNIT if state.borrowing else pbrpass.IBL_UNITS['brdf'], program)
@@ -820,6 +834,11 @@ class ShapeDrawMixin:
             self._replay_vao = None
         for held in self._uniform_value_cache.values():
             held.pop('modelViewMatrix', None)
+
+
+def _failed(texture: Any) -> bool:
+    """Whether none of the urls of ``texture`` could be read, so no image is coming for the map it fills"""
+    return bool(loadsensor.load_state(texture) == loadsensor.FAILED)
 
 
 def _is_image_texture(holder: Any) -> bool:

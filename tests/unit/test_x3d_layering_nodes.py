@@ -111,6 +111,30 @@ def test_new_layers_are_walked_at_the_next_frame():
     assert [path[-1] for path in walked.paths.get(nodetypes.Rendering, ())] == [shape]
 
 
+def test_an_inline_read_on_a_worker_is_walked_by_the_render_thread():
+    """What the loader pool sets on an Inline reaches the path tables at the next frame, on the render thread"""
+    import threading  # noqa: PLC0415 kept with its use
+    from pydispatch import dispatcher  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.basenodes import sceneGraph  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.inline import Inline  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.switch import CHILDREN_CHANGE_SIGNAL  # noqa: PLC0415 kept with its use
+    from vrml.vrml97 import nodetypes  # noqa: PLC0415 kept with its use
+    inline = Inline(load=False)
+    walked = FlatPass(sceneGraph(children=[inline]), [])
+    shape = Shape(geometry=Box())
+
+    def read():
+        inline.inlined = (shape,)
+        dispatcher.send(signal=CHILDREN_CHANGE_SIGNAL, sender=inline)
+
+    worker = threading.Thread(target=read)
+    worker.start()
+    worker.join()
+    assert not walked.paths.get(nodetypes.Rendering)
+    walked.walkPending()
+    assert [path[-1] for path in walked.paths.get(nodetypes.Rendering, ())] == [shape]
+
+
 class TestThePassesTables:
     """What the pass keeps of the layers, made again as what it is made from changes"""
 

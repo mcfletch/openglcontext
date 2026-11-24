@@ -360,3 +360,65 @@ def test_a_still_frame_of_texts_makes_and_uploads_nothing():
     assert not (calls['glBufferData'] or calls['glGenBuffers'] or calls['glGenVertexArrays']
                 or calls['glTexSubImage2D'] or calls['glTexImage2D'])
     assert calls['glDrawArrays'] >= 30
+
+
+# -- lifetime ----------------------------------------------------------------------------
+
+def _streamed(kind):
+    """A shape of ``kind`` under a transform of its own: what a streamed world drops when it unloads a tile"""
+    if kind == 'mesh':
+        return basenodes.Shape(geometry=basenodes.Sphere(radius=0.4), appearance=_look((1, 1, 1)))
+    if kind == 'points':
+        return basenodes.Shape(geometry=_point_set(1), appearance=_look((1, 1, 1)))
+    if kind == 'lines':
+        return basenodes.Shape(geometry=_line_set(2, colours=True), appearance=_look((1, 1, 1)))
+    return basenodes.Shape(geometry=basenodes.Text(string=['tile'], fontStyle=basenodes.FontStyle(size=0.4)),
+                           appearance=_look((1, 1, 1)))
+
+
+@pytest.mark.parametrize('kind', ['mesh', 'points', 'lines', 'text'])
+def test_a_shape_that_draws_itself_is_freed_when_its_tile_leaves_the_scene(kind):
+    """The draw is data of a holder in the context's cache, which holds it for as long as its shape lives
+
+    A tile's shapes are not told they were removed: the tile is taken out of the scene and the cache entries of
+    everything under it have to go with the shapes.
+    """
+    import gc
+    import weakref
+
+    from vrml import cache
+
+    tile = _placed(0, 0, -3, _streamed(kind))
+    stays = _placed(1, 0, -3, _streamed('mesh'))
+    children = [tile, stays]
+    with scene_context(children, size=(96, 96), instancing=False) as context:
+        for _ in range(3):
+            context.OnDraw(force=1)
+        shape = tile.children[0]
+        held = shapedraw.draw_of(context, shape, lambda _shape: pytest.fail('the draw was not kept'))
+        assert (held.own_maker is not None) == (kind != 'mesh')
+        gone, key = weakref.ref(shape), id(shape)
+        context.sg.children.remove(tile)
+        children.clear()
+        del shape, held, tile
+        for _ in range(2):
+            context.OnDraw(force=1)
+        gc.collect()
+        assert gone() is None
+        assert key not in context.cache
+        assert key not in cache.CACHE
+
+
+def test_the_own_states_that_are_kept_hold_numbers_and_no_node_of_the_scene():
+    """The table of states outlives every scene, so a state's uniforms are values read from the nodes"""
+    from OpenGLContext.passes import selfdraw
+
+    def plain(value):
+        if isinstance(value, tuple):
+            return all(plain(each) for each in value)
+        return isinstance(value, (int, float, str))
+
+    with scene_context(_mixed(), size=(96, 96), instancing=False) as context:
+        context.OnDraw(force=1)
+    assert selfdraw._STATES  # noqa: SLF001 the table under test
+    assert all(plain(state.uniforms) for state in selfdraw._STATES.values())  # noqa: SLF001 as above

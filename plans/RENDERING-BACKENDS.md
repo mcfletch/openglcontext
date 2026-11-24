@@ -2295,3 +2295,37 @@ frames, `OnDraw` CPU time and the wait on `glFinish` or `on_submitted_work_done_
 Run medians (CPU ms, three rounds), engine GL, WebGPU Vulkan, WebGPU OpenGL backend: no shadows 1.59 1.69 1.58, 0.79 0.82 0.80, 0.93 0.91 0.91; sun shadow 3.87 4.53 4.33, 1.77 1.76 1.76, 2.08 2.15 2.40;
 3000 points, 200 lines, five texts 3.28 3.29 2.97, 1.08 1.10 1.08, 1.22 1.30 1.22; bloom 2.43 2.50 2.49, 1.14 1.18 1.13, 1.35 1.31 1.30. GPU wait medians in the order no shadows, shadows, extras, bloom: engine GL 0.41, 2.38, 1.03, 1.31; WebGPU Vulkan 0.16, 0.66, 0.19, 0.38; WebGPU OpenGL backend 0.17, 1.73, 0.41, 0.34. The OpenGL backend costs 13 to 22% more CPU than Vulkan; engine GL costs 2.0 to 3.0
 times Vulkan, so the difference between GL and WebGPU is in the passes and not the API under them.
+
+## Review of the GL pass caches and records (2026-11-24, branch `fix-passes`)
+
+An independent review of `passes/shapestate.py`, `shapedraw.py`, `selfdraw.py`, `textdraw.py`, `_flat.py`'s memos, `instancing.py`, the shadow and reflection modules and the material pool gave 16 findings. Each was checked against the code and a test written first.
+
+Fixed, with the test that holds it:
+
+- `ShapeDraw.own_maker` held its shape through a `functools.partial`, so a point set, line set or text under a dropped tile was never freed. The shape is now an argument of `ShapeDraw.own(mode, shape)`, and `TextDraw` holds its shape and `ShapeDraw` weakly (`test_self_draw.py::test_a_shape_that_draws_itself_is_freed_when_its_tile_leaves_the_scene`).
+- `shapestate._changes` was counted before a holder was cleared, so a thread preempted between the two let the render thread tag a stale state with the new number. It is counted after, under a lock (`test_shape_state.py`, the two tests under "the generation, read from another thread").
+- The spot and point depth-map reuse key held `id(light)` and `id(transform)` and none of the light's fields. A routed `location`, `direction` or `cutOffAngle` left the map frozen. The slot now records the light (weakly, by identity), the view and projection or the cube's position, near and far, and `_caster_version`, a count of the caster signatures taken, which replaces the signature in the directional memo and the depth grouping key. The directional path had no such hole: its key holds the light, the world direction, the camera and the bias (`test_shadow_caching.py`, `TestSpotMapFollowsTheLight`, `TestPointMapFollowsTheLight`, `test_a_caster_set_whose_signature_equals_an_earlier_one_rerenders`).
+- `_placings`, `ScopeMasks._masks` and `ClipPlanes._reaching` held every path until 50,000 entries and then cleared whole. `PathAnswers` holds each path weakly and drops the entry when the path is freed (`test_flatpass_purge.py::TestAnswersKeptForAPath`, `test_path_answers.py`).
+- `DrawState` held its `Look`, and with it the material, appearance and maps, in a table of 4,096 that outlives every scene. It copies the values it sets. `selfdraw._STATES` holds only numbers and was not changed (`test_shape_draw.py::test_the_states_that_are_kept_hold_no_node_of_the_scene`).
+- A draw whose texture's load state is `FAILED` is settled, and the shape draws without the map. A texture still loading keeps the draw unsettled (`test_shape_draw.py`, the two tests on a failed and a loading texture).
+- `_geometry_content_id` kept its hash on the mesh with no record of what it was made from. The hash is kept with the arrays and `deform_version` it was made from, and an `instanceContentKey` that raises is logged once for the kind of geometry (`test_instance_content_collapse.py`).
+- `reflection._watch_mirror_fields()` ran at import with receivers that were never disconnected. It runs from the first `mirror_generation()` call with weak receivers. The `environment_changed()` call on a mesh's own appearance is gone: the shape states that watch the mesh are made again by its signal, and no other shape's state is (`test_mirror_watch.py`).
+- `zonepass` marks held `id(scene)`, `id(prefilter)` and `id(probe)`. They hold the objects (`test_environment_light.py`).
+- `invalidate_material_ubo` and `materialpool.stale` marked the current context's entries only. `ContextNames.in_every_context` lists an owner's entries in every context (`test_material_pool.py`, `test_contextresources.py`).
+- `_keepRecords` and `_keepLayout` shared their eviction in `_make_room`.
+
+Checked and not changed:
+
+- The batch answer is kept under `(type(pass), collapse)` and `_instanceable` reads `geometry.skin_on_gpu`. That attribute belongs to the mesh and `_resolve_skin_path` settles it once, before the first answer is made, so a second pass of the same class reads the value the first settled. A per-pass key would not change the answer. Two passes with different skinning support still share one mesh state, which is a limit of a mesh being skinned one way in a process.
+- The path-table handlers run on the thread that set the field. The shipped loaders that run off the render thread deliver on it (`SceneLoader`, `LoadManager.poll_ready`, `BackgroundCompute.drain`), and an Inline's read sets `inlined` and sends the one signal the pass defers to the next frame (`walkPending`). The rule is stated in `docs/loading.rst` and on `FlatPass.onChildrenChange`; `test_x3d_layering_nodes.py::test_an_inline_read_on_a_worker_is_walked_by_the_render_thread` holds the deferral.
+
+Not done:
+
+- `_keepRecords` and `_keepLayout` evict every other view's memo for a set over `RECORD_MEMO_ROWS` (20,000 records), so a scene over that size alternating a main view with a shadow view keeps neither. A rule that keeps the sets of the last frame beyond the cap is a memory decision (a set of 100,000 records is tens of megabytes held for each view).
+- `ShapeState.batch` holds the content key it made until a field of a node the shape reaches is set, so a mesh whose arrays are replaced afterwards is regrouped when such a field is set (`docs/instancing.rst`). A mesh that signalled its deformation would clear every state that watches it each frame it deforms.
+- `shapestate._STATEFUL`, `_HAS_STATE` and `_SORTS_BY_STATE` hold classes strongly. They are read for every shape in a walk, where a `WeakKeyDictionary` lookup costs about three times a `dict` lookup, and the classes are the distinct types of a scene.
+- `ShapeDraw._fits` holds each variant it was asked for until the shape's state is cleared. A recompiled variant stays until then.
+- `PLAIN_SORT_KEY` keeps its two lists, which other shapes' keys hold in the same places and a comparison of two keys needs; the lists are never changed.
+- A shape state made while a field is set on another thread, between its construction and `watch()`, is not guarded. The two steps are in `state_of`.
+
+Frame cost against `9fd6ad9d` (llvmpipe, offscreen EGL, 320 by 180, median of three alternating runs of 200 frames, thread time of `OnDraw`): 150 spheres 8.18 and 8.02 ms, 500 spheres 20.54 and 20.45, points, lines and text 6.91 and 7.08, cascaded sun shadow 6.91 and 7.13, spot shadow 7.29 and 6.97. The spread between runs of one tree is 10 percent. Python calls per frame, which do not vary between runs: 1670 and 1670, 2591 and 2591, 2538 and 2539, 2431 and 2432.

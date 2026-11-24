@@ -20,6 +20,7 @@ state is made again on its next read.
 from __future__ import annotations
 
 import functools
+import threading
 from collections.abc import Callable, Hashable
 from typing import Any, Optional
 
@@ -36,7 +37,21 @@ STATE_KEY = 'shape.state'
 _environment = 0
 #: Moved when any held state is cleared and when the environment changes: equal
 #: values at two moments mean no answer a state holds has changed between them.
+#: Moved only through :func:`_moved`, after the change it counts has been made.
 _changes = 0
+_lock = threading.Lock()
+
+
+def _moved() -> None:
+    """Count a change that has been made
+
+    A reader takes the generation before it reads what a state holds, so a change counted before it is
+    made can be read as the state's last answer under the new number. The count is under a lock because
+    a loader thread and the render thread both move it, and ``+=`` on an integer is not one step on every build of Python.
+    """
+    global _changes
+    with _lock:
+        _changes += 1
 
 
 def environment_changed() -> None:
@@ -45,9 +60,9 @@ def environment_changed() -> None:
     For what the answers depend on and no field of a node says: the quality and
     lighting choices, the set of mirrors, the coordinates something deforms.
     """
-    global _environment, _changes
+    global _environment
     _environment += 1
-    _changes += 1
+    _moved()
 
 
 def environment_stamp() -> int:
@@ -67,14 +82,13 @@ class _Holder(cache.CacheHolder):
     """A holder that moves :func:`generation` as it is cleared or dropped"""
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
-        global _changes
-        _changes += 1
         super().clear(signal, sender)
+        _moved()
 
     def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
-        global _changes
-        _changes += 1
-        return super().__call__(signal, sender)
+        dropped = super().__call__(signal, sender)
+        _moved()
+        return dropped
 
 
 def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a pydispatch receiver
@@ -82,8 +96,7 @@ def touched(signal: Any = None, sender: Any = None) -> None:  # noqa: ARG001 a p
 
     A bounding volume's field, or a component written into a material's colour in place.
     """
-    global _changes
-    _changes += 1
+    _moved()
 
 
 def holder(client: Any, data: Any, key: Hashable) -> cache.CacheHolder:
@@ -287,7 +300,8 @@ def _sorts_by_view(appearance: Any) -> bool:
 BY_VIEW: Any = object()
 
 #: The sort key of every opaque shape that draws no texture of its own: the one object, so a run of
-#: records is known to be in order by a comparison of identities.
+#: records is known to be in order by a comparison of identities. Its lists are the type the keys of
+#: other shapes hold in those places, which a comparison of two keys needs, and are never changed.
 PLAIN_SORT_KEY: tuple[Any, ...] = (False, [], 0.0, [], None)
 
 _STATEFUL: dict[type, bool] = {}
@@ -388,6 +402,5 @@ def state_of(shape: Any) -> ShapeState:
     holder = _Holder(shape, made, STATE_KEY, cache.CACHE)
     watch(holder, shape)
     # A probe that answered differently from what was held is the state's own change.
-    global _changes
-    _changes += 1
+    _moved()
     return made
