@@ -52,7 +52,7 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.backend import GLFamilyBackend
 from OpenGLContext.render.capabilities import FEATURES, DriverReport, RenderCapabilities
 from OpenGLContext.render.device import (
-    BufferHint, BufferUsage, ColorOps, DeviceUnavailable, IndexFormat, LoadOp, PrimitiveTopology, SamplerDescription,
+    BufferHint, BufferUsage, ColorOps, DepthOps, DeviceUnavailable, IndexFormat, LoadOp, PrimitiveTopology, SamplerDescription,
     ShaderStage, TargetIncomplete, TextureDescription, TextureFormat, TextureTarget, TextureUsage,
     VertexAttribute, VertexFormat, VertexLayout,
 )
@@ -332,6 +332,17 @@ class ResourceConformance:
         assert buffer.id == 0
         buffer.delete()
 
+    def test_a_deleted_buffer_binds_no_buffer(self, conformance: ConformanceTarget) -> None:
+        family: Any = conformance.family()
+        api = family.resource_kit.api
+        buffer = family.create_buffer(BufferUsage.VERTEX, size=16)
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_ARRAY_BUFFER_BINDING)) == buffer.id
+        buffer.delete()
+        buffer.bind()
+        assert int(api.glGetIntegerv(api.GL_ARRAY_BUFFER_BINDING)) == 0
+        buffer.unbind()
+
     def test_deleting_by_name_ignores_zero_and_names_that_are_nothing(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
         family.delete_buffers([])
@@ -486,6 +497,14 @@ class ProgramConformance:
         assert program.uniform_location('absent') == -1
         assert family.uniform_location(program.id, 'absent') == -1
 
+    def test_a_block_member_has_the_byte_offset_the_driver_gave_it(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        fragment = ('#version 330 core\nlayout(std140) uniform Block { vec4 first; float second; };\n'
+                    'out vec4 colour;\nvoid main() { colour = first * second; }\n')
+        program = family.create_program(stage_description((ShaderStage.VERTEX, VERTEX), (ShaderStage.FRAGMENT, fragment)))
+        assert family.uniform_offsets(program.id, ['first', 'second', 'absent']) == {'first': 0, 'second': 16}
+        assert family.uniform_offsets(program.id, ['absent']) == {}
+
     def test_a_stage_the_compiler_refuses_names_the_stage_the_log_and_the_line(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
         broken = '#version 330 core\nout vec4 colour;\nvoid main() { colour = vec4(1.0) + ; }\n'
@@ -636,6 +655,15 @@ class TargetConformance:
         assert query.nanoseconds() >= 0
         family.delete_timer_queries([query])
 
+    def test_a_depth_attachment_is_cleared_and_read_back(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        color = family.create_texture(TextureDescription(4, 4, TextureFormat.RGBA8_UNORM, RENDERABLE))
+        depth = family.create_texture(TextureDescription(4, 4, TextureFormat.DEPTH24, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        target = family.create_target([TextureTarget(color)], TextureTarget(depth))
+        with target.begin([ColorOps()], DepthOps(clear=0.25)):
+            pass
+        assert np.allclose(target.read_depth(0, 0, 4, 4), 0.25, atol=1e-3)
+
     def test_a_clear_writes_the_bound_framebuffer(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
         scene = Scene(family)
@@ -714,6 +742,35 @@ class DrawConformance:
             family.multi_draw_arrays(PrimitiveTopology.TRIANGLE_LIST, [0, 0], [3, 3])
             scene.mesh.unbind()
         assert np.all(scene.draw(draw) == [255, 0, 0, 255])
+
+    def test_a_base_vertex_draws_where_the_context_has_it_and_raises_device_unavailable_where_not(
+            self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        scene = Scene(family)
+        shifted = family.create_buffer(BufferUsage.VERTEX, data=np.concatenate([np.zeros(2, np.float32), COVERING]))
+        indices = family.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+        mesh = family.create_mesh(PrimitiveTopology.TRIANGLE_LIST, [(shifted, POSITIONS)], 3, indices)
+        has = conformance.capabilities().has('base_vertex')
+
+        def draw() -> None:
+            mesh.bind()
+            try:
+                if has:
+                    family.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3, IndexFormat.UINT32, 0, 1, 1)
+                else:
+                    with pytest.raises(DeviceUnavailable):
+                        family.draw_elements(PrimitiveTopology.TRIANGLE_LIST, 3, IndexFormat.UINT32, 0, 1, 1)
+            finally:
+                mesh.unbind()
+        assert np.all(scene.draw(draw) == ([255, 0, 0, 255] if has else [0, 0, 0, 255]))
+
+    def test_a_mesh_draws_with_a_base_vertex_whether_or_not_the_context_has_the_call(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        scene = Scene(family)
+        shifted = family.create_buffer(BufferUsage.VERTEX, data=np.concatenate([np.zeros(2, np.float32), COVERING]))
+        indices = family.create_buffer(BufferUsage.INDEX, data=np.array([0, 1, 2], dtype=np.uint32))
+        mesh = family.create_mesh(PrimitiveTopology.TRIANGLE_LIST, [(shifted, POSITIONS)], 3, indices)
+        assert np.all(scene.draw(lambda: mesh.draw(base_vertex=1)) == [255, 0, 0, 255])
 
     def test_a_first_instance_draws_or_raises_device_unavailable(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()

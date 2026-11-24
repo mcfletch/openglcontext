@@ -174,6 +174,30 @@ class TestAFlawedCallDrivenBackendFails:
             run(conformance.DrawConformance, 'test_every_topology_but_patches_draws_or_raises_device_unavailable',
                 flawed(real, draw_arrays=draw_arrays))
 
+    def test_a_base_vertex_that_is_ignored(self, real):
+        family = real.backend
+
+        def draw_elements(topology, count, format=None, first_index=0, instances=1, base_vertex=0, first_instance=0):
+            family.draw_elements(topology, count, format, first_index, instances, 0, first_instance)
+        with pytest.raises(FAILS):
+            run(conformance.DrawConformance, 'test_a_base_vertex_draws_where_the_context_has_it_and_raises_device_unavailable_where_not',
+                flawed(real, draw_elements=draw_elements))
+
+    def test_block_offsets_that_are_all_zero(self, real):
+        with pytest.raises(FAILS):
+            run(conformance.ProgramConformance, 'test_a_block_member_has_the_byte_offset_the_driver_gave_it',
+                flawed(real, uniform_offsets=lambda program, names: {name: 0 for name in names}))
+
+    def test_a_depth_clear_that_clears_to_zero(self, real):
+        family = real.backend
+
+        def create_target(*args, **named):
+            target = family.create_target(*args, **named)
+            return Wrapping(target, read_depth=lambda *a, **k: target.read_depth(*a, **k) * 0)
+        with pytest.raises(FAILS):
+            run(conformance.TargetConformance, 'test_a_depth_attachment_is_cleared_and_read_back',
+                flawed(real, create_target=create_target))
+
     def test_a_readback_that_starts_at_the_top(self, real):
         family = real.backend
 
