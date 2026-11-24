@@ -3,7 +3,8 @@
 No window is made and no display is used: the GLFW module is replaced by an object that records what the window
 system asks of it, and the surface by an offscreen texture.  What this holds is the window system's own
 behaviour: the window it asks GLFW for, the sizes it draws at, the callbacks it binds, what its swap does.  The
-route through a real GLFW window and wgpu's surface for it has not been run on a display.
+route through a real GLFW window and wgpu's surface for it is ``test_webgpu_glfw_real_window.py``, which runs
+where a display and a presenting Vulkan driver are asked for.
 """
 
 import numpy as np
