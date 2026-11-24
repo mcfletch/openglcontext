@@ -310,7 +310,7 @@ through the current backend. A context made outside ``Context`` (the test
 fixtures ``gl_window``, ``es_window`` and ``hidden_window`` make them) names its
 API the same way, and a program that makes its own context calls
 ``render.backend.activate(backends.for_api('gles'))`` for an ES one, and closes the
-activation it returns when it destroys the context. A backend's kit that learns something
+activation it returns when it destroys the context. A backend's kit that reads something
 from a context, such as which entry points that context has or the uniform buffer offset
 alignment, keeps it in ``render.backend.memo(kit)``, a table of the calling thread's
 activation, so each context is asked once and two contexts of one API keep separate answers;
@@ -576,7 +576,7 @@ written. The ES backend's
 lines the dialect inserts. A shader that names something the device cannot do at
 all raises :class:`~OpenGLContext.render.shading.ShaderDialectError` naming it: ``gl_ViewportIndex`` has no ES
 form, and ``gl_ClipDistance`` on a device without ``clip_distance`` is refused
-before the driver sees it.
+before the driver receives it.
 
 Every program the engine makes goes through
 :func:`OpenGLContext.render.programs.create_program` (see `Programs`_ below).
@@ -707,18 +707,18 @@ the common ones. A ``DepthState``'s ``slope_bias`` and ``bias`` are ``glPolygonO
 
 A GL-family context keeps this state in the context. ``render.state.cache()`` answers the calling
 thread's context's ``StateCache``, made by its backend and owned by the context's activation. The cache
-remembers what the context has and issues a call for a field that differs, so ``apply(state)`` of a state
+keeps what the context has and issues a call for a field that differs, so ``apply(state)`` of a state
 already in force is a comparison and no call. The cache also takes one field at a time:
 ``set_cull``, ``set_front_face``, ``set_depth``, ``set_depth_test``, ``set_depth_write``, ``set_blend``,
 ``set_color_mask(mask, attachment)``, ``set_stencil``. ``scoped(state)`` applies a state for a block and
 applies the previous state after it, however the block ends; the previous state comes from what the cache
-remembers and costs no query, and a field it does not know is read from the context once.
+keeps and costs no query, and a field it holds no value for is read from the context once.
 The depth mask, depth function, blend function and stencil function that a switched-off feature keeps
 are put back by a scope as well.
 
 ``set_viewport``, ``set_scissor`` (a box, or None to switch the test off), ``scissor(x, y, w, h)`` (a scoped
 box) and ``set_blend_color`` are dynamic state: they are issued at every call and never skipped, because a window
-system changes the viewport on its own. The cache remembers the last viewport, the scissor test and the
+system changes the viewport on its own. The cache keeps the last viewport, the scissor test and the
 framebuffer bindings to answer a read without asking the driver; ``forget_framebuffers()`` drops them, and a frame
 does at its start. ``before_change`` is a hook the cache calls before the first call of a change,
 which the shader pass points at its draw queue so that queued draws are made in the state they were queued in.
@@ -726,7 +726,7 @@ which the shader pass points at its draw queue so that queued draws are made in 
 A pass applies ``FRAME_STATE`` after ``forget()`` at the start of a frame, so nothing an earlier frame or an
 application's own GL calls left behind is assumed. Code that changes pipeline state by calls of its own (a
 compatibility-profile draw, an application's raw GL) calls ``forget()`` afterwards. A thread that has no open
-activation of its own is given a cache of its own that remembers nothing and issues every call. The cache is that of the
+activation of its own is given a cache of its own that keeps nothing and issues every call. The cache is that of the
 GL context current on one thread: the upload thread enters an activation derived from its owner's, with a cache
 of its own.
 
@@ -930,7 +930,7 @@ texcoords=None)`` takes the vertices as arrays and loops inside the backend.
 polygons; its values are the numbers glTF and the ``polygonSides`` field of
 ``IndexedPolygons`` use. ``Face`` is the side a material applies to, and
 ``Shape`` keeps the side it culls while it draws the other in ``mode.culledFaces``, a ``CullMode``. The state verbs act on
-the context directly and are not remembered by the pipeline state cache: an attribute push
+the context directly and are not kept by the pipeline state cache: an attribute push
 restores state behind the cache, so the legacy paths that push set what they change
 through the verbs.
 
@@ -1088,7 +1088,7 @@ Shadow arrays: the depth array of the shadow maps (and the one of the point ligh
 leaves the view and comes back, so that a frame has 3 layers and then 4, uses the array it had, with the maps it still holds.  More layers or another resolution make a new array,
 and every map is drawn again.
 
-Texture memory: the pass knows the picture of a texture node by its shape and a 16 byte digest, and remakes the texture where either changes.  It holds no copy of the pixels, so
+Texture memory: the pass identifies the picture of a texture node by its shape and a 16 byte digest, and remakes the texture where either changes.  It holds no copy of the pixels, so
 the CPU memory of a scene's textures is the nodes' own.
 
 Present mode: ``WgpuSurface.configure`` sets the ``vsync`` flag with which wgpu-py picks the mode that was asked for (``fifo`` or ``mailbox`` with the flag set, ``immediate``, ``mailbox`` or
@@ -1427,7 +1427,7 @@ the rest pose and nothing is uploaded when the pose changes except the matrices:
 
 * A skinned shape drawn in the ``wireframe`` or ``point`` shading is posed too: those draws read the mesh as storage, and a second storage buffer holds each
   vertex's joints and weights (binding 35, 8 floats a vertex), so that ``vertex_wire_skinned_lines`` and ``vertex_wire_skinned_points`` pose each corner of a
-  triangle, decide the culling by the winding of the posed corners and turn the normal.
+  triangle, determine the culling by the winding of the posed corners and turn the normal.
 * A skinned ``InstancedShape`` is one instanced draw (``vertex_skinned_instanced``): each instance's record is the shape's block placed, with the shape's range of the
   palette.  Its shadow is drawn at each placement, by the shadow entry of a skinned caster, as is the shadow of a clipped or waved shape of placements.
 
@@ -1572,7 +1572,7 @@ and classified against every zone together (``FrameZones.refresh``, ``zonelayers
   its captures, for the camera of the frame (``zonelayers.hidden_nodes``, which ``zoneHiddenAt`` uses on GL).  The GL shadow pass leaves such a
   node out as well.
 
-``ZoneMirrors`` decides which mirrors draw a reflection for the camera (:ref:`webgpu-mirrors`).  A probe layer is not read in a frame drawn without the prefiltered probe.  An object that
+``ZoneMirrors`` determines which mirrors draw a reflection for the camera (:ref:`webgpu-mirrors`).  A probe layer is not read in a frame drawn without the prefiltered probe.  An object that
 crosses more zones than the shader holds keeps the zones nearest the camera, as on GL, chosen again when the camera moves 32 metres; The audio, reverb and gravity settings are not render settings.
 
 The 14 scenes of ``tests/unit/webgpu_zone_scenes.py`` (a zone dimming the environment of a rough and of a metal surface, a blended edge, a zone not
@@ -1634,7 +1634,7 @@ geometry's ``wave_time``, in the last two vectors of its state (``webgpustate.wa
 * The fragment stage tilts the normal by the ripple (``wave_ripple``, from ``waveRipple``: six trains in gusts, each fading as its wavelength falls from four
   pixels to two, measured by ``fwidth`` of the position in the sheet) along the sheet's own axes, before a normal map is read.
 * A shadow map moves water as the lit pass does (``shadow_waved_vertex``).  The caster's bounds are raised and lowered by the three trains' sum of
-  amplitudes (``webgpustate.wave_reach``) where the map is fitted, and where a map decides whether it sees the sheet.  The desktop shadow pass
+  amplitudes (``webgpustate.wave_reach``) where the map is fitted, and where a map determines whether the sheet is in its view.  The desktop shadow pass
   sets the wave of every caster as well.
 * Water is a mirror (``reflection.shape_reflector``), so it reflects the scene through the mirror machinery of :ref:`webgpu-mirrors`, and the
   environment probe where nothing was mirrored; a camera under the surface gets no reflection.  A draw of water is never part of an instanced group.
@@ -2310,8 +2310,8 @@ the first row of a face, which is GL's bottom row and WebGPU's top.
 
 Each shadow map, of any kind, draws the casters whose bounding boxes are in its view: a
 box is left out when all its corners are beyond one side of the map's frustum.  A caster
-off the screen still casts into the map of a light that sees it, and a cube face draws a
-caster only where that face sees it.  Instanced casters are drawn from the matrices of
+off the screen still casts into the map of a light that reaches it, and a cube face draws a
+caster only where that face reaches it.  Instanced casters are drawn from the matrices of
 those that are in view.  The near and far planes are not tested, since a map's depth range
 is fitted to its casters.
 
@@ -2323,7 +2323,7 @@ Shadow casters and the lights that cast
 The four shadow slots go to the lights that can light something in view.  A spot or point light
 whose ``effectiveRange`` (the distance at which its attenuated intensity falls under 1/255; a light with
 no attenuation has none) does not reach into the camera's frustum is passed over, and the slot goes to
-the next light, as ``shadowmixin`` decides it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
+the next light, as ``shadowmixin`` settles it for GL (``shadowmath.sphere_reaches_frustum``).  A directional
 light always casts.
 
 A ``IndexedLineSet`` and a ``PointSet`` cast shadows as the GL pass draws them into its depth maps: the

@@ -754,7 +754,7 @@ next pass inside out.
 Depth, blending, culling, colour writes and stencil are pipeline state
 (:ref:`pipeline-state`). ``render.state.cache().scoped(state)`` applies a
 ``PipelineState`` for a block and applies the previous one after it in a
-``finally``, from what the cache remembers and with no query of the context. A pass
+``finally``, from what the cache keeps and with no query of the context. A pass
 reaches the cache as ``self.pipeline``, and a geometry node through
 ``passes.instancing.set_cull_state(mode, enabled, front_face)``. A frame starts with
 ``self.pipeline.forget()`` and ``apply(FRAME_STATE)``, so nothing an earlier frame left
@@ -762,7 +762,7 @@ behind reaches it.
 
 A draw into a render target begins a pass on it (:ref:`render-targets`) and the pass
 puts the framebuffer binding and viewport back as it ends, from what the state cache
-remembers.
+keeps.
 
 ``passes.glstate`` holds the managers for the rest of what is not pipeline state, each of
 which sets the state on entry and restores what was there before in a ``finally``:
@@ -822,7 +822,7 @@ divide the work:
   (by profile and renderer) and caches the choice across frames.
 - ``framestate.py`` -- the state one frame shares among its stages, dropped
   when the frame ends (see above).
-- ``glstate.py`` -- context managers for the framebuffer binding, the program and
+- ``glstate.py`` - context managers for the framebuffer binding, the program and
   the scissor box, put back after a block (see :ref:`gl-state`).
 - ``disposal.py`` -- the chain that deletes a pass's GL objects (see
   :ref:`pass-resources`).

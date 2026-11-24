@@ -480,7 +480,7 @@ imported desktop OpenGL, as a run of the whole suite has. The desktop modules
 already imported are hidden from ``import`` statements while the test runs, and
 put back after it, so code that imports them where it uses them is refused. A
 module that bound desktop names when it was first imported keeps them, so the
-test sees imports made at a call and not those made at module level.
+test records imports made at a call and not those made at module level.
 
 .. code-block:: python
 

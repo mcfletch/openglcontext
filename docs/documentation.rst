@@ -365,12 +365,12 @@ Rendering
   profiles, which one a program gets, declaring the one it needs, and what
   each pass does differently.
 
-- :doc:`Choosing a Graphics API <rendering-apis>` -- desktop OpenGL, OpenGL ES
+- :doc:`Choosing a Graphics API <rendering-apis>` - desktop OpenGL, OpenGL ES
   and WebGPU: when to choose which, installing the ``webgpu`` extra, selecting
   the API with ``OPENGLCONTEXT_API``, ``ContextDefinition(api=)`` or ``--api``,
   what each API draws, measured frame times and the platforms it has been run on.
 
-- :doc:`Rendering APIs <renderapi>` -- the engineering reference: the ``api`` field (desktop OpenGL,
+- :doc:`Rendering APIs <renderapi>` - the engineering reference: the ``api`` field (desktop OpenGL,
   OpenGL ES 3 and WebGPU), the render package and the backends, the device
   description every pass asks what a driver can do, the shader dialect that
   rewrites GLSL 330 core for ES, the calls that desktop GL and ES spell
