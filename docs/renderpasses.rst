@@ -758,7 +758,10 @@ Depth, blending, culling, colour writes and stencil are pipeline state
 reaches the cache as ``self.pipeline``, and a geometry node through
 ``passes.instancing.set_cull_state(mode, enabled, front_face)``. A frame starts with
 ``self.pipeline.forget()`` and ``apply(FRAME_STATE)``, so nothing an earlier frame left
-behind reaches it.
+behind reaches it. The compatibility pass sets depth testing, culling and winding
+through the fixed-function verbs, which the cache does not see, so it calls ``forget()``
+as each view and each pick draw ends; the next background or layer draws from the
+context's own state.
 
 A draw into a render target begins a pass on it (:ref:`render-targets`) and the pass
 puts the framebuffer binding and viewport back as it ends, from what the state cache

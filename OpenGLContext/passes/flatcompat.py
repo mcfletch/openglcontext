@@ -153,6 +153,10 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
             self.resetMeshDrawState()
         finally:
             self.restoreLegacyLights()
+            # The verbs above set depth testing, culling and the face winding
+            # behind the pipeline state cache, which the next draw that goes
+            # through it (a background, a layer) compares against.
+            self.pipeline.forget()
             self._endView( frame )
 
     def legacyBackgroundRender( self, vp: Any, matrix: Any ) -> None:
@@ -312,10 +316,13 @@ class FlatPass( FixedProjectorsMixin, _flat.FlatPass ):
         Packs the id unshifted into RGB and toggles the fixed-function lighting
         state. Shared body in :func:`_flat._color_select_render`.
         """
-        _flat._color_select_render(
-            self, mode, toRender, events,
-            id_shift=0, read_alpha=False,
-            setup_fixed_function=True, require_pick_enabled=True, missed=missed)
+        try:
+            _flat._color_select_render(
+                self, mode, toRender, events,
+                id_shift=0, read_alpha=False,
+                setup_fixed_function=True, require_pick_enabled=True, missed=missed)
+        finally:
+            self.pipeline.forget()
 
     MAX_LIGHTS = -1
 

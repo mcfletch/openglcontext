@@ -19,6 +19,7 @@ from OpenGLContext.scenegraph.multitexture import MultiTexture
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.scenegraph.reflector import PlanarReflector
+from OpenGLContext.scenegraph.shaders import Shader
 from OpenGLContext.scenegraph.water.surface import WaterStyle
 from OpenGLContext.testing.memo import check_memo_inputs
 
@@ -139,6 +140,17 @@ class TestWhatAShapeNeedsBeyondItsMaterial:
 
     def test_a_node_that_is_not_a_shape_needs_none(self):
         assert shape_needs(object()) == frozenset()
+
+    def test_a_shape_drawn_by_a_shader_node_needs_none(self):
+        shape = basenodes.Shape(geometry=_mesh(), appearance=Shader())
+        assert appearance_needs(shape.drawnAppearance) == frozenset()
+        assert shape_needs(shape) == frozenset()
+
+    def test_a_shader_nodes_answer_is_kept_and_cleared_with_its_shape(self):
+        shape = basenodes.Shape(geometry=_mesh(), appearance=Shader())
+        shape_needs(shape)
+        shape.appearance = _appearance(clearcoat=1.0)
+        assert shape_needs(shape) == {'clearcoat'}
 
 
 class TestWhatAFrameAddsForEveryDraw:

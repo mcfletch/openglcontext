@@ -655,6 +655,9 @@ material and without GL:
      - the material has a ``VolumeScatterMaterialExtension`` or sets
        ``multiscatterColor``.
 
+A shape whose appearance brings a GLSL program of its own (a ``Shader`` node)
+is not drawn by the lit program and needs none of these parts.
+
 Iridescence, anisotropy, dispersion, diffuse transmission and the maps the
 program always reads are part of every program. ``zone-probes`` is in every
 program that the driver can have it in, because a program with it reads the

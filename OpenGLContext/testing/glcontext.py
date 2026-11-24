@@ -67,6 +67,30 @@ def _gl() -> Any:
     """The binding the desktop GL backend draws through."""
     return backends.binding('gl')
 
+
+def _bind_current(api: str = 'gl') -> None:
+    """Tell PyOpenGL that the context just made current is the one the thread draws through.
+
+    A window system does this as each of its contexts is made current
+    (``Context.bindContextResources``).  A test window is made current by the
+    toolkit alone, so without this PyOpenGL keeps reading errors the way the
+    previous context had them set up, and a GL error of the new context goes
+    unreported.
+    """
+    backend = backends.for_api(api)
+    handle = backend.context_key()
+    if handle is not None:
+        backend.bind_context(handle)
+
+
+def _retire_current(api: str = 'gl') -> None:
+    """Let go of what the engine and PyOpenGL hold for the context that is current, before it is destroyed."""
+    backend = backends.for_api(api)
+    handle = backend.context_key()
+    contextresources.context_lost()
+    if handle is not None:
+        backend.forget_context(handle)
+
 #: The profile names :func:`hidden_window` accepts. ``'core'`` is the profile
 #: the shader passes want; ``'compatibility'`` additionally has the
 #: fixed-function state (``GL_LIGHTING`` and friends) the legacy render arms
@@ -520,9 +544,10 @@ def _cgl_window(size: Sequence[int], profile: str, version: Sequence[int],
             target = CGL.OffscreenTarget(width, height, color_format=color_format)
             try:
                 with render_backend.use(backends.for_api('gl')):
+                    _bind_current()
                     yield OffscreenWindow(context, target, (width, height))
             finally:
-                contextresources.context_lost()
+                _retire_current()
                 target.release()
     except CGL.CGLError as err:
         raise GLUnavailable('no CGL %s context here: %s'
@@ -566,6 +591,7 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
     given_a_surface()
     try:
         with render_backend.use(backends.for_api(api)):
+            _bind_current(api)
             yield context
     finally:
         # Made current again first: the caches let go of whichever context is
@@ -578,7 +604,7 @@ def _egl_pbuffer(size: Sequence[int], profile: str, version: Sequence[int],
             context.make_current()
         except Exception:                      # pragma: no cover - a lost context
             pass
-        contextresources.context_lost()
+        _retire_current(api)
         context.release()
 
 
@@ -649,12 +675,13 @@ def offscreen_window(title: str = 'OpenGLContext test',
     given_a_surface()
     try:
         with render_backend.use(backends.for_api('gl')):
+            _bind_current()
             yield context
     finally:
         # Still current, so the engine's caches can let go of this context's GL
         # names.  A suite opens hundreds of these in one process, which is the
         # setting in which a driver hands the same address out again.
-        contextresources.context_lost()
+        _retire_current()
         context.release()
 
 
@@ -780,6 +807,8 @@ def _glfw_window(title: str, size: Sequence[int], profile: str,
                % (width, height, profile))
     given_a_surface()
     glfw.make_context_current(window)
+    with render_backend.use(backends.for_api('gl')):
+        _bind_current()
     if profile == 'compatibility':
         _check_compatibility(glfw, window)
     try:
@@ -797,7 +826,7 @@ def _glfw_window(title: str, size: Sequence[int], profile: str,
             glfw.make_context_current(window)
         except Exception:               # pragma: no cover - needs a lost window
             pass
-        contextresources.context_lost()
+        _retire_current()
         glfw.destroy_window(window)
 
 
@@ -808,12 +837,14 @@ def make_current(handle: Any) -> None:
     first must not be handed to the second -- said once rather than as a GLFW
     call in each test module, which is what stops those tests from being
     GLFW-only.  A windowless context of the platform's own carries the method;
-    anything else is a GLFW window handle.
+    anything else is a GLFW window handle.  PyOpenGL is told the context that
+    is now current, as a window system tells it.
     """
     if hasattr(handle, 'make_current'):
         handle.make_current()
-        return
-    _glfw().make_context_current(handle)
+    else:
+        _glfw().make_context_current(handle)
+    _bind_current(render_backend.current_gl().api)
 
 
 def release_current() -> None:

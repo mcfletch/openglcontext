@@ -245,6 +245,10 @@ carries no environment, and a publisher that names one will not match.
     `instancedgl.upload_fog(fog)` and `apply_views(mode)` take no location
     table, and `setup_instance_attribs(vao, buffer, ...)` takes the array and
     buffer first.
+  - The modules of `OpenGLContext.scenegraph` (including `scenegraph.shaders`
+    and `scenegraph.text`), `passes`, `debug`, `move` and `context` no longer
+    re-export OpenGL names. `from OpenGLContext.scenegraph.shaders import
+    glUseProgram` is `from OpenGL.GL import glUseProgram`.
 
 - Planar reflections - a material carrying a `PlanarReflector` is a mirror,
   drawn from a mirrored camera into a shared atlas under a per-frame budget;

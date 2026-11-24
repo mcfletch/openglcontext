@@ -276,6 +276,13 @@ on a window. macOS has no compatibility profile above GL 2.1, so the
 fixed-function render paths and ``gl_context_compat`` skip there, with that
 as the reason.
 
+Every window ``hidden_window`` makes names its context to PyOpenGL as it opens
+(``Backend.bind_context``) and retires it as it closes
+(``Backend.forget_context``), as a window system does for its own. PyOpenGL
+reads each context's GL errors through that context's debug callback, so a
+window that was not named would report none of its errors. ``make_current``
+names the context it switches to.
+
 .. _markers:
 
 Test markers

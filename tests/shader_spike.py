@@ -8,10 +8,7 @@ from OpenGL.GL import *
 from OpenGL.arrays import vbo
 from OpenGLContext.arrays import *
 from OpenGL.GL import shaders
-from OpenGLContext.scenegraph.shaders import (
-    glUseProgram, glGetAttribLocation, 
-    glVertexAttribPointer,ShaderBuffer,
-)
+from OpenGLContext.scenegraph.shaders import ShaderBuffer
 
 class TestContext( BaseContext ):
     """OpenGL 3.1 deprecates non-vertex-attribute drawing
