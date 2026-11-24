@@ -301,6 +301,11 @@ Lighting and shadows
      - milliseconds
      - 0 (none)
      - A GPU time the reflections aim to stay under.
+   * - ``OPENGLCONTEXT_MIRROR_PROBES``
+     - flag
+     - 1
+     - 0 draws every mirror a view of the scene whatever probe it names
+       (:ref:`mirror-probes`).
    * - ``OPENGLCONTEXT_ZONE_CAPTURE_FACES``
      - 1 to 6
      - 6

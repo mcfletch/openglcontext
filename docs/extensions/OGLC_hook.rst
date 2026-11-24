@@ -139,6 +139,22 @@ inside. See :doc:`../water`.
        reflection to be drawn; beyond it the water is flat and costs no scene
        draw. 0 sets no limit. A river written as segments of about 100 m has
        its reflection only near the viewer.
+   * - ``reflectionProbe``
+     - string
+     - none
+     - A file beside the document holding a probe of the water's
+       surroundings (``.hdr``, :ref:`mirror-probes`). The water reflects it
+       and the scene is not drawn again for it.
+   * - ``reflectionProbeCentre``
+     - 3 numbers
+     - 0, 0, 0
+     - The point the probe was captured from, in the primitive's own
+       coordinates.
+   * - ``reflectionProbeExtent``
+     - 3 numbers
+     - 0, 0, 0
+     - Half the size of the box the reflected ray is read from, in the
+       primitive's own coordinates; 0 reads the probe by direction alone.
 
 ``mirror``
 ----------

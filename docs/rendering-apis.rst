@@ -335,6 +335,10 @@ three. The table lists where the APIs differ.
      - reference
      - 21 parity scenes, pixel-identical on llvmpipe
      - parity scenes within 1 of 255 for most, listed in the engineering reference
+   * - Mirror probes (:ref:`mirror-probes`)
+     - yes
+     - yes
+     - drawn a view of the scene
    * - Movie textures and hardware video recording
      - yes
      - no
@@ -350,6 +354,9 @@ Limits that matter when choosing:
   the teapot, as filled surfaces.
 - OpenGL ES planar reflections draw one mirror view at a time, so a still scene
   with mirrors settles a few frames after it does on desktop OpenGL.
+- A mirror that names a probe of its surroundings reflects the probe on desktop
+  OpenGL and OpenGL ES. A WebGPU frame draws that mirror a view of the scene as
+  it does any mirror and logs one warning.
 - OpenGL ES cannot read the depth of the default framebuffer. A pick with no
   selection buffer reports depth 1.0, and a stencil read raises
   ``DeviceUnavailable``.

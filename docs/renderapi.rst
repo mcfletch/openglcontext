@@ -2083,6 +2083,9 @@ pass makes the draw records they read (``webgpumirrors.mirror_record``) and draw
   nothing and the scale stays at 1.  An exception drawing a mirror view is logged once and switches planar reflections off for the session
   (``LayerGuard``), as on GL.  ``ZoneMirrors`` is the planner's ``allowed`` (``FrameZones.mirror_allowed``).
 
+A mirror's probe (:ref:`mirror-probes`) is not read by the WebGPU pass: the planner's ``probes`` flag stays off, so a probed mirror is planned a view like any other, and
+``WebGPUPass.note_mirror_probes`` logs one warning the first frame such a mirror is in the scene.
+
 Water is a mirror whose plane is the sheet's mean level (:ref:`webgpu-water`).  A mirror seen in a drawing a capture makes (a generated texture, a zone probe) reflects the probe, as on GL, where the drawing is made with no planar reflection lookups
 (``generatedtextures``).
 
