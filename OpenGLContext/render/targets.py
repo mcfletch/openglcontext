@@ -68,8 +68,11 @@ class RenderPass(Protocol):
 
     target: RenderTarget
 
-    def __enter__(self) -> RenderPass: ...
-    def __exit__(self, *exc: Any) -> None: ...
+    def __enter__(self) -> RenderPass:
+        """This pass, already begun by :meth:`RenderTarget.begin`."""
+
+    def __exit__(self, *exc: Any) -> None:
+        """End the pass, whether the block raised or not."""
 
     def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
         """Map clip space to this rectangle of the target, in texels, origin at the lower left."""
@@ -208,7 +211,8 @@ class TimerQuery(Protocol):
     def begin(self) -> None:
         """Start timing; everything issued until :meth:`end` is measured."""
 
-    def end(self) -> None: ...
+    def end(self) -> None:
+        """Stop timing; the measurement is read once :meth:`ready` says it is there."""
 
     def ready(self) -> bool:
         """Whether :meth:`nanoseconds` answers without waiting for the GPU."""
@@ -218,23 +222,71 @@ class TimerQuery(Protocol):
 
 
 class TargetBackend(Protocol):
-    """What a GL-family backend makes targets, fences and timers with."""
+    """What a GL-family backend makes targets, fences and timers with.
+
+    Threading and context: every method runs on the thread that has the API's context current.  The framebuffer
+    bindings and the viewport a target's passes set and restore are kept in the state cache of the context's
+    activation (:func:`OpenGLContext.render.backend.current_state`); a thread with no activation of its own is given a
+    cache that remembers no framebuffer binding, so ``current_target`` there asks the API each time.
+
+    Errors: an attachment set the API cannot draw into raises :class:`~OpenGLContext.render.device.TargetIncomplete` at
+    the first pass or :meth:`RenderTarget.check`, with the API's status in ``status``.  A feature the API lacks raises
+    :class:`~OpenGLContext.render.device.DeviceUnavailable`.  Every other refusal is
+    :attr:`~OpenGLContext.render.backend.GLFamilyBackend.api_error`.
+
+    The caller guarantees the context is current and that the textures a target names belong to it.  The backend
+    guarantees a pass restores the framebuffer binding and viewport it found, however the block that holds it ends.
+    """
 
     def create_target(self, colors: Sequence[TextureTarget] = (), depth: Optional[TextureTarget] = None,
-                      label: str = '') -> RenderTarget: ...
+                      label: str = '') -> RenderTarget:
+        """A target of these attachments; no framebuffer is made until a pass begins on it, so a target of no attachments is made and fails at its first pass."""
 
-    def create_renderbuffer(self, width: int, height: int, format: TextureFormat, samples: int = 1) -> Renderbuffer: ...
-    def window_target(self) -> RenderTarget: ...
-    def adopt_target(self, framebuffer: int, width: int = 0, height: int = 0) -> RenderTarget: ...
-    def current_target(self) -> RenderTarget: ...
+    def create_renderbuffer(self, width: int, height: int, format: TextureFormat, samples: int = 1) -> Renderbuffer:
+        """Storage of ``format``, ``width`` by ``height`` texels and ``samples`` samples per texel, that a pass draws into and nothing samples.
+
+        Made at once.  Its ``delete`` frees it and a second call does nothing.
+        """
+
+    def window_target(self) -> RenderTarget:
+        """The current context's window as a target: its default framebuffer, made once for the context.
+
+        Its attachments are the platform's, so ``set_color`` and ``set_depth`` on it raise ``TypeError``.  Its
+        size is the window's viewport.
+        """
+
+    def adopt_target(self, framebuffer: int, width: int = 0, height: int = 0) -> RenderTarget:
+        """A target for the framebuffer of GL name ``framebuffer`` that another library made.
+
+        ``width`` and ``height`` are its size in texels, 0 where the caller does not know.  Deleting the target
+        leaves the framebuffer, and its attachments cannot be changed through the engine.
+        """
+
+    def current_target(self) -> RenderTarget:
+        """A target for the framebuffer bound to draw to now, whoever bound it; where a pass that draws into a target of its own puts the result back."""
 
     def clear(self, color: Optional[Sequence[float]] = None, depth: Optional[float] = None,
-              stencil: Optional[int] = None) -> None: ...
+              stencil: Optional[int] = None) -> None:
+        """Clear the bound framebuffer, within the scissor rectangle and past the write masks.
 
-    def create_fence(self) -> Fence: ...
-    def timer_queries_available(self) -> bool: ...
-    def create_timer_queries(self, count: int) -> list[TimerQuery]: ...
-    def delete_timer_queries(self, queries: Sequence[TimerQuery]) -> None: ...
+        ``color`` is RGBA in 0 to 1 and clears every colour buffer the framebuffer draws to; ``depth`` is in 0 to 1;
+        ``stencil`` is an integer.  What is None is left alone.  The clear values this sets stay in the context.
+        """
+
+    def create_fence(self) -> Fence:
+        """A fence at the end of the commands issued so far on the current context."""
+
+    def timer_queries_available(self) -> bool:
+        """Whether the current context measures GPU time: False on OpenGL ES, which has no elapsed-time query."""
+
+    def create_timer_queries(self, count: int) -> list[TimerQuery]:
+        """``count`` timer queries on the current context; :class:`~OpenGLContext.render.device.DeviceUnavailable` where :meth:`timer_queries_available` is False.
+
+        One query is timing at a time on a context.
+        """
+
+    def delete_timer_queries(self, queries: Sequence[TimerQuery]) -> None:
+        """Delete the queries :meth:`create_timer_queries` made; an empty sequence makes no call."""
 
 
 def _current() -> TargetBackend:

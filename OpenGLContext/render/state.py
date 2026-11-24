@@ -180,19 +180,30 @@ class StateCache(Protocol):
 
     def set_cull(self, cull: CullMode, front_face: Optional[FrontFace] = None) -> None:
         """Cull ``cull``, and wind ``front_face`` front where one is given."""
-    def set_depth(self, depth: Optional[DepthState]) -> None: ...
+
+    def set_depth(self, depth: Optional[DepthState]) -> None:
+        """Make ``depth`` the depth state: testing, writes, comparison and bias; None switches testing off, and with it writes and bias."""
+
     def set_depth_test(self, enabled: bool) -> None:
         """Switch depth testing on or off, leaving the depth mask, function and bias as they are."""
 
-    def set_depth_write(self, write: bool) -> None: ...
-    def set_blend(self, blend: Optional[BlendState]) -> None: ...
+    def set_depth_write(self, write: bool) -> None:
+        """Let draws write depth, or stop them, leaving the test, comparison and bias as they are."""
+
+    def set_blend(self, blend: Optional[BlendState]) -> None:
+        """Make ``blend`` the blend state; None switches blending off."""
+
     def set_color_mask(self, mask: ColorMask, attachment: Optional[int] = None) -> None:
         """Write ``mask`` on every attachment, or on ``attachment`` alone."""
 
-    def set_stencil(self, stencil: Optional[StencilState]) -> None: ...
+    def set_stencil(self, stencil: Optional[StencilState]) -> None:
+        """Make ``stencil`` the stencil state; None switches stencil testing off."""
 
-    def set_viewport(self, x: int, y: int, width: int, height: int) -> None: ...
-    def viewport(self) -> tuple[int, int, int, int]: ...
+    def set_viewport(self, x: int, y: int, width: int, height: int) -> None:
+        """Map clip space to this rectangle of the framebuffer, in pixels from the lower left.  The call is made every time."""
+
+    def viewport(self) -> tuple[int, int, int, int]:
+        """The ``(x, y, width, height)`` of the viewport, from what the cache kept or from the context where it kept none."""
     def set_scissor(self, box: Optional[Sequence[int]]) -> None:
         """Clip draws to ``(x, y, width, height)``, or switch the scissor test off for None."""
 
@@ -205,10 +216,17 @@ class StateCache(Protocol):
     def scissor(self, x: int, y: int, width: int, height: int) -> AbstractContextManager[None]:
         """Draws clipped to the rectangle for the block; the test and box put back after it."""
 
-    def set_blend_color(self, red: float, green: float, blue: float, alpha: float) -> None: ...
-    def blend_color(self) -> tuple[float, float, float, float]: ...
-    def set_line_width(self, width: float) -> None: ...
-    def set_front_face(self, front_face: FrontFace) -> None: ...
+    def set_blend_color(self, red: float, green: float, blue: float, alpha: float) -> None:
+        """Set the constant colour the constant blend factors read, RGBA in 0 to 1."""
+
+    def blend_color(self) -> tuple[float, float, float, float]:
+        """The constant blend colour, as RGBA."""
+
+    def set_line_width(self, width: float) -> None:
+        """Set the width of lines in pixels, as ``glLineWidth`` does; the call is made every time and a width the context refuses raises the API's error."""
+
+    def set_front_face(self, front_face: FrontFace) -> None:
+        """Wind ``front_face`` front, leaving the cull mode as it is."""
 
     #: The framebuffer the window is drawn into: 0 unless the toolkit gives the context one of its own.
     default_framebuffer: int

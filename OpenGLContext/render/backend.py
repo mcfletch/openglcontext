@@ -60,6 +60,13 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
     A WebGPU backend is not one; it makes a device (see :mod:`OpenGLContext.render.device`)
     and records commands through it.  :func:`current_gl` answers the current backend as one of
     these, or raises where it is not.
+
+    The resource, program, draw and target protocols hold the calls that make and use objects.  What is
+    declared here is the rest of what the render passes ask the current context.  Every method runs on the
+    thread that has the API's context current, and reads the capabilities of that context; where an API lacks
+    a feature a method answers ``False`` (a switch the caller can do without), does nothing (a state the draw
+    is correct without) or raises :class:`~OpenGLContext.render.device.DeviceUnavailable` (a call the caller
+    cannot do without), as each method says.  A call the API refuses raises :attr:`api_error`.
     """
 
     #: The exception class the API's binding raises for an error in a call (PyOpenGL's ``GLError``).
@@ -78,28 +85,102 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
 
     # -- calls made on the current context: see OpenGLContext.render.immediate
 
-    def compatibility_context(self) -> bool: ...
-    def depth_range(self, near: float, far: float) -> None: ...
-    def select_no_colour(self) -> None: ...
-    def draw_to_attachments(self, *attachments: int) -> None: ...
-    def read_buffer(self, target: int, offset: int, nbytes: int) -> bytes: ...
-    def read_pixels_rgb(self, x: int, y: int, width: int, height: int) -> np.ndarray: ...
-    def read_depth_pixel(self, x: int, y: int) -> float: ...
+    def compatibility_context(self) -> bool:
+        """Whether the current context has the fixed-function pipeline: a desktop compatibility profile.  Always False on OpenGL ES."""
+
+    def depth_range(self, near: float, far: float) -> None:
+        """Set the window-space range depth maps to, ``near`` and ``far`` in 0 to 1.  Desktop OpenGL takes doubles; OpenGL ES takes floats."""
+
+    def select_no_colour(self) -> None:
+        """Point the bound framebuffer's draw and read buffers at nothing, which a depth-only framebuffer needs to be complete."""
+
+    def draw_to_attachments(self, *attachments: int) -> None:
+        """Draw to exactly these colour attachments, by number, of the bound framebuffer; a number left out is not drawn to.
+
+        ``ValueError`` where none is given.
+        """
+
+    def read_buffer(self, target: int, offset: int, nbytes: int) -> bytes:
+        """``nbytes`` of the buffer bound to the binding's ``target`` from byte ``offset``, copied out.
+
+        The range is mapped for reading and copied, which waits for the GPU to finish writing it.  The caller issues
+        the memory barrier a compute shader's writes need first.  ``ValueError`` where the range leaves the buffer and
+        ``RuntimeError`` where the driver maps no memory for it.
+        """
+
+    def read_pixels_rgb(self, x: int, y: int, width: int, height: int) -> np.ndarray:
+        """The pixels of the bound read framebuffer's read buffer as a ``(height, width, 3)`` uint8 array, bottom row first; the alpha is dropped."""
+
+    def read_depth_pixel(self, x: int, y: int) -> float:
+        """The depth of one pixel of the bound framebuffer, in 0 to 1.
+
+        OpenGL ES cannot read a depth buffer: it answers 1.0, the far plane, and logs that once.  A framebuffer of the
+        engine's own reads its depth through :meth:`depth_probe`.
+        """
 
     def read_texture_rgba(
         self, texture: int, width: int, height: int, *, level: int = 0,
         target: Optional[int] = None, layer: Optional[int] = None, floats: bool = True,
-    ) -> np.ndarray: ...
+    ) -> np.ndarray:
+        """One level of the texture named ``texture`` as a ``(height, width, 4)`` array, read through a framebuffer of its own.
 
-    def polygon_mode(self, mode: Union[PolygonMode, int]) -> bool: ...
-    def disable_attachment_blend(self, attachment: int) -> bool: ...
-    def set_viewport_array(self, rectangles: np.ndarray) -> None: ...
-    def set_clip_distances(self, count: int, previous: int = 0) -> None: ...
-    def set_depth_clamp(self, enabled: bool) -> bool: ...
-    def set_patch_vertices(self, count: int) -> bool: ...
-    def set_program_point_size(self, enabled: bool) -> bool: ...
-    def set_seamless_cube_maps(self, enabled: bool) -> bool: ...
-    def set_srgb_framebuffer(self, enabled: bool) -> bool: ...
+        ``target`` is the binding's 2D texture target where it is None, a cube face (``GL_TEXTURE_CUBE_MAP_POSITIVE_X + n``),
+        or an array texture's with ``layer`` naming the layer.  ``floats`` answers float32 (the byte over 255 for an 8-bit
+        texture) and otherwise the storage type.  ``RuntimeError`` where the format cannot be drawn to, which is also what
+        cannot be read this way.  The read framebuffer binding is put back.
+        """
+
+    def polygon_mode(self, mode: Union[PolygonMode, int]) -> bool:
+        """Draw front and back faces as ``mode``, a :class:`~OpenGLContext.render.device.PolygonMode` or the binding's ``GL_FILL``, ``GL_LINE`` or ``GL_POINT``; whether it was done.
+
+        Desktop OpenGL always does it.  OpenGL ES draws filled surfaces only: it answers True for fill, and False for line
+        or point after logging once that surfaces stay filled.
+        """
+
+    def disable_attachment_blend(self, attachment: int) -> bool:
+        """Stop blending into colour attachment ``attachment`` and leave the others as they are; whether the device could.
+
+        Blending switched on again, by pipeline state or by the API's own call, is on for every attachment.  Desktop OpenGL
+        always can.  OpenGL ES below 3.2 has no per-attachment enable, answers False and leaves blending as it was.
+        """
+
+    def set_viewport_array(self, rectangles: np.ndarray) -> None:
+        """Make viewport ``i`` and scissor rectangle ``i`` the row ``i`` of ``rectangles``, an ``(n, 4)`` array of ``(x, y, width, height)`` in pixels.
+
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` where the context has no viewport arrays (desktop OpenGL before 4.1, and every
+        OpenGL ES context); test the ``max_viewports`` limit first.
+        """
+
+    def set_clip_distances(self, count: int, previous: int = 0) -> None:
+        """Enable clip distances 0 to ``count - 1`` and disable those from ``count`` to ``previous - 1``.
+
+        ``previous`` is how many the caller had enabled.  Desktop OpenGL always has them.  OpenGL ES has them through
+        ``EXT_clip_cull_distance`` and does nothing where that is missing.
+        """
+
+    def set_depth_clamp(self, enabled: bool) -> bool:
+        """Switch depth clamping on or off; False where the device has none (desktop OpenGL before 3.2 without ``ARB_depth_clamp``, OpenGL ES without ``EXT_depth_clamp``)."""
+
+    def set_patch_vertices(self, count: int) -> bool:
+        """Make patches of ``count`` vertices the input of the tessellation stages; False where the device has none.
+
+        Desktop OpenGL answers True, and OpenGL ES answers False below 3.2.
+        """
+
+    def set_program_point_size(self, enabled: bool) -> bool:
+        """Let the vertex shader's ``gl_PointSize`` set the size of a point, or stop it; always True.
+
+        OpenGL ES has no switch and always reads ``gl_PointSize``.
+        """
+
+    def set_seamless_cube_maps(self, enabled: bool) -> bool:
+        """Filter across the edges of a cube map's faces, or stop; True where cube maps are seamless afterwards.
+
+        OpenGL ES always filters across them and answers True.  A desktop context with the switch answers ``enabled``.
+        """
+
+    def set_srgb_framebuffer(self, enabled: bool) -> bool:
+        """Switch the conversion of written colour to sRGB for sRGB framebuffers on or off; False where the context has no switch."""
 
     # -- uniform blocks and loose uniforms: see OpenGLContext.render.uniforms
 
@@ -109,8 +190,18 @@ class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBacken
     def bind_uniform_blocks(self, program: int, registry: Any = None) -> None:
         """Point the blocks of ``program`` that ``registry`` (default the engine's) names at their binding points."""
 
-    def set_sampler_units(self, program: int, units: Mapping[str, int]) -> None: ...
-    def set_foreign(self, program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None: ...
+    def set_sampler_units(self, program: int, units: Mapping[str, int]) -> None:
+        """Give each sampler of ``program`` named in ``units`` its texture unit; a name the program has no uniform for is skipped.
+
+        The program in use is the same after the call.
+        """
+
+    def set_foreign(self, program: int, name: str, kind: str, value: Any, location: Optional[int] = None) -> None:
+        """Set the loose uniform ``name`` of GLSL type ``kind`` to ``value``, one element or an array of them, in the program in use.
+
+        ``program`` is where ``name`` is looked up, and ``location`` skips the lookup.  A name with no location does nothing.
+        """
+
     def foreign_setter(self, kind: str) -> Callable[..., None]:
         """A function ``set(location, value)`` for loose uniforms of the GLSL type ``kind``."""
 
