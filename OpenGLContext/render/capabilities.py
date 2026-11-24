@@ -287,7 +287,10 @@ class RenderCapabilities:
         desktop 3.3 baseline comes back, marked not detected and not
         kept, so a caller that asks early gets the real answer once a
         context exists.  The reading is the current backend's
-        (:func:`OpenGLContext.render.backend.current`).
+        (:func:`OpenGLContext.render.backend.current`).  A backend with no
+        driver report (WebGPU) raises
+        :class:`~OpenGLContext.render.device.DeviceUnavailable`, which is
+        not answered with a baseline.
         """
         active = backend if backend is not None else _active_backend()
         try:
@@ -299,7 +302,7 @@ class RenderCapabilities:
             cached = _DETECTED.get(key)
             if cached is not None:
                 return cached
-        caps = _query_driver(active)
+        caps = _query_driver(active, quiet=key is None)
         if caps.detected and key is not None:
             _announce_loss_once()
             _DETECTED[key] = caps
@@ -396,8 +399,12 @@ def _active_backend() -> Any:
     return _current_backend()
 
 
-def _query_driver(active: Any) -> RenderCapabilities:
-    """Read the current context through ``active``; the baseline where that cannot be done."""
+def _query_driver(active: Any, quiet: bool = False) -> RenderCapabilities:
+    """Read the current context through ``active``; the baseline where that cannot be done.
+
+    ``quiet`` is for a thread with no context, where the baseline is the ordinary answer and is
+    logged at debug level.  A :class:`~OpenGLContext.render.device.DeviceUnavailable` is raised.
+    """
     try:
         report = active.read_driver()
         caps = RenderCapabilities.from_strings(
@@ -412,5 +419,10 @@ def _query_driver(active: Any) -> RenderCapabilities:
         )
         return caps
     except Exception as err:  # noqa: BLE001 detection must not stop a frame; the baseline is the documented answer
-        log.warning('Capability detection failed (%s); using the desktop 3.3 baseline', err)
+        from OpenGLContext.render.device import DeviceUnavailable  # noqa: PLC0415 device imports this module
+
+        if isinstance(err, DeviceUnavailable):
+            raise
+        log.log(logging.DEBUG if quiet else logging.WARNING,
+                'Capability detection failed (%s); using the desktop 3.3 baseline', err)
         return RenderCapabilities.from_strings('3.3', limits={'max_texture_units': 16})
