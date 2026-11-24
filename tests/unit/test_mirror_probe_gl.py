@@ -128,3 +128,56 @@ def test_a_probe_is_uploaded_once_and_given_back_with_the_pass(render_scene, env
     assert pictures is not None and len(pictures) == 1
     renderpass.FLAT.disposeResources()
     assert renderpass.FLAT._mirror_probes is None
+
+
+# --- the textures a pass holds the probes in ----------------------------------
+
+def _unit_holds():
+    from OpenGLContext.passes.reflection import REFLECTION_UNIT
+    from OpenGLContext.render import resources
+    from OpenGLContext.render.device import TextureKind
+    resources.select_texture_unit(REFLECTION_UNIT)
+    try:
+        return resources.bound_texture(TextureKind.TEXTURE_2D)
+    finally:
+        resources.select_texture_unit(0)
+
+
+def test_a_probe_takes_the_reflection_unit_and_gives_it_back(gl_context):
+    from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures
+    mirrorprobe.PROBES.clear()
+    pictures = MirrorProbePictures()
+    try:
+        key = mirrorprobe.register(_faces())
+        assert _unit_holds() == 0
+        levels = pictures.bind(key)
+        assert levels == 4 and pictures.current == key and _unit_holds() != 0
+        assert pictures.bind(key) == levels
+        pictures.restore()
+        assert pictures.current is None and _unit_holds() == 0
+    finally:
+        pictures.release()
+        mirrorprobe.PROBES.clear()
+
+
+def test_a_probe_nothing_registered_is_not_bound(gl_context):
+    from OpenGLContext.passes.mirrorprobetextures import MirrorProbePictures
+    pictures = MirrorProbePictures()
+    assert pictures.bind('probe:nothing') is None
+    assert pictures.current is None and len(pictures) == 0
+
+
+def test_the_pictures_kept_are_the_most_recently_bound(gl_context, monkeypatch):
+    from OpenGLContext.passes import mirrorprobetextures
+    mirrorprobe.PROBES.clear()
+    monkeypatch.setattr(mirrorprobetextures, 'KEPT', 2)
+    pictures = mirrorprobetextures.MirrorProbePictures()
+    try:
+        keys = [mirrorprobe.register(_faces(4, others=(0.0, shade, 0.0))) for shade in (0.1, 0.2, 0.3)]
+        for key in keys:
+            pictures.bind(key)
+        assert len(pictures) == 2
+        assert pictures.current == keys[2]
+    finally:
+        pictures.release()
+        mirrorprobe.PROBES.clear()
