@@ -8,13 +8,16 @@ import threading
 
 import pytest
 
-from OpenGLContext import backends
+from OpenGLContext import backends, plugins
+from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import capabilities
 from OpenGLContext.render.capabilities import DriverReport, RenderCapabilities
 
 
 class FakeBackend:
+    drives_current_context = True
+
     def __init__(self, api='gl', key=7, version='4.6 Mesa', **limits):
         self.api = api
         self.key = key
@@ -302,16 +305,19 @@ class TestForApi:
 class TestForApiWhileABackendImports:
     def test_a_backend_that_asks_for_another_while_it_is_made_does_not_deadlock(self, monkeypatch):
         """A backend package that calls ``for_api`` or ``bindings`` as it imports holds the lock the call takes."""
-        monkeypatch.setattr(backends, '_BACKENDS', {})
+        monkeypatch.setattr(render_api, '_BACKENDS', {})
+        monkeypatch.setattr(plugins.RenderAPI, 'registry', list(plugins.RenderAPI.registry))
+        plugins.RenderAPI('outer', 'no.such.Backend')
+        plugins.RenderAPI('inner', 'no.such.Backend')
         made = []
 
-        def make(api):
-            if api == 'outer':
+        def make(plugin):
+            if plugin.name == 'outer':
                 backends.bindings()
                 made.append(backends.for_api('inner'))
-            return FakeBackend(api=api)
+            return FakeBackend(api=plugin.name)
 
-        monkeypatch.setattr(backends, '_make', make)
+        monkeypatch.setattr(render_api, '_make', make)
         answered = []
         thread = threading.Thread(target=lambda: answered.append(backends.for_api('outer')), daemon=True)
         thread.start()

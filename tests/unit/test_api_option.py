@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext import apioption, renderoptions
+from OpenGLContext.render import api as render_api
 from OpenGLContext.testing.gl_env import import_unconfigured
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.paths import tests_root
@@ -71,22 +72,22 @@ class TestDefinitionFields:
     def test_webgpu_in_a_window_presents_through_glfw(self):
         assert apioption.definition_fields('webgpu') == {'api': 'webgpu', 'windowsystem': 'glfw'}
 
-    def test_webgpu_with_no_window_names_the_api_only(self):
-        assert apioption.definition_fields('webgpu', windowed=False) == {'api': 'webgpu'}
+    def test_webgpu_with_no_window_names_its_offscreen_window_system(self):
+        assert apioption.definition_fields('webgpu', windowed=False) == {
+            'api': 'webgpu', 'windowsystem': 'webgpu'}
 
     def test_a_webgpu_window_resolves_to_the_glfw_presenting_window_system(self):
         from OpenGLContext.context import Context
 
-        fields = apioption.definition_fields('webgpu')
-        definition = Context.resolveDefinition(**fields)
-        assert (definition.api, definition.windowsystem) == ('webgpu', 'webgpu-glfw')
+        definition = Context.resolveDefinition(**apioption.definition_fields('webgpu'))
+        assert definition.api == 'webgpu'
+        assert Context.chooseWindowSystem(definition) == 'webgpu-glfw'
 
     def test_applying_an_api_sets_it_for_the_threads_with_no_context(self, monkeypatch):
         monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
         apioption.apply_api('gles')
         try:
-            assert renderoptions.env_choice(
-                'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl') == 'gles'
+            assert render_api.default_api() == 'gles'
         finally:
             monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
             renderoptions.reset_env_cache()
@@ -117,7 +118,7 @@ class TestTheViewerTakesIt:
     def test_a_webgpu_capture_is_drawn_with_no_window(self):
         options = view.parse_args(
             [MODEL, '--api', 'webgpu', '--size', '64x48', '--capture', 'x.png'])
-        assert options.window() == {'size': (64, 48), 'api': 'webgpu'}
+        assert options.window() == {'size': (64, 48), 'api': 'webgpu', 'windowsystem': 'webgpu'}
 
     @pytest.mark.usefixtures('api_unnamed')
     def test_without_the_option_the_window_is_what_it_was(self):
@@ -138,8 +139,7 @@ class TestTheViewerTakesIt:
         monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
         try:
             apply_render_env(view.parse_args([MODEL, '--api', 'gles']))
-            assert renderoptions.env_choice(
-                'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl') == 'gles'
+            assert render_api.default_api() == 'gles'
         finally:
             monkeypatch.delenv('OPENGLCONTEXT_API', raising=False)
             renderoptions.reset_env_cache()

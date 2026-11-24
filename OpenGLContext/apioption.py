@@ -21,7 +21,7 @@ import argparse
 from typing import Any, Optional
 
 from OpenGLContext import renderoptions
-from OpenGLContext.renderapi.contexts import APIS
+from OpenGLContext.render import api as render_api
 
 __all__ = ['add_api_argument', 'apply_api', 'definition_fields']
 
@@ -29,23 +29,24 @@ __all__ = ['add_api_argument', 'apply_api', 'definition_fields']
 def add_api_argument(parser: argparse.ArgumentParser) -> None:
     """Add ``--api`` to ``parser``.
 
-    The value lands in ``api`` as one of :data:`~OpenGLContext.renderapi.contexts.APIS`.
+    The value lands in ``api`` as one of :func:`~OpenGLContext.render.api.names`, the
+    registered APIs, which include any a distribution registers.
     Where the option is not given, ``api`` is the parser's own default for an
     option nobody passed (``None``, unless the parser sets ``argument_default``).
     """
+    choices = render_api.names()
     parser.add_argument(
-        '--api', choices=APIS, metavar='{%s}' % ','.join(APIS),
-        help='the graphics API to draw with: gl (desktop OpenGL), gles (OpenGL ES 3) '
-             'or webgpu (WebGPU through wgpu, installed with pip install '
-             'OpenGLContext[webgpu]). Default: $OPENGLCONTEXT_API, else gl')
+        '--api', choices=choices, metavar='{%s}' % ','.join(choices),
+        help='the graphics API to draw with: gl (desktop OpenGL), gles (OpenGL ES 3), '
+             'webgpu (WebGPU through wgpu, installed with pip install '
+             'OpenGLContext[webgpu]) or a registered one. Default: $OPENGLCONTEXT_API, else gl')
 
 
 def _named(api: Optional[str]) -> Optional[str]:
     """``api``, else the API ``OPENGLCONTEXT_API`` names, else ``None``."""
     if api:
         return api
-    return renderoptions.env_choice(
-        'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, '') or None
+    return render_api.environment_api() or None
 
 
 def apply_api(api: Optional[str]) -> None:
@@ -66,12 +67,16 @@ def definition_fields(api: Optional[str], *, windowed: bool = True) -> dict[str,
     where it names nothing. A WebGPU context draws offscreen unless the
     definition names ``glfw``, which opens the window system that presents into a
     GLFW window; ``windowed=False`` is for a program that writes a picture and
-    needs no window.
+    needs no window, and names the API's offscreen window system so that
+    ``OPENGLCONTEXT_BACKEND`` does not open one.
     """
     api = _named(api)
     if api is None:
         return {}
     fields: dict[str, Any] = {'api': api}
-    if api == 'webgpu' and windowed:
+    plugin = render_api.registration(api)
+    if windowed and plugin.window_system_for('glfw') != 'glfw':
         fields['windowsystem'] = 'glfw'
+    elif plugin.windowsystem:
+        fields['windowsystem'] = plugin.windowsystem
     return fields

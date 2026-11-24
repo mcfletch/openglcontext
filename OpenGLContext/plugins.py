@@ -6,13 +6,13 @@ here are the registries: :class:`Plugin` is the base, each subclass holds its
 own ``registry`` list, and instantiating one registers it.
 """
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from importlib import metadata
 from typing import Any, ClassVar
 
 __all__ = [
     'Adapter', 'Context', 'InteractiveContext', 'Loader', 'MovementMode',
-    'Node', 'Plugin', 'VRMLContext', 'ViewGestures', 'WindowSystem', 'discover',
+    'Node', 'Plugin', 'RenderAPI', 'VRMLContext', 'ViewGestures', 'WindowSystem', 'discover',
     'importByName', 'registered_modules',
 ]
 
@@ -147,6 +147,37 @@ class WindowSystem( Plugin ):
     """
     registry: ClassVar[list[Plugin]] = []
     type_key = 'windowsystem'
+
+class RenderAPI( Plugin ):
+    """A graphics API (gl, gles, webgpu, ...), by name
+
+    Names the dotted path of the API's ``Backend`` class
+    (:mod:`OpenGLContext.render.backend`), imported when a context asks for the
+    name.  The keyword arguments are what must be known without importing it:
+
+    install -- what to install where the backend's package will not import
+    compatibility -- whether the API has a fixed-function compatibility
+        profile; a context for one that has not settles on the core profile
+    windowsystem -- the window system an empty request opens for this API
+        where no GL toolkit serves it; ``''`` where the toolkits do
+    windowsystems -- the window system this API opens in place of a toolkit
+        the definition names, as ``{'glfw': 'webgpu-glfw'}``
+
+    A package outside the engine registers one through the
+    ``openglcontext.renderapis`` entry-point group, which names the backend
+    only, or by calling this class at import with the keywords as well.  See
+    :mod:`OpenGLContext.render.api`.
+    """
+    registry: ClassVar[list[Plugin]] = []
+    type_key = 'renderapi'
+    install = ''
+    compatibility = False
+    windowsystem = ''
+    windowsystems: Mapping[str, str] = {}
+
+    def window_system_for( self, name: str ) -> str:
+        """The window system this API opens where a definition names ``name``; ``name`` itself where it has no other"""
+        return self.windowsystems.get( name, name )
 
 class MovementMode( Plugin ):
     """A way of moving a camera (walk, fly, examine, ...), by name

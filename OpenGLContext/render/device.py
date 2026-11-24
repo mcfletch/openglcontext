@@ -33,7 +33,7 @@ import numpy as np
 from OpenGLContext.render.capabilities import RenderCapabilities
 
 __all__ = [
-    'ALL_LAYERS', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
+    'ALL_LAYERS', 'APIUnavailable', 'Attachment', 'BindGroup', 'BindingKind', 'BindingLayout', 'BlendFactor', 'BlendOperation', 'BlendState',
     'Buffer', 'BufferBinding', 'BufferHint', 'BufferUsage', 'ColorAttachment', 'ColorOps', 'CompareFunction',
     'ComputePassEncoder', 'CullMode', 'DepthAttachment', 'DepthOps', 'DepthState', 'Device', 'DeviceClosed',
     'DeviceUnavailable', 'FilterMode', 'Frame', 'FrontFace', 'IndexFormat', 'LoadOp',
@@ -47,7 +47,18 @@ __all__ = [
 ]
 
 
-class DeviceUnavailable(RuntimeError):
+class APIUnavailable(RuntimeError):
+    """A graphics API cannot be used on this machine.
+
+    The base of every error that says so: the API's binding or package will not
+    import (:class:`DeviceUnavailable`), no adapter or driver gives it a device
+    (:class:`DeviceUnavailable`), or no window system that is installed makes its
+    contexts (:class:`~OpenGLContext.windowsystem.WindowSystemUnavailable`).  A
+    program that prefers one API and accepts another catches this one class.
+    """
+
+
+class DeviceUnavailable(APIUnavailable):
     """No device of the kind asked for can be made on this machine."""
 
 

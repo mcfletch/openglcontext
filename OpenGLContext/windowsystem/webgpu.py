@@ -116,6 +116,7 @@ class WebGPUWindowSystem(WebGPUTargets, WindowSystem):
     """A device and a pair of render targets, with the frame read back on request."""
 
     name = 'webgpu'
+    apis = frozenset(['webgpu'])
     offscreen = True
     pollsEvents = False
     drawsWithGL: ClassVar[bool] = False

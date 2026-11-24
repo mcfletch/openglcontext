@@ -6,6 +6,7 @@ from vrml import node, field
 
 from OpenGLContext import renderoptions
 from OpenGLContext.audio import settings as audiosettings
+from OpenGLContext.render import api as render_api
 from OpenGLContext.physics import settings as physicssettings
 from OpenGLContext.passes import quality, shading as shadingmodes, tonemapping
 from OpenGLContext.passes.oit import default_enabled as _default_oit
@@ -51,11 +52,10 @@ def version_for_profile(profile: str) -> tuple[int, int]:
 def _get_default_api() -> str:
     """The graphics API a definition asks for: ``OPENGLCONTEXT_API``, else ``'gl'``.
 
-    One of :data:`~OpenGLContext.renderoptions.CHOICES` ``['api']``; see
-    :mod:`OpenGLContext.renderapi.contexts`.
+    One of :func:`~OpenGLContext.render.api.names`; see
+    :func:`~OpenGLContext.render.api.default_api`, the one reader of the variable.
     """
-    return renderoptions.env_choice_once(
-        'OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
+    return render_api.default_api()
 
 
 def _get_default_version() -> tuple[int, int]:
@@ -233,10 +233,15 @@ class ContextDefinition( node.Node ):
     # OpenGL profile selection - can be overridden by OPENGLCONTEXT_PROFILE env var
     # "core" requires GLFW or another backend that supports core profile contexts
     profile = field.newField( "profile", "SFString", 1, _get_default_profile )
-    # The graphics API the context is made for: 'gl' (desktop OpenGL) or 'gles'
-    # (OpenGL ES 3, shader path only). env: OPENGLCONTEXT_API. See
-    # OpenGLContext.renderapi.contexts.
+    # The graphics API the context is made for, by the name it is registered
+    # under: 'gl' (desktop OpenGL), 'gles' (OpenGL ES 3, shader path only),
+    # 'webgpu', or one a package registers. env: OPENGLCONTEXT_API. See
+    # OpenGLContext.render.api and OpenGLContext.renderapi.contexts.
     api = field.newField( "api", "SFString", 1, _get_default_api )
+    # The APIs to try, in order, where `api` cannot run on this machine: a
+    # context prefers `api` and accepts these. Empty requires `api`. See
+    # OpenGLContext.render.device.APIUnavailable.
+    apiFallback = field.newField( "apiFallback", "MFString", 1, list )
     # The WebGPU adapter an api='webgpu' context draws on: 'software' or 'hardware',
     # a backend ('vulkan', 'opengl', 'metal', 'd3d12') or a part of a device name,
     # joined by ':' as in 'hardware:vulkan'. Empty takes the first hardware adapter.

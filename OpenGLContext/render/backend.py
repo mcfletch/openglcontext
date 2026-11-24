@@ -19,16 +19,15 @@ binding that context draws with.  With no activation open in the process the ans
 """
 from __future__ import annotations
 
-import importlib
 import threading
 import weakref
-from collections.abc import Iterator, Mapping
+from collections.abc import Hashable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, Callable, Optional, Protocol, Union
 
 import numpy as np
 
-from OpenGLContext import renderoptions
+from OpenGLContext.render.api import default_api, for_api
 from OpenGLContext.render.capabilities import DriverReport
 from OpenGLContext.render.depthprobe import DepthProbe
 from OpenGLContext.render.draws import DrawBackend
@@ -43,8 +42,13 @@ __all__ = ['Activation', 'Backend', 'GLFamilyBackend', 'activate', 'current', 'c
 class Backend(Protocol):
     """One graphics API's backend: its name, and what its current context reports about itself."""
 
-    #: ``'gl'``, ``'gles'`` or ``'webgpu'``.
+    #: The name the API is registered under (``'gl'``, ``'gles'``, ``'webgpu'``; see :mod:`OpenGLContext.render.api`).
     api: str
+
+    #: True where the API draws through calls on the context current on the calling thread, as
+    #: OpenGL and OpenGL ES do: the context has a key, a driver report and a pipeline state cache,
+    #: and the engine's own passes draw it.  False where it draws through a device the context owns.
+    drives_current_context: bool
 
     def context_key(self) -> Any:
         """A hashable name for the API context that is current on this thread, or None where there is none."""
@@ -52,6 +56,22 @@ class Backend(Protocol):
     def read_driver(self) -> DriverReport:
         """What the current context reports about itself; raises where no context is current."""
 
+    def bind_context(self, handle: Hashable) -> None:
+        """Say that ``handle`` is the context the calling thread now draws through; nothing where the API has none."""
+
+    def release_current_context(self) -> bool:
+        """Make no context current on the calling thread; True where one was."""
+
+    def forget_context(self, handle: Hashable) -> None:
+        """Drop what the API holds for the context ``handle``, which is being destroyed."""
+
+    def drawing_pass(self, context: Any, create: bool = True) -> Optional[Any]:
+        """The render pass this API holds for ``context``, made at the first ask unless ``create`` is False.
+
+        None where the API holds none: a call-driven API's passes are the engine's, cached under the
+        current context (:func:`OpenGLContext.passes.renderpass.current_pass`).  A device-driven API
+        returns the callable that draws one frame of ``context``.
+        """
 
 
 class GLFamilyBackend(ResourceBackend, ProgramBackend, DrawBackend, TargetBackend, Backend, Protocol):
@@ -139,11 +159,6 @@ _entered: list[weakref.ref[Activation]] = []
 _entered_lock = threading.Lock()
 #: The newest of :data:`_entered`, read without the lock by threads that have no activation of their own.
 _newest: Optional[weakref.ref[Activation]] = None
-
-
-def default_api() -> str:
-    """The API a context uses where its definition names none: ``OPENGLCONTEXT_API``, else ``gl``."""
-    return renderoptions.env_choice('OPENGLCONTEXT_API', renderoptions.CHOICES['api'], {}, 'gl')
 
 
 class Activation:
@@ -314,7 +329,7 @@ def current() -> Backend:
     backend = _process_backend()
     if backend is not None:
         return backend
-    return _named(default_api())
+    return for_api(default_api())
 
 
 def memo(owner: object) -> Optional[dict[str, Any]]:
@@ -363,13 +378,7 @@ def scratch_state(backend: GLFamilyBackend) -> Any:
 def current_gl() -> GLFamilyBackend:
     """The current backend as a call-driven one; :class:`~OpenGLContext.render.device.DeviceUnavailable` where it is WebGPU's."""
     backend = current()
-    if backend.api not in ('gl', 'gles'):
+    if not backend.drives_current_context:
         raise DeviceUnavailable(
             'the %s backend is not driven by calls on the current context' % (backend.api,))
     return backend  # type: ignore[return-value]  # the gl and gles backends implement GLFamilyBackend
-
-
-def _named(api: str) -> Backend:
-    """The backend for ``api``, looked up in ``OpenGLContext.backends`` at the call so this module imports none."""
-    backends = importlib.import_module('OpenGLContext.backends')
-    return backends.for_api(api)  # type: ignore[no-any-return]  # a module found by name is Any

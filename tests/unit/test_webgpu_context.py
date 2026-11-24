@@ -5,14 +5,14 @@ import pytest
 from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.render import api as render_api
 from OpenGLContext.renderapi import contexts
 from OpenGLContext.windowsystem import WindowSystemUnavailable
 
 
 class TestTheDefinition:
     def test_webgpu_is_one_of_the_apis(self):
-        assert 'webgpu' in contexts.APIS
-        assert 'webgpu' in renderoptions.CHOICES['api']
+        assert 'webgpu' in render_api.names()
 
     def test_the_field_takes_it(self):
         assert ContextDefinition(api='webgpu').api == 'webgpu'
@@ -31,14 +31,15 @@ class TestTheDefinition:
 
 
 class TestWhatItCombinesWith:
-    def test_it_asks_for_the_webgpu_window_system(self):
-        assert Context.resolveDefinition(api='webgpu').windowsystem == 'webgpu'
+    def test_it_asks_for_the_webgpu_window_system(self, monkeypatch):
+        monkeypatch.delenv('OPENGLCONTEXT_BACKEND', raising=False)
+        assert Context.chooseWindowSystem(Context.resolveDefinition(api='webgpu')) == 'webgpu'
 
     def test_it_replaces_an_offscreen_default_a_context_class_pinned(self):
         from OpenGLContext.eglcontext import EGLContext
 
         definition = EGLContext.resolveDefinition(api='webgpu')
-        assert definition.windowsystem == 'webgpu'
+        assert EGLContext.chooseWindowSystem(definition) == 'webgpu'
 
     def test_it_has_no_compatibility_profile(self):
         with pytest.raises(ValueError, match="api='webgpu'.*profile='compatibility'"):

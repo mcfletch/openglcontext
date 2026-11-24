@@ -25,6 +25,7 @@ from typing import Optional
 from OpenGLContext.plugins import importByName
 
 from OpenGLContext import plugins
+from OpenGLContext.render.device import APIUnavailable
 from OpenGLContext.windowsystem.base import WindowSystem
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ __all__ = (
     'offscreenName',
     'probe',
     'registered',
+    'require_serves',
+    'serving',
 )
 
 #: The entry-point group a distribution names its window systems in, as
@@ -67,13 +70,7 @@ OFFSCREEN_BY_PLATFORM = (
 #: neither a window nor a display server.
 DEFAULT_OFFSCREEN = 'egl'
 
-#: The windowless systems, and the ones that make WebGPU contexts only, which an
-#: empty request never falls back to: a program that asked for nothing in
-#: particular is asking for a GL window.
-OFFSCREEN_SYSTEMS = frozenset(['egl', 'wgl', 'webgpu', 'webgpu-glfw'])
-
-
-class WindowSystemUnavailable(RuntimeError):
+class WindowSystemUnavailable(APIUnavailable):
     """The window system asked for is not registered, or will not import."""
 
 
@@ -99,6 +96,10 @@ def offscreenName(platform: Optional[str] = None) -> str:
     return DEFAULT_OFFSCREEN
 
 
+#: What :func:`choose` is told about a name that imports: the class it names.
+Systems = Callable[[str], type[WindowSystem]]
+
+
 def choose(
     requested: str = '',
     *,
@@ -107,6 +108,8 @@ def choose(
     platform: Optional[str] = None,
     registered: Sequence[str],
     probe: Probe,
+    api: str = '',
+    systems: Optional[Systems] = None,
 ) -> str:
     """The name of the window system a context should open on.
 
@@ -116,50 +119,95 @@ def choose(
     platform -- ``sys.platform``, which decides what ``'offscreen'`` means
     registered -- the registered names, in registration order
     probe -- answers None for a name that imports, else the error
+    api -- the graphics API the context is for; ``''`` asks nothing of the window system
+    systems -- answers the :class:`WindowSystem` class a name that imports
+        names, whose ``apis`` and ``offscreen`` say what it serves
 
     A name that was asked for -- by the definition or by the environment --
-    has to be usable, and :class:`WindowSystemUnavailable` says why it is not.
-    A preference that is not usable is reported and passed over, because a
-    stale file must not stop every program on the machine from opening a
-    window.  With nothing asked for, the windowed systems are tried in
-    :data:`PLATFORM_ORDER`.
+    has to be usable, and :class:`WindowSystemUnavailable` says why it is not;
+    with ``api`` and ``systems``, a system that does not make contexts of
+    that API is not usable.  A preference that is not usable is reported and
+    passed over, because a stale file must not stop every program on the
+    machine from opening a window.  With nothing asked for, the windowed
+    systems that serve ``api`` are tried in :data:`PLATFORM_ORDER`; a
+    windowless one is never the fallback, because a program that asked for
+    nothing in particular is asking for a window.
     """
     for asked in (requested, environment):
         if asked:
-            return _usable(asked, platform, registered, probe)
+            return _usable(asked, platform, registered, probe, api, systems)
     if preference:
         try:
-            return _usable(preference, platform, registered, probe)
+            return _usable(preference, platform, registered, probe, api, systems)
         except WindowSystemUnavailable as err:
             log.warning('The preferred window system is not usable: %s', err)
     ordered = [name for name in PLATFORM_ORDER if name in registered]
-    ordered += [name for name in registered
-                if name not in ordered and name not in OFFSCREEN_SYSTEMS]
+    ordered += [name for name in registered if name not in ordered]
     failures = []
+    passed_over = []
     for name in ordered:
         error = probe(name)
-        if error is None:
-            return name
-        failures.append('%s (%s)' % (name, error))
+        if error is not None:
+            failures.append('%s (%s)' % (name, error))
+            continue
+        if systems is not None:
+            made = systems(name)
+            if made.offscreen:
+                continue
+            if api and api not in made.apis:
+                passed_over.append(name)
+                continue
+        return name
     raise WindowSystemUnavailable(
-        'No window system with a window is available; registered: %s; '
-        'unavailable: %s'
-        % (', '.join(registered) or 'none', '; '.join(failures) or 'none'))
+        'No window system with a window is available%s; registered: %s; '
+        'unavailable: %s%s'
+        % (' for api=%r' % (api,) if api else '', ', '.join(registered) or 'none',
+           '; '.join(failures) or 'none',
+           '; not making %s contexts: %s' % (api, ', '.join(passed_over)) if passed_over else ''))
+
+
+def _not_registered(name: str, registered: Sequence[str]) -> WindowSystemUnavailable:
+    """The error for ``name`` where no window system is registered under it, which says so where it is the name of a graphics API."""
+    from OpenGLContext.render import api as render_api
+
+    text = 'No window system is registered as %r; registered: %s' % (name, ', '.join(registered) or 'none')
+    if name.lower() in render_api.names():
+        text += ('; %s is a graphics API: set OPENGLCONTEXT_API or ContextDefinition.api to choose it'
+                 % (name,))
+    return WindowSystemUnavailable(text)
+
+
+def _cannot(name: str, api: str, serving: Sequence[str]) -> WindowSystemUnavailable:
+    return WindowSystemUnavailable(
+        "The %r window system cannot make contexts for api=%r; the window systems that can: %s"
+        % (name, api, ', '.join(sorted(serving)) or 'none'))
+
+
+def _serving(api: str, registered: Sequence[str], systems: Systems) -> list[str]:
+    """The registered names whose class serves ``api``; one that will not import serves nothing."""
+    found = []
+    for name in registered:
+        try:
+            if api in systems(name).apis:
+                found.append(name)
+        except WindowSystemUnavailable:
+            continue
+    return found
 
 
 def _usable(name: str, platform: Optional[str], registered: Sequence[str],
-            probe: Probe) -> str:
-    """``name``, or ``'offscreen'`` made concrete, if it can be opened."""
+            probe: Probe, api: str = '', systems: Optional[Systems] = None) -> str:
+    """``name``, or ``'offscreen'`` made concrete, if it can be opened for ``api``."""
     if name == OFFSCREEN:
         name = offscreenName(platform)
     if name not in registered:
-        raise WindowSystemUnavailable(
-            'No window system is registered as %r; registered: %s'
-            % (name, ', '.join(registered) or 'none'))
+        raise _not_registered(name, registered)
     error = probe(name)
     if error is not None:
         raise WindowSystemImportFailed(
             'The %r window system will not import: %s' % (name, error))
+    if api and systems is not None and api not in systems(name).apis:
+        raise _cannot(name, api, _serving(api, registered, systems))
     return name
 
 
@@ -176,9 +224,7 @@ def registered() -> tuple[str, ...]:
 
 def _plugin(name: str) -> plugins.WindowSystem:
     if name not in registered():
-        raise WindowSystemUnavailable(
-            'No window system is registered as %r; registered: %s'
-            % (name, ', '.join(registered()) or 'none'))
+        raise _not_registered(name, registered())
     plugin = plugins.WindowSystem.by_name(name)
     assert isinstance(plugin, plugins.WindowSystem)
     return plugin
@@ -212,3 +258,17 @@ def probe(name: str) -> Optional[BaseException]:
     except WindowSystemUnavailable as err:
         return err.__cause__ or err
     return None
+
+
+def serving(api: str) -> tuple[str, ...]:
+    """The registered window systems that make contexts for ``api`` and import here.
+
+    Imports each registered window system to read its :attr:`~WindowSystem.apis`.
+    """
+    return tuple(_serving(api, registered(), load))
+
+
+def require_serves(name: str, api: str) -> None:
+    """Raise :class:`WindowSystemUnavailable` naming ``api`` and the systems that serve it where ``name`` makes no contexts for it."""
+    if api not in load(name).apis:
+        raise _cannot(name, api, serving(api))

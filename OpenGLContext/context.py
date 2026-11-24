@@ -38,11 +38,11 @@ from OpenGLContext.render import state as render_state
 from OpenGLContext import contextresources, texturecache, plugins, renderoptions
 from OpenGLContext.screenshot import ScreenshotMixin
 from OpenGLContext.passes import renderpass
-from OpenGLContext import backends as _backends
+from OpenGLContext.render import api as render_api
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources as render_resources
 from OpenGLContext.render.capabilities import RenderCapabilities
-from OpenGLContext.render.device import DeviceUnavailable
+from OpenGLContext.render.device import APIUnavailable, DeviceUnavailable
 from OpenGLContext.renderapi import contexts as renderapi_contexts
 from vrml.vrml97 import nodetypes
 from vrml import node, cache
@@ -491,18 +491,8 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         """
         self.setupLogging()
         definition = self.setDefinition(definition, **named)
-        self.backend = self.chooseBackend(definition)
-        self.activation = render_backend.Activation(self.backend)
-        self.activation.enter()
         try:
-            self.windowsystem = self.createWindowSystem(definition)
-            if parent is not None and not self.windowsystem.acceptsParent:
-                raise TypeError(
-                    'The %r window system opens windows of its own and takes no '
-                    'parent' % (self.windowsystem.name,))
-            # An ``open`` that fails after making its window gives it back
-            # through ``abandon`` like any later step.
-            ready = self.windowsystem.open(definition, parent)
+            ready = self.openWindowSystem(definition, parent)
             self.setupThreading()
             self.setupExtensionManager()
             self.initializeEventManagers()
@@ -527,28 +517,70 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             if ready:
                 self.completeInit()
         except BaseException:
-            # The window system is missing when it was the step that failed.
-            opened = self.__dict__.get('windowsystem')
-            if opened is not None:
-                opened.abandon()
-            self.activation.close()
+            self.discardWindowSystem()
             raise
 
-    @staticmethod
-    def chooseBackend(definition: ContextDefinition) -> render_backend.Backend:
-        """The backend of the definition's ``api`` (``gl``, ``gles`` or ``webgpu``)."""
-        return _backends.for_api(str(definition.api))
+    def openWindowSystem(self, definition: ContextDefinition, parent: Any = None) -> bool:
+        """Make the backend, the activation and the window system for ``definition.api``, and open the window system.
+
+        Answers whether ``OnInit`` can run now, as :meth:`WindowSystem.open
+        <OpenGLContext.windowsystem.WindowSystem.open>` does.  Where the API is unavailable
+        (:class:`~OpenGLContext.render.device.APIUnavailable`) and the definition's
+        ``apiFallback`` lists others, each is tried in order, with ``definition.api``
+        set to the one being tried, and the first that opens is the context's.  Where
+        every one is unavailable the error is an ``APIUnavailable`` giving each reason.
+        With no ``apiFallback`` the error is the one the API raised.
+        """
+        if not definition.apiFallback:
+            return self.openFor(definition, parent)
+        reasons: list[str] = []
+        failure: Optional[BaseException] = None
+        for index, api in enumerate([str(definition.api)] + [str(named) for named in definition.apiFallback]):
+            if index:
+                definition.api = api
+                renderapi_contexts.settle(definition, profile_named=_fieldIsSet(definition, 'profile'))
+            try:
+                return self.openFor(definition, parent)
+            except APIUnavailable as error:
+                reasons.append('%s: %s' % (api, error))
+                failure = error
+                self.discardWindowSystem()
+        raise APIUnavailable('None of the graphics APIs asked for is available; %s' % ('; '.join(reasons),)) from failure
+
+    def openFor(self, definition: ContextDefinition, parent: Any = None) -> bool:
+        """Open the window system for ``definition.api``; the backend and the activation are made first and left on the context."""
+        self.backend = render_api.for_api(str(definition.api))
+        self.activation = render_backend.Activation(self.backend)
+        self.activation.enter()
+        self.windowsystem = self.createWindowSystem(definition)
+        if parent is not None and not self.windowsystem.acceptsParent:
+            raise TypeError(
+                'The %r window system opens windows of its own and takes no '
+                'parent' % (self.windowsystem.name,))
+        # An ``open`` that fails after making its window gives it back
+        # through ``abandon`` like any later step.
+        return self.windowsystem.open(definition, parent)
+
+    def discardWindowSystem(self) -> None:
+        """Give back what a failed attempt to open made: the window system, which is missing where it was the step that failed, and the activation."""
+        opened = self.__dict__.pop('windowsystem', None)
+        if opened is not None:
+            opened.abandon()
+        activation = self.__dict__.pop('activation', None)
+        if activation is not None:
+            activation.close()
 
     @property
     def capabilities(self) -> RenderCapabilities:
         """What the device this context draws with can do, read from the driver at the first ask.
 
         The context must be current.  Raises
-        :class:`~OpenGLContext.render.device.DeviceUnavailable` for a WebGPU context, which
-        has no GL-family driver to read.
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` for a context of an API that
+        draws through a device (WebGPU), which has no driver report to read.
         """
-        if self.backend.api == 'webgpu':
-            raise DeviceUnavailable('a WebGPU context has no GL-family driver to read; ask its device')
+        if not self.backend.drives_current_context:
+            raise DeviceUnavailable(
+                'a %s context has no driver report to read; ask its device' % (self.backend.api,))
         return RenderCapabilities.detect(backend=self.backend)
 
     @classmethod
@@ -558,18 +590,33 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         The definition's ``windowsystem`` field, and where that is empty,
         ``OPENGLCONTEXT_BACKEND``, then this user's preference
         (:meth:`setDefaultContextType`), then the first registered window
-        system that imports.  Raises
+        system that imports and makes contexts for the definition's ``api``.
+        An API with window systems of its own (``webgpu``) opens its
+        window system for a toolkit named by the field or the environment
+        (``glfw`` opens ``webgpu-glfw``), and its own default where neither
+        names one.  Raises
         :class:`~OpenGLContext.windowsystem.WindowSystemUnavailable` naming
         what was asked for and why it cannot be had.  See
         :func:`OpenGLContext.windowsystem.choose`.
         """
+        api = render_api.registration(definition.api)
+        requested = api.window_system_for(str(definition.windowsystem or ''))
+        environment = renderoptions.env_text('OPENGLCONTEXT_BACKEND') or None
+        if environment:
+            environment = api.window_system_for(environment)
+        preference = cls.getWindowSystemPreference()
+        if not requested and not environment and api.windowsystem:
+            # An API with window systems of its own has no use for a GL toolkit's preference.
+            requested, preference = api.windowsystem, None
         try:
             return _windowsystem.choose(
-                str(definition.windowsystem or ''),
-                environment=renderoptions.env_text('OPENGLCONTEXT_BACKEND') or None,
-                preference=cls.getWindowSystemPreference(),
+                requested,
+                environment=environment,
+                preference=preference,
                 registered=_windowsystem.registered(),
                 probe=_windowsystem.probe,
+                api=api.name,
+                systems=_windowsystem.load,
             )
         except _windowsystem.WindowSystemImportFailed as error:
             raise renderapi_contexts.explain_import_failure(
@@ -822,8 +869,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
             # Over the class's own declaration, but under what the caller
             # passed: a program that asked for PygameContext meant pygame,
             # whatever its base declared.
-            definition.windowsystem = (
-                'webgpu' if definition.api == 'webgpu' else cls.windowSystemName)
+            definition.windowsystem = cls.windowSystemName
         renderapi_contexts.settle(
             definition, profile_named=_fieldIsSet(definition, 'profile'))
         return definition
@@ -1669,12 +1715,12 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         its own.
         """
         try:
-            current = cast('render_backend.GLFamilyBackend', self.backend).context_key()
+            current = self.backend.context_key()
         except Exception:               # pragma: no cover - no GL at all
             return False
         if not current or sameContext(current, self._ownContext):
             return False
-        return bool(cast('render_backend.GLFamilyBackend', self.backend).release_current_context())
+        return bool(self.backend.release_current_context())
 
     def bindContextResources(self, handle: Any = None) -> None:
         """Say that ``handle`` is the GL context this thread now draws through.
@@ -1691,7 +1737,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         if handle is None:
             return
         self._ownContext = handle
-        cast('render_backend.GLFamilyBackend', self.backend).bind_context(handle)
+        self.backend.bind_context(handle)
 
     def releaseContextResources(self, handle: Any = None) -> None:
         """Say that this context is going away, **while it is still current**.
@@ -1712,7 +1758,7 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         that is current.  A window system that never named its handle
         (:meth:`bindContextResources`) is taken to have its context current.
         """
-        backend = cast('render_backend.GLFamilyBackend', self.backend)
+        backend = self.backend
         own = getattr(self, '_ownContext', None)
         if own is None or (handle is not None
                            and (handle == own or sameContext(handle, own))):
@@ -2084,12 +2130,13 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
     def drawingPass(self) -> Optional[Any]:
         """The pass that draws this context, or None before its first frame.
 
-        A WebGPU context keeps its pass on itself.  A GL-family context's is the one cached under the
-        context that is current, so this answers it where this context is current.
+        A context of an API that draws through a device keeps its pass with its backend
+        (:meth:`~OpenGLContext.render.backend.Backend.drawing_pass`).  A GL-family context's is the one
+        cached under the context that is current, so this answers it where this context is current.
         """
-        if self.backend.api == 'webgpu':
-            return getattr(self, '_webgpuPass', None)
-        return renderpass.current_pass()
+        if self.backend.drives_current_context:
+            return renderpass.current_pass()
+        return self.backend.drawing_pass(self, create=False)
 
     def flushPendingPicks(self) -> int:
         """Deliver every pick still in flight, waiting for the GPU, and say how many.

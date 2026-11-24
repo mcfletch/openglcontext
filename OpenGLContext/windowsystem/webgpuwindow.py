@@ -53,6 +53,7 @@ class WebGPUGLFWWindowSystem(WebGPUTargets, GLFWWindowSystem):
     """A GLFW window that WebGPU frames are presented into."""
 
     name = 'webgpu-glfw'
+    apis = frozenset(['webgpu'])
     offscreen = False
     drawsWithGL: ClassVar[bool] = False
 

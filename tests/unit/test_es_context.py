@@ -13,7 +13,7 @@ pytest.importorskip('OpenGL.EGL', exc_type=ImportError)
 
 from OpenGL import EGL
 
-from OpenGLContext import renderoptions
+from OpenGLContext import plugins, renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.renderapi import contexts
@@ -89,16 +89,21 @@ class TestWhatAnEsDefinitionMayCombine:
     def test_a_window_system_that_makes_es_contexts_is_accepted(self, name):
         assert contexts.require_window_system('gles', name) is None
 
-    @pytest.mark.parametrize('name', ['glut', 'tk', 'wx', 'wgl'])
-    def test_a_window_system_that_cannot_is_refused_naming_it_and_the_api(self, name):
-        with pytest.raises(WindowSystemUnavailable, match=name + '.*gles'):
-            contexts.require_window_system('gles', name)
+    def test_a_window_system_that_cannot_is_refused_naming_it_and_the_api(self):
+        plugins.WindowSystem('gl-only', 'tests.unit.fake_render_api.GLOnlyWindowSystem')
+        try:
+            with pytest.raises(WindowSystemUnavailable, match="'gl-only'.*'gles'.*egl, glfw"):
+                contexts.require_window_system('gles', 'gl-only')
+        finally:
+            plugins.WindowSystem.registry.pop()
 
-    def test_every_window_system_makes_desktop_contexts(self):
-        names = ('egl', 'glfw', 'glut', 'tk', 'wx', 'wgl', 'pygame', 'qt')
-        assert [contexts.require_window_system('gl', name) for name in names] == (
-            [None] * len(names)
-        )
+    def test_a_window_system_makes_desktop_contexts_unless_it_says_otherwise(self):
+        plugins.WindowSystem('gl-only', 'tests.unit.fake_render_api.GLOnlyWindowSystem')
+        try:
+            names = ('egl', 'glfw', 'gl-only')
+            assert [contexts.require_window_system('gl', name) for name in names] == [None] * len(names)
+        finally:
+            plugins.WindowSystem.registry.pop()
 
 
 def attribute(attributes, name):

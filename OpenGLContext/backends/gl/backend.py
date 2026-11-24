@@ -22,6 +22,9 @@ class GLBackend:
 
     api = 'gl'
 
+    #: Drawn through calls on the context current on the thread; see :class:`~OpenGLContext.render.backend.Backend`.
+    drives_current_context = True
+
     #: The exception PyOpenGL raises for an error in a call.
     api_error = GLError
 
@@ -138,6 +141,10 @@ class GLBackend:
     def make_state_cache(self) -> GLStateCache:
         """A pipeline state cache for one desktop context."""
         return GLStateCache(GL)
+
+    def drawing_pass(self, context: Any, create: bool = True) -> None:
+        """None: the render passes of a call-driven API are the engine's, cached under the current GL context."""
+        return None
 
     def context_key(self) -> Any:
         """The handle of the GL context current on this thread, or None."""
