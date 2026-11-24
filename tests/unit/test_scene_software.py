@@ -30,7 +30,7 @@ class TestTheSettings:
 
     def test_a_scene_asks_the_machine_before_it_asks_for_a_cpu_rasteriser(self, monkeypatch):
         monkeypatch.setattr(glcontext, 'software_unavailable', lambda api: 'no CPU device for %s here' % (api,))
-        with pytest.raises(GLUnavailable, match='no CPU device for gl here'), scene_context([], software=True):
+        with pytest.raises(GLUnavailable, match='no CPU device for gl here'), scene_context([], api='gl', software=True):
             pass
 
     def test_api_unavailable_asks_for_the_cpu_rasteriser_first(self, monkeypatch):
