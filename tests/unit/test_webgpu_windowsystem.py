@@ -18,7 +18,7 @@ def a_webgpu_device_is_available():
 
 @pytest.fixture
 def context():
-    made = Context(api='webgpu', size=(32, 24))
+    made = Context(api='webgpu', windowsystem='webgpu', size=(32, 24))
     yield made
     made.releaseWindow()
 
@@ -39,7 +39,7 @@ def test_the_definition_names_no_adapter_by_default(context):
 
 def test_the_definition_chooses_the_adapter_by_kind_and_backend(monkeypatch):
     monkeypatch.delenv('OPENGLCONTEXT_WEBGPU_ADAPTER', raising=False)
-    made = Context(api='webgpu', size=(16, 16), webgpuAdapter='software:vulkan')
+    made = Context(api='webgpu', windowsystem='webgpu', size=(16, 16), webgpuAdapter='software:vulkan')
     try:
         device = made.windowsystem.device
         assert device.software
@@ -110,7 +110,7 @@ def test_the_main_loop_draws_the_requested_frames_and_lets_go():
             drawn.append(1)
             return super().OnDraw(force, *arguments)
 
-    counting = Counting(api='webgpu', size=(16, 16))
+    counting = Counting(api='webgpu', windowsystem='webgpu', size=(16, 16))
     counting.windowsystem.mainLoop()
     assert len(drawn) == 3
     assert not counting.windowsystem.isOpen()
@@ -122,6 +122,6 @@ def test_the_main_loop_ends_the_threads_claim_on_webgpu():
     class Counting(Context):
         frameCount = 1
 
-    counting = Counting(api='webgpu', size=(16, 16))
+    counting = Counting(api='webgpu', windowsystem='webgpu', size=(16, 16))
     counting.windowsystem.mainLoop()
     assert backend.current().api != 'webgpu'

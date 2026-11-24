@@ -141,7 +141,7 @@ class TestAContextOnWebGPU:
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        context = Context(api='webgpu', size=(64, 48))
+        context = Context(api='webgpu', windowsystem='webgpu', size=(64, 48))
         try:
             metrics = context.overlayMetrics()
             assert metrics is not None and metrics.char_width > 0
@@ -157,7 +157,7 @@ class TestAContextOnWebGPU:
         reason = webgpu_unavailable()
         if reason:
             pytest.skip(reason)
-        context = Context(api='webgpu', size=(64, 48))
+        context = Context(api='webgpu', windowsystem='webgpu', size=(64, 48))
         try:
             first = OverlayRenderer.forContext(context, context.overlayFontSize())
             assert first is OverlayRenderer.forContext(context, context.overlayFontSize())

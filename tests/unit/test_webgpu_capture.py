@@ -81,7 +81,7 @@ Base = testingcontext.getInteractive()
 
 
 class Demo(Base):
-    contextDefinition = ContextDefinition(api='webgpu', size=(40, 30), ibl='off')
+    contextDefinition = ContextDefinition(api='webgpu', windowsystem='webgpu', size=(40, 30), ibl='off')
     test_name = 'demo_scene'
 
     def OnInit(self):
