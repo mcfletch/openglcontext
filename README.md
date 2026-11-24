@@ -31,7 +31,9 @@ create your own demos or tools.
   The window system chooses where the scene is drawn and the graphics API
   chooses what draws it: `--api {gl,gles,webgpu}` on `oglc-view` and the demos,
   `OPENGLCONTEXT_API`, or `ContextDefinition(api=...)`. See
-  [docs/rendering-apis.rst](docs/rendering-apis.rst).
+  [docs/rendering-apis.rst](docs/rendering-apis.rst). A package adds another
+  API by registering a backend class and a window system, as
+  [docs/adding-a-graphics-api.rst](docs/adding-a-graphics-api.rst) describes.
 
 - Loads scenes - glTF 2.0 and GLB with animation, skinning and morph
   targets; VRML97; Wavefront OBJ; and streamed 3D Tiles datasets, from a file or

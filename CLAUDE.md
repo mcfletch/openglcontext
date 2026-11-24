@@ -97,7 +97,8 @@ OpenGLContext/
 │   │                 # graph, kept in step once a frame -- no GL
 │   └── vehicle.py    # A road vehicle's motor, tyres, wind and impacts as
 │                     # scene nodes -- docs/audio.rst#audio-vehicle
-├── backends/         # The graphics APIs, one package each -- docs/renderapi.rst
+├── backends/         # The graphics APIs, one package each, registered in render/api.py
+│   │                 # -- docs/renderapi.rst, docs/adding-a-graphics-api.rst
 │   ├── common/       # Pure Python the backends share; no API import: shader
 │   │                 # text parsing, draw-buffer and pixel arithmetic, depth
 │   │                 # probe shaders, the driver's limit names, uniform ring
@@ -526,6 +527,10 @@ OpenGLContext/
 │                     # presentable.py: which adapters can present to a window
 │                     # -- docs/renderapi.rst#webgpu-window
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
+│   ├── api.py        # The registry of graphics APIs (plugins.RenderAPI, group
+│   │                 # openglcontext.renderapis): names, for_api, default_api, the
+│   │                 # one reader of OPENGLCONTEXT_API -- docs/renderapi.rst#renderapi-registry,
+│   │                 # docs/adding-a-graphics-api.rst
 │   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
 │   │                 # a thread draws with
 │   ├── capabilities.py  # RenderCapabilities: a device's API, version, shading
@@ -560,12 +565,6 @@ OpenGLContext/
 │   │                 # create_target, window_target ... calls on the current backend
 │   └── uniforms.py   # UniformValues (a block record by name), BlockRegistry,
 │                     # UniformBuffer and make_buffer, sampler units, foreign uniforms
-├── render/           # What the engine calls to draw, with no graphics API imported
-│   └── api.py        # The registry of graphics APIs (plugins.RenderAPI, group
-│                     # openglcontext.renderapis): names, for_api, default_api, the
-│                     # one reader of OPENGLCONTEXT_API -- docs/renderapi.rst#renderapi-registry
-├── backends/         # One package per graphics API (gl, gles, webgpu) and the
-│                     # code they share (common); registered in render/api.py
 ├── resources/        # Generated Python modules holding icons and shader text
 ├── py.typed          # The engine's declarations are real -- docs/typing.rst
 ├── scenegraph/       # VRML97-style nodes

@@ -376,6 +376,12 @@ Rendering
   rewrites GLSL 330 core for ES, the calls that desktop GL and ES spell
   differently, and testing on each API.
 
+- :doc:`Adding a Graphics API <adding-a-graphics-api>` - what a graphics API
+  package contains: the backend object and its members, call-driven and
+  device-driven APIs, registration by entry point or in code, the window system,
+  capability reporting, shader text, threading and lifetime rules, the
+  conformance suite, per-frame cost, and a worked example the test suite runs.
+
 Geometry and text
 ~~~~~~~~~~~~~~~~~
 
