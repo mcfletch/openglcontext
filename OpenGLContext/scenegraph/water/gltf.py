@@ -55,6 +55,7 @@ from typing import Any, Optional
 
 from OpenGLContext.loaders.documentvalues import DocumentValues
 from OpenGLContext.loaders.gltf import hooks
+from OpenGLContext.passes import mirrorprobe
 from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.reflector import WATER as WATER_REFLECTOR
 from OpenGLContext.scenegraph.water.medium import MEDIA, WATER
@@ -159,7 +160,8 @@ def _body_volume(ctx: "hooks.HookContext", medium: str,
                   medium=medium)
 
 
-def _reflection(material: Any, params: Mapping[str, object], values: DocumentValues) -> None:
+def _reflection(material: Any, params: Mapping[str, object], values: DocumentValues,
+                resolver: Any = None) -> None:
     """What the water reflects: the shore, redrawn as often as the tag asks, or only the sky.
 
     Water mirrors the shore, whatever material the artist gave it. ``reflect: false`` switches the reflection off, which leaves the
@@ -168,6 +170,12 @@ def _reflection(material: Any, params: Mapping[str, object], values: DocumentVal
     the fewest, which is what lowers the cost; the most is raised to it where it is less. ``reflectionRange`` (metres, 0 for no limit)
     is how far from the viewer the water's bounds may be for its reflection to be drawn at all; a river made of segments of its own
     reflects only where a viewer is near, and is flat water elsewhere.
+
+    ``reflectionProbe`` names a file beside the document, a probe of the water's surroundings captured from a point on it
+    (:mod:`~OpenGLContext.passes.mirrorprobe`), and the water reflects that in place of a draw of the scene: a lookup a pixel
+    where a draw of the scene is a frame's share of the shore. ``reflectionProbeCentre`` is the point it was captured from and
+    ``reflectionProbeExtent`` half the box about it that the reflected ray is read from (the water's bounds with a margin),
+    both in the primitive's own coordinates; with no extent the probe is read by direction alone.
     """
     if not values.flag(params.get('reflect'), True, 'the water reflection'):
         # a reflector that is switched off, since water with none at all is given the shared one
@@ -186,6 +194,24 @@ def _reflection(material: Any, params: Mapping[str, object], values: DocumentVal
     if params.get('reflectionRange') is not None:
         reach = values.number(params['reflectionRange'], 0.0, 'the water reflection range', minimum=0.0, maximum=1e6)
         material.reflector = material.reflector.varied(range=float(reach))
+    if params.get('reflectionProbe') is not None:
+        _probe(material, params, values, resolver)
+
+
+def _probe(material: Any, params: Mapping[str, object], values: DocumentValues, resolver: Any) -> None:
+    """Give ``material``'s reflector the probe ``params`` name, read through ``resolver``; a probe that cannot be read leaves the water reflecting the scene."""
+    uri = values.text(params['reflectionProbe'], '', 'the water reflection probe')
+    if not uri or resolver is None:
+        return
+    try:
+        faces = mirrorprobe.decode(resolver.fetch(uri))
+    except (OSError, ValueError) as err:
+        values.warn('the water reflection probe %r was not read (%s); the water reflects the scene' % (uri, err))
+        return
+    centre = values.vector(params.get('reflectionProbeCentre'), (0.0, 0.0, 0.0), 'the water reflection probe centre')
+    extent = values.vector(params.get('reflectionProbeExtent'), (0.0, 0.0, 0.0), 'the water reflection probe extent')
+    material.reflector = material.reflector.varied(
+        probe=mirrorprobe.register(faces), probeCentre=centre, probeExtent=tuple(abs(size) for size in extent))
 
 
 def water_hook(ctx: "hooks.HookContext") -> None:
@@ -214,7 +240,7 @@ def water_hook(ctx: "hooks.HookContext") -> None:
                      ('keep', 'engine')) == 'engine':
         shape.appearance.material = water_material()
         mesh.solid = False
-    _reflection(shape.appearance.material, ctx.params, values)
+    _reflection(shape.appearance.material, ctx.params, values, ctx.resolver)
     medium = values.choice(ctx.params.get('medium'), WATER, 'the water medium',
                            MEDIA)
     depth = values.number(ctx.params.get('depth'), 0.0, 'the water depth',

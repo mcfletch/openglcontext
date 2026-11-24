@@ -333,3 +333,59 @@ def test_a_tag_can_confine_the_reflection_to_a_range_of_the_viewer():
     assert shape.appearance.material.reflector.range == 150
     _scene, plain = _loaded({'kind': 'water', 'material': 'engine'})
     assert plain.appearance.material.reflector.range == 0
+
+
+# --- a probe of the surroundings, in a file beside the document ----------------
+
+def _with_probe(tmp_path, tag, faces=None):
+    """The water loaded from a document with its probe file beside it; the shape and what the probe store holds"""
+    from OpenGLContext.passes import mirrorprobe
+    faces = np.full((6, 4, 4, 3), 0.5, np.float32) if faces is None else faces
+    (tmp_path / 'probe.hdr').write_bytes(mirrorprobe.encode(faces))
+    path = tmp_path / 'water.glb'
+    path.write_bytes(write_glb(SceneNode(mesh=_sheet(tag))))
+    return _shapes(gltf.load_gltf(str(path)).group)[0]
+
+
+def test_water_with_a_probe_reflects_it_where_the_file_stands(tmp_path):
+    from OpenGLContext.passes import mirrorprobe
+    mirrorprobe.PROBES.clear()
+    shape = _with_probe(tmp_path, {
+        'kind': 'water', 'material': 'engine', 'reflectionProbe': 'probe.hdr',
+        'reflectionProbeCentre': [5, 0.5, 5], 'reflectionProbeExtent': [30, -4, 30]})
+    reflector = shape.appearance.material.reflector
+    assert mirrorprobe.image_for(reflector.probe).shape == (8, 16, 3)
+    assert tuple(reflector.probeCentre) == (5.0, 0.5, 5.0)
+    assert tuple(reflector.probeExtent) == (30.0, 4.0, 30.0)
+    mirrorprobe.PROBES.clear()
+
+
+def test_the_probe_does_not_change_the_water_it_is_given_to(tmp_path):
+    from OpenGLContext.scenegraph.reflector import WATER
+    _with_probe(tmp_path, {'kind': 'water', 'material': 'engine', 'reflectionProbe': 'probe.hdr'})
+    assert WATER.probe == ''
+
+
+def test_a_probe_that_is_not_there_leaves_the_water_reflecting_the_scene(tmp_path):
+    path = tmp_path / 'water.glb'
+    path.write_bytes(write_glb(SceneNode(mesh=_sheet({
+        'kind': 'water', 'material': 'engine', 'reflectionProbe': 'missing.hdr'}))))
+    reflector = _shapes(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
+    assert reflector.probe == ''
+
+
+def test_a_file_that_is_not_a_probe_leaves_the_water_reflecting_the_scene(tmp_path):
+    from OpenGLContext.loaders import hdr
+    (tmp_path / 'probe.hdr').write_bytes(hdr.save_hdr_bytes(np.zeros((4, 20, 3), np.float32)))
+    path = tmp_path / 'water.glb'
+    path.write_bytes(write_glb(SceneNode(mesh=_sheet({
+        'kind': 'water', 'material': 'engine', 'reflectionProbe': 'probe.hdr'}))))
+    reflector = _shapes(gltf.load_gltf(str(path)).group)[0].appearance.material.reflector
+    assert reflector.probe == ''
+
+
+def test_water_that_does_not_reflect_takes_no_probe(tmp_path):
+    shape = _with_probe(tmp_path, {'kind': 'water', 'material': 'engine', 'reflect': False,
+                                   'reflectionProbe': 'probe.hdr'})
+    reflector = shape.appearance.material.reflector
+    assert reflector.enabled is False and reflector.probe == ''
