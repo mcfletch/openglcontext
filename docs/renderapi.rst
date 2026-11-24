@@ -1129,7 +1129,7 @@ The conformance suite
 pass: one class for each protocol, run against a real context.
 ``tests/unit/test_backend_conformance.py`` subclasses each class, and the
 ``conformance`` fixture of :mod:`OpenGLContext.testing.plugin` runs every case once
-for each name in ``renderoptions.CHOICES['api']`` (``gl``, ``gles`` and ``webgpu``).
+for each name in ``OpenGLContext.render.api.names()`` (``gl``, ``gles`` and ``webgpu``).
 An API the machine cannot make a context or device of skips, saying why, and a case
 that belongs to the other kind of API skips with a sentence naming it.
 
@@ -1171,8 +1171,8 @@ that belongs to the other kind of API skips with a sentence naming it.
 A case that needs an optional feature carries ``@requires('compute')`` (any name of
 ``capabilities.FEATURES``) and skips on a context without it.
 
-To hold a new backend to the same cases, add its name to ``CHOICES['api']`` so the fixture
-makes it, make ``open_target`` in :mod:`~OpenGLContext.testing.conformance` open its context
+To hold a new backend to the same cases, register it (:ref:`rendering-apis-registering`) so the
+fixture makes it, make ``open_target`` in :mod:`~OpenGLContext.testing.conformance` open its context
 or device, and subclass the classes in a test module:
 
 .. code-block:: python
