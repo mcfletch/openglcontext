@@ -150,6 +150,8 @@ def open_target(api: str) -> Iterator[ConformanceTarget]:
     Skips the calling test where the machine will not make a context or device of that API, saying why.
     A GL-family context is a small hidden or offscreen one (see :func:`~OpenGLContext.testing.glcontext.hidden_window`),
     and WebGPU's device is on the software adapter unless ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.
+    Another registered API is tested through the device its backend's ``create_device()`` makes, and the case skips
+    for a backend that has no such call.
     """
     if api == 'webgpu':
         reason = webgpu_unavailable('software')
@@ -157,6 +159,20 @@ def open_target(api: str) -> Iterator[ConformanceTarget]:
             pytest.skip(reason)
         with webgpu_device() as device:
             yield ConformanceTarget(api, render_api.for_api(api), device, webgpu_device)
+        return
+    if api not in ('gl', 'gles'):
+        backend = render_api.for_api(api)
+        make_device = getattr(backend, 'create_device', None)
+        if make_device is None or backend.drives_current_context:
+            pytest.skip(
+                'no context to make for the %s API: this fixture opens a hidden window for gl and gles and asks '
+                'a device-driven backend for create_device(); give the project its own conformance fixture '
+                '(docs/adding-a-graphics-api.rst)' % (api,))
+        device = make_device()
+        try:
+            yield ConformanceTarget(api, backend, device)
+        finally:
+            device.close()
         return
     reason = api_unavailable(api)
     if reason:

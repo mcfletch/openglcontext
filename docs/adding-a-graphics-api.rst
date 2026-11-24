@@ -604,9 +604,11 @@ The target is built to suit the family:
   fragment entry ``fs`` in its own language that draws the covering triangle in
   red. Without one the draw case skips.
 
-``open_target`` in the module opens the engine's three APIs. Given another name
-it makes a desktop OpenGL context, so a fixture of the project's own makes the
-target for the new API.
+``open_target`` in the module opens a hidden window for ``gl`` and ``gles`` and
+the software device for ``webgpu``. For another registered name it calls the
+backend's ``create_device()`` where the backend is device-driven and has one,
+and skips the case, with the reason, where it has not. A call-driven API
+supplies a fixture of the project's own.
 
 .. list-table::
    :header-rows: 1

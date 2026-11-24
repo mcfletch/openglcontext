@@ -340,3 +340,15 @@ class TestTheSuiteItself:
                 raise AssertionError('a context without compute does not run it')
         with pytest.raises(pytest.skip.Exception, match='no compute'):
             Case().test_it(absent)
+
+
+class TestAnApiWithNoContextMaker:
+    """open_target does not open a desktop context under the name of an API it cannot make one for."""
+
+    def test_a_registered_api_without_create_device_skips_with_the_reason(self):
+        from tests.unit import fake_render_api
+
+        with fake_render_api.registered():
+            with pytest.raises(pytest.skip.Exception, match='no context to make for the fake4 API'):
+                with open_target(fake_render_api.NAME):
+                    pytest.fail('a target was opened for an API with no way to make a device')

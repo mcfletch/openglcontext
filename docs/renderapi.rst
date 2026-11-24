@@ -1462,8 +1462,8 @@ A case that needs an optional feature carries ``@requires('compute')`` (any name
 To hold a new backend to the same cases, register it (:ref:`rendering-apis-registering`), give
 the test module a ``conformance`` fixture that yields a ``ConformanceTarget`` for it, and
 subclass the classes in the module (:doc:`adding-a-graphics-api` has the complete fixture; for an
-API inside the engine, ``open_target`` in :mod:`~OpenGLContext.testing.conformance` opens its
-context or device instead):
+API inside the engine, or a device-driven backend with a ``create_device()`` call,
+``open_target`` in :mod:`~OpenGLContext.testing.conformance` opens its context or device instead):
 
 .. code-block:: python
 
