@@ -1,18 +1,23 @@
 # Swappable rendering backends
 
-**Status:** 🟡 Phases 1 to 6 (the GL family: desktop OpenGL and OpenGL ES) landed
-2026-11-21 on branch `rendering-backends`, with a WebGPU first cut (phase 8, below)
-merged into it. Direction set 2026-11-21: GL, GLES and WebGPU are independent backends
-behind one device interface, with every API-specific call inside its backend (the
-extraction, phase 7, "Backends as packages" below). Open: that extraction, WebGPU's
-remaining passes, and a native Vulkan backend (phase 9, decided after phase 8's numbers).
-Extraction seam 1 (scaffolding) is done on branch `backends-extraction`: `render/` holds the
-device protocols, `RenderCapabilities`, shader compiling and the immediate calls;
-`backends/{gl,gles,webgpu,common}` exist and OGC171 holds the list.
-Seams 1 to 9 are landed; the open items of a seam are in its entry under "Seams, in order".
-Phase 11 (the GLES-only backend) is done and checked on Linux with Mesa
-on branch `gles-only` (2026-11-22): an ES process imports no desktop module and maps no desktop
-library. ANGLE on Windows and Android are not checked (spike S1).
+**Status:** 🟡 Built on branch `rendering-backends` (2026-11-24), not merged to `develop`. Desktop OpenGL,
+OpenGL ES and WebGPU are independent backends behind the `render/` protocols, and every
+import of an API binding is inside `backends/` apart from two listed modules.
+
+- Phases 1 to 6 (the GL family, desktop OpenGL and OpenGL ES) landed 2026-11-21.
+- Phase 7, the extraction ("Backends as packages"), landed in nine seams: `render/` holds the
+  protocols, `RenderCapabilities`, shader compiling and the immediate calls; `backends/{gl,gles,webgpu,common,windowing}`
+  hold what names an API; OGC171 holds the boundary, with `renderapi/webgpu/device.py` and
+  `testing/esreadback.py` as the only listed importers outside `backends/`. The open items of a seam are in its
+  entry under "Seams, in order".
+- Phase 8 (WebGPU) draws through the shared passes where its draws match (seam 9) and has its own
+  passes, `passes/webgpu*.py`, for the rest. Its parity and frame costs are in "Parity sweep on
+  the final tip" and "Frame cost on the final tip".
+- Phase 11 (the GLES-only backend) was checked on Linux with Mesa on branch `gles-only`
+  (2026-11-22): an ES process imports no desktop module and maps no desktop library. ANGLE on
+  Windows and Android were not checked (spike S1).
+- Not started: phase 9, a native Vulkan backend. Open: the items under "Open against the rule
+  after the sweep"; `rhi.Device` has WebGPU-shaped strings and no second implementation.
 
 ## Decision
 
@@ -89,9 +94,12 @@ reads them through the stub's `__getattr__` as `Any`.
 `docs/backends.rst` already uses "backend" for window systems. Here the word
 "window system" keeps that meaning, and the new axis is the **render API**:
 
-- `OpenGLContext/renderapi/`, a new package, holds everything that names one API.
-- `plugins.RenderAPI` is a new plug-in kind beside `plugins.WindowSystem`, with the
-  entry-point group `openglcontext.renderapis`, so a third party can ship one.
+- `OpenGLContext/backends/` holds everything that names one API, one package for each
+  (`gl`, `gles`, `webgpu`), with `common` for what the OpenGL backends share and `windowing`
+  for the windowing libraries. `OpenGLContext/render/` is what the engine calls.
+  `OpenGLContext/renderapi/` holds `contexts.py`, the WebGPU device interface (`rhi.py`)
+  and its implementation (`webgpu/`). A backend is chosen by name through
+  `backends.for_api`; there is no plug-in kind or entry-point group for backends.
 - `OPENGLCONTEXT_API` is the start-up default, read once through
   `renderoptions` like the other switches. The field outranks it.
 
@@ -1721,10 +1729,10 @@ documentation is `docs/renderapi.rst`.
 
 | Phase | What | Where |
 |---|---|---|
-| 1 | `RenderCapabilities`: API, version, shading language, extensions, limits, 30 named features; `ShadowCapabilities` and the instancing capabilities read it; an ES version string no longer parses as 3.3 | `renderapi/capabilities.py` |
+| 1 | `RenderCapabilities`: API, version, shading language, extensions, limits, 32 named features; `ShadowCapabilities` and the instancing capabilities read it; an ES version string no longer parses as 3.3 | `render/capabilities.py` |
 | 2 | ES contexts through EGL and GLFW; ES versions tried 3.2 down to 3.0; window systems refused by name; `es_context`, `es_window`, `hidden_window(api=)`, `scene_context(api=)` | `renderapi/contexts.py`, `windowsystem/egl.py`, `windowsystem/glfw.py`, `testing/` |
-| 3 | `ShaderDialect` and `renderapi.shaders.compileShader`; all 47 shader files compile on ES 3.2; every engine compile goes through it | `renderapi/dialect.py`, `renderapi/shaders.py` |
-| 4 | The desktop-only calls of the table above, replaced where the engine makes them | `renderapi/glcompat.py`, `renderapi/depthprobe.py` |
+| 3 | `ShaderDialect` and `render.shading.compileShader`; all 47 shader files compile on ES 3.2; every engine compile goes through it | `backends/gl/dialect.py`, `backends/gles/dialect.py`, `render/shading.py` |
+| 4 | The desktop-only calls of the table above, replaced where the engine makes them | `render/immediate.py`, `render/depthprobe.py` |
 | 5 | Fallbacks: wireframe on ES draws filled, picking depth by a depth probe, RGBA float uploads for RGBA16F, byte uploads for R8 | the passes and nodes named in the commits |
 | 6 | Parity and speed, below | `tests/unit/test_es_parity.py` |
 
