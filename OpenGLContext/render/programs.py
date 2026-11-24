@@ -130,19 +130,26 @@ class ProgramAttribute:
 
 
 class ProgramObject(Protocol):
-    """A linked program of a GL-family backend."""
+    """A linked program of a GL-family backend.
+
+    Every method runs on the thread that has the program's context current.  Programs are shared between
+    contexts of a group like buffers and textures.  The queries answer from what the driver reported at the link,
+    which a program does not change afterwards.
+    """
 
     #: The program's name; 0 once deleted.
     id: int
     #: The stages the program was linked from, in the order they were given.
     stages: tuple[ShaderStage, ...]
 
-    def __int__(self) -> int: ...
+    def __int__(self) -> int:
+        """The program's name, so an object is accepted where the name-taking calls want an ``int``."""
 
     def use(self) -> None:
-        """Make this the program draws and dispatches run."""
+        """Make this the program draws and dispatches run.  After :meth:`delete` it makes none."""
 
-    def delete(self) -> None: ...
+    def delete(self) -> None:
+        """Delete the program; a second call does nothing, and :attr:`id` is 0 afterwards."""
 
     def validate(self) -> None:
         """Check the program against the state in force; :class:`ProgramError` of stage ``'validate'`` where it cannot run."""
@@ -157,27 +164,78 @@ class ProgramObject(Protocol):
         """The active uniforms by name, an array under its name without ``[0]``; blocks' members are not listed."""
 
     def attributes(self) -> Mapping[str, ProgramAttribute]:
-        """The active vertex inputs by name."""
+        """The active vertex inputs by name; the built-in ``gl_`` inputs are not listed."""
 
 
 class ProgramBackend(Protocol):
-    """The calls on programs that a GL-family backend answers; see :class:`~OpenGLContext.render.backend.GLFamilyBackend`."""
+    """The calls on programs that a GL-family backend answers; see :class:`~OpenGLContext.render.backend.GLFamilyBackend`.
+
+    Threading and context: every method runs on the thread that has the API's context current.  A program is
+    named by an ``int``; a name the context does not know raises
+    :attr:`~OpenGLContext.render.backend.GLFamilyBackend.api_error` from the name-taking calls, and 0 is no program.
+
+    Errors: a stage or a link the compiler refuses raises :class:`ProgramError`.  Every other refusal is the API's own error.
+
+    The caller guarantees the context is current and passes names of its own programs.  The backend guarantees
+    that a failed :meth:`create_program` leaves no program or shader object behind.
+    """
 
     def create_program(
         self, description: ProgramDescription, attributes: Optional[Mapping[str, int]] = None,
         blocks: object = None, validate: bool = False, outputs: Sequence[str] = (),
-    ) -> ProgramObject: ...
+    ) -> ProgramObject:
+        """Compile and link ``description``, the source text of each stage.
 
-    def use_program(self, program: int) -> None: ...
-    def current_program(self) -> int: ...
-    def delete_program(self, program: int) -> None: ...
-    def uniform_location(self, program: int, name: str) -> int: ...
-    def attribute_location(self, program: int, name: str) -> int: ...
-    def dispatch_compute(self, x: int, y: int = 1, z: int = 1) -> None: ...
-    def memory_barrier(self, barriers: MemoryBarrier) -> None: ...
-    def info_log(self, program: int) -> str: ...
-    def attribute_names(self, program: int) -> list[str]: ...
-    def uniform_offsets(self, program: int, names: Sequence[str]) -> dict[str, int]: ...
+        The text of each stage goes through the backend's text step (``translate_shader``) first, so a
+        desktop backend compiles it as written and an ES backend compiles its translation, with the author's line numbers kept.
+        ``attributes`` gives the location of each named vertex input, which a ``layout(location = n)`` in the source outranks.
+        The blocks of the engine's registry are pointed at their binding points at the link, and ``blocks``
+        is a further :class:`~OpenGLContext.render.uniforms.BlockRegistry` pointed the same way.  ``validate``
+        validates the linked program against the current state.  ``outputs`` names fragment outputs bound to colour 0, and is
+        ignored by an API that has no binding by name (ES binds by ``layout(location)``).
+
+        :class:`ProgramError` carries the stage that failed (``'vertex'``, ``'fragment'``, ``'link'``, ``'validate'`` and the
+        rest), the driver's log, the source and the source lines the log names, including a stage whose text names something
+        the device lacks (the :class:`~OpenGLContext.render.shading.ShaderDialectError` is its ``__cause__``).  ``RuntimeError``
+        where a block's size is not its layout's.
+        """
+
+    def use_program(self, program: int) -> None:
+        """Make the program named ``program`` the one draws and dispatches run; 0 is none."""
+
+    def current_program(self) -> int:
+        """The name of the program in use, 0 for none."""
+
+    def delete_program(self, program: int) -> None:
+        """Delete the program named ``program``; 0 is ignored.  The driver keeps one that is in use until it is not."""
+
+    def uniform_location(self, program: int, name: str) -> int:
+        """The location of the uniform ``name`` in the program named ``program``, or -1 where it has no such active uniform."""
+
+    def attribute_location(self, program: int, name: str) -> int:
+        """The location of the vertex input ``name`` in the program named ``program``, or -1."""
+
+    def dispatch_compute(self, x: int, y: int = 1, z: int = 1) -> None:
+        """Run the compute program in use over ``x`` by ``y`` by ``z`` work groups.
+
+        Needs the ``compute`` capability.  The caller issues a :meth:`memory_barrier` before anything reads what the groups wrote.
+        """
+
+    def memory_barrier(self, barriers: MemoryBarrier) -> None:
+        """Make what compute programs wrote visible to the commands ``barriers`` names; the flags may be combined."""
+
+    def info_log(self, program: int) -> str:
+        """The driver's log of the program named ``program``, empty where it has none."""
+
+    def attribute_names(self, program: int) -> list[str]:
+        """The names of the vertex inputs the program named ``program`` reads, in the driver's order."""
+
+    def uniform_offsets(self, program: int, names: Sequence[str]) -> dict[str, int]:
+        """The byte offset the driver gave each of ``names`` in its uniform block, in the program named ``program``.
+
+        A name the program has no active member for is left out, so the answer is empty where none has one; ``name[0]`` names an
+        array's first element.
+        """
 
 
 def stage_description(*stages: tuple[ShaderStage, str], label: str = '') -> ProgramDescription:

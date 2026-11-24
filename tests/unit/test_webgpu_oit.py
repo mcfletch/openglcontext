@@ -8,7 +8,6 @@ from OpenGLContext.renderapi import rhi
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit import webgpu_scenes as scenes
-from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
 class TestRuns:
@@ -29,15 +28,8 @@ class TestRuns:
 
 
 @pytest.fixture(scope='module')
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device_shared):
+    return webgpu_device_shared
 
 
 class TestTheComposite:

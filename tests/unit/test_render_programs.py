@@ -313,6 +313,16 @@ class TestCompute:
     def test_a_dispatch_runs_one_group_per_item_and_its_writes_are_read_after_the_barrier(self, backend):
         assert self.run(backend).tolist() == [7, 7, 7, 7]
 
+    def test_the_groups_in_y_and_z_default_to_one(self, backend):
+        program = backend.create_program(ProgramDescription((ShaderStageSource(ShaderStage.COMPUTE, COMPUTE),)))
+        buffer = backend.create_buffer(BufferUsage.STORAGE, data=np.zeros(4, dtype=np.uint32))
+        buffer.bind_base(0)
+        program.use()
+        backend.dispatch_compute(4)
+        backend.memory_barrier(MemoryBarrier.STORAGE_BUFFER)
+        backend.use_program(0)
+        assert np.frombuffer(buffer.read(), dtype=np.uint32).tolist() == [7, 7, 7, 7]
+
     def test_barriers_combine(self, backend):
         backend.memory_barrier(MemoryBarrier.VERTEX_ATTRIBUTES | MemoryBarrier.COMMAND | MemoryBarrier.BUFFER_UPDATE)
         assert backend.api in ('gl', 'gles')

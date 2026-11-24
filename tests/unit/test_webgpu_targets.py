@@ -10,22 +10,14 @@ from OpenGLContext.render.device import (
     ColorOps, DepthOps, DeviceUnavailable, LoadOp, TargetIncomplete, TextureDescription, TextureFormat,
     TextureTarget, TextureUsage,
 )
-from OpenGLContext.testing.glcontext import webgpu_unavailable
 
 RENDER = TextureUsage.SAMPLED | TextureUsage.RENDER
 RED, GREEN, BLUE = (1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)
 
 
 @pytest.fixture(scope='module')
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device_shared):
+    return webgpu_device_shared
 
 
 @pytest.fixture

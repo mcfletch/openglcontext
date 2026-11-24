@@ -510,6 +510,56 @@ so that it runs on either API.
 The legacy tests and tutorials about desktop OpenGL import ``OpenGL.GL``
 themselves and are not subject to the guard.
 
+.. _conformance:
+
+Testing a graphics API's backend
+--------------------------------
+
+``OpenGLContext.testing.conformance`` holds the cases a graphics API's backend
+has to pass, one class for each protocol of ``OpenGLContext.render``: the
+backend object, resources, programs, targets, draws, pipeline state, errors,
+and the device interface of an API driven through a device.  Each case is a
+method taking the ``conformance`` fixture, a ``ConformanceTarget`` that holds the
+API's backend with a context current (and its device, for WebGPU).  The
+fixture runs every case for each registered API, one after the other, with a
+small hidden context for ``gl`` and ``gles`` and a software device for ``webgpu``.  An
+API the machine cannot make skips, and a case that belongs to the other kind of
+API skips with the reason:
+
+.. code-block:: python
+
+   from OpenGLContext.testing import conformance
+
+   class TestResources(conformance.ResourceConformance): pass
+
+   def test_my_case(conformance):
+       family = conformance.family()         # skips on an API with no calls on a current context
+       conformance.require('compute')        # skips on a context without the feature
+       ...
+
+``requires('compute')`` marks a case that runs only where the context has the
+capability feature.  ``conformance.CONFORMANCE`` lists every class, and a case is an
+ordinary method, so a test can call one on a target of its own making: the
+engine's tests do, on a backend with one verb changed, to show the case fails.
+:ref:`renderapi-conformance` lists what each class holds a backend to and how to add
+a new API.
+
+WebGPU devices in a test
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ``webgpu_device`` fixture is a new WebGPU device on the software adapter for each
+test, closed when it ends; ``webgpu_device_shared`` is one device for every test of a
+module, for tests that only read from it.  ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names
+another adapter, which outranks the software one.  Both skip, with the reason, where the
+machine has no such adapter.  Outside pytest,
+``OpenGLContext.testing.glcontext.webgpu_device()`` is the same device as a context
+manager, and ``webgpu_unavailable(prefer)`` answers why there is none.
+
+A window system that presents to a real window is tested against GLFW's native
+surface in ``tests/unit/test_webgpu_glfw_real_window.py``, skipped unless
+``OPENGLCONTEXT_REAL_WINDOW=1`` on a machine with a display server and a Vulkan driver
+that presents to it.
+
 .. _subprocess:
 
 A whole application in a child process

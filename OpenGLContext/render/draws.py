@@ -82,28 +82,80 @@ class MeshObject(Protocol):
 
 
 class DrawBackend(Protocol):
-    """The draw calls of a GL-family backend, which draws the vertex inputs and index buffer that are bound."""
+    """The draw calls of a GL-family backend, which draws the vertex inputs and index buffer that are bound.
+
+    Threading and context: every method runs on the thread that has the API's context current.  The caller binds
+    a program (``use_program``), a vertex array and its buffers first; a draw with a vertex array the API requires
+    and none bound raises :attr:`~OpenGLContext.render.backend.GLFamilyBackend.api_error` on desktop OpenGL core
+    contexts.  ``count`` is vertices, or indices for an indexed draw.
+
+    Errors: an argument the API cannot honour raises :class:`~OpenGLContext.render.device.DeviceUnavailable` before any call is
+    made.  A mismatch between the lengths of the sequences a multi-draw takes raises ``ValueError``.  Every other refusal
+    is the API's own error.  The capabilities a draw needs (``base_vertex``, ``indirect_draw``, the first instance) are
+    read from the current context the first time one is asked for.
+
+    The backend guarantees that a verb it cannot do in one call is made from several draws with the same result.
+    """
 
     def draw_arrays(self, topology: PrimitiveTopology, count: int, first: int = 0, instances: int = 1,
-                    first_instance: int = 0) -> None: ...
+                    first_instance: int = 0) -> None:
+        """Draw ``count`` vertices of the bound vertex inputs from ``first``, ``instances`` times.
+
+        ``first_instance`` is where a shader's instance index starts.  A non-zero one needs desktop OpenGL 4.2 and raises
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` on OpenGL ES.
+        """
 
     def draw_elements(self, topology: PrimitiveTopology, count: int, format: IndexFormat = IndexFormat.UINT32,
                       first_index: int = 0, instances: int = 1, base_vertex: int = 0,
-                      first_instance: int = 0) -> None: ...
+                      first_instance: int = 0) -> None:
+        """Draw ``count`` indices of the bound index buffer from index ``first_index``, ``instances`` times.
 
-    def draw_elements_from(self, topology: PrimitiveTopology, indices: Any, instances: int = 1) -> None: ...
+        ``format`` is the type of the indices in the buffer, and the caller keeps it in step with the buffer.
+        ``base_vertex`` is added to each index and needs the ``base_vertex`` capability where it is not 0;
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` where the context lacks the call.
+        ``first_instance`` is as for :meth:`draw_arrays`.
+        """
 
-    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None: ...
+    def draw_elements_from(self, topology: PrimitiveTopology, indices: Any, instances: int = 1) -> None:
+        """Draw the 32-bit ``indices``, an array in client memory, ``instances`` times.
+
+        This is the compatibility profile's form: it raises :class:`~OpenGLContext.render.device.DeviceUnavailable` on
+        OpenGL ES, and the API's error in a desktop core context.
+        """
+
+    def multi_draw_arrays(self, topology: PrimitiveTopology, firsts: IntRows, counts: IntRows) -> None:
+        """Draw ``counts[i]`` vertices from ``firsts[i]`` for each ``i``.
+
+        One call where the API has one and the lists are longer than one; otherwise one draw each.  ``ValueError`` where the
+        two have different lengths; empty lists draw nothing.
+        """
 
     def multi_draw_elements(self, topology: PrimitiveTopology, counts: Sequence[int], first_indices: Sequence[int],
                             format: IndexFormat = IndexFormat.UINT32,
-                            base_vertices: Optional[Sequence[int]] = None) -> None: ...
+                            base_vertices: Optional[Sequence[int]] = None) -> None:
+        """Draw ``counts[i]`` indices from index ``first_indices[i]``, each with its ``base_vertices[i]`` (none where that is None).
+
+        One call where the API has one and the lists are longer than one; otherwise one draw each, which needs the
+        ``base_vertex`` capability where a base vertex is not 0.  ``ValueError`` where the lengths differ.
+        """
 
     def draw_indirect(self, topology: PrimitiveTopology, offset: int = 0, indexed: Optional[IndexFormat] = None,
-                      buffer: Any = None) -> None: ...
+                      buffer: Any = None) -> None:
+        """Draw with the arguments held in an indirect buffer at byte ``offset``.
+
+        ``indexed`` is the index format of an indexed draw and None for a draw of arrays.  ``buffer`` is bound as the indirect
+        buffer first where it is given; otherwise the one bound is read.  Needs the ``indirect_draw`` capability, and
+        :class:`~OpenGLContext.render.device.DeviceUnavailable` otherwise.
+        """
 
     def create_mesh(self, topology: PrimitiveTopology, vertex_buffers: Sequence[tuple[Any, VertexLayout]],
-                    count: int, index_buffer: Any = None, index_format: IndexFormat = IndexFormat.UINT32) -> MeshObject: ...
+                    count: int, index_buffer: Any = None, index_format: IndexFormat = IndexFormat.UINT32) -> MeshObject:
+        """A mesh feeding the shader inputs of each ``(buffer, layout)`` pair from its buffer, indexed where there is an ``index_buffer``.
+
+        ``count`` is the vertices drawn, or the indices of an indexed mesh, and ``index_format`` is the type of those indices.  The
+        mesh makes a vertex array in the current context, so it is drawn only there.  :class:`~OpenGLContext.render.device.DeviceUnavailable`
+        where the API has no such topology.  The buffers stay the caller's.
+        """
 
 
 _current_gl: Optional[Callable[[], Any]] = None

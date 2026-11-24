@@ -56,15 +56,8 @@ def webgpu_unavailable():
 
 
 @pytest.fixture(scope='module')
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device_shared):
+    return webgpu_device_shared
 
 
 @pytest.fixture(scope='module')

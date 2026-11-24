@@ -9,7 +9,6 @@ import pytest
 
 from OpenGLContext.passes import webgpuglass as glass
 from OpenGLContext.renderapi import rhi
-from tests.unit.test_rhi_webgpu import webgpu_unavailable
 
 
 class TestRouting:
@@ -50,15 +49,8 @@ class TestPacking:
 
 
 @pytest.fixture(scope='module')
-def device():
-    from OpenGLContext.renderapi.webgpu import device as webgpudevice
-
-    reason = webgpu_unavailable()
-    if reason:
-        pytest.skip(reason)
-    made = webgpudevice.WebGPUDevice.create(prefer='software')
-    yield made
-    made.close()
+def device(webgpu_device_shared):
+    return webgpu_device_shared
 
 
 def picture(device, texels, format_='rgba8unorm'):

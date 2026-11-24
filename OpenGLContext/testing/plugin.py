@@ -23,6 +23,11 @@ different size, profile or hint. All three **skip** rather than fail where no GL
 target exists, which is what a headless runner without an offscreen platform
 should get -- see :mod:`OpenGLContext.testing.display` for what counts as one.
 
+:func:`webgpu_device` is a WebGPU device on the software adapter for one test, and
+:func:`webgpu_device_shared` one for a module.  :func:`conformance` is a
+:class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn,
+which the cases of :mod:`OpenGLContext.testing.conformance` take.
+
 The plugin also supplies the ``performance`` marker. A test that measures how
 *fast* something draws is asking about the renderer as much as about the code,
 so on a CPU rasteriser -- a CI runner with no GPU, say -- those are skipped
@@ -754,6 +759,48 @@ def api_unnamed(monkeypatch: pytest.MonkeyPatch) -> None:
 def es_context(es_window: Callable[..., Any]) -> Any:
     """An OpenGL ES 3 context on the EGL device, current for the test."""
     return es_window('es_context')
+
+
+def _software_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter for the body of a fixture, skipping the test where there is none."""
+    reason = glcontext.webgpu_unavailable('software')
+    if reason:
+        pytest.skip(reason)
+    with glcontext.webgpu_device() as device:
+        yield device
+
+
+@pytest.fixture
+def webgpu_device() -> Iterator[Any]:
+    """A WebGPU device on the software adapter, closed when the test ends; a fresh one for each test.
+
+    The adapter is the CPU rasteriser unless ``OPENGLCONTEXT_WEBGPU_ADAPTER`` names another.  Skips where
+    the machine has no such adapter, with the reason.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(scope='module')
+def webgpu_device_shared() -> Iterator[Any]:
+    """:func:`webgpu_device`, one for every test of a module, for a module whose tests only read the device.
+
+    A test that closes the device, loses it or leaves state in it takes :func:`webgpu_device`.
+    """
+    yield from _software_device()
+
+
+@pytest.fixture(params=renderoptions.CHOICES['api'])
+def conformance(request: pytest.FixtureRequest) -> Iterator[Any]:
+    """A :class:`~OpenGLContext.testing.conformance.ConformanceTarget` for each registered graphics API in turn.
+
+    The API has a context current (a device, for an API driven through one) for the test.  The case skips,
+    saying why, where the machine cannot make one.  The cases are the classes of
+    :mod:`OpenGLContext.testing.conformance`.
+    """
+    from OpenGLContext.testing import conformance as checks
+
+    with checks.open_target(request.param) as target:
+        yield target
 
 
 @pytest.fixture
