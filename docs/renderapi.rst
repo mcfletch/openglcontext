@@ -2528,8 +2528,21 @@ none stay offscreen, as the suite needs them to.
 * ``windowsystem.webgpupresent`` holds the decisions and the copy as a plain object over the
   ``rhi.Surface`` interface (``capabilities``, ``configure``, ``acquire``, ``present``); ``renderapi.webgpu.surface``
   is that interface over wgpu's canvas context, which wgpu-py makes from the native window and display handles
-  GLFW gives (X11, Wayland, Windows, macOS).  A device made without the surface in view is used, which Vulkan
-  allows; an adapter that cannot present to the surface is not chosen differently.
+  GLFW gives (X11, Wayland, Windows, macOS).
+* The adapter must be able to present to the window.  The window system makes the canvas context first and
+  asks wgpu, once for each backend that has an adapter, which adapters can render to its surface
+  (``renderapi/webgpu/presentable.py``).  Where the adapter that ``OPENGLCONTEXT_WEBGPU_ADAPTER`` or
+  ``webgpuAdapter`` chose is not among them, ``open`` raises ``NotPresentable`` (a ``DeviceUnavailable``)
+  naming the adapter, the ``webgpu-glfw`` window system and the adapters that can present, and no surface is
+  configured.  wgpu configures a surface for any adapter and aborts the process when the adapter cannot
+  present to it, so the check is the only place the case can be caught.  The same check runs for the device
+  that replaces a lost one.  On Wayland with a Radeon, ``software`` (lavapipe) and ``vulkan`` present and
+  ``opengl`` (wgpu's OpenGL backend) is refused; the offscreen ``webgpu`` window system has no surface and
+  makes no such check.  The check asks wgpu through ``WGPU_BACKEND_TYPE``, which it sets for the length of
+  each request, so another thread requesting an adapter in that moment sees it.
+* The main loop's end leaves GLFW initialised (``WebGPUGLFWWindowSystem.terminatesGLFW``).  The GL GLFW
+  window system calls ``glfw.terminate()`` there; after Mesa's Vulkan layer has presented to a Wayland
+  surface, that call's ``wl_display_disconnect`` faults on most runs, and process exit closes the connection.
 
 Tested without a display, against real wgpu objects: ``tests/unit/test_webgpu_surface.py`` runs ``WgpuSurface`` and ``Presenter`` over the context of ``rendercanvas``'s offscreen
 canvas (``rendercanvas.offscreen``, which wgpu-py 0.33 documents as the way to get a context; the surface takes it as its ``context``).  It makes real device textures, configures them
@@ -2537,6 +2550,9 @@ at a size and format, acquires and presents them, and reads back the bitmap the 
 vsync flag the context reads when it configures, a frame arriving texel for texel, a resize to a larger and a smaller size, a minimised window, a lost surface, an occluded one, the free present mode, an
 sRGB-only surface, and closing.  The presenter is also tested against a surface made of an offscreen texture (``tests/unit/test_webgpu_present.py``), and the window system against a stand-in for the GLFW module
 (the hints that make a window with no GL context, the sizes, the callbacks bound, the swap, release, a failed open).
+``tests/unit/test_webgpu_presentable.py`` and the refusal cases of ``test_webgpu_window.py`` answer wgpu's adapter request from a table: which adapters can present, the error, that no
+surface is made for a refused adapter, and the environment of the request.  ``test_webgpu_glfw_real_window.py`` opens a window with each of ``software``, ``hardware``, ``vulkan`` and ``opengl`` in a
+child process and fails on any end but a presented frame or a ``DeviceUnavailable``.
 
 **Run on a display**: a GLFW window on Wayland with the Radeon 8060S (hardware adapter) presents through wgpu's native surface; ``oglc-view --api webgpu`` ran 40 frames at 3839 by 2160 and the
 capture matches desktop GL (5 pixels of 8.3 million differ by more than 8 of 255).  **Not run**: X11, Windows and macOS handles, the platform's texture statuses (``Suboptimal``, ``Outdated``

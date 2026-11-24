@@ -525,7 +525,8 @@ OpenGLContext/
 │   ├── rhi.py        # The WebGPU device's interface: buffers, textures, pipelines,
 │   │                 # bind groups, render passes, with WebGPU's format names -- no GL
 │   └── webgpu/       # WebGPUDevice: the interface over wgpu-py, its adapter choice,
-│                     # and WgpuSurface, a window's surface
+│                     # and WgpuSurface, a window's surface; presentable.py: which
+│                     # adapters can present to a window -- docs/renderapi.rst#webgpu-window
 ├── render/           # What the engine calls to draw, with no API import -- docs/renderapi.rst
 │   ├── backend.py    # Backend (one API's object), GLFamilyBackend and the backend
 │   │                 # a thread draws with

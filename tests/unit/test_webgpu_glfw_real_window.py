@@ -17,6 +17,9 @@ Run it with ``OPENGLCONTEXT_REAL_WINDOW=1 OPENGLCONTEXT_WEBGPU_ADAPTER=software 
 tests/unit/test_webgpu_glfw_real_window.py``.  The software adapter keeps a GPU out of it.
 """
 import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -26,9 +29,8 @@ from tests.unit.test_webgpu_window import StubContext
 GATE = 'OPENGLCONTEXT_REAL_WINDOW'
 
 
-@pytest.fixture
-def real_window(monkeypatch):
-    """The window system, open on a real window; the window and device are released afterwards."""
+def require_display():
+    """Skip the test unless a real window can be opened; the GLFW module where it can."""
     if os.environ.get(GATE) != '1':
         pytest.skip('opening a real window is asked for with %s=1: it needs a display server, GLFW, and a Vulkan '
                     'driver that can present to it' % (GATE,))
@@ -40,7 +42,15 @@ def real_window(monkeypatch):
     glfw = pytest.importorskip('glfw')
     if not glfw.init():
         pytest.skip('glfw.init() failed: no display or no GLFW platform')
-    glfw.terminate()
+    # GLFW stays initialised: terminating it closes the display connection while Mesa's window-system layer
+    # holds state on it, which the window systems avoid (WebGPUGLFWWindowSystem.terminatesGLFW).
+    return glfw
+
+
+@pytest.fixture
+def real_window(monkeypatch):
+    """The window system, open on a real window; the window and device are released afterwards."""
+    glfw = require_display()
     monkeypatch.setenv('OPENGLCONTEXT_HIDDEN', '0')
     from OpenGLContext.contextdefinition import ContextDefinition
     from OpenGLContext.windowsystem import webgpuwindow
@@ -84,3 +94,49 @@ def test_the_window_is_destroyed_with_the_system(real_window):
     system, _glfw = real_window
     system.release()
     assert not system.isOpen()
+
+
+#: What a child process runs: open the window system with the adapter in ``argv[1]`` and present three frames.
+#: It prints what happened and exits 0 for a window or for a ``DeviceUnavailable``; any other end is a failure.
+_OPEN_CHILD = """
+import sys
+import glfw
+from OpenGLContext.contextdefinition import ContextDefinition
+from OpenGLContext.renderapi.rhi import DeviceUnavailable
+from OpenGLContext.windowsystem import webgpuwindow
+from tests.unit.test_webgpu_window import StubContext
+
+context = StubContext()
+system = webgpuwindow.WebGPUGLFWWindowSystem(context)
+context.system = system
+try:
+    system.open(ContextDefinition(api='webgpu', size=(64, 48), windowsystem='webgpu-glfw', webgpuAdapter=sys.argv[1]))
+except DeviceUnavailable as err:
+    print('unavailable:', err)
+    sys.exit(0)
+try:
+    for _frame in range(3):
+        glfw.poll_events()
+        system.swap()
+    print('presented:', system.presenter.presented)
+finally:
+    system.release()
+"""
+
+
+@pytest.mark.parametrize('adapter', ['software', 'hardware', 'vulkan', 'opengl'])
+def test_an_adapter_opens_a_window_or_is_refused_and_never_aborts_the_process(adapter, monkeypatch):
+    """wgpu panics, and the process aborts, when a surface is configured for an adapter that cannot present to it.
+
+    A child process opens the window, so an abort is a return code of -6 here and not the end of pytest.
+    """
+    require_display()
+    root = Path(__file__).resolve().parents[2]
+    environment = dict(os.environ, OPENGLCONTEXT_HIDDEN='0', PYTHONPATH=os.pathsep.join([str(root), os.environ.get('PYTHONPATH', '')]))
+    environment.pop('OPENGLCONTEXT_WEBGPU_ADAPTER', None)
+    child = subprocess.run([sys.executable, '-c', _OPEN_CHILD, adapter], cwd=root, env=environment,
+                           capture_output=True, text=True, timeout=120, check=False)
+    assert child.returncode == 0, child.stderr[-2000:]
+    assert child.stdout.startswith(('presented:', 'unavailable:')), child.stdout
+    if child.stdout.startswith('unavailable:'):
+        assert adapter in child.stdout.lower() and 'webgpu-glfw' in child.stdout, child.stdout

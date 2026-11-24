@@ -741,14 +741,22 @@ class WebGPUDevice(rhi.Device):
         log.info('WebGPU device on %s', self.description)
 
     @classmethod
-    def create(cls, prefer: str = '', environ: Optional[Mapping[str, str]] = None) -> 'WebGPUDevice':
-        """A device on the adapter :func:`choose_adapter` picks."""
+    def create(cls, prefer: str = '', environ: Optional[Mapping[str, str]] = None, canvas: Any = None) -> 'WebGPUDevice':
+        """A device on the adapter :func:`choose_adapter` picks; with a window's ``canvas``, one that can present to it.
+
+        :class:`~OpenGLContext.renderapi.webgpu.presentable.NotPresentable` (a ``DeviceUnavailable``) where the adapter
+        cannot present to the canvas's surface: wgpu aborts the process if a surface is configured for one.
+        """
         wgpu = _wgpu()
         try:
             adapters = wgpu.gpu.enumerate_adapters_sync()
         except Exception as err:  # noqa: BLE001 wgpu raises its own errors for a missing loader or driver
             raise rhi.DeviceUnavailable('wgpu found no adapters: %s' % (err,)) from err
-        return cls(choose_adapter(adapters, prefer, environ))
+        adapter = choose_adapter(adapters, prefer, environ)
+        if canvas is not None:
+            from OpenGLContext.renderapi.webgpu.presentable import require_presentable
+            require_presentable(adapter, adapters, canvas)
+        return cls(adapter)
 
     def can_render_to(self, format: str) -> bool:
         """Whether a texture of ``format`` can be a colour target and be sampled, found by making one: the adapter's driver determines it."""

@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+import contextlib
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Optional
 
@@ -43,7 +44,7 @@ __all__ = ['hidden_window', 'fullscreen_window',
            'definition', 'flag', 'choice', 'number', 'env_flag', 'env_choice',
            'env_number', 'env_text', 'env_flag_once', 'env_number_once',
            'env_choice_once', 'env_once', 'env_text_once', 'reset_env_cache', 'set_env',
-           'default_env', 'environment', 'rendering_settings',
+           'default_env', 'scoped_env', 'environment', 'rendering_settings',
            'clean_environment', 'is_render_configuration', 'CHOICES', 'LABELS',
            'CONFIGURATION_PREFIXES', 'ENVIRONMENT']
 
@@ -403,6 +404,29 @@ def default_env(name: str, value: str) -> None:
     """
     if not os.environ.get(name, '').strip():
         set_env(name, value)
+
+
+@contextlib.contextmanager
+def scoped_env(changes: Mapping[str, Optional[str]]) -> Iterator[None]:
+    """Set the variables of ``changes`` for the body, a value of ``None`` removing one, and put each back as it was afterwards.
+
+    For a library that reads its settings from the environment at each call.  The environment is the
+    process's, so another thread reading it during the body sees the changes.
+    """
+    saved = {name: os.environ.get(name) for name in changes}
+    try:
+        for name, value in changes.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def environment() -> Mapping[str, str]:

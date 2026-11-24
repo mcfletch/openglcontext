@@ -19,7 +19,7 @@ from OpenGLContext.renderapi.webgpu.device import WebGPUDevice, _wgpu, require_a
 
 log = logging.getLogger(__name__)
 
-__all__ = ['WgpuSurface']
+__all__ = ['WgpuSurface', 'canvas_context']
 
 #: A surface every platform offers: the formats wgpu guarantees, and the one present mode that waits for the refresh.
 _GUARANTEED = rhi.SurfaceCapabilities(('bgra8unorm', 'bgra8unorm-srgb'), ('fifo',))
@@ -39,13 +39,23 @@ def vsync_for(present_mode: str, supported: Sequence[str]) -> bool:
     return present_mode != 'immediate'
 
 
+def canvas_context(present_info: Mapping[str, Any]) -> Any:
+    """wgpu's canvas context for the window ``present_info`` names, which holds the window's native surface.
+
+    A window has one: the adapter is requested against it
+    (:func:`~OpenGLContext.renderapi.webgpu.presentable.presentable_adapters`) and each :class:`WgpuSurface` of the window
+    is made over it.
+    """
+    return _wgpu().gpu.get_canvas_context(dict(present_info))
+
+
 class WgpuSurface(rhi.Surface):
     """The surface of the window ``present_info`` names, drawn to by ``device``, or of the canvas ``context`` answers for."""
 
     def __init__(self, device: WebGPUDevice, present_info: Mapping[str, Any], context: Optional[Any] = None) -> None:
         self.device = device
         self._info = dict(present_info)
-        self._context = context if context is not None else _wgpu().gpu.get_canvas_context(self._info)
+        self._context = context if context is not None else canvas_context(self._info)
         require_attributes(self._context, ('_get_capabilities', '_present_info'), 'the canvas context')
         self._size = (0, 0)
 

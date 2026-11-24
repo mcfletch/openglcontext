@@ -18,6 +18,7 @@ import numpy as np
 
 from OpenGLContext.renderapi import rhi
 from OpenGLContext.renderapi.webgpu.device import WebGPUDevice
+from OpenGLContext.renderapi.webgpu.presentable import NotPresentable
 from OpenGLContext.windowsystem.base import WindowSystem
 
 log = logging.getLogger(__name__)
@@ -44,15 +45,25 @@ class WebGPUTargets:
     window: Any = None
     #: The adapter choice the device was made with, which a device made after a loss is made with too.
     adapterChoice: str = ''
+    #: The canvas context of the window the frames are presented to, which the device's adapter must be able to present to; None with no window.
+    canvas: Any = None
 
     if TYPE_CHECKING:
         def abandon(self) -> None:
             """Give back everything the window system holds; the window systems that use these targets define it."""
 
     def makeDevice(self, adapterChoice: str) -> None:
-        """Make the device on the adapter ``adapterChoice`` names, which the definition's ``webgpuAdapter`` gives."""
+        """Make the device on the adapter ``adapterChoice`` names, which the definition's ``webgpuAdapter`` gives.
+
+        Where there is a window's :attr:`canvas`, the adapter must be able to present to it, or this raises
+        :class:`~OpenGLContext.renderapi.webgpu.presentable.NotPresentable` naming the adapter, the window system and the adapters that can.
+        """
         self.adapterChoice = adapterChoice
-        self.device = WebGPUDevice.create(prefer=adapterChoice)
+        try:
+            self.device = WebGPUDevice.create(prefer=adapterChoice, canvas=self.canvas)
+        except NotPresentable as err:
+            err.window = getattr(self, 'name', err.window)
+            raise
 
     def liveDevice(self) -> Optional[WebGPUDevice]:
         """The device frames are drawn on: the open one, or the one made in place of it where the driver took it away.
