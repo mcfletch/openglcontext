@@ -55,6 +55,7 @@ from OpenGLContext.passes.renderfailures import describe
 from OpenGLContext.passes.uploadbudget import DEFAULT_MILLISECONDS
 from OpenGLContext.passes.shapedraw import frame_allows, plan_run
 from OpenGLContext.passes.variantdraw import VariantSelection
+from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.instancing import winding_signs
 from vrml.vrml97 import nodetypes
 from vrml import cache, olist
@@ -220,9 +221,35 @@ class GatheredPaths( NamedTuple ):
             held[key] = make()
         return held[key]
 
+    def column( self, key: Hashable, answer: Callable[[Any], bool] ) -> numpy.ndarray:
+        """``answer(node)`` for the node of each path, as a boolean array worked out once for this table
 
-#: The keys of :meth:`GatheredPaths.derive` whose answers are made from the table's nodes and their states alone.
-NODE_ANSWERS = frozenset( ('looks', 'casts', 'neutral', 'effects', 'shapes', 'columnar') )
+        Where the walk before had the column and says which shapes' states have changed since, this is
+        that array with those shapes' answers made again, so a frame in which one shape's state changes
+        asks one shape rather than every shape of the scene.
+        """
+        held = self.derived.get( key )
+        if held is None:
+            stale = self.derived.pop( ('stale', key), None )
+            if stale is None:
+                held = numpy.array( [answer( node ) for node in self.nodes], dtype=bool )
+            else:
+                held = stale[0].copy()
+                for at in stale[1]:
+                    held[at] = answer( self.nodes[at] )
+            self.derived[key] = held
+        return cast( numpy.ndarray, held )
+
+
+#: The keys of :meth:`GatheredPaths.derive` whose answers follow from the types of the table's nodes, which
+#: no change of state makes different.
+TYPE_ANSWERS = frozenset( ('neutral', 'shapes', 'columnar') )
+#: The keys of :meth:`GatheredPaths.column`, whose answers are made from the table's nodes and their states.
+COLUMN_ANSWERS = frozenset( ('casts', 'transmissive', 'scatters') )
+#: What the table holds of what each path is drawn with (:class:`~OpenGLContext.passes.walklooks.WalkLooks`).
+LOOKS_ANSWER = 'looks'
+#: The keys of :meth:`GatheredPaths.derive` and :meth:`GatheredPaths.column` whose answers are made from the table's nodes and their states alone.
+NODE_ANSWERS = TYPE_ANSWERS | COLUMN_ANSWERS | {LOOKS_ANSWER}
 
 
 class WalkedPath( NamedTuple ):
@@ -365,7 +392,7 @@ class WalkMemo:
     walk answers is the one before while no path changed.
     """
 
-    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'raws', 'result', 'volatile')
+    __slots__ = ('entries', 'generation', 'holders', 'matrices', 'nodes', 'paths', 'points', 'positions', 'raws', 'result', 'volatile')
 
     def __init__( self, paths: Sequence[Any], points: Any, matrices: Any ) -> None:
         self.paths = list( paths )
@@ -383,6 +410,17 @@ class WalkMemo:
         self.raws: list[Any] = [None] * len( self.paths )
         #: The paths whose entry is made again every frame (:attr:`WalkedPath.kept` is false).
         self.volatile: list[int] = list( range( len( self.paths ) ) )
+        #: The paths that end at each node, made when a change of state names a node.
+        self.positions: Optional[dict[Any, list[int]]] = None
+
+    def positionsOf( self, nodes: Iterable[Any] ) -> list[int]:
+        """The paths that end at any of ``nodes``, in the walk's order"""
+        found = self.positions
+        if found is None:
+            found = self.positions = {}
+            for index, node in enumerate( self.nodes ):
+                found.setdefault( node, [] ).append( index )
+        return sorted( {index for node in nodes for index in found.get( node, () )} )
 
     def moved( self ) -> list[int]:
         """The paths whose matrix is not the one their entry was made from"""
@@ -2149,19 +2187,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                            selection: Any = None ) -> Optional[list[tuple[Optional[int], Any]]]:
         """:func:`opaqueDrawOrder` of the opaque records of ``toRender``, from the columns of the walk, or None where they cannot say
 
-        The walk holds each shape's appearance group, the parts of the lit program it needs and whether its
-        appearance sets its own blend or depth state; a record set holds each record's row in the walk and its
-        depth. The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
+        A record set holds each record's row in the walk and its depth, and the walk's looks
+        (:class:`~OpenGLContext.passes.walklooks.WalkLooks`) hold each shape's appearance group, the parts of the
+        lit program it needs and whether its appearance sets its own blend or depth state, asked of the shapes
+        a frame draws and not of those the scene has.
+        The order is the one :func:`opaqueDrawOrder` makes: the shapes with no state of their own first,
         with a ``selection`` the shapes of one lit program together in the order their first shape comes, a
         group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
         """
         walked = getattr( toRender, 'walked', None )
         if walked is None or not shapestate.all_columnar( toRender ):
             return None
-        looks = walked.derive( 'looks', functools.partial( self._looksOf, walked ) )
-        if looks is None:
-            return None
-        group, moded, needs_id, needs_list = looks
         # A selection that does not say what its variants were made under is asked again.
         keyed = selection is None or hasattr( selection, 'order_key' )
         stamp = (None if not skip else frozenset( skip ), None if selection is None else selection.order_key()) if keyed else None
@@ -2177,16 +2213,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 mask[list( skip )] = False
             positions = flatnonzero( mask )
             rows = toRender.rows[positions]
-            ranks = [self._firstSeenRank( group[rows] )]
+            group, moded, needs_id, needs_list = walked.derive(
+                LOOKS_ANSWER, lambda: WalkLooks( len( walked.nodes ) ) ).of( rows, walked.nodes )
+            ranks = [self._firstSeenRank( group )]
             if selection is not None:
                 table = numpy.zeros( len( needs_list ), dtype=int )
                 variants: dict[Any, int] = {}
-                for each in numpy.unique( needs_id[rows] ).tolist():
+                for each in numpy.unique( needs_id ).tolist():
                     needs = needs_list[each]
                     table[each] = variants.setdefault(
                         None if needs is None else selection.variant_for_needs( needs ), len( variants ) )
-                ranks.append( self._firstSeenRank( table[needs_id[rows]] ) )
-            ranks.append( moded[rows] )
+                ranks.append( self._firstSeenRank( table[needs_id] ) )
+            ranks.append( moded )
             if keyed:
                 orders = self._orderMemo = [each for each in self._orderMemo or () if each[0] is walked][-(RECORD_MEMOS - 1):]
                 orders.append( (walked, toRender.rows, toRender.blended, stamp, positions, ranks) )
@@ -2205,28 +2243,6 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         rank[numpy.argsort( first, kind='stable' )] = numpy.arange( len( first ) )
         found: Any = rank[inverse.reshape( -1 )]
         return found
-
-    @staticmethod
-    def _looksOf( walked: GatheredPaths ) -> Optional[tuple[Any, Any, Any, list[Optional[frozenset[str]]]]]:
-        """Each path's appearance group (the material and appearance it is drawn with), whether its appearance
-        sets its own blend or depth state, and the parts of the lit program it needs (an index into the list of
-        distinct ones, which has None for a geometry drawn by a program of its own); None where a path's node is not a shape"""
-        from OpenGLContext.passes.shaderfeatures import shape_needs
-        ids: dict[Any, int] = {}
-        wanted: dict[Optional[frozenset[str]], int] = {}
-        group: list[int] = []
-        moded: list[bool] = []
-        needs_id: list[int] = []
-        for node in walked.nodes:
-            if not (shapestate.has_state( node ) or shapestate.neutral( node )):
-                return None
-            appearance = getattr( node, 'appearance', None )
-            group.append( ids.setdefault( (getattr( appearance, 'material', None ), appearance), len( ids ) ) )
-            moded.append( bool( rendermodes.has_modes( appearance ) ) )
-            own = getattr( getattr( node, 'geometry', None ), 'drawsOwnProgram', False )
-            needs_id.append( wanted.setdefault( None if own else shape_needs( node ), len( wanted ) ) )
-        return (numpy.array( group, dtype=int ), numpy.array( moded, dtype=bool ),
-                numpy.array( needs_id, dtype=int ), list( wanted ))
 
     def renderSet( self, matrix: Any,
                    gathered: Optional[GatheredPaths] = None,
@@ -2524,13 +2540,20 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         walked = walk.entries
         changed = False
         generation = shapestate.generation()
-        previous = walk.result if walk.generation == generation else None
-        if walk.result is not None and walk.generation == generation:
-            # No state or volume has been cleared since the walk was made: only a path whose matrix
-            # moved, and one whose entry is made afresh every frame, can differ from its entry.
-            candidates: Iterable[int] = sorted( {*walk.moved(), *walk.volatile} )
+        # The shapes whose states have changed since the walk, where that is known: None says any path may differ.
+        named: Optional[set[Any]] = None
+        if walk.result is not None:
+            named = set() if walk.generation == generation else shapestate.changed_since( walk.generation )
+        previous = walk.result if named is not None else None
+        unmoved = walk.generation == generation
+        touched: list[int] = []
+        if named is None:
+            candidates: Iterable[int] = range( len( paths ) )
         else:
-            candidates = range( len( paths ) )
+            # Only a path whose matrix moved, one whose entry is made afresh every frame and one whose
+            # shape's state changed can differ from its entry.
+            touched = walk.positionsOf( named )
+            candidates = sorted( {*walk.moved(), *walk.volatile, *touched} )
         for index in candidates:
             path = paths[index]
             held = walked[index]
@@ -2555,12 +2578,33 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             array( [entry.drawing for entry in entries], dtype=bool ),
             array( [entry.corners is None for entry in entries], dtype=bool ),
             [entry.fixed for entry in entries],
-            # What is made from the nodes alone stands while no state has been cleared, though a path whose entry
-            # is made again each frame (an emitter whose volume covers its living particles) makes a new table.
-            {} if previous is None else {key: held for key, held in previous.derived.items() if key in NODE_ANSWERS},
+            self._carried( previous, unmoved, touched ),
         )
         walk.result = result
         return result
+
+    @staticmethod
+    def _carried( previous: Optional[GatheredPaths], unmoved: bool, touched: list[int] ) -> dict[Hashable, Any]:
+        """What the table before made from its nodes that a table made now starts with
+
+        While no state has changed that is every :data:`NODE_ANSWERS` answer, though a path whose entry is made
+        again each frame (an emitter whose volume covers its living particles) makes a new table. Where some
+        have, which have named the shapes of the paths ``touched``, it is the answers of the types of the nodes,
+        the columns of states with those paths to be asked again (:meth:`GatheredPaths.column`) and what is known
+        of what the other paths are drawn with.
+        """
+        if previous is None:
+            return {}
+        held = previous.derived
+        if unmoved:
+            return {key: value for key, value in held.items() if key in NODE_ANSWERS}
+        carried: dict[Hashable, Any] = {key: value for key, value in held.items() if key in TYPE_ANSWERS}
+        if LOOKS_ANSWER in held:
+            carried[LOOKS_ANSWER] = held[LOOKS_ANSWER].forgetting( touched )
+        for key in COLUMN_ANSWERS:
+            if key in held:
+                carried[('stale', key)] = (held[key], touched)
+        return carried
 
     def _walkPath( self, index: int, path: Any, points: Any, matrices: Any ) -> 'WalkedPath':
         """What the walk keeps of one path: its matrices, volume and corners, written into row ``index``"""

@@ -343,6 +343,10 @@ OpenGLContext/
 │   │                 # view's colour draw and those drawn inside a query
 │   ├── pathanswers.py # What a pass works out for a path, found by the path's
 │   │                 # identity and held weakly -- no GL
+│   ├── walklooks.py  # What each path of a walk is drawn with (appearance group,
+│   │                 # blend or depth state, lit program parts), asked of the
+│   │                 # shapes a frame draws and kept as columns of the walk
+│   │                 # -- no GL -- docs/renderpasses.rst
 │   ├── shadowcascades.py # How many cascades a directional light has in a frame,
 │   │                 # from the frame rate; the GL and WebGPU passes count with
 │   │                 # it -- no GL
