@@ -758,9 +758,11 @@ Temporal Visibility
 
 With ``ContextDefinition.temporalVisibility`` (``OPENGLCONTEXT_TEMPORAL_VISIBILITY``, off by default) a static opaque
 shape that put no pixel on screen in the frames before is left out of the colour draw. A street of streamed tiles has
-shapes by the hundred of which the buildings beside it hide nine in ten, and a shape left out saves the main thread its
-draw and the GPU its vertices. The option applies where the graphics API has occlusion queries, which is desktop OpenGL
-and OpenGL ES; the WebGPU backend draws every shape and ignores it.
+shapes by the hundred of which the buildings beside it hide half or more, and a shape left out costs no draw. Each shape
+that is queried costs a query, and in the gallery's stretch (550 draws a frame, 48 percent of them left out) the opaque
+stage falls by 0.7 to 1.2 ms and the frame's main-thread time by nothing that the run-to-run spread of the machine does not
+hide. It applies where the graphics API has occlusion queries, which is desktop OpenGL and OpenGL ES; the WebGPU backend
+draws every shape and ignores it.
 
 Each static shape (``PBRMesh.static`` geometry, not shadow-only and with no program of its own) is drawn now and then
 inside an occlusion query (``render.targets.create_occlusion_queries``, ``GL_ANY_SAMPLES_PASSED``). The answers are read a
@@ -782,9 +784,10 @@ the option off for the pass, logged once with its traceback, and the frame is dr
 What a hidden shape shows is what the frames before it showed, so a shape revealed between two of its turns is missing
 until the next: at most ``temporalVisibilityFrames - 1`` frames after the answer that says it is seen, or the frames the
 answer takes to come back. A shape is queried where it is drawn in the draw order, so one drawn before its occluders passes
-samples it will lose and is not hidden; the option leaves out fewer shapes than a frame has that cannot be seen. A camera
-that is still, or moves under 0.25 m a frame, can show a shape late; a wall of the walk's own street is the case it is
-built for and the case where a shape appears a few frames late at a corner. ``RenderStats.skipped`` counts the shapes left
+samples it will lose and is not hidden; the option leaves out fewer shapes than a frame has that cannot be seen. Over a walk
+of the gallery at 3 m/s, 6 to 12 percent of the frames differ from the frame without the option, by 6 pixels or fewer in
+all but a few, and by up to 36 000 pixels (1.7 percent of a 1080p frame) where a street opens at a corner and the
+camera turns slower than 0.01 radians a frame. ``RenderStats.skipped`` counts the shapes left
 out and ``RenderStats.tested`` the draws made inside a query. ``tests/unit/test_temporal_visibility.py`` holds the rule and
 the frames of a wall hiding shapes to the frame without the option, and ``scripts/temporal_pop.py`` counts the frames of a
 walk and of turns that a walk with the option draws differently from one without, pixel for pixel. The plan
