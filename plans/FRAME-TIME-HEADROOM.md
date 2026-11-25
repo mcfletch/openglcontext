@@ -438,7 +438,7 @@ GPU's at 4K, and the main thread's cost is under it (6 to 8.5 ms of CPU against 
 | tiles-fantasy | 45.5 | 17.5 | 53.1 | 179.7 | 7369 | 2517 | 24 fps |
 | tiles-german | 69.6 | 14.0 | 26.6 | 166.5 | 5453 | 34 | 33 fps |
 
-After the port (`w_port` `0736027d`, the option off unless said), the same walks:
+After the port (the port at `0736027d`, the option off unless said), the same walks:
 
 | World | Run | fps | p50 ms | p99 ms | max ms | over 16.7 ms | over 33 ms | worst second |
 |---|---|---|---|---|---|---|---|---|
@@ -475,7 +475,7 @@ The runs of one tree differ from one another by as much as the trees do (the mac
 10 to 20 percent), so the table gives each run. The walk of the scene, `prepareViews`, halves; the opaque stage, which is
 about 10 microseconds a draw from a record, does not move.
 
-Python function calls a frame in the same stretch, counted with `sys.setprofile` on every 60th frame (`w_dev` against `w_head`,
+Python function calls a frame in the same stretch, counted with `sys.setprofile` on every 60th frame (`develop` against the port,
 `46a6e419`), a frame of 547 and 525 opaque draws:
 
 | Tree | Window | Calls a frame | Calls a draw | `shaderRenderOpaque` | `renderFrameShadows` | `prepareViews` | CPU p50 ms |
@@ -571,7 +571,7 @@ nothing (`test_the_option_changes_nothing_on_an_api_that_draws_without_the_flat_
 through `LayerGuard`, once, logged with its traceback (`check_failing_layer`). Shapes drawn in an instanced group, shapes with
 no answer yet, shapes that are not static and everything within 5 m of the camera are drawn in every frame, as on the branch.
 
-Stage cost, the gallery's stretch, 4K, CPU p50 of the main thread (windows of 10 s at 30 and 40 s; `w_port` `0736027d`):
+Stage cost, the gallery's stretch, 4K, CPU p50 of the main thread (windows of 10 s at 30 and 40 s; the port at `0736027d`):
 
 | Option | Windows | CPU p50 | `shaderRenderOpaque` | Shapes left out, queried | Runs |
 |---|---|---|---|---|---|
