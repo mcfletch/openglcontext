@@ -32,6 +32,7 @@ from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.multiview.views import View
+from OpenGLContext.passes.shapestate import PLAIN_SORT_KEY
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import draws, resources
 from OpenGLContext.render.compat import Feature, MatrixStack, Primitive, StateGroup
@@ -227,7 +228,7 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
 
     # -- the node protocol the render pass reads ----------------------------
     #: The key it sorts under, which does not change (:func:`~OpenGLContext.passes.shapestate.neutral`).
-    fixedSortKey: tuple[Any, ...] = (False, [], 0.0, [], None)
+    fixedSortKey: tuple[Any, ...] = PLAIN_SORT_KEY
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
         """Opaque, keyed as a shape with no appearance is."""

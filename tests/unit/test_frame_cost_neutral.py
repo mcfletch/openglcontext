@@ -186,6 +186,13 @@ def test_a_grouping_of_records_with_a_neutral_node_is_held_for_the_frames_that_f
 
 # --- the volume of a grid -----------------------------------------------------------
 
+def test_a_grid_is_sorted_under_the_key_a_shape_with_no_texture_has():
+    assert Grid.fixedSortKey is shapestate.PLAIN_SORT_KEY
+    passing = _pass(_scene(6, [Grid()]))
+    records = passing.renderSet(np.eye(4), passing._walkPaths())  # noqa: SLF001 the walk is what is culled
+    assert all(record[0] is shapestate.PLAIN_SORT_KEY for record in records)
+
+
 def test_a_grid_answers_the_one_volume_until_it_is_asked_to_change():
     grid = Grid()
     first = grid.boundingVolume(None)
