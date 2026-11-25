@@ -32,6 +32,7 @@ from vrml import field, node
 from vrml.vrml97 import nodetypes
 
 from OpenGLContext.multiview.views import View
+from OpenGLContext.passes.shapestate import PLAIN_SORT_KEY
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import draws, resources
 from OpenGLContext.render.compat import Feature, MatrixStack, Primitive, StateGroup
@@ -226,18 +227,25 @@ class Grid(nodetypes.Rendering, nodetypes.Children, node.Node):
         return rows
 
     # -- the node protocol the render pass reads ----------------------------
+    #: The key it sorts under, which does not change (:func:`~OpenGLContext.passes.shapestate.neutral`).
+    fixedSortKey: tuple[Any, ...] = PLAIN_SORT_KEY
+
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:
         """Opaque, keyed as a shape with no appearance is."""
-        return (False, [], 0.0, [], None)
+        return self.fixedSortKey
 
     def boundingVolume(self, mode: Any) -> Any:
         """A volume with no extent: ruled to each view, so kept by every frustum.
 
         The base volume has no corners, which is what the frame's frustum test
-        keeps and what a union of the scene's bounds passes over.
+        keeps and what a union of the scene's bounds passes over. The one volume
+        is answered each time, so the walk of the scene keeps the grid's entry.
         """
-        from OpenGLContext.scenegraph.boundingvolume import BoundingVolume
-        return BoundingVolume()
+        from OpenGLContext.scenegraph import boundingvolume  # noqa: PLC0415 the scenegraph imports this module
+        current = boundingvolume.getCachedVolume(self)
+        if current is not None:
+            return current
+        return boundingvolume.cacheVolume(self, boundingvolume.BoundingVolume(), [(self, None)])
 
     def Render(self, mode: Any = None) -> int:
         """Rule the view being drawn, if its style asks for a grid."""

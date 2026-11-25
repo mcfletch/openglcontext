@@ -1389,10 +1389,19 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
                 self._set_uniform(name, value, target, upload)
 
     def _set_uniform1i(self, name: str, value: int, program: Optional[int] = None) -> None:
-        self._set_uniform(name, int(value), program, self.setters.int)
+        value = int(value)
+        # Most calls repeat the last value, which the cache answers in one call.
+        held = self._uniform_value_cache.get(self.program if program is None else program)
+        if held is not None and held.get(name, _NOT_SET) == value:
+            return
+        self._set_uniform(name, value, program, self.setters.int)
 
     def _set_uniform1f(self, name: str, value: float, program: Optional[int] = None) -> None:
-        self._set_uniform(name, float(value), program, self.setters.float)
+        value = float(value)
+        held = self._uniform_value_cache.get(self.program if program is None else program)
+        if held is not None and held.get(name, _NOT_SET) == value:
+            return
+        self._set_uniform(name, value, program, self.setters.float)
 
     def _set_uniform2f(self, name: str, value: Vec2,
                        program: Optional[int] = None) -> None:
@@ -1404,6 +1413,9 @@ class VRML97ShaderProgram(TextureLayersMixin, _ShadowUniformMixin):
     def _set_uniform4f(self, name: str, value: Vec4, program: Optional[int] = None) -> None:
         self._set_uniform(name, _as_floats(value), program, self.setters.vec4)
 
+
+#: What the uniform cache answers for a uniform no draw has set.
+_NOT_SET = object()
 
 #: The longest dash pattern the wide-line program takes.
 MAX_DASHES = 8

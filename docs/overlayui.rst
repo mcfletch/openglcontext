@@ -315,6 +315,15 @@ field on the ``ContextDefinition``, and the screen shows all of them:
      - Keep a streamed world's static meshes in shared buffers and draw runs of them in one call. See
        :ref:`mesh-pool`.
      - ``OPENGLCONTEXT_MESH_POOL``
+   * - ``temporalVisibility``
+     - bool
+     - Leave undrawn the static shapes that put no pixel on screen in the frames before, drawing each again at intervals to
+       see whether it is now seen. See :ref:`temporal-visibility`.
+     - ``OPENGLCONTEXT_TEMPORAL_VISIBILITY``
+   * - ``temporalVisibilityFrames``
+     - int, 2-16
+     - Frames between the draws of a hidden shape.
+     - ``OPENGLCONTEXT_TEMPORAL_FRAMES``
    * - ``shapeRecords``
      - bool
      - Draw each shape that is one mesh from the record of what it sets and draws, kept while nothing it was made from changes.

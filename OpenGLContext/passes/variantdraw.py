@@ -15,6 +15,7 @@ memos of the program it leaves and takes up those of the one it enters.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from operator import itemgetter
 from typing import Any, Optional
 
 from OpenGLContext.passes import shaderfeatures, shapestate
@@ -133,11 +134,14 @@ class VariantSelection:
         depth state of its own stays after the others.
         """
         rank: dict[Any, int] = {}
-        for _index, record in singles:
-            rank.setdefault(self.program_key(record), len(rank))
-        return sorted(singles, key=lambda item: (
-            rendermodes.has_modes(getattr(item[1][5], 'appearance', None)),
-            rank[self.program_key(item[1])]))
+        keyed = []
+        moded = rendermodes.mode_memo()
+        for item in singles:
+            record = item[1]
+            program = rank.setdefault(self.program_key(record), len(rank))
+            keyed.append(((moded(getattr(record[5], 'appearance', None)), program), item))
+        keyed.sort(key=itemgetter(0))
+        return [item for _key, item in keyed]
 
     def grouped(self, groups: Iterable[Any]) -> list[Any]:
         """Instanced ``groups`` with those drawn by one program together, in the order each program first appears"""

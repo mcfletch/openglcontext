@@ -53,6 +53,7 @@ _PROGRAM_KIT = (
 _TARGET_KIT = (
     'create_target', 'create_renderbuffer', 'window_target', 'adopt_target', 'current_target', 'clear',
     'create_fence', 'timer_queries_available', 'create_timer_queries', 'delete_timer_queries',
+    'occlusion_queries_available', 'create_occlusion_queries', 'delete_occlusion_queries',
 )
 
 

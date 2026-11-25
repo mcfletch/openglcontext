@@ -670,6 +670,28 @@ class TargetConformance:
         assert query.nanoseconds() >= 0
         family.delete_timer_queries([query])
 
+    def test_occlusion_queries_say_whether_a_draw_passed_a_sample_or_the_api_says_it_cannot(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        if not family.occlusion_queries_available():
+            with pytest.raises(DeviceUnavailable):
+                family.create_occlusion_queries(1)
+            return
+        drawn, empty = family.create_occlusion_queries(2)
+        scene = Scene(family)
+
+        def draw() -> None:
+            drawn.begin()
+            scene.mesh.draw()
+            drawn.end()
+            empty.begin()
+            empty.end()
+        scene.draw(draw)
+        family.finish()
+        assert drawn.ready() and empty.ready()
+        assert drawn.passed() and not empty.passed()
+        family.delete_occlusion_queries([drawn, empty])
+        family.delete_occlusion_queries([])
+
     def test_a_depth_attachment_is_cleared_and_read_back(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
         color = family.create_texture(TextureDescription(4, 4, TextureFormat.RGBA8_UNORM, RENDERABLE))
@@ -916,6 +938,9 @@ class ErrorConformance:
         if not family.timer_queries_available():
             with pytest.raises(DeviceUnavailable):
                 family.create_timer_queries(1)
+        if not family.occlusion_queries_available():
+            with pytest.raises(DeviceUnavailable):
+                family.create_occlusion_queries(1)
 
     def test_a_caller_mistake_the_backend_checks_is_a_value_error(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()

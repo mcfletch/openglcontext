@@ -1172,6 +1172,11 @@ rectangles of two targets, ``window_target()`` being a valid destination, and is
 ``render.targets.create_fence()`` answers a ``Fence`` (``ready()``, ``wait(seconds)``, ``delete()``), and
 ``create_timer_queries(count)`` answers ``TimerQuery`` objects (``begin()``, ``end()``, ``ready()``,
 ``nanoseconds()``) where ``timer_queries_available()`` is true, which is desktop OpenGL.
+``create_occlusion_queries(count)`` answers ``OcclusionQuery`` objects (``begin()``, ``end()``, ``ready()``,
+``passed()``) where ``occlusion_queries_available()`` is true, which is desktop OpenGL and OpenGL ES 3: ``passed()`` says
+whether any sample of the draws between ``begin()`` and ``end()`` passed the depth and stencil tests, and waits for the
+GPU where ``ready()`` is false. One occlusion query is active at a time on a context. Both kinds are deleted with
+``delete_timer_queries`` and ``delete_occlusion_queries``; the WebGPU backend has neither.
 ``render.resources.flush()`` sends the issued commands to the GPU and ``finish()`` waits for them.
 
 ``adopt_target(framebuffer, width, height)`` wraps a framebuffer that another library made, and

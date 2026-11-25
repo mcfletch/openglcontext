@@ -371,6 +371,8 @@ Limits that matter when choosing:
   device's storage buffer. A device that allows fewer than ten storage buffers
   to a compute stage blends clips on the CPU and composes on the device.
 - WebGPU lines are one pixel wide.
+- ``temporalVisibility`` (:ref:`temporal-visibility`) leaves static shapes undrawn on desktop OpenGL and OpenGL ES,
+  which have occlusion queries; a WebGPU frame draws every shape and the setting changes nothing.
 - On wgpu's OpenGL backend a surface with texture layers draws as its material, soft spot
   shadows filter over a fixed radius, a volume is not stopped by opaque surfaces and a
   depth-map ``RenderedTexture`` reads as the far plane. The other WebGPU features draw as

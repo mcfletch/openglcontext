@@ -12,10 +12,11 @@ from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import resources, targets
 from OpenGLContext.render import state as render_state
 from OpenGLContext.render.device import (
-    ColorOps, DepthOps, DeviceUnavailable, FilterMode, LoadOp, StoreOp, TargetIncomplete, TextureDescription,
+    ColorOps, DepthOps, DepthState, DeviceUnavailable, FilterMode, LoadOp, StoreOp, TargetIncomplete, TextureDescription,
     TextureFormat, TextureTarget, TextureUsage,
 )
 from OpenGLContext.render.state import ColorMask, PipelineState
+from OpenGLContext.testing import conformance
 from OpenGLContext.testing.glcontext import api_unavailable, hidden_window
 
 RENDER = TextureUsage.SAMPLED | TextureUsage.RENDER
@@ -917,6 +918,54 @@ class TestTimerQueries:
         queries[0].end()
         assert queries[0].nanoseconds() >= 0 and queries[0].ready()
         backend.delete_timer_queries(queries)
+
+
+class TestOcclusionQueries:
+    def test_both_apis_answer_whether_samples_passed(self, backend):
+        assert backend.occlusion_queries_available()
+
+    def test_a_query_around_a_draw_passes_and_one_around_nothing_does_not(self, backend):
+        scene = conformance.Scene(backend)
+        drawn, empty = backend.create_occlusion_queries(2)
+        with scene.target.begin([ColorOps(clear=RED)]):
+            backend.use_program(scene.program.id)
+            drawn.begin()
+            scene.mesh.draw()
+            drawn.end()
+            empty.begin()
+            empty.end()
+        backend.finish()
+        assert drawn.ready() and empty.ready()
+        assert drawn.passed() is True
+        assert empty.passed() is False
+        backend.delete_occlusion_queries([drawn, empty])
+
+    def test_a_draw_behind_the_depth_passes_no_sample(self, backend, cache):
+        scene = conformance.Scene(backend)
+        (hidden,) = backend.create_occlusion_queries(1)
+        depth = backend.create_renderbuffer(scene.size, scene.size, TextureFormat.DEPTH24)
+        target = backend.create_target([TextureTarget(scene.texture)], TextureTarget(depth), 'occluded')
+        with target.begin([ColorOps(clear=RED)], DepthOps(clear=0.0)):
+            backend.use_program(scene.program.id)
+            cache.apply(PipelineState(depth=DepthState()))
+            hidden.begin()
+            scene.mesh.draw()
+            hidden.end()
+        backend.finish()
+        assert hidden.passed() is False
+        cache.apply(PipelineState())
+        backend.delete_occlusion_queries([hidden])
+
+    def test_deleting_no_queries_makes_no_call(self, backend, monkeypatch):
+        spy = Spy(backend.resource_kit.api, monkeypatch, 'glDeleteQueries')
+        backend.delete_occlusion_queries([])
+        assert spy.count('glDeleteQueries') == 0
+
+    def test_the_module_functions_use_the_current_backend(self, backend):
+        assert targets.occlusion_queries_available()
+        queries = targets.create_occlusion_queries(3)
+        assert len(queries) == 3
+        targets.delete_occlusion_queries(queries)
 
 
 class TestTheModuleFunctions:

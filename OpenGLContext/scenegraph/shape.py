@@ -489,7 +489,11 @@ class Shape(basenodes.Shape):
         """The appearance this shape is drawn with: its ``appearance``, or
         None where that is an instance of a prototype not read, which stands
         for no node"""
-        return _standing(self.appearance)
+        # _standing, inline: asked several times for each shape of a frame
+        value = self.appearance
+        if isinstance(value, node.PrototypedNode) and protofunctions.stands_for(value) is value:
+            return None
+        return value
 
     def drawsNothing(self) -> bool:
         """Whether this shape would put nothing on screen this frame.
@@ -506,7 +510,10 @@ class Shape(basenodes.Shape):
         A shape with no geometry, or with an instance of a prototype not read
         as its geometry, draws nothing.
         """
-        return not _standing(self.geometry)
+        value = self.geometry
+        if isinstance(value, node.PrototypedNode) and protofunctions.stands_for(value) is value:
+            return True
+        return not value
 
     def drawsWeighted(self) -> bool:
         """Whether the pass's own programs draw this shape

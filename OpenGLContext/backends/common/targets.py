@@ -32,7 +32,7 @@ from OpenGLContext.render.device import (
     TargetIncomplete, TextureFormat, TextureKind, TextureTarget,
 )
 
-__all__ = ['Fence', 'Renderbuffer', 'RenderPass', 'Target', 'TargetKit', 'TimerQuery']
+__all__ = ['Fence', 'OcclusionQuery', 'Renderbuffer', 'RenderPass', 'Target', 'TargetKit', 'TimerQuery']
 
 #: Names of the statuses ``glCheckFramebufferStatus`` answers, resolved in the binding where it has them.
 _STATUS_NAMES = (
@@ -150,6 +150,33 @@ class TimerQuery:
         return int(self._api.glGetQueryObjectui64v(self.id, self._api.GL_QUERY_RESULT))
 
 
+class OcclusionQuery:
+    """One ``GL_ANY_SAMPLES_PASSED`` query."""
+
+    __slots__ = ('_api', '_target', 'id')
+
+    def __init__(self, api: Any, target: int, name: int) -> None:
+        self._api = api
+        self._target = target
+        self.id = name
+
+    def begin(self) -> None:
+        """Start the query; GL allows one occlusion query at a time."""
+        self._api.glBeginQuery(self._target, self.id)
+
+    def end(self) -> None:
+        """Stop the query."""
+        self._api.glEndQuery(self._target)
+
+    def ready(self) -> bool:
+        """Whether the GPU has finished what was bracketed."""
+        return bool(int(self._api.glGetQueryObjectuiv(self.id, self._api.GL_QUERY_RESULT_AVAILABLE)))
+
+    def passed(self) -> bool:
+        """Whether any sample of the bracketed draws passed; waits for the GPU where it is not ready."""
+        return bool(int(self._api.glGetQueryObjectuiv(self.id, self._api.GL_QUERY_RESULT)))
+
+
 class TargetKit:
     """Makes the target objects of one GL-family binding.
 
@@ -167,6 +194,7 @@ class TargetKit:
         self.depth_probe = depth_probe
         self.statuses = {int(getattr(api, 'GL_' + name)): name for name in _STATUS_NAMES if hasattr(api, 'GL_' + name)}
         self.timer_target: Optional[int] = getattr(api, 'GL_TIME_ELAPSED', None)
+        self.occlusion_target: Optional[int] = getattr(api, 'GL_ANY_SAMPLES_PASSED', None)
         #: The cache each thread uses where its own context is not this API's.
         self._scratch = threading.local()
 
@@ -257,6 +285,29 @@ class TargetKit:
         return [TimerQuery(self.api, self.timer_target, name) for name in names]
 
     def delete_timer_queries(self, queries: Sequence[TimerQuery]) -> None:
+        """Delete the queries."""
+        if queries:
+            self.api.glDeleteQueries(len(queries), np.array([query.id for query in queries], dtype=np.uint32))
+
+
+    def occlusion_queries_available(self) -> bool:
+        """Whether this context has the entry points of an any-samples-passed query."""
+        api = self.api
+        if self.occlusion_target is None:
+            return False
+        return all(bool(getattr(api, name, None)) for name in (
+            'glGenQueries', 'glBeginQuery', 'glEndQuery', 'glGetQueryObjectuiv', 'glDeleteQueries'))
+
+    def create_occlusion_queries(self, count: int) -> list[OcclusionQuery]:
+        """``count`` occlusion queries; ``DeviceUnavailable`` where the API has none."""
+        if not self.occlusion_queries_available():
+            raise DeviceUnavailable('this API has no occlusion queries')
+        assert self.occlusion_target is not None
+        names = self.api.glGenQueries(count)
+        names = [int(names)] if np.ndim(names) == 0 else [int(name) for name in names]
+        return [OcclusionQuery(self.api, self.occlusion_target, name) for name in names]
+
+    def delete_occlusion_queries(self, queries: Sequence[OcclusionQuery]) -> None:
         """Delete the queries."""
         if queries:
             self.api.glDeleteQueries(len(queries), np.array([query.id for query in queries], dtype=np.uint32))

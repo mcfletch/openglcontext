@@ -27,7 +27,7 @@ from typing import Any, Optional
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_shapes', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -306,6 +306,7 @@ PLAIN_SORT_KEY: tuple[Any, ...] = (False, [], 0.0, [], None)
 
 _STATEFUL: dict[type, bool] = {}
 _HAS_STATE: dict[type, bool] = {}
+_NEUTRAL: dict[type, bool] = {}
 
 
 def has_state(node: Any) -> bool:
@@ -318,15 +319,55 @@ def has_state(node: Any) -> bool:
     return found
 
 
-def all_shapes(records: Any) -> bool:
-    """Whether every record of ``records`` has a shape for its node, whose answers a state holds
+def neutral(node: Any) -> bool:
+    """Whether ``node`` is no shape and has no appearance or geometry to be drawn with
 
-    Held with the records where they are a :class:`~OpenGLContext.passes._flat.RenderSet`: that
-    answer is the one a stage may read ``derive()`` against.
+    A grid, a splat cloud and a volume are drawn by the pass and have no material, so nothing the pass
+    orders, batches, blends or lets through light by is in them: they join the first group of every
+    order, are never batched and transmit and scatter nothing. A class that declares an ``appearance``
+    or a ``geometry`` is not neutral, whatever it is derived from.
+
+    The walk of the scene keeps a neutral node's entry while its volume is the one it had, as it keeps a
+    shape's, so a node that answers a new volume object for each frame is walked again each frame. A node
+    whose sort key never changes names it as ``fixedSortKey``; the records of a scene that has only such
+    keys are kept for the frames that follow.
+    """
+    kind = type(node)
+    found = _NEUTRAL.get(kind)
+    if found is None:
+        found = _NEUTRAL[kind] = not has_state(node) and not hasattr(kind, 'appearance') and not hasattr(kind, 'geometry')
+    return found
+
+
+def all_columnar(records: Any) -> bool:
+    """Whether every record of ``records`` has a shape for its node, or a neutral node
+
+    What a stage that reads the walk's columns asks: a shape's answers are held by its state and those of
+    a neutral node are the same for every neutral node. Held with the records as :func:`all_shapes` is.
     """
     derive = getattr(records, 'derive', None)
     if derive is None:
         return False
+    walked = getattr(records, 'walked', None)
+    if walked is not None and walked.derive('columnar', lambda: all(has_state(node) or neutral(node) for node in walked.nodes)):
+        return True
+    found: bool = derive('columnar', lambda: all(has_state(record[5]) or neutral(record[5]) for record in records))
+    return found
+
+
+def all_shapes(records: Any) -> bool:
+    """Whether every record of ``records`` has a shape for its node, whose answers a state holds
+
+    Held with the records where they are a :class:`~OpenGLContext.passes._flat.RenderSet`: that
+    answer is the one a stage may read ``derive()`` against. A walk of nothing but shapes answers for
+    every set of records made from it.
+    """
+    derive = getattr(records, 'derive', None)
+    if derive is None:
+        return False
+    walked = getattr(records, 'walked', None)
+    if walked is not None and walked.derive('shapes', lambda: all(has_state(node) for node in walked.nodes)):
+        return True
     found: bool = derive('shapes', lambda: all(has_state(record[5]) for record in records))
     return found
 
@@ -334,28 +375,30 @@ def all_shapes(records: Any) -> bool:
 def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
     """Whether any shape of a walk's table transmits light, and whether any scatters it, as ``(shapes, transmits, scatters)``
 
-    ``shapes`` is whether every node of the table is a shape; where it is not, the other two are True,
-    since a node that is not a shape has no state to say. Held with the table, which lasts while no state
-    of its shapes changes.
+    ``shapes`` is whether every node of the table is a shape or a neutral node, which transmits and scatters
+    nothing; where it is not, the other two are True, since a node that is not a shape has no state to say.
+    Held with the table, which lasts while no state of its shapes changes.
     """
     def work() -> tuple[bool, bool, bool]:
         nodes = walked.nodes
-        if not all(has_state(node) for node in nodes):
+        if not all(has_state(node) or neutral(node) for node in nodes):
             return False, True, True
-        states = [state_of(node) for node in nodes]
+        states = [state_of(node) for node in nodes if has_state(node)]
         return True, any(state.transmissive for state in states), any(state.scatters for state in states)
     found: tuple[bool, bool, bool] = walked.derive('effects', work)
     shapes, transmits, scatters = found
     return shapes, transmits, scatters
 
 
-def derived(records: Any, key: Hashable, make: Callable[[], Any]) -> Any:
+def derived(records: Any, key: Hashable, make: Callable[[], Any], neutral_nodes: bool = True) -> Any:
     """What ``make()`` answers from ``records``, kept with them while they are held and all shapes
 
     The answer to ``key`` for a :class:`~OpenGLContext.passes._flat.RenderSet` of shapes is worked
     out once for as long as that set is the one answered; any other list of records is worked out each time.
+    Neutral nodes (:func:`neutral`) are among the shapes unless ``neutral_nodes`` is False, which an
+    answer that reads a field of them each time it is asked says.
     """
-    if all_shapes(records):
+    if all_columnar(records) if neutral_nodes else all_shapes(records):
         return records.derive(key, make)
     return make()
 

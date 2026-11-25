@@ -26,6 +26,7 @@ import functools
 import operator
 import threading
 import weakref
+from operator import itemgetter
 from types import MappingProxyType
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, TYPE_CHECKING, cast
@@ -112,6 +113,7 @@ from OpenGLContext.passes.selection import (
 from OpenGLContext.passes.flateffects import _FlatEffectsMixin
 from OpenGLContext.passes.layerpass import LayeringPassMixin
 from OpenGLContext.passes.multiviewpass import MultiviewPassMixin
+from OpenGLContext.passes.temporalpass import TemporalVisibilityMixin
 from OpenGLContext.passes.volumepass import VolumePassMixin
 from OpenGLContext.passes.zonepass import ZonesMixin
 from OpenGLContext.passes.clippass import ClipPlanesMixin
@@ -156,24 +158,18 @@ def opaqueDrawOrder(opaque: Sequence[tuple[Any, Any]],
     program a record is drawn with, the shapes of one program are drawn together,
     the programs in the order their first shape comes.
     """
-    def material(record: Any) -> Any:
-        appearance = getattr(record[5], 'appearance', None)
-        return (getattr(appearance, 'material', None), appearance)
-
-    def moded(record: Any) -> bool:
-        return rendermodes.has_modes(getattr(record[5], 'appearance', None))
-
     rank: dict[Any, int] = {}
     programs: dict[Any, int] = {}
-    for _index, record in opaque:
-        rank.setdefault(material(record), len(rank))
-        if program is not None:
-            programs.setdefault(program(record), len(programs))
-    if program is None:
-        return sorted(opaque, key=lambda item: (moded(item[1]), rank[material(item[1])],
-                                                -item[1][1][3][2]))
-    return sorted(opaque, key=lambda item: (moded(item[1]), programs[program(item[1])],
-                                            rank[material(item[1])], -item[1][1][3][2]))
+    keyed = []
+    moded = rendermodes.mode_memo()
+    for item in opaque:
+        record = item[1]
+        appearance = getattr(record[5], 'appearance', None)
+        order = rank.setdefault((getattr(appearance, 'material', None), appearance), len(rank))
+        chosen = programs.setdefault(program(record), len(programs)) if program is not None else 0
+        keyed.append(((moded(appearance), chosen, order, -record[1][3][2]), item))
+    keyed.sort(key=itemgetter(0))
+    return [item for _key, item in keyed]
 
 
 #: The state a frame's opaque shapes are drawn in.
@@ -225,6 +221,10 @@ class GatheredPaths( NamedTuple ):
         return held[key]
 
 
+#: The keys of :meth:`GatheredPaths.derive` whose answers are made from the table's nodes and their states alone.
+NODE_ANSWERS = frozenset( ('looks', 'casts', 'neutral', 'effects', 'shapes', 'columnar') )
+
+
 class WalkedPath( NamedTuple ):
     """What the walk of the scene keeps of one path between frames."""
 
@@ -236,7 +236,8 @@ class WalkedPath( NamedTuple ):
     volume: Any
     bounded: bool
     drawing: bool
-    #: Whether the entry is read again from the matrix and the volume alone.
+    #: Whether the entry is read again from the matrix and the volume alone. A neutral node has no state, and its
+    #: entry is kept while its volume is the one it had.
     kept: bool
     #: The corners ``volume`` answered, which it answers as the same object until its extent changes.
     corners: Any
@@ -248,7 +249,7 @@ class WalkedPath( NamedTuple ):
 
     def unchanged( self ) -> bool:
         """Whether the entry still describes its node: it is kept, and its state, volume and corners are the ones it had"""
-        if not self.kept or shapestate.state_of( self.node ) is not self.state:
+        if not self.kept or (self.state is not None and shapestate.state_of( self.node ) is not self.state):
             return False
         volume = boundingvolume.getCachedVolume( self.node )
         if volume is not self.volume:
@@ -834,7 +835,7 @@ def _lamp_distance(lamp: tuple[Any, Any, Any]) -> float:
     return float(numpy.linalg.norm(eye[:3] / (eye[3] or 1.0)))
 
 
-class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, MultiviewPassMixin,
+class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, LayeringPassMixin, MultiviewPassMixin,
                 ZonesMixin, ClipPlanesMixin,
                 GeneratedTexturesMixin, ProjectorsMixin, SelectionMixin, SGObserver ):
     """Flat rendering pass with a single function to render scenegraph
@@ -1257,6 +1258,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         """
         self.transparent = False
         debugFrustum = self.context.contextDefinition.debugBBox
+        # The plan is for the view whose draw this is; a draw begun by another stage (a mirror, a zone) has none.
+        temporal, self._tv_plan = self._tv_plan, None
 
         shader = self.shader_program
         assert shader is not None  # shader passes only run with a program bound
@@ -1349,12 +1352,14 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 groups, single_recs = [], list(opaque_records)
             # Batching puts what it leaves alone first; a shape with its own
             # blend or depth state is still drawn after the others.
+            moded = rendermodes.mode_memo()
             singles = sorted(((None, rec) for rec in single_recs),
-                             key=lambda item: rendermodes.has_modes(
-                                 getattr(item[1][5], 'appearance', None)))
+                             key=lambda item: moded(getattr(item[1][5], 'appearance', None)))
             if selection is not None:
                 groups = selection.grouped(groups)
                 singles = selection.ordered(singles)
+            if temporal is not None:
+                singles = self._leaveOut(temporal, singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1374,6 +1379,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.stats.draws += 1
 
         if not getattr(self, 'instancing_enabled', False):
+            if temporal is not None:
+                singles = self._leaveOut(temporal, singles)
             prepassed = self.renderDepthPrepass([rec for _i, rec in singles])
             if prepassed:
                 shader.use(lit=True)
@@ -1402,11 +1409,21 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         planner: Any = shader      # a program with records to draw from has the ShapeDrawMixin
         mirrored = bool(getattr(self, 'mirroredDraw', False))
         reflecting = self.mirrorsRead()
+        ring = temporal.ring if temporal is not None else None
+        idle = self.shapeStateIdle(picking=id_map is not None)
         try:
             for index, (_obj_index, record) in enumerate(singles):
                 _key, mvmatrix, tmatrix, bvolume, path, node = record
                 self.matrix = mvmatrix
                 self.renderPath = path
+                # A draw whose answer is wanted is made inside a query. A shape left for a later frame for want
+                # of its objects draws nothing, and its answer is not kept.
+                queried = temporal.queried(record) if temporal is not None else None
+                if queried is not None and ring is not None and not ring.begin(queried):
+                    queried = None
+                if queried is not None:
+                    self.stats.tested += 1
+                    waiting = self.uploads.deferred
                 if planned is not None and (found := planned[index]) is not None:
                     try:
                         if selection is not None:
@@ -1427,6 +1444,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                         replaying = False
                         self.renderFailed('opaque', node, err)
                         self.recoverFromFailedDraw(shader)
+                    finally:
+                        if queried is not None and ring is not None:
+                            ring.end(keep=self.uploads.deferred == waiting)
                     continue
                 if replaying:
                     planner.end_planned()
@@ -1447,8 +1467,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                 # persistent map is maintained by _objectIdFor, not rebuilt here).
                 # A non-pickable shape masks the id attachment instead, reading
                 # through to whatever is behind it.
-                masked = self._writeShapeId(shader, path, node, prog, id_map)
-                if not own:
+                masked = self._writeShapeId(shader, path, node, prog, id_map) if id_map is not None else False
+                if not own and not idle:
                     self.applyLightGrid(shader, node, tmatrix, bvolume, prog)
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
                     self.applyPlanarReflection(shader, record, prog)
@@ -1461,7 +1481,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                     self.renderFailed('opaque', node, err)
                     self.recoverFromFailedDraw(shader)
                 finally:
-                    self._restoreShapeId(masked)
+                    if queried is not None and ring is not None:
+                        ring.end(keep=self.uploads.deferred == waiting)
+                    if masked:
+                        self._restoreShapeId(masked)
         finally:
             if replaying:
                 planner.end_planned()
@@ -1678,6 +1701,22 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         apply = getattr(self.shader_program, 'set_light_grid', None)
         if apply is not None and self._lightGrid is None:
             apply()
+
+    def shapeStateIdle(self, picking: bool = False) -> bool:
+        """Whether the draws that follow set no state of their own for each shape.
+
+        The light grid, the zones, the scoped lights, the clip planes, the local fog,
+        the planar reflections and the mirror probes each hand a draw what reaches that shape. With none
+        of them in the frame, and the program holding the state a draw with none of
+        them leaves, a draw has nothing to hand over and the loop does not ask.
+        ``picking`` is a pass writing object ids, which every draw sets.
+        """
+        return not (
+            picking or self._lightGrid is not None or self._zones or self.lightScopes
+            or self.clipPlanes or self._clipApplied
+            or self.localFogs or self._localFogApplied is not None
+            or self.mirrorsRead() or self._reflection_applied is not None or self._probe_applied is not None
+            or self._lightsOffApplied != 0)
 
     def applyLightGrid(self, shader: Any, node: Any, tmatrix: Any,
                        bvolume: Any, program: Any = None) -> None:
@@ -2117,7 +2156,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         group where its first shape comes, nearest first within a group, and shapes at one depth as they arrived.
         """
         walked = getattr( toRender, 'walked', None )
-        if walked is None or not shapestate.all_shapes( toRender ):
+        if walked is None or not shapestate.all_columnar( toRender ):
             return None
         looks = walked.derive( 'looks', functools.partial( self._looksOf, walked ) )
         if looks is None:
@@ -2179,7 +2218,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         moded: list[bool] = []
         needs_id: list[int] = []
         for node in walked.nodes:
-            if not shapestate.has_state( node ):
+            if not (shapestate.has_state( node ) or shapestate.neutral( node )):
                 return None
             appearance = getattr( node, 'appearance', None )
             group.append( ids.setdefault( (getattr( appearance, 'material', None ), appearance), len( ids ) ) )
@@ -2485,6 +2524,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         walked = walk.entries
         changed = False
         generation = shapestate.generation()
+        previous = walk.result if walk.generation == generation else None
         if walk.result is not None and walk.generation == generation:
             # No state or volume has been cleared since the walk was made: only a path whose matrix
             # moved, and one whose entry is made afresh every frame, can differ from its entry.
@@ -2514,7 +2554,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             array( [entry.bounded for entry in entries], dtype=bool ),
             array( [entry.drawing for entry in entries], dtype=bool ),
             array( [entry.corners is None for entry in entries], dtype=bool ),
-            [entry.fixed for entry in entries], {},
+            [entry.fixed for entry in entries],
+            # What is made from the nodes alone stands while no state has been cleared, though a path whose entry
+            # is made again each frame (an emitter whose volume covers its living particles) makes a new table.
+            {} if previous is None else {key: held for key, held in previous.derived.items() if key in NODE_ANSWERS},
         )
         walk.result = result
         return result
@@ -2541,6 +2584,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
         if state is not None and shapestate.sorts_by_state( node ):
             fixed = state.sort_fixed if state.sort_fixed is not None else (
                 shapestate.BY_VIEW if state.by_view else None )
+        elif shapestate.neutral( node ):
+            fixed = getattr( node, 'fixedSortKey', None )
         if nothing:
             return WalkedPath( node, raw, matrix, None, False, False, False, None, state, fixed )
         if origin is not None:
@@ -2561,7 +2606,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
             points[index] = corners
         # Only a shape drawn from its own coordinates with a volume it holds is read again from its
         # matrix: a volume that is asked for each frame answers for the frame.
-        kept = stateful and origin is None and not nothing and boundingvolume.getCachedVolume( node ) is volume
+        kept = ((stateful or shapestate.neutral( node )) and origin is None and not nothing
+                and boundingvolume.getCachedVolume( node ) is volume)
         return WalkedPath( node, raw, matrix, volume, has_corners, True, kept, found, state, fixed )
 
     def placedMatrix( self, path: Any, matrix: Any, origin: Any ) -> Any:
@@ -3052,9 +3098,12 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, LayeringPassMixin, Multiview
                             if self.transmissionMode() != 'off' else set())
             scattering = self.shaderRenderScatter(self.scatterRecords(toRender))
             try:
+                self._tv_plan = (self.temporalPlan(frame, toRender, self.frameGather(), id_map, shared)
+                                 if self.temporalVisibility() else None)
                 self.shaderRenderOpaque(toRender, id_map, skip=transmissive)
                 self.shaderRenderTransmissive(toRender, transmissive, id_map)
             finally:
+                self._tv_plan = None
                 if scattering:
                     self.endScatter()
             self.shaderRenderTransparent(toRender, id_map)

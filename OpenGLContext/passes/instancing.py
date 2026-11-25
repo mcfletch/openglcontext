@@ -877,6 +877,11 @@ def winding_signs(modelviews: Any) -> list[int]:
     return signs
 
 
+def _state_or_none(shape: Any) -> Any:
+    """The state of a shape, and None for a neutral node, which has none to change"""
+    return shapestate.state_of(shape) if shapestate.has_state(shape) else None
+
+
 class GroupMemo:
     """A grouping of render records, kept for the frames that follow while nothing it was made from changes
 
@@ -913,8 +918,7 @@ class GroupMemo:
         generation = shapestate.generation()
         if generation != self.generation:
             # Some state moved; it matters here only if it is the state of one of these shapes.
-            state_of = shapestate.state_of
-            if not all(map(operator.is_, self.states, map(state_of, shapes))):
+            if not all(map(operator.is_, self.states, map(_state_or_none, shapes))):
                 return False
             self.generation = generation
         return True
@@ -1025,9 +1029,9 @@ def build_instance_groups(
             appearance=getattr(shape, 'appearance', None),
             members=members,
         ), indices))
-    if memo is not None and all(map(shapestate.has_state, shapes)):
+    if memo is not None and all(shapestate.has_state(shape) or shapestate.neutral(shape) for shape in shapes):
         memo.shapes, memo.minimum, memo.signs, memo.apart = shapes, min_instances, signs, keyed
-        memo.states = [shapestate.state_of(shape) for shape in shapes]
+        memo.states = [_state_or_none(shape) for shape in shapes]
         memo.groups, memo.singles = made, singles
         memo.generation = shapestate.generation()
     for group, indices in made:

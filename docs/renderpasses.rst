@@ -451,6 +451,16 @@ image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the
 read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
 may answer differently: equal values at two moments mean the states held are the same.
 
+A node that is drawn by the pass and is no shape, such as the grid of a multi-view editor, a splat cloud or a
+volume, has no state. One with no ``appearance`` and no ``geometry`` is *neutral*
+(``shapestate.neutral``): nothing the pass orders, batches, blends or lets through light by is in it, so the stages
+below treat it as a shape whose look is no appearance at all, and a scene holding one keeps its walk, its order,
+its groups and its scan for glass. Its volume is kept by the walk while it answers the same volume object, and a
+node whose sort key never changes names it as ``fixedSortKey``, which keeps the records of a still scene. What it
+says about itself each time is asked of the node: whether it casts a shadow. A node with an appearance or a
+geometry that is no shape, and a node whose volume is made again for each frame (a particle emitter, whose box
+covers its living particles), is drawn through the stages' own per-record answers.
+
 Four things in a frame use it:
 
 - The instance grouping. ``FlatPass.classifier()`` answers a shape's batch key and whether it can be drawn
@@ -712,6 +722,76 @@ the pool makes 7 buffer binds a frame in place of 500, and the frame costs 0.15 
 GPU wait than binding a buffer for each, because a uniform set for each draw costs what a buffer bind does. A scene of 100 texts
 with an ``Appearance`` each waits the same with the pool on and off. The pool is off for that reason; it serves a driver
 where a buffer bind costs more than a uniform set.
+
+.. _draw-cost:
+
+Work per Shape
+--------------
+
+A frame of several hundred shapes spends most of its main-thread time in Python, so what each shape costs is
+counted in Python function calls and held to a budget (``tests/unit/test_python_calls_per_shape.py``). One more
+opaque shape adds, with shadows off, instancing off and a scene of unchanging appearances:
+
+- 25 calls to a frame whose camera has not moved: the record of the shape is drawn from, compared with what the program
+  holds, and a call is made for each difference (:ref:`shape-records`). Budget 29.
+- 32 calls to a frame whose camera has moved: the records, the order and the draws are made again from the walk's
+  columns and the state each shape holds. Budget 37.
+- 53 calls to a frame whose shapes are drawn through ``Shape.Render``, which is the case for every shape of a frame with
+  zones, scoped lights, local fog, clip planes, a baked light grid or picking, and for a shape that is not one mesh. A
+  frame of that kind with none of them in play, and a draw that is not picking, asks the pass for none of them.
+  Budget 62.
+
+The first two do not depend on what else the scene holds. A renderable that is no shape (a grid, a splat cloud, a
+volume, a particle emitter) and has no appearance or geometry is *neutral* (:ref:`shape-state`), and a scene with one
+costs its shapes what a scene without one does: the walk, the order, the casters, the scan for glass and the grouping
+read each neutral node from the same columns as a shape. A node with an appearance or a geometry that is no shape is
+asked for each record, and so is a scene whose renderables are not all shapes or neutral nodes.
+
+Where an answer is asked of every shape of a frame, it is asked once for each appearance (``rendermodes.mode_memo``
+answers whether an appearance names a blend or depth mode) or once for each record (the draw order asks each record its
+program once). ``tests/unit/test_frame_cost_order.py`` counts both.
+
+.. _temporal-visibility:
+
+Temporal Visibility
+-------------------
+
+With ``ContextDefinition.temporalVisibility`` (``OPENGLCONTEXT_TEMPORAL_VISIBILITY``, off by default) a static opaque
+shape that put no pixel on screen in the frames before is left out of the colour draw. A street of streamed tiles has
+shapes by the hundred of which the buildings beside it hide half or more, and a shape left out costs no draw. Each shape
+that is queried costs a query, and in the gallery's stretch (550 draws a frame, 48 percent of them left out) the opaque
+stage falls by 0.7 to 1.2 ms and the frame's main-thread time by nothing that the run-to-run spread of the machine does not
+hide. It applies where the graphics API has occlusion queries, which is desktop OpenGL and OpenGL ES; the WebGPU backend
+draws every shape and ignores it.
+
+Each static shape (``PBRMesh.static`` geometry, not shadow-only and with no program of its own) is drawn now and then
+inside an occlusion query (``render.targets.create_occlusion_queries``, ``GL_ANY_SAMPLES_PASSED``). The answers are read a
+frame or more later without waiting for the GPU: the ring of queries (:class:`~OpenGLContext.passes.temporalvisibility.QueryRing`)
+is polled oldest first and reading stops at the first that is not ready. A shape whose query passed no sample is *hidden*
+and is left undrawn until its turn, every ``temporalVisibilityFrames`` frames (``OPENGLCONTEXT_TEMPORAL_FRAMES``, 6 by
+default, 2 to 16), when it is drawn inside a query again; each shape's turn falls in a different frame, so the draws that
+look for a reveal are spread over the frames. A shape that was seen is queried every ``temporalVisibilityFrames`` frames
+and drawn in each. A hidden shape that is seen again is drawn in every frame from the answer's arrival.
+
+A shape is drawn in every frame, whatever it last showed, while the camera moves more than 0.25 m or turns more than 0.01
+radians a frame and for six frames after, and while the camera is within 5 m of the shape's bounding sphere. A shape that is
+not static, that is transparent or transmissive, that is drawn in an instanced group, that has no answer yet or whose objects
+are not made yet is drawn in every frame. Shadows are drawn from the shapes the cull keeps, so a hidden shape still casts its
+shadow. The option applies to a frame of one view without layers, picking or shared draws, and not with ``meshPool`` on, whose
+draws are held until the state they share changes and would close their queries first. A driver that refuses a query switches
+the option off for the pass, logged once with its traceback, and the frame is drawn in full.
+
+What a hidden shape shows is what the frames before it showed, so a shape revealed between two of its turns is missing
+until the next: at most ``temporalVisibilityFrames - 1`` frames after the answer that says it is seen, or the frames the
+answer takes to come back. A shape is queried where it is drawn in the draw order, so one drawn before its occluders passes
+samples it will lose and is not hidden; the option leaves out fewer shapes than a frame has that cannot be seen. Over a walk
+of the gallery at 3 m/s, 6 to 12 percent of the frames differ from the frame without the option, by 6 pixels or fewer in
+all but a few, and by up to 36 000 pixels (1.7 percent of a 1080p frame) where a street opens at a corner and the
+camera turns slower than 0.01 radians a frame. ``RenderStats.skipped`` counts the shapes left
+out and ``RenderStats.tested`` the draws made inside a query. ``tests/unit/test_temporal_visibility.py`` holds the rule and
+the frames of a wall hiding shapes to the frame without the option, and ``scripts/temporal_pop.py`` counts the frames of a
+walk and of turns that a walk with the option draws differently from one without, pixel for pixel. The plan
+``FRAME-TIME-HEADROOM.md`` gives the measured cost and the frames that differ.
 
 .. _pass-resources:
 
