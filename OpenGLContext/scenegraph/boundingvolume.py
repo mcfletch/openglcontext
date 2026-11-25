@@ -309,6 +309,14 @@ class _Measure(object):
         self.cache = cache.CACHE
 
 
+def measuring_mode() -> Any:
+    """A render mode that does no more than hold the cache, for asking a node's :func:`boundingVolume` outside a frame
+
+    A node whose volume needs a real mode (text, which needs the font the context resolved) raises when asked.
+    """
+    return _Measure()
+
+
 Corner = tuple[float, float, float]
 
 
