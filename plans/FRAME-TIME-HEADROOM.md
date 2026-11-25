@@ -426,7 +426,8 @@ the code that is there now, and what is wanted was measured before anything was 
 
 Offscreen EGL, 3840 x 2160, Radeon 8060S, `tools/walkthrough.py`, one walk each, GPU lock held, other agents' runs
 alternating with these on the same lock. The walk of the gallery passes the gate (188.9 fps, 4 frames over 16.7 ms), where
-the `draw-cost` branch's own tip had 147 fps and 131 frames over. The tile worlds fail on the median: their frame is the
+the `draw-cost-temporal` branch's tip, option off, had 148.1 fps and 62 frames over (its own walk, on the code before the
+shape records; the same code had 379 frames over in another run that day). The tile worlds fail on the median: their frame is the
 GPU's at 4K, and the main thread's cost is under it (6 to 8.5 ms of CPU against a 12 to 14 ms frame in `tiles-breton`).
 
 | World | fps | p50 ms | p99 ms | max ms | over 16.7 ms | over 33 ms | worst second |
