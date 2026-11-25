@@ -28,9 +28,10 @@ from typing import Any, Optional
 
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
+from vrml.weaklist import WeakRefs
 
 __all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
-           'touched', 'watch', 'PLAIN_SORT_KEY')
+           'touched', 'watch', 'watch_signal', 'NodeWatch', 'node_watch', 'WATCH_KEY', 'Look', 'LOOK_KEY', 'look_of', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
 STATE_KEY = 'shape.state'
@@ -122,6 +123,25 @@ class _Holder(cache.CacheHolder):
     def _named(self) -> Optional[weakref.ref[Any]]:
         return self.client if self.key == STATE_KEY else None
 
+    def depend(self, node: Any, field: Any = None) -> None:
+        """Depend on ``field`` of ``node`` through the node's one connection (:class:`NodeWatch`), in place of three of its own"""
+        if field is None:
+            super().depend(node, None)
+            return
+        if isinstance(field, bytes):
+            field = field.decode('utf-8')
+        if isinstance(field, str):
+            try:
+                field = protofunctions.getField(node, field)
+            except AttributeError:
+                stood = protofunctions.stands_for(node)
+                if stood is node:
+                    raise
+                node, field = stood, protofunctions.getField(stood, field)
+        watching = node_watch(node)
+        for signal in ('set', 'del', 'route'):
+            watching.subscribe(self, (signal, field))
+
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         super().clear(signal, sender)
         _moved(self._named())
@@ -149,32 +169,238 @@ def holder(client: Any, data: Any, key: Hashable) -> cache.CacheHolder:
     return _Holder(client, data, key, cache.CACHE)
 
 
+#: The key a node's watch is held under in vrml's cache.
+WATCH_KEY = 'shape.watch'
+
+#: Held while a watch is made, settled or fired, which a loader thread and the render thread both do.
+_watching = threading.RLock()
+
+
+class NodeWatch(cache.CacheHolder):
+    """What is watching one node: the holders to clear when a field of it, or of a node it holds, is set
+
+    A node has one watch however many holders depend on it. It is connected once to every signal the node
+    sends. A holder that depends on the node and the nodes below it is added to ``holders`` (:meth:`add`), and
+    one that depends on one signal of the node to ``signalled`` (:meth:`subscribe`), so a tile of
+    shapes that share an appearance, its material and its textures connects those nodes once.
+    A watch knows the watches of the nodes the fields of its node hold (``children``), and each of
+    those knows it (``parents``): a field set on the material clears the holders of the appearance
+    and of every shape that holds the appearance.
+
+    ``stale`` says the node's fields have been set since its children were found, and ``unsettled``
+    that this watch or one below it is stale; a holder is added only to a settled watch.
+    """
+
+    def __init__(self, node: Any) -> None:
+        super().__init__(node, True, WATCH_KEY, cache.CACHE)
+        self.holders: Optional[WeakRefs] = None
+        self.signalled: Optional[dict[Hashable, WeakRefs]] = None
+        self.parents: Optional[weakref.WeakSet[NodeWatch]] = None
+        self.children: list[NodeWatch] = []
+        self.stale = True
+        self.unsettled = True
+        dispatcher.connect(self.fire, dispatcher.Any, node)
+
+    def add(self, holder: Any) -> None:
+        """Clear ``holder`` when any field of the node, or of a node below it, is set"""
+        with _watching:
+            if self.unsettled:
+                self.settle()
+            if self.holders is None:
+                self.holders = WeakRefs()
+            self.holders.add(holder)
+
+    def subscribe(self, holder: Any, signal: Hashable) -> None:
+        """Clear ``holder`` when the node sends ``signal``, which is ``('set', field)`` when a field is set"""
+        with _watching:
+            if self.signalled is None:
+                self.signalled = {}
+            found = self.signalled.get(signal)
+            if found is None:
+                found = self.signalled[signal] = WeakRefs()
+            found.add(holder)
+
+    def fire(self, signal: Any = None, sender: Any = None) -> None:
+        """Clear the holders subscribed to ``signal``, the holders of this node as a whole and those of the nodes that hold it
+
+        Receives each signal the node sends.
+        """
+        cleared: list[Any] = []
+        with _watching:
+            self.stale = True
+            if self.signalled:
+                try:
+                    named = self.signalled.get(signal)
+                except TypeError:
+                    named = None
+                if named:
+                    cleared.extend(held for held in (ref() for ref in named) if held is not None)
+            seen: set[int] = set()
+            todo = [self]
+            while todo:
+                each = todo.pop()
+                if id(each) in seen:
+                    continue
+                seen.add(id(each))
+                each.unsettled = True
+                if each.holders:
+                    cleared.extend(held for held in (ref() for ref in each.holders) if held is not None)
+                if each.parents:
+                    todo.extend(each.parents)
+        if len(cleared) > 1:
+            cleared.sort(key=_rank)
+        for held in cleared:
+            held.clear(signal, sender)
+
+    def settle(self) -> None:
+        """Find the watches of the nodes this node holds, where its fields have been set since, and settle those too
+
+        Iterative, since the nodes reached are as deep as the scenegraph.
+        """
+        todo = [self]
+        while todo:
+            each = todo.pop()
+            each.unsettled = False
+            node = each.client()
+            if node is None:
+                continue
+            if each.stale:
+                each.stale = False
+                found = [node_watch(held) for held in _held_by(node)]
+                for old in each.children:
+                    if old.parents is not None:
+                        old.parents.discard(each)
+                for new in found:
+                    if new.parents is None:
+                        new.parents = weakref.WeakSet()
+                    new.parents.add(each)
+                each.children = found
+            todo.extend(child for child in each.children if child.unsettled)
+
+
+def _rank(holder: Any) -> int:
+    """The place of ``holder`` in the order a signal clears holders: a look first, since a state is made from it"""
+    return int(getattr(holder, 'RANK', 1))
+
+
+def _held_by(node: Any) -> list[Any]:
+    """The nodes ``node`` stands for and holds in its fields
+
+    A field whose name starts with a space is storage a node keeps for itself (its root scene), not
+    something a scene sets, and is not followed.
+    """
+    found = []
+    stood = protofunctions.stands_for(node)
+    if stood is not node:
+        found.append(stood)
+    for field in protofunctions.getFields(node):
+        if field.nodes and field.name[0] != ' ':
+            value = getattr(node, field.name, None)
+            if isinstance(value, (list, tuple)):
+                found.extend(held for held in value if hasattr(held, 'PROTO'))
+            elif hasattr(value, 'PROTO'):
+                found.append(value)
+    return found
+
+
+def node_watch(node: Any) -> NodeWatch:
+    """The watch of ``node``, made the first time it is asked for"""
+    held = cache.CACHE.getHolder(node, WATCH_KEY)
+    if held is None:
+        with _watching:
+            # Two threads that reach a node together, a loader thread and the render thread, make one watch.
+            held = cache.CACHE.getHolder(node, WATCH_KEY) or NodeWatch(node)
+    return held  # type: ignore[return-value] # the cache holds holders of every kind
+
+
 def watch(holder: cache.CacheHolder, node: Any) -> None:
     """Clear ``holder`` when any field of ``node``, or of a node its fields hold, is set
 
-    One connection for each node reached, to every signal that node sends, in
-    place of three for each field. A field whose name starts with a space is
-    storage a node keeps for itself (its root scene), not something a scene
-    sets, and is not followed.
+    Each node reached is connected once for the whole scene, to every signal it sends, in place of
+    once for each holder that depends on it (:class:`NodeWatch`).
     """
-    reached: set[int] = set()
-    todo = [node]
-    while todo:
-        each = todo.pop()
-        if each is None or id(each) in reached:
-            continue
-        reached.add(id(each))
-        stood = protofunctions.stands_for(each)
-        if stood is not each:
-            todo.append(stood)
-        holder.depend_signal(dispatcher.Any, each)
-        for field in protofunctions.getFields(each):
-            if field.nodes and field.name[0] != ' ':
-                value = getattr(each, field.name, None)
-                if isinstance(value, (list, tuple)):
-                    todo.extend(held for held in value if hasattr(held, 'PROTO'))
-                elif hasattr(value, 'PROTO'):
-                    todo.append(value)
+    node_watch(node).add(holder)
+
+
+def watch_signal(holder: Any, node: Any, signal: Hashable) -> None:
+    """Clear ``holder`` when ``node`` sends ``signal``, which is ``('set', field)`` when a field is set"""
+    node_watch(node).subscribe(holder, signal)
+
+
+#: The key an appearance's look is held under in vrml's cache.
+LOOK_KEY = 'shape.look'
+
+
+class Look:
+    """The answers about an appearance that every shape holding it shares
+
+    A tile of shapes wears a few dozen appearances, so what follows from the appearance alone is
+    worked out once for the appearance. ``fixed`` is the sort key of a shape with this appearance whose
+    geometry does not blend its edges, None where the appearance blends or draws a texture of its own;
+    ``by_view`` says whether, where there is no ``fixed``, the key is made from the shape's fields and the
+    view alone. ``transmissive`` and ``scatters`` say whether the material transmits light and scatters it
+    beneath its surface. ``alpha`` is the texture whose alpha channel decides whether the appearance
+    blends, with the answer it gave, where an image that arrives sets no field.
+    """
+
+    __slots__ = ('alpha', 'by_view', 'environment', 'fixed', 'scatters', 'transmissive')
+
+    def __init__(self, appearance: Any) -> None:
+        self.environment = _environment
+        self.fixed = _fixed_sort_key(appearance)
+        self.by_view = _sorts_by_view(appearance)
+        material = getattr(appearance, 'material', None)
+        self.transmissive = material is not None and getattr(material, 'transmission', 0.0) > 0.0
+        self.scatters = material is not None and _scatters(material)
+        self.alpha: Optional[_AlphaProbe] = _alpha_probe(_standing(appearance))
+
+    def current(self) -> bool:
+        """Whether the image of the texture that sets the alpha mode still has the alpha channel it had"""
+        return self.alpha is None or self.alpha.current()
+
+
+class _AlphaProbe:
+    """A texture that decides whether an appearance blends, and whether its image had an alpha channel"""
+
+    __slots__ = ('had', 'texture')
+
+    def __init__(self, texture: Any) -> None:
+        self.texture = weakref.ref(texture)
+        self.had = bool(texture.hasAlpha())
+
+    def current(self) -> bool:
+        texture = self.texture()
+        return texture is None or bool(texture.hasAlpha()) == self.had
+
+
+class _LookHolder(cache.CacheHolder):
+    """The holder of a :class:`Look`, cleared before the states made from it"""
+
+    #: Holders are cleared in the order of their ranks, so a state is never remade from a look that is about to be.
+    RANK = 0
+
+
+#: The look of a shape with no appearance node, made again when the environment changes.
+_BARE_LOOK: Optional[Look] = None
+
+
+def look_of(appearance: Any) -> Look:
+    """The look of ``appearance``: the one held while no field it was made from has been set
+
+    A look is held on the appearance node, so every shape that has the appearance reads it from there.
+    """
+    global _BARE_LOOK
+    if appearance is None:
+        held = _BARE_LOOK
+        if held is None or held.environment != _environment:
+            held = _BARE_LOOK = Look(None)
+        return held
+    held = cache.CACHE.getData(appearance, LOOK_KEY)
+    if held is not None and held.environment == _environment and (held.alpha is None or held.alpha.current()):
+        return held       # type: ignore[no-any-return] # a holder's data is untyped
+    made = Look(appearance)
+    watch(_LookHolder(appearance, made, LOOK_KEY, cache.CACHE), appearance)
+    return made
 
 
 class ShapeState:
@@ -191,47 +417,34 @@ class ShapeState:
     coordinates. ``transmissive`` says whether the appearance's material
     transmits light, which the transmission pass draws, and ``scatters``
     whether it scatters light beneath its surface, and ``casts`` whether the
-    shape is drawn into the shadow maps.
+    shape is drawn into the shadow maps. ``look`` is what its appearance
+    answers for every shape that holds it (:class:`Look`).
     """
 
-    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'origin', 'probes', 'scatters', 'sort_fixed',
-                 'transmissive')
+    __slots__ = ('batch', 'by_view', 'casts', 'drawing', 'environment', 'look', 'origin', 'probes', 'scatters',
+                 'sort_fixed', 'transmissive')
 
     def __init__(self, shape: Any) -> None:
         self.environment = _environment
         self.batch: dict[Hashable, tuple[Any, bool]] = {}
-        #: ``(ask, answer)`` pairs asked on every read: what a field does not say (an image loading).
+        #: What a field does not say, asked on every read: an EXTERNPROTO instance's file being read.
         self.probes: list[tuple[Callable[[], Any], Any]] = []
         geometry = shape.geometry
         appearance = shape.appearance
         self.drawing = bool(_standing(geometry))
         self.origin: Any = None
-        self.sort_fixed: Optional[tuple[Any, ...]] = None
         if self.drawing:
             placing = getattr(shape, 'meshOrigin', None)
             self.origin = placing() if placing is not None else None
-        self._probe(geometry, appearance)
-        self.sort_fixed = _fixed_sort_key(geometry, appearance)
-        self.by_view = self.sort_fixed is None and _sorts_by_view(appearance)
-        material = getattr(appearance, 'material', None)
-        self.transmissive = material is not None and getattr(material, 'transmission', 0.0) > 0.0
-        self.scatters = material is not None and _scatters(material)
-        self.casts = _casts(shape)
-
-    def _probe(self, geometry: Any, appearance: Any) -> None:
-        """Ask again what no field says: a prototype instance's file being read, an image arriving
-
-        An EXTERNPROTO instance stands for no node until its file is read, which
-        sets none of its fields; an appearance whose alpha mode is ``AUTO``
-        blends when its base texture has an alpha channel, which a texture
-        has once its image loads.
-        """
         for held in (geometry, appearance):
             if held is not None and _is_prototype(held):
                 self.probes.append((functools.partial(_stands, held), _stands(held)))
-        standing = _standing(appearance)
-        if standing is not None and _alpha_follows_texture(standing):
-            self.probes.append((functools.partial(_alpha_mode, standing), _alpha_mode(standing)))
+        look = self.look = look_of(appearance)
+        self.sort_fixed = None if getattr(geometry, 'softEdges', False) else look.fixed
+        self.by_view = self.sort_fixed is None and look.by_view
+        self.transmissive = look.transmissive
+        self.scatters = look.scatters
+        self.casts = _casts(shape)
 
     def batched(self, kind: Hashable, shape: Any, compute: Callable[[Any], tuple[Any, bool]]) -> tuple[Any, bool]:
         """The ``(key, instanceable)`` ``compute`` answers for ``shape``, kept under ``kind``
@@ -245,8 +458,10 @@ class ShapeState:
         return found
 
     def current(self) -> bool:
-        """Whether every probe still answers as it did"""
-        return all(ask() == answer for ask, answer in self.probes)
+        """Whether every probe still answers as it did, and the look the state was made from is still the one held"""
+        if not self.look.current():
+            return False
+        return not self.probes or all(ask() == answer for ask, answer in self.probes)
 
 
 def _is_prototype(node: Any) -> bool:
@@ -281,24 +496,26 @@ def _alpha_mode(appearance: Any) -> str:
     return appearance_alpha(appearance)[0]
 
 
-def _alpha_follows_texture(appearance: Any) -> bool:
-    """Whether the alpha mode of ``appearance`` is read from a texture's image"""
-    from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial  # noqa: PLC0415 as above
+def _alpha_probe(appearance: Any) -> Optional[_AlphaProbe]:
+    """The probe of the texture that sets whether ``appearance`` blends, where its alpha mode is read from one"""
+    from OpenGLContext.scenegraph.physicalmaterial import alpha_texture  # noqa: PLC0415 the scenegraph imports the passes' modules
 
-    if str(getattr(appearance, 'alphaMode', 'AUTO') or 'AUTO') != 'AUTO':
-        return False
-    material = getattr(appearance, 'material', None)
-    return bool(getattr(appearance, 'texture', None)) or (
-        isinstance(material, ChannelMaterial) and material.texture('baseColor') is not None)
+    if appearance is None or str(getattr(appearance, 'alphaMode', 'AUTO') or 'AUTO') != 'AUTO':
+        return None
+    texture = alpha_texture(appearance)
+    if not texture or not callable(getattr(texture, 'hasAlpha', None)):
+        return None
+    return _AlphaProbe(texture)
 
 
-def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]:
-    """The sort key of a shape no frame changes: opaque and drawing no texture of its own, else None
+def _fixed_sort_key(appearance: Any) -> Optional[tuple[Any, ...]]:
+    """The sort key of a shape with ``appearance`` that no frame changes: opaque and drawing no texture of its own, else None
 
     :meth:`OpenGLContext.scenegraph.shape.Shape.sortKey` reads the texture a
     pass has uploaded and, for a blended shape, its distance, so only a
     shape whose appearance is the ordinary one and whose key has neither
-    has a key that is the same every frame.
+    has a key that is the same every frame. A geometry that blends its edges is
+    keyed by its distance as well, which :class:`ShapeState` adds.
     """
     from OpenGLContext.scenegraph.appearance import Appearance  # noqa: PLC0415 the scenegraph imports the passes' modules
     from OpenGLContext.scenegraph.texturelayers import drawn_singly  # noqa: PLC0415 as above
@@ -312,8 +529,6 @@ def _fixed_sort_key(geometry: Any, appearance: Any) -> Optional[tuple[Any, ...]]
             return None
         if appearance.texture and not drawn_singly(appearance.texture):
             return None
-    if getattr(geometry, 'softEdges', False):
-        return None
     return PLAIN_SORT_KEY
 
 
@@ -477,11 +692,14 @@ def sorts_by_state(node: Any) -> bool:
 def state_of(shape: Any) -> ShapeState:
     """The state of ``shape``: the one held while no field it was made from has been set"""
     held = cache.CACHE.getData(shape, STATE_KEY)
-    if held is not None and held.environment == _environment and (not held.probes or held.current()):
+    if held is not None and held.environment == _environment and held.current():
         return held       # type: ignore[no-any-return] # a holder's data is untyped
+    first = cache.CACHE.getHolder(shape, STATE_KEY) is None
     made = ShapeState(shape)
     holder = _Holder(shape, made, STATE_KEY, cache.CACHE)
     watch(holder, shape)
-    # A probe that answered differently from what was held is the state's own change.
-    _moved(weakref.ref(shape))
+    if not first:
+        # A probe that answered differently from what was held is the state's own change. A shape that
+        # had no state has nothing held from it to be told.
+        _moved(weakref.ref(shape))
     return made

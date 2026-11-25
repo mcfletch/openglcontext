@@ -380,15 +380,23 @@ def appearance_alpha(appearance: Any) -> "tuple[str, float]":
     cutoff = float(getattr(appearance, 'alphaCutoff', 0.5))
     if mode == 'AUTO':
         material = getattr(appearance, 'material', None)
-        if isinstance(material, ChannelMaterial) and material.texture('baseColor') is not None:
-            base = material.texture('baseColor')
-        else:
-            base = getattr(appearance, 'texture', None)
-        has_alpha = getattr(base, 'hasAlpha', None)
+        has_alpha = getattr(alpha_texture(appearance), 'hasAlpha', None)
         blends = (float(getattr(material, 'transparency', 0.0) or 0.0) > 0.0
                   or (callable(has_alpha) and has_alpha()))
         mode = 'BLEND' if blends else 'OPAQUE'
     return mode, cutoff
+
+
+def alpha_texture(appearance: Any) -> Any:
+    """The texture whose alpha channel makes ``appearance`` blend where its alpha mode is ``AUTO``
+
+    The material's base colour texture where it has one, else the appearance's own texture, which is None or
+    the null node where that is unset.
+    """
+    material = getattr(appearance, 'material', None)
+    if isinstance(material, ChannelMaterial) and material.texture('baseColor') is not None:
+        return material.texture('baseColor')
+    return getattr(appearance, 'texture', None)
 
 
 def appearance_is_transparent(appearance: Any) -> bool:
