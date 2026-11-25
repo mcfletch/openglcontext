@@ -462,7 +462,7 @@ time under a 12 to 14 ms frame in `tiles-breton`), so the port's CPU work does n
 seen here, which is inside the spread of two walks of one tree.
 
 The gallery's stretch (about 550 opaque draws, x 565 to 700, z -2910) by stage, main-thread CPU a frame in milliseconds,
-`dbgcpu5` (a thread-time wrapper on each stage, no sampling), windows of 10 s at 30 to 40 s and 40 to 50 s:
+a thread-time wrapper on each stage of `FlatPass` and no sampling, windows of 10 s at 30 to 40 s and 40 to 50 s:
 
 | Tree | Windows | CPU p50 | `shaderRenderOpaque` | `prepareViews` | `renderFrameShadows` | Runs |
 |---|---|---|---|---|---|---|
