@@ -467,9 +467,8 @@ A node is connected once, to every signal it sends, however many holders depend 
 and on one signal of a node through ``watch_signal(holder, node, signal)``; a holder made by
 ``shapestate.holder`` takes ``depend(node, field)`` through the same connection. The watch of a node knows the
 watches of the nodes its fields hold, so a field set on a material clears the holders of the appearance and of
-every shape that holds the appearance, and a tile of five thousand shapes that wear forty appearances makes
-forty connections for the appearances, their materials and their textures and two for each shape (the shape
-and its geometry). A holder is cleared in the order a state is made in: the look first, then the states.
+every shape that holds the appearance. A tile of five thousand shapes that wear forty appearances connects each
+appearance, material and texture once, and two nodes for each shape (the shape and its geometry). A holder is cleared in the order a state is made in: the look first, then the states.
 
 What follows from the appearance alone is a ``Look`` (``shapestate.look_of``), held on the appearance node
 and shared by every shape that holds it: the sort key of a shape with that appearance, whether the key is made

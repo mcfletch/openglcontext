@@ -610,6 +610,29 @@ an ``Inline`` prepares the texture, shader and panorama loads its scene's nodes
 will make. A preparation first reached on a worker thread still runs, and is
 logged as a warning naming the load.
 
+.. _priming-loaded-content:
+
+Making a loaded subtree ready from the loading thread
+-----------------------------------------------------
+
+The first frame that draws a shape works out its state, the optional parts of the lit program it needs, its
+bounding volume and the matrices of the transforms above it. None of that needs a graphics context, and a
+subtree of thousands of shapes that is mounted in a scene makes all of it in one frame.
+``OpenGLContext.passes.priming.prime(root)`` makes it from the thread that built the subtree, before the
+subtree is mounted, and returns the number of shapes it made ready:
+
+.. code-block:: python
+
+   from OpenGLContext.passes import priming
+
+   model = load_model(path)         # on a loading thread
+   priming.prime(model)             # still on it
+   self.renderQueue.call(scene.children.append, model)
+
+Nothing is different when the subtree is drawn: what ``prime`` made is held on the nodes and cleared by the
+same signals as when the frame makes it, and a node whose volume needs a render mode (text) is left to the
+frame. The loader of a streamed 3D Tiles world calls it on each tile it parses (:ref:`tile-priming`).
+
 .. _background-uploads:
 
 Uploading from a loading thread

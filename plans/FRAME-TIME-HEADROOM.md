@@ -755,3 +755,104 @@ and 3 000, sun shadow 5.30 and 64 200 against 0.83 and 4 700, bloom 4.14 and 55 
 71 600 against 2.97 and 25 900. A crowd of 100 skinned figures with GPU skeletons is 4.53 ms a frame on `df786aec` and 1.96 ms on
 `7f9f9751`, and 73.4 against 72.6 ms with processor skeletons.
 
+
+## Tile arrival on the swappable-API develop (2026-11-25)
+
+Radeon 8060S, hidden GLFW window, 3840 x 2160, shadow cascades 3, image-based light full, seed 1, under the bench lock with the GPU
+quiet. Each sitting runs `df786aec` plus `river-probe` and `draw-cost-temporal` (before-towns), `develop` at `ae275e93` and the fix
+one after the other; three sittings each. Frame ms is the wall interval between frame ends, which is the main thread's CPU time
+(`time.thread_time` between frame ends) to within 0.1 ms in these runs. The cell is the median of the sittings; worst is the median
+of each sitting's longest frame with the range below it.
+
+| walk | engine | median | p95 | p99 | worst | over 16.7 ms | over 33 ms |
+|---|---|---|---|---|---|---|---|
+| breton | before-towns | 12.51 | 16.62 | 18.83 | 80.0 (77.9 to 82.4) | 4.9% | 0.00% |
+| | develop | 12.48 | 17.09 | 19.04 | 194.5 (150.5 to 202.1) | 6.7% | 0.00% |
+| | fix | 12.49 | 17.22 | 19.16 | 84.2 (82.1 to 84.3) | 7.2% | 0.00% |
+| fantasy-city | before-towns | 16.01 | 25.62 | 35.16 | 358.1 (353.7 to 370.9) | 45.8% | 1.20% |
+| | develop | 15.43 | 24.65 | 29.64 | 535.6 (493.4 to 570.1) | 42.4% | 0.50% |
+| | fix | 15.51 | 24.76 | 29.50 | 398.0 (387.2 to 404.2) | 43.1% | 0.60% |
+| fantasy-hamlet | before-towns | 12.42 | 16.84 | 18.49 | 35.4 (33.7 to 41.2) | 5.9% | 0.00% |
+| | develop | 12.02 | 16.77 | 18.67 | 61.3 (56.2 to 65.4) | 5.5% | 0.00% |
+| | fix | 12.08 | 16.76 | 18.75 | 40.1 (39.5 to 56.9) | 5.4% | 0.00% |
+| glisteel ashdown replay | before-towns | 38.48 | 107.39 | 122.18 | 276.5 (276.5 to 278.7) | 100% | 98.6% |
+| | develop | 41.05 | 112.77 | 125.86 | 356.1 (315.9 to 760.7) | 100% | 99.5% |
+| | fix | 40.98 | 112.50 | 126.94 | 343.2 (303.0 to 510.4) | 100% | 99.5% |
+
+The longest frames of the breton walk fall where tiles arrive, at the same route points on every engine. The longest frame there in
+each of the three sittings, ms:
+
+| route point | before-towns | develop | fix |
+|---|---|---|---|
+| 124 m | 71, 70, 73 | 106, 107, 105 | 72, 73, 68 |
+| 156 m | 74, 79, 76 | 114, 111, 123 | 74, 79, 74 |
+| 308 m | 78, 80, 82 | 150, 147, 149 | 84, 76, 82 |
+| 357 m | 75, 70, 79 | 107, 115, 113 | 77, 84, 80 |
+| 468 m | 71, 64, 67 | 104, 202, 194 | 73, 68, 71 |
+
+### Where the arrival frames spent their time
+
+A cProfile of the slow breton frames (`develop`, 795k Python calls in a 248 ms profiled frame; before-towns 486k in 165 ms):
+
+- `shapestate.watch` made 342 calls, each walking the nodes a shape reaches: 3,062 `getFields` calls and 3,062 `dispatcher.connect`
+  calls, nine nodes for each shape, of which the appearance, its material and its textures are the same nodes for every shape of the tile.
+  A connection a shape made to a shared node is removed from that node's list of receivers with `list.remove` when the shape goes, which
+  is a scan of every other shape's connection: 123,000 `remove` calls in one frame of a 500-shape tile.
+- A texture's first upload set its `components` field with a signal, which cleared the state of every shape that held the texture,
+  and the next frame made all of them again (a second frame of 100 to 125 ms for 500 shapes, with textures not yet uploaded).
+- Each shape's state asked the alpha mode of its appearance five times to see whether an image had arrived, and made the same answers
+  about its appearance as every other shape that holds it.
+- The first frame made each transform's matrices (15 connections a transform) and each shape's volume (6 connections) and needs of the
+  lit program (4 connections), all on the render thread.
+
+### What changed
+
+- `NodeWatch` (`shapestate.node_watch`): one connection to every signal of a node, however many holders depend on it. A holder depends on
+  a node and the nodes below it (`watch`), or on one signal of it (`watch_signal`, and `depend(node, field)` of a holder made by
+  `shapestate.holder`). A tile of shapes makes two connections for each shape (the shape, its geometry) and one for each node the
+  shapes share.
+- `Look` (`shapestate.look_of`): the sort key, view sorting, transmission, scattering and alpha probe of an appearance, made once
+  for the shapes that hold it. The alpha probe asks the base texture `hasAlpha()`.
+- A state made for a shape that had none does not move `generation()`.
+- `ImageTexture.compile` stores the channel count without a signal.
+- `passes.priming.prime(root)` makes the state, needs, volume and matrices of a subtree on the loader thread; the tile loader calls it
+  after parsing each tile.
+
+### Deterministic measure
+
+One frame that draws 500 new shapes of 24 shared appearances (a quad each, in a transform each), 640 x 360 on llvmpipe, thread CPU of
+the first frame after the shapes are added, the appearances and their textures already drawn by an earlier tile. Four tiles each:
+
+| engine | first frame, ms | second frame, ms |
+|---|---|---|
+| before-towns | 74 to 82 | 11 |
+| develop | 131 to 137 | 8 |
+| fix without `prime` | 98 to 103 | 7 |
+| fix, `prime` on the loader thread | 54 to 55 | 7 |
+
+`prime` takes 41 ms of the loader thread's CPU for the 500 shapes. With the appearances not yet drawn (a world's first tile) `develop`
+spends 164 to 167 ms in the first frame and 100 to 125 ms in the second; the fix 137 to 145 ms and 29 to 33 ms without `prime`.
+
+The cases are in `tests/unit/test_shape_state.py` (connections and field scans for each shape added to a tile, each look made
+once, field-level dependence, replaced nodes, cycles, a chain of 3,000 nodes), `tests/unit/test_priming.py` (a walk of a primed tile
+makes no state, no volume and no matrix) and `tests/unit/test_tile_arrival_gl.py` (each state and look made once across the frames that
+upload a tile's textures).
+
+### What is left
+
+- The breton arrival frames are 68 to 84 ms, the before-towns 64 to 82. A cProfile of one (419k calls in a 151 ms profiled frame,
+  `develop` 795k in 248 ms) is 42 percent `plan_run`, the draw records and the GL objects of the 179 new meshes (`PBRMesh._gpu`
+  alone is 30 percent: 179 vertex arrays and 1,078 `glBufferData` calls, which `backgroundUploads` moves to the upload thread), and 21
+  percent the shadow depth pass over the new shapes.
+- The share of frames over 16.7 ms on breton is 7.2 percent on the fix and 6.7 percent on `develop` against 4.9 percent on before-towns.
+  The arrival frames are not where it is made: the 8 longest frames are 0.03 percent of the walk's frames, and the excess is about 600
+  more frames over 16.7 ms in 300 to 400 separate clusters along the route. In the stretches where it appears the frames alternate between
+  about 12 and 17 ms. The GPU time of the colour pass in such a stretch is 9.7 ms against a frame of 14.3 ms, so the main thread is the
+  limit; `shapestate.generation()` does not move in them; no Python collection runs in them; every stage of the frame (gather, shadows,
+  view, opaque pass) is 1.2 to 1.8 times slower in the long frames, with the same number of calls and casters; `UniformBuffer.update` writing
+  new storage instead of a sub-range left the share at 6.9 percent. The cause has not been found. The same walk on `df786aec` has 9
+  percent.
+- Glisteel's longest frames are 303 to 510 ms against 277 ms on before-towns, and its median 41.0 ms against 38.5; a replay at 3840 x 2160
+  is limited by the main thread at that rate, and the frames have not been profiled.
+- A loader thread running `prime` shares the interpreter with the render thread while it runs. The frames it overlaps take its share of
+  the interpreter's time instead of one long frame.
