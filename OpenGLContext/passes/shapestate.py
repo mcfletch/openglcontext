@@ -19,15 +19,17 @@ state is made again on its next read.
 """
 from __future__ import annotations
 
+import collections
 import functools
 import threading
+import weakref
 from collections.abc import Callable, Hashable
 from typing import Any, Optional
 
 from pydispatch import dispatcher
 from vrml import cache, protofunctions
 
-__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
+__all__ = ('BY_VIEW', 'ShapeState', 'STATE_KEY', 'all_columnar', 'all_shapes', 'changed_since', 'neutral', 'derived', 'walk_effects', 'environment_changed', 'environment_stamp', 'generation', 'has_state', 'holder', 'sorts_by_state', 'state_of', 'stateful',
            'touched', 'watch', 'PLAIN_SORT_KEY')
 
 #: The key a shape's state is held under in vrml's cache.
@@ -40,10 +42,15 @@ _environment = 0
 #: Moved only through :func:`_moved`, after the change it counts has been made.
 _changes = 0
 _lock = threading.Lock()
+#: How many of the latest changes :func:`changed_since` can name.
+RECENT_CHANGES = 4096
+#: The latest changes, each as its count and a weak reference to the shape whose state it was, or None
+#: where the change names no shape.
+_recent: collections.deque[tuple[int, Optional[weakref.ref[Any]]]] = collections.deque(maxlen=RECENT_CHANGES)
 
 
-def _moved() -> None:
-    """Count a change that has been made
+def _moved(shape: Optional[weakref.ref[Any]] = None) -> None:
+    """Count a change that has been made, to the state of ``shape`` (a weak reference) where it is one shape's
 
     A reader takes the generation before it reads what a state holds, so a change counted before it is
     made can be read as the state's last answer under the new number. The count is under a lock because
@@ -52,6 +59,7 @@ def _moved() -> None:
     global _changes
     with _lock:
         _changes += 1
+        _recent.append((_changes, shape))
 
 
 def environment_changed() -> None:
@@ -78,16 +86,49 @@ def generation() -> int:
     return _changes
 
 
+def changed_since(count: int) -> Optional[set[Any]]:
+    """The shapes whose states moved :func:`generation` on from ``count``; None where something else did
+
+    None too where the latest :data:`RECENT_CHANGES` changes do not reach back to ``count``. A reader holding
+    answers made at ``count`` makes again those of the shapes this names, and every one where it answers None.
+    A shape collected since is not named, since nothing holds an answer for it.
+    """
+    with _lock:
+        if _changes == count:
+            return set()
+        if not _recent or _recent[0][0] > count + 1:
+            return None
+        named = []
+        for at, ref in reversed(_recent):
+            if at <= count:
+                break
+            named.append(ref)
+    found: set[Any] = set()
+    for ref in named:
+        if ref is None:
+            return None
+        shape = ref()
+        if shape is not None:
+            found.add(shape)
+    return found
+
+
 class _Holder(cache.CacheHolder):
-    """A holder that moves :func:`generation` as it is cleared or dropped"""
+    """A holder that moves :func:`generation` as it is cleared or dropped
+
+    A shape's state names its shape in the change (:func:`changed_since`); any other holder is a change that names none.
+    """
+
+    def _named(self) -> Optional[weakref.ref[Any]]:
+        return self.client if self.key == STATE_KEY else None
 
     def clear(self, signal: Any = None, sender: Any = None) -> None:
         super().clear(signal, sender)
-        _moved()
+        _moved(self._named())
 
     def __call__(self, signal: Any = None, sender: Any = None) -> Optional[int]:
         dropped = super().__call__(signal, sender)
-        _moved()
+        _moved(self._named())
         return dropped
 
 
@@ -377,17 +418,14 @@ def walk_effects(walked: Any) -> tuple[bool, bool, bool]:
 
     ``shapes`` is whether every node of the table is a shape or a neutral node, which transmits and scatters
     nothing; where it is not, the other two are True, since a node that is not a shape has no state to say.
-    Held with the table, which lasts while no state of its shapes changes.
+    Held with the table as a column of each (:meth:`~OpenGLContext.passes._flat.GatheredPaths.column`), which
+    a change of one shape's state makes again for that shape alone.
     """
-    def work() -> tuple[bool, bool, bool]:
-        nodes = walked.nodes
-        if not all(has_state(node) or neutral(node) for node in nodes):
-            return False, True, True
-        states = [state_of(node) for node in nodes if has_state(node)]
-        return True, any(state.transmissive for state in states), any(state.scatters for state in states)
-    found: tuple[bool, bool, bool] = walked.derive('effects', work)
-    shapes, transmits, scatters = found
-    return shapes, transmits, scatters
+    if not walked.derive('columnar', lambda: all(has_state(node) or neutral(node) for node in walked.nodes)):
+        return False, True, True
+    transmits = walked.column('transmissive', lambda node: has_state(node) and state_of(node).transmissive)
+    scatters = walked.column('scatters', lambda node: has_state(node) and state_of(node).scatters)
+    return True, bool(transmits.any()), bool(scatters.any())
 
 
 def derived(records: Any, key: Hashable, make: Callable[[], Any], neutral_nodes: bool = True) -> Any:
@@ -445,5 +483,5 @@ def state_of(shape: Any) -> ShapeState:
     holder = _Holder(shape, made, STATE_KEY, cache.CACHE)
     watch(holder, shape)
     # A probe that answered differently from what was held is the state's own change.
-    _moved()
+    _moved(weakref.ref(shape))
     return made

@@ -316,7 +316,7 @@ class ShadowMapMixin(_CascadeControllerMixin, _ShadowMapPoolMixin):
         walked = getattr(toRender, 'walked', None)
         if walked is None or not shapestate.all_columnar(toRender):
             return [r for r in toRender if casts_shadow(r[5])]
-        casts = walked.derive('casts', lambda: np.array([casts_shadow(node) for node in walked.nodes], dtype=bool))
+        casts = walked.column('casts', casts_shadow)
         loose = walked.derive('neutral', lambda: [at for at, node in enumerate(walked.nodes) if shapestate.neutral(node)])
         if loose:
             # A neutral node says for itself each time, as no state holds its answer.

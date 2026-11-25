@@ -692,3 +692,66 @@ margin down to 6. Temporal visibility asks each shape's own draw instead and tak
   answers made from the nodes alone are kept).
 - The shadow pass draws its casters through `Shape.Render`: 0.9 to 1.2 ms of the stretch's frame.
 - The tile worlds at 4K are GPU-bound, and no change here lowers the GPU's time except leaving shapes undrawn.
+
+## twig-bb cost against the engine before the swappable APIs (2026-11-25)
+
+Radeon 8060S, hidden GLFW window, the twig-bb replay of a scripted match on `oa_dm3` with 3 bots, shadow cascades 3, image-based light
+full, seed 1, under the bench lock with the GPU quiet. CPU ms is `time.thread_time` of the main thread between frame ends; each sitting
+runs `df786aec` (before), `7f9f9751` (develop) and the fix one after the other, and the table is the median of the sittings with the
+range in brackets. Python calls are `cProfile` over frames 300 to 900, divided by 600.
+
+| | before (`df786aec`) | develop (`7f9f9751`) | fix |
+|---|---|---|---|
+| 1920x1080, CPU ms a frame, 6 sittings | 11.14 (11.11 to 11.33) | 12.30 (12.25 to 12.44) | 11.21 (11.08 to 11.32) |
+| 3840x2160, CPU ms a frame, 3 sittings | 11.16 (11.14 to 11.22) | 12.32 (12.32 to 12.40) | 11.25 (11.22 to 11.27) |
+| Python calls a frame | 99 974 | 118 764 | 91 645 |
+| CPU time against before, each sitting, 1080p | | +9.8 to +10.4 percent | -1.3 to +1.2 percent |
+| CPU time against before, each sitting, 4K | | +9.8 to +11.3 percent | 0.0 to +1.2 percent |
+
+The fix ran last in each of those sittings. Three more sittings at 1080p with the fix first and the before engine last give 11.15 (11.10 to 11.25)
+for the fix and 11.10 (11.10 to 11.16) for before, +0.0 to +0.8 percent. The hamlet walk of `opengl_towns` at 4K, develop and the fix in
+alternating sittings, is 11.84, 11.92 and 11.95 ms on develop and 11.99, 11.99 and 12.04 ms with the fix (+0.6 to +1.3 percent). The
+glisteel replay at 1080p is 46.69 ms on develop and 46.80 with the fix, the hill-runner demo at 4K 12.71 and 12.72 ms, the Breton walk
+12.40 and 12.38 ms (single sittings).
+
+Where the calls came from, by walking `git rev-list --reverse df786aec..1f6fdce7` (the branch) in steps of 40 commits, then the two
+merges after it, each a 600-frame profile of the same replay. The branch adds 2 300 calls (99 880 at `df786aec`, 102 189 at `1f6fdce7`,
+steps of at most 2 900 between samples); `port-draw-cost` adds 16 600 (102 189 to 118 783 at `7f9f9751`). The sample points:
+`df786aec` 99 880, `8fd44cc7` 99 896, `6ed670a7` 99 964, `8a8fe9c0` 100 274, `f3be6008` 98 703, `ec43f37f` 98 440, `93eba084` 101 284,
+`a60b4b12` 101 240, `07f64c82` 102 255, `5eb5b30f` 102 282, `1f6fdce7` 102 189, `7f9f9751` 118 783.
+
+The cause of the 16 600 calls. A level has about 550 paths and a view draws about 57 of them. One shape of the map has a texture
+transform that is set every frame (a scrolling surface), which clears that shape's state, so `shapestate.generation()` moves every
+frame. A walk made at another generation made again everything it holds of its nodes over every path: the order's per-shape looks
+(`_looksOf`: 1.35M `has_state`, 0.36M `shape_needs` and 0.41M `getHolder` calls a 600 frames), whether each shape casts, transmits and
+scatters, and the check of each path's entry (`unchanged`, `state_of`: 683k calls). That work grew with the shapes in the scene and not
+with the shapes drawn.
+
+What changed:
+
+- `shapestate.changed_since(count)` names the shapes whose states moved the generation on from `count`, or answers None where any other
+  change did (a bounding volume, the environment, a material edited in place) or the last 4096 changes do not reach back that far.
+- The walk asks again only the paths that moved, the paths whose entry is made afresh every frame and the paths of the shapes named.
+- A table made after a change that named its shapes starts from what the table before held of its nodes: the answers that follow from
+  the nodes' types, and the columns of whether each shape casts, transmits and scatters (`GatheredPaths.column`, which asks again only
+  the shapes named).
+- `passes/walklooks.py` (`WalkLooks`) holds each path's appearance group, blend or depth state and lit program parts as columns of the
+  walk, asked of a path the first time a frame draws it and marked unknown again for the paths of the shapes named. The order of the
+  opaque records reads the columns for the records it orders, so it asks the shapes drawn that it has not asked before and not every
+  path of the walk.
+- `changed_since` scans the record from its newest end, so a frame in which the generation moved by a few changes reads a few entries.
+
+Tests: `tests/unit/test_frame_cost_culled.py` (calls a frame at 8 drawn shapes among 40 and 160 culled ones, which must not grow; a
+change that names its shape, names none, or is past the record; each column held to every input it is made from) and
+`tests/unit/test_walk_looks.py` (the looks held to every input they are made from; a path asked once until its shape changes).
+
+Not ported to the walk: a shape whose geometry is drawn from an origin of its own (107 shapes of this level) has its entry made again
+every frame, 157 paths a frame including the moving ones, because its volume is asked of the geometry each frame.
+
+The synthetic scenes (150 spheres, floor and light, 1280 by 720, offscreen EGL on the GPU, median CPU ms of `OnDraw` over 120 frames,
+Python calls a frame) are 4 to 7 times cheaper on `7f9f9751` than on `df786aec`: spheres 3.75 ms and 54 700 calls against 0.53 ms
+and 3 000, sun shadow 5.30 and 64 200 against 0.83 and 4 700, bloom 4.14 and 55 700 against 0.84 and 4 400, points, lines and text
+6.65 and 60 200 against 0.91 and 4 500, 200 boxes 4.99 and 73 600 against 0.74 and 4 300, every sphere moved each frame 5.24 and
+71 600 against 2.97 and 25 900. A crowd of 100 skinned figures with GPU skeletons is 4.53 ms a frame on `df786aec` and 1.96 ms on
+`7f9f9751`, and 73.4 against 72.6 ms with processor skeletons.
+

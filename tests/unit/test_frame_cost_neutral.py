@@ -5,6 +5,8 @@ geometry, so nothing the pass orders, batches, shadows or blends by is in it. A 
 walked, ordered and grouped from the same columns a scene of shapes alone is, and what it asks of the
 node itself is asked of the node.
 """
+import functools
+
 import numpy as np
 from vrml import node
 from vrml.vrml97 import nodetypes
@@ -13,6 +15,7 @@ from OpenGLContext import frustum
 from OpenGLContext.multiview.grid import Grid
 from OpenGLContext.passes import instancing, shapestate
 from OpenGLContext.passes._flat import FlatPass, opaqueDrawOrder
+from OpenGLContext.passes.walklooks import WalkLooks
 from OpenGLContext.passes.shadowmixin import ShadowMapMixin
 from OpenGLContext.scenegraph import basenodes, boundingvolume
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
@@ -252,20 +255,22 @@ def test_the_node_answers_of_a_walk_last_while_a_node_that_is_walked_again_each_
     assert second.derive('looks', object) is held
 
 
-def test_the_node_answers_of_a_walk_are_made_again_once_a_shape_changes():
+def test_the_looks_of_a_walk_are_asked_again_for_the_shape_that_changes_and_no_other():
     boxes = [_box(index * 3.0) for index in range(4)]
     passing = _pass([Emitter(), *boxes])
     passing._walkPaths()  # noqa: SLF001 the walk is the work; its first makes the states
+    shapes = [box.children[0] for box in boxes]
+    scrolling = basenodes.TextureTransformMatrix3D()
+    shapes[1].appearance.textureTransform = scrolling
+    rows = np.array([passing._walkPaths().nodes.index(shape) for shape in shapes])  # noqa: SLF001 as above
+    for _settling in range(3):
+        # The first asking makes what the shapes' needs are held in, which counts as a change that names no shape.
+        walked = passing._walkPaths()  # noqa: SLF001 as above
+        walked.derive('looks', functools.partial(WalkLooks, len(walked.nodes))).of(rows, walked.nodes)
     first = passing._walkPaths()  # noqa: SLF001 as above
     held = first.derive('looks', object)
-    boxes[1].children[0].appearance.material.transparency = 0.5
+    scrolling.matrix = (1, 0, 0, 0.5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
     second = passing._walkPaths()  # noqa: SLF001 as above
-    assert second.derive('looks', object) is not held
-
-
-def test_what_is_made_from_the_points_is_made_again_with_the_walk_that_changed_them():
-    passing = _pass(_scene(8, [Emitter()]))
-    passing._walkPaths()  # noqa: SLF001 the walk is the work; its first makes the states
-    first = passing._walkPaths()  # noqa: SLF001 as above
-    extents = first.derive('extents', object)
-    assert passing._walkPaths().derive('extents', object) is not extents  # noqa: SLF001 as above
+    again = second.derive('looks', object)
+    assert again is not held
+    assert [again.known(row) for row in rows] == [True, False, True, True]

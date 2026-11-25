@@ -475,10 +475,21 @@ Four things in a frame use it:
   volume answers the same corners. While ``generation()`` is the value the walk was made at, only a path whose
   matrix holder no longer holds that matrix, and a path whose entry is made again every frame (an instanced
   shape, a geometry drawn from an origin of its own), is asked again, and the paths are compared by identity of
-  two lists. Any state or bounding volume that is cleared, any field set on a box volume, a material changed
-  in place (``factorsChanged()``) and a material block invalidated move ``generation()``, and the next walk
-  asks every path once. A scene where one shape moved makes one entry again, and a scene where nothing moved
-  answers the table of the frame before.
+  two lists. A shape's state that is cleared moves ``generation()`` and is named by
+  ``shapestate.changed_since()``, so the next walk asks the paths of the shapes named, as well as the paths
+  that moved. Any other change to ``generation()`` (a bounding volume that is cleared, any field set on a box
+  volume, a material changed in place (``factorsChanged()``), a material block invalidated, the environment)
+  names no shape, and the next walk asks every path once. A scene where one shape moved makes one entry
+  again, a scene where one shape's texture transform is set every frame asks that shape's path and the paths
+  that move, and a scene where nothing moved answers the table of the frame before.
+- What the table holds of its nodes. Whether every node is a shape or a neutral node, and which are neutral,
+  follow from the nodes' types and last as long as the walk's paths. Whether each shape casts a shadow,
+  transmits and scatters are columns (``GatheredPaths.column``): a table made after a change that named its
+  shapes starts from the column before and asks again only the shapes named. The ordering reads each drawn
+  record's appearance group, blend or depth state and lit program parts from the table's looks
+  (``WalkLooks``, ``passes/walklooks.py``): columns of the walk filled in the first frame a path is drawn
+  and marked unknown again for the paths of the shapes named, so a frame asks the shapes it draws that it
+  has not drawn before and not the shapes the scene holds.
 - The sort key. A shape that is opaque and draws no texture of its own has one key, ``PLAIN_SORT_KEY``,
   held by its state. A blended or soft-edged shape with no texture of its own has a key made from its fields
   and the view alone (``BY_VIEW``). The walk holds either, and ``renderSet`` asks a node for a key only where
