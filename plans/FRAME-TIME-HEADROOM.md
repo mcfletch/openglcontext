@@ -437,6 +437,19 @@ GPU's at 4K, and the main thread's cost is under it (6 to 8.5 ms of CPU against 
 | tiles-fantasy | 45.5 | 17.5 | 53.1 | 179.7 | 7369 | 2517 | 24 fps |
 | tiles-german | 69.6 | 14.0 | 26.6 | 166.5 | 5453 | 34 | 33 fps |
 
+After the port (`w_port` `0736027d`, the option off unless said), the same walks:
+
+| World | Run | fps | p50 ms | p99 ms | max ms | over 16.7 ms | over 33 ms | worst second |
+|---|---|---|---|---|---|---|---|---|
+| gallery | `develop` | 188.9 | 4.9 | 11.2 | 17.0 | 4 | 0 | 86 fps |
+| gallery | port | 189.8 | 5.0 | 10.4 | 17.1 | 1 | 0 | 98 fps |
+| gallery | port, second walk | 190.5 | 4.8 | 10.5 | 16.2 | 0 | 0 | 98 fps |
+| gallery | port, temporal visibility on | 190.8 | 4.9 | 10.2 | 16.5 | 0 | 0 | 102 fps |
+
+The walks of the tile worlds under the port were still queued on the GPU lock when this was written (other sessions' benchmarks
+held it for 30 to 40 minutes at a time); they are CPU-light at 4K (6 to 8.5 ms of main-thread time under a 12 to 14 ms frame
+in `tiles-breton`), so the port's CPU work does not move their median.
+
 The gallery's stretch (about 550 opaque draws, x 565 to 700, z -2910) by stage, main-thread CPU a frame in milliseconds,
 `dbgcpu5` (a thread-time wrapper on each stage, no sampling), windows of 10 s at 30 to 40 s and 40 to 50 s:
 
@@ -580,9 +593,14 @@ a few pixels, at the places a street opens behind a corner: a shape revealed bet
 Settled captures of the gallery at three poses in the stretch at 640 x 360 on llvmpipe, with 306 of 547 shapes left out in the
 first, differ from the option off in 1, 0 and 0 pixels, where two captures with it off differ in none.
 
-Decision: off. A frame in which the option changes the picture at the corner of a street cannot be excluded, which a
-default has to be able to; the option costs the frame what it saves in CPU in the stretch; and the GPU's time, which is
-what the tile worlds' frames are made of at 4K, is measured in the walks below.
+Whole walks of the gallery at 4K, option off against on, one walk each: 190.5 against 190.8 fps, p50 4.8 against 4.9 ms,
+p99 10.5 against 10.2 ms, 0 frames over 16.7 ms in both, worst second 98 against 102 fps. The gallery's stretch is CPU-bound,
+and the walks do not tell the two apart.
+
+Decision: off. The option changes the picture in 8 to 12 percent of the frames of a walk and by most of the frame at the
+turn of a street, which a default cannot do; and it saves no frame time in the gallery, where its saving in the opaque stage
+(0.7 to 1.2 ms) is the ring's cost. The tile worlds, whose 4K frames are the GPU's, would gain only if the GPU's time falls
+with the shapes left out; that walk was not measured here.
 
 ### Occlusion culling by an earlier frame's depth
 
