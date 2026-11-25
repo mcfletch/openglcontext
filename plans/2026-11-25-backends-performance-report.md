@@ -53,3 +53,21 @@ glisteel replay, ashdown, autopilot
 ## Files
 
 `/tmp/claude-1000/-workspaces-OpenGL-dev/78462443-3672-4b51-8eef-707026871bf3/scratchpad/bench-compare/`: `bench.py`, `run_one.py`, `hook/sitecustomize.py`, `twigrun.py`, `report_tables.py`, per-run JSON and sidecars in `runs/`, earlier after runs in `runs-old-after-36edbe96/` and `runs-old-after-7f9f9751/` (`report-7f9f9751.md` is the previous report), profiles in `prof/`.
+
+## Update: tile arrival (develop 94fb2ef1)
+
+The breton walk's worst frame was 194 ms on `ae275e93` and is 84 ms after the tile-arrival work (before-towns: 80 ms). The five hitches at 124, 156, 308, 357 and 468 m cost 68 to 84 ms, as before-towns (64 to 82). Three sittings each, 3840x2160, real GPU, before-towns / develop `ae275e93` / fix, median of sittings:
+
+| walk | median ms | p99 ms | worst ms | over 16.7 ms |
+|---|---|---|---|---|
+| breton | 12.51 / 12.48 / 12.49 | 18.83 / 19.04 / 19.16 | 80 / 195 / 84 | 4.9% / 6.7% / 7.2% |
+| fantasy-city | 16.01 / 15.43 / 15.51 | 35.2 / 29.6 / 29.5 | 358 / 536 / 398 | 45.8% / 42.4% / 43.1% |
+| hamlet | 12.42 / 12.02 / 12.08 | 18.5 / 18.7 / 18.8 | 35 / 61 / 40 | 5.9% / 5.5% / 5.4% |
+
+What changed: each shared node is connected once for all the shapes that read it, an appearance's look is computed once for its shapes, a texture's first upload no longer clears the state of every shape holding it, and a parsed tile's shape states are made on the loader thread.
+
+Open:
+
+- The share of breton frames over 16.7 ms is 7.2% against 4.9% before-towns and 9% on `df786aec`. It is not made in the arrival frames; in the stretches that carry it, frames alternate between about 12 and 17 ms with every stage 1.2 to 1.8 times slower and identical call counts. The cause is not found.
+- Arrival frames still make GL objects on the render thread (1,078 `glBufferData` calls for a tile); `backgroundUploads` is off by default.
+- glisteel worst frames were 303 to 510 ms against 277 ms on before-towns in the tile-hitch agent's sittings, and its median there was 41.0 against 38.5 ms; the benchmark above has glisteel level with `df786aec`. The two sets of sittings disagree and need a joint run.
