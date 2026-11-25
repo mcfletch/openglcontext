@@ -447,9 +447,19 @@ After the port (`w_port` `0736027d`, the option off unless said), the same walks
 | gallery | port, second walk | 190.5 | 4.8 | 10.5 | 16.2 | 0 | 0 | 98 fps |
 | gallery | port, temporal visibility on | 190.8 | 4.9 | 10.2 | 16.5 | 0 | 0 | 102 fps |
 
-The walks of the tile worlds under the port were still queued on the GPU lock when this was written (other sessions' benchmarks
-held it for 30 to 40 minutes at a time); they are CPU-light at 4K (6 to 8.5 ms of main-thread time under a 12 to 14 ms frame
-in `tiles-breton`), so the port's CPU work does not move their median.
+Breton, the one tile world walked under the port, with the option off and then on (one walk each):
+
+| World | Run | fps | p50 ms | p99 ms | max ms | over 16.7 ms | over 33 ms | worst second |
+|---|---|---|---|---|---|---|---|---|
+| tiles-breton | `develop` | 81.0 | 12.2 | 24.5 | 176.4 | 3311 | 21 | 55 fps |
+| tiles-breton | port | 86.4 | 11.5 | 21.1 | 142.7 | 4589 | 10 | 59 fps |
+| tiles-breton | port, temporal visibility on | 88.2 | 11.0 | 21.7 | 156.5 | 5241 | 14 | 59 fps |
+
+The port's walk has more frames over 16.7 ms (4589 against 3311) with a lower median and p99; one walk of each tree does not
+separate them. The other nine samples were not walked under the port: other sessions' benchmarks held the GPU lock for
+30 to 40 minutes at a time and the queue did not reach them. The tile worlds are GPU-bound at 4K (6 to 8.5 ms of main-thread
+time under a 12 to 14 ms frame in `tiles-breton`), so the port's CPU work does not move their median beyond the 4 to 7 percent
+seen here, which is inside the spread of two walks of one tree.
 
 The gallery's stretch (about 550 opaque draws, x 565 to 700, z -2910) by stage, main-thread CPU a frame in milliseconds,
 `dbgcpu5` (a thread-time wrapper on each stage, no sampling), windows of 10 s at 30 to 40 s and 40 to 50 s:
@@ -600,8 +610,9 @@ and the walks do not tell the two apart.
 
 Decision: off. The option changes the picture in 8 to 12 percent of the frames of a walk and by most of the frame at the
 turn of a street, which a default cannot do; and it saves no frame time in the gallery, where its saving in the opaque stage
-(0.7 to 1.2 ms) is the ring's cost. The tile worlds, whose 4K frames are the GPU's, would gain only if the GPU's time falls
-with the shapes left out; that walk was not measured here.
+(0.7 to 1.2 ms) is the ring's cost. In `tiles-breton`, whose 4K frame is the GPU's, the walk with the option on has 86.4 against 88.2 fps and p50 11.5
+against 11.0 ms, p99 21.1 against 21.7 and the longest frame 142.7 against 156.5 ms: one walk each, inside the spread of two
+walks of one tree.
 
 ### Occlusion culling by an earlier frame's depth
 
