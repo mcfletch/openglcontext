@@ -742,10 +742,10 @@ opaque shape adds, with shadows off, instancing off and a scene of unchanging ap
   Budget 62.
 
 The first two do not depend on what else the scene holds. A renderable that is no shape (a grid, a splat cloud, a
-volume) and has no appearance or geometry is *neutral* (:ref:`shape-state`), and a scene with one has the same cost for
-its shapes as a scene without; the same scene with a grid cost 46 and 51 calls a shape where its shapes alone cost 25
-and 34, because the walk, the order, the casters, the scan for glass and the grouping each fell back to asking every
-record.
+volume, a particle emitter) and has no appearance or geometry is *neutral* (:ref:`shape-state`), and a scene with one
+costs its shapes what a scene without one does: the walk, the order, the casters, the scan for glass and the grouping
+read each neutral node from the same columns as a shape. A node with an appearance or a geometry that is no shape is
+asked for each record, and so is a scene whose renderables are not all shapes or neutral nodes.
 
 Where an answer is asked of every shape of a frame, it is asked once for each appearance (``rendermodes.mode_memo``
 answers whether an appearance names a blend or depth mode) or once for each record (the draw order asks each record its

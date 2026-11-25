@@ -414,3 +414,183 @@ Every frame over 16.7 ms but a handful falls in one stretch of the walk, 200 to 
 stretch the median is 8.3 to 8.5 ms with `auto` and 9.2 to 9.8 ms with `all`, and the p99 is 21 to 26 ms in both. Draw time
 there is 5.6 ms of CPU, so the stretch is GPU-bound. The quietest pair (run 2) shows the modes equal in the stretch;
 the runs where `auto` is worse overlapped bursts of other work. Neither mode has a frame over 33 ms.
+
+
+## Port of the draw-cost work onto the swappable-API develop (2026-11-24)
+
+Branch `port-draw-cost`, cut from `develop` at `36edbe96`. The branches `draw-cost` (27 commits) and `draw-cost-temporal`
+(32) were cut from `df786aec`, before the shape records, the walk memo and the draw records. Each commit was read against
+the code that is there now, and what is wanted was measured before anything was ported.
+
+### Where the town gallery stood on `develop`
+
+Offscreen EGL, 3840 x 2160, Radeon 8060S, `tools/walkthrough.py`, one walk each, GPU lock held, other agents' runs
+alternating with these on the same lock. The walk of the gallery passes the gate (188.9 fps, 4 frames over 16.7 ms), where
+the `draw-cost` branch's own tip had 147 fps and 131 frames over. The tile worlds fail on the median: their frame is the
+GPU's at 4K, and the main thread's cost is under it (6 to 8.5 ms of CPU against a 12 to 14 ms frame in `tiles-breton`).
+
+| World | fps | p50 ms | p99 ms | max ms | over 16.7 ms | over 33 ms | worst second |
+|---|---|---|---|---|---|---|---|
+| gallery | 188.9 | 4.9 | 11.2 | 17.0 | 4 | 0 | 86 fps |
+| tiles-breton | 81.0 | 12.2 | 24.5 | 176.4 | 3311 | 21 | 55 fps |
+| tiles-english | 75.5 | 12.9 | 24.7 | 207.8 | 3757 | 23 | 44 fps |
+| tiles-fantasy | 45.5 | 17.5 | 53.1 | 179.7 | 7369 | 2517 | 24 fps |
+| tiles-german | 69.6 | 14.0 | 26.6 | 166.5 | 5453 | 34 | 33 fps |
+
+The gallery's stretch (about 550 opaque draws, x 565 to 700, z -2910) by stage, main-thread CPU a frame in milliseconds,
+`dbgcpu5` (a thread-time wrapper on each stage, no sampling), windows of 10 s at 30 to 40 s and 40 to 50 s:
+
+| Tree | Windows | CPU p50 | `shaderRenderOpaque` | `prepareViews` | `renderFrameShadows` | Runs |
+|---|---|---|---|---|---|---|
+| `develop` `36edbe96` | 30 to 40 s | 9.2, 10.7 | 4.9, 5.8 | 0.77, 0.89 | 1.17, 1.27 | 2 |
+| the port, option off | 30 to 40 s | 9.25, 9.35, 9.5, 9.6 | 4.9 to 5.5 | 0.33 to 0.37 | 1.10 to 1.15 | 4 |
+| `develop` `36edbe96` | 40 to 50 s | 8.0, 9.7 | 4.2, 5.3 | 0.69, 0.83 | 1.02, 1.13 | 2 |
+| the port, option off | 40 to 50 s | 7.3, 7.7, 8.2, 8.5 | 4.2 to 4.7 | 0.29 to 0.36 | 0.90 to 0.93 | 4 |
+
+The runs of one tree differ from one another by as much as the trees do (the machine's other work moves a main-thread time by
+10 to 20 percent), so the table gives each run. The walk of the scene, `prepareViews`, halves; the opaque stage, which is
+about 10 microseconds a draw from a record, does not move.
+
+### What the numbers showed
+
+- 96 percent of the shapes in the stretch are drawn from records (536 of 557 draws); a frame draws 25 Python calls a shape
+  from a record, 32 where the camera has moved. The `draw-cost` branch's per-draw items for `Shape.Render` serve the 4
+  percent that are not, and the frames that allow no records (zones, scoped lights, local fog, clip planes, a light grid,
+  picking). That path cost 81 calls a shape against the branch's 51.
+- One renderable that is no shape defeated the walk's memos for every shape beside it. The viewer's `Grid` is one; so are a
+  splat cloud, a volume and a particle emitter. `shapestate.all_shapes`, the walk's entry for a path (`kept`), the opaque order
+  from columns, the casters, the scan for glass and the instance grouping each fell back to asking every record, and the
+  walk made a new table every frame that lost everything derived from it. A moving frame of 500 shapes cost 11 672 Python
+  calls without a grid and 15 985 with one; with an emitter 16 453.
+- Temporal visibility leaves half of the stretch's shapes undrawn and the CPU of the frame does not move.
+
+### Audit of the 32 commits
+
+| # | Commit | What it changed | Outcome and evidence |
+|---|---|---|---|
+| 1 | `efc02bec` | no per-shape light grid, zone or reflection call in a quiet frame | Duplicated for shapes drawn from records: `shapedraw.plan_run` and the opaque loop apply them once for each program. Ported for `Shape.Render` (`FlatPass.shapeStateIdle`): 8 of its 81 calls a shape, 0 now |
+| 2 | `256e9787` | an unchanged int or float uniform answered in one call | Ported (`_set_uniform1i`, `_set_uniform1f`): 3 calls to 1 on `Shape.Render`, `test_shape_render_cost.py` |
+| 3 | `b36b503e` | pbrmesh helpers imported at module level | Dropped: one `_handle_fromlist` a shape on `Shape.Render` of the 53 calls left, under the 62 budget |
+| 4 | `ca1a1f07` | `variant_of` reads the node's memo first | Dropped: 1 call a shape in the sort of the shapes instancing leaves |
+| 5 | `f69113c8` | order and shape keys computed once | Ported in part: `opaqueDrawOrder` and `VariantSelection.ordered` key each record once. `FlatPass.appearanceKeys` is obsolete, the walk holds each shape's key (`PLAIN_SORT_KEY`, `BY_VIEW`; `test_plain_shapes_are_keyed_without_asking_the_node_at_any_size`). `drawnAppearance` read without `_standing`: ported |
+| 6 | `e863261c` | frame scans ask each appearance or volume once | Obsolete: `walk_effects` answers the scan for glass and scattering from the walk's column (`test_a_scene_of_shapes_that_transmit_nothing_and_a_neutral_node_scans_no_record`), `greatestDepth` reads `RenderSet.unbounded`. `VariantSelection.ordered` keyed once: ported |
+| 7 | `b4eb8d7b` | an unskinned mesh does not ask for the joint palette | Ported (`PBRMesh.skin_claim`): `palette_for` 1 call a shape on `Shape.Render`, 0 now |
+| 8 | `b06d41a9` | `has_modes` reads the two fields itself | Ported: 2 calls to 0 for each answer |
+| 9 | `fc0360b3` | `ExtensionValue` default read once | Dropped: not among the calls of a shape on either path (a record reads a material once into its `Look`) |
+| 10 | `2cbfd69d` | gather rows the last walk wrote are not written again | Obsolete: `WalkMemo` keeps each path's entry and rows; a still walk asks no entry and no volume at any size (`test_frame_cost_walk.py`) |
+| 11 | `0d27a4b1` | annotation of the record list | Obsolete with 10 |
+| 12 | `d87abe09` | `ignoresSolidColor`, `set_fill_style` returns when held | Dropped: a run of one appearance skips the preamble on `Shape.Render` (`repeatsDrawState`) and a record sets neither |
+| 13 | `df4c26de` | the vertex array unbound once after the loop | Duplicated: a run of records binds with `bind_own_vertex_array` and unbinds once in `end_planned` |
+| 14 | `5487e9c3` | docs: work per shape | Superseded by `docs/renderpasses.rst`, Work per Shape |
+| 15 | `27c4dc77` | plan: walk before and after | Superseded by the tables below |
+| 16 | `a2dccab6` | slots and units of a draw kept, appearance read once | Dropped: a material change from a record is a block bind; 6 calls on `Shape.Render` for a change of material, not for a shape |
+| 17 | `87b663e4` | box corners compared by bytes, last mesh check remembered | Obsolete: the walk reads corners for a path whose entry changed only (`WalkedPath.unchanged`) |
+| 18 | `bd177ea9` | modes asked once for each appearance in the three sorts | Ported (`rendermodes.mode_memo`) |
+| 19 | `701aad89` | the state of a plain mesh asked of the program once; object id only with a pick map | Ported (`holdsPlainMeshState`, `_writeShapeId` only with a pick map) |
+| 20 | `cd1edc7e` | caster walk, projection and upload budget asked less often | Obsolete: casters come from the walk's column (`ShadowMapMixin._castingRecords`), the projection is compared as bytes (`DrawRecords.projection_bytes`), `waitsForObjects` is 1 call |
+| 21 | `a43b7eb2` | budget of 55 Python calls a shape | Ported as three budgets, 29 (still camera), 37 (camera moved), 62 (`Shape.Render`), `test_python_calls_per_shape.py` |
+| 22 | `0194a702` | docs and plan, second pass | Superseded |
+| 23 | `2e8c325d` | plan: gallery walk after the second pass | Superseded |
+| 24 | `599e712f` | `passes.occlusion` | Not ported, below |
+| 25 | `83fae4db` | revert 24 | Not applicable |
+| 26 | `b161d805` | plan: census of the stretch's draws | Kept as the source of the numbers in the section above it |
+| 27 | `b8fe935b` | plan wording | Not applicable |
+| 28 | `8c506823` | temporal visibility | Ported, off by default, on the render protocol's occlusion queries |
+| 29 | `9f8ee2f5` | docs: temporal visibility | Ported (`docs/renderpasses.rst`, `environment.rst`, `overlayui.rst`) |
+| 30 | `571338a6` | `scripts/temporal_pop.py` | Ported, rewritten to lint cleanly |
+| 31 | `db800a94` | plan: temporal visibility | Superseded |
+| 32 | `bdfec50f` | plan: temporal visibility counts | Superseded |
+
+### What was ported
+
+Commits on `port-draw-cost`, each with its tests; calls are Python function calls counted with `sys.setprofile`, which are the
+same on every machine.
+
+- `render.targets` gained occlusion queries (`OcclusionQuery`, `occlusion_queries_available`, `create_occlusion_queries`,
+  `delete_occlusion_queries`), as the timer queries are: `GL_ANY_SAMPLES_PASSED` on the gl and gles backends through
+  `backends/common/targets.py`, the conformance suite's case, and none on WebGPU.
+- A neutral renderable (`shapestate.neutral`: no shape, no appearance, no geometry) is read from the walk's columns as a shape
+  with no material. A moving frame of 500 shapes, Python calls: `develop` 11 672 without a grid, 15 985 with a grid, 16 453
+  with a particle emitter; the port 9 430, 9 467 and 10 196. A shape adds 25 calls to a still frame and 29 to 32 to a moved one,
+  whether the scene has a grid or an emitter or not; on `develop` it added 46 (grid) and 50 (emitter) to a still frame and 51
+  and 60 to a moved one. On llvmpipe, pinned to one core, the main-thread time of that moving frame (the median of each of
+  5 alternating runs, and the minimum of 200 frames in brackets): without a grid `develop` 2.1 to 2.9 ms (2.0), port 2.0 to
+  2.4 ms (1.9); with a grid `develop` 2.5 to 3.0 ms (2.5), port 2.1 to 2.6 ms (1.95); with an emitter `develop` 2.9 to
+  3.0 ms (2.75 to 2.8) and the port, with the answers made from the nodes carried from frame to frame, 2.4 to 3.4 ms (2.4 to 2.8).
+- `rendermodes.has_modes` reads its two fields and `mode_memo` asks once for each appearance; `opaqueDrawOrder` and
+  `VariantSelection.ordered` key each record once.
+- `Shape.Render` frames: `FlatPass.shapeStateIdle`, an unchanged int or float uniform answered from the cache,
+  `PBRShaderProgram.holdsPlainMeshState`, `skin_claim` returning before `palette_for`, `drawnAppearance` and `drawsNothing` without
+  `_standing`. A shape adds 53 calls to such a frame where it added 81 (still camera) and 56 where it added 86 (moved camera).
+- `tests/unit/test_python_calls_per_shape.py` holds a shape to 29 calls (still), 37 (moved) and 62 (`Shape.Render`), alone, with a
+  grid and with an emitter. The branch's budget was 55 for the old `Shape.Render`.
+- The still-camera numbers are the records' (25 calls a shape); they do not move with this work, which is why the stretch's
+  opaque stage does not either.
+
+### Temporal visibility
+
+`ContextDefinition.temporalVisibility` (`OPENGLCONTEXT_TEMPORAL_VISIBILITY`, `temporalVisibilityFrames` 6), off by default, on the
+render protocol's occlusion queries: desktop OpenGL and OpenGL ES. A WebGPU frame draws every shape and the setting changes
+nothing (`test_the_option_changes_nothing_on_an_api_that_draws_without_the_flat_pass`). A refused query switches the option off
+through `LayerGuard`, once, logged with its traceback (`check_failing_layer`). Shapes drawn in an instanced group, shapes with
+no answer yet, shapes that are not static and everything within 5 m of the camera are drawn in every frame, as on the branch.
+
+Stage cost, the gallery's stretch, 4K, CPU p50 of the main thread (windows of 10 s at 30 and 40 s; `w_port` `0736027d`):
+
+| Option | Windows | CPU p50 | `shaderRenderOpaque` | Shapes left out, queried | Runs |
+|---|---|---|---|---|---|
+| off | 30 to 40 s | 9.25, 9.35, 9.5, 9.6 | 4.9 to 5.5 | 0, 0 | 4 |
+| on | 30 to 40 s | 9.25, 8.57 | 4.5, 4.0 | 258 to 261 of 547, 100 to 102 | 2 |
+| off | 40 to 50 s | 7.3, 7.7, 8.2, 8.5 | 4.2 to 4.7 | 0, 0 | 4 |
+| on | 40 to 50 s | 8.0, 7.8 | 3.7, 3.4 | 230 to 235 of 528, 119 | 2 |
+
+Half of the stretch's shapes are left out and the opaque stage drops by 0.7 to 1.2 ms; the frame's CPU does not move beyond what
+two runs of one tree differ by. The ring's cost (one query for each of about 110 draws a frame, a poll, and the plan over the
+records) takes what the draws saved.
+
+What it draws differently. `scripts/temporal_pop.py` draws each tick of a walk with the option on, then twice off, at 1920 x
+1080 and a fixed clock, and compares the first with the second where the two with the option off agree (`stable`):
+
+| Case | Frames | Differ | Most pixels | Total pixels | Longest run |
+|---|---|---|---|---|---|
+| Walk to 140 m, k = 6, 60 fps | 2802 | 313 (11.2 %) | 16 465 | 17 575 | 12 |
+| Walk to 140 m, k = 3, 60 fps | 2801 | 167 (6.0 %) | 16 466 | 16 878 | 6 |
+| Walk to 140 m, k = 6, 30 fps | 1403 | 177 (12.6 %) | 35 817 | 53 742 | 10 |
+| The stretch, 200 m, k = 6, 60 fps | 4003 | 323 (8.1 %) | 1 513 059, once | 1 542 499 | 16 |
+| Turn 15 degrees a second | 746 | 5 (0.7 %) | 769 | 1 521 | 5 |
+| Turn 30 degrees a second | 386 | 1 (0.3 %) | 165 | 165 | 1 |
+| Turn 90 and 360 degrees a second | 198 | 0 | 0 | 0 | 0 |
+
+The median frame of every walk differs in no pixel and the 99th percentile frame of the stretch in 6. One frame of the stretch,
+at 84 m, differs in 1.51 million pixels where the frames on both sides differ in none: a change between the draws of that tick
+(the three frames the branch excluded were the same), not a run of frames. The largest runs are of 12 to 16 frames, each frame
+a few pixels, at the places a street opens behind a corner: a shape revealed between two of its turns is missing until the next.
+Settled captures of the gallery at three poses in the stretch at 640 x 360 on llvmpipe, with 306 of 547 shapes left out in the
+first, differ from the option off in 1, 0 and 0 pixels, where two captures with it off differ in none.
+
+Decision: off. A frame in which the option changes the picture at the corner of a street cannot be excluded, which a
+default has to be able to; the option costs the frame what it saves in CPU in the stretch; and the GPU's time, which is
+what the tile worlds' frames are made of at 4K, is measured in the walks below.
+
+### Occlusion culling by an earlier frame's depth
+
+Not ported. The branch built it (`draw-cost-occlusion`), measured it as a 15 percent cull (76 to 84 of 520 shapes) whose
+depth copy, reduction, readback and test cost what the cull saved (stretch 12.6 against 12.5 ms, the rest of the walk 0.5
+to 0.8 ms slower), and reverted it in `draw-cost-temporal`. Nothing in `develop` changes that arithmetic: the margin a moving
+camera needs is the 8-pixel cell widened by the distance moved, which takes the 384 boxes the census found hidden at no
+margin down to 6. Temporal visibility asks each shape's own draw instead and takes the answer a frame late.
+
+### What is left
+
+- The opaque stage of the stretch, 4.2 to 5.5 ms for about 550 draws, is 8 to 10 microseconds a draw from a record. The
+  records draw 25 calls a shape and 32 when the camera moves; a shape's draw compares the program's state, binds a block and
+  matrices and draws.
+- A frame with zones, scoped lights, local fog, clip planes, a baked light grid or picking draws every shape through
+  `Shape.Render` at 53 calls a shape, twice the records.
+- With `instancing` on, the shapes batching leaves are ordered by program again after the columns have ordered them
+  without the programs (`shaderRenderOpaque` passes no selection to the columns when instancing); the second sort is 6 calls a
+  shape.
+- A particle emitter's volume is a new object each frame, so its entry and the table are made again each frame (the
+  answers made from the nodes alone are kept).
+- The shadow pass draws its casters through `Shape.Render`: 0.9 to 1.2 ms of the stretch's frame.
+- The tile worlds at 4K are GPU-bound, and no change here lowers the GPU's time except leaving shapes undrawn.
