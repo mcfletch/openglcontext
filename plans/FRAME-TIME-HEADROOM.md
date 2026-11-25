@@ -451,6 +451,18 @@ The runs of one tree differ from one another by as much as the trees do (the mac
 10 to 20 percent), so the table gives each run. The walk of the scene, `prepareViews`, halves; the opaque stage, which is
 about 10 microseconds a draw from a record, does not move.
 
+Python function calls a frame in the same stretch, counted with `sys.setprofile` on every 60th frame (`w_dev` against `w_head`,
+`46a6e419`), a frame of 547 and 525 opaque draws:
+
+| Tree | Window | Calls a frame | Calls a draw | `shaderRenderOpaque` | `renderFrameShadows` | `prepareViews` | CPU p50 ms |
+|---|---|---|---|---|---|---|---|
+| `develop` | 30 to 40 s | 50 114 | 91.6 | 15 595 | 4 905 | 231 | 8.84 |
+| the port | 30 to 40 s | 31 980 | 58.5 | 11 491 | 2 639 | 118 | 8.80 |
+| `develop` | 40 to 50 s | 48 413 | 91.7 | | | | 7.87 |
+| the port | 40 to 50 s | 31 180 | 59.4 | | | | 6.82 |
+
+The stage columns are the means over every sampled frame of the run, the 150-draw part of the route included.
+
 ### What the numbers showed
 
 - 96 percent of the shapes in the stretch are drawn from records (536 of 557 draws); a frame draws 25 Python calls a shape
