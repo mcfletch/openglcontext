@@ -327,6 +327,9 @@ OpenGLContext/
 │   ├── shapestate.py # What a shape is drawn with, kept on its holder until a
 │   │                 # field it was made from is set; every backend's passes
 │   │                 # read it, no GL -- docs/renderpasses.rst#shape-state
+│   ├── priming.py    # A subtree's shape states, needs, volumes and matrices
+│   │                 # made from a loader thread before the first frame draws
+│   │                 # it, no GL -- docs/renderpasses.rst#tile-priming
 │   ├── shapedraw.py  # A shape's draw in the lit pass, kept while nothing it
 │   │                 # was made from changes, and drawn by comparing it with
 │   │                 # the draw before -- docs/renderpasses.rst#shape-records

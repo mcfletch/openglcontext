@@ -24,6 +24,7 @@ from typing import Any, Optional
 
 from vrml import cache, node, protofunctions
 
+from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, side_material
 
 __all__ = [
@@ -228,7 +229,7 @@ def _watch_set(holder: Any, source: Any, name: str) -> None:
         declared = protofunctions.getField(source, name)
     except (AttributeError, KeyError):
         return
-    holder.depend_signal(('set', declared), source)
+    shapestate.watch_signal(holder, source, ('set', declared))
 
 
 def _depend_on_shape(holder: Any, shape: Any) -> None:

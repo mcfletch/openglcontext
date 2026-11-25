@@ -100,12 +100,20 @@ class _Texture(nodetypes.Texture, node.Node):
             if isinstance(getattr(type(self), name, None), field.Field):
                 holder.depend(self, name)
         if tex is not None:
-            self.components = tex.components
+            self._record_components(tex.components)
             if fresh and getattr(mode, "shader_mode", False):
                 apply_sampler(tex, sampler_of(self, self.imageSize()))
         else:
-            self.components = 0
+            self._record_components(0)
         return tex
+
+    def _record_components(self, count: int) -> None:
+        """Store the channel count of the texture made from the image
+
+        Set without a signal: nothing is made from the count, and a signal here would make the state of every
+        shape that holds the texture again in the frame after the one that uploads it.
+        """
+        type(self).components.fset(self, count, notify=False)
 
     def _taken(self, mode: Any) -> Any:
         """The texture an upload thread made for this node, now the caller's; None where there is none for ``mode``'s context or for the node's image now"""

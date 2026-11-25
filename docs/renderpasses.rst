@@ -408,6 +408,26 @@ shape is drawn eventually, and a tile that arrives appears over a few frames
 rather than stopping one; until its objects are made a tile is drawn with holes, through which the geometry beneath it shows. The depth pre-pass draws only shapes the colour pass
 has drawn, so a shape that waits is not in the depth either.
 
+.. _tile-priming:
+
+Priming a Tile
+--------------
+
+What the first frame that draws a shape asks of it needs no graphics context: its state and look, the optional
+parts of the lit program it needs, its bounding volume, and the matrices of the transforms above it.
+``OpenGLContext.passes.priming.prime(root)`` makes all of them for every shape under ``root`` and returns the
+number of shapes. It is called from the thread that built the subtree, before the subtree is mounted in a
+scene, and the frame that draws it then reads what is held. The tile loader of a streamed world
+(:mod:`OpenGLContext.loaders.tiles3d.gltf_uploader`) calls it on its worker thread after a tile is parsed. What
+``prime`` makes is held on the nodes as a frame holds it and is cleared by the same signals, so a field set
+between ``prime`` and the first frame is read as it would have been without ``prime``. A geometry whose volume
+is made against a render mode (text) is left to the frame, and a transform that is posed, faces the view or is
+moved by physics is not primed.
+
+The work moves to the worker thread; it does not vanish. The thread runs while frames are drawn, so a tile
+of five thousand shapes costs the render thread the share of the interpreter the worker takes while it
+runs, spread over the frames it takes, in place of one long frame when the tile is first drawn.
+
 .. _mesh-pool:
 
 Pooled Static Meshes
@@ -439,16 +459,30 @@ What a frame asks of each shape does not change from frame to frame: the batch i
 whether it draws at all, the point its geometry is placed from, whether its material transmits or scatters
 light, whether it casts a shadow. :mod:`OpenGLContext.passes.shapestate` works these out once and keeps them
 in a ``ShapeState`` on the shape's holder in vrml's cache. The holder is cleared when any field of the shape,
-of its geometry, its appearance or any node those hold is set (one connection to each node, to every signal
-it sends), and the next read makes the state again. ``state_of(shape)`` is a dictionary lookup while nothing
-has been set.
+of its geometry, its appearance or any node those hold is set, and the next read makes the state again.
+``state_of(shape)`` is a dictionary lookup while nothing has been set.
+
+A node is connected once, to every signal it sends, however many holders depend on it (``NodeWatch``,
+``shapestate.node_watch``). A holder depends on the node and the nodes below it through ``watch(holder, node)``
+and on one signal of a node through ``watch_signal(holder, node, signal)``; a holder made by
+``shapestate.holder`` takes ``depend(node, field)`` through the same connection. The watch of a node knows the
+watches of the nodes its fields hold, so a field set on a material clears the holders of the appearance and of
+every shape that holds the appearance. A tile of five thousand shapes that wear forty appearances connects each
+appearance, material and texture once, and two nodes for each shape (the shape and its geometry). A holder is cleared in the order a state is made in: the look first, then the states.
+
+What follows from the appearance alone is a ``Look`` (``shapestate.look_of``), held on the appearance node
+and shared by every shape that holds it: the sort key of a shape with that appearance, whether the key is made
+from the view alone, whether the material transmits or scatters light. A state reads it. A texture whose image
+arrives sets no field of the appearance, so a look whose alpha mode is read from a texture asks that texture
+whether its image has an alpha channel on each read. The first state made for a shape does not move
+``generation()``: nothing was held from a shape that had none.
 
 The answers also depend on what no node's field says: the quality and lighting choices
 (:func:`OpenGLContext.passes.quality.use`, :func:`OpenGLContext.lighting.use`), the coordinates something
 deforms and the appearance of a mesh that carries its own. Each calls ``environment_changed()`` when it
 changes, and every state is made again on its next read. A prototype instance whose file is read, and an
 image that arrives for a texture whose alpha mode is ``AUTO``, set no field; the state asks again, on each
-read, only for a shape that has one of them. ``generation()`` is a count that moves whenever any state
+read, only for a shape that has one of them (the look asks the texture). ``generation()`` is a count that moves whenever any state
 may answer differently: equal values at two moments mean the states held are the same.
 
 A node that is drawn by the pass and is no shape, such as the grid of a multi-view editor, a splat cloud or a

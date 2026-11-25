@@ -20,6 +20,7 @@ from OpenGLContext.passes.instancing import GroupMemo, build_instance_groups
 from OpenGLContext.passes.pbrpass import PBRPass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.imagedata import ImageDataTexture
+from OpenGLContext.scenegraph.pbrmesh import PBRMesh
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.memo import check_memo_inputs
 from OpenGLContext.testing.scaling import check_scaling
@@ -149,20 +150,196 @@ def test_a_state_does_not_keep_the_scene_its_shape_is_in():
 
 
 def test_a_shapes_dependencies_leave_out_the_storage_a_node_keeps_for_itself():
-    """A holder watches each node the shape reaches once, and not the scene a node's ``root`` field names"""
+    """Setting a field of the scene a node's ``root`` field names does not make the shape's state again"""
     scene = basenodes.sceneGraph(children=[_sphere()])
     shape = scene.children[0]
-    watched = []
+    first = shapestate.state_of(shape)
+    scene.children = [shape, _sphere()]
+    assert shapestate.state_of(shape) is first
 
-    class Holder:
-        def depend_signal(self, signal, sender):
-            watched.append(sender)
 
-    shapestate.watch(Holder(), shape)
-    assert watched
-    assert not any(node is scene for node in watched)
-    for node in (shape, shape.geometry, shape.appearance, shape.appearance.material):
-        assert sum(1 for each in watched if each is node) == 1
+def _tile(shapes=60, looks=6):
+    """``shapes`` shapes, each with a geometry of its own, sharing ``looks`` appearances that each hold a material and a texture"""
+    appearances = [basenodes.Appearance(material=PhysicalMaterial(baseTexture=ImageDataTexture(
+        image=Image.new('RGB', (2, 2))))) for _ in range(looks)]
+    return [basenodes.Shape(geometry=_mesh(), appearance=appearances[at % looks]) for at in range(shapes)]
+
+
+def _mesh():
+    """A mesh of the kind a glTF tile holds: one triangle, with arrays of its own"""
+    return PBRMesh(positions=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], 'f'),
+                   normals=np.array([[0, 0, 1]] * 3, 'f'), indices=np.array([0, 1, 2], 'I'))
+
+
+def _counting(monkeypatch, owner, name):
+    calls: list = []
+    real = getattr(owner, name)
+
+    def counted(*args, **named):
+        calls.append(name)
+        return real(*args, **named)
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
+def _marginal(monkeypatch, owner, name, looks=6, few=40, many=160):
+    """How many calls to ``owner.name`` each shape added to a tile of ``looks`` shared looks costs the states of a tile"""
+    counts = []
+    for size in (few, many):
+        shapes = _tile(shapes=size, looks=looks)
+        with monkeypatch.context() as patched:
+            calls = _counting(patched, owner, name)
+            for shape in shapes:
+                shapestate.state_of(shape)
+        counts.append(len(calls))
+    return (counts[1] - counts[0]) / (many - few)
+
+
+def test_a_shape_added_to_a_tile_connects_its_own_nodes_and_none_of_the_look_it_shares(monkeypatch):
+    """The shape and its geometry are the two nodes the shape alone reaches"""
+    from pydispatch import dispatcher
+    assert _marginal(monkeypatch, dispatcher, 'connect') <= 2.5
+
+
+def test_a_shape_added_to_a_tile_scans_the_fields_of_its_own_nodes_and_none_of_the_look_it_shares(monkeypatch):
+    assert _marginal(monkeypatch, protofunctions, 'getFields') <= 2.5
+
+
+def test_a_look_shared_by_many_shapes_makes_each_of_their_states_again_when_a_field_is_set():
+    shapes = _tile(shapes=12, looks=3)
+    first = [shapestate.state_of(shape) for shape in shapes]
+    shapes[0].appearance.material.transmission = 0.5
+    again = [shapestate.state_of(shape) for shape in shapes]
+    for at, (before, now) in enumerate(zip(first, again, strict=True)):
+        assert (now is not before) == (at % 3 == 0), at
+    assert all(state.transmissive for state in again[::3])
+
+
+def test_a_texture_below_a_shared_look_is_watched():
+    shapes = _tile(shapes=6, looks=2)
+    first = [shapestate.state_of(shape) for shape in shapes]
+    shapes[1].appearance.material.baseTexture.image = Image.new('RGBA', (4, 4))
+    again = [shapestate.state_of(shape) for shape in shapes]
+    assert [now is not before for before, now in zip(first, again, strict=True)] == [False, True] * 3
+
+
+def test_a_node_that_takes_the_place_of_another_is_watched_and_the_old_one_is_not():
+    shape = _sphere()
+    old = shape.appearance.material
+    new = PhysicalMaterial(baseColor=(0, 0, 1))
+    shapestate.state_of(shape)
+    shape.appearance.material = new
+    held = shapestate.state_of(shape)
+    old.transmission = 0.5
+    assert shapestate.state_of(shape) is held
+    new.transmission = 0.5
+    assert shapestate.state_of(shape) is not held
+
+
+def test_a_node_reached_through_itself_is_watched_once_and_the_watch_ends():
+    from vrml import cache
+    outer = basenodes.Group(children=[])
+    inner = basenodes.Group(children=[outer])
+    outer.children = [inner]
+    holder = cache.CacheHolder(outer, 'held', 'watch-cycle')
+    shapestate.watch(holder, outer)
+    assert holder.data == 'held'
+    inner.children = []
+    assert holder.data is None
+
+
+def test_the_watches_of_a_look_do_not_outlast_its_shapes():
+    import gc
+
+    from vrml import cache
+    shapes = _tile(shapes=8, looks=1)
+    appearance = shapes[0].appearance
+    for shape in shapes:
+        shapestate.state_of(shape)
+    watch = cache.CACHE.getHolder(appearance, shapestate.WATCH_KEY)
+    assert watch is not None
+    del shapes, shape
+    gc.collect()
+    assert len(list(watch.parents)) == 0
+
+
+def test_a_state_made_for_the_first_time_does_not_move_the_generation_and_one_made_again_does():
+    """A shape that had no state has nothing held from it, so a tile of new shapes leaves the walks and tables of the rest of the scene as they are"""
+    shapes = [_sphere() for _ in range(3)]
+    before = shapestate.generation()
+    for shape in shapes:
+        shapestate.state_of(shape)
+    assert shapestate.generation() == before
+    shapes[0].appearance.material.transmission = 0.5
+    shapestate.state_of(shapes[0])
+    assert shapestate.generation() > before
+
+
+def test_an_appearance_shared_by_a_tile_answers_for_every_shape_that_holds_it_from_one_look():
+    shapes = _tile(shapes=30, looks=3)
+    states = [shapestate.state_of(shape) for shape in shapes]
+    assert len({id(state.look) for state in states}) == 3
+    assert all(state.look is shapestate.look_of(shape.appearance) for state, shape in zip(states, shapes, strict=True))
+
+
+def test_the_look_of_an_appearance_is_made_again_after_a_field_of_it_is_set():
+    shapes = _tile(shapes=6, looks=2)
+    first = shapestate.look_of(shapes[0].appearance)
+    other = shapestate.look_of(shapes[1].appearance)
+    shapes[0].appearance.alphaMode = 'BLEND'
+    again = shapestate.look_of(shapes[0].appearance)
+    assert again is not first
+    assert again.fixed is None
+    assert shapestate.look_of(shapes[1].appearance) is other
+    assert shapestate.state_of(shapes[2]).sort_fixed is None
+    assert shapestate.state_of(shapes[3]).sort_fixed is not None
+
+
+def test_a_holder_that_depends_on_a_field_is_cleared_by_that_field_and_by_no_other():
+    from vrml import cache
+    shape = _sphere()
+    holder = shapestate.holder(shape, 'volume', 'depend-test')
+    holder.depend(shape, 'geometry')
+    shape.castShadow = False
+    assert holder.data == 'volume'
+    shape.geometry = basenodes.Box()
+    assert holder.data is None
+    holder.set('again')
+    shape.geometry = None
+    assert holder.data is None
+    assert cache.CACHE.getHolder(shape, 'depend-test') is holder
+
+
+def test_a_holder_that_depends_on_a_field_by_name_or_object_is_the_same():
+    shape = _sphere()
+    by_name = shapestate.holder(shape, 1, 'by-name')
+    by_object = shapestate.holder(shape, 2, 'by-object')
+    by_name.depend(shape, 'appearance')
+    by_object.depend(shape, protofunctions.getField(shape, 'appearance'))
+    shape.appearance = basenodes.Appearance()
+    assert (by_name.data, by_object.data) == (None, None)
+
+
+def test_a_holder_that_depends_on_the_existence_of_a_node_is_not_cleared_by_its_fields():
+    shape = _sphere()
+    holder = shapestate.holder(shape, 'held', 'exists')
+    holder.depend(shape.geometry, None)
+    shape.geometry.radius = 3.0
+    assert holder.data == 'held'
+
+
+def test_a_chain_of_nodes_thousands_deep_is_watched():
+    from vrml import cache
+    chain = basenodes.Group(children=[])
+    top = chain
+    for _ in range(3000):
+        below = basenodes.Group(children=[])
+        chain.children = [below]
+        chain = below
+    holder = cache.CacheHolder(top, 'held', 'deep')
+    shapestate.watch(holder, top)
+    chain.children = [basenodes.Group()]
+    assert holder.data is None
 
 
 # --- the generation, read from another thread ---------------------------------------
