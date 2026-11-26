@@ -616,6 +616,11 @@ same on every machine.
   `_standing`. A shape adds 53 calls to such a frame where it added 81 (still camera) and 56 where it added 86 (moved camera).
 - `tests/unit/test_python_calls_per_shape.py` holds a shape to 29 calls (still), 37 (moved) and 62 (`Shape.Render`), alone, with a
   grid and with an emitter. The branch's budget was 55 for the old `Shape.Render`.
+- In a run of the whole suite the `Shape.Render` count was 72 and the moved count with an emitter 38.2, where alone they are 53
+  and 32. A test that imports PySide6 makes `shibokensupport` answer each `import` statement with 5 Python calls, and
+  `PBRMesh` and `shape_needs` ran four of them for each shape; those imports are now at the top of their modules, the test
+  leaves the import machinery's calls out of the count, and counts the statements a shape runs (none). The emitter has a burst and no
+  rate, because an emission in one of the two counted frames added its calls to the difference.
 - The still-camera numbers are the records' (25 calls a shape); they do not move with this work, which is why the stretch's
   opaque stage does not either.
 
