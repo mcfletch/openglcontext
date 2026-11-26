@@ -81,8 +81,9 @@ _ENV_BACKGROUND = tuple(sorted(gltf_demos.ENV_BACKGROUND_MODELS))
 
 # Emissive-heavy sub-demos whose reference shows a bloom/glow. Bloom is HDR + a
 # post-process (OPENGLCONTEXT_BLOOM); it is enabled per-model so it does not change
-# the tone-mapping of the (majority) non-emissive demos.
-_BLOOM_MODELS = ('EmissiveStrengthTest', 'IridescenceLamp')
+# the tone-mapping of the (majority) non-emissive demos. The scenes are the
+# table's (gltf_demos.BLOOM_MODELS), with the lamp, whose capture is not bloomed.
+_BLOOM_MODELS = tuple(sorted(gltf_demos.BLOOM_MODELS | {'IridescenceLamp'}))
 
 MODEL_PROFILES = {
     # Architecture / scenes: walk or fly, no turntable. "Start in the courtyard" /

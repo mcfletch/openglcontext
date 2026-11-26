@@ -195,3 +195,12 @@ class TestDemoNavigationKeys:
         assert '<pagedown>' in gltf_demo.TestContext.NEXT_MODEL_KEYS
         assert 'p' in gltf_demo.TestContext.PREV_MODEL_KEYS
         assert '<pageup>' in gltf_demo.TestContext.PREV_MODEL_KEYS
+
+
+def test_every_scene_the_table_blooms_blooms_in_the_demo():
+    from OpenGLContext.bin import gltf_demo
+    from OpenGLContext.loaders import gltf_demos
+    wanted = {spec.name for spec in gltf_demos.iter_scenes() if spec.bloom}
+    assert wanted and wanted == gltf_demos.BLOOM_MODELS
+    assert 'CompareEmissiveStrength' in wanted
+    assert all(gltf_demo.resolve_bloom(name) for name in wanted)

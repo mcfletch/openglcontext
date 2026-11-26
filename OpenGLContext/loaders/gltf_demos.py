@@ -465,6 +465,9 @@ _BY_NAME = {s.name: s for s in DEMO_SCENES}
 ENV_BACKGROUND_MODELS = frozenset(
     s.name for s in DEMO_SCENES if s.needs_lit_backdrop)
 
+#: The scenes drawn with HDR bloom: the emissive ones, whose reference shows a glow.
+BLOOM_MODELS = frozenset(s.name for s in DEMO_SCENES if s.bloom)
+
 
 def iter_scenes() -> Iterator[SceneSpec]:
     """Iterate the demo scenes in canonical order."""
