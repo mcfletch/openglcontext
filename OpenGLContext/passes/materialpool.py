@@ -27,7 +27,7 @@ from OpenGLContext import contextresources, renderoptions
 from OpenGLContext.render import blocks, resources
 from OpenGLContext.render.device import BufferHint, BufferUsage
 
-__all__ = ['MATERIAL_SLOTS', 'MaterialPool', 'Page', 'Slot', 'pool_for_context', 'pooling', 'slot_of']
+__all__ = ['MATERIAL_SLOTS', 'MaterialPool', 'Page', 'Slot', 'pool_for_context', 'pooled_now', 'pooling', 'slot_of']
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,12 @@ log = logging.getLogger(__name__)
 def pooling(source: Any) -> bool:
     """Whether materials are drawn from the pool: the definition's ``materialPool``, else ``OPENGLCONTEXT_MATERIAL_POOL``"""
     return renderoptions.flag(source, 'materialPool', renderoptions.env_flag_once('OPENGLCONTEXT_MATERIAL_POOL', False))
+
+
+def pooled_now(source: Any) -> bool:
+    """:func:`pooling` for a draw: the answer a pass holds for the frame (``poolingNow``), else asked afresh"""
+    held = getattr(source, 'poolingNow', None)
+    return pooling(source) if held is None else bool(held)
 
 
 class Page:

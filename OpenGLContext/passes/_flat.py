@@ -46,7 +46,7 @@ import numpy
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import contextresources, lighting, renderoptions
-from OpenGLContext.passes import ibl, levelchoice, lightscope
+from OpenGLContext.passes import ibl, levelchoice, lightscope, materialpool
 from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
@@ -1968,6 +1968,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
     # (stashed on the NodePath) mean the {id: path} map is only mutated when the
     # scene structure changes, not rebuilt every warm frame -- the O(N) build
     # dominated pick cost on 10^5-part scenes. See purge() for invalidation.
+    #: Whether materials are pooled in the frame being drawn, asked once as it begins; None between frames.
+    poolingNow: Optional[bool] = None
     _sel_id_map: Optional[PickIds] = None
     _sel_next = 1
 
@@ -3361,8 +3363,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         """
         try:
             with contextresources.frame_key(), self.drawingFrame():
+                self.poolingNow = materialpool.pooling( self )
                 return self._drawFrame( context )
         finally:
+            self.poolingNow = None
             held = self._pipeline
             if held is not None:
                 held.before_change = None

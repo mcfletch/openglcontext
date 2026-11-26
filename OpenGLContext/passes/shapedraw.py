@@ -631,7 +631,7 @@ class ShapeDrawMixin:
     def bind_look(self, draw: ShapeDraw, look: Look, fit: Fit, mode: Any = None) -> None:
         """Bind the material block and the maps of ``look``, and note what the program holds"""
         generation = shapestate.generation()
-        pooled = materialpool.pooling(mode)
+        pooled = materialpool.pooled_now(mode)
         if draw.packed != generation or draw.ubo is None or pooled is not isinstance(draw.ubo, materialpool.Slot):
             draw.ubo = self.material_slot(look.material) if pooled else self._material_ubo(look.material)
             draw.packed = generation

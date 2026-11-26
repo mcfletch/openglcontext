@@ -1298,7 +1298,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self.flushDraws()
         if self.program is None:
             return
-        if materialpool.pooling(mode):
+        if materialpool.pooled_now(mode):
             self.use_material_slot(self.material_slot(material))
         else:
             self.use_material_buffer(self._material_ubo(material))
