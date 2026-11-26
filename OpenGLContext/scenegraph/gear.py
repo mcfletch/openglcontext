@@ -120,6 +120,13 @@ class Gear( nodetypes.Geometry, node.Node ):
                 (r0*cos(angle + 2*pi/teeth), r0*sin(angle + 2*pi/teeth), width*0.5),
             ])
             normals.extend([normal, normal, normal])
+            # Third triangle: the valley, from the end of this tooth's base to the next tooth
+            vertices.extend([
+                (r1*cos(angle+3*da), r1*sin(angle+3*da), width*0.5),
+                (r1*cos(angle + 2*pi/teeth), r1*sin(angle + 2*pi/teeth), width*0.5),
+                (r0*cos(angle + 2*pi/teeth), r0*sin(angle + 2*pi/teeth), width*0.5),
+            ])
+            normals.extend([normal, normal, normal])
 
             # Tooth front face
             vertices.extend([
@@ -153,6 +160,13 @@ class Gear( nodetypes.Geometry, node.Node ):
                 (r1*cos(angle+3*da), r1*sin(angle+3*da), -width*0.5),
             ])
             normals.extend([normal, normal, normal])
+            # Third triangle: the valley, from the end of this tooth's base to the next tooth
+            vertices.extend([
+                (r1*cos(angle+3*da), r1*sin(angle+3*da), -width*0.5),
+                (r0*cos(angle + 2*pi/teeth), r0*sin(angle + 2*pi/teeth), -width*0.5),
+                (r1*cos(angle + 2*pi/teeth), r1*sin(angle + 2*pi/teeth), -width*0.5),
+            ])
+            normals.extend([normal, normal, normal])
 
             # Tooth back face
             vertices.extend([
@@ -168,6 +182,29 @@ class Gear( nodetypes.Geometry, node.Node ):
             ])
             normals.extend([normal, normal, normal])
 
+        # Outward faces: the two flanks and the top of each tooth, and the valley
+        # floor from this tooth to the next, each a quad between the front and back faces.
+        for i in range(teeth):
+            angle = i * 2.0 * pi / teeth
+            profile = (
+                (r1, angle), (r2, angle+da), (r2, angle+2*da), (r1, angle+3*da),
+                (r1, angle + 2.0*pi/teeth),
+            )
+            for (radius, turn), (next_radius, next_turn) in zip(profile, profile[1:]):
+                u = next_radius*cos(next_turn) - radius*cos(turn)
+                v = next_radius*sin(next_turn) - radius*sin(turn)
+                length = sqrt(u*u + v*v)
+                normal = (v/length, -u/length, 0.0)
+                near_back = (radius*cos(turn), radius*sin(turn), -width*0.5)
+                near_front = (radius*cos(turn), radius*sin(turn), width*0.5)
+                far_back = (next_radius*cos(next_turn), next_radius*sin(next_turn), -width*0.5)
+                far_front = (next_radius*cos(next_turn), next_radius*sin(next_turn), width*0.5)
+                vertices.extend([
+                    near_back, far_back, far_front,
+                    near_back, far_front, near_front,
+                ])
+                normals.extend([normal] * 6)
+
         # Inner cylinder (facing inward)
         for i in range(teeth):
             angle = i * 2.0 * pi / teeth
@@ -176,14 +213,14 @@ class Gear( nodetypes.Geometry, node.Node ):
 
             vertices.extend([
                 (r0*cos(angle), r0*sin(angle), -width*0.5),
-                (r0*cos(next_angle), r0*sin(next_angle), -width*0.5),
                 (r0*cos(angle), r0*sin(angle), width*0.5),
+                (r0*cos(next_angle), r0*sin(next_angle), -width*0.5),
             ])
             normals.extend([normal, normal, normal])
             vertices.extend([
                 (r0*cos(next_angle), r0*sin(next_angle), -width*0.5),
-                (r0*cos(next_angle), r0*sin(next_angle), width*0.5),
                 (r0*cos(angle), r0*sin(angle), width*0.5),
+                (r0*cos(next_angle), r0*sin(next_angle), width*0.5),
             ])
             normals.extend([normal, normal, normal])
 
