@@ -26,6 +26,7 @@ from vrml import cache, node, protofunctions
 
 from OpenGLContext.passes import shapestate
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, PhysicalMaterial, side_material
+from OpenGLContext.scenegraph.shape import Shape
 
 __all__ = [
     'AUTOMATIC', 'SHADER_FEATURES', 'appearance_needs', 'compute_needs', 'depend_on_appearance', 'depend_on_nodes',
@@ -210,7 +211,6 @@ def shape_needs(shape: Any) -> frozenset[str]:
     the shape until a field it was read from is set or the answer for an appearance it
     was made from is.
     """
-    from OpenGLContext.scenegraph.shape import Shape
     if not isinstance(shape, Shape):
         return frozenset()
     holder = cache.CACHE.getHolder(shape, _SHAPE_KEY)
