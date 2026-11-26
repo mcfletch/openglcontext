@@ -46,7 +46,7 @@ import numpy
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import lighting, renderoptions
-from OpenGLContext.passes import levelchoice, lightscope
+from OpenGLContext.passes import ibl, levelchoice, lightscope
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.passes.pathanswers import PathAnswers
@@ -1227,6 +1227,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             matrix: Base matrix
         """
         bPath = self.currentBackground()
+        ibl.follow_background(None if bPath is None else bPath[-1],
+                              gradients=self.x3dLighting())
         if bPath is not None:
             # Set up matrix for background rendering
             self.matrix = dot(

@@ -131,6 +131,14 @@ class _ShadowUniformMixin:
         """
         self._set_matrix_cached('eyeToWorld', eye_to_world, self._shadow_prog)
 
+    def set_environment_turn(self, turn: 'Matrix4') -> None:
+        """Upload the turn from a world direction to the one the environment probe is read in.
+
+        The inverse of the rotation of the background the environment came
+        from; the identity for an environment that is not a background's.
+        """
+        self._set_matrix_cached('envTurn', turn, self._shadow_prog)
+
     def _set_cascade_matrix(self, slot: int, cascade: int, matrix: 'Matrix4') -> None:
         idx = slot * self.MAX_CASCADES + cascade
         self._set_matrix_cached(f'shadowMatrix[{idx}]', matrix, self._shadow_prog)

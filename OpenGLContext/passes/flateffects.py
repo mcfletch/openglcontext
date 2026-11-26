@@ -156,6 +156,25 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 mode = 'analytic'                # build failed -> degrade this frame
         return mode, probe
 
+    def environmentTurn(self) -> Any:
+        """The 4x4 turn from a world direction to the direction the environment is read in.
+
+        The inverse of the rotation the bound background is drawn with, where
+        the probe's environment is that background's panorama: a background
+        inside a rotating ``Transform`` is turned, and what it supplies
+        turns with it. The identity otherwise, an environment light having
+        a ``rotation`` of its own. The matrix is in the engine's
+        row-vector layout, as ``eyeToWorld`` is.
+        """
+        from OpenGLContext.passes import ibl  # noqa: PLC0415 kept with its use
+        turn = np.identity(4, dtype='f')
+        path = self.currentBackground()  # type: ignore[attr-defined]  # the pass's
+        if path is not None and ibl.environment_owner() is path[-1] \
+                and self.sceneImageLight() is None:  # type: ignore[attr-defined]  # the pass's
+            rotation = np.asarray(path.transformMatrix(translate=0, scale=0, rotate=1), dtype='f')
+            turn[:3, :3] = rotation[:3, :3].T
+        return turn
+
     def iblSetup(self, matrix: Any,
                  prepared: Optional[Lighting] = None) -> str:
         """Bind the environment-lighting path onto the PBR program for one view.
@@ -192,6 +211,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         # feature happens to be switched on is a trap for the next one.
         eye_to_world = np.linalg.inv(np.asarray(matrix, dtype='d')).astype('f')
         shader.set_eye_to_world(eye_to_world)
+        shader.set_environment_turn(self.environmentTurn())
         # ContextDefinition.iblIntensity scales the (un-shadowed) ambient /
         # environment term. Below 1.0 a shadow-casting key light reads clearly
         # instead of being lifted by full-strength ambient. 1.0 = unchanged.

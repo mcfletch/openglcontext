@@ -41,6 +41,8 @@ EXTENSION_NODES = {
     'CoordinateDeformer': ('OpenGLContext.scenegraph.coordinatedeformer', 'CoordinateDeformer'),
     'Cloth': ('OpenGLContext.scenegraph.softnodes', 'Cloth'),
     'Ragdoll': ('OpenGLContext.scenegraph.softnodes', 'Ragdoll'),
+    'Teapot': ('OpenGLContext.scenegraph.teapot', 'Teapot'),
+    'HDRBackground': ('OpenGLContext.scenegraph.hdrbackground', 'HDRBackground'),
 }
 
 #: How each problem's severity is logged.

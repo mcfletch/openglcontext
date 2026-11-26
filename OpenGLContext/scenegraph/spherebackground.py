@@ -123,6 +123,32 @@ def drawn_stops(angles: Any, colors: Any) -> tuple[Any, Any]:
     return angles, colors[:len(angles) + 1]
 
 
+#: Rows of the panorama a gradient is drawn as; it has twice as many columns.
+PANORAMA_ROWS = 32
+
+#: Where a gradient keeps its panorama in vrml's cache.
+PANORAMA_KEY = 'gradient-panorama'
+
+
+def gradient_panorama(stops: Any, rows: int = PANORAMA_ROWS) -> np.ndarray:
+    """A gradient sphere's ``colorSet`` as an equirectangular panorama
+
+    ``stops`` are rows of ``(angle from the zenith, r, g, b)`` in display
+    colours, as :meth:`_SphereBackground.colorSet` gives them. The result is
+    ``(rows, 2 * rows, 3)`` float32 linear radiance, its top row the zenith,
+    each row the stops' colours interpolated at the angle of its centre.
+    A gradient depends on elevation alone, so a row is one colour.
+    """
+    stops = np.asarray(stops, np.float64)
+    angles = (np.arange(rows) + 0.5) * np.pi / rows
+    display = np.stack([np.interp(angles, stops[:, 0], stops[:, channel])
+                        for channel in (1, 2, 3)], axis=-1)
+    linear = np.where(display <= 0.04045, display / 12.92,
+                      ((display + 0.055) / 1.055) ** 2.4)
+    return np.ascontiguousarray(
+        np.broadcast_to(linear[:, None, :], (rows, 2 * rows, 3)), np.float32)
+
+
 class _SphereBackground( object ):
     groundAngle = field.newField( 'groundAngle', 'MFFloat', 1, [])
     groundColor = field.newField( 'groundColor', 'MFColor', 1, [])
@@ -272,6 +298,28 @@ class _SphereBackground( object ):
                     return 1
         return 0
 
+
+    @property
+    def gradientPanorama(self) -> Optional[np.ndarray]:
+        """The sky and ground as an equirectangular linear panorama; None with no colour but black
+
+        What a document's environment is lit and reflected by while this
+        background is bound (:func:`OpenGLContext.passes.ibl.follow_background`),
+        made once and kept until a sky or ground field is set.
+        """
+        return self.skyPanorama()
+
+    def skyPanorama(self) -> Optional[np.ndarray]:
+        """:attr:`gradientPanorama`, for a subclass that withholds it in some cases"""
+        held = cache.CACHE.getData(self, PANORAMA_KEY)
+        if held is None:
+            stops = self.colorSet()
+            held = (gradient_panorama(stops) if len(stops) and np.any(np.asarray(stops)[:, 1:]) else None,)
+            holder = cache.CACHE.holder(self, held, PANORAMA_KEY)
+            for name in ('skyColor', 'skyAngle', 'groundColor', 'groundAngle'):
+                holder.depend(self, name)
+        found: Optional[np.ndarray] = held[0]
+        return found
 
     def colorSet( self ) -> Any:
         """Compound the sky and ground angle:color arrays into a single angle:color array-set"""

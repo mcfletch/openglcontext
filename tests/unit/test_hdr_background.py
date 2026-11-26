@@ -173,3 +173,73 @@ def test_load_background_http_url_fetches_to_cache(tmp_path, monkeypatch):
     bg.loadBackground("https://example.test/sky.hdr")
     assert calls == ["https://example.test/sky.hdr"]   # took the http branch
     assert bg._equirect is not None
+
+
+class _OtherBackground:
+    """A bound background with no panorama of its own."""
+
+
+def test_a_panorama_goes_when_another_background_is_bound():
+    sky = HDRBackground(image=_panorama())
+    assert ibl.get_equirect_env() is not None
+    ibl.follow_background(_OtherBackground())
+    assert ibl.get_equirect_env() is None
+    ibl.follow_background(sky)
+    assert ibl.get_equirect_env() is not None
+
+
+def test_no_background_leaves_no_background_panorama():
+    HDRBackground(image=_panorama())
+    ibl.follow_background(None)
+    assert ibl.get_equirect_env() is None
+
+
+def test_the_bound_hdr_background_replaces_the_others_panorama():
+    first = HDRBackground(image=_panorama())
+    second = HDRBackground(image=_panorama(8, 16))
+    ibl.follow_background(first)
+    assert ibl.get_equirect_env().shape == (16, 32, 3)
+    ibl.follow_background(second)
+    assert ibl.get_equirect_env().shape == (8, 16, 3)
+
+
+def test_an_application_panorama_stays_under_other_backgrounds():
+    ibl.set_equirect_env(_panorama())
+    ibl.follow_background(_OtherBackground())
+    assert ibl.get_equirect_env() is not None
+
+
+def test_following_the_same_background_again_keeps_the_probe_built():
+    sky = HDRBackground(image=_panorama())
+    ibl.follow_background(sky)
+    generation = ibl.equirect_env_generation()
+    ibl.follow_background(sky)
+    assert ibl.equirect_env_generation() == generation
+
+
+def test_the_pass_draws_the_bound_background_and_the_environment_follows_it():
+    from types import SimpleNamespace
+
+    from OpenGLContext.passes._flat import FlatPass
+
+    sky = HDRBackground(image=_panorama())
+    drawn = []
+    plain = SimpleNamespace(RenderShader=lambda mode, clear: drawn.append('plain'))
+    path = _Path(plain)
+    flat = FlatPass.__new__(FlatPass)
+    flat.currentBackground = lambda: path
+    flat.shaderBackgroundRender(SimpleNamespace(quaternion=SimpleNamespace(
+        matrix=lambda dtype: np.identity(4, 'f'))), None)
+    assert drawn == ['plain'] and ibl.get_equirect_env() is None
+    del sky
+
+
+class _Path:
+    def __init__(self, node):
+        self.node = node
+
+    def __getitem__(self, index):
+        return self.node
+
+    def transformMatrix(self, **_):
+        return np.identity(4, 'f')

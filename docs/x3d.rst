@@ -102,6 +102,10 @@ for. A document names it with ``<component name='OpenGLContext' level='1'/>``
 write a scene holding one of its nodes with that statement. A browser without
 the component does not read such a document. ``CoordinateDeformer`` is
 described in :doc:`NURBS <nurbs>`, and ``Cloth`` and ``Ragdoll`` below.
+``Teapot`` (the Utah teapot, with ``size``, ``solid``, ``lid`` and ``steps``) and
+``HDRBackground`` (an equirectangular ``.hdr`` or ``.exr`` panorama named by
+``url``, as the sky and the environment; see :doc:`pbr`) are in it too, so an
+X3D 4.x document in any encoding can name them.
 
 .. _x3d-cloth-ragdoll:
 
@@ -635,7 +639,10 @@ light's coordinates, as X_ITE draws it: drawn as its ``update`` says, and
 each drawing convolved on the GPU into the irradiance and the specular
 levels, turned by ``rotation`` and scaled by ``color`` times ``intensity``
 (``IBLProbe.convolve_scene``); with ``update`` ``ALWAYS`` that is every
-frame. With ``global`` false the light lights only its parent group's
+frame. The environment is in the light's own coordinates: a ``Transform``
+above the light turns it, after the light's own ``rotation``. That holds in
+the GL pass and not for a generated cube map; the light is taken into the
+probe again when the turn changes, which a still scene does not cause. With ``global`` false the light lights only its parent group's
 descendants, and the rest are drawn without an environment. It needs full
 image-based lighting (``ContextDefinition.ibl``).
 

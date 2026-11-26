@@ -1177,6 +1177,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         # A GLSL uniform starts at zero, which would make every lightmap black;
         # the neutral multiplier has to be uploaded once up front.
         self.set_lightmap_strength(1.0)
+        # Likewise the environment's turn, which a zero matrix would read as a collapse of every direction.
+        self.set_environment_turn(np.identity(4, dtype='f'))
         # Extension-texture samplers exist only when the budget admitted them
         # (PBR_EXT_TEXTURES).
         for channel, unit in getattr(self, 'ext_channels', {}).items():

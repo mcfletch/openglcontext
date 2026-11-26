@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 from vrml.vrml97 import nodetypes
 from vrml import node, field
+from vrml.x3d import components
 import numpy as np
 
 import logging
@@ -75,6 +76,8 @@ class Teapot(nodetypes.Geometry, node.Node):
       instead. Around 4.0 gives facet sizes close to ``glutSolidTeapot``'s.
     """
     PROTO = 'Teapot'
+    COMPONENT = ('OpenGLContext', 1)
+    SINCE = '3.0'
     size = field.newField('size', 'SFFloat', 1, 1.0)
     solid = field.newField('solid', 'SFBool', 1, True)
     lid = field.newField('lid', 'SFBool', 1, True)
@@ -513,3 +516,4 @@ class Teapot(nodetypes.Geometry, node.Node):
 
 
 contextresources.on_context_lost(Teapot.drop_buffers)
+components.register(Teapot)

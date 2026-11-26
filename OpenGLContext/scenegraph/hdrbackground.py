@@ -24,7 +24,7 @@ from OpenGLContext.render.compat import Feature
 
 from vrml import field, fieldtypes, node
 from vrml.vrml97 import nodetypes
-from vrml.x3d import binding
+from vrml.x3d import binding, components
 
 from OpenGLContext import context, contextresources
 from OpenGLContext.passes import tonemapping
@@ -185,6 +185,11 @@ class _HDRBackground(object):
     # pairs belonging to whichever context is current.
     _stale_render_data: Optional[list[Any]] = None
 
+    @property
+    def panorama(self) -> Optional[np.ndarray]:
+        """The decoded ``(H, W, 3)`` linear float32 panorama, or None before it has loaded"""
+        return self._equirect
+
     # -- loading -----------------------------------------------------------
     def loadBackground(self, url: Any, contexts: Any = ()) -> Any:
         """Fetch + decode the panorama (off the render thread) and install it.
@@ -235,7 +240,7 @@ class _HDRBackground(object):
             if stale is None:
                 stale = self._stale_render_data = []
             stale.extend(compiled.items())
-        ibl.set_equirect_env(self._equirect)
+        ibl.set_equirect_env(self._equirect, owner=self)
         for c_reference in contexts:
             c = c_reference()
             if c is not None:
@@ -425,12 +430,20 @@ class HDRBackground(_HDRBackground, binding.Bindable, nodetypes.Background, node
 
     The loaded panorama is registered as the IBL probe environment (see
     :mod:`OpenGLContext.passes.ibl`), so with full IBL active, scene metals reflect
-    the same sky drawn behind them.
+    the same sky drawn behind them. The render pass keeps the environment that of
+    the bound background (:func:`~OpenGLContext.passes.ibl.follow_background`):
+    while another background is bound, this one's panorama neither lights nor
+    is reflected.
     """
 
     PROTO = "HDRBackground"
+    COMPONENT = ('OpenGLContext', 1)
+    SINCE = '3.0'
 
     def __init__(self, image: Any = None, **named: Any) -> None:
         super(HDRBackground, self).__init__(**named)
         if image is not None:
             self.setImage(image)
+
+
+components.register(HDRBackground)

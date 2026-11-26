@@ -545,23 +545,31 @@ uniform float iblIntensity;
 // 1.0 where the scene supplies its own environment, which lights at its own
 // strength.
 uniform float iblFill;
+// The turn from a world direction to the direction the scene's environment is
+// read in: the inverse of the rotation of the background that supplies it.
+// Identity where the environment is a light's, which turns itself; the program
+// is given the identity when it is compiled (GLSL ES has no uniform initialisers).
+uniform mat4 envTurn;
 #if PBR_ZONE_PROBES
 // Layer 0 is the scene's environment; a zone with a probe of its own has
-// another layer, named by its zoneLight.z.
+// another layer, named by its zoneLight.z. Zone probes are captured in world
+// directions and are not turned.
 uniform samplerCubeArray irradianceMap;   // diffuse irradiance (full)
 uniform samplerCubeArray prefilterMap;    // roughness-mip prefiltered specular (full)
 vec3 probeIrradiance(vec3 d, float layer) {
+    if (layer < 0.5) d = mat3(envTurn) * d;
     return texture(irradianceMap, vec4(d, layer)).rgb;
 }
 vec3 probeRadiance(vec3 d, float lod, float layer) {
+    if (layer < 0.5) d = mat3(envTurn) * d;
     return textureLod(prefilterMap, vec4(d, layer), lod).rgb;
 }
 #else
 uniform samplerCube irradianceMap;   // diffuse irradiance (full)
 uniform samplerCube prefilterMap;    // roughness-mip prefiltered specular (full)
-vec3 probeIrradiance(vec3 d, float layer) { return texture(irradianceMap, d).rgb; }
+vec3 probeIrradiance(vec3 d, float layer) { return texture(irradianceMap, mat3(envTurn) * d).rgb; }
 vec3 probeRadiance(vec3 d, float lod, float layer) {
-    return textureLod(prefilterMap, d, lod).rgb;
+    return textureLod(prefilterMap, mat3(envTurn) * d, lod).rgb;
 }
 #endif
 uniform sampler2D brdfLUT;           // split-sum (scale, bias) integration (full)

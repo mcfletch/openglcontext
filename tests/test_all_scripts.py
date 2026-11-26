@@ -40,6 +40,7 @@ import pytest
 from PIL import Image
 
 from OpenGLContext.testing.framebuffer_comparison import compare_images
+from OpenGLContext.testing.network import unreachable
 from OpenGLContext.testing.report_generator import TestReportGenerator
 
 try:
@@ -692,6 +693,12 @@ SKIP_SCRIPTS = [
     'profile_view.py',  # Interactive profiling tool
 ]
 
+# Scripts that fetch an asset from a remote host, by script name: skipped where
+# that host cannot be reached and the resolver's cache does not hold the asset.
+NETWORK_SCRIPTS = {
+    'cubeback_rot.py': 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_06_puresky_1k.hdr',
+}
+
 # Demos of features that no longer exist in the library; skipped with a visible
 # reason (rather than silently dropped) until they are rewritten or removed.
 OBSOLETE_SCRIPTS: dict = {}
@@ -812,6 +819,9 @@ def should_skip_script(script_name: str) -> Optional[str]:
 
     if script_name in OBSOLETE_SCRIPTS:
         return "obsolete demo: %s" % OBSOLETE_SCRIPTS[script_name]
+
+    if script_name in NETWORK_SCRIPTS:
+        return unreachable(NETWORK_SCRIPTS[script_name])
 
     return None
 

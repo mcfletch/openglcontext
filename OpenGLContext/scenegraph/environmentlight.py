@@ -37,7 +37,8 @@ import numpy as np
 from vrml import cache, protofunctions
 from vrml.x3d import nodes as x3d
 
-from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight, sh_fit
+from OpenGLContext import quaternion
+from OpenGLContext.scenegraph.imagebasedlight import ImageBasedLight, _rotation_matrix, sh_fit
 
 __all__ = ['EnvironmentLight', 'IMAGE_LIGHT_KEY', 'IRRADIANCE_BANDS']
 
@@ -72,6 +73,30 @@ class EnvironmentLight(x3d.EnvironmentLight):
         found: Optional[ImageBasedLight] = held[0]
         return found
 
+    def placed(self, path: Any) -> Optional[ImageBasedLight]:
+        """:meth:`imageLight`, turned by the rotation of the transforms above this light on ``path``
+
+        The environment is in the light's own coordinates, so a ``Transform``
+        above it turns it: its ``rotation`` is applied first and the path's
+        after. The light's rotation is set only where the turn differs from
+        the one it has, so a still scene sets nothing and the probe is
+        not asked to take the light again. A light with a generated cube map
+        is returned as it is, and so is one whose ``path`` has no transforms
+        to read.
+        """
+        light = self.imageLight()
+        matrix_of = getattr(path, 'transformMatrix', None)
+        if light is None or light.generated is not None or matrix_of is None:
+            return light
+        parents = np.asarray(matrix_of(translate=False, scale=False, rotate=True), np.float64)[:3, :3]
+        own = _rotation_matrix(_quaternion(self.rotation)).T
+        w, x, y, z = quaternion.fromMatrix(own @ parents).internal
+        wanted = np.array([x, y, z, w])
+        held = np.asarray(light.rotation, np.float64)
+        if not (np.allclose(held, wanted, atol=1e-9) or np.allclose(held, -wanted, atol=1e-9)):
+            light.rotation = tuple(float(value) for value in wanted)
+        return light
+
     def generatedSource(self) -> Any:
         """The ``GeneratedCubeMapTexture`` that is ``specularTexture``, or None"""
         texture = self.specularTexture
@@ -95,11 +120,8 @@ class EnvironmentLight(x3d.EnvironmentLight):
         else:
             return None
         coefficients = coefficients * colour
-        x, y, z, angle = (float(value) for value in self.rotation)
-        length = math.sqrt(x * x + y * y + z * z) or 1.0
-        half = math.sin(angle / 2.0) / length
         light = ImageBasedLight(intensity=float(self.intensity),
-                                rotation=(x * half, y * half, z * half, math.cos(angle / 2.0)),
+                                rotation=_quaternion(self.rotation),
                                 irradianceCoefficients=[tuple(row) for row in coefficients],
                                 specularImageSize=SPECULAR_SIZE)
         if specular is not None:
@@ -118,14 +140,19 @@ class EnvironmentLight(x3d.EnvironmentLight):
     def _generated(self) -> ImageBasedLight:
         """The image-based light of a generated cube map: its turn and scale,
         the cube itself convolved by the pass"""
-        x, y, z, angle = (float(value) for value in self.rotation)
-        length = math.sqrt(x * x + y * y + z * z) or 1.0
-        half = math.sin(angle / 2.0) / length
         light = ImageBasedLight(intensity=float(self.intensity),
-                                rotation=(x * half, y * half, z * half, math.cos(angle / 2.0)))
+                                rotation=_quaternion(self.rotation))
         light.generated = self.generatedSource()
         light.tint = tuple(float(value) for value in self.color)[:3]
         return light
+
+
+def _quaternion(rotation: Any) -> tuple[float, float, float, float]:
+    """An X3D axis and angle as the quaternion ``(x, y, z, w)`` an ImageBasedLight turns by"""
+    x, y, z, angle = (float(value) for value in rotation)
+    length = math.sqrt(x * x + y * y + z * z) or 1.0
+    half = math.sin(angle / 2.0) / length
+    return (x * half, y * half, z * half, math.cos(angle / 2.0))
 
 
 #: What each band of a radiance's spherical-harmonic coefficients is

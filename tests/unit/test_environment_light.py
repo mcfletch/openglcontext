@@ -226,3 +226,86 @@ def test_a_generated_light_replaced_by_another_is_convolved_again():
         ZonesMixin._convolveGenerated(held, probe, scene)
         assert len(convolved) == step + 1, 'light %d was taken for the one before it' % step
         del scene
+
+
+def placed_under(rotation, light):
+    """``light``'s image light, as placed by a Transform turned by ``rotation`` about Y"""
+    from vrml.vrml97 import nodepath  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.basenodes import Transform, sceneGraph  # noqa: PLC0415 kept with its use
+    moved = Transform(rotation=(0, 1, 0, rotation), children=[light])
+    graph = sceneGraph(children=[moved])
+    return light.placed(nodepath.NodePath([]) + graph + moved + light)
+
+
+def about_y(light):
+    x, y, z, w = light.rotation
+    return 2.0 * np.arctan2(y, w), (x, z)
+
+
+def test_a_transform_above_the_light_turns_its_environment():
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS)
+    turned = placed_under(1.0, light)
+    assert turned is light.imageLight()
+    angle, others = about_y(turned)
+    assert angle == pytest.approx(1.0) and others == pytest.approx((0, 0), abs=1e-6)
+
+
+def test_the_light_turns_by_its_own_rotation_and_then_its_parents():
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS, rotation=(0, 1, 0, 0.5))
+    assert about_y(placed_under(1.0, light))[0] == pytest.approx(1.5)
+
+
+def test_placing_a_light_again_leaves_it_as_it_was():
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS)
+    first = placed_under(1.0, light)
+    version = first.version
+    assert placed_under(1.0, light).version == version
+    assert placed_under(1.25, light).version != version
+
+
+def test_an_edit_of_the_lights_rotation_is_placed_afresh():
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS)
+    placed_under(1.0, light)
+    light.rotation = (0, 1, 0, 0.25)
+    assert about_y(placed_under(1.0, light))[0] == pytest.approx(1.25)
+
+
+def test_a_path_that_turns_nothing_leaves_the_rotation_alone():
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS, rotation=(0, 1, 0, 0.5))
+    assert about_y(placed_under(0.0, light))[0] == pytest.approx(0.5)
+    assert light.placed((None, light)) is light.imageLight()
+
+
+def test_the_scene_light_is_placed_by_its_path():
+    from vrml.vrml97 import nodepath  # noqa: PLC0415 kept with its use
+    from vrml.x3d import nodes as x3d  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.basenodes import Transform, sceneGraph  # noqa: PLC0415 kept with its use
+    light = EnvironmentLight(diffuseCoefficients=COEFFICIENTS)
+    moved = Transform(rotation=(0, 1, 0, 1.0), children=[light])
+    path = nodepath.NodePath([]) + sceneGraph(children=[moved]) + moved + light
+    held = SimpleNamespace(paths={x3d.EnvironmentLight: [path]})
+    held.sceneEnvironmentLight = lambda: ZonesMixin.sceneEnvironmentLight(held)
+    assert about_y(ZonesMixin.sceneImageLight(held))[0] == pytest.approx(1.0)
+
+
+def test_a_light_in_a_turned_group_is_lit_from_where_the_turn_puts_it(gl_context):
+    from OpenGLContext.loaders.loader import Loader  # noqa: PLC0415 kept with its use
+    from OpenGLContext.testing.scenes import drawn_image, scene_context  # noqa: PLC0415 GL
+
+    def front(angle):
+        scene = Loader.loads(b'''<X3D version="4.1"><Scene>
+          <NavigationInfo headlight="false"/><Background skyColor="0 0 0"/>
+          <Viewpoint position="0 0 4"/>
+          <Transform rotation="0 1 0 ''' + str(angle).encode() + b'''">
+            <EnvironmentLight diffuseCoefficients="0 0 0  0 0 0  3 0 0  0 0 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"/>
+          </Transform>
+          <Shape><Appearance><PhysicalMaterial baseColor="1 1 1" roughness="1"
+              metallic="0"/></Appearance><Sphere/></Shape>
+        </Scene></X3D>''', 'scene.x3d')
+        with scene_context(scene, size=(32, 32), ibl='full') as context:
+            for _ in range(3):
+                image = drawn_image(context)
+        return image[16, 16].astype(int)
+
+    # Red light from +Z lights the sphere's front; the Transform turns it behind.
+    assert front(0.0)[0] > front(np.pi)[0] + 40

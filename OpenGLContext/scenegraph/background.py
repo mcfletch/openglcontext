@@ -1,5 +1,7 @@
 """VRML97 Background node, with image cube and gradient sphere"""
-from typing import Any
+from typing import Any, Optional
+
+import numpy as np
 
 from OpenGLContext.scenegraph import cubebackground, spherebackground, imagetexture
 from vrml import field
@@ -17,6 +19,12 @@ class SkyAndCube(
     has an image. Only the background bound on its scene's stack draws, and
     only in a pass's first view.
     """
+    def skyPanorama(self) -> Optional[np.ndarray]:
+        """The gradient as a panorama, or None where a side has an image, which it cannot hold"""
+        if self.hasImages():
+            return None
+        return spherebackground._SphereBackground.skyPanorama(self)
+
     def Render( self, mode: Any, clear: int = 1 ) -> int:
         """Draw the background with the fixed-function sky; 1 where something was drawn"""
         if mode.passCount != 0 or binding.bound(self) is not self:

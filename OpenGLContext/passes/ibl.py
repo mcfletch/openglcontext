@@ -28,6 +28,7 @@ from OpenGLContext.render.device import CullMode, DepthState, PrimitiveTopology
 from OpenGLContext.render import immediate
 import os
 import logging
+import weakref
 from collections.abc import Callable
 from typing import Any, NamedTuple, Optional, Protocol
 
@@ -135,28 +136,70 @@ def environment_cubemap_prefix() -> Optional[str]:
 # loads asynchronously, after the first 'full' frame may already have built the
 # procedural probe.
 class _EquirectEnv:
-    """The registered panorama and the counter that says it has changed."""
+    """The registered panorama, the background that registered it, and the
+    counter that says it has changed."""
 
     array: Optional[np.ndarray] = None
     generation: int = 0
+    #: The background the panorama belongs to, held weakly; None for one an
+    #: application registered itself.
+    owner: Optional["weakref.ref[Any]"] = None
 
 
 _EQUIRECT_ENV = _EquirectEnv()
 
 
-def set_equirect_env(array: Optional[np.ndarray]) -> int:
+def set_equirect_env(array: Optional[np.ndarray], owner: Any = None) -> int:
     """Register an equirectangular HDR panorama as the IBL probe env source.
 
     ``array`` is an ``(H, W, 3)`` linear float32 image (2:1 equirectangular), or
-    None to clear. Returns the new generation number; every call bumps it so a
-    built :class:`IBLProbe` rebuilds against the new environment.
+    None to clear. ``owner`` is the background node the panorama is the sky of;
+    :func:`follow_background` takes it away again when another background is
+    bound. A panorama registered with no owner stays until it is replaced or
+    cleared. Returns the new generation number; every call bumps it so a built
+    :class:`IBLProbe` rebuilds against the new environment.
     """
     if array is None:
         _EQUIRECT_ENV.array = None
     else:
         _EQUIRECT_ENV.array = np.ascontiguousarray(array, dtype=np.float32)
+    _EQUIRECT_ENV.owner = None if owner is None or array is None else weakref.ref(owner)
     _EQUIRECT_ENV.generation += 1
     return _EQUIRECT_ENV.generation
+
+
+def environment_owner() -> Any:
+    """The background whose panorama is the registered environment, or None.
+
+    None where there is no panorama, an application registered it, or the
+    background is gone.
+    """
+    owner = _EQUIRECT_ENV.owner
+    return None if owner is None else owner()
+
+
+def follow_background(background: Any, gradients: bool = False) -> None:
+    """Make the registered panorama the bound background's.
+
+    A background with a ``panorama`` (an ``HDRBackground`` whose image has
+    loaded) registers it, unless it is the registered one already. With
+    ``gradients``, a background with a ``gradientPanorama`` (a Background's sky
+    and ground colours) registers that. Any other background, or none, takes
+    away a panorama a background registered, so a scene whose bound background
+    is a gradient is not lit and reflected by the sky of one that is switched
+    off. A panorama an application registered itself is left under a
+    background with none.
+    """
+    env = _EQUIRECT_ENV
+    panorama = getattr(background, 'panorama', None)
+    if panorama is None and gradients:
+        panorama = getattr(background, 'gradientPanorama', None)
+    owner = None if env.owner is None else env.owner()
+    if panorama is not None:
+        if owner is not background or env.array is not panorama:
+            set_equirect_env(panorama, owner=background)
+    elif env.owner is not None:
+        set_equirect_env(None)
 
 
 def get_equirect_env() -> Optional[np.ndarray]:

@@ -830,6 +830,24 @@ tone-mapped in the same way as lit geometry, so the sky and the lit surfaces
 match. A ``CubeBackground`` of six LDR JPEG faces is cheaper, but it does not
 light the scene.
 
+The environment is the bound background's. While another background is
+bound, an ``HDRBackground`` that is switched off neither lights nor is
+reflected by the scene. In a scene read from an X3D or VRML97 document, which
+has no built-in studio environment, a bound ``Background`` supplies its own
+sky and ground colours as the environment (``Background.gradientPanorama``: an
+equirectangular panorama of 32 rows, the colours as linear radiance), so a
+metal reflects the gradient behind it; a gradient of black alone supplies
+none. An ``EnvironmentLight`` in the document takes precedence over either.
+A panorama an application registers with ``ibl.set_equirect_env`` stays under
+every background.
+
+A background inside a rotating ``Transform`` is drawn turned, and the
+environment it supplies turns with it: the GL pass sets the shader's
+``envTurn`` to the inverse of the rotation of the background's path, and the
+scene's probe is read through it (zone probes are not). A move of the
+``Transform`` costs no re-filtering of the environment. The WebGPU pass reads
+the environment unturned.
+
 A zone changes the environment lighting inside a region: a room can be lit
 at a fraction of the sky's strength, or by a probe captured inside it, so a
 roofed room is dark and lit through its door while the street outside keeps

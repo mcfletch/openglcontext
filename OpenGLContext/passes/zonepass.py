@@ -806,8 +806,8 @@ class ZonesMixin(PassResources):
         for path in self.paths.get(x3dnodes.EnvironmentLight, ()):
             if getattr(path, 'broken', False):
                 continue
-            found = getattr(path[-1], 'imageLight', None)
-            light = found() if found is not None else None
+            placed = getattr(path[-1], 'placed', None)
+            light = placed(path) if placed is not None else None
             if light is not None:
                 return path, light
         return None
