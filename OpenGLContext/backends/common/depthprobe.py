@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Optional
 
 import numpy as np
 
+from OpenGLContext.backends.common.immediate import draw_buffers
 from OpenGLContext.render.depthprobe import decode_depth
 
 __all__ = ['FRAGMENT', 'VERTEX', 'DepthProbe']
@@ -173,7 +174,7 @@ class DepthProbe:
             api.glFramebufferTexture2D(
                 api.GL_FRAMEBUFFER, api.GL_COLOR_ATTACHMENT0, api.GL_TEXTURE_2D,
                 self._target_texture, 0)
-            api.glDrawBuffers(1, [api.GL_COLOR_ATTACHMENT0])
+            api.glDrawBuffers(1, draw_buffers([api.GL_COLOR_ATTACHMENT0]))
         finally:
             saved.restore()
         self._width = width

@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from OpenGLContext.backends.common.immediate import draw_buffers
 from OpenGLContext.backends.common.resources import ResourceKit, Texture
 from OpenGLContext.backends.common.state import GLStateCache
 from OpenGLContext.render import backend as render_backend
@@ -519,11 +520,11 @@ class Target:
         count = len(self.colors)
         if count != self._draw_count:
             if count == 0:
-                api.glDrawBuffers(1, [api.GL_NONE])
+                api.glDrawBuffers(1, draw_buffers([api.GL_NONE]))
                 api.glReadBuffer(api.GL_NONE)
                 self._read_slot = -1
             else:
-                api.glDrawBuffers(count, [colour0 + index for index in range(count)])
+                api.glDrawBuffers(count, draw_buffers([colour0 + index for index in range(count)]))
                 if self._read_slot == -1:
                     api.glReadBuffer(api.GL_COLOR_ATTACHMENT0)
                     self._read_slot = 0

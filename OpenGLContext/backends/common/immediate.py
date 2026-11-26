@@ -15,6 +15,7 @@ import numpy as np
 
 __all__ = [
     'attachment_buffers',
+    'draw_buffers',
     'check_range',
     'pixels_to_float',
     'read_buffer',
@@ -35,6 +36,15 @@ def attachment_buffers(attachments: Sequence[int], none: int, color0: int) -> li
     wanted = set(attachments)
     return [int(color0) + index if index in wanted else int(none)
             for index in range(max(wanted) + 1)]
+
+
+def draw_buffers(names: Sequence[int]) -> np.ndarray:
+    """``names`` as the ``GLenum`` array ``glDrawBuffers`` takes.
+
+    An array is what PyOpenGL uses as it is; a list is copied into one, which
+    ``OpenGL.ERROR_ON_COPY`` makes an error.
+    """
+    return np.asarray(names, dtype=np.uint32)
 
 
 def check_range(size: int, offset: int, nbytes: int) -> None:

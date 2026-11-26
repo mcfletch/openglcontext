@@ -58,14 +58,14 @@ def depth_range(near: float, far: float) -> None:
 
 def select_no_colour() -> None:
     """Point the framebuffer's draw and read buffers at nothing, for a depth-only framebuffer."""
-    GLES3.glDrawBuffers(1, [GLES3.GL_NONE])
+    GLES3.glDrawBuffers(1, common.draw_buffers([GLES3.GL_NONE]))
     GLES3.glReadBuffer(GLES3.GL_NONE)
 
 
 def draw_to_attachments(*attachments: int) -> None:
     """Draw to exactly these colour attachments of the bound framebuffer."""
     buffers = common.attachment_buffers(attachments, GLES3.GL_NONE, GLES3.GL_COLOR_ATTACHMENT0)
-    GLES3.glDrawBuffers(len(buffers), buffers)
+    GLES3.glDrawBuffers(len(buffers), common.draw_buffers(buffers))
 
 
 def read_buffer(target: int, offset: int, nbytes: int) -> bytes:
