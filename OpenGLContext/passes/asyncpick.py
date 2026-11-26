@@ -234,7 +234,7 @@ class _AsyncPickMixin(PassResources):
         ids = np.ascontiguousarray(id_texels).view('<u4').reshape(n)
         dz = depth_texels[:, 0]
 
-        id_map = b['id_map'] or {}
+        id_map = b['id_map']
         for i, event in enumerate(b['events']):
             if b['inb'][i]:
                 obj_id = int(ids[i])       # RGBA8 little-endian == 32-bit id

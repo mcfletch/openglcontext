@@ -268,6 +268,13 @@ continuing, call ``flushPendingPicks()``:
    context.OnDraw(force=1)          # the frame that takes the event
    context.flushPendingPicks()      # the click has been delivered by here
 
+A pick names the shape it hit by the object id in the buffer drawn a frame
+or more before, so a shape the scene stops drawing in between (a ``Switch`` or
+``MouseOver`` changing its choice) still answers a pick that was taken while it
+was on screen. Its id keeps naming it for the next few frames
+(``OpenGLContext.passes.pickids.PickIds``), after which a pick of it is a
+pick of nothing.
+
 ``flushPendingPicks`` waits for the readbacks still in flight and returns
 how many it waited for. A readback that completed during the frame counts as
 zero but is still delivered: an event dispatched while the context is

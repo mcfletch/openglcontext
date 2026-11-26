@@ -387,6 +387,9 @@ OpenGLContext/
 │   │                 # the pick -- docs/renderapi.rst#webgpu-volumes
 │   ├── webgpugrid.py # A view's Grid node on WebGPU -- docs/renderapi.rst#webgpu-view-chrome
 │   ├── gputimer.py   # GPU time of a stretch of a frame, read without waiting
+│   ├── pickids.py    # The object ids of the id buffers and the paths they name,
+│   │                 # kept for the frames a removed path's id may still be in a
+│   │                 # buffer or a pick in flight -- no GL -- docs/offscreen.rst
 │   ├── renderstats.py # What a frame cost in shapes and draws, for the
 │   │                 # developer overlay -- docs/hud.rst
 │   ├── localfog.py   # Which LocalFog fogs a draw: its scope -- no GL

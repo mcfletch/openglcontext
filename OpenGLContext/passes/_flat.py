@@ -47,6 +47,7 @@ from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
 from OpenGLContext import lighting, renderoptions
 from OpenGLContext.passes import ibl, levelchoice, lightscope
+from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
 from OpenGLContext.passes.framestate import FrameState
 from OpenGLContext.passes.pathanswers import PathAnswers
@@ -728,14 +729,15 @@ class SGObserver( object ):
                 del self.nodePaths[node]
                 gone.append( node )
         self.release( gone )
-        # Drop the removed paths' persistent picking ids so a later pick can't
-        # resolve a stale object.
+        # Retire the removed paths' persistent picking ids: they stop being live,
+        # and go on naming their paths only for the frames the id buffers that
+        # hold them are in use (:class:`~OpenGLContext.passes.pickids.PickIds`).
         sel_map = getattr( self, '_sel_id_map', None )
         if sel_map is not None:
             for v in dropped:
                 oid = getattr( v, '_sel_id', 0 )
                 if oid:
-                    sel_map.pop( oid, None )
+                    sel_map.retire( oid )
 
 def get_modelview( shader: Any, mode: Any ) -> Any:
     return mode.matrix 
@@ -1966,7 +1968,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
     # (stashed on the NodePath) mean the {id: path} map is only mutated when the
     # scene structure changes, not rebuilt every warm frame -- the O(N) build
     # dominated pick cost on 10^5-part scenes. See purge() for invalidation.
-    _sel_id_map: Optional[dict[int, Any]] = None
+    _sel_id_map: Optional[PickIds] = None
     _sel_next = 1
 
     # Instanced-geometry hooks. The base pass never instances; PBRPass overrides
@@ -2041,20 +2043,18 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         The id is independent of draw/sort order (transparent shapes reorder with
         the camera), so the persistent map stays valid across frames.
         """
-        if self._sel_id_map is None:
-            self._sel_id_map = {}
         oid = getattr( path, '_sel_id', 0 )
         if not oid:
             oid = self._sel_next
             self._sel_next += 1
             path._sel_id = oid
-            self._sel_id_map[oid] = path
+            self._selectionIdMap()[oid] = path
         return oid
 
-    def _selectionIdMap( self ) -> dict[int, Any]:
+    def _selectionIdMap( self ) -> PickIds:
         """The persistent {object_id: path} map (created lazily)."""
         if self._sel_id_map is None:
-            self._sel_id_map = {}
+            self._sel_id_map = PickIds()
         return self._sel_id_map
 
     def renderAudio( self, context: Any ) -> int:
@@ -2782,6 +2782,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             except Exception as err:
                 log.debug("sRGB framebuffer conversion not available to disable: %s", err)
 
+        if self._sel_id_map is not None:
+            self._sel_id_map.next_frame()
         # Reset per-frame caches
         self.stats.reset()
         context.renderStats = self.stats

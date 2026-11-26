@@ -149,7 +149,7 @@ class SelectionMixin(_AsyncPickMixin):
             # Buffer not ready, fall back to legacy method
             return
 
-        id_map = getattr(selection_buffer, 'id_map', {}) or {}
+        id_map = selection_buffer.id_map
 
         for event in events.values():
             x, y = event.getPickPoint()
