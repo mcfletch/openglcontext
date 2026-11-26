@@ -68,3 +68,22 @@ def test_a_replaced_material_is_watched(read, key):
     held = cache.CACHE.getHolder(appearance, key)
     replacement.roughness = 0.2
     assert held.data is None
+
+
+class Recording:
+    """A holder that records what it is asked to depend on"""
+
+    def __init__(self):
+        self.asked = []
+
+    def depend(self, source, field=None):
+        self.asked.append((source, field))
+
+
+def test_a_materials_texture_table_asks_for_its_extensions_once():
+    from OpenGLContext.scenegraph import materialextensions
+    material = PhysicalMaterial()
+    holder = Recording()
+    for name in material.CHANNELS.values():
+        materialextensions.depend_texture(holder, material, name)
+    assert sum(1 for source, field in holder.asked if field == 'extensions') == 1

@@ -19,6 +19,8 @@ from typing import Any, Optional
 from vrml import node, protofunctions
 from vrml.x3d import codecs, xite
 
+from OpenGLContext.scenegraph.watching import first_watch
+
 
 class AnisotropyMaterialExtension(xite.AnisotropyMaterialExtension):
     """KHR_materials_anisotropy: the specular lobe stretched along a direction"""
@@ -228,7 +230,7 @@ def texture_source(material: Any, name: str) -> "tuple[Any, Optional[Any]]":
 def depend_texture(holder: Any, material: Any, name: str) -> None:
     """Make `holder` clear when the texture `name` of `material` is set"""
     owner, declared = texture_source(material, name)
-    if name in MATERIAL_FIELDS:
+    if name in MATERIAL_FIELDS and first_watch(holder, material, 'extensions'):
         holder.depend(material, 'extensions')
     if owner is not None:
         holder.depend(owner, declared)
