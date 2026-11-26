@@ -45,7 +45,7 @@ import numpy
 
 from OpenGLContext import frustum
 from OpenGLContext.move import navigationinfo
-from OpenGLContext import lighting, renderoptions
+from OpenGLContext import contextresources, lighting, renderoptions
 from OpenGLContext.passes import ibl, levelchoice, lightscope
 from OpenGLContext.passes.pickids import PickIds
 from OpenGLContext.passes.disposal import let_go
@@ -3360,7 +3360,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         and cleared when it ends, however it ends: the cache outlives the frame and the hook holds the program.
         """
         try:
-            with self.drawingFrame():
+            with contextresources.frame_key(), self.drawingFrame():
                 return self._drawFrame( context )
         finally:
             held = self._pipeline

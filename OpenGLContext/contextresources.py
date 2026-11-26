@@ -31,10 +31,11 @@ when the context is torn down.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import weakref
-from collections.abc import Callable, Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from typing import Any, Optional
 
 from OpenGLContext.render import backend as render_backend
@@ -62,6 +63,11 @@ _ASKED = object()
 #: On each thread, the context :func:`context_lost` is announcing by key while
 #: it runs its callbacks, or None.
 _announcing = threading.local()
+
+#: The key a frame on this thread is drawing in, as it was when the frame began.
+_frame = threading.local()
+
+_UNSET = object()
 
 
 class ContextKey:
@@ -116,7 +122,30 @@ def context_key() -> Optional[ContextKey]:
     gone: Optional[ContextKey] = getattr(_announcing, 'gone', None)
     if gone is not None:
         return gone
+    held = getattr(_frame, 'key', _UNSET)
+    if held is not _UNSET:
+        return held  # type: ignore[no-any-return]  # a ContextKey or None, whichever the frame began with
     return _current_key()
+
+
+@contextlib.contextmanager
+def frame_key() -> Iterator[None]:
+    """Answer :func:`context_key` from memory for the length of a frame.
+
+    The key comes from a call into the driver's platform library, and a draw
+    looks the context's entries up by it; a frame is drawn in one context, so
+    the pass asks as the frame begins. A context announced as lost is still
+    named by its own key.
+    """
+    previous = getattr(_frame, 'key', _UNSET)
+    _frame.key = _current_key()
+    try:
+        yield
+    finally:
+        if previous is _UNSET:
+            del _frame.key
+        else:
+            _frame.key = previous
 
 
 def _current_key() -> Optional[ContextKey]:
