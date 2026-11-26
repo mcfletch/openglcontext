@@ -26,6 +26,7 @@ from vrml import cache, node, protofunctions
 from vrml.x3d import nodes as x3d
 
 from OpenGLContext.scenegraph.physicalmaterial import ChannelMaterial, pbr_material
+from OpenGLContext.scenegraph.watching import first_watch
 
 log = logging.getLogger(__name__)
 
@@ -241,7 +242,10 @@ def texture_mapping(appearance: Any, geometry: Any, back: bool = False) -> Textu
     key = _KEY + ('-back' if back else '')
     holder = cache.CACHE.getHolder(appearance, key)
     if holder is None or holder.data is None:
-        holder = cache.CACHE.holder(appearance, weakref.WeakKeyDictionary(), key)
+        if holder is None:
+            holder = cache.CACHE.holder(appearance, weakref.WeakKeyDictionary(), key)
+        else:
+            holder.set(weakref.WeakKeyDictionary())
         _depend(holder, appearance)
     by_geometry = holder.data
     found = by_geometry.get(geometry) if geometry is not None else None
@@ -255,16 +259,17 @@ def texture_mapping(appearance: Any, geometry: Any, back: bool = False) -> Textu
 
 def _depend(holder: Any, appearance: Any) -> None:
     """Make `holder` clear when any field the mapping is read from is set"""
-    for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
-        if hasattr(appearance, name):
-            holder.depend(appearance, name)
+    if first_watch(holder, appearance):
+        for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
+            if hasattr(appearance, name):
+                holder.depend(appearance, name)
     transform = getattr(appearance, 'textureTransform', None)
     sources = [getattr(appearance, 'material', None),
                getattr(appearance, 'backMaterial', None), transform]
     if isinstance(transform, x3d.MultiTextureTransform):
         sources.extend(transform.textureTransform)
     for source in sources:
-        if source:
+        if source and first_watch(holder, source):
             for declared in protofunctions.getFields(source):
                 if not declared.name.startswith(' '):
                     holder.depend(source, declared)
@@ -275,14 +280,16 @@ def _depend_geometry(holder: Any, geometry: Any) -> None:
     set by, or their mapping labels, change"""
     if not isinstance(geometry, node.Node) or not hasattr(geometry, 'texCoord'):
         return
-    holder.depend(geometry, 'texCoord')
+    if first_watch(holder, geometry, 'texCoord'):
+        holder.depend(geometry, 'texCoord')
     coordinates = geometry.texCoord
     entries = [coordinates]
     if isinstance(coordinates, x3d.MultiTextureCoordinate):
-        holder.depend(coordinates, 'texCoord')
+        if first_watch(holder, coordinates, 'texCoord'):
+            holder.depend(coordinates, 'texCoord')
         entries = list(coordinates.texCoord)
     for entry in entries:
-        if entry and hasattr(entry, 'mapping'):
+        if entry and hasattr(entry, 'mapping') and first_watch(holder, entry, 'mapping'):
             holder.depend(entry, 'mapping')
 
 

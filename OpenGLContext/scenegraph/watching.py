@@ -1,0 +1,37 @@
+"""Which nodes a cache holder is already connected to -- no GL.
+
+A cache holder (:class:`vrml.cache.CacheHolder`) keeps its dependencies when a
+field it watches is set and its value is cleared, so the value that is built
+next needs connecting to only the nodes the holder has not met.  Connecting a
+node's fields is a dispatcher call for each field and signal; a texture
+transform an animation sets every frame would otherwise have them made again
+for every draw that reads it.
+"""
+from __future__ import annotations
+
+import weakref
+from typing import Any
+
+__all__ = ['first_watch']
+
+#: The nodes each holder has been connected to, by the part of the node watched,
+#: held weakly on both sides.
+_WATCHED: "weakref.WeakKeyDictionary[Any, dict[str, weakref.WeakSet[Any]]]" = weakref.WeakKeyDictionary()
+
+
+def first_watch(holder: Any, source: Any, part: str = '') -> bool:
+    """True the first time ``holder`` is given ``source`` to watch, and False after
+
+    ``part`` names what of the node is watched, where a holder watches a node
+    in more than one way: its fields, or one field.
+    """
+    parts = _WATCHED.get(holder)
+    if parts is None:
+        parts = _WATCHED[holder] = {}
+    watched = parts.get(part)
+    if watched is None:
+        watched = parts[part] = weakref.WeakSet()
+    if source in watched:
+        return False
+    watched.add(source)
+    return True

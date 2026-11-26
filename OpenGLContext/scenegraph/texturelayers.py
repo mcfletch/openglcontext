@@ -56,6 +56,7 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext.scenegraph import texgen
 from OpenGLContext.scenegraph.physicalmaterial import pbr_material
 from OpenGLContext.scenegraph.texturemapping import MAX_SETS, texture_transform_matrix
+from OpenGLContext.scenegraph.watching import first_watch
 
 log = logging.getLogger(__name__)
 
@@ -388,7 +389,10 @@ def texture_layers(appearance: Any, geometry: Any, back: bool = False) -> Option
     key = _KEY + ('-back' if back else '')
     holder = cache.CACHE.getHolder(appearance, key)
     if holder is None or holder.data is None:
-        holder = cache.CACHE.holder(appearance, weakref.WeakKeyDictionary(), key)
+        if holder is None:
+            holder = cache.CACHE.holder(appearance, weakref.WeakKeyDictionary(), key)
+        else:
+            holder.set(weakref.WeakKeyDictionary())
         _depend(holder, appearance)
     by_geometry = holder.data
     marker = _NO_GEOMETRY if geometry is None else geometry
@@ -421,9 +425,10 @@ def _depend_fields(holder: Any, source: Any) -> None:
 
 def _depend(holder: Any, appearance: Any) -> None:
     """Make ``holder`` clear when a field the layers are read from is set"""
-    for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
-        if hasattr(appearance, name):
-            holder.depend(appearance, name)
+    if first_watch(holder, appearance):
+        for name in ('material', 'backMaterial', 'texture', 'textureTransform'):
+            if hasattr(appearance, name):
+                holder.depend(appearance, name)
     sources = [getattr(appearance, 'material', None), getattr(appearance, 'backMaterial', None),
                getattr(appearance, 'texture', None)]
     sources.extend(_transform_nodes(appearance))
@@ -431,10 +436,10 @@ def _depend(holder: Any, appearance: Any) -> None:
     if isinstance(transform, x3d.MultiTextureTransform):
         sources.append(transform)
     texture = getattr(appearance, 'texture', None)
-    if isinstance(texture, x3d.MultiTexture):
+    if isinstance(texture, x3d.MultiTexture) and first_watch(holder, texture, 'texture'):
         holder.depend(texture, 'texture')
     for source in sources:
-        if source:
+        if source and first_watch(holder, source):
             _depend_fields(holder, source)
 
 
@@ -442,9 +447,11 @@ def _depend_geometry(holder: Any, geometry: Any) -> None:
     """Make ``holder`` clear when the geometry's coordinate nodes change"""
     if not isinstance(geometry, node.Node) or not hasattr(geometry, 'texCoord'):
         return
-    holder.depend(geometry, 'texCoord')
+    if first_watch(holder, geometry, 'texCoord'):
+        holder.depend(geometry, 'texCoord')
     coordinates = geometry.texCoord
-    if isinstance(coordinates, x3d.MultiTextureCoordinate):
+    if isinstance(coordinates, x3d.MultiTextureCoordinate) and first_watch(holder, coordinates, 'texCoord'):
         holder.depend(coordinates, 'texCoord')
     for entry in coordinate_nodes(geometry):
-        _depend_fields(holder, entry)
+        if first_watch(holder, entry):
+            _depend_fields(holder, entry)
