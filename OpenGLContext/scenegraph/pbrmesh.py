@@ -29,9 +29,12 @@ from vrml.x3d import nodes as x3d
 from OpenGLContext import renderoptions
 from OpenGLContext.scenegraph import boundingvolume
 from OpenGLContext.scenegraph import vertexsemantics
+from OpenGLContext.multiview.strategy import draw_arrays, draw_elements, drawn_primitive
+from OpenGLContext.passes.instancing import reset_cull_state, set_cull_state
 from OpenGLContext.scenegraph.geometryarrays import (
     FLOAT_ROWS, GeometryArrays, NamedArray, VertexArray, bind_named, report_missing_inputs,
 )
+from OpenGLContext.scenegraph.winding import front_face
 
 
 log = logging.getLogger(__name__)
@@ -261,7 +264,6 @@ class _MeshGPU(object):
         bind_named(self.named, vertex_array)
 
     def _draw_elements(self, mode: Any = None) -> None:
-        from OpenGLContext.multiview.strategy import draw_arrays, draw_elements
         if self.indexed:
             draw_elements(mode, self.draw_mode, self.count, UINT32, None)
         else:
@@ -291,7 +293,6 @@ class _MeshGPU(object):
         slot = getattr(self, 'slot', None)
         queue = getattr(getattr(mode, 'shader_program', None), 'drawQueue', None)
         if slot is not None:
-            from OpenGLContext.multiview.strategy import drawn_primitive
             primitive = drawn_primitive(mode, self.draw_mode)
             if queue is not None and not getattr(mode, 'viewCopies', 0):
                 queue.add(slot, primitive)
@@ -1215,7 +1216,6 @@ class PBRMesh(x3d.X3DGeometryNode):
         gpu = mode.cache.getData(self, key=self._GPU_CACHE_KEY)
         if gpu is None or getattr(gpu, 'slot', None) is None or not gpu.drawn:
             return False
-        from OpenGLContext.multiview.strategy import drawn_primitive
         self._apply_draw_state(mode)
         sp.set_skinning(None)
         sp.set_vertex_color(self.colors is not None)
@@ -1440,7 +1440,6 @@ class PBRMesh(x3d.X3DGeometryNode):
         pass restores the GL defaults once at the end via :meth:`reset_draw_state`,
         so no CW winding or disabled-cull state leaks past the geometry loop.
         """
-        from OpenGLContext.passes.instancing import set_cull_state
         set_cull_state(mode, self._wants_cull(mode),
                        self._front_face(getattr(mode, 'matrix', None),
                                         bool(getattr(mode, 'mirroredDraw', False))))
@@ -1453,7 +1452,6 @@ class PBRMesh(x3d.X3DGeometryNode):
         culling never leaks into the next pass/frame. Idempotent and safe to call
         even if no PBR mesh drew.
         """
-        from OpenGLContext.passes.instancing import reset_cull_state
         reset_cull_state(mode)
 
     def _front_face(self, mv: Any, mirrored: bool = False) -> FrontFace:
@@ -1461,7 +1459,6 @@ class PBRMesh(x3d.X3DGeometryNode):
 
         See :func:`OpenGLContext.scenegraph.winding.front_face`.
         """
-        from OpenGLContext.scenegraph.winding import front_face
         return front_face(True, mv, mirrored)
 
     def sortKey(self, mode: Any, matrix: Any) -> tuple[Any, ...]:

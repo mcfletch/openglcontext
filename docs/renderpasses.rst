@@ -796,6 +796,11 @@ Where an answer is asked of every shape of a frame, it is asked once for each ap
 answers whether an appearance names a blend or depth mode) or once for each record (the draw order asks each record its
 program once). ``tests/unit/test_frame_cost_order.py`` counts both.
 
+No ``import`` statement runs for each shape. A program that imports PySide6 has every ``import`` statement answered by
+Python code of PySide6's, 5 calls for each, so a statement in a function a shape runs adds that to every shape of a
+frame; the modules the shape's draw path uses are imported where the module is. The calls of the import machinery are
+left out of the counts above, and ``test_a_shape_runs_no_import_statement_in_a_frame`` counts the statements.
+
 .. _temporal-visibility:
 
 Temporal Visibility

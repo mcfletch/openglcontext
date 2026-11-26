@@ -3,13 +3,15 @@
 A frame of hundreds of shapes pays its Python for each of them, so what a shape costs is held to a
 number of calls, which is the same on every machine where a time is not. The number is the difference
 between a frame of 160 shapes and one of 40, over the 120 shapes between them: the fixed cost of the
-frame, the shadows and the overlay, cancels.
+frame, the shadows and the overlay, cancels. Calls made by the import machinery are not counted: PySide6
+answers each ``import`` statement with Python of its own, in a process that has imported it.
 
 Three kinds of frame are held: a camera that stays where it was, one that has moved since the frame
 before (the walk, the order and the records are made again), and one whose shapes are drawn through
 ``Shape.Render`` for want of a record. A grid or a particle emitter in the scene, which have no appearance and no
 geometry, add nothing to the shapes' cost.
 """
+import builtins
 import sys
 
 import pytest
@@ -32,6 +34,10 @@ STILL_BUDGET = 29
 MOVING_BUDGET = 37
 RENDER_BUDGET = 62
 
+#: Where the import machinery runs Python: importlib's own frames, and PySide6's hook on ``import``
+#: that every program holding it has. The calls made there are the machine's, not the frame's.
+IMPORT_SYSTEM = ('<frozen importlib', 'shibokensupport')
+
 
 @pytest.fixture
 def core():
@@ -52,16 +58,21 @@ def _grid():
 
 
 def _emitter():
-    return [ParticleEmitter(rate=50.0, lifetime=2.0, speed=1.0, size=0.05)]
+    """An emitter that released its particles when it started and emits no more
+
+    A frame makes particles in Python where the time since the frame before is long enough for one, so an
+    emitter with a rate adds the calls of an emission to one of the two frames a count is the difference of.
+    """
+    return [ParticleEmitter(rate=0.0, burst=40, lifetime=30.0, speed=1.0, size=0.05)]
 
 
 def _calls_in_a_frame(count, extra=None, moving=False, records=True):
     """The Python function calls of one frame of ``count`` shapes"""
     calls = 0
 
-    def counting(_frame, event, _argument):
+    def counting(frame, event, _argument):
         nonlocal calls
-        if event == 'call':
+        if event == 'call' and not frame.f_code.co_filename.startswith(IMPORT_SYSTEM):
             calls += 1
 
     environment = {**ENVIRONMENT, 'OPENGLCONTEXT_SHAPE_RECORDS': '1' if records else '0'}
@@ -79,6 +90,30 @@ def _calls_in_a_frame(count, extra=None, moving=False, records=True):
             sys.setprofile(None)
         assert renderpass.FLAT.stats.opaque >= count - 8
         return calls, renderpass.FLAT.stats.opaque
+
+
+def _imports_in_a_frame(count, monkeypatch, extra=None, moving=False, records=True):
+    """The ``import`` statements one frame of ``count`` shapes runs"""
+    imports = 0
+    real_import = builtins.__import__
+
+    def counting(*arguments, **named):
+        nonlocal imports
+        imports += 1
+        return real_import(*arguments, **named)
+
+    environment = {**ENVIRONMENT, 'OPENGLCONTEXT_SHAPE_RECORDS': '1' if records else '0'}
+    with scene_context(_scene(count, extra), size=(96, 96), environment=environment, shadows=False) as context:
+        for step in range(5):
+            if moving:
+                context.platform.setPosition((0.01 * step, 0.0, 4.0))
+            context.OnDraw(force=1)
+        if moving:
+            context.platform.setPosition((0.07, 0.0, 4.0))
+        with monkeypatch.context() as patch:
+            patch.setattr(builtins, '__import__', counting)
+            context.OnDraw(force=1)
+    return imports
 
 
 def _per_shape(**kind):
@@ -101,3 +136,15 @@ def test_a_shape_adds_few_python_calls_to_a_frame_the_camera_moved_in(core, extr
 
 def test_a_shape_drawn_through_shape_render_adds_few_python_calls_to_a_frame(core):
     assert _per_shape(records=False) <= RENDER_BUDGET
+
+
+@pytest.mark.parametrize('kind', [{}, {'moving': True}, {'records': False}], ids=['still', 'moved', 'Shape.Render'])
+def test_a_shape_runs_no_import_statement_in_a_frame(core, monkeypatch, kind):
+    """A program that imports PySide6 has every ``import`` statement answered by Python code of PySide6's.
+
+    An ``import`` in a function a shape runs costs 5 Python calls there, so each shape would add one
+    for each such statement. A frame of the shapes the camera moved past makes a few shapes' records
+    again, and those answer some imports, which are not one a shape.
+    """
+    few, many = _imports_in_a_frame(40, monkeypatch, **kind), _imports_in_a_frame(160, monkeypatch, **kind)
+    assert (many - few) / 120 < 0.5

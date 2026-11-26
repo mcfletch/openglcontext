@@ -347,6 +347,25 @@ time one more object adds. That check is marked ``performance`` as well as
 <https://github.com/mcfletch/openglcontext/blob/main/plans/PER-OBJECT-FRAME-COST.md>`__
 for the measurements.
 
+``tests/unit/test_python_calls_per_shape.py`` counts the Python function calls one more shape adds to a frame (still
+camera, moved camera, drawn through ``Shape.Render``) and holds each to a budget. Three rules keep the count the same
+on every machine and in every order of tests:
+
+- Calls made by the import machinery are not counted. Once a process has imported PySide6, every ``import`` statement
+  runs 5 calls of PySide6's own, so a test that ran a Qt test first would add them to the frames. A second test counts
+  the ``import`` statements a shape runs, which is none.
+- A particle emitter in the scene has no rate. An emitter with a rate emits where the time since the last frame is long
+  enough for a particle, and the calls of an emission land in one of the two frames the count is the difference of.
+- A function a shape runs imports at the top of its module. A statement inside the function is a count of calls of its
+  own in a program that holds PySide6.
+
+A suite run reads the checkout as it goes: a shader is read when its program is built, a module that nothing imported
+at collection is imported when a test first needs it, and a test that inspects source reads the file's lines against
+the code that was loaded. Files edited while a run is in progress give a run of old and new together, and its failures
+(pictures of a scene that differ between GL and WebGPU, ``inspect.getsource`` answering another function's lines)
+are not in the code at either revision. Run the suite from a checkout no one is editing: a ``git worktree`` of the
+commit, with ``PYTHONPATH`` set to it so that the editable install does not import the main checkout.
+
 Continuous integration
 ~~~~~~~~~~~~~~~~~~~~~~
 
