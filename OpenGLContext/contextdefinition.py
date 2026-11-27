@@ -513,6 +513,10 @@ class ContextDefinition( node.Node ):
     #: (env: OPENGLCONTEXT_AO_RADIUS).
     ambientOcclusionRadius = field.newField( "ambientOcclusionRadius", "SFFloat", 1,
                                              lambda: max(0.05, renderoptions.env_number('OPENGLCONTEXT_AO_RADIUS', 0.6)))
+    #: Diffuse bounce light gathered from what is on screen, in place of part of the environment's (env:
+    #: OPENGLCONTEXT_SSGI). See docs/lighting-pipeline.rst.
+    screenSpaceGI = field.newField( "screenSpaceGI", "SFBool", 1,
+                                    lambda: renderoptions.env_flag('OPENGLCONTEXT_SSGI', False))
     #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
     #: (env: OPENGLCONTEXT_SSR).
     screenSpaceReflections = field.newField( "screenSpaceReflections", "SFBool", 1,
@@ -663,6 +667,7 @@ class ContextDefinition( node.Node ):
                              'options': renderoptions.CHOICES['ambientOcclusion'],
                              'optionLabels': renderoptions.LABELS['ambientOcclusion']},
         'ambientOcclusionRadius': {'label': 'Occlusion radius', 'minimum': 0.05, 'maximum': 5.0, 'step': 0.05},
+        'screenSpaceGI': {'label': 'Screen-space bounce light'},
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'probeGrid': {'label': 'Light-probe grid'},
@@ -699,7 +704,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'dynamicResolution', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceGI', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

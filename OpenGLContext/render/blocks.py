@@ -11,7 +11,7 @@ from __future__ import annotations
 from OpenGLContext.render.device import UniformField, UniformStruct, UniformType
 from OpenGLContext.render.uniforms import LOCAL_BINDINGS, BlockRegistry
 
-__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'TAA', 'AO', 'HIZ', 'SSR', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
+__all__ = ['MATERIAL', 'MAX_INSTANCE_MATERIALS', 'MATERIAL_WORDS', 'VIEW_BINDING', 'view_block_registry', 'SKELETON', 'CULL', 'PARTICLE', 'BACKDROP', 'FACES', 'SPLAT', 'GROUND', 'LIGHTS', 'MAX_LIGHTS', 'IBL', 'ROUTE', 'VEG', 'OIT_COMPOSE', 'BLOOM', 'TAA', 'AO', 'HIZ', 'SSR', 'SSGI', 'CLIP', 'DISPLAY', 'FOG', 'MAX_CLIP_PLANES', 'OVERLAY', 'PASS', 'REGISTRY', 'SKY']
 
 #: Binding 1 is the material block and 2 the multiview table, which their passes bind and
 #: declare in GLSL; binding 0 is not used.  The blocks below from 3 up are shared: every program
@@ -134,6 +134,15 @@ SSR = REGISTRY.define('SsrBlock', LOCAL_BINDINGS, [
     UniformField('params', UniformType.VEC4),
     UniformField('sizes', UniformType.VEC4),
     UniformField('history', UniformType.VEC4),
+])
+
+#: ``passes/screenspacegi.py``: the search, the filter and the correction of one frame.
+SSGI = REGISTRY.define('SsgiBlock', LOCAL_BINDINGS, [
+    UniformField('invProjection', UniformType.MAT4),
+    UniformField('eyeToPrevious', UniformType.MAT4),
+    UniformField('params', UniformType.VEC4),
+    UniformField('sizes', UniformType.VEC4),
+    UniformField('projection', UniformType.VEC4),
 ])
 
 #: ``passes/oit.py``: where the view's lower left corner is in the window.

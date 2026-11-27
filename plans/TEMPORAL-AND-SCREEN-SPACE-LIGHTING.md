@@ -123,7 +123,11 @@ Differences from the design above, and what is open:
 - WebGPU runs `taa` and `taau` and draws the screen-space options as off ("WebGPU parity" below). The GL passes
   refuse bloom, the resolve and the screen-space passes where the context cannot render to RGBA16F
   (`float_render_target`), and the screen-space passes where it has fewer than 8 draw buffers or colour attachments.
-- Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
+- Phase 11 (SSGI) is built: `passes/screenspacegi.py` with `ssgi_trace`, `ssgi_resolve` and `ssgi_apply`, and the frame's
+  previous picture in the shared `FrameHistory`. Attachment 1 of the G-buffer holds the diffuse colour while it is written.
+  The estimate is qualitative: a gather over what is on screen, coverage a few per cent where a wall is a metre away, so a
+  floor beside a glowing wall gains about a third of the red a lightmap gives it (`test_screen_space_gi_frame.py`). Its cost
+  was not measured.
 - Lightmaps (phase 9) are built; see "Lightmap track" below.
 
 ## Lightmap track (phase 9, branch `lightmaps`, 2026-11-27)
@@ -226,7 +230,7 @@ change to the lightmap format.
 | 8 Probe grid content in the editor | Not done: the bake commands and 3D Tiles output live in `openglcontext-editor`, which this plan did not touch. The engine functions they call exist (`bake_probe_grid`, `probegridfile`). |
 | 9 Lightmaps | Done (the Lightmap track). |
 | 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
-| 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
+| 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; its cost was not measured. |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
 

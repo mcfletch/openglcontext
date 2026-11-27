@@ -28,6 +28,9 @@ from OpenGLContext.passes import gbuffer as gbuffer_module
 from OpenGLContext.passes.gbuffer import DRAW_BUFFERS as GBUFFER_DRAW_BUFFERS
 from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
 from OpenGLContext.passes.motionhistory import MotionHistory
+from OpenGLContext.passes.framehistory import FrameHistory
+from OpenGLContext.passes.screenspacegi import DEFAULT_RADIUS as gi_radius
+from OpenGLContext.passes.screenspacegi import ScreenSpaceGI
 from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render import lodbias
@@ -121,6 +124,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _ambient_occlusion: Optional[AmbientOcclusion] = None
     #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
     _reflections: Optional[ScreenSpaceReflections] = None
+    #: Bounce light (``screenSpaceGI``), and the frame before, which it and the reflections shade with.
+    _bounce: Optional[ScreenSpaceGI] = None
+    _frame_history: Optional[FrameHistory] = None
     #: Where the shapes and the camera were a frame ago, for the motion the G-buffer holds.
     _motion: Optional[MotionHistory] = None
     _motion_keys = 0
@@ -162,6 +168,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_temporal')
         let_go(self, '_ambient_occlusion')
         let_go(self, '_reflections')
+        let_go(self, '_bounce')
+        let_go(self, '_frame_history')
         let_go(self, '_temporal_timer')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
@@ -835,7 +843,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def screenSpaceWanted(self) -> bool:
         """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
         wanted = (renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
-                  or renderoptions.flag(self, 'screenSpaceReflections', False))
+                  or renderoptions.flag(self, 'screenSpaceReflections', False)
+                  or renderoptions.flag(self, 'screenSpaceGI', False))
         if not (wanted and hasattr(self._litProgram(), 'set_gbuffer')):
             return False
         from OpenGLContext.render.capabilities import RenderCapabilities
@@ -887,27 +896,38 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         number = self._screen_space_frames
         self._screen_space_frames += 1
         probe_specular = None
+        probe_diffuse = None
         corrected = None
+        if self._frame_history is None:
+            self._frame_history = FrameHistory()
         if renderoptions.flag(self, 'screenSpaceReflections', False):
             if self._reflections is None:
-                self._reflections = ScreenSpaceReflections()
+                self._reflections = ScreenSpaceReflections(self._frame_history)
             corrected, probe_specular = self._reflections.apply(
                 scene, depth, buffers, projection, frames[0].modelView, frames[0].modelproj,
                 float(renderoptions.number(self, 'ssrMaxRoughness', 0.6)), frame=number)
+            scene = corrected
+        if renderoptions.flag(self, 'screenSpaceGI', False):
+            if self._bounce is None:
+                self._bounce = ScreenSpaceGI(self._frame_history)
+            corrected, probe_diffuse = self._bounce.apply(
+                scene, depth, buffers, projection, frames[0].modelView,
+                gi_radius, number)
             scene = corrected
         if renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off':
             if self._ambient_occlusion is None:
                 self._ambient_occlusion = AmbientOcclusion()
             radius = float(renderoptions.number(self, 'ambientOcclusionRadius', 0.6))
             corrected = self._ambient_occlusion.apply(
-                scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular)
+                scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular,
+                ambient_diffuse=probe_diffuse)
         return corrected
 
     def rememberFrame(self, shown: Any) -> None:
         """Keep the finished colour of the frame for the reflections of the next."""
         frames: Sequence[Any] = getattr(self, 'viewFrames', None) or ()
-        if self._reflections is not None and len(frames) == 1 and shown is not None:
-            self._reflections.remember(shown, frames[0].modelproj)
+        if self._frame_history is not None and len(frames) == 1 and shown is not None:
+            self._frame_history.remember(shown, frames[0].modelproj)
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
@@ -1034,7 +1054,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                         buffers.surface if buffers is not None else None)
                 if source is None:
                     source = corrected
-                if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):
+                if self._gbuffer_active and (renderoptions.flag(self, 'screenSpaceReflections', False)
+                                             or renderoptions.flag(self, 'screenSpaceGI', False)):
                     self._screenSpaceGuard().run(
                         self.rememberFrame, source if source is not None else pass_.scene_texture)
                 self._bloomGuard().run(

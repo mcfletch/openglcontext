@@ -15,6 +15,7 @@ FIELDS = {
     'ambientOcclusion': ('OPENGLCONTEXT_AO', 'off'),
     'ambientOcclusionRadius': ('OPENGLCONTEXT_AO_RADIUS', 0.6),
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', False),
+    'screenSpaceGI': ('OPENGLCONTEXT_SSGI', False),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6),
 }
 

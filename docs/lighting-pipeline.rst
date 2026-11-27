@@ -317,6 +317,29 @@ window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetatio
 into the same target; their measures in pixels are in scene pixels at ``renderScale`` below 1. See
 :ref:`webgpu-temporal` for the pass.
 
+.. _screen-space-gi:
+
+Screen-space bounce light
+-------------------------
+
+``screenSpaceGI`` (environment ``OPENGLCONTEXT_SSGI``) lets a surface take diffuse light from the coloured surfaces it
+sees on the screen: a pale floor beside a red wall picks up red. It reads the G-buffer and the colour of the frame
+before, as the reflections do.
+
+- At half resolution, two screen-space slices through each pixel are searched as ambient occlusion's are (eight steps
+  each way). A sample above the horizon found so far is a surface the pixel sees. It lends the colour it had a frame
+  ago, weighted by its cosines with the two normals and by its distance within 2 m.
+- The estimate is the mean colour seen, and the coverage: the share of the search's weight that found a surface. The
+  estimates are filtered with their coverage and blended with the frame before.
+- Where they cover a pixel, they replace that share of its image-based diffuse light, by the colour seen times the
+  surface's diffuse colour. The rest of the environment's light stays, and ambient occlusion scales it when that is on.
+- The estimate is a gather over what is on screen and not an integral over the hemisphere, so the light it adds is
+  smaller than a lightmap's or a ray tracer's for the same room.
+
+Limits: the first frame and a frame after a resize gather nothing; only what is on screen lends light; a surface that
+moves lends its colour from where it was a frame ago; and the same limits on what writes the G-buffer apply as for
+ambient occlusion. While the G-buffer is written, its attachment 1 holds the diffuse colour in place of object ids.
+
 .. _lighting-lab:
 
 Demo
@@ -359,6 +382,9 @@ The environment variables and their defaults are in :doc:`environment`.
    * - ``ambientOcclusionRadius``
      - 0.6
      - How far an occluder reaches, in metres.
+   * - ``screenSpaceGI``
+     - off
+     - Diffuse bounce light gathered from what is on screen.
    * - ``screenSpaceReflections``
      - off
      - Reflections traced in the depth buffer.

@@ -1627,6 +1627,8 @@ void shadeFragment() {
     fragColor = vec4(color, alpha);
     fragObjectId = encodeObjectId(effectiveObjectId());
 #if PBR_GBUFFER
+    // Picking uses the region render while the G-buffer is written, so attachment 1 carries the diffuse colour.
+    fragObjectId = vec4(albedo * (1.0 - metallic), 1.0);
     gNormal = vec4(encodeNormalOctahedral(N), 0.0, 1.0);
 #if PBR_PLANAR_REFLECTION
     float surfaceClass = hasPlanarReflection ? 5.0 : 1.0;

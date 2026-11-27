@@ -2,12 +2,13 @@
 
 Three passes read it between the lit pass and the temporal resolve: ambient occlusion, screen-space
 reflections and global illumination. The lit pass (``pbr.frag`` compiled with ``PBR_GBUFFER``)
-writes it as it shades, in extra colour attachments of the scene target beside the colour and the object
-id (attachment 1, which the picking and weighted-blended transparency outputs use):
+writes it as it shades, in extra colour attachments of the scene target beside the colour (attachment 1 is
+the object id of a frame that is not writing it, which the picking and weighted-blended transparency outputs use):
 
 =====  =========  ====================================================================
 index  format     holds
 =====  =========  ====================================================================
+1      RGBA8      the diffuse colour: the base colour less the metal share
 2      RG16F      the view-space shading normal, octahedral (``passes/normalcoding.py``)
 3      RGBA8      roughness, metallic, surface class / 255, base colour luminance
 4      RGBA16F    the image-based diffuse light the surface reflects, before occlusion
@@ -40,7 +41,7 @@ from OpenGLContext.render.device import (
 from OpenGLContext.render.resources import TextureObject
 from OpenGLContext.render.state import ColorMask, StateCache
 
-__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
+__all__ = ['DRAW_BUFFERS', 'OBJECT_ID', 'DIFFUSE_COLOUR', 'NORMAL', 'SURFACE', 'AMBIENT_DIFFUSE', 'AMBIENT_SPECULAR', 'SPECULAR_WEIGHT', 'MOTION', 'LIGHT_ATTACHMENTS',
            'SURFACE_NONE', 'SURFACE_OPAQUE', 'SURFACE_REFLECTOR', 'GBufferTextures', 'set_writing',
            'decode_surface', 'decode_normal']
 
@@ -49,6 +50,9 @@ DRAW_BUFFERS = 8
 
 #: Colour attachment indices of the scene target. Attachment 1 carries object ids where a draw writes them.
 OBJECT_ID = 1
+#: Attachment 1 holds the diffuse colour (base colour less the metal share) of an opaque PBR draw while the G-buffer is
+#: written: picking uses the region render path then, so no draw writes an object id.
+DIFFUSE_COLOUR = 1
 NORMAL = 2
 SURFACE = 3
 AMBIENT_DIFFUSE = 4
@@ -78,7 +82,7 @@ class GBufferTextures:
     """The textures behind attachments 1 to 7 of a scene target of one size."""
 
     size: tuple[int, int]
-    object_id: TextureObject
+    diffuse_colour: TextureObject
     normal: TextureObject
     surface: TextureObject
     ambient_diffuse: TextureObject
@@ -102,7 +106,7 @@ class GBufferTextures:
     @property
     def attachments(self) -> list[TextureObject]:
         """The textures in attachment order, from attachment 1."""
-        return [self.object_id, self.normal, self.surface, self.ambient_diffuse, self.ambient_specular,
+        return [self.diffuse_colour, self.normal, self.surface, self.ambient_diffuse, self.ambient_specular,
                 self.specular_weight, self.motion]
 
     @staticmethod

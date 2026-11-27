@@ -25,7 +25,7 @@ SIZE = (160, 120)
 def env(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_INSTANCE_MIN='999',
              OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1', OPENGLCONTEXT_AO='gtao',
-             OPENGLCONTEXT_SSR='1', OPENGLCONTEXT_TAA='taa')
+             OPENGLCONTEXT_SSR='1', OPENGLCONTEXT_SSGI='1', OPENGLCONTEXT_TAA='taa')
     return monkeypatch
 
 
@@ -73,6 +73,16 @@ def _names(pass_):
             add('program', getattr(occlusion, attribute))
         for attribute in ('_occlusion', '_corrected'):
             add('texture', getattr(occlusion, attribute))
+    bounce = pass_._bounce    # noqa: SLF001 as above
+    if bounce is not None:
+        for program in bounce._programs.values():    # noqa: SLF001 as above
+            add('program', program)
+        for texture in bounce._textures.values():    # noqa: SLF001 as above
+            add('texture', texture)
+    history = pass_._frame_history    # noqa: SLF001 as above
+    if history is not None and history._texture is not None:    # noqa: SLF001 as above
+        add('texture', history._texture)    # noqa: SLF001 as above
+        add('program', history._program)    # noqa: SLF001 as above
     reflections = pass_._reflections    # noqa: SLF001 as above
     if reflections is not None:
         for program in reflections._programs.values():    # noqa: SLF001 as above
