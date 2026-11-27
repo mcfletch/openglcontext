@@ -15,7 +15,10 @@ a file of coefficients and ``visibility`` a file of distance records
 (:mod:`OpenGLContext.loaders.probegridfile`), a ``data:`` URL where the document carries its own. Both
 are read in the background, relative to the document, and a grid with no irradiance yet lights nothing.
 ``bias`` is the distance in metres a surface is moved along its normal before its lookup, which keeps a
-surface from reading the probes behind it; ``intensity`` scales the light. Where a zone with a probe of
+surface from reading the probes behind it; ``intensity`` scales the light. ``probesPerFrame`` above 0 has that
+many probes captured again each frame, the ones nearest the camera and the lights first, so the grid follows a
+world that changes (see :mod:`OpenGLContext.passes.probegridbake`); each frame is then drawn, since a capture
+is waiting. Where a zone with a probe of
 its own covers a surface, the zone's capture lights it and the grid lights what the zone leaves.
 
 The node is in the engine's ``OpenGLContext`` component, so X3D documents of every encoding name it. The
@@ -26,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import numpy as np
 from vrml import field, fieldtypes, node, protofunctions
@@ -81,6 +84,7 @@ class LightProbeGrid(nodetypes.Children, node.Node):
     bias = field.newField('bias', 'SFFloat', 1, probegrid.DEFAULT_BIAS)
     intensity = field.newField('intensity', 'SFFloat', 1, 1.0)
     interpolation = field.newField('interpolation', 'SFString', 1, 'TRILINEAR')
+    probesPerFrame = field.newField('probesPerFrame', 'SFInt32', 1, 0)
     enabled = field.newField('enabled', 'SFBool', 1, True)
 
     def __init__(self, **named: Any) -> None:
@@ -172,7 +176,8 @@ class LightProbeGrid(nodetypes.Children, node.Node):
     def set_probes(self, coefficients: Optional[np.ndarray], tiles: Optional[np.ndarray] = None) -> None:
         """Hold ``coefficients`` ``(count, 9, 3)`` and ``tiles`` ``(count, 8, 8, 2)`` as the probes' data.
 
-        ``count`` is the number of probes in :attr:`layout`; ``tiles`` None keeps no visibility records.
+        ``count`` is the number of probes in :attr:`layout`; ``tiles`` None keeps no visibility records. The node
+        holds copies of the arrays.
         ``ValueError`` where a shape is not that. A grid baked in memory is set this way; :meth:`embed` writes it
         into the url fields for a document to carry.
         """
@@ -184,7 +189,7 @@ class LightProbeGrid(nodetypes.Children, node.Node):
             if array is None:
                 found.append(None)
                 continue
-            values = np.ascontiguousarray(array, dtype='f4')
+            values = np.array(array, dtype='f4', order='C')     # a copy: update_probes writes into what the node holds
             if values.shape != shape:
                 raise ValueError('%s of %d probes are shaped %r, not %r' % (name, count, shape, values.shape))
             found.append(values)
@@ -193,7 +198,7 @@ class LightProbeGrid(nodetypes.Children, node.Node):
                                   (('irradiance', found[0]), ('visibility', found[1])) if array is not None}
         self._bump()
 
-    def update_probes(self, indices: Sequence[int], coefficients: np.ndarray,
+    def update_probes(self, indices: Union[Sequence[int], np.ndarray], coefficients: np.ndarray,
                       tiles: Optional[np.ndarray] = None) -> None:
         """Replace the data of the probes ``indices``, as a runtime update does a few probes a frame.
 

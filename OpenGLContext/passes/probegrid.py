@@ -37,9 +37,9 @@ from OpenGLContext.scenegraph import imagebasedlight
 __all__ = [
     'BAND_FACTORS', 'DEFAULT_BIAS', 'DC_SCALE', 'MODES', 'TILE', 'TILE_INTERIOR',
     'ProbeLayout', 'ProbeSchedule',
-    'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
-    'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume', 'texel_solid_angles',
-    'visibility_atlas', 'visibility_lookup', 'visibility_tile',
+    'bake_capture', 'chebyshev_visibility', 'cube_directions', 'evaluate', 'irradiance_coefficients', 'project_cube',
+    'depth_to_distance', 'project_visibility', 'sample_irradiance', 'sh_basis', 'sh_volume',
+    'texel_solid_angles', 'visibility_atlas', 'visibility_lookup', 'visibility_tile',
 ]
 
 #: Texels on a side of a probe's visibility tile, the one-texel border included.
@@ -390,6 +390,41 @@ def sample_irradiance(layout: ProbeLayout, coefficients: np.ndarray, visibility:
         total += weights[:, k:k + 1] * evaluate(stored[indices[:, k]], n)
     answer: np.ndarray = total / weights.sum(axis=1, keepdims=True)
     return answer
+
+
+def depth_to_distance(depths: np.ndarray, near: float, far: float, cap: Optional[float] = None) -> np.ndarray:
+    """Distances along each texel's ray from the 0 to 1 window depths of a 90 degree capture, ``(6, N, N)``.
+
+    ``near`` and ``far`` are the planes the capture's perspective projection was made with. The depth
+    along the view is turned into the distance by the length of the texel's ray through a unit square at
+    that depth. A texel nothing was drawn at (depth 1) and any distance beyond ``cap`` are ``cap``.
+    """
+    d = np.asarray(depths, dtype='d')
+    size = d.shape[-1]
+    ndc = 2.0 * d - 1.0
+    along_view = 2.0 * far * near / ((far + near) - ndc * (far - near))
+    t = (np.arange(size) + 0.5) / size * 2.0 - 1.0
+    u, v = np.meshgrid(t, t)
+    distance = along_view * np.sqrt(1.0 + u * u + v * v)
+    if cap is not None:
+        distance = np.where(d >= 1.0, float(cap), np.minimum(distance, float(cap)))
+    return np.asarray(distance)
+
+
+def bake_capture(radiance: np.ndarray, distances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """One probe from a capture: ``(coefficients (9, 3), tile (8, 8, 2))``.
+
+    ``radiance`` is the cube's ``(6, N, N, 3)`` linear radiance and ``distances`` the ``(6, N, N)`` distance to what
+    each texel shows. The coefficients are what :func:`evaluate` reads and the tile what
+    :func:`visibility_lookup` reads.
+    """
+    colours = np.asarray(radiance, dtype='d')
+    metres = np.asarray(distances, dtype='d')
+    if colours.shape[:3] != metres.shape:
+        raise ValueError('a capture has radiance of shape (6, N, N, 3) and distances of shape (6, N, N), not %r and %r'
+                         % (colours.shape, metres.shape))
+    return (irradiance_coefficients(project_cube(colours)),
+            visibility_tile(project_visibility(metres)))
 
 
 def sh_volume(layout: ProbeLayout, coefficients: np.ndarray) -> np.ndarray:

@@ -9,12 +9,13 @@ as a 3D texture, the visibility records as a 2D atlas) and writes only the probe
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
 from OpenGLContext import renderoptions
-from OpenGLContext.passes import probegrid
+from OpenGLContext.passes import probegrid, probegridbake
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.render import resources
 from OpenGLContext.render.capabilities import RenderCapabilities
@@ -27,7 +28,8 @@ from OpenGLContext.scenegraph import lightprobegrid
 
 log = logging.getLogger(__name__)
 
-__all__ = ['PROBE_GRID_UNITS', 'GridFrame', 'ProbeGridMixin', 'ProbeGridTextures', 'frame_grid', 'units_available']
+__all__ = ['PROBE_GRID_UNITS', 'GridFrame', 'ProbeGridMixin', 'ProbeGridTextures', 'frame_grid', 'units_available',
+           'world_positions']
 
 #: The texture units the coefficient volume and the visibility atlas are read from: past the units
 #: the other optional parts of the lit program take (fog depths 36, volume scatter 37).
@@ -62,6 +64,15 @@ class GridFrame(NamedTuple):
 
 def _triple(values: Any) -> tuple[float, float, float]:
     return (float(values[0]), float(values[1]), float(values[2]))
+
+
+def world_positions(grid: lightprobegrid.LightProbeGrid, matrix: Optional[np.ndarray] = None) -> np.ndarray:
+    """The probes' places in the world, ``(count, 3)``: the layout's moved as :func:`frame_grid` moves the box."""
+    layout = grid.layout
+    shift = np.zeros(3)
+    if matrix is not None:
+        shift = (np.append(layout.center, 1.0) @ np.asarray(matrix, dtype='d'))[:3] - layout.center
+    return np.asarray(layout.positions() + shift)
 
 
 def frame_grid(grid: lightprobegrid.LightProbeGrid, matrix: Optional[np.ndarray] = None) -> GridFrame:
@@ -181,6 +192,9 @@ class ProbeGridMixin(PassResources):
     #: What the pass the mixin is part of provides: the scene's paths by node class, and the lit program.
     paths: Any
     shader_program: Any
+    _frameCamera: Any
+    requestMirrorProbe: Any
+    _askForFrame: Any
     _probeGridTextures: Optional[ProbeGridTextures] = None
     #: Whether the frame has a grid the program is told about: the lit program parts a frame needs.
     _probeGridActive = False
@@ -195,16 +209,94 @@ class ProbeGridMixin(PassResources):
 
         None where the context's ``probeGrid`` option is off.
         """
-        if not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
+        paths = self.paths.get(lightprobegrid.LightProbeGrid)
+        if not paths or not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
             return None
-        return lightprobegrid.bound_grid(self.paths.get(lightprobegrid.LightProbeGrid, ()))
+        return lightprobegrid.bound_grid(paths)
+
+    #: Each recaptured grid's updater and the captures it is waiting for.
+    _probeUpdaters: Optional[dict[Any, tuple[probegridbake.ProbeUpdater, list[tuple[int, Any]]]]] = None
+    #: The most captures a frame serves for the grids it keeps fresh.
+    _probeGridLimit = 1
+
+    def probeGridCaptureLimit(self) -> int:
+        """How many probe captures a frame may serve: one, or as many as a recaptured grid asks for a frame."""
+        return self._probeGridLimit
+
+    def updateProbeGrids(self, frames: Sequence[Any]) -> None:
+        """Take the captures of last frame into the grids that are kept fresh, and ask for this frame's.
+
+        A grid with ``probesPerFrame`` above 0 has that many probes captured a frame, nearest to the camera
+        and the scene's point and spot lights first. The captures are served by this frame's
+        :meth:`~OpenGLContext.passes.zonepass.ZonesMixin.renderZoneProbes`, so a probe is lit as the
+        frame before this one left the grid; asking again for the next frame keeps the draw going.
+        """
+        found = self.recapturedGrids()
+        updaters = self._probeUpdaters
+        if not found and not updaters:
+            return
+        if updaters is None:
+            updaters = self._probeUpdaters = {}
+        for stale in [node for node in updaters if node not in {entry[1] for entry in found}]:
+            del updaters[stale]
+        self._probeGridLimit = 1
+        camera = self._frameCamera(frames)
+        if camera is None:
+            return
+        lights = self.lightPositions()
+        for path, node in found:
+            per_frame = int(node.probesPerFrame)
+            positions = world_positions(node, path.transformMatrix())
+            held = updaters.get(node)
+            if held is None or not held[0].matches(node, per_frame, positions):
+                held = updaters[node] = (probegridbake.ProbeUpdater(node, per_frame, positions), [])
+            updater, waiting = held
+            for index, request in [entry for entry in waiting if entry[1].settled]:
+                waiting.remove((index, request))
+                if request.faces is not None and request.depth is not None:
+                    coefficients, tile = probegrid.bake_capture(
+                        request.faces, probegrid.depth_to_distance(
+                            request.depth.stacked(), request.depth.near, request.depth.far,
+                            probegridbake.capture_distance(node)))
+                    updater.arrived(index, coefficients, tile)
+            if updater.commit():
+                self._askForFrame()
+            if not waiting:
+                for index in updater.wanted(camera, lights):
+                    point = positions[index]
+                    waiting.append((index, self.requestMirrorProbe(point, probegridbake.SIZE, depth=True)))
+                self._probeGridLimit = max(self._probeGridLimit, per_frame)
+                self._askForFrame()
+
+    def recapturedGrids(self) -> list[tuple[Any, lightprobegrid.LightProbeGrid]]:
+        """The ``(path, node)`` of each grid kept fresh by captures: ``probesPerFrame`` above 0, with the option on."""
+        paths = self.paths.get(lightprobegrid.LightProbeGrid)
+        if not paths or not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
+            return []
+        return [(path, path[-1]) for path in paths
+                if not getattr(path, 'broken', False) and path[-1].enabled and int(path[-1].probesPerFrame) > 0]
+
+    def lightPositions(self) -> list[Any]:
+        """Where the scene's point and spot lights are in the world, for the probes nearest them to be captured first."""
+        from OpenGLContext.scenegraph.light import PointLight, SpotLight
+        found = []
+        for kind in (PointLight, SpotLight):
+            for path in self.paths.get(kind, ()):
+                if getattr(path, 'broken', False):
+                    continue
+                location = getattr(path[-1], 'location', None)
+                if location is not None:
+                    found.append((np.append(np.asarray(location, dtype='d')[:3], 1.0) @ np.asarray(path.transformMatrix(), dtype='d'))[:3])
+        return found
 
     def setupProbeGrid(self) -> None:
         """Choose the frame's grid, put its textures on their units and tell the lit program about it."""
         apply = getattr(self.shader_program, 'set_probe_grid', None)
         if apply is None:
             return
-        found = self.currentProbeGrid() if units_available() else None
+        found = self.currentProbeGrid()
+        if found is not None and not units_available():
+            found = None
         textures = self._probeGridTextures
         if found is not None:
             if textures is None:

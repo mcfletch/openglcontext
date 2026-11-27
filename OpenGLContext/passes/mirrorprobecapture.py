@@ -55,8 +55,12 @@ class ProbeRequest:
 
     centre: Point
     size: int = SIZE
+    #: Whether the depth of each face is read back as well (:class:`~OpenGLContext.passes.zoneprobes.DepthCapture`).
+    wants_depth: bool = False
     #: The ``(6, size, size, 3)`` faces once drawn, else None.
     faces: Optional[np.ndarray] = None
+    #: The depth of the faces once drawn, where :attr:`wants_depth`.
+    depth: Optional[Any] = None
     #: Whether drawing it raised, which :func:`serve` logged.
     failed: bool = False
 
@@ -66,30 +70,28 @@ class ProbeRequest:
         return self.faces is not None or self.failed
 
 
-def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighting: Any) -> None:
-    """Capture the first request of ``requests`` that has no answer, with ``flat``'s frame of ``frames`` as its template.
+def serve(flat: Any, requests: list[ProbeRequest], frames: Sequence[Any], lighting: Any, limit: int = 1) -> None:
+    """Capture the first ``limit`` requests of ``requests`` that have no answer, with ``flat``'s frame of ``frames`` as their template.
 
-    One request is served a frame. The request is settled either way: its faces, or ``failed`` where
-    drawing raised.
+    A request is settled either way: its faces, or ``failed`` where drawing raised.
     """
-    from OpenGLContext.passes.zoneprobes import CaptureTarget
-    pending = [request for request in requests if not request.settled]
-    if not pending:
-        return
-    request = pending[0]
-    target = getattr(flat, '_probeTarget', None)
-    if target is None or target.size != request.size:
-        if target is not None:
-            target.release()
-        target = flat._probeTarget = CaptureTarget(request.size)
-    try:
-        drawn = flat.drawCubeFaces(target, request.centre, range(6), frames, lighting, False)
-        if not drawn:
-            return
-        request.faces = read_faces(target) / _exposure(flat)
-    except Exception:
-        log.exception('the mirror probe at %r was not captured', request.centre)
-        request.failed = True
+    from OpenGLContext.passes.zoneprobes import CaptureTarget, DepthCapture
+    for request in [request for request in requests if not request.settled][:max(1, int(limit))]:
+        target = getattr(flat, '_probeTarget', None)
+        if target is None or target.size != request.size:
+            if target is not None:
+                target.release()
+            target = flat._probeTarget = CaptureTarget(request.size)
+        depth = DepthCapture() if request.wants_depth else None
+        try:
+            drawn = flat.drawCubeFaces(target, request.centre, range(6), frames, lighting, False, depth=depth)
+            if not drawn:
+                return
+            request.faces = read_faces(target) / _exposure(flat)
+            request.depth = depth
+        except Exception:
+            log.exception('the mirror probe at %r was not captured', request.centre)
+            request.failed = True
 
 
 def _exposure(flat: Any) -> float:

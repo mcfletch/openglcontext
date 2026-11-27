@@ -273,3 +273,11 @@ def test_changes_since_answers_none_where_the_data_was_replaced_or_the_log_is_pa
     for _ in range(70):
         node.update_probes([0], np.zeros((1, 9, 3)))
     assert node.changes_since(first) is None
+
+
+def test_the_node_holds_a_copy_of_what_it_is_given():
+    node = grid()
+    stored, tiles = probes(12)
+    node.set_probes(stored, tiles)
+    node.update_probes([0], np.zeros((1, 9, 3)), np.zeros((1, 8, 8, 2)))
+    assert stored[0, 0, 0] != 0.0 and tiles[0, 0, 0, 0] != 0.0

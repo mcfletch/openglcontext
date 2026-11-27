@@ -511,3 +511,59 @@ def test_the_visibility_atlas_puts_probe_ijk_at_8i_8_j_plus_ny_k():
     origin_row, origin_column = 8 * (1 + ny * 2), 8 * 1
     assert atlas[origin_row + 3, origin_column + 5] == pytest.approx(tiles[probe, 3, 5], abs=2e-3)
 
+
+# From a capture to a probe ---------------------------------------------------------------------------
+
+NEAR, FAR = 0.1, 100.0
+
+
+def window_depth(eye_depth):
+    """The 0 to 1 depth a perspective projection with :data:`NEAR` and :data:`FAR` writes for a depth along the view."""
+    ndc = ((FAR + NEAR) - 2.0 * FAR * NEAR / eye_depth) / (FAR - NEAR)
+    return 0.5 * ndc + 0.5
+
+
+def depth_cube_of_room(half, size=SIZE):
+    """What the capture's depth buffer holds at the middle of a closed cubic room ``half`` metres to a wall."""
+    depths = np.empty((6, size, size))
+    t = (np.arange(size) + 0.5) / size * 2.0 - 1.0
+    u, v = np.meshgrid(t, t)
+    # a face of a 90 degree capture looks straight at a wall: the depth along the view is ``half`` everywhere
+    depths[:] = window_depth(half)
+    return depths, np.sqrt(1.0 + u * u + v * v)
+
+
+def test_window_depth_goes_back_to_the_distance_along_each_texels_ray():
+    depths, spread = depth_cube_of_room(3.0)
+    found = probegrid.depth_to_distance(depths, NEAR, FAR)
+    assert found.shape == (6, SIZE, SIZE)
+    assert found == pytest.approx(np.broadcast_to(3.0 * spread, found.shape), rel=1e-6)
+
+
+def test_a_texel_nothing_was_drawn_at_is_as_far_as_the_cap():
+    depths = np.ones((6, 8, 8))
+    found = probegrid.depth_to_distance(depths, NEAR, FAR, cap=12.0)
+    assert found == pytest.approx(12.0)
+
+
+def test_a_distance_never_exceeds_the_cap():
+    depths = np.full((6, 8, 8), window_depth(50.0))
+    assert probegrid.depth_to_distance(depths, NEAR, FAR, cap=20.0).max() == pytest.approx(20.0)
+
+
+def test_baking_a_capture_in_a_lit_closed_room_gives_its_light_and_its_walls():
+    depths, spread = depth_cube_of_room(3.0)
+    radiance = cube_of(constant((0.5, 0.25, 1.0)))
+    coefficients, tile = probegrid.bake_capture(radiance, probegrid.depth_to_distance(depths, NEAR, FAR))
+    assert coefficients.shape == (9, 3) and tile.shape == (8, 8, 2)
+    assert probegrid.evaluate(coefficients, sphere(20)) == pytest.approx(np.tile([0.5, 0.25, 1.0], (20, 1)), abs=1e-3)
+    # the room is a cube, so the nearest wall is 3 m along an axis and the corners are 3 sqrt 3 away
+    along_axis = probegrid.visibility_lookup(tile, np.array([[0.0, 0.0, 1.0]]))
+    assert 2.9 < along_axis[0, 0] < 3.6
+    assert along_axis[0, 1] == pytest.approx(along_axis[0, 0] ** 2, rel=0.2)
+
+
+def test_baking_a_capture_refuses_arrays_of_different_sizes():
+    with pytest.raises(ValueError):
+        probegrid.bake_capture(np.zeros((6, 8, 8, 3)), np.zeros((6, 16, 16)))
+

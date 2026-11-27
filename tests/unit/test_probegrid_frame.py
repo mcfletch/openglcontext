@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from OpenGLContext.passes import probegrid
-from OpenGLContext.scenegraph.basenodes import Appearance, Shape, Sphere
+from OpenGLContext.scenegraph.basenodes import Appearance, NavigationInfo, Shape, Sphere
 from OpenGLContext.scenegraph.lightprobegrid import LightProbeGrid
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
@@ -90,3 +90,45 @@ def test_visibility_records_reach_the_shader():
     with scene_context([Shape(appearance=terracotta(), geometry=Sphere(radius=1.5)), node], size=SIZE) as context:
         found = centre(drawn_image(context).astype('d'))
     assert found[1] > found[0] and found[1] > found[2]
+
+
+def test_the_tetrahedral_mode_lights_a_shape_as_the_trilinear_one_does_over_a_constant_grid():
+    trilinear = centre(drawn(grid((2.0, 1.0, 0.5))))
+    tetrahedral = centre(drawn(grid((2.0, 1.0, 0.5), interpolation='TETRAHEDRAL')))
+    assert tetrahedral == pytest.approx(trilinear, abs=2.0)
+
+
+def test_probes_written_in_place_draw_as_the_same_data_uploaded_whole(caplog):
+    """The partial upload of coefficients and visibility tiles leaves the textures as a whole upload of the final data would."""
+    rng = np.random.default_rng(5)
+    first = rng.uniform(0.2, 2.0, (8, 9, 3)).astype('f4')
+    second = rng.uniform(0.2, 2.0, (8, 9, 3)).astype('f4')
+    tiles_first = np.stack([np.full((8, 8, 8), 6.0), np.full((8, 8, 8), 37.0)], axis=-1).astype('f4')
+    tiles_second = np.stack([np.full((8, 8, 8), 0.8), np.full((8, 8, 8), 0.7)], axis=-1).astype('f4')
+    rows = [1, 2, 6]
+    final = first.copy()
+    final[rows] = second[rows]
+    final_tiles = tiles_first.copy()
+    final_tiles[rows] = tiles_second[rows]
+
+    def render(node, change=None):
+        # no headlight: what the sphere shows is the grid's light
+        children = [Shape(appearance=terracotta(), geometry=Sphere(radius=1.5)), NavigationInfo(headlight=False), node]
+        with scene_context(children, size=SIZE) as context:
+            drawn_image(context)
+            if change is not None:
+                change()
+            return drawn_image(context).astype('d')
+
+    in_place = LightProbeGrid(center=(0, 0, 0), size=(8, 8, 8), resolution=(2, 2, 2))
+    in_place.set_probes(first, tiles_first)
+    whole = LightProbeGrid(center=(0, 0, 0), size=(8, 8, 8), resolution=(2, 2, 2))
+    whole.set_probes(final, final_tiles)
+    original = LightProbeGrid(center=(0, 0, 0), size=(8, 8, 8), resolution=(2, 2, 2))
+    original.set_probes(first, tiles_first)
+    with caplog.at_level('ERROR'):
+        updated = render(in_place, lambda: in_place.update_probes(rows, second[rows], tiles_second[rows]))
+        fresh = render(whole)
+    assert 'textures were not made' not in caplog.text
+    assert np.abs(render(original) - fresh).max() > 5
+    assert updated == pytest.approx(fresh, abs=1.5)

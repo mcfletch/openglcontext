@@ -80,3 +80,39 @@ def test_without_units_the_program_is_told_there_is_no_grid(monkeypatch):
     flat = _Pass([node()])
     flat.setupProbeGrid()
     assert flat.shader_program.calls == [None] and flat._probeGridActive is False
+
+
+def test_only_enabled_grids_with_a_rate_are_kept_fresh(units):
+    steady, fresh, off = node(), node(probesPerFrame=2), node(probesPerFrame=2, enabled=False)
+    found = _Pass([steady, fresh, off]).recapturedGrids()
+    assert [grid for _path, grid in found] == [fresh]
+
+
+def test_the_option_off_keeps_no_grid_fresh_and_lights_nothing(units):
+    from OpenGLContext.contextdefinition import ContextDefinition
+    flat = _Pass([node(probesPerFrame=1)])
+    flat.contextDefinition = ContextDefinition(probeGrid=False)
+    flat.context = type('Context', (), {'contextDefinition': flat.contextDefinition})()
+    assert flat.recapturedGrids() == [] and flat.currentProbeGrid() is None
+
+
+def test_a_scene_with_no_grid_asks_nothing(units):
+    flat = _Pass([])
+    assert flat.recapturedGrids() == [] and flat.currentProbeGrid() is None
+    flat.updateProbeGrids([])
+    assert flat._probeUpdaters is None
+
+
+def test_the_lights_of_the_scene_are_where_their_paths_put_them(units):
+    from OpenGLContext.scenegraph.light import PointLight, SpotLight
+    flat = _Pass([])
+    matrix = np.identity(4)
+    matrix[3, :3] = (1.0, 2.0, 3.0)
+
+    class Path(_Path):
+        def transformMatrix(self):
+            return matrix
+
+    flat.paths = {PointLight: [Path([PointLight(location=(1, 0, 0))])], SpotLight: [Path([SpotLight(location=(0, 1, 0))])]}
+    found = flat.lightPositions()
+    assert [tuple(float(v) for v in where) for where in found] == [(2.0, 2.0, 3.0), (1.0, 3.0, 3.0)]
