@@ -3,7 +3,7 @@
 // very bright sample does not outweigh the frames before it, and the history is held in linear HDR.
 //
 // Texel rows run from the top and normalised device coordinates from the bottom, so every conversion between
-// the two flips y. The history is moved by the camera alone: this pass has no G-buffer motion to read.
+// the two flips y. The history is moved by the camera, and where the motion pass drew a surface (webgpumotion.py) by that surface's own motion.
 
 struct Taa {
     // the unjittered current NDC to the previous frame's NDC, for this camera (the WGSL transpose of the row-vector matrix)
@@ -13,7 +13,7 @@ struct Taa {
     // xy: one output texel in texture coordinates; zw: one scene texel
     texel: vec4<f32>,
     // x: half-width of the colour box in standard deviations; y: 1 / (2 sigma^2) of the gather's kernel, in scene
-    // pixels; z: the cap on the weight a history accumulates
+    // pixels; z: the cap on the weight a history accumulates; w: 1 where the motion texture is read
     clip: vec4<f32>,
 }
 
@@ -22,6 +22,8 @@ struct Taa {
 @group(1) @binding(1) var scene_depth: texture_depth_2d;
 @group(1) @binding(2) var history: texture_2d<f32>;
 @group(1) @binding(3) var history_sampler: sampler;
+// The motion pass's texture: the shift of a surface's pixel in NDC since the frame before, with 1 in alpha where a draw wrote it.
+@group(1) @binding(4) var motion: texture_2d<f32>;
 
 struct Screen {
     @builtin(position) clip: vec4<f32>,
@@ -183,9 +185,18 @@ fn resolve_fragment(input: Screen) -> @location(0) vec4<f32> {
     let p = (vec2<f32>(nearest_pixel) + 0.5) * taa.texel.zw;
     let ndc = vec2<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0) - taa.jitter.xy;
     let before = taa.reproject * vec4<f32>(ndc, nearest * 2.0 - 1.0, 1.0);
-    let moved = before.xy / before.w - ndc;
+    var moved = before.xy / before.w - ndc;
+    var before_w = before.w;
+    // A surface the motion pass drew carries its own motion, the camera's and its own together.
+    if (taa.clip.w > 0.5) {
+        let own = textureLoad(motion, nearest_pixel, 0);
+        if (own.a > 0.5) {
+            moved = -own.xy;
+            before_w = 1.0;
+        }
+    }
     let uv_previous = uv_out + vec2<f32>(moved.x, -moved.y) * 0.5;
-    if (before.w <= 0.0 || any(uv_previous < vec2<f32>(0.0)) || any(uv_previous > vec2<f32>(1.0))) {
+    if (before_w <= 0.0 || any(uv_previous < vec2<f32>(0.0)) || any(uv_previous > vec2<f32>(1.0))) {
         return vec4<f32>(expand(from_ycocg(current)), fresh_alpha);
     }
 

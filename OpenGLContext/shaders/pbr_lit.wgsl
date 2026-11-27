@@ -1472,6 +1472,22 @@ fn fragment_pick_stream(@builtin(position) clip: vec4<f32>) -> PickOutput {
     return out;
 }
 
+// The motion pass's fragment (webgpumotion.py): how far the surface point moved on the screen since the frame before, in normalised device
+// coordinates, with 1 in alpha where a draw wrote it.  The table holds the unjittered projection of this frame and of the frame before, then
+// the model-view each moved draw had in the frame before; a draw's place in it is its first instance, which `vertex_pick` passes on as
+// `input.instance`.  The point is the vertex's own position placed by the frame before's matrices, so a skinned draw moves by its
+// model-view alone.
+@group(0) @binding(1) var<storage, read> motion_table: array<mat4x4<f32>>;
+
+@fragment
+fn fragment_motion(input: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    _ = shade(input, front, object, false);
+    let now = motion_table[0u] * vec4<f32>(input.eye, 1.0);
+    let before = motion_table[1u] * (motion_table[2u + input.instance] * vec4<f32>(input.local, 1.0));
+    if (now.w <= 1e-4 || before.w <= 1e-4) { return vec4<f32>(0.0); }
+    return vec4<f32>(now.xy / now.w - before.xy / before.w, 0.0, 1.0);
+}
+
 @fragment
 fn fragment_pick(input: VertexOutput, @builtin(front_facing) front: bool) -> PickOutput {
     _ = shade(input, front, object, false);

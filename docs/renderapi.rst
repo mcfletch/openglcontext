@@ -2377,8 +2377,7 @@ resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
 * The resolve writes an RGBA16F history texture of the window's size, whose alpha is the weight the colour has accumulated
   at upscale. The bloom composite reads it, tone-maps it and writes the window's colour target; the overlay
   is drawn after, at the window's size. Where ``bloom`` is off the composite adds no glow.
-* The history is moved by the camera: a WebGPU frame writes no motion, so a surface that moves of its own accord is
-  cut away by the colour box and leaves a short trail.
+* The history is moved by the camera, and a shape that moves of its own accord is moved by its own motion (:ref:`webgpu-motion`).
 * Material maps (base colour, metallic-roughness, normal, occlusion, emissive, light and the extension maps) are
   sampled with ``textureSampleBias`` at ``log2(renderScale) + textureLodBias``, the value in the ``Frame`` block's
   ``target_size.z``. A WebGPU sampler has no bias of its own. Maps of texture layers and the environment probe are sampled as before.
@@ -2395,6 +2394,36 @@ resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
 
 Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
 ``tests/unit/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
+
+
+.. _webgpu-motion:
+
+Motion of shapes
+^^^^^^^^^^^^^^^^
+
+A shape that moves on its own needs its own motion in the resolve: where its surface point projected in the frame before, less where it
+projects now. The G-buffer has no room for it (a seventh attachment takes 36 bytes a sample, over the 32 a device guarantees), so
+:mod:`OpenGLContext.passes.webgpumotion` draws it in a pass of its own, after the colour passes, in every frame the resolve runs
+(``taa`` or ``taau``), with or without the G-buffer options.
+
+* :class:`~OpenGLContext.passes.webgpumotion.ShapeHistory` keeps each shape's world transform from one resolved frame to the next, by a token
+  on the shape's path, with the camera's model-view and unjittered projection of the frame before. A shape whose transform changed has moved;
+  one that did not is carried by the camera, which the resolve's own reprojection follows.
+* The pass draws only the opaque lit draws that moved, each on its own, into an RGBA16F texture of the scene's size, cleared to zero. The pipelines
+  are the lit pipelines with the vertex entries of the pick pass and the fragment entry ``fragment_motion`` of ``shaders/pbr_lit.wgsl``, with the
+  depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. Each draw's first instance is its
+  place in ``motion_table``, a storage buffer in the frame's bind group that holds this frame's unjittered projection, the frame before's, and the
+  model-view each moved draw had. The fragment places the vertex's own position by the two and writes the difference in normalised device
+  coordinates in red and green and 1 in alpha.
+* ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
+  by that motion, as the GL resolve finds it by the G-buffer's; elsewhere by the camera's.
+* A skinned draw moves by its model-view; the pose it changed to is not carried. An instanced group, a crowd, an octahedral impostor, water,
+  a draw of the triangles' edges or corners, glass and blended draws are moved by the camera.
+* A frame in which nothing moved draws no pass. The first frame, a frame after the option was off and a shape new to the scene have nothing to compare with.
+
+On the ball of ``test_motion_frame.py`` moved 0.4 m the motion at its centre is 0.0406 against the projected shift 0.0408, and a ball moved half a
+metre a frame resolves to a mean difference of 0.44 levels from the unresolved frame with the motion and 0.77 without (GL: 0.46 and 0.70).
+Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_motion.py``.
 
 
 .. _webgpu-screen-space:
@@ -2428,8 +2457,7 @@ The G-buffer pass
     ======  =========  ====================================================================
 
     The attachments take 32 bytes a sample, the 32 a device guarantees. They are the GL G-buffer's without the motion: a seventh
-    attachment would take the sample over the guarantee, and the draw block carries no previous model-view for a shape to write its own
-    motion from, so the temporal resolve moves a surface by the camera alone. A pixel no opaque lit draw owns,
+    attachment would take the sample over the guarantee, so the shapes' own motion is drawn by a pass of its own (:ref:`webgpu-motion`). A pixel no opaque lit draw owns,
     because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
     Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
     target, the window's or ``renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.

@@ -192,7 +192,8 @@ Limits
   GPU also carries the motion of its pose: the frame keeps a copy of the joint palette as the frame before left
   it, on a texture unit of its own (31), and the vertex shader skins each vertex by both. A driver with no unit
   to spare for it moves a skinned figure by its modelview alone. Instanced shapes and octahedral impostors are
-  moved by the camera alone.
+  moved by the camera alone. On WebGPU a pass of its own draws the motion of the opaque lit shapes that moved, with or without the
+  G-buffer options (:ref:`webgpu-motion`); a skinned figure there moves by its modelview alone.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.
@@ -316,10 +317,10 @@ log says once that the option is off and why.
      - yes
      - as ``ambientOcclusion``
      - as ``ambientOcclusion``
-   * - Own motion of shapes in the G-buffer
-     - yes
-     - yes
-     - no: the history is moved by the camera alone
+   * - Own motion of shapes
+     - yes, in the G-buffer, so with ``ambientOcclusion`` or ``screenSpaceReflections`` on
+     - as ``gl``
+     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; a skinned figure moves by its modelview alone
 
 On WebGPU the screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
 Pointer events do not stop them. Terrain and the vegetation meshes and clumps write the G-buffer as they do on GL; vegetation cards,
