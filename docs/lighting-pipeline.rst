@@ -188,8 +188,11 @@ Limits
 - The history follows the camera. A shape that moves on its own leaves a short trail until the
   colour range cuts it away, unless the frame writes the G-buffer (``ambientOcclusion`` or
   ``screenSpaceReflections`` on): an opaque shape the PBR program draws one at a time then carries its own
-  motion, the camera's and its own together, from its modelview of the frame before. Instanced shapes, skinned
-  figures (whose pose a frame ago is not kept) and octahedral impostors are moved by the camera alone.
+  motion, the camera's and its own together, from its modelview of the frame before. A figure skinned on the
+  GPU also carries the motion of its pose: the frame keeps a copy of the joint palette as the frame before left
+  it, on a texture unit of its own (31), and the vertex shader skins each vertex by both. A driver with no unit
+  to spare for it moves a skinned figure by its modelview alone. Instanced shapes and octahedral impostors are
+  moved by the camera alone.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.

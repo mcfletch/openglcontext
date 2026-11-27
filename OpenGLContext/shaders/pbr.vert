@@ -121,10 +121,12 @@ void main() {
     // the joint matrices are built in the skeleton's own space, which is what
     // the model matrix then takes to the world.
     vec3 position = aPosition;
+    vec3 unskinnedPosition = aPosition;
     vec3 normal = aNormal;
     vec4 eyePositionOverride = vec4(0.0);
     vec3 tangent = aTangent.xyz;
     applySkin(position, normal, tangent);
+    vec3 previousPosition = previousSkinned(unskinnedPosition, position);
     // Water moves on the card too, and after the mesh's own animation:
     // the wave belongs to the surface rather than to the vertices.
     applyWave(position, normal);
@@ -208,7 +210,7 @@ void main() {
     // Where this point was, and is, on the screen without the jitter. An instance and an impostor have no
     // modelview of a frame ago, so they stand where they are; so does a skinned vertex's pose.
     vec4 eyeBefore = (instancingEnabled || impostorGrid > 0) ? eyePosition
-                                                              : previousModelViewMatrix * vec4(position, 1.0);
+                                                              : previousModelViewMatrix * vec4(previousPosition, 1.0);
     vMotionNow = motionProjection * eyePosition;
     vMotionBefore = previousProjection * eyeBefore;
 #endif

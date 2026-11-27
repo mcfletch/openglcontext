@@ -108,9 +108,11 @@ Differences from the design above, and what is open:
   resolve and the screen-space passes own their textures.
 - Object motion (phase 3b) is built for the shapes the PBR program draws one at a time, through the uniform path
   and shape records: `MotionHistory` keeps each path's modelview, `pbr.vert` writes the motion between the unjittered
-  projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Instance groups, skinned
-  vertices (the previous palette is not kept) and impostors are moved by the camera alone, and the reflections still
-  reproject by the camera.
+  projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Skinned vertices carry their
+  pose's motion: `JointPalette.track_previous` keeps a buffer copy (`Buffer.copy_from`, on the device, at the start
+  of each frame) of the palette as the frame before left it on texture unit 31, and `pbr.vert` skins the position
+  by both. Instance groups and impostors are moved by the camera alone, and the reflections still reproject by the
+  camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
 - Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
   the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
@@ -225,7 +227,7 @@ change to the lightmap format.
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
 | 2 G-buffer | Written by the lit pass for opaque PBR draws (attachments 2 to 7). Terrain, vegetation and own-program draws write none. |
-| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Instance groups, skinned vertices and impostors move with the camera. |
+| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
 | 6 Screen-space reflections | Done except ray sharing between pixels. |

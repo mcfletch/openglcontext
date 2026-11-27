@@ -39,6 +39,32 @@ mat4 jointMatrix(float index) {
                 texelFetch(jointPalette, texel + 3));
 }
 
+// The palette as it was a frame ago, when the frame draws motion (PBR_GBUFFER); hasPreviousPalette says it is there.
+uniform samplerBuffer previousJointPalette;
+uniform bool hasPreviousPalette;
+
+mat4 previousJointMatrix(float index) {
+    int base = skinningInstanced ? int(aInstanceJointBase) : jointBase;
+    int texel = (base + int(index)) * 4;
+    return mat4(texelFetch(previousJointPalette, texel),
+                texelFetch(previousJointPalette, texel + 1),
+                texelFetch(previousJointPalette, texel + 2),
+                texelFetch(previousJointPalette, texel + 3));
+}
+
+// Where a skinned vertex was a frame ago: the position in the pose of the palette before this one, or where it is
+// now where there is none.
+vec3 previousSkinned(vec3 position, vec3 skinnedNow) {
+    if (!skinningEnabled || !hasPreviousPalette) {
+        return skinnedNow;
+    }
+    mat4 skin = aWeights.x * previousJointMatrix(aJoints.x)
+              + aWeights.y * previousJointMatrix(aJoints.y)
+              + aWeights.z * previousJointMatrix(aJoints.z)
+              + aWeights.w * previousJointMatrix(aJoints.w);
+    return (skin * vec4(position, 1.0)).xyz;
+}
+
 void applySkin(inout vec3 position, inout vec3 normal, inout vec3 tangent) {
     if (!skinningEnabled) {
         return;
@@ -58,6 +84,10 @@ void applySkin(inout vec3 position, inout vec3 normal, inout vec3 tangent) {
     tangent = rotation * tangent;
 }
 #else
+vec3 previousSkinned(vec3 position, vec3 skinnedNow) {
+    return skinnedNow;
+}
+
 void applySkin(inout vec3 position, inout vec3 normal, inout vec3 tangent) {
 }
 #endif

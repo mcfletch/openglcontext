@@ -83,6 +83,43 @@ class TestPaletteRanges:
         assert len(palette._reserved) == 0
 
 
+class TestPreviousPalette:
+    @pytest.mark.usefixtures('gl_context')
+    def test_a_frame_begun_copies_the_palette_the_frame_before_left(self):
+        palette = JointPalette(capacity=4)
+        assert not palette.tracks_previous
+        assert palette.track_previous()
+        first = np.arange(MATRIX_FLOATS * 2, dtype='f4').reshape(2, 4, 4)
+        palette.write(0, first)
+        palette.begin_frame()
+        assert not palette.previous_ready
+        second = first + 100.0
+        palette.write(0, second)
+        palette.begin_frame()
+        assert palette.previous_ready
+        previous = np.frombuffer(palette._previous_buffer.read(), dtype='f4')[:MATRIX_FLOATS * 2]
+        current = np.frombuffer(palette._buffer.read(), dtype='f4')[:MATRIX_FLOATS * 2]
+        assert np.array_equal(previous, second.ravel())
+        assert np.array_equal(current, second.ravel())
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_a_joint_the_frame_leaves_alone_keeps_its_matrix_in_both(self):
+        palette = JointPalette(capacity=4)
+        palette.track_previous()
+        palette.write(0, np.full((1, 4, 4), 3.0, 'f4'))
+        palette.begin_frame()
+        palette.begin_frame()
+        previous = np.frombuffer(palette._previous_buffer.read(), dtype='f4')[:MATRIX_FLOATS]
+        assert (previous == 3.0).all()
+
+    @pytest.mark.usefixtures('gl_context')
+    def test_a_palette_not_asked_to_track_copies_nothing(self):
+        palette = JointPalette(capacity=4)
+        palette.begin_frame()
+        assert palette.frames_tracked == 0
+        assert not palette.previous_ready
+
+
 class TestMeshState:
     def test_a_gpu_skinned_mesh_keeps_its_rest_pose_in_its_buffers(self):
         """The point of the shader path: the vertex arrays never change, so

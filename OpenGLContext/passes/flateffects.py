@@ -1002,6 +1002,14 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._motion = MotionHistory()
         self._motion.begin_frame(frames[0].projection)
         program = self._litProgram()
+        from OpenGLContext.scenegraph import skinning
+        palette = skinning.palette_for(self)
+        tracked = False
+        if palette is not None and palette.track_previous():
+            palette.begin_frame()
+            tracked = palette.previous_ready
+        if hasattr(program, 'set_previous_palette'):
+            program.set_previous_palette(tracked)
         if hasattr(program, 'set_motion_projections'):
             program.set_motion_projections(self._motion.projection, self._motion.previous_projection)
 

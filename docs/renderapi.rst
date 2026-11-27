@@ -887,7 +887,9 @@ also carry the verbs a draw loop uses:
 
 - ``Buffer.bind()``, ``bind_base(index)``, ``replace(data)`` (new storage, which orphans the old),
   ``unbind()``, and ``write`` and ``read``, which go through ``GL_COPY_WRITE_BUFFER`` and
-  ``GL_COPY_READ_BUFFER`` and never change the vertex array that is bound. ``BufferHint`` is
+  ``GL_COPY_READ_BUFFER`` and never change the vertex array that is bound. ``copy_from(source, size,
+  source_offset, offset)`` copies a range from another buffer on the device and raises ``ValueError`` where
+  either range leaves its buffer. ``BufferHint`` is
   ``STATIC``, ``DYNAMIC``, ``STREAM`` or ``READBACK``.
 - ``Texture.bind(unit)`` and ``unbind``, ``specify`` (define a level of a texture with no
   immutable storage), ``specify_compressed``, ``write``, ``write_compressed``,

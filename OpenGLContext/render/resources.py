@@ -99,6 +99,12 @@ class BufferObject(Protocol):
     def write(self, data: Any, offset: int = 0) -> None:
         """Copy an array or bytes into the buffer at byte ``offset``; ``ValueError`` where it runs past the end."""
 
+    def copy_from(self, source: 'BufferObject', size: Optional[int] = None, source_offset: int = 0, offset: int = 0) -> None:
+        """Copy ``size`` bytes of ``source`` from ``source_offset`` into this buffer at ``offset``, on the GPU.
+
+        What is left of ``source`` from ``source_offset`` where ``size`` is None; ``ValueError`` where either range leaves its buffer.
+        """
+
     def replace(self, data: Any = None, size: Optional[int] = None, hint: Optional[BufferHint] = None) -> None:
         """Give the buffer new storage, of ``data``'s size or of ``size`` bytes where ``data`` is None.
 
