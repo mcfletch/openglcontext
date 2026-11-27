@@ -142,3 +142,18 @@ def test_x3d_reads_a_lightmap_element_in_a_physical_material():
     assert isinstance(node, Lightmap)
     assert (node.intensity, node.uvSet) == (3.0, 0)
     assert not [p for p in scene.problems if p.severity != 'info']
+
+
+def test_a_material_whose_lightmap_is_an_image_texture_of_a_url_reads_its_factors(tmp_path):
+    """A texture node of a url has no ``image`` field; the material still watches what its lightmap reads."""
+    from PIL import Image  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.imagetexture import ImageTexture  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.lightmap import Lightmap  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial  # noqa: PLC0415 kept with its use
+    path = tmp_path / 'baked.png'
+    Image.new('RGBA', (4, 4), (200, 100, 50, 255)).save(path)
+    texture = ImageTexture(url=[str(path)])
+    material = PhysicalMaterial(lightmap=Lightmap(texture=texture))
+    before = material.factorVersion
+    texture.url = [str(tmp_path / 'other.png')]
+    assert material.factorVersion > before

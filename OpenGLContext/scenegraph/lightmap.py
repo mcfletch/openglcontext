@@ -147,7 +147,10 @@ class Lightmap(node.Node):
                 holder.depend(self, declared)
         for source in self.sources():
             if isinstance(source, node.Node):
-                holder.depend(source, 'image')
+                # a texture of pixels has an `image`, one of a url has its url: depend on whatever fields it has
+                for declared in protofunctions.getFields(source):
+                    if not declared.name.startswith(' '):
+                        holder.depend(source, declared)
 
     def apply(self, shape: Any) -> Any:
         """``shape`` drawn with this lightmap, on a copy of its appearance and material of its own.
