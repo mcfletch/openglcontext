@@ -248,6 +248,7 @@ class WebGPUTemporal:
         driver = self.driver
         driver.configure(context)
         if not driver.wanted:
+            self.release()
             return None
         if self._reason is not None:
             self._note('temporal-device', 'temporalAA is off: %s' % (self._reason,))

@@ -8,6 +8,9 @@ import pytest
 
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.loaders.loader import Loader
+from OpenGLContext.scenegraph import basenodes
+from tests.unit import webgpu_scenes as scenes
+from OpenGLContext.passes.webgputemporal import WebGPUResolve
 from OpenGLContext.testing.glcontext import api_unavailable
 from OpenGLContext.testing.scenes import drawn_image, scene_context
 from tests.unit.test_taau_quality import (
@@ -195,3 +198,59 @@ class TestWhereTheOptionDoesNotApply:
                     assert partial(image.astype('d').mean(axis=2)) < 40
         assert before > 0
         assert len([r for r in caplog.records if 'pointer events' in r.getMessage()]) == 1
+
+
+class TestWhenTheOptionStops:
+    def test_the_targets_and_the_history_are_given_back_when_the_option_is_switched_off(self):
+        scene = Loader.loads(SPHERE, 'sphere.x3d')
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taau', renderScale=0.5) as context:
+            for _ in range(3):
+                drawn_image(context)
+            held = context._webgpuPass._temporal
+            assert held._scene is not None and held._resolve.size == (96, 96)
+            context.contextDefinition.temporalAA = 'off'
+            image = drawn_image(context).astype('d').mean(axis=2)
+            assert held._scene is None and held._resolve.size is None
+        assert image[48, 48] > 240
+        assert partial(image) < 40
+
+    def test_a_resolve_that_fails_is_tried_once_and_the_frame_is_drawn_as_it_was(self, check_failing_layer):
+        scene = Loader.loads(SPHERE, 'sphere.x3d')
+        with scene_context(scene, size=(96, 96), api='webgpu', ibl='off', temporalAA='taa') as context:
+            drawn_image(context)
+            run = check_failing_layer(lambda: drawn_image(context), WebGPUResolve, 'resolve', context=context)
+            image = drawn_image(context).astype('d').mean(axis=2)
+            assert run.drawn == 10
+            assert context.framesToConverge() == 0
+        assert image[48, 48] > 240
+        assert image[2, 2] < 12
+
+
+COMBINATIONS = [
+    pytest.param({'bloom': True}, id='bloom'),
+    pytest.param({'shadows': True, 'shadowCascades': 2}, id='shadows'),
+    pytest.param({'ibl': 'full'}, id='image-based-light'),
+    pytest.param({'orderIndependentTransparency': True}, id='order-independent-transparency'),
+    pytest.param({'transmission': 'full'}, id='transmission'),
+]
+
+
+class TestWithTheOtherFrameOptions:
+    """A resolved frame is the frame the option being off draws, to within what the jitter and the history change."""
+
+    def lit(self, **definition):
+        count = definition.pop('count', 1)
+        with scene_context(scenes.sphere() + [scenes.lit(basenodes.Box(size=(6, 0.2, 6)), (0.4, 0.4, 0.4))], size=(96, 96), api='webgpu',
+                           **{'ibl': 'off', **definition}) as context:
+            context.getViewPlatform().position = (0, 1, 5)
+            for _ in range(count):
+                image = drawn_image(context)
+        return image.astype('d')
+
+    @pytest.mark.parametrize('options', COMBINATIONS)
+    @pytest.mark.parametrize('mode', [{'temporalAA': 'taa'}, {'temporalAA': 'taau', 'renderScale': 0.667}], ids=['taa', 'taau'])
+    def test_the_picture_is_the_picture_the_option_being_off_draws(self, options, mode):
+        plain = self.lit(**options)
+        resolved = self.lit(count=24, **options, **mode)
+        assert abs(resolved.mean() - plain.mean()) < 1.0
+        assert np.abs(resolved - plain).mean() < 2.0
