@@ -353,6 +353,10 @@ command line sets the starting options (``--taa``, ``--ao``, ``--ssr``, ``--rend
 Options
 -------
 
+The settings screen dims an option the graphics API or the driver cannot run and says why in its label (a context with
+fewer than eight draw buffers, one that cannot render to floating-point targets, the WebGPU options in the parity
+table). The same rules make the passes draw as if the option were off.
+
 The environment variables and their defaults are in :doc:`environment`.
 
 .. list-table::

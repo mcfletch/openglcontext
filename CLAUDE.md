@@ -446,6 +446,7 @@ OpenGLContext/
 │   ├── motionhistory.py # Each shape's modelview a frame ago, for the G-buffer's motion -- no GL
 │   ├── ambientocclusion.py # Ground-truth ambient occlusion over the G-buffer and its
 │   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
+│   ├── optionsupport.py # Which lighting options an API and a context can run, with the reason, for the settings page -- no GL
 │   ├── framehistory.py # The finished colour and camera of the frame before, for the passes that shade hits with it
 │   ├── screenspacegi.py # Bounce light gathered from the frame's own picture -- docs/lighting-pipeline.rst#screen-space-gi
 │   ├── hiz.py        # The nearest-depth pyramid of a frame's depth, for traces

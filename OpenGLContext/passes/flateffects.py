@@ -812,7 +812,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         wanted = (renderoptions.flag(self, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
                   or renderoptions.choice(self, 'temporalAA', 'off') != 'off'
                   or renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
-                  or renderoptions.flag(self, 'screenSpaceReflections', False))
+                  or renderoptions.flag(self, 'screenSpaceReflections', False)
+                  or renderoptions.flag(self, 'screenSpaceGI', False))
         if not wanted:
             return True
         from OpenGLContext.render.capabilities import RenderCapabilities
