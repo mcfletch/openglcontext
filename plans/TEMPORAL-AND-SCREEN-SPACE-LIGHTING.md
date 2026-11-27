@@ -1,6 +1,6 @@
 # Temporal rendering and screen-space lighting
 
-**Status:** 📋 Planned, awaiting review (2026-11-27). Nothing is built.
+**Status:** 📋 Planned (2026-11-27). The five design decisions were made the same day. Nothing is built.
 
 The engine draws every frame from nothing: no history, no per-pixel normals, no motion, no
 ambient occlusion, no screen-space reflections. This plan adds a thin G-buffer, temporal
@@ -349,8 +349,8 @@ and dynamic objects that no lightmap covers.
 - Runtime update: a `ProbeSchedule` (GL-free, like `CaptureSchedule`) re-captures a budgeted number
   of probes a frame, nearest to the camera and the dynamic lights first.
 - Precedence: a zone's own capture where the fragment is inside a zone that captures; otherwise
-  the grid; otherwise the environment. Overlap is decided in phase 7 once phase 0 shows how zones
-  overlap today.
+  the grid; otherwise the environment. The grid is under the zone (decision D5); phase 0 records how
+  zones overlap today, which settles the edge between them.
 
 Zone-probe additions from the article:
 
@@ -410,7 +410,7 @@ unavailable with the capability named ([BACKEND-PARITY.md](BACKEND-PARITY.md)).
 
 | Phase | Work | Exit |
 |---|---|---|
-| 0 | Spikes and baselines. A fragment-stage G prepass against the depth prepass on hill-runner and a towns tile (GPU ms, 1080p and 4K). A jittered, upscaled scene with the existing HDR target. Memory at 4K. Confirm the three starting facts. | Numbers recorded in this plan; decisions D1 to D4 made. |
+| 0 | Spikes and baselines. A fragment-stage G prepass against the depth prepass on hill-runner and a towns tile (GPU ms, 1080p and 4K). A jittered, upscaled scene with the existing HDR target. Memory at 4K. Confirm the three starting facts. | Numbers recorded in this plan; the prepass cost checked against D1. |
 | 1 | `FrameTargets`; the projection accessor and `ProjectionJitter`; previous-frame matrices; bloom moved onto `FrameTargets`; options plumbed, all off. | Suite and baselines unchanged with every option off. Unit tests for jitter and targets. |
 | 2 | G-buffer prepass: variants for each draw class in the table; octahedral pair; surface classes; picking via the region path; `oglc-view --gbuffer`. | Every opaque and masked draw class in the hill-runner, a towns tile and the PBR sample set writes a G-buffer pixel; the audit counts draws without a variant and reports zero. |
 | 3 | Motion: camera (3a), then rigid, skinned, waving (3b). | A moving camera over the sample scenes gives reprojection error under 0.25 pixel on static geometry; a spinning shape and a skinned figure under 0.5 pixel. |
@@ -517,19 +517,17 @@ Changed in the same pieces of work as the code:
   the existing ones. Preflight checks the visual baselines on the main checkout only, so a
   worktree run of the script tests renders the main checkout's code.
 
-## Decisions for the maintainer
+## Decisions (made 2026-11-27)
 
-- D1. Fragment-stage G prepass for every consumer (this plan), or the lit pass writes the G-buffer
-  and effects read it one frame late. Recommended: the prepass, since occlusion applied to the
-  frame it was computed for removes a frame of lag in every pixel.
-- D2. Picking through the unjittered region path while TAA is on (this plan), or an id attachment
-  with a half-pixel error. Recommended: the region path.
-- D3. Lightmaps in this plan (phase 9), or split to a plan of their own after phase 7.
-  Recommended: split at phase 9 if the baking spike shows more than 6 weeks.
-- D4. RG16_SNORM normals where available, RG16F otherwise (this plan), or RG16F only.
-  Recommended: both, selected by capability.
-- D5. Where the probe grid and zone captures overlap: grid under zone (this plan) or a blend.
-  Settled in phase 7 with the phase 0 facts.
+- D1. The G-buffer is written by a fragment-stage prepass for every consumer. Occlusion and
+  reflections then read the frame they are applied to, with no frame of lag. If phase 0 measures
+  the prepass cost as unaffordable, the fallback in "Risks" applies and D1 is reopened.
+- D2. Picking uses the existing region render path with the unjittered projection while TAA is on.
+  The id attachment leaves the lit pass.
+- D3. Lightmaps stay in this plan, as phase 9.
+- D4. Normals are RG16_SNORM where the capability exists and RG16F otherwise.
+- D5. Where the probe grid and a zone capture overlap, the zone capture wins and the grid fills the
+  rest.
 
 ## References
 
