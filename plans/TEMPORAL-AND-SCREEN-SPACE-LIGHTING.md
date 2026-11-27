@@ -251,7 +251,7 @@ change to the lightmap format.
 |---|---|
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
-| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. |
+| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. On WebGPU the same draws write it in the second pass (`_layer_gbuffer_inc.wgsl`, "WebGPU parity"). |
 | 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
@@ -384,6 +384,16 @@ Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan back
 - `passes/webgpuframehistory.py` is the frame before that the reflections and the bounce light share; `passes/webgpuscreenpass.py` is the
   full-screen draw the passes share.
 - `optionsupport.WEBGPU_UNSUPPORTED` is empty: every option runs where the device can, and the pass logs the ones a device cannot.
+
+Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96):
+
+- Terrain and the vegetation meshes and clumps write the G-buffer on WebGPU (`terrain_fragment_gbuffer`, `mesh_fragment_gbuffer`,
+  `clump_fragment_gbuffer`; `shaders/_layer_gbuffer_inc.wgsl` is the twin of `_layer_gbuffer_inc.glsl`). A `NodeDraw` with `gbuffer` is drawn
+  again in the G-buffer pass through a `NodeTarget` with `gbuffer` set; the vertex outputs are `@invariant` so the equal depth test holds.
+  Cards write none, as on GL. The ground patches of a streamed world's tiles write it (they do on GL too).
+- On the meadow of `oglc-cover` (`Meadow(background=False)`, four frames, `ambientOcclusion='gtao'` at radius 1.0) the mean darkening of the frame is
+  6.22 levels on WebGPU and 6.54 on GL (5 per cent), over the ground with its cover; 0.45 against 0.46 for the ground alone; 4.65 against 5.08 for the
+  cover alone (9 per cent). The test bound is 25 per cent (`tests/unit/test_webgpu_layer_gbuffer.py`, 13 cases).
 
 Differences from the GL passes:
 

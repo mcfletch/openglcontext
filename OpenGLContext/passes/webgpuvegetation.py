@@ -9,7 +9,8 @@ shadow map), and every draw has a visible buffer and a command of its own, so on
 
 ``shaders/vegetation.wgsl`` is ``veg_mesh``, ``veg_clump`` and ``veg_billboard`` of the GL layers, with the dithered
 cross-fades between levels of detail counted from the lower left of the target as ``gl_FragCoord`` is.  Only the near meshes
-cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.
+cast shadows, as they do on GL: the same vertices placed by the light and the cutout of the atlas.  The meshes and the clumps write the
+G-buffer the screen-space passes read (the ``*_fragment_gbuffer`` entries); the cards do not.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
+from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
@@ -85,7 +86,7 @@ def shader_source() -> str:
     """The WGSL of the layers, read once."""
     global _SHADER
     if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'vegetation.wgsl')
+        _SHADER = wgsl_source('layer_display.wgsl', 'octahedral.wgsl', '_layer_gbuffer_inc.wgsl', 'vegetation.wgsl')
     return _SHADER
 
 
@@ -208,6 +209,8 @@ class _Layer(NodeDrawer):
     #: Which stages draw the node: a key of ``_ENTRIES``.
     kind = 'mesh'
     sun_color = MESH_SUN_COLOR
+    #: Whether the node's draws write the G-buffer: the cards of a billboard layer do not.
+    gbuffer = True
 
     def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)
@@ -243,18 +246,22 @@ class _Layer(NodeDrawer):
                 + webgpunodes.display_block(frame))
 
     def pipeline(self, target: NodeTarget, kind: str, front_face: str) -> Pipeline:
-        key = (kind, target.color_format, target.depth_format, front_face)
+        key = (kind, target.color_format, target.depth_format, front_face, target.gbuffer)
         found = self._pipelines.get(key)
         if found is None:
             vertex, fragment, geometry = _ENTRIES[kind]
+            if target.gbuffer:
+                fragment += '_gbuffer'
             layouts = ((_CARD_LAYOUT, _CARD_ROW_LAYOUT) if geometry == 'card' else (_MESH_LAYOUT, _ROW_LAYOUT))
             if target.shadow:
                 state = PipelineState(depth=_SHADOW_DEPTH)
             else:
-                state = PipelineState(cull=CullMode.NONE, front_face=FrontFace(front_face), depth=DepthState(True, CompareFunction.LESS))
+                state = PipelineState(cull=CullMode.NONE, front_face=FrontFace(front_face),
+                                      depth=webgpugbuffer.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
             found = self._pipelines[key] = self.device.create_pipeline(pipelines.description(
                 state, shader=shader_source(), vertex_entry=vertex, fragment_entry=fragment, vertex_layouts=layouts,
-                bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format))
+                bind_groups=(_GROUP,), color_format=target.color_format, depth_format=target.depth_format,
+                extra_color_formats=target.extra_formats))
         return found
 
     def group(self, pipeline: Pipeline, buffer: Buffer, picture: _Texture) -> BindGroup:
@@ -289,7 +296,8 @@ class _Layer(NodeDrawer):
                 continue
             slot = rows.slot(frame.serial) if culls else None
             compute = rows.cull(slot, frame, planes, disc) if slot is not None else None
-            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), float(model_view[3, 2]), compute=compute))
+            draws.append(NodeDraw(self.recorder(rows, meshes, slot, buffer, offset, front, shadow), float(model_view[3, 2]), compute=compute,
+                                  gbuffer=self.gbuffer and not shadow))
         return draws
 
     def recorder(self, rows: _Rows, meshes: list[tuple[_Mesh, _Texture]], slot: Optional[_Slot], buffer: Buffer, offset: int,
@@ -331,6 +339,7 @@ class BillboardDrawer(_Layer):
 
     kind = 'card'
     sun_color = CARD_SUN_COLOR
+    gbuffer = False
 
     def __init__(self, device: Device, node: Any, shared: webgpunodes.SharedResources) -> None:
         super().__init__(device, node, shared)

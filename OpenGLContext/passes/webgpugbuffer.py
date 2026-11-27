@@ -7,6 +7,11 @@ the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`
 ``shaders/pbr_lit.wgsl``. The pass tests depth for equality against the depth the colour passes left, held read-only,
 so a pixel no opaque lit draw owns keeps surface class 0.
 
+Terrain and the vegetation meshes and clumps, which draw with shaders of their own, are drawn in the pass too, through the ``*_gbuffer`` fragment
+entries of ``shaders/terrain.wgsl`` and ``shaders/vegetation.wgsl`` (``NodeDraw.gbuffer``), which write what ``shaders/_layer_gbuffer_inc.wgsl`` holds:
+class 1, the normal, roughness 0.9, no metal and the ambient light times the exposure, as the GL layers' ``_layer_gbuffer_inc.glsl`` does.
+Vegetation cards write none.
+
 The attachments are those of the GL G-buffer without the motion (a WebGPU frame has none of its own): 32 bytes a sample, the 32
 a device guarantees. The object id, which the GL attachment 1 holds where no G-buffer is written, is the pick pass's own here.
 
@@ -25,9 +30,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from OpenGLContext.render.device import Device, Texture, TextureFormat, TextureUsage
+from OpenGLContext.render.device import CompareFunction, DepthState, Device, Texture, TextureFormat, TextureUsage
 
-__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'GBufferTextures', 'unsupported_reason']
+__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'DEPTH', 'GBufferTextures', 'unsupported_reason']
 
 #: The formats of the six attachments, in the order of the fragment entries' locations.
 FORMATS = (TextureFormat.RGBA8_UNORM, TextureFormat.RG16_FLOAT, TextureFormat.RGBA8_UNORM, TextureFormat.RGBA16_FLOAT,
@@ -42,6 +47,9 @@ INSTANCED_ENTRY = 'fragment_instanced_gbuffer'
 
 #: The override that skips the lights in those entries' pipelines.
 CONSTANTS = {'GBUFFER_ONLY': 1.0}
+
+#: The depth state of every pipeline of the pass: equal to what the colour passes left, which the pass holds read-only.
+DEPTH = DepthState(write=False, compare=CompareFunction.EQUAL)
 
 
 def unsupported_reason(device: Device) -> Optional[str]:

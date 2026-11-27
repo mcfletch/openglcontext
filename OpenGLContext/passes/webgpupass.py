@@ -1940,6 +1940,7 @@ class WebGPUPass:
         planned.clip_projection = clip_projection
         if screen_space:
             planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
+            planned.gbuffer_draws += [each for each in layered if each.kind == 'node' and each.node.gbuffer and not each.blended]
         planned.scene_size = resolved_at
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
@@ -4362,7 +4363,7 @@ class WebGPUPass:
                 # The surface into the G-buffer's targets, where the colour passes left the depth it is drawn at.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
                 blend, color, extra = None, webgpugbuffer.FORMATS[0], webgpugbuffer.FORMATS[1:]
-                depth = DepthState(write=False, compare=CompareFunction.EQUAL)
+                depth = webgpugbuffer.DEPTH
                 constants.update(webgpugbuffer.CONSTANTS)
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
@@ -4836,6 +4837,8 @@ class WebGPUPass:
 
         if draw.shadow_node:
             return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)
+        if self._gbuffering:
+            return webgpunodes.NodeTarget(webgpugbuffer.FORMATS[0], DEPTH_FORMAT, extra_formats=webgpugbuffer.FORMATS[1:], gbuffer=True)
         if draw.pick:
             return webgpunodes.NodeTarget(webgpupick.ID_FORMAT, webgpupick.Z_FORMAT, pick=True, depth=self.context.windowsystem.depth,
                                           extra_formats=(webgpupick.DEPTH_FORMAT,))

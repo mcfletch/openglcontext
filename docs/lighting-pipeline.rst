@@ -321,9 +321,9 @@ log says once that the option is off and why.
      - yes
      - no: the history is moved by the camera alone
 
-On WebGPU the two screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
-Pointer events do not stop them. Draws with renderers of their own (terrain, vegetation, particles, splats, volumes, layer
-nodes), glass and blended draws write no G-buffer, as on GL. See :ref:`webgpu-screen-space` for the pass.
+On WebGPU the screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
+Pointer events do not stop them. Terrain and the vegetation meshes and clumps write the G-buffer as they do on GL; vegetation cards,
+particles, splats, volumes, other layer nodes, glass and blended draws write none. See :ref:`webgpu-screen-space` for the pass.
 
 On WebGPU a frame is resolved where the window is one view, no pointer event is waiting for a pick and the frame is the
 window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetation, particles, splats, volumes) are drawn

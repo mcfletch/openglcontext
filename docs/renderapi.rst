@@ -2197,7 +2197,8 @@ ambient, and the display and fog of the frame.  The detail colours and normals a
 average of each level, the one the GL driver makes), the control map and the baked light are 2D textures.  They are made once for
 a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
 is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
-under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone.
+under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``ambientOcclusion``,
+``screenSpaceReflections`` or ``screenSpaceGI`` on it writes the G-buffer (``terrain_fragment_gbuffer``, :ref:`webgpu-screen-space`).
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
 lavapipe): a close view of flat ground, where a texel of a detail layer is several pixels, is within 1 of 255 (mean 0.26).  Seen from
@@ -2218,7 +2219,8 @@ Vegetation
 ``veg_mesh``, ``veg_clump`` and ``veg_billboard``: an alpha cutout, the hemispheric ambient and the sun on the instance's shade, the dithered
 cross-fades between a mesh, its clump's coarse level and its cards (counted from the lower left of the target, as ``gl_FragCoord`` is, so the
 pattern is GL's), and the display and fog of the frame.  The pictures are sRGB textures with their mip levels; a card's is clamped to its edges and
-a mesh's and a clump's repeat, as the GL nodes' are.
+a mesh's and a clump's repeat, as the GL nodes' are.  The meshes and the clumps write the G-buffer the screen-space options read
+(``mesh_fragment_gbuffer`` and ``clump_fragment_gbuffer``, :ref:`webgpu-screen-space`); cards write none.
 
 The cull is the GPU's.  A set is uploaded once, as a storage buffer.  Each draw of a node (each part of the frame, each shadow map) has a slot of its
 own, a visible buffer and an indirect command, so one draw's rows are not another's, and the frame's single compute pass
@@ -2408,9 +2410,9 @@ corrections are recorded after the colour passes and before the temporal resolve
 The G-buffer pass
     A colour pass is the pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's
     targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.webgpugbuffer`
-    describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included) into six
-    attachments, with the depth the colour passes left held read-only and tested for equality. The pipelines are the lit
-    pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
+    describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included), and the opaque draws of
+    the layers that write it (terrain, vegetation meshes and clumps), into six attachments, with the depth the colour passes left held
+    read-only and tested for equality. The lit draws' pipelines are the lit pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
     the vertex stage is the lit pass's, with ``@invariant`` on its position so the depths match. The override ``GBUFFER_ONLY``
     skips the loop over the lights, so the pass reads the material and the environment and takes no shadow samples.
 
@@ -2457,13 +2459,19 @@ Bounce light
 
 * A window of several views or of layers and a capture's drawing are drawn without the options, and the pass logs once for the
   windows. A frame with pointer events keeps them.
-* Terrain, vegetation, particles, splats, volumes, text and the other draws with renderers of their own, glass and the draws of
-  the blended passes write no G-buffer: they are neither occluded nor reflecting.
+* Terrain (``SplatTerrain`` and the ground patches of a streamed world) and the vegetation meshes and clumps write the G-buffer
+  through the ``*_gbuffer`` fragment entries of ``shaders/terrain.wgsl`` and ``shaders/vegetation.wgsl``, which share
+  ``shaders/_layer_gbuffer_inc.wgsl`` with the arithmetic of the GL layers' ``_layer_gbuffer_inc.glsl``: class 1, the eye-space
+  normal, roughness 0.9, no metal, the ambient light they were lit with times the frame's exposure, and no specular light.
+  Their vertex outputs are ``@invariant``, so the depth the pass tests for equality is the colour pass's. Particles, splats,
+  volumes, text, vegetation cards, the other draws with renderers of their own, glass and the draws of the blended passes write
+  no G-buffer: they are neither occluded nor reflecting.
 * An option the device cannot apply says why once and is drawn as off. Where reflections cannot run and occlusion can, occlusion runs.
 * The G-buffer pass walks the opaque lit draws a second time. Occlusion then records 2 full-screen draws, bounce light 3, and
   reflections one draw a level of the pyramid and 3 more (trace, resolve, correction); the frame before is one texture copy.
 
 Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
+``tests/unit/test_webgpu_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
 ``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
 frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_ambient_occlusion_frame.py``,
 ``tests/unit/test_webgpu_screen_space_reflections_frame.py`` and ``tests/unit/test_webgpu_screen_space_gi_frame.py`` (context frames),
