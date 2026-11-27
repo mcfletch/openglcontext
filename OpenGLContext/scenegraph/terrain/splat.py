@@ -251,6 +251,9 @@ class SplatTerrain(vnodes.PointSet):
         return boundingvolume.AABoundingBox(
             size=(E, H, E), center=(0, self.hf.base + self.hf.relief / 2.0, 0))
 
+    #: The ground's program writes the G-buffer while the pass does (``terrain_splat.frag``).
+    writesGBuffer = True
+
     def render(self, mode: Any = None, **kw: Any) -> int:
         self._release_replaced()
         if not self.drawn:

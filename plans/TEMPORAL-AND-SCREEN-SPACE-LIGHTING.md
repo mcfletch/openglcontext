@@ -137,7 +137,8 @@ Differences from the design above, and what is open:
   of each frame) of the palette as the frame before left it on texture unit 31, and `pbr.vert` skins the position
   by both. Instance groups and impostors are moved by the camera alone, and the reflections still reproject by the
   camera.
-- Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
+- Terrain and the vegetation meshes write the G-buffer through programs compiled with `LAYER_GBUFFER` (`ViewPrograms` forms are keyed by it). Vegetation cards and other own-program draws write none, so they are not occluded.
+- Terrain, vegetation and the unlit and background programs wrote display-referred colour into the linear HDR frame, which the composite tone-mapped and encoded a second time: a meadow was 60 levels brighter with `taa` on. `Display.hdr` / `DisplayBlock.frameHdr` make them write `untoned()` of the colour, and `SimpleBackground` clears to `displayed_to_hdr` of its colour (`tests/unit/test_hdr_frame_layers.py`).
 - Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
   the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
   image, where it raised single-frame noise from 0.0237 to 0.0249 and added bias, so it was not kept. A hit is checked
@@ -250,7 +251,7 @@ change to the lightmap format.
 |---|---|
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
-| 2 G-buffer | Written by the lit pass for opaque PBR draws (attachments 2 to 7). Terrain, vegetation and own-program draws write none. |
+| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. |
 | 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |

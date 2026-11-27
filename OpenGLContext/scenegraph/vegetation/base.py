@@ -54,6 +54,8 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
     #: The node draws with a program of its own, so a Shape holding it sets none of the
     #: pass's material, texture or fill style state for it.
     drawsOwnProgram = True
+    #: Whether the node's program writes the G-buffer while the pass does (``_layer_gbuffer_inc.glsl``).
+    writesGBuffer = False
     #: One draw serves every view that sees the node.
     multiviewShared = True
     #: The locations of the per-instance attributes, which a shared draw by the

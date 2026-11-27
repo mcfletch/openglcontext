@@ -16,6 +16,7 @@ uniform sampler2D      sunShadow;     // baked sun shadow (1 lit, 0 shadowed)
 #include "_x3d_fog_inc.glsl"
 
 out vec4 fragColor;
+#include "_layer_gbuffer_inc.glsl"
 
 vec3 sRGBToLinear(vec3 c){ return pow(c, vec3(2.2)); }
 vec3 linearToSRGB(vec3 c){ return pow(c, vec3(1.0/2.2)); }
@@ -71,4 +72,5 @@ void main(){
     if(fogMode>1) shown = x3dFogged(shown, eyeDistance);
     if(frameHdr != 0) shown = untoned(shown);
     fragColor = vec4(shown, 1.0);
+    writeLayerGBuffer(N, 0.9, albedo, ambient * exposure);
 }

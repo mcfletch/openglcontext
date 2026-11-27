@@ -105,7 +105,7 @@ class ViewPrograms:
         self.vert, self.frag = vert, frag
         self.setup = setup
         self.position = position
-        self._forms: dict[tuple[str, int], Optional[int]] = {('', 0): int(base)}
+        self._forms: dict[tuple[str, int, bool], Optional[int]] = {('', 0, False): int(base)}
 
     @staticmethod
     def shared(mode: Any) -> tuple[str, int]:
@@ -115,18 +115,23 @@ class ViewPrograms:
         return (str(getattr(shader, 'program_strategy', '') or ''), views) if views else ('', 0)
 
     def for_mode(self, mode: Any) -> Optional[int]:
-        """The program to draw with now; None where it would not compile."""
-        key = self.shared(mode)
+        """The program to draw with now; None where it would not compile.
+
+        While the pass writes the G-buffer the program is the one compiled with ``LAYER_GBUFFER``
+        (``_layer_gbuffer_inc.glsl``).
+        """
+        key = (*self.shared(mode), bool(getattr(mode, '_gbuffer_active', False)))
         if key not in self._forms:
             self._forms[key] = self._build(*key)
         return self._forms[key]
 
-    def _build(self, strategy: str, views: int) -> Optional[int]:
+    def _build(self, strategy: str, views: int, gbuffer: bool = False) -> Optional[int]:
         from OpenGLContext.passes.shaderpass import link_program
         from OpenGLContext.passes.shadersource import preprocess_shader
+        defines = ['#define LAYER_GBUFFER 1'] if gbuffer else None
         try:
             program = int(link_program(preprocess_shader(self.vert),
-                                       preprocess_shader(self.frag), False,
+                                       preprocess_shader(self.frag, defines), False,
                                        views, strategy, position=self.position))
         except Exception as err:
             log.error('%s/%s would not compile for %d views drawn by the %s strategy: %s',

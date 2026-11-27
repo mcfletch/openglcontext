@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections.abc import Sequence
 from typing import Any, Optional
 
@@ -410,7 +410,7 @@ class BloomPass(object):
             self._bind_tex(chain.composite, 'scene', shown_tex, 0)
             self._bind_tex(chain.composite, 'bloom', held.ping_tex[blurred] if glow else shown_tex, 1)
             shown = display if display is not None else tonemapping.Display()
-            tonemapping.commit_display(shown)
+            tonemapping.commit_display(replace(shown, hdr=True))     # the frame the composite reads is HDR
             for tile in tiles:
                 region, _full = tile_uniforms(tile, (w, h))
                 _half_region, half_bounds = tile_uniforms(

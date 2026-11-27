@@ -51,6 +51,8 @@ class InstancedMeshLOD(InstancedVegBase):
     without the maps being stretched over the whole forest. Trees beyond them are the
     impostors', which cast none.
     """
+
+    writesGBuffer = True
     #: How many near sets have been staged: what the node's bound is cached against.
     generation = field.newField('generation', 'SFInt32', 0, 0)
 

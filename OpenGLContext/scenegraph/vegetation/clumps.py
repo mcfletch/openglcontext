@@ -221,6 +221,8 @@ class InstancedClumps(InstancedVegBase):
     so rows given in spatial order cost the GPU least; ``cull`` False streams them
     all.
     """
+
+    writesGBuffer = True
     def __init__(self, P: np.ndarray, N: np.ndarray, UV: np.ndarray, idx: np.ndarray,
                  texture: "str | Image.Image",
                  sun: "tuple[float, float, float]" = (-0.5, -1.0, -0.35),

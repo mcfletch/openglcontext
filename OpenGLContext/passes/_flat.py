@@ -1230,6 +1230,9 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             vp: View platform
             matrix: Base matrix
         """
+        # A clear or a draw of the background is no surface: it leaves the G-buffer's attachments as they were cleared.
+        if self._gbuffer_active:
+            gbuffer.set_writing(self.pipeline, False)
         bPath = self.currentBackground()
         ibl.follow_background(None if bPath is None else bPath[-1],
                               gradients=self.x3dLighting())
@@ -1537,8 +1540,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                     self.applyZones(shader, path, tmatrix, bvolume, prog)
                     self.applyPlanarReflection(shader, record, prog)
 
-                # What draws with a program of its own writes no G-buffer.
-                unwritten = own and self._gbuffer_active
+                # What draws with a program of its own writes no G-buffer unless its geometry says it does
+                # (``writesGBuffer``: the layer's program is then compiled to).
+                writes = getattr(getattr(node, 'geometry', None), 'writesGBuffer', False)
+                unwritten = own and not writes and self._gbuffer_active
                 if unwritten:
                     gbuffer.set_writing(self.pipeline, False)
                 try:

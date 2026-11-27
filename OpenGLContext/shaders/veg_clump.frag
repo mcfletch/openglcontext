@@ -7,6 +7,7 @@ in vec2 vUV; in vec3 vEyePos; in vec3 vEyeN; in float vShade;
 #include "_x3d_fog_inc.glsl"
 uniform sampler2D atlas;
 out vec4 fragColor;
+#include "_layer_gbuffer_inc.glsl"
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
 // untoned(): a displayed colour as the HDR composite turns it back into itself
@@ -41,4 +42,5 @@ void main(){
     if(fogMode>1) shown=x3dFogged(shown,eyeDistance);
     if(frameHdr != 0) shown = untoned(shown);
     fragColor=vec4(shown,1.0);
+    writeLayerGBuffer(N,0.9,alb,amb*mix(0.55,1.0,vShade)*exposure);
 }
