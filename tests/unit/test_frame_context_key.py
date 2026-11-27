@@ -4,6 +4,8 @@ A draw looks a context's entries up by the key of the context that is current,
 and the key is a call into the driver's platform library.  A frame draws on one
 context, so the pass asks once as the frame begins.
 """
+import pytest
+
 from OpenGLContext import contextresources
 from OpenGLContext.render import backend as render_backend
 
@@ -43,11 +45,9 @@ def test_outside_a_frame_every_ask_reaches_the_driver(monkeypatch):
 
 def test_a_frame_ends_with_the_block_even_when_it_fails(monkeypatch):
     backend = with_backend(monkeypatch)
-    try:
+    with pytest.raises(RuntimeError):
         with contextresources.frame_key():
             raise RuntimeError
-    except RuntimeError:
-        pass
     backend.handle = 0x5678
     assert contextresources.context_key().handle == 0x5678
 
