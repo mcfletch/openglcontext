@@ -483,6 +483,36 @@ class ContextDefinition( node.Node ):
                                     'OPENGLCONTEXT_MULTIVIEW',
                                     renderoptions.CHOICES['multiview'],
                                     renderoptions.SYNONYMS['multiview']))
+    #: Temporal anti-aliasing: "off", "taa" (a resolve at the rendered size) or "taau" (a resolve
+    #: that also upsamples from ``renderScale``) (env: OPENGLCONTEXT_TAA). See
+    #: docs/lighting-pipeline.rst.
+    temporalAA = field.newField( "temporalAA", "SFString", 1,
+                                 lambda: renderoptions.env_choice(
+                                     'OPENGLCONTEXT_TAA', renderoptions.CHOICES['temporalAA'], {}, 'off'))
+    #: The fraction of the window's width and height the scene is rendered at before a "taau" resolve
+    #: brings it to the window's size, from 0.5 to 1.0 (env: OPENGLCONTEXT_RENDER_SCALE). 0.667,
+    #: 0.588 and 0.5 are the quality, balanced and performance presets.
+    renderScale = field.newField( "renderScale", "SFFloat", 1,
+                                  lambda: min(1.0, max(0.5, renderoptions.env_number(
+                                      'OPENGLCONTEXT_RENDER_SCALE', 1.0))))
+    #: Added to the mip bias a resolve from a lower resolution applies to material textures,
+    #: log2(renderScale); negative sharpens (env: OPENGLCONTEXT_TEXTURE_LOD_BIAS).
+    textureLodBias = field.newField( "textureLodBias", "SFFloat", 1,
+                                     lambda: renderoptions.env_number('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 0.0))
+    #: Ambient occlusion computed from the frame's depth and normals: "off" or "gtao" (env:
+    #: OPENGLCONTEXT_AO). It darkens indirect light only.
+    ambientOcclusion = field.newField( "ambientOcclusion", "SFString", 1,
+                                       lambda: renderoptions.env_choice(
+                                           'OPENGLCONTEXT_AO', renderoptions.CHOICES['ambientOcclusion'], {}, 'off'))
+    #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
+    #: (env: OPENGLCONTEXT_SSR).
+    screenSpaceReflections = field.newField( "screenSpaceReflections", "SFBool", 1,
+                                             lambda: renderoptions.env_flag('OPENGLCONTEXT_SSR', False))
+    #: Surfaces rougher than this take no screen-space reflection, from 0 to 1 (env:
+    #: OPENGLCONTEXT_SSR_MAX_ROUGHNESS).
+    ssrMaxRoughness = field.newField( "ssrMaxRoughness", "SFFloat", 1,
+                                      lambda: min(1.0, max(0.0, renderoptions.env_number(
+                                          'OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6))))
     #: Wait for the display's refresh before presenting a frame. Off uncaps the
     #: frame rate and lets a benchmark measure it (env: OPENGLCONTEXT_NO_VSYNC).
     vsync = field.newField( "vsync", "SFBool", 1,
@@ -610,6 +640,16 @@ class ContextDefinition( node.Node ):
                               'maximum': 3, 'step': 1},
         'instancing': {'label': 'Instanced batching'},
         'depthPrepass': {'label': 'Depth pre-pass'},
+        'temporalAA': {'label': 'Temporal anti-aliasing',
+                       'options': renderoptions.CHOICES['temporalAA'],
+                       'optionLabels': renderoptions.LABELS['temporalAA']},
+        'renderScale': {'label': 'Render scale', 'minimum': 0.5, 'maximum': 1.0, 'step': 0.05},
+        'textureLodBias': {'label': 'Texture sharpening', 'minimum': -2.0, 'maximum': 1.0, 'step': 0.25},
+        'ambientOcclusion': {'label': 'Ambient occlusion',
+                             'options': renderoptions.CHOICES['ambientOcclusion'],
+                             'optionLabels': renderoptions.LABELS['ambientOcclusion']},
+        'screenSpaceReflections': {'label': 'Screen-space reflections'},
+        'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'meshPool': {'label': 'Pooled static meshes'},
         'temporalVisibility': {'label': 'Skip shapes seen nowhere'},
         'temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
@@ -643,7 +683,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

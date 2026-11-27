@@ -98,6 +98,10 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_REFLECTION_ATLAS', 'OPENGLCONTEXT_REFLECTION_MS', 'OPENGLCONTEXT_MIRROR_PROBES',
     'OPENGLCONTEXT_ZONE_CAPTURE_FACES',
     'OPENGLCONTEXT_INSTANCING',
+    # The temporal and screen-space lighting pipeline: each changes what a frame holds, and a capture
+    # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
+    'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
+    'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.
     'OPENGLCONTEXT_DEPTH_PREPASS', 'OPENGLCONTEXT_MESH_POOL', 'OPENGLCONTEXT_SHAPE_RECORDS', 'OPENGLCONTEXT_MATERIAL_POOL', 'OPENGLCONTEXT_TEMPORAL_VISIBILITY', 'OPENGLCONTEXT_TEMPORAL_FRAMES',
@@ -211,6 +215,8 @@ CHOICES: dict[str, tuple[str, ...]] = {
     'transmission': ('auto', 'full', 'blend', 'off'),
     'profile': ('compatibility', 'core'),
     'multiview': ('auto', 'vertex', 'geometry', 'sequential'),
+    'temporalAA': ('off', 'taa', 'taau'),
+    'ambientOcclusion': ('off', 'gtao'),
     'renderer': ('pbr','vrml97'),
     'lighting': ('auto', 'x3d', 'engine'),
 }
@@ -226,6 +232,8 @@ LABELS: dict[str, tuple[str, ...]] = {
     'transmission': ('Automatic', 'Refractive', 'Blended', 'Off'),
     'profile': ('Compatibility', 'Core'),
     'multiview': ('Automatic', 'Vertex shader', 'Geometry shader', 'One view at a time'),
+    'temporalAA': ('Off', 'Temporal anti-aliasing', 'Temporal upscaling'),
+    'ambientOcclusion': ('Off', 'Ground-truth occlusion'),
     'renderer': ('Physically Based','VRML97'),
     'lighting': ('By the scene', 'X3D', 'Engine'),
 }

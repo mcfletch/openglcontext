@@ -333,6 +333,32 @@ How much work per frame
      - off
      - Write the opaque surfaces' depth before lighting them. See
        :ref:`depth-prepass`.
+   * - ``OPENGLCONTEXT_TAA``
+     - ``off``, ``taa``, ``taau``
+     - off
+     - Temporal anti-aliasing, and with ``taau`` a resolve from ``OPENGLCONTEXT_RENDER_SCALE`` to the window's size.
+   * - ``OPENGLCONTEXT_RENDER_SCALE``
+     - 0.5 to 1.0
+     - 1.0
+     - The fraction of the window's width and height the scene is rendered at before a ``taau`` resolve.
+       0.667, 0.588 and 0.5 are the quality, balanced and performance presets.
+   * - ``OPENGLCONTEXT_TEXTURE_LOD_BIAS``
+     - number
+     - 0
+     - Added to the mip bias log2(render scale) that material textures take while rendering below the window's size;
+       negative sharpens.
+   * - ``OPENGLCONTEXT_AO``
+     - ``off``, ``gtao``
+     - off
+     - Ambient occlusion computed from the frame's depth and normals. It darkens indirect light only.
+   * - ``OPENGLCONTEXT_SSR``
+     - yes/no
+     - off
+     - Reflections traced in the depth buffer, falling back to probes where the trace finds nothing.
+   * - ``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``
+     - 0 to 1
+     - 0.6
+     - Surfaces rougher than this take no screen-space reflection.
    * - ``OPENGLCONTEXT_SHAPE_RECORDS``
      - yes/no
      - on
