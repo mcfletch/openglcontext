@@ -103,22 +103,23 @@ depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflectio
 The costs fall with the area drawn, which is what `renderScale` is for.
 
 Measured on a walk (2026-11-27, same machine, `tools/walkthrough.py` over `opengl_towns/samples/tiles-breton` at 3840 x 2160,
-the whole route through the viewer, frame interval from the session telemetry, options by environment variable):
+the whole route through the viewer, frame interval from the session telemetry, options by environment variable; nothing in the world moves
+on its own, so a resolved frame writes no motion):
 
 | Configuration | fps | median frame | 99th percentile | frames over 16.7 ms |
 |---|---|---|---|---|
-| none | 87.3 | 11.3 ms | 21.3 | 4562 |
-| `taa` | 71.3 | 14.3 | 23.0 | 6601 |
-| `taau`, scale 0.667 | 93.5 | 10.7 | 18.9 | 1944 |
-| `taau`, scale 0.5 | 114.3 | 8.6 | 15.2 | 164 |
-| `taa`, occlusion and reflections | 53.2 | 18.4 | 31.1 | 9795 |
-| `taau` 0.667, occlusion and reflections | 69.7 | 14.5 | 22.6 | 7490 |
-| `taau` 0.5, occlusion and reflections | 85.2 | 11.6 | 19.9 | 4204 |
+| none | 85.4 | 11.6 ms | 21.5 | 4928 |
+| `taa` | 70.4 | 14.4 | 23.2 | 7349 |
+| `taau`, scale 0.667 | 91.4 | 10.7 | 19.2 | 2440 |
+| `taau`, scale 0.5 | 109.7 | 8.9 | 15.6 | 213 |
+| `taa`, occlusion and reflections | 53.3 | 18.3 | 30.9 | 9912 |
+| `taau` 0.667, occlusion and reflections | 70.3 | 14.5 | 22.4 | 7319 |
+| `taau` 0.5, occlusion and reflections | 85.8 | 11.5 | 19.9 | 3808 |
 
-- At the window's size the pipeline costs frame time: `taa` 3.0 ms, with occlusion and reflections 7.1 ms.
-- `taau` pays for itself: at 0.667 it is anti-aliased and 0.6 ms faster than no option, at 0.5 it is 2.7 ms faster and the
-  walk holds 60 fps for all but 164 frames.
-- Occlusion and reflections at 0.5 cost 0.3 ms over no option at all, and at 0.667 3.2 ms.
+- At the window's size the pipeline costs frame time: `taa` 2.8 ms, with occlusion and reflections 6.7 ms.
+- `taau` pays for itself: at 0.667 it is anti-aliased and 0.9 ms faster than no option, at 0.5 it is 2.7 ms faster and the
+  walk holds 60 fps for all but 213 frames.
+- Occlusion and reflections at 0.5 cost 0.1 ms less than no option at all, and at 0.667 2.9 ms more.
 - The lab hall at 3840 x 2160 shows the same order: occlusion and reflections 19.9 ms at the window's size, 14.9 ms at 0.667 and
   12.9 ms at 0.5, against 11.0 ms for none.
 - A first run of this walk with the options set by environment variable changed nothing: a field nobody wrote answered from
@@ -257,10 +258,10 @@ change to the lightmap format.
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
 | 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. On WebGPU the same draws write it in the second pass (`_layer_gbuffer_inc.wgsl`, "WebGPU parity"). |
-| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups carry their instances' previous modelviews. Impostors move with the camera. |
+| 3 Motion | Camera motion by depth; per-shape motion for shapes drawn one at a time, skinned vertices (previous joint palette) and instance groups (previous modelviews in a texel buffer). A resolved frame writes it while a shape moved on its own in the frame before. Octahedral impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: blended surfaces and OIT stay composited before the resolve; a pane crossing a textured wall leaves 0.01 levels of red excess one frame after it leaves (`test_taa_blended.py`), so no reactive mask is built. The 4 by 4 reference exit is not measured. |
-| 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
-| 6 Screen-space reflections | Done except ray sharing between pixels. |
+| 5 Ambient occlusion | Built. 2.2 ms at 4K over the wrap against the 1.0 ms target; G-buffer writes are 0.3 ms of it, the rest is the search and the correction. |
+| 6 Screen-space reflections | Built. 3.2 ms at 4K over the wrap against the 1.5 ms target. Ray sharing between pixels was built, measured (noise 0.0237 to 0.0249) and removed. |
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |
