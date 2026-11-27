@@ -1,7 +1,7 @@
 """The nearest-depth pyramid a screen-space trace steps through.
 
-Level 0 is the scene's depth; each level above holds the least depth in the texels of the level below
-it that it covers, so a ray whose depth is nearer than a texel's can cross everything that texel covers in
+Level 0 holds the least depth of each 2 x 2 texels of the scene's depth, which a trace reads itself; each level above
+holds the least depth in the texels of the level below it that it covers, so a ray whose depth is nearer than a texel's can cross everything that texel covers in
 one step (Uludag, "Hi-Z Screen-Space Cone-Traced Reflections", GPU Pro 5). One R32F texture with a full mip
 chain holds it, drawn a level at a time by ``shaders/hiz.frag``.
 """
@@ -26,7 +26,8 @@ __all__ = ['HiZ', 'level_count']
 
 
 def level_count(width: int, height: int) -> int:
-    """The levels of a pyramid over a ``width`` by ``height`` depth: down to one texel."""
+    """The levels of a pyramid over a ``width`` by ``height`` depth: from half its size down to one texel."""
+    width, height = max(1, width // 2), max(1, height // 2)
     count = 1
     while max(width, height) > 1:
         width, height = max(1, width // 2), max(1, height // 2)
@@ -60,8 +61,8 @@ class HiZ:
         if self._size == size:
             return
         self._release_texture()
-        width, height = size
-        count = level_count(width, height)
+        width, height = max(1, size[0] // 2), max(1, size[1] // 2)
+        count = level_count(*size)
         self._texture = resources.create_texture(TextureDescription(
             width, height, TextureFormat.R32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER, mip_levels=count))
         self._texture.set_sampling(SamplerDescription(
@@ -82,7 +83,7 @@ class HiZ:
         self._vao.bind()
         programs.use_program(self._program)
         for level, target in enumerate(self._targets):
-            width, height = max(1, size[0] >> level), max(1, size[1] >> level)
+            width, height = max(1, (size[0] // 2) >> level), max(1, (size[1] // 2) >> level)
             with target.begin([ColorOps(clear=(1.0, 0.0, 0.0, 1.0))], viewport=(0, 0, width, height)):
                 programs.use_program(self._program)
                 self._block.set('level', level)

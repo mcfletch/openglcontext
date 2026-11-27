@@ -19,10 +19,19 @@ layout(std140) uniform SsrBlock {
 };
 
 uniform sampler2D scene;
+uniform sampler2D sceneDepth;
+uniform sampler2D gNormal;
 uniform sampler2D gSurface;
 uniform sampler2D gAmbientSpecular;
 uniform sampler2D gSpecularWeight;
 uniform sampler2D reflection;
+
+#include "_octahedral_inc.glsl"
+#include "_gbuffer_inc.glsl"
+
+float eyeDistance(float depth) {
+    return -viewPositionAt(vec2(0.5), depth).z;
+}
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -37,7 +46,29 @@ void main() {
     }
     // Reflections fade out over the last fifth of the roughness they are asked for.
     float fade = 1.0 - smoothstep(0.8 * params.x, params.x, surface.r);
-    vec4 found = texelFetch(reflection, pixel, 0);
+    // The reflections are half the scene's size: their four nearest texels, weighted by how near they are and
+    // how alike their surface is.
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    vec3 N = viewNormalAt(pixel);
+    float z = eyeDistance(depth);
+    ivec2 limit = ivec2(1.0 / sizes.zw) - 1;
+    vec2 halfPosition = vec2(pixel) * 0.5;
+    ivec2 base = ivec2(floor(halfPosition));
+    vec2 f = halfPosition - vec2(base);
+    vec4 found = vec4(0.0);
+    float total = 0.0;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            ivec2 at = clamp(base + ivec2(dx, dy), ivec2(0), limit);
+            ivec2 other = at * 2;
+            float bilinear = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
+            float dz = abs(eyeDistance(texelFetch(sceneDepth, other, 0).r) - z);
+            float w = bilinear * exp(-dz / (0.03 * z + 0.02)) * pow(max(dot(N, viewNormalAt(other)), 0.0), 16.0) + 1e-5;
+            found += w * texelFetch(reflection, at, 0);
+            total += w;
+        }
+    }
+    found /= total;
     float coverage = clamp(found.a, 0.0, 1.0) * fade;
     vec3 weight = texelFetch(gSpecularWeight, pixel, 0).rgb;
     vec3 result = colour.rgb - coverage * specular + found.rgb * fade * weight;

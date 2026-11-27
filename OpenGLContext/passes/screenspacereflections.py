@@ -6,7 +6,7 @@
 1. The depth becomes a nearest-depth pyramid (:mod:`OpenGLContext.passes.hiz`).
 2. ``shaders/ssr_trace.frag`` sends one ray a pixel at half resolution: a GGX visible-normal sample reflected
    about the surface, stepped through the pyramid, its hit shaded with the previous frame's colour taken where
-   the hit was a frame ago. A miss has coverage 0.
+   the hit was a frame ago. A hit is checked against the previous frame's pyramid. A miss has coverage 0.
 3. ``shaders/ssr_resolve.frag`` filters the rays, radiance and coverage together, over a radius that grows with
    roughness, and blends the result with the frame before.
 4. ``shaders/ssr_apply.frag`` replaces the covered part of the image-based specular light by what the rays found,
@@ -65,7 +65,9 @@ class ScreenSpaceReflections:
     def __init__(self) -> None:
         self._programs: dict[str, int] = {}
         self._vao: Optional[VertexArrayObject] = None
-        self._hiz = HiZ()
+        #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
+        self._hizs = (HiZ(), HiZ())
+        self._hiz_index = 0
         self._block = uniforms.BlockState(blocks.SSR, records=4)
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, TextureObject] = {}
@@ -90,7 +92,8 @@ class ScreenSpaceReflections:
             self._build('resolve', 'ssr_resolve.frag', {
                 'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'traced': 3, 'previous': 4})
             self._build('apply', 'ssr_apply.frag', {
-                'scene': 0, 'gSurface': 1, 'gAmbientSpecular': 2, 'gSpecularWeight': 3, 'reflection': 4})
+                'scene': 0, 'gSurface': 1, 'gAmbientSpecular': 2, 'gSpecularWeight': 3, 'reflection': 4,
+                'sceneDepth': 5, 'gNormal': 6})
             self._build('copy', 'copy.frag', {'source': 0})
             self._vao = resources.create_vertex_array()
 
@@ -106,7 +109,7 @@ class ScreenSpaceReflections:
         self._release_targets()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': size, 'filtered1': size, 'corrected': size, 'specular': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
         for name, extent in sizes.items():
             self._textures[name] = _texture(*extent)
         for name in ('traced', 'filtered0', 'filtered1'):
@@ -130,7 +133,8 @@ class ScreenSpaceReflections:
         """
         size = gbuffer.size
         self._ensure(size)
-        pyramid = self._hiz.build(depth, size)
+        current_hiz = self._hizs[self._hiz_index]
+        pyramid = current_hiz.build(depth, size)
         usable = self._has_history and self._previous_projection is not None
         eye_to_previous = np.identity(4)
         if usable:
@@ -144,11 +148,12 @@ class ScreenSpaceReflections:
         block.set('eyeToPrevious', eye_to_previous)
         block.set('params', (max_roughness, thickness, float(frame % 64), reach))
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / traced.width, 1.0 / traced.height))
-        block.set('history', (1.0 if usable else 0.0, float(_ITERATIONS), float(self._hiz.levels - 1), _NEW_FRAME))
+        block.set('history', (1.0 if usable else 0.0, float(_ITERATIONS), float(current_hiz.levels), _NEW_FRAME))
 
         # With no frame before, the trace stops at its first test and reads neither history texture
         history = self._textures.get('history', scene)
-        history_depth = self._textures.get('history_depth', depth)
+        earlier = self._hizs[1 - self._hiz_index]
+        history_depth = earlier._texture if usable and earlier._texture is not None else pyramid  # noqa: SLF001 the pyramid's own texture
         self._run('trace', self._targets['traced'], traced,
                   [depth, gbuffer.normal, gbuffer.surface, pyramid, history, history_depth])
         previous = self._textures['filtered%d' % (1 - self._write)]
@@ -157,15 +162,18 @@ class ScreenSpaceReflections:
                   [depth, gbuffer.normal, gbuffer.surface, traced, previous])
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         self._run('apply', self._targets['apply'], self._textures['corrected'],
-                  [scene, gbuffer.surface, probe, gbuffer.specular_weight, written])
+                  [scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal])
         self._write = 1 - self._write
+        self._hiz_index = 1 - self._hiz_index
         return self._textures['corrected'], self._textures['specular']
 
-    def remember(self, shown: TextureObject, model_projection: np.ndarray, depth: TextureObject) -> None:
-        """Keep ``shown``, the finished colour of the frame, and its ``depth`` for the next frame's rays to read."""
+    def remember(self, shown: TextureObject, model_projection: np.ndarray) -> None:
+        """Keep ``shown``, the finished colour of the frame, for the next frame's rays to read.
+
+        The frame's depth is kept as its pyramid, which :meth:`apply` has built and keeps beside the next frame's.
+        """
         self._ensure_programs()
         self._keep('history', shown, TextureFormat.RGBA16_FLOAT, FilterMode.LINEAR)
-        self._keep('history_depth', depth, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
         self._previous_projection = np.asarray(model_projection, dtype='d')
         self._has_history = True
 
@@ -204,7 +212,8 @@ class ScreenSpaceReflections:
         """Give back every GL object; the next call makes them again."""
         self._release_targets(history=True)
         self._has_history = False
-        self._hiz.release()
+        for pyramid in self._hizs:
+            pyramid.release()
         self._block.release()
         held, self._programs = self._programs, {}
         for program in held.values():

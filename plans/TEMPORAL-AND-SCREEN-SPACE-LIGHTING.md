@@ -95,8 +95,12 @@ shadows, median of 40 frames of `OnDraw` plus `glFinish`, so CPU and GPU togethe
 | all three | 10.94 | 19.77 |
 
 Every option includes the HDR wrap, the full-size HDR target and, for the last three, the G-buffer attachments.
-Against the phase targets: occlusion costs 1.6 ms at 4K beyond the wrap (target 1.0) and reflections 3.7 ms
-(target 1.5). The costs fall with the area drawn, which is what `renderScale` is for.
+Writing the G-buffer costs 0.3 ms at 4K; the rest of each option is its passes. Per stage, serialised with
+`glFinish` at 4K: occlusion search and correction 2.5 ms; reflections: pyramid 1.0, trace 0.8, filter 0.9,
+apply 1.1, colour copy 0.5. After the reflection filter moved to the rays' size and the pyramid started at half the
+depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflections (3.2 over the wrap, from 4.6),
+12.4 with occlusion and 17.1 with all three. The phase targets (occlusion 1.0 ms, reflections 1.5 ms) are not met.
+The costs fall with the area drawn, which is what `renderScale` is for.
 
 Differences from the design above, and what is open:
 

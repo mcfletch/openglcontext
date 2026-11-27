@@ -15,7 +15,7 @@ layout(std140) uniform SsrBlock {
     mat4 eyeToPrevious;   // eye of this frame to the clip of the frame before
     vec4 params;          // x: roughness above which there is no reflection, y: thickness in metres, z: frame, w: reach in metres
     vec4 sizes;           // xy: one texel of the scene, zw: one texel of this target
-    vec4 history;         // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the pyramid
+    vec4 history;         // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal
 };
 
 uniform sampler2D sceneDepth;
@@ -59,13 +59,19 @@ vec3 screenOf(vec3 eye) {
 }
 
 vec2 cellCount(int level) {
-    return vec2(max(textureSize(pyramid, 0) >> level, ivec2(1)));
+    return vec2(max(textureSize(sceneDepth, 0) >> level, ivec2(1)));
 }
 
 vec3 toCellBoundary(vec3 o, vec3 d, vec2 cell, vec2 cells, vec2 direction) {
     vec2 boundary = (cell + max(direction, vec2(0.0))) / cells + direction * 1e-5;
     vec2 t = (boundary - o.xy) / d.xy;
     return o + d * min(t.x, t.y);
+}
+
+// The nearest depth of a cell of the traversal's level: level 0 is the scene's depth, level n the pyramid's n - 1.
+float nearestAt(ivec2 cell, int level) {
+    if (level == 0) return texelFetch(sceneDepth, cell, 0).r;
+    return texelFetch(pyramid, min(cell, textureSize(pyramid, level - 1) - 1), level - 1).r;
 }
 
 float eyeDepth(float depth) {
@@ -128,7 +134,7 @@ void main() {
         if (dot(ray - s1, d) > 0.0) break;
         vec2 cells = cellCount(level);
         vec2 oldCell = floor(ray.xy * cells);
-        float nearest = texelFetch(pyramid, ivec2(oldCell), level).r;
+        float nearest = nearestAt(ivec2(oldCell), level);
         vec3 next = ray;
         if (nearest > ray.z) next = ray + d * ((nearest - ray.z) / d.z);
         vec2 newCell = floor(next.xy * cells);
@@ -163,7 +169,7 @@ void main() {
     }
     // What was at that place a frame ago must be the surface the hit is on, or the hit is something that has
     // since moved or been uncovered.
-    float depthThen = texture(previousDepth, previousUv).r;
+    float depthThen = textureLod(previousDepth, previousUv, 0.0).r;
     float depthNow = before.z / before.w * 0.5 + 0.5;
     if (depthThen < 1.0 && abs(eyeDepth(min(depthNow, 0.999999)) - eyeDepth(depthThen)) > params.y) {
         frag = vec4(0.0);

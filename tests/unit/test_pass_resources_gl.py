@@ -79,9 +79,9 @@ def _names(pass_):
             add('program', program)
         for texture in reflections._textures.values():    # noqa: SLF001 as above
             add('texture', texture)
-        pyramid = reflections._hiz._texture    # noqa: SLF001 as above
-        if pyramid is not None:
-            add('texture', pyramid)
+        for pyramid in reflections._hizs:    # noqa: SLF001 as above
+            if pyramid._texture is not None:    # noqa: SLF001 as above
+                add('texture', pyramid._texture)    # noqa: SLF001 as above
     temporal = pass_._temporal
     resolver = temporal._resolver if temporal is not None else None    # noqa: SLF001 the resolve's own GL names are what a release must give back
     if resolver is not None:

@@ -903,11 +903,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                 scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular)
         return corrected
 
-    def rememberFrame(self, shown: Any, depth: Any) -> None:
-        """Keep the finished colour and the depth of the frame for the reflections of the next."""
+    def rememberFrame(self, shown: Any) -> None:
+        """Keep the finished colour of the frame for the reflections of the next."""
         frames: Sequence[Any] = getattr(self, 'viewFrames', None) or ()
-        if self._reflections is not None and len(frames) == 1 and shown is not None and depth is not None:
-            self._reflections.remember(shown, frames[0].modelproj, depth)
+        if self._reflections is not None and len(frames) == 1 and shown is not None:
+            self._reflections.remember(shown, frames[0].modelproj)
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
@@ -1036,8 +1036,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                     source = corrected
                 if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):
                     self._screenSpaceGuard().run(
-                        self.rememberFrame, source if source is not None else pass_.scene_texture,
-                        pass_.depth_texture)
+                        self.rememberFrame, source if source is not None else pass_.scene_texture)
                 self._bloomGuard().run(
                     pass_.composite, rects,
                     clear=rects is not None and not covers(rects, width, height),
