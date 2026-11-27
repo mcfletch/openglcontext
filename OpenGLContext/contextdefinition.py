@@ -513,6 +513,10 @@ class ContextDefinition( node.Node ):
     ssrMaxRoughness = field.newField( "ssrMaxRoughness", "SFFloat", 1,
                                       lambda: min(1.0, max(0.0, renderoptions.env_number(
                                           'OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6))))
+    #: Light what moves from the scene's LightProbeGrid, where it has one (env:
+    #: OPENGLCONTEXT_PROBE_GRID). Off draws the environment's own diffuse light. See docs/probegrid.rst.
+    probeGrid = field.newField( "probeGrid", "SFBool", 1,
+                                lambda: renderoptions.env_flag('OPENGLCONTEXT_PROBE_GRID', True))
     #: Wait for the display's refresh before presenting a frame. Off uncaps the
     #: frame rate and lets a benchmark measure it (env: OPENGLCONTEXT_NO_VSYNC).
     vsync = field.newField( "vsync", "SFBool", 1,
@@ -650,6 +654,7 @@ class ContextDefinition( node.Node ):
                              'optionLabels': renderoptions.LABELS['ambientOcclusion']},
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
+        'probeGrid': {'label': 'Light-probe grid'},
         'meshPool': {'label': 'Pooled static meshes'},
         'temporalVisibility': {'label': 'Skip shapes seen nowhere'},
         'temporalVisibilityFrames': {'label': 'Frames a hidden shape is skipped', 'minimum': 2, 'maximum': 16, 'step': 1},
@@ -683,7 +688,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'probeGrid', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

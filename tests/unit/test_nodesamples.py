@@ -31,7 +31,9 @@ class TestEveryNodeHasASample:
     def test_every_sample_is_for_a_node_there_is(self):
         from vrml.x3d import nodes
 
-        assert [s.node for s in SAMPLES if not hasattr(nodes, s.node)] == []
+        from OpenGLContext.loaders.x3d import EXTENSION_NODES
+
+        assert [s.node for s in SAMPLES if not hasattr(nodes, s.node) and s.node not in EXTENSION_NODES] == []
 
 
 class TestEachSample:

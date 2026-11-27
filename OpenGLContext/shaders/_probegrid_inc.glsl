@@ -23,7 +23,7 @@ uniform sampler3D probeGridSH;               // RGB16F, (nx, ny, 9 nz)
 uniform sampler2D probeGridVisibility;       // RG16F atlas of 8 x 8 tiles, bilinear
 uniform bool probeGridHasVisibility;
 uniform bool probeGridTetrahedral;           // four probes rather than eight
-uniform ivec3 probeGridCounts;
+uniform vec3 probeGridCounts;                // probes along x, y and z, whole numbers
 uniform vec3 probeGridMinimum;               // position of probe (0, 0, 0)
 uniform vec3 probeGridSpacing;               // zero along an axis with one probe
 uniform vec3 probeGridBoxMinimum;            // the box the grid covers
@@ -52,7 +52,7 @@ vec3 probeGridProbe(ivec3 cell, vec3 n) {
 // The probe's (mean distance, mean squared distance) towards a receiver in unit direction `dir` from it.
 vec2 probeGridRecord(ivec3 cell, vec3 dir) {
     vec2 tile = vec2(1.0) + (encodeNormalOctahedral(dir) * 0.5 + 0.5) * 6.0;
-    vec2 origin = vec2(8.0 * float(cell.x), 8.0 * float(cell.y + probeGridCounts.y * cell.z));
+    vec2 origin = vec2(8.0 * float(cell.x), 8.0 * (float(cell.y) + probeGridCounts.y * float(cell.z)));
     return texture(probeGridVisibility, (origin + tile) / vec2(textureSize(probeGridVisibility, 0))).rg;
 }
 
@@ -83,7 +83,7 @@ void probeGridAdd(ivec3 cell, float spatial, vec3 receiver, vec3 n, inout vec3 s
 // The grid's E / pi at `world` for a surface facing `n`.
 vec3 probeGridDiffuse(vec3 world, vec3 n) {
     vec3 receiver = world + n * probeGridBias;
-    ivec3 counts = probeGridCounts;
+    ivec3 counts = ivec3(probeGridCounts + 0.5);
     vec3 g = (receiver - probeGridMinimum) / max(probeGridSpacing, vec3(1e-9));
     g = clamp(g * step(vec3(1e-9), probeGridSpacing), vec3(0.0), vec3(counts - 1));
     ivec3 base = clamp(ivec3(floor(g)), ivec3(0), max(counts - 2, ivec3(0)));

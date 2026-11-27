@@ -45,6 +45,7 @@ from OpenGLContext.passes.scatter import (
     SCATTER_UNIT, ScatterBuffer, has_volume_scatter, scatter_samples,
 )
 from OpenGLContext.passes.transmission import TransmissionBuffer
+from OpenGLContext.passes import probegridpass
 from OpenGLContext.passes import reflection
 from OpenGLContext.passes.reflection import REFLECTION_UNIT, REFLECTION_UNITS_NEEDED
 from OpenGLContext.scenegraph.physicalmaterial import (
@@ -607,6 +608,7 @@ class LitParts(NamedTuple):
     layer_samplers_supported: bool
     volume_scatter_supported: bool
     defines: list[str]
+    probe_grid_supported: bool = False
 
 
 @dataclass(eq=False)
@@ -625,6 +627,8 @@ class LitVariant:
     zone_probes_supported: bool
     layer_samplers_supported: bool
     volume_scatter_supported: bool
+    #: Whether the program reads a light-probe grid (:mod:`~OpenGLContext.passes.probegridpass`).
+    probe_grid_supported: bool = False
     #: Every material map the program samples, with its unit (:attr:`PBRShaderProgram.texture_units`).
     texture_units: tuple[tuple[str, int], ...] = field(init=False)
 
@@ -637,6 +641,9 @@ class LitVariant:
 #: builds the probe as whenever the program has the part; one without it reads a plain
 #: cube map, which the probe is not then.
 ALWAYS_COMPILED = frozenset({'zone-probes'})
+
+#: Parts a variant may hold although the base program, compiled with every part that fits, does not.
+OPTIONAL_IN_BASE = frozenset({'probe-grid'})
 
 _UNBUILT: Any = object()
 
@@ -748,17 +755,23 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         # The volume-scatter buffer's sampler, where one is left after those.
         scatter = (wants('volume-scatter')
                    and declared + (LAYER_SAMPLERS_NEEDED if layers else 0) + 1 <= budget)
+        # The light-probe grid's two samplers, where one is left after those and the driver has
+        # the units they are bound to.
+        probe_grid = (wants('probe-grid')
+                      and declared + (LAYER_SAMPLERS_NEEDED if layers else 0) + (1 if scatter else 0) + 2 <= budget
+                      and probegridpass.units_available())
         defines = ['#define TEXTURE_LAYER_SAMPLERS %d' % (1 if layers else 0),
                    '#define TEXTURE_PROJECTORS %d' % (1 if layers else 0),
                    '#define PBR_EXT_TEXTURES %d' % (1 if ext_textures else 0),
                    '#define PBR_PLANAR_REFLECTION %d' % (1 if planar else 0),
                    '#define PBR_VOLUME_SCATTER %d' % (1 if scatter else 0),
                    '#define PBR_ZONE_PROBES %d' % (1 if zone_probes else 0),
+                   '#define PBR_PROBE_GRID %d' % (1 if probe_grid else 0),
                    '#define MAX_ZONE_LAYERS %d' % (MAX_ZONE_LAYERS,)]
         if wanted is not None:
             defines += pbr_feature_defines(
                 [lobe for lobe in PBR_OPTIONAL_FEATURES if lobe.lower() in wanted])
-        return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines)
+        return LitParts(ext_channels, planar, zone_probes, layers, scatter, defines, probe_grid)
 
     @staticmethod
     def _features_of(wanted: Optional[frozenset[str]], parts: LitParts) -> frozenset[str]:
@@ -772,7 +785,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
                               ('texture-layers', parts.layer_samplers_supported),
                               ('planar-reflection', parts.planar_reflection_supported),
                               ('zone-probes', parts.zone_probes_supported),
-                              ('volume-scatter', parts.volume_scatter_supported)):
+                              ('volume-scatter', parts.volume_scatter_supported),
+                              ('probe-grid', parts.probe_grid_supported)):
             if present:
                 held.add(name)
         return frozenset(held)
@@ -782,7 +796,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         return LitVariant(
             features, self.program, self.ext_channels, self.planar_reflection_supported,
             self.zone_probes_supported, self.layer_samplers_supported,
-            self.volume_scatter_supported)
+            self.volume_scatter_supported, self.probe_grid_supported)
 
     #: Whether the pass draws each shape with the program holding the parts it needs
     #: (``shaderFeatures`` of ``auto``); :meth:`variant_for` answers the one program
@@ -809,11 +823,12 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
 
         ``needs`` and the parts every program keeps (:data:`ALWAYS_COMPILED`), less what
         the driver has no units for, with the extension maps a texture layer's slots are
-        read through.
+        read through. The probe grid is asked of the driver by the variant's own parts, since the
+        base program, which holds every part that fits, may have no samplers left for it.
         """
         base = self._base
         assert base is not None  # a variant is asked for once the program is compiled
-        wanted = (needs | ALWAYS_COMPILED) & base.features
+        wanted = (needs | ALWAYS_COMPILED) & (base.features | OPTIONAL_IN_BASE)
         if 'texture-layers' in wanted:
             wanted |= base.features & {'extension-textures'}
         return frozenset(wanted)
@@ -891,7 +906,8 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         """Set up a compiled program for drawing: its samplers, blocks and the state it starts from"""
         variant = LitVariant(self._features_of(key, parts), program, parts.ext_channels,
                              parts.planar_reflection_supported, parts.zone_probes_supported,
-                             parts.layer_samplers_supported, parts.volume_scatter_supported)
+                             parts.layer_samplers_supported, parts.volume_scatter_supported,
+                             parts.probe_grid_supported)
         self._variants[key] = variant
         self.variants_version += 1
         previous = self._selected
@@ -911,6 +927,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self.zone_probes_supported = variant.zone_probes_supported
         self.layer_samplers_supported = variant.layer_samplers_supported
         self.volume_scatter_supported = variant.volume_scatter_supported
+        self.probe_grid_supported = variant.probe_grid_supported
         self._selected = variant
 
     def select_variant(self, variant: LitVariant) -> Optional[int]:
@@ -970,6 +987,7 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             self.zone_probes_supported = parts.zone_probes_supported
             self.layer_samplers_supported = parts.layer_samplers_supported
             self.volume_scatter_supported = parts.volume_scatter_supported
+            self.probe_grid_supported = parts.probe_grid_supported
             ext_defines = parts.defines
             # Vertex-shader skinning needs a texture unit of its own for the
             # joint palette; a driver whose combined budget does not reach it
@@ -1023,6 +1041,10 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
     #: Whether the fragment stage has a sampler for the volume-scatter buffer;
     #: False until a program has been compiled against a real context.
     volume_scatter_supported: bool = False
+
+    #: Whether the fragment stage has samplers for a light-probe grid's coefficients and
+    #: visibility records; False until a program has been compiled against a real context.
+    probe_grid_supported: bool = False
 
     #: Whether the fragment stage has samplers for a texture layer's cube map
     #: and 3D texture and for the texture projectors; False until a program
@@ -1195,6 +1217,10 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
             if loc != -1:
                 _VEC3(loc, samples)
             self._set_uniform1f('scatterMinRadius', least, self.program)
+        if self.probe_grid_supported:
+            self._set_uniform1i('probeGridSH', probegridpass.PROBE_GRID_UNITS[0], self.program)
+            self._set_uniform1i('probeGridVisibility', probegridpass.PROBE_GRID_UNITS[1], self.program)
+            self._set_uniform1i('hasProbeGrid', 0, self.program)
 
     def set_fog_depths(self, owner: Any, depths: Optional[np.ndarray]) -> None:
         """Fog the next draw by `owner`'s per-vertex FogCoordinate `depths`, or by distance
@@ -1399,6 +1425,32 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         self._set_uniform3f('lightGridAmbient', ambient, target)
         self._set_uniform3f('lightGridDirectional', directional, target)
         self._set_uniform3f('lightGridDirection', direction, target)
+
+    def set_probe_grid(self, frame: Optional[probegridpass.GridFrame] = None, program: Any = None) -> None:
+        """Light the frame's draws from a probe grid, or from none.
+
+        ``frame`` is what :func:`~OpenGLContext.passes.probegridpass.frame_grid` made of the frame's
+        :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid`; its textures are on their units
+        (:class:`~OpenGLContext.passes.probegridpass.ProbeGridTextures`). None leaves every draw to the
+        environment. The values are set through the uniform cache, so a variant of the lit program
+        takes them from the program the frame is set up on.
+        """
+        self.flushDraws()
+        target = program if program is not None else self.program
+        if frame is None:
+            self._set_uniform1i('hasProbeGrid', 0, target)
+            return
+        self._set_uniform1i('hasProbeGrid', 1, target)
+        self._set_uniform1i('probeGridHasVisibility', int(frame.visibility), target)
+        self._set_uniform1i('probeGridTetrahedral', int(frame.tetrahedral), target)
+        self._set_uniform3f('probeGridCounts', frame.counts, target)
+        self._set_uniform3f('probeGridMinimum', frame.minimum, target)
+        self._set_uniform3f('probeGridSpacing', frame.spacing, target)
+        self._set_uniform3f('probeGridBoxMinimum', frame.box_minimum, target)
+        self._set_uniform3f('probeGridBoxMaximum', frame.box_maximum, target)
+        self._set_uniform1f('probeGridFade', frame.fade, target)
+        self._set_uniform1f('probeGridBias', frame.bias, target)
+        self._set_uniform1f('probeGridIntensity', frame.intensity, target)
 
     def set_zones(self, pack: Optional[ZonePack] = None, program: Any = None) -> None:
         """Hand the next draw the zones reaching it, or none.

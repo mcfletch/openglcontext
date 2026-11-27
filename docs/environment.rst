@@ -360,6 +360,11 @@ How much work per frame
      - 0 to 1
      - 0.6
      - Surfaces rougher than this take no screen-space reflection.
+   * - ``OPENGLCONTEXT_PROBE_GRID``
+     - yes/no
+     - on
+     - Light what moves from the scene's ``LightProbeGrid``. ``no`` leaves the environment's own diffuse light on
+       everything. See :doc:`probegrid`.
    * - ``OPENGLCONTEXT_SHAPE_RECORDS``
      - yes/no
      - on

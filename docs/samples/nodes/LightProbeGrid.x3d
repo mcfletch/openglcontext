@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0">
+  <head>
+    <component name="OpenGLContext" level="1"/>
+    <meta name="title" content="LightProbeGrid"/>
+    <meta name="description" content="A box of baked light probes that lights what moves: a glazed ceramic sphere, a brick block and an oak post stand in a grid whose probes are warm at the window end and cool at the far end, so each takes a different light along its length."/>
+  </head>
+  <Scene>
+    <NavigationInfo headlight="false"/>
+    <Viewpoint position="0 2.2 7.5" orientation="-1 0 0 0.2"/>
+    <!-- The grid is 6 by 3 by 4 metres with 4 by 2 by 3 probes. Its irradiance is a data: URL;
+         a baked grid names a file beside the document instead. The grid lights the diffuse
+         term only, so the scene's lights and environment still give the highlights. -->
+    <LightProbeGrid center="0 1.5 0" size="6 3 4" resolution="4 2 3" bias="0.2" intensity="1"
+      irradiance='"data:application/octet-stream;base64,T0dQRwEBAAAEAAAAAgAAAAMAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAACgQARAM0BuO1M5vjdFN4I0XTA7Ork3eTOmNQIzyC6YMhYw6SuysNKtoqmnMQIvyCr9qlWoMaQEQLI/iUACOaU3SjbZNAIy0S0nOCY1/DCJM6wwhSxlMHMtRilDrsOrg6eJL6wshiioqMell6HRPls/4EAsNaQ01jTZMAIu0SknNCYx/CyJL6wshShlLHMpRiVDqsOng6OJK6wohiSopMehl52aPQU/NkE9JY0uxTIAAAAAAAAAAAAAAIAAgACAAIAAAAAAAIAAgACAAAAAAAAAAAAAgAAAAAA="'/>
+    <!-- Flagstone floor. -->
+    <Transform translation="0 -0.1 0">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.46 0.43 0.38" metallic="0" roughness="0.85"/></Appearance>
+        <Box size="8 0.2 6"/>
+      </Shape>
+    </Transform>
+    <!-- Glazed ceramic. -->
+    <Transform translation="-2 0.8 0">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.18 0.42 0.55" metallic="0" roughness="0.25"/></Appearance>
+        <Sphere radius="0.8"/>
+      </Shape>
+    </Transform>
+    <!-- Brick. -->
+    <Transform translation="0.2 0.6 0.4">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.55 0.2 0.14" metallic="0" roughness="0.9"/></Appearance>
+        <Box size="1.2 1.2 1.2"/>
+      </Shape>
+    </Transform>
+    <!-- Oak. -->
+    <Transform translation="2.3 1 -0.3">
+      <Shape>
+        <Appearance><PhysicalMaterial baseColor="0.5 0.33 0.17" metallic="0" roughness="0.6"/></Appearance>
+        <Cylinder radius="0.35" height="2"/>
+      </Shape>
+    </Transform>
+  </Scene>
+</X3D>

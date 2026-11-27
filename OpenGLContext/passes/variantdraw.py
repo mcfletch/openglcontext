@@ -46,7 +46,8 @@ class VariantSelection:
         self.owner = owner
         self.shader = shader
         self._frame = shaderfeatures.frame_needs(
-            environment_zones=bool(getattr(owner, '_environmentZones', ())))
+            environment_zones=bool(getattr(owner, '_environmentZones', ())),
+            probe_grid=bool(getattr(owner, '_probeGridActive', False)))
         self._by_needs: dict[frozenset[str], Any] = {}
         self._by_node: dict[Any, Any] = {}
         self._baseline: Optional[tuple[Any, ...]] = None

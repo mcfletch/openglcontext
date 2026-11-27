@@ -120,7 +120,7 @@ def _drawn(program, grid, stored, tiles, points, normals, mode='trilinear', bias
         GL.glUniform1i(_uniform(program, 'probeGridVisibility'), 1)
         GL.glUniform1i(_uniform(program, 'probeGridHasVisibility'), int(tiles is not None))
         GL.glUniform1i(_uniform(program, 'probeGridTetrahedral'), int(mode == 'tetrahedral'))
-        GL.glUniform3i(_uniform(program, 'probeGridCounts'), nx, ny, nz)
+        GL.glUniform3f(_uniform(program, 'probeGridCounts'), nx, ny, nz)
         GL.glUniform3f(_uniform(program, 'probeGridMinimum'), *grid.minimum)
         GL.glUniform3f(_uniform(program, 'probeGridSpacing'), *grid.spacing)
         GL.glUniform3f(_uniform(program, 'probeGridBoxMinimum'), *grid.box_minimum)

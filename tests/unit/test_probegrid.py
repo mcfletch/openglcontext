@@ -510,3 +510,4 @@ def test_the_visibility_atlas_puts_probe_ijk_at_8i_8_j_plus_ny_k():
     probe = grid.index(1, 1, 2)
     origin_row, origin_column = 8 * (1 + ny * 2), 8 * 1
     assert atlas[origin_row + 3, origin_column + 5] == pytest.approx(tiles[probe, 3, 5], abs=2e-3)
+
