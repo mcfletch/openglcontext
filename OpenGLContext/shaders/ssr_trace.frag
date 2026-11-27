@@ -23,6 +23,7 @@ uniform sampler2D gNormal;
 uniform sampler2D gSurface;
 uniform sampler2D pyramid;
 uniform sampler2D previousColour;
+uniform sampler2D previousDepth;
 
 #include "_octahedral_inc.glsl"
 #include "_gbuffer_inc.glsl"
@@ -157,6 +158,14 @@ void main() {
     vec4 before = eyeToPrevious * vec4(hitEye, 1.0);
     vec2 previousUv = before.xy / before.w * 0.5 + 0.5;
     if (before.w <= 0.0 || any(lessThan(previousUv, vec2(0.0))) || any(greaterThan(previousUv, vec2(1.0)))) {
+        frag = vec4(0.0);
+        return;
+    }
+    // What was at that place a frame ago must be the surface the hit is on, or the hit is something that has
+    // since moved or been uncovered.
+    float depthThen = texture(previousDepth, previousUv).r;
+    float depthNow = before.z / before.w * 0.5 + 0.5;
+    if (depthThen < 1.0 && abs(eyeDepth(min(depthNow, 0.999999)) - eyeDepth(depthThen)) > params.y) {
         frag = vec4(0.0);
         return;
     }

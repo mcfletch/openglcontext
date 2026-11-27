@@ -76,7 +76,7 @@ def run(roughness=0.04, frames=6, remember=True, maximum=0.6):
     identity = np.identity(4)
     try:
         if remember:
-            reflections.remember(shown, PROJECTION)
+            reflections.remember(shown, PROJECTION, depth_tex)
         corrected = specular = None
         for frame in range(frames):
             corrected, specular = reflections.apply(
@@ -146,7 +146,7 @@ def test_the_probe_light_a_reflection_covers_is_taken_out_and_the_rest_left(wind
     buffers.ambient_specular.write(np.where(hit[..., None], 1.0, 0.0).repeat(4, axis=-1).astype('f2'))
     reflections = ScreenSpaceReflections()
     try:
-        reflections.remember(shown, PROJECTION)
+        reflections.remember(shown, PROJECTION, depth_tex)
         for frame in range(6):
             corrected, specular = reflections.apply(scene, depth_tex, buffers, PROJECTION, np.identity(4), PROJECTION, 0.6, frame=frame)
         covered = read(specular, 4, SIZE)[..., 0]
@@ -158,4 +158,28 @@ def test_the_probe_light_a_reflection_covers_is_taken_out_and_the_rest_left(wind
         reflections.release()
         buffers.delete()
         for each in (depth_tex, shown, scene):
+            each.delete()
+
+
+def test_a_hit_where_the_frame_before_had_a_different_surface_is_not_a_reflection(window):
+    depth_tex, buffers, hit, world, _normal = upload(0.04)
+    shown = make_texture(picture(world, hit))
+    scene = make_texture(np.zeros((SIZE, SIZE, 3)))
+    near = resources.create_texture(TextureDescription(
+        SIZE, SIZE, TextureFormat.DEPTH32_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+    near.set_sampling(SamplerDescription(FilterMode.NEAREST, FilterMode.NEAREST, MipmapMode.NONE,
+                                         WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+    near.write(np.full((SIZE, SIZE, 1), 0.2, 'f4'))
+    reflections = ScreenSpaceReflections()
+    try:
+        # the frame before had something much nearer than the wall everywhere
+        reflections.remember(shown, PROJECTION, near)
+        for frame in range(6):
+            corrected, _specular = reflections.apply(scene, depth_tex, buffers, PROJECTION, np.identity(4),
+                                                     PROJECTION, 0.6, frame=frame)
+        assert read(corrected, 4, SIZE)[hit][:, :3].max() < 0.05
+    finally:
+        reflections.release()
+        buffers.delete()
+        for each in (depth_tex, shown, scene, near):
             each.delete()

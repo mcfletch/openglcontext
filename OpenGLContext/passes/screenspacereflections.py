@@ -49,11 +49,12 @@ _ITERATIONS = 48
 _NEW_FRAME = 0.3
 
 
-def _texture(width: int, height: int) -> TextureObject:
+def _texture(width: int, height: int, format: TextureFormat = TextureFormat.RGBA16_FLOAT,
+             filter: FilterMode = FilterMode.LINEAR) -> TextureObject:
     texture = resources.create_texture(TextureDescription(
-        width, height, TextureFormat.RGBA16_FLOAT, TextureUsage.SAMPLED | TextureUsage.RENDER))
+        width, height, format, TextureUsage.SAMPLED | TextureUsage.RENDER))
     texture.set_sampling(SamplerDescription(
-        FilterMode.LINEAR, FilterMode.LINEAR, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
+        filter, filter, MipmapMode.NONE, WrapMode.CLAMP_TO_EDGE, WrapMode.CLAMP_TO_EDGE))
     texture.unbind()
     return texture
 
@@ -84,7 +85,8 @@ class ScreenSpaceReflections:
     def _ensure(self, size: tuple[int, int]) -> None:
         if not self._programs:
             self._build('trace', 'ssr_trace.frag', {
-                'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'pyramid': 3, 'previousColour': 4})
+                'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'pyramid': 3, 'previousColour': 4,
+                'previousDepth': 5})
             self._build('resolve', 'ssr_resolve.frag', {
                 'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'traced': 3, 'previous': 4})
             self._build('apply', 'ssr_apply.frag', {
@@ -100,7 +102,8 @@ class ScreenSpaceReflections:
                  'history': size}
         for name, extent in sizes.items():
             self._textures[name] = _texture(*extent)
-        for name in ('traced', 'filtered0', 'filtered1', 'history'):
+        self._textures['history_depth'] = _texture(width, height, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
+        for name in ('traced', 'filtered0', 'filtered1', 'history', 'history_depth'):
             self._targets[name] = targets.create_target([TextureTarget(self._textures[name])], None, 'reflection ' + name)
         self._targets['apply'] = targets.create_target(
             [TextureTarget(self._textures['corrected']), TextureTarget(self._textures['specular'])], None,
@@ -140,7 +143,8 @@ class ScreenSpaceReflections:
         block.set('history', (1.0 if usable else 0.0, float(_ITERATIONS), float(self._hiz.levels - 1), _NEW_FRAME))
 
         history = self._textures['history']
-        self._run('trace', self._targets['traced'], traced, [depth, gbuffer.normal, gbuffer.surface, pyramid, history])
+        self._run('trace', self._targets['traced'], traced,
+                  [depth, gbuffer.normal, gbuffer.surface, pyramid, history, self._textures['history_depth']])
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         self._run('resolve', self._targets['filtered%d' % self._write], written,
@@ -151,11 +155,12 @@ class ScreenSpaceReflections:
         self._write = 1 - self._write
         return self._textures['corrected'], self._textures['specular']
 
-    def remember(self, shown: TextureObject, model_projection: np.ndarray) -> None:
-        """Keep ``shown``, the finished colour of the frame, for the next frame's rays to read."""
+    def remember(self, shown: TextureObject, model_projection: np.ndarray, depth: TextureObject) -> None:
+        """Keep ``shown``, the finished colour of the frame, and its ``depth`` for the next frame's rays to read."""
         size = (shown.width, shown.height)
         self._ensure(size)
         self._run('copy', self._targets['history'], self._textures['history'], [shown])
+        self._run('copy', self._targets['history_depth'], self._textures['history_depth'], [depth])
         self._previous_projection = np.asarray(model_projection, dtype='d')
         self._has_history = True
 
