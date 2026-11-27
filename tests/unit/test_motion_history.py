@@ -61,3 +61,49 @@ def test_the_matrices_given_are_not_changed():
     given = moved(4.0)
     history.previous_of('a', given)
     assert given[3, 0] == 4.0
+
+
+class TestWhetherAnythingMovedOnItsOwn:
+    def history_with_camera(self, views):
+        history = MotionHistory()
+        return history, views
+
+    def drawn(self, history, view, model):
+        """One frame with the camera ``view`` and a shape at ``model`` (row-vector matrices), after ``begin_frame``."""
+        history.begin_frame(np.identity(4), view)
+        history.previous(['shape'], (model @ view)[None])
+
+    def test_a_still_shape_under_a_still_camera_has_not_moved(self):
+        history = MotionHistory()
+        view = np.identity(4)
+        for _ in range(3):
+            self.drawn(history, view, np.identity(4))
+        assert not history.moved
+        assert not history.moved_before
+
+    def test_a_moving_camera_over_a_still_shape_is_not_the_shape_moving(self):
+        history = MotionHistory()
+        for step in range(4):
+            view = np.identity(4)
+            view[3, 0] = -0.5 * step
+            self.drawn(history, view, np.identity(4))
+        assert not history.moved
+        assert not history.moved_before
+
+    def test_a_shape_that_moves_has_moved_and_the_next_frame_knows_it(self):
+        history = MotionHistory()
+        view = np.identity(4)
+        for step in range(3):
+            model = np.identity(4)
+            model[3, 0] = 0.5 * step
+            self.drawn(history, view, model)
+        assert history.moved
+        model = np.identity(4)
+        model[3, 0] = 1.5
+        self.drawn(history, view, model)
+        assert history.moved_before
+
+    def test_a_shape_seen_for_the_first_time_has_not_moved(self):
+        history = MotionHistory()
+        self.drawn(history, np.identity(4), np.identity(4))
+        assert not history.moved

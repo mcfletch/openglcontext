@@ -122,6 +122,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _gbuffer_active = False
     #: Whether this frame applies ambient occlusion, reflections or bounce light, which write the G-buffer to read it.
     _screen_space_frame = False
+    #: Whether the opaque draws of this frame write the G-buffer's attachments, or leave them as they were cleared.
+    _gbuffer_writing = False
     #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
     _ambient_occlusion: Optional[AmbientOcclusion] = None
     #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
@@ -862,6 +864,17 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return False
         return True
 
+    def gbufferWriting(self) -> bool:
+        """Whether the opaque draws write the G-buffer this frame.
+
+        A frame that corrects its colour from it (occlusion, reflections, bounce light) always does. A frame
+        that only resolves writes it for the motion of the shapes that move on its own, so it does while one
+        did in the frame before; a world where nothing moves leaves the attachments cleared, which the resolve
+        reads as the camera's motion alone.
+        """
+        history = self._motion
+        return self._screen_space_frame or history is None or history.moved_before
+
     def motionWanted(self) -> bool:
         """Whether a temporally resolved frame writes the G-buffer, for the motion of the shapes that move on their own."""
         return (hasattr(self._litProgram(), 'set_gbuffer') and self._gbufferBuffers() >= GBUFFER_DRAW_BUFFERS)
@@ -1014,7 +1027,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return
         if self._motion is None:
             self._motion = MotionHistory()
-        self._motion.begin_frame(frames[0].projection)
+        self._motion.begin_frame(frames[0].projection, frames[0].modelView)
         program = self._litProgram()
         from OpenGLContext.scenegraph import skinning
         palette = skinning.palette_for(self)
@@ -1022,6 +1035,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         if palette is not None and palette.track_previous():
             palette.begin_frame()
             tracked = palette.previous_ready
+            if tracked and palette.used:
+                self._motion.moved = True       # a skinned figure's pose moves where its node does not
         if hasattr(program, 'set_previous_palette'):
             program.set_previous_palette(tracked)
         if hasattr(program, 'set_motion_projections'):

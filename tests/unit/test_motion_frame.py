@@ -4,10 +4,11 @@ import pytest
 from OpenGL import GL
 
 from OpenGLContext.loaders import gltf
-from OpenGLContext.passes import renderpass
+from OpenGLContext.passes import gbuffer, renderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit.test_gbuffer import _read
 from tests.unit._character_assets import skinned_bar_glb
 
 SIZE = 96
@@ -107,13 +108,35 @@ def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
 def test_a_resolved_frame_writes_the_motion_of_a_shape_without_occlusion_or_reflections():
     mover, children = ball()
     with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
-        drawn_image(context)
-        mover.translation = (0.4, 0.0, -8.0)
-        drawn_image(context)
+        for step in range(5):
+            mover.translation = (0.1 * step, 0.0, -8.0)
+            drawn_image(context)
         pass_ = renderpass.current_pass()
         buffers = pass_._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
         assert buffers is not None
         assert motion_image(buffers.motion)[SIZE // 2, SIZE // 2, 0] > 0.01
+
+
+def test_a_resolved_frame_of_a_world_where_nothing_moves_leaves_the_g_buffer_unwritten():
+    mover, children = ball()
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        for _ in range(4):
+            drawn_image(context)
+        buffers = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
+        assert buffers is not None
+        _roughness, _metallic, classes = gbuffer.decode_surface(_read(buffers.surface, 4, SIZE, SIZE))
+        assert (classes == 0).all()
+
+
+def test_the_g_buffer_is_written_the_frame_after_a_shape_moves_on_its_own():
+    mover, children = ball()
+    with scene_context(children, size=(SIZE, SIZE), temporalAA='taa') as context:
+        for step in range(6):
+            mover.translation = (0.1 * step, 0.0, -8.0)
+            drawn_image(context)
+        buffers = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
+        _roughness, _metallic, classes = gbuffer.decode_surface(_read(buffers.surface, 4, SIZE, SIZE))
+        assert (classes == 1).sum() > 50
 
 
 def test_a_moving_sphere_is_resolved_closer_to_its_reference_with_its_own_motion():
@@ -207,11 +230,14 @@ def differing(first, second):
 
 
 def grouped_and_single_motion(children_of, camera_step):
-    """The motion image of the last of five frames drawn with the camera sliding, grouped and then drawn singly."""
+    """The motion image of the last of five frames drawn with the camera sliding, grouped and then drawn singly.
+
+    Occlusion is on, which has the frame write the motion of every shape whether or not one moved on its own.
+    """
     found = []
     for options in ({}, {'instancing': False}):
         children = children_of()
-        with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', **options) as context:
+        with scene_context(children, size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao', **options) as context:
             platform = context.getViewPlatform()
             for step in range(5):
                 platform.position = (camera_step * step, 0.0, 8.0)

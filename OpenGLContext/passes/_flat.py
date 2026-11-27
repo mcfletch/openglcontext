@@ -1300,7 +1300,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         if not self._gbuffer_active:
             self._shaderRenderOpaque(toRender, id_map, skip)
             return
-        gbuffer.set_writing(self.pipeline, True)
+        self._gbuffer_writing = self.gbufferWriting()
+        gbuffer.set_writing(self.pipeline, self._gbuffer_writing)
         try:
             self._shaderRenderOpaque(toRender, id_map, skip)
         finally:
@@ -1555,7 +1556,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                     self.recoverFromFailedDraw(shader)
                 finally:
                     if unwritten:
-                        gbuffer.set_writing(self.pipeline, True)
+                        gbuffer.set_writing(self.pipeline, self._gbuffer_writing)
                     if queried is not None and ring is not None:
                         ring.end(keep=self.uploads.deferred == waiting)
                     if masked:
