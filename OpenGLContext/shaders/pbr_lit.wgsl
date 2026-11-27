@@ -1492,13 +1492,16 @@ fn previous_clip(model_view: mat4x4<f32>, position: vec3<f32>) -> vec4<f32> {
     return motion_table[1u] * (model_view * vec4<f32>(position, 1.0));
 }
 
+// The blend of the four joints a vertex follows in the palette of the frame before (`skin_of` with `previous_palette`).
+fn previous_skin(joints: vec4<f32>, weights: vec4<f32>, first: u32) -> mat4x4<f32> {
+    return weights.x * previous_palette[first + u32(joints.x)] + weights.y * previous_palette[first + u32(joints.y)]
+         + weights.z * previous_palette[first + u32(joints.z)] + weights.w * previous_palette[first + u32(joints.w)];
+}
+
 // The rest position of a skinned vertex posed by the palette of the frame before (`pose_of` with `previous_palette`).
 fn previous_pose(input: SkinnedInput, surface: Object) -> vec3<f32> {
     if (surface.scope.w > 0.0) {
-        let first = u32(surface.scope.w) - 1u;
-        let skin = input.weights.x * previous_palette[first + u32(input.joints.x)] + input.weights.y * previous_palette[first + u32(input.joints.y)]
-                 + input.weights.z * previous_palette[first + u32(input.joints.z)] + input.weights.w * previous_palette[first + u32(input.joints.w)];
-        return (skin * vec4<f32>(input.position, 1.0)).xyz;
+        return (previous_skin(input.joints, input.weights, u32(surface.scope.w) - 1u) * vec4<f32>(input.position, 1.0)).xyz;
     }
     return input.position;
 }
@@ -1542,6 +1545,58 @@ fn vertex_motion_instanced_mapped(input: MappedInput, @builtin(instance_index) i
 fn vertex_motion_skinned_instanced(input: SkinnedInput, @builtin(instance_index) instance: u32) -> VertexOutput {
     var out = place(pose_of(input, instances[instance]), instances[instance], instance);
     out.previous = previous_clip(instance_before[instance], previous_pose(input, instances[instance]));
+    return out;
+}
+
+// The lines and points of a mesh drawn in the wireframe and point shadings.  The colour pass draws a triangle to each instance; the motion pass
+// draws the whole mesh as one instance, whose place in the table is its instance index, and takes the triangle from the vertex index: six
+// vertices a triangle for its three edges, three for its three corners.
+fn wire_previous_position(triangle: u32, corner: u32) -> vec3<f32> {
+    let position = wire_position(triangle, corner);
+    if (object.scope.w <= 0.0) { return position; }
+    let at = 8u * wire_indices[3u * triangle + corner];
+    let joints = vec4<f32>(wire_skin[at], wire_skin[at + 1u], wire_skin[at + 2u], wire_skin[at + 3u]);
+    let weights = vec4<f32>(wire_skin[at + 4u], wire_skin[at + 5u], wire_skin[at + 6u], wire_skin[at + 7u]);
+    return (previous_skin(joints, weights, u32(object.scope.w) - 1u) * vec4<f32>(position, 1.0)).xyz;
+}
+
+fn wire_line_corner(index: u32) -> u32 {
+    return (index % 6u / 2u + index % 2u) % 3u;
+}
+
+@vertex
+fn vertex_motion_wire_lines(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> VertexOutput {
+    let triangle = index / 6u;
+    let corner = wire_line_corner(index);
+    var out = wire_vertex(triangle, corner);
+    out.previous = previous_clip(motion_table[2u + instance], wire_position(triangle, corner));
+    return out;
+}
+
+@vertex
+fn vertex_motion_wire_points(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> VertexOutput {
+    let triangle = index / 3u;
+    let corner = index % 3u;
+    var out = wire_vertex(triangle, corner);
+    out.previous = previous_clip(motion_table[2u + instance], wire_position(triangle, corner));
+    return out;
+}
+
+@vertex
+fn vertex_motion_wire_skinned_lines(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> VertexOutput {
+    let triangle = index / 6u;
+    let corner = wire_line_corner(index);
+    var out = wire_posed_vertex(triangle, corner);
+    out.previous = previous_clip(motion_table[2u + instance], wire_previous_position(triangle, corner));
+    return out;
+}
+
+@vertex
+fn vertex_motion_wire_skinned_points(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> VertexOutput {
+    let triangle = index / 3u;
+    let corner = index % 3u;
+    var out = wire_posed_vertex(triangle, corner);
+    out.previous = previous_clip(motion_table[2u + instance], wire_previous_position(triangle, corner));
     return out;
 }
 

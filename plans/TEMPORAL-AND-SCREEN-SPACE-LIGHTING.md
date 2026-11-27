@@ -431,8 +431,20 @@ Result (branch `webgpu-motion-more`, 2026-11-27, the Radeon 8060S through wgpu's
   The skinned bar of `test_motion_frame.py` bends with motion over the bent part and 1e-4 or less at the held foot; in a crowd of six bars one
   re-posed has motion in its columns alone; a crowd a compute pass poses has the motion of the processor-posed crowd to 0.002
   (`tests/unit/test_webgpu_motion_frame.py`, 21 cases; `test_webgpu_motion.py`, 16, no device).
-- Not built: a motion draw for the lines and points of a skinned draw (`wire`); a placement that moves within its node; a pose that moves while its
-  palette range moves in the same frame (the frame has the node's motion only).
+- Not built: a placement that moves within its node; a pose that moves while its palette range moves in the same frame (the frame has the node's
+  motion only).
+
+Result (branch `webgpu-wire-motion`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96): lines and points.
+
+- `plan_motion` takes the draws of the `wireframe` and `point` shadings (`_Draw.wire`) as it takes any single draw. The vertex entries
+  `vertex_motion_wire_lines`, `_points`, `_skinned_lines` and `_skinned_points` draw the mesh as one instance, whose index is the draw's row in
+  `motion_table`, and take the triangle from the vertex index (6 vertices a triangle for lines, 3 for points). The colour entries use the instance
+  index for the triangle, so the motion pass cannot share them. `previous_skin` is `skin_of` over `previous_palette`.
+- The skinned entries bind 3 motion buffers beside 5 storage buffers of the wire group: 8 vertex-stage storage buffers, the 8 the
+  WebGPU specification requires of every device. No part is blocked by a limit.
+- A ball in `wireframe` moved 0.5 m a frame for 12 frames, `taa`, 96 by 96: a mean difference from the unresolved frame of 0.33 grey levels with the
+  motion, 0.85 with the camera's alone. A skinned bar as lines or points: motion over the bent part, 1e-4 or less at the held foot
+  (`tests/unit/test_webgpu_motion_frame.py`, 31 cases).
 
 Differences from the GL passes:
 

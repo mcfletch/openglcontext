@@ -2430,7 +2430,12 @@ projects now. The G-buffer has no room for it (a seventh attachment takes 36 byt
   moves within the node is not followed.
 * ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
   by that motion, as the GL resolve finds it by the G-buffer's; elsewhere by the camera's.
-* An octahedral impostor, water, a draw of the triangles' edges or corners, glass and blended draws are moved by the camera.
+* A mesh drawn in the ``wireframe`` or ``point`` shading (:ref:`webgpu-skinning`) is drawn in the pass as one instance: ``vertex_motion_wire_lines`` and
+  ``vertex_motion_wire_points`` take the triangle from the vertex index (six vertices a triangle for the edges, three for the corners) and the
+  draw's place in ``motion_table`` from the instance index, since the colour pass's instance index is the triangle. A skinned mesh in those
+  shadings is posed by the palette of the frame before (``vertex_motion_wire_skinned_lines`` and ``vertex_motion_wire_skinned_points``). The
+  vertex stages of such a draw bind 8 storage buffers, the 8 per stage (``max-storage-buffers-per-shader-stage``) the specification requires of every device.
+* An octahedral impostor, water, glass and blended draws are moved by the camera.
 * A frame in which nothing moved draws no pass. The first frame, a frame after the option was off and a shape new to the scene have nothing to compare with.
 
 On the ball of ``test_motion_frame.py`` moved 0.4 m the motion at its centre is 0.0406 against the projected shift 0.0408, and a ball moved half a
@@ -2438,6 +2443,8 @@ metre a frame resolves to a mean difference of 0.44 levels from the unresolved f
 one instanced group moved 0.12 m a frame for 14 frames resolve to a mean error of 2.84 grey levels against a 2x supersampled reference, from 6.09 with the
 camera's motion alone; the same spheres drawn one at a time give 2.84 (GL: 2.75 and 6.04). A crowd whose pose a compute pass writes has the motion of the
 same crowd the processor poses, to 0.002.
+A ball drawn as ``wireframe`` and moved half a metre a frame for 12 frames resolves to a mean difference of 0.33 levels from the unresolved frame
+with the motion and 0.85 without. A skinned bar as lines or points has motion over the bent part and 1e-4 or less at the held foot.
 Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_motion.py``.
 
 

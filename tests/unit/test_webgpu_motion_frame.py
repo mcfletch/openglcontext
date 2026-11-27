@@ -380,3 +380,105 @@ def test_a_crowd_a_compute_pass_poses_has_the_motion_of_the_same_crowd_the_proce
     assert (gpu[..., 3] > 0.5).sum() > 50
     assert np.abs(gpu[..., :2]).max() > 0.01
     assert np.abs(gpu - processor).max() < 2e-3
+
+
+WIRES = ('wireframe', 'point')
+
+
+@pytest.mark.parametrize('shading', WIRES)
+def test_a_shape_drawn_as_lines_or_points_that_moves_has_the_projected_shift_at_each_of_its_pixels(shading):
+    mover, children = ball()
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+        drawn_image(context)
+        drawn_image(context)
+        assert motion_image(context) is None
+        mover.translation = (0.4, 0.0, -8.0)
+        drawn_image(context)
+        moving = motion_image(context)
+        projection = webgpu_pass(context)._projection
+    covered = moving[..., 3] > 0.5
+    assert covered.sum() >= 8
+    # the camera is 10 m in front of the origin and the sphere's surface 17 to 19 m from it
+    shift = 0.4 * projection[0][0]
+    assert moving[covered][:, 0].min() > shift / 19.0 * 0.8
+    assert moving[covered][:, 0].max() < shift / 17.0 * 1.2
+    assert np.abs(moving[covered][:, 1]).max() < 0.005
+    assert np.abs(moving[~covered]).max() == 0.0
+
+
+@pytest.mark.parametrize('shading', WIRES)
+def test_a_wire_draw_that_stands_still_draws_no_motion(shading):
+    mover, children = ball()
+    with scene_context(children, size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+        for _frame in range(3):
+            drawn_image(context)
+        assert motion_image(context) is None
+
+
+@pytest.mark.parametrize('shading', WIRES)
+def test_a_skinned_bar_drawn_as_lines_or_points_has_motion_where_it_bends_and_none_where_it_is_held(shading):
+    model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
+    player = model.player(0, loop=False)
+    look = basenodes.Viewpoint(position=(0, 1, 3.5))
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+        found = []
+        for step in range(4):
+            player.evaluate(step * 0.15)
+            drawn_image(context)
+            found.append(motion_image(context))
+    assert found[0] is None
+    for motion in found[1:]:
+        assert motion is not None
+        assert (motion[..., 3] > 0.5).sum() >= 8
+        moved = np.abs(motion[..., :2]).sum(axis=2)
+        assert moved.max() > 0.02
+        rows = np.where(moved.max(axis=1) > 1e-4)[0]
+        assert rows.min() < SIZE // 2
+        assert (moved[72:] <= 1e-4).all()
+
+
+@pytest.mark.parametrize('shading', WIRES)
+def test_a_skinned_figure_drawn_as_lines_or_points_on_a_transform_that_moves_has_motion_by_its_model_view(shading):
+    model = gltf.load_gltf(skinned_bar_glb(degrees=30.0))
+    mover = basenodes.Transform(translation=(0.0, 0.0, 0.0), children=[model.group])
+    look = basenodes.Viewpoint(position=(0, 1, 3.5))
+    with scene_context([look, mover], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading=shading) as context:
+        drawn_image(context)
+        mover.translation = (0.2, 0.0, 0.0)
+        drawn_image(context)
+        moving = motion_image(context)
+    covered = moving[..., 3] > 0.5
+    assert covered.sum() >= 8
+    assert moving[covered][:, 0].min() > 0.005
+
+
+def test_a_wire_draw_whose_pose_changes_on_a_still_transform_is_drawn_in_the_motion_pass_for_that_frame_alone(monkeypatch):
+    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+
+    planned = []
+    plan_motion = WebGPUPass.plan_motion
+
+    def counting(self, plan, *arguments):
+        plan_motion(self, plan, *arguments)
+        planned.append([each.wire for each in plan.motion_draws])
+
+    monkeypatch.setattr(WebGPUPass, 'plan_motion', counting)
+    model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
+    player = model.player(0, loop=False)
+    look = basenodes.Viewpoint(position=(0, 1, 3.5))
+    with scene_context([look, model.group], size=(SIZE, SIZE), api='webgpu', temporalAA='taa', shading='wireframe') as context:
+        player.evaluate(0.0)
+        drawn_image(context)
+        player.evaluate(0.15)
+        drawn_image(context)
+        drawn_image(context)
+    assert planned == [[], ['line'], []]
+
+
+def test_a_moving_wireframe_is_resolved_closer_to_the_frame_it_is_when_the_resolve_follows_its_motion(monkeypatch):
+    from OpenGLContext.passes.webgpupass import WebGPUPass  # noqa: PLC0415 kept with its use
+    plain = picture(12, shading='wireframe')
+    with_motion = picture(12, temporalAA='taa', shading='wireframe')
+    monkeypatch.setattr(WebGPUPass, 'encode_motion', lambda self, *arguments: None)
+    camera_only = picture(12, temporalAA='taa', shading='wireframe')
+    assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()
