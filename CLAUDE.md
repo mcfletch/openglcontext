@@ -127,6 +127,8 @@ OpenGLContext/
 │                     # pass (draws.py), targets.py begins one, and pipelines.py
 │                     # makes the device's PipelineDescription from a PipelineState
 ├── bin/              # The console commands (see [project.scripts]) -- docs/viewer.rst
+│   ├── lighting_lab.py  # oglc-lighting-lab: the hall with a polished floor and metal spheres
+│   │                 # and keys for the screen-space lighting options -- docs/lighting-pipeline.rst#lighting-lab
 │   ├── mirrorhall.py # The room oglc-mirrors hangs its mirrors in; scenery,
 │   │                 # not a command
 │   ├── x3d_geospatial_demo.py  # The valley tests/tutorials/world/x3d_geospatial.py opens,

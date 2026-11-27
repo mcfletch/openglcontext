@@ -120,6 +120,9 @@ Installing the package puts these commands on your path:
 ``oglc-ui-demo``
    Demonstrates the overlay UI: the settings screen, the key-binding editor,
    the console and a skin. See :doc:`The overlay UI <overlayui>`.
+``oglc-lighting-lab``
+   The hall with a polished floor and metal spheres, with keys for temporal anti-aliasing, ambient occlusion
+   and screen-space reflections. See :doc:`Temporal rendering <lighting-pipeline>`.
 ``oglc-mirrors``
    A hall of mirrors: a polished marble floor, a large wall mirror, a corridor
    of small mirrors, a pool and a window that shows only its reflection, with

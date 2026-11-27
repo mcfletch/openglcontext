@@ -119,6 +119,16 @@ Limits:
 - Rays are not shared between neighbouring pixels.
 - The same limits on what writes the G-buffer apply as for ambient occlusion.
 
+.. _lighting-lab:
+
+Demo
+----
+
+``oglc-lighting-lab`` is the hall of ``oglc-mirrors`` with its marble floor polished and four metal spheres on
+it. ``t`` steps through ``off``, ``taa`` and ``taau``, ``o`` switches ambient occlusion, ``r`` screen-space
+reflections, ``[`` and ``]`` halve and double the occlusion radius, and ``m`` steps the render scale. The
+command line sets the starting options (``--taa``, ``--ao``, ``--ssr``, ``--render-scale``).
+
 Options
 -------
 
