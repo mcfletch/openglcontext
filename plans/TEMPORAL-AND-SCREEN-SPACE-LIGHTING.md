@@ -18,35 +18,56 @@ figures) and are not targets here.
 
 Built, with tests, off by default:
 
-- The six options (`temporalAA`, `renderScale`, `textureLodBias`, `ambientOcclusion`,
-  `screenSpaceReflections`, `ssrMaxRoughness`), their environment variables and the settings screen
-  entries. Only `temporalAA` acts; the rest are read by nothing yet.
-- `passes/temporalaa.py`: Halton jitter, `ProjectionJitter` (a clip-space shift, same pixels at every
-  depth, perspective and orthographic), `TemporalPlan` (sizes, reset reasons, frames to converge, mip
-  bias).
-- `passes/normalcoding.py` and `shaders/_octahedral_inc.glsl`: the octahedral pair, with the shader held
-  to the NumPy one by a rendered test.
-- `passes/taapass.py` with `shaders/taa_resolve.*`: the resolve. Tests render a slanted edge with
-  the jittered projection and compare the resolve with the same edge drawn at eight times the size:
-  the error falls to under half of the aliased frame's after 16 frames (the mean of eight exact samples
-  is the bound, 0.0011 against the resolve's 0.0016 and the aliased 0.0042), and a camera told it stood
-  still smears the edge at more than twice the error of one given its matrices.
-- `passes/temporaldriver.py`, `BloomPass` (depth as a texture, composite from a given source, optional
-  glow) and `FlatEffects`: a window of one view draws jittered and shows the resolve. A context test
-  draws a sphere with `temporalAA='taa'`: the converged edge has partial-coverage pixels the plain frame
-  lacks, the interior is unchanged, and frame to frame change is under a twelfth of the range.
-- `docs/lighting-pipeline.rst`.
+- The options `temporalAA`, `renderScale`, `textureLodBias`, `ambientOcclusion`, `ambientOcclusionRadius`,
+  `screenSpaceReflections` and `ssrMaxRoughness`, their environment variables and settings entries.
+- `passes/temporalaa.py` (jitter, frame plan), `passes/taapass.py` and `shaders/taa_resolve.*` (the resolve:
+  camera reprojection of the nearest surface, Catmull-Rom history, variance-clipped colour box), and
+  `passes/temporaldriver.py`, with tests against a supersampled edge and a context frame.
+- `passes/normalcoding.py` and `shaders/_octahedral_inc.glsl`, the shader held to the NumPy twin by a rendered test.
+- The G-buffer (D1 revised above): `pbr.frag` with `PBR_GBUFFER` writes normal, roughness, metallic, surface class,
+  base colour luminance, image-based diffuse and specular light and the specular lobe's weight to attachments 2 to 6
+  of the scene target (`passes/gbuffer.py`); only an opaque PBR draw writes it; `PBRShaderProgram.set_gbuffer`
+  recompiles the programs when the option changes; a context with fewer than seven draw buffers draws without it.
+- Ambient occlusion (`passes/ambientocclusion.py`, `shaders/gtao.frag`, `ao_apply.frag`): two-slice GTAO at
+  half resolution, bent normal, joint bilateral upsample, multi-bounce diffuse, specular occlusion by cone overlap.
+  Tests: a synthetic floor and wall (the visibility profile into the crease, the bent normal leaning away, an open
+  floor keeping its normal, class 0 untouched, specular) and a context frame.
+- Screen-space reflections (`passes/hiz.py`, `passes/screenspacereflections.py`, `shaders/hiz.frag`,
+  `ssr_trace.frag`, `ssr_resolve.frag`, `ssr_apply.frag`): Hi-Z pyramid held to NumPy by a test, GGX visible-normal
+  rays traced through it, previous-frame colour at the reprojected hit, coverage-aware filter, clamped temporal blend,
+  correction of the covered share of the image-based specular light. Tests: a mirror floor against the analytic
+  reflection of a striped wall, and a context frame.
+- `oglc-lighting-lab` and `docs/lighting-pipeline.rst`.
+
+Measured (2026-11-27, Radeon 8060S, Mesa 25.2.8, offscreen EGL under the bench lock, `oglc-lighting-lab` scene, no
+shadows, median of 40 frames of `OnDraw` plus `glFinish`, so CPU and GPU together):
+
+| Option | 1920 x 1080 | 3840 x 2160 |
+|---|---|---|
+| none | 8.06 ms | 9.90 ms |
+| bloom (the HDR wrap alone) | 8.96 | 12.34 |
+| `temporalAA='taa'` | 9.64 | 11.96 |
+| `ambientOcclusion='gtao'` | 9.03 | 13.96 |
+| `screenSpaceReflections` | 10.87 | 16.05 |
+| all three | 10.94 | 19.77 |
+
+Every option includes the HDR wrap, the full-size HDR target and, for the last three, the G-buffer attachments.
+Against the phase targets: occlusion costs 1.6 ms at 4K beyond the wrap (target 1.0) and reflections 3.7 ms
+(target 1.5). The costs fall with the area drawn, which is what `renderScale` is for.
 
 Differences from the design above, and what is open:
 
-- There is no `FrameTargets` object yet; `BloomPass` still owns the HDR scene target and the resolve
-  owns the history. Previous-frame matrices live in the resolve.
-- `taau` draws at the window's size. Drawing at `renderScale` needs every reader of the window's
-  viewport inside the world draw (text and UI nodes, level of detail, picking, line widths) to read the
-  internal size, which is the work of phase 4 still to do. `textureLodBias` and the mip bias follow it.
-- Phase 0's measurements (fragment-stage prepass cost, memory at 4K) are not made.
-- Not started: the G-buffer prepass and its draw variants (phase 2), object motion (3b), GTAO (5), SSR
-  (6), the probe grid (7, 8), lightmaps (9), WebGPU and GLES (10), SSGI (11).
+- There is no `FrameTargets` object; `BloomPass` owns the HDR scene target and the G-buffer attachments, and the
+  resolve and the screen-space passes own their textures.
+- Object motion (phase 3b) is not built. The resolve and the reflections reproject by the camera's matrices, so a
+  shape that moves on its own leaves a short trail until the colour box cuts it away and is reflected where it was a
+  frame ago. It needs the previous modelview of each draw in four draw paths (the uniform path, shape records, instance
+  groups, pooled meshes) and the previous skin palette.
+- Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
+- Reflection rays are not shared between neighbouring pixels, and a hit is not checked against the previous
+  frame's depth.
+- WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
+- Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
 
 ## Why this belongs in the engine
 
