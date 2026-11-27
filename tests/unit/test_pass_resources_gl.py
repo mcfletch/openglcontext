@@ -25,7 +25,7 @@ SIZE = (160, 120)
 def env(monkeypatch):
     base_env(monkeypatch, OPENGLCONTEXT_SHADOWS='1', OPENGLCONTEXT_INSTANCE_MIN='999',
              OPENGLCONTEXT_IBL='full', OPENGLCONTEXT_BLOOM='1', OPENGLCONTEXT_AO='gtao',
-             OPENGLCONTEXT_TAA='taa')
+             OPENGLCONTEXT_SSR='1', OPENGLCONTEXT_TAA='taa')
     return monkeypatch
 
 
@@ -67,6 +67,21 @@ def _names(pass_):
             add('texture', texture)
         for target in (held_targets.scene, *held_targets.ping):
             add('framebuffer', target.framebuffer)
+    occlusion = pass_._ambient_occlusion    # noqa: SLF001 the occlusion pass's own GL names are what a release must give back
+    if occlusion is not None:
+        for attribute in ('_search', '_correct'):
+            add('program', getattr(occlusion, attribute))
+        for attribute in ('_occlusion', '_corrected'):
+            add('texture', getattr(occlusion, attribute))
+    reflections = pass_._reflections    # noqa: SLF001 as above
+    if reflections is not None:
+        for program in reflections._programs.values():    # noqa: SLF001 as above
+            add('program', program)
+        for texture in reflections._textures.values():    # noqa: SLF001 as above
+            add('texture', texture)
+        pyramid = reflections._hiz._texture    # noqa: SLF001 as above
+        if pyramid is not None:
+            add('texture', pyramid)
     temporal = pass_._temporal
     resolver = temporal._resolver if temporal is not None else None    # noqa: SLF001 the resolve's own GL names are what a release must give back
     if resolver is not None:

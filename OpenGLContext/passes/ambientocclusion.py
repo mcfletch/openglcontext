@@ -110,13 +110,18 @@ class AmbientOcclusion:
         return self._occlusion
 
     def apply(self, scene: TextureObject, depth: TextureObject, gbuffer: GBufferTextures, projection: np.ndarray,
-              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, frame: int = 0) -> TextureObject:
-        """``scene`` with the occlusion taken out of its image-based light; valid until the next call."""
+              radius: float = DEFAULT_RADIUS, intensity: float = 1.0, frame: int = 0,
+              ambient_specular: Optional[TextureObject] = None) -> TextureObject:
+        """``scene`` with the occlusion taken out of its image-based light; valid until the next call.
+
+        ``ambient_specular`` is the image-based specular light to scale where it is not the G-buffer's: what is
+        left of it once reflections have replaced part.
+        """
         occlusion = self.search(depth, gbuffer, projection, radius, frame)
         self._record(gbuffer.size, projection, radius, intensity, frame)
         self._run(self._correct, self._corrected_target, self._corrected,
                   [scene, depth, gbuffer.normal, gbuffer.surface, gbuffer.ambient_diffuse,
-                   gbuffer.ambient_specular, occlusion])
+                   ambient_specular if ambient_specular is not None else gbuffer.ambient_specular, occlusion])
         assert self._corrected is not None
         return self._corrected
 

@@ -85,6 +85,40 @@ Limits:
 - The lit programs are compiled with the G-buffer outputs while the option is on, and compile again when
   it changes.
 
+.. _screen-space-reflections:
+
+Screen-space reflections
+------------------------
+
+``screenSpaceReflections`` (environment ``OPENGLCONTEXT_SSR``) gives glossy surfaces reflections of what is
+on the screen, in place of the blurred environment probe where a ray finds something. It reads the same
+G-buffer as ambient occlusion, and the colour of the frame before.
+
+- One ray a pixel at half resolution: a GGX visible-normal sample of the surface's roughness, reflected about
+  the surface, stepped through a nearest-depth pyramid of the frame (Hi-Z), so a ray crosses empty space in a few
+  steps and takes single steps near a surface. A hit behind a surface by more than 0.5 m is the ray passing under
+  it. A ray that comes back towards the camera or leaves the screen is a miss.
+- The colour is the previous frame's, finished and before bloom and tone mapping, taken where the hit was a
+  frame ago. A mirror facing a mirror gains a bounce a frame. Each sample's luminance is clamped at 32, so a
+  bright sample does not grow through the frame to frame loop.
+- The rays are filtered with their coverage, radiance and coverage together, over a radius that grows with
+  roughness and is bounded by depth, normal and roughness, and blended with the frame before within the range
+  of the rays around the pixel.
+- Where the rays cover a pixel, they replace that share of its image-based specular light, weighted as the
+  environment is weighted. What the probe still supplies is occluded by ambient occlusion when that is on; a
+  reflection is not occluded.
+- ``ssrMaxRoughness`` (``OPENGLCONTEXT_SSR_MAX_ROUGHNESS``, default 0.6): surfaces rougher than this take no
+  reflection, fading out over the last fifth. A planar reflector keeps its mirror.
+
+Limits:
+
+- The first frame, a frame after a window resize and a frame after a failure have no previous colour and take
+  no reflections.
+- A shape that moves is reflected where it was a frame ago.
+- Only what is on screen is reflected. A ray that leaves it falls back to the probe.
+- Rays are not shared between neighbouring pixels.
+- The same limits on what writes the G-buffer apply as for ambient occlusion.
+
 Options
 -------
 

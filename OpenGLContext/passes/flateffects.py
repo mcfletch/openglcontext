@@ -25,6 +25,7 @@ from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes import gbuffer as gbuffer_module
 from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
+from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
@@ -113,6 +114,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _gbuffer_active = False
     #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
     _ambient_occlusion: Optional[AmbientOcclusion] = None
+    #: Screen-space reflections (``screenSpaceReflections``), made on the first frame that asks for them.
+    _reflections: Optional[ScreenSpaceReflections] = None
     _screen_space_guard: Optional[LayerGuard] = None
     #: Frames the screen-space passes have run, which turns their sampling pattern from one to the next.
     _screen_space_frames = 0
@@ -130,6 +133,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_bloom_pass')
         let_go(self, '_temporal')
         let_go(self, '_ambient_occlusion')
+        let_go(self, '_reflections')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
         self._bloom_active = False
@@ -694,12 +698,28 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         projection = drawn if drawn is not None else frames[0].projection
         number = self._screen_space_frames
         self._screen_space_frames += 1
-        if renderoptions.choice(self, 'ambientOcclusion', 'off') == 'off':
-            return None
-        if self._ambient_occlusion is None:
-            self._ambient_occlusion = AmbientOcclusion()
-        radius = float(renderoptions.number(self, 'ambientOcclusionRadius', 0.6))
-        return self._ambient_occlusion.apply(scene, depth, buffers, projection, radius, 1.0, number)
+        probe_specular = None
+        corrected = None
+        if renderoptions.flag(self, 'screenSpaceReflections', False):
+            if self._reflections is None:
+                self._reflections = ScreenSpaceReflections()
+            corrected, probe_specular = self._reflections.apply(
+                scene, depth, buffers, projection, frames[0].modelView, frames[0].modelproj,
+                float(renderoptions.number(self, 'ssrMaxRoughness', 0.6)), frame=number)
+            scene = corrected
+        if renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off':
+            if self._ambient_occlusion is None:
+                self._ambient_occlusion = AmbientOcclusion()
+            radius = float(renderoptions.number(self, 'ambientOcclusionRadius', 0.6))
+            corrected = self._ambient_occlusion.apply(
+                scene, depth, buffers, projection, radius, 1.0, number, ambient_specular=probe_specular)
+        return corrected
+
+    def rememberFrame(self, shown: Any) -> None:
+        """Keep the finished colour of the frame for the reflections of the next."""
+        frames: Sequence[Any] = getattr(self, 'viewFrames', None) or ()
+        if self._reflections is not None and len(frames) == 1 and shown is not None:
+            self._reflections.remember(shown, frames[0].modelproj)
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
@@ -749,6 +769,9 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                     corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture)
             if source is None:
                 source = corrected
+            if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):
+                self._screenSpaceGuard().run(
+                    self.rememberFrame, source if source is not None else pass_.scene_texture)
             self._bloomGuard().run(
                 pass_.composite, rects,
                 clear=rects is not None and not covers(rects, width, height),
