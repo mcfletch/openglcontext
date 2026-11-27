@@ -204,6 +204,22 @@ volume hierarchy for the direct light's ray tests is the first thing a larger ba
 hierarchy would make the path tracer competitive again, and it is a second baker's work with no
 change to the lightmap format.
 
+## Status by phase (2026-11-27)
+
+| Phase | State |
+|---|---|
+| 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
+| 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
+| 2 G-buffer | Written by the lit pass for opaque PBR draws (attachments 2 to 7). Terrain, vegetation and own-program draws write none. |
+| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Instance groups, skinned vertices and impostors move with the camera. |
+| 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
+| 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
+| 6 Screen-space reflections | Done except ray sharing between pixels. |
+| 7, 8 Probe grid and its content | On branch `probe-grid` (an agent's work), merged where marked below. |
+| 9 Lightmaps | Done (the Lightmap track). |
+| 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
+| 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
+
 ## Why this belongs in the engine
 
 The 4K frame is GPU-bound in the demos. [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) records
