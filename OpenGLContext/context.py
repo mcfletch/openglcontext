@@ -1071,7 +1071,11 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         rather than replacing the answer, since a viewer may be recording and
         capturing at once.
         """
-        return self.framesToConverge() > 0
+        # A bounded run counts no frames while loads are arriving (loadsPending), so it draws on until it has
+        # counted the frames it was asked for: a scene whose textures take longer than the loop's own frames would end
+        # uncaptured.
+        return self.framesToConverge() > 0 or (
+            self._autoExitFrames is not None and self._autoExitFrameCount < self._autoExitFrames)
 
     #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
     _framesToConverge = 0
