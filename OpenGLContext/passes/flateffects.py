@@ -11,8 +11,9 @@ combined class.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
@@ -29,6 +30,7 @@ from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
 from OpenGLContext.passes.motionhistory import MotionHistory
 from OpenGLContext.passes.screenspacereflections import ScreenSpaceReflections
 from OpenGLContext.passes.temporaldriver import TemporalDriver
+from OpenGLContext.render import lodbias
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
 from OpenGLContext.passes import localfog, shading, shapestate, tonemapping
@@ -36,6 +38,7 @@ from OpenGLContext.scenegraph import fog as fognode
 
 if TYPE_CHECKING:
     from OpenGLContext.passes.bloom import BloomPass
+    from OpenGLContext.passes.gputimer import GpuTimer
     from OpenGLContext.passes.ibl import IBLController, IBLProbe
     from OpenGLContext.passes.scatter import ScatterBuffer
     from OpenGLContext.passes.transmission import TransmissionBackdrops
@@ -128,6 +131,20 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _screen_space_frames = 0
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
+    #: The GPU time of the world's draw and resolve while ``dynamicResolution`` moves the render scale.
+    _temporal_timer: Optional["GpuTimer"] = None
+    #: How many of the timer's readings the driver has been given.
+    _timer_readings = 0
+    #: Whether the timer is bracketing a stretch of this frame.
+    _timer_open = False
+    #: The size the frame's views are drawn at while a temporal resolve upscales them, else None.
+    _drawing_size: Optional[tuple[int, int]] = None
+    #: Whether the frame being drawn is jittered and resolved, which the pick of the frame reads.
+    _temporal_frame = False
+    #: What :meth:`_startBloom` was given, so the scene pass can be begun again.
+    _bloom_request: Optional[tuple[int, int, bool, bool, Optional[tuple[int, int]]]] = None
+    #: The views' rectangles in the window's pixels, while ``_drawing_size`` has them in the scene's.
+    _window_rects: Optional[list[Any]] = None
     #: Whether this pass's colour can be composited through the HDR bloom
     #: chain: its shaders write linear HDR while bloom is on. A pass whose
     #: output is already display-referred says False and draws straight to
@@ -141,6 +158,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_temporal')
         let_go(self, '_ambient_occlusion')
         let_go(self, '_reflections')
+        let_go(self, '_temporal_timer')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
         self._bloom_active = False
@@ -624,11 +642,105 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self._bloom_active = False
         self._gbuffer_active = False
         self.endTemporalDraw()
+        self._endTemporalTimer()
+        self._leaveDrawingSize()
         try:
             if self._bloom_pass is not None:
                 self._bloom_pass.abandon()
         except Exception:
             log.debug('binding the framebuffer bloom drew over failed', exc_info=True)
+
+    def windowSize(self) -> tuple[int, int]:
+        """The window's size in pixels, which the HUD, the overlay and the resolved image are drawn at."""
+        width, height = self.context.getViewPort()
+        return int(width), int(height)
+
+    def drawingSize(self) -> tuple[int, int]:
+        """The size of the surface the world is drawn into.
+
+        The window's size, except while a ``taau`` frame is drawn: then ``renderScale`` of it, which is
+        what the views' rectangles, the viewport, the scissor and everything sized from them (text,
+        line widths, the transmission and scatter buffers, the OIT targets) are measured in.
+        """
+        return self._drawing_size if self._drawing_size is not None else self.windowSize()
+
+    def drawingScale(self) -> float:
+        """The scene's size as a fraction of the window's along its width: 1 unless a ``taau`` frame is drawn."""
+        if self._drawing_size is None:
+            return 1.0
+        return self._drawing_size[0] / max(1, self.windowSize()[0])
+
+    def outputRect(self, rect: Sequence[float]) -> tuple[float, float, float, float]:
+        """``rect``, a rectangle in the pixels the world is drawn in, in the window's pixels."""
+        x, y, width, height = (float(value) for value in rect)
+        if self._drawing_size is None:
+            return x, y, width, height
+        window_w, window_h = self.windowSize()
+        drawing_w, drawing_h = self._drawing_size
+        return (x * window_w / drawing_w, y * window_h / drawing_h,
+                width * window_w / drawing_w, height * window_h / drawing_h)
+
+    def outputViewport(self) -> tuple[float, float, float, float]:
+        """The viewport in the window's pixels: ``viewport`` while the world is drawn at the window's size.
+
+        For a measure authored in screen pixels and carried to clip space by the viewport's size, such as
+        a line's width: given in the window's pixels it covers the same fraction of the picture at any
+        ``renderScale``. See :mod:`OpenGLContext.passes.drawingsize` for which readers ask.
+        """
+        return self.outputRect(self.viewport)
+
+    def _scaleViews(self, window: tuple[int, int], scene: tuple[int, int]) -> None:
+        """Put the views' rectangles in the scene's pixels, keeping the window's to put back."""
+        from OpenGLContext.passes.bloom import scaled_rect
+        frames = getattr(self, 'viewFrames', None) or ()
+        self._window_rects = [frame.rect for frame in frames]
+        for frame in frames:
+            frame.rect = scaled_rect(frame.rect, window, scene)
+        self._drawing_size = scene
+        self._applyActiveView()
+
+    def _leaveDrawingSize(self) -> None:
+        """The views' rectangles in the window's pixels again, once the world is drawn."""
+        rects, self._window_rects = self._window_rects, None
+        self._drawing_size = None
+        self._temporal_frame = False
+        if rects is None:
+            return
+        for frame, rect in zip(getattr(self, 'viewFrames', None) or (), rects):
+            frame.rect = rect
+        self._applyActiveView()
+
+    def _applyActiveView(self) -> None:
+        """Look through the active view again, so the pass's viewport is its rectangle as it now is."""
+        active = getattr(self, 'activeFrame', None)
+        if active is not None:
+            self.applyViewFrame(active, gl=False)
+
+    @contextlib.contextmanager
+    def atWindowSize(self) -> Iterator[None]:
+        """Within the block, draw into the window at its size with the views' rectangles in its pixels.
+
+        For a draw that reads the window's pixels back, which the pick of a ``taau`` frame is: the
+        scene pass is set down for the block and begun again after it, so a frame drawn at ``renderScale``
+        and a pick at a pixel of the window do not meet in two coordinate systems.
+        """
+        pass_, request = self._bloom_pass, self._bloom_request
+        if not self._bloom_active or pass_ is None or request is None:
+            yield
+            return
+        frames = getattr(self, 'viewFrames', None) or ()
+        scene_rects = [frame.rect for frame in frames]
+        pass_.abandon()
+        for frame, rect in zip(frames, self._window_rects or scene_rects):
+            frame.rect = rect
+        self._applyActiveView()
+        try:
+            yield
+        finally:
+            for frame, rect in zip(frames, scene_rects):
+                frame.rect = rect
+            self._applyActiveView()
+            pass_.begin(request[0], request[1], request[2] or request[3], request[3], scene_size=request[4])
 
     def _begin_bloom(self) -> bool:
         """Start rendering into the HDR bloom target, if bloom is enabled. The scene
@@ -639,6 +751,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         from OpenGLContext.passes import bloom
         self._bloom_active = False
         self._gbuffer_active = False
+        self._leaveDrawingSize()
         glow = self.supports_bloom and bloom.bloom_enabled(self)
         temporal = False
         screen_space = False
@@ -648,15 +761,40 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             temporal = driver.wanted
             screen_space = self.screenSpaceWanted()
         if not (glow or temporal or screen_space):
+            self.applyMipBias(0.0)
+            self._askForConvergence()
             return False
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
-        w, h = (int(value) for value in self.context.getViewPort())
+        w, h = self.windowSize()
         if not w or not h or self._bloomGuard().failed:
             return False
         self._bloom_glow = glow
-        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h, temporal, screen_space))
+        scene = None
+        if temporal:
+            frames = getattr(self, 'viewFrames', None) or ()
+            self._temporal_frame = driver.resolvable(frames)
+            found = driver.scene_size(frames, (w, h))
+            scene = found if found != (w, h) else None
+        self.applyMipBias(driver.mip_bias if temporal and self._temporal_frame else 0.0)
+        self._bloom_request = (w, h, temporal, screen_space, scene)
+        self._bloom_active = bool(self._bloomGuard().run(self._startBloom, *self._bloom_request))
+        if not self._bloom_active:
+            self._temporal_frame = False
+        elif scene is not None:
+            self._scaleViews((w, h), scene)
         return self._bloom_active
+
+    def applyMipBias(self, bias: float) -> None:
+        """Sample the context's mipmapped textures with the LOD ``bias`` from this frame on.
+
+        ``log2(renderScale)`` and the authored ``textureLodBias`` for a frame resolved from a smaller
+        scene, 0 for any other; see :mod:`OpenGLContext.render.lodbias`.
+        """
+        try:
+            lodbias.apply(bias)
+        except Exception:
+            log.debug('setting the textures\' LOD bias failed', exc_info=True)
 
     def _litProgram(self) -> Any:
         """The pass's lit shader program, or None for a pass that has none."""
@@ -679,15 +817,15 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             return False
         return True
 
-    def _startBloom(self, width: int, height: int, sample_depth: bool = False,
-                    gbuffer: bool = False) -> bool:
+    def _startBloom(self, width: int, height: int, sample_depth: bool = False, gbuffer: bool = False,
+                    scene_size: Optional[tuple[int, int]] = None) -> bool:
         from OpenGLContext.passes import bloom
         if self._bloom_pass is None:
             self._bloom_pass = bloom.BloomPass()
         program = self._litProgram()
         if hasattr(program, 'set_gbuffer'):
             program.set_gbuffer(gbuffer)
-        self._bloom_pass.begin(width, height, sample_depth or gbuffer, gbuffer)
+        self._bloom_pass.begin(width, height, sample_depth or gbuffer, gbuffer, scene_size)
         if gbuffer:
             self._gbuffer_active = True
             gbuffer_module.set_writing(self.pipeline, False)
@@ -754,9 +892,51 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self.projectionJitter = None
         if driver is None or not self._bloom_active:
             return
-        size = (int(self.context.getViewPort()[0]), int(self.context.getViewPort()[1]))
-        if driver.begin_draw(frames, size, getattr(self, 'scene', None)):
+        if driver.begin_draw(frames, self.windowSize(), getattr(self, 'scene', None)):
             self.projectionJitter = driver.jitter
+            self._beginTemporalTimer(driver)
+
+    def _askForConvergence(self) -> None:
+        """Tell the context how many frames the resolve still wants, and ask for the next one if any.
+
+        A window draws only when something changes, and a history takes several frames to reach the
+        picture a still camera converges on. :meth:`Context.noteConvergence
+        <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
+        settled capture; the request is the one a frame that is not finished makes.
+        """
+        wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
+        context = getattr(self, 'context', None)
+        note = getattr(context, 'noteConvergence', None)
+        if note is not None:
+            note(wanted)
+        if wanted > 0:
+            trigger = getattr(context, 'triggerRedraw', None)
+            if trigger is not None:
+                trigger(0)
+
+    def _beginTemporalTimer(self, driver: TemporalDriver) -> None:
+        """Time the world's draw and the resolve of this frame, and give the driver the readings that have arrived.
+
+        Only where ``dynamicResolution`` is on. A reading is a frame or two late and is tagged with
+        the scale its frame was drawn at, so the controller can tell it from one of the scale since.
+        """
+        if driver.dynamic is None:
+            return
+        if self._temporal_timer is None:
+            from OpenGLContext.passes.gputimer import GpuTimer  # noqa: PLC0415 only a pass that measures asks
+            self._temporal_timer = GpuTimer()
+        timer = self._temporal_timer
+        timer.begin(tag=driver.plan.effective_scale)
+        self._timer_open = True
+        if timer.reading != self._timer_readings and timer.milliseconds is not None:
+            self._timer_readings = timer.reading
+            driver.observe_gpu(timer.milliseconds, float(timer.tag))
+
+    def _endTemporalTimer(self) -> None:
+        """Stop the timer if this frame started it."""
+        if self._timer_open and self._temporal_timer is not None:
+            self._timer_open = False
+            self._temporal_timer.end()
 
     def beginMotion(self, frames: Sequence[Any]) -> None:
         """Start the frame's motion: this frame's projection and the one before, which the lit programs draw it between."""
@@ -799,27 +979,34 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         cleared first. A failure is logged once, and bloom stays off from then on.
         """
         from OpenGLContext.multiview.views import covers
+        self._leaveDrawingSize()
         frames = getattr(self, 'viewFrames', None) or ()
         rects = [frame.rect for frame in frames] if len(frames) > 1 else None
-        width, height = (int(value) for value in self.context.getViewPort())
+        width, height = self.windowSize()
         pass_ = self._bloom_pass
         self._bloom_active = False
-        if pass_ is not None:
-            source = None
-            corrected = self._screenSpaceGuard().run(self.applyScreenSpace, pass_) if self._gbuffer_active else None
-            if self._temporal is not None and self._temporal.active:
-                buffers = pass_.gbuffer_textures
-                source = self._temporal.resolve(
-                    corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture,
-                    buffers.motion if buffers is not None else None,
-                    buffers.surface if buffers is not None else None)
-            if source is None:
-                source = corrected
-            if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):
-                self._screenSpaceGuard().run(
-                    self.rememberFrame, source if source is not None else pass_.scene_texture, pass_.depth_texture)
-            self._bloomGuard().run(
-                pass_.composite, rects,
-                clear=rects is not None and not covers(rects, width, height),
-                display=tonemapping.frame_display(self),
-                source=source, glow=self._bloom_glow)
+        try:
+            if pass_ is not None:
+                source = None
+                corrected = (self._screenSpaceGuard().run(self.applyScreenSpace, pass_)
+                             if self._gbuffer_active else None)
+                if self._temporal is not None and self._temporal.active:
+                    buffers = pass_.gbuffer_textures
+                    source = self._temporal.resolve(
+                        corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture,
+                        buffers.motion if buffers is not None else None,
+                        buffers.surface if buffers is not None else None)
+                if source is None:
+                    source = corrected
+                if self._gbuffer_active and renderoptions.flag(self, 'screenSpaceReflections', False):
+                    self._screenSpaceGuard().run(
+                        self.rememberFrame, source if source is not None else pass_.scene_texture,
+                        pass_.depth_texture)
+                self._bloomGuard().run(
+                    pass_.composite, rects,
+                    clear=rects is not None and not covers(rects, width, height),
+                    display=tonemapping.frame_display(self),
+                    source=source, glow=self._bloom_glow)
+        finally:
+            self._endTemporalTimer()
+            self._askForConvergence()

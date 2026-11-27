@@ -131,3 +131,41 @@ class TestSettleCapture:
         assert s.tick() is False       # min_frames met but delay not elapsed
         clock['t'] = 100.6
         assert s.tick() is True        # delay elapsed
+
+
+class TestSettleCaptureWaitsForTheResolve:
+    """A context drawing with temporalAA is captured once its history has converged."""
+
+    class Context:
+        def __init__(self, counts):
+            self.counts = list(counts)
+
+        def framesToConverge(self):
+            return self.counts.pop(0) if len(self.counts) > 1 else self.counts[0]
+
+    def capturing(self, monkeypatch, tmp_path, context, **named):
+        saved = []
+        monkeypatch.setattr(capture, 'read_back_buffer', lambda _hud=0, _context=None: (np.ones((1, 1, 3), np.uint8), 1, 1))
+        monkeypatch.setattr(capture, 'save_png', lambda p, _px: saved.append(p) or True)
+        return capture.SettleCapture(str(tmp_path / 'o.png'), context=context, **named), saved
+
+    def test_it_takes_the_frame_when_no_more_frames_are_wanted(self, monkeypatch, tmp_path):
+        shot, saved = self.capturing(monkeypatch, tmp_path, self.Context([3, 2, 1, 0]))
+        assert [shot.tick() for _ in range(3)] == [False, False, False]
+        assert shot.tick() is True
+        assert len(saved) == 1
+
+    def test_the_frames_it_waits_for_count_after_the_floor_and_the_delay_are_met(self, monkeypatch, tmp_path):
+        shot, saved = self.capturing(monkeypatch, tmp_path, self.Context([0]), min_frames=4)
+        assert [shot.tick() for _ in range(3)] == [False, False, False]
+        assert shot.tick() is True
+
+    def test_a_context_that_has_no_count_is_not_waited_on(self, monkeypatch, tmp_path):
+        shot, saved = self.capturing(monkeypatch, tmp_path, object())
+        assert shot.tick() is True
+
+    def test_a_capture_with_no_context_is_not_waited_on(self, monkeypatch, tmp_path):
+        saved = []
+        monkeypatch.setattr(capture, 'read_back_buffer', lambda _hud=0: (np.ones((1, 1, 3), np.uint8), 1, 1))
+        monkeypatch.setattr(capture, 'save_png', lambda p, _px: saved.append(p) or True)
+        assert capture.SettleCapture(str(tmp_path / 'o.png')).tick() is True

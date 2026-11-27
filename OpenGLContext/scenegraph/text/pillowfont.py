@@ -18,6 +18,7 @@ from typing import Any, Optional
 import numpy as np
 
 from OpenGLContext import contextresources
+from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
 from OpenGLContext.render import state as render_state
@@ -280,7 +281,7 @@ class PillowTextFont(font.Font):
     def _on_screen(self, mode: Any) -> float:
         """Pixels per unit of the node's coordinates at its origin"""
         viewport = getattr(mode, 'getViewport', None)
-        height = float(viewport()[3]) if callable(viewport) else float(render_state.cache().viewport()[3])
+        height = float(output_viewport(mode)[3]) if callable(viewport) else float(render_state.cache().viewport()[3])
         if getattr(mode, 'shader_mode', False):
             projection = mode.getProjection()
             records = getattr(getattr(mode, 'shader_program', None), '_draw_records', None)

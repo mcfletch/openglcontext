@@ -23,7 +23,8 @@ Temporal anti-aliasing
 
 ``temporalAA`` (environment ``OPENGLCONTEXT_TAA``) is ``off``, ``taa`` or ``taau``. ``taa`` draws
 each frame at the window's size with a jitter that cycles through 8 offsets, and the resolve blends
-the frame into the history:
+the frame into the history. ``taau`` draws at a smaller size (:ref:`below <temporal-upscaling>`) and
+resolves with the same history rules:
 
 - The history is carried to the frame by reprojecting each pixel with the camera's matrices of the
   two frames, so a surface that does not move keeps its history while the camera does.
@@ -37,23 +38,162 @@ the frame into the history:
 - Each frame enters at the weight 1 / (frames of history, to 16), so an edge pixel of a still image
   moves by up to about one twelfth of its range from frame to frame.
 
-``taau`` takes the same path and draws at the window's size.
-
 The image shown is the resolve's, tone-mapped as the frame is; the resolve turns on the same linear
 HDR target bloom uses, so the lit passes write linear light whenever either option is on.
+
+.. _temporal-upscaling:
+
+Temporal upscaling
+------------------
+
+.. code-block:: python
+
+   ContextDefinition(temporalAA='taau', renderScale=0.667)
+
+``taau`` draws the scene at ``renderScale`` of the window's width and height, rounded to whole pixels
+and never less than one, and the resolve brings the picture to the window's size. ``renderScale`` runs
+from 0.5 to 1.0. 0.667, 0.588 and 0.5 are the quality, balanced and performance presets, which draw
+44, 35 and 25 per cent of the window's pixels. The jitter cycle grows with the square of the ratio, from 8 offsets
+at 1.0 to 32 at 0.5, and each offset is in pixels of the scene.
+
+Each pixel of the window gathers the scene's samples around it, weighted by a Gaussian of the distance
+from the pixel's centre to the sample's centre where the jitter put it. The Gaussian's standard
+deviation is 0.24 window pixels, and the 4 by 4 samples nearest are visited. A sample adds the weight
+its distance gave it to the pixel's history, which keeps the weight it has accumulated, so a pixel
+that no sample came close to this frame takes little from it. The motion that carries the history is
+the nearest-depth surface's in the 3 by 3 scene samples around the pixel. The history is the window's
+size and is clipped to the colour range of those 3 by 3 samples.
+
+The history of a ``taau`` frame is as long as ``historyLength`` (16) or the jitter cycle, whichever is
+longer, so every offset of the cycle contributes to a still pixel.
+
+Material textures are sampled with a level-of-detail bias of ``log2(renderScale)`` plus
+``textureLodBias``: -1 at 0.5, so a texture reads as sharp as it would in a frame the size of the
+window. A negative ``textureLodBias`` sharpens further. The bias is each mipmapped texture's own
+``GL_TEXTURE_LOD_BIAS``, written when the scale changes and to a texture when it is made, so the lit
+program, the terrain's splat materials and the vegetation's textures take it with no cost in the frame.
+Textures sampled at a level the shader names, the environment probe and the mirror atlas among
+them, are not changed. The bias is set for a window that is resolved; a window of several views draws at its own
+size, with none. OpenGL ES has no texture bias and keeps the textures as they are.
+
+Measured against the scene drawn at twice the window's size and averaged over each 2 by 2 block, after 32
+frames at ``renderScale`` 0.5 with a camera that has stopped: a slanted edge has a mean error of 0.85 levels of 255,
+against 1.93 for one sample a pixel at the window's size and 4.42 for a bilinear upscale of one half-size frame
+(32.5 dB against 24.3 dB); a black and white texture of two-texel squares at a slant has 7.2, against 7.9 and 21.5,
+and 15.2 when the bias is cancelled. The tests are in ``tests/unit/test_taau_quality.py``.
+
+Sizes
+~~~~~
+
+While a ``taau`` frame is drawn, the pass has two sizes. ``pass.drawingSize()`` is the scene's,
+``pass.windowSize()`` the window's, ``pass.drawingScale()`` their ratio along the width, and
+``pass.outputViewport()`` the viewport in the window's pixels. The views' rectangles, the viewport and the
+scissor are in the scene's pixels, and the HUD, the overlay and the resolved image are drawn at the window's size.
+Readers ask through ``OpenGLContext.passes.drawingsize.output_viewport(mode)`` and ``pixel_scale(mode)``,
+which answer the viewport and 1 for a pass that draws at one size.
+
+.. list-table::
+   :widths: auto
+   :header-rows: 1
+
+   * - Reader
+     - Size
+     - Why
+   * - Viewport, scissor, views' rectangles
+     - scene
+     - They are the surface the rasteriser draws into.
+   * - Transmission, volume-scatter and OIT targets, a volume's ray setup, the splats' footprint,
+       ``x3d_Viewport``, ``gl_FragCoord`` readers
+     - scene
+     - They are sized from the viewport and read at the scene's pixels.
+   * - Line widths and dash lengths, point sizes, particle sizes and line widths
+     - window
+     - They are authored in pixels of the window. The program is given the window's size, or a point's
+       size times the scale, so they cover the same part of the picture at any scale.
+   * - ``ScreenFontStyle`` text, ``ScreenGroup`` and layout nodes sized in pixels
+     - window
+     - Placed from the window's pixel count, so a 20 pixel square is 20 pixels of the window.
+   * - The pixel density a world-space ``Text`` glyph is rasterised at
+     - window
+     - The resolve reconstructs the window's resolution, as the mip bias does for textures.
+   * - Level of detail by screen coverage, tessellation level
+     - neither
+     - They follow the camera's lens and distance, not the pixels.
+   * - Screen-space error of streamed 3D Tiles and generated tiles
+     - window
+     - ``update_for_camera`` takes the viewport height the caller gives it, and a caller passes
+       ``context.getViewPort()[1]``, the window's.
+   * - The reflection atlas's size
+     - window
+     - It is a share of the window's pixels (``reflectionAtlas``). A mirror's view is drawn at a size
+       from the scene's pixels.
+   * - Polygon sorting, camera aspect ratio
+     - either
+     - They depend on ratios of the viewport, which the scene's size has to within a pixel's rounding.
+
+The scene's aspect ratio is the window's to within the rounding of each side to whole pixels: at most one pixel
+in the scene's width.
+
+Picking
+~~~~~~~
+
+An object-id buffer written by the lit pass would be drawn with the jitter, and a pick at a silhouette
+would name the neighbouring object. While a frame is resolved over time, a pick uses the selection render
+(``pickAsync`` and ``use_mrt_selection`` have no effect then): the scene pass is set down, the views are
+drawn through the camera's own projection into the window at its size, the pixel under the pointer is read
+and the scene pass begins again. The pointer's coordinates are the window's at any ``renderScale``.
+
+Dynamic resolution
+~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   ContextDefinition(temporalAA='taau', renderScale=1.0, dynamicResolution=True)
+
+``dynamicResolution`` (environment ``OPENGLCONTEXT_DYNAMIC_RESOLUTION``) moves the scale among 0.5, 0.588,
+0.667, 0.8 and 1.0 by the GPU's frame time, and ``renderScale`` is the largest it uses. It acts on ``taau``
+frames. The pass times the world's draw and the resolve with a ``GpuTimer``, which reads each answer a frame or
+two late, and gives the controller (``OpenGLContext.passes.dynamicresolution.DynamicResolution``) the milliseconds
+with the scale they were drawn at:
+
+- The scale goes down after 3 readings in a row over the target, to the largest step the reading predicts under
+  the target, taking the cost to follow the square of the scale.
+- The scale goes up one step after 30 readings in a row at which the next step is predicted under 85 per cent of the target.
+- A reading taken at another scale than the current one is left out.
+- A change of scale drops the history and makes the scene target again.
+
+The target is 15 milliseconds, ``driver.target_milliseconds`` on ``pass.temporalDriver()``. The
+milliseconds are the world's draw and the resolve, which leaves out the shadow maps, the mirror views and the overlay.
+A driver or context with no timer queries reads nothing, and the scale stays at ``renderScale``.
+
+Drawing on demand
+~~~~~~~~~~~~~~~~~
+
+A window that draws only when something changes still has to draw the frames a history takes to converge.
+When a resolved frame ends, the pass tells the context how many more frames a still camera wants
+(``context.framesToConverge()``) and requests the next one, so a camera that stops is drawn that many more
+times and then no more. The count starts again at a frame whose camera matrices differ from the frame before, and at
+any reset of the history. ``context.wantsMoreFrames()`` answers True while any are wanted, which keeps an offscreen loop
+drawing, and a :ref:`settled capture <capture-your-own>` waits for 0. A
+window that records video draws a frame every tick and needs nothing added.
 
 Limits
 ~~~~~~
 
 - A window of one view is resolved. A window of several views or of layers is drawn without the
-  option, and the log says so once.
+  option and without ``renderScale``, and the log says so once. See :doc:`multiview`.
 - The history follows the camera. A shape that moves on its own leaves a short trail until the
   colour range cuts it away, unless the frame writes the G-buffer (``ambientOcclusion`` or
   ``screenSpaceReflections`` on): an opaque shape the PBR program draws one at a time then carries its own
   motion, the camera's and its own together, from its modelview of the frame before. Instanced shapes, skinned
   figures (whose pose a frame ago is not kept) and octahedral impostors are moved by the camera alone.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
-- Mirror, water and zone-capture views are drawn without jitter.
+- Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
+  textures too.
+- Transparent shapes are composited into the scene before the resolve, and their edges trail slightly
+  under motion.
+- A frame that is drawn at a smaller size and fails to resolve is shown stretched from the scene's size.
+- Where the driver has no timer queries, ``dynamicResolution`` leaves the scale at ``renderScale``.
 
 .. _ambient-occlusion:
 
@@ -149,10 +289,15 @@ The environment variables and their defaults are in :doc:`environment`.
      - ``off``, ``taa`` or ``taau``.
    * - ``renderScale``
      - 1.0
-     - The fraction of the window's width and height the scene is drawn at, 0.5 to 1.0.
+     - The fraction of the window's width and height a ``taau`` scene is drawn at, 0.5 to 1.0; the largest
+       scale ``dynamicResolution`` uses.
+   * - ``dynamicResolution``
+     - off
+     - Move the scale among 0.5, 0.588, 0.667, 0.8 and 1.0 by the GPU's frame time.
    * - ``textureLodBias``
      - 0
-     - Added to the mip bias a scaled frame applies to material textures.
+     - Added to ``log2(renderScale)``, the bias material textures are sampled with; in ``taa`` it is the
+       whole bias.
    * - ``ambientOcclusion``
      - ``off``
      - ``off`` or ``gtao``.
@@ -171,5 +316,7 @@ Helpers
 
 ``OpenGLContext.passes.temporalaa`` holds the jitter sequence and the frame plan with no GL:
 ``halton``, ``ProjectionJitter`` and ``TemporalPlan``, which says what size a frame is drawn at, which
-offset it takes and whether its history is usable. ``OpenGLContext.passes.normalcoding`` encodes unit
+offset it takes, whether its history is usable and how many frames a still camera still wants.
+``OpenGLContext.passes.dynamicresolution`` is the scale controller, and
+``OpenGLContext.render.lodbias`` the registry of textures that take the mip bias. ``OpenGLContext.passes.normalcoding`` encodes unit
 vectors as the two octahedral numbers the G-buffer stores.

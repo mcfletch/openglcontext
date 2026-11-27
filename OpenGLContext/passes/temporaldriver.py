@@ -25,12 +25,16 @@ import numpy as np
 
 from OpenGLContext import renderoptions
 from OpenGLContext.passes import temporalaa
+from OpenGLContext.passes.dynamicresolution import DynamicResolution
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes.temporalaa import FramePlan, TemporalPlan
 
 log = logging.getLogger(__name__)
 
-__all__ = ['TemporalDriver']
+__all__ = ['TARGET_MILLISECONDS', 'TemporalDriver']
+
+#: The GPU time a frame is to take where ``dynamicResolution`` is on: a 60 Hz frame with a little to spare.
+TARGET_MILLISECONDS = 15.0
 
 
 class TemporalDriver:
@@ -38,11 +42,17 @@ class TemporalDriver:
 
     def __init__(self, make_resolve: Optional[Callable[[], Any]] = None) -> None:
         self.plan = TemporalPlan()
+        #: The milliseconds of GPU time a frame is to take where ``dynamicResolution`` moves the scale to meet it.
+        self.target_milliseconds = TARGET_MILLISECONDS
+        #: The render scale's controller while ``dynamicResolution`` is on and the frame is ``taau``, else None.
+        self.dynamic: Optional[DynamicResolution] = None
         #: Makes the object that blends a frame into the history; the GL one unless a test gives another.
         self._make_resolve = make_resolve
         self._resolver: Any = None
         self._guard = LayerGuard('temporal resolve', off=self._lost, logger=log)
         self._frame: Optional[FramePlan] = None
+        #: Whether the last frame begun was one that is resolved, which the count of frames still wanted describes.
+        self._resolved = False
         self._view_projection: Optional[np.ndarray] = None
         self._jittering = False
         self._drawn: Optional[np.ndarray] = None
@@ -54,13 +64,23 @@ class TemporalDriver:
     def configure(self, source: Any) -> None:
         """Read the options from the context definition ``source`` finds."""
         mode = renderoptions.choice(source, 'temporalAA', 'off')
-        if mode == 'taau':
-            self._warn_once('taau', "temporalAA 'taau' draws at the window's size until render scaling is available")
-            mode = 'taa'
         if mode not in temporalaa.MODES:
             mode = 'off'
-        self.plan.configure(mode, 1.0)
+        scale = min(1.0, max(temporalaa.MIN_SCALE, float(renderoptions.number(source, 'renderScale', 1.0))))
+        if mode == 'taau' and renderoptions.flag(source, 'dynamicResolution', False):
+            if self.dynamic is None or self.dynamic.steps[-1] != scale:
+                self.dynamic = DynamicResolution(self.target_milliseconds, ceiling=scale)
+            self.dynamic.target = self.target_milliseconds
+            scale = self.dynamic.scale
+        else:
+            self.dynamic = None
+        self.plan.configure(mode, scale)
         self.plan.lod_bias = float(renderoptions.number(source, 'textureLodBias', 0.0))
+
+    def observe_gpu(self, milliseconds: float, scale: float) -> None:
+        """Give the controller one reading of the GPU's time for a frame drawn at ``scale``, if there is one."""
+        if self.dynamic is not None:
+            self.dynamic.observe(milliseconds, scale)
 
     @property
     def wanted(self) -> bool:
@@ -73,25 +93,54 @@ class TemporalDriver:
         return self._frame is not None
 
     # -- a frame -----------------------------------------------------------
+    @staticmethod
+    def resolvable(frames: Sequence[Any]) -> bool:
+        """Whether a frame of ``frames`` can be resolved: it is one view and not a layer's part."""
+        return len(frames) == 1 and getattr(frames[0], 'part', None) is None
+
+    def scene_size(self, frames: Sequence[Any], size: tuple[int, int]) -> tuple[int, int]:
+        """The size the views of a frame are drawn at, where ``size`` is the window's.
+
+        ``renderScale`` of it for a ``taau`` frame that will be resolved; the window's size for any
+        other, which is drawn as it would be without the option.
+        """
+        if self.wanted and self.resolvable(frames):
+            return temporalaa.scaled_size(size, self.plan.effective_scale)
+        return size
+
     def begin_draw(self, frames: Sequence[Any], size: tuple[int, int], scene: Any) -> bool:
         """Plan the frame whose ``frames`` views are about to be drawn; True where it will be jittered."""
         self._frame = None
         self._jittering = False
         self._drawn = None
+        self._resolved = False
         if not self.wanted:
             return False
-        if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
+        if not self.resolvable(frames):
             self._warn_once('views', 'temporal anti-aliasing resolves a window of one view; '
                                      'this frame is drawn without it')
             return False
         view = frames[0]
         frustum = getattr(view.camera, 'frustum', None)
         fov = float(frustum[0]) if frustum else 0.0
-        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene))
+        current = np.asarray(view.modelproj, dtype='d')
+        previous = self._view_projection
+        moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
+        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), moved=moved)
         self._frame = planned
-        self._view_projection = np.asarray(view.modelproj, dtype='d')
+        self._view_projection = current
         self._jittering = True
+        self._resolved = True
         return True
+
+    def frames_to_converge(self) -> int:
+        """The frames the camera, if it stays where the last frame had it, still has to be drawn from.
+
+        0 where the option is off, the frame was not resolved, or the history is as long as it gets.
+        """
+        if not self.wanted or not self._resolved:
+            return 0
+        return self.plan.frames_to_converge()
 
     def _scene_number(self, scene: Any) -> int:
         """A number that changes when ``scene`` is not the scene of the frame before.
@@ -155,8 +204,8 @@ class TemporalDriver:
                 from OpenGLContext.passes.taapass import TemporalResolve
                 self._resolver = TemporalResolve()
         if motion is None:
-            return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length)
-        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.history_length,
+            return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.accumulation)
+        return self._resolver.resolve(scene, depth, frame, view_projection, self.plan.accumulation,
                                       motion, surface)
 
     def _lost(self) -> None:

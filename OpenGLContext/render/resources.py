@@ -182,6 +182,8 @@ class TextureObject(Protocol):
     layers: int
     mip_levels: int
     format: Optional[TextureFormat]
+    #: The level-of-detail bias :meth:`set_lod_bias` last applied; 0 for a texture with none.
+    lod_bias: float
     #: The description ``set_sampling`` last applied, which a caller compares to skip a call that would change nothing.
     sampling: Optional[SamplerDescription]
 
@@ -260,6 +262,12 @@ class TextureObject(Protocol):
 
     def set_sampling(self, description: SamplerDescription) -> None:
         """Set the texture's own filtering, wrapping and comparison, and record ``description`` as :attr:`sampling`; a sampler bound to the unit overrides them."""
+
+    def set_lod_bias(self, bias: float) -> None:
+        """Add ``bias`` to the level of detail lookups choose, recording it as :attr:`lod_bias`; negative reads finer levels.
+
+        A backend with no texture LOD bias leaves :attr:`lod_bias` at 0.
+        """
 
     def set_swizzle(self, red: Swizzle, green: Swizzle, blue: Swizzle, alpha: Swizzle) -> None:
         """Make a shader read ``red``, ``green``, ``blue`` and ``alpha`` from the channels named."""

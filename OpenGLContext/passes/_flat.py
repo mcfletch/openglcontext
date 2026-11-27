@@ -2878,7 +2878,10 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
             log.debug("Render: processing %d pick events", len(events))
 
         # MRT selection path: resolve picks from the object-id buffer.
-        use_mrt = self.use_shaders and self.use_mrt_selection and not debugSelection
+        # An id buffer drawn into a jittered frame names the neighbouring object at a silhouette, so a
+        # frame that is resolved over time picks by the region render, with the camera's own projection.
+        use_mrt = (self.use_shaders and self.use_mrt_selection and not debugSelection
+                   and not self._temporal_frame)
         self.use_async_pick = (use_mrt and
                                getattr(context.contextDefinition, 'pickAsync', True))
         # Deferred events submitted on earlier frames are dispatched here as soon
@@ -2894,7 +2897,8 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         elif events or debugSelection:
             # Legacy selection path, a view at a time: each event is drawn
             # through the camera of the view it was made in.
-            self.selectRenderViews(mode, events, debugSelection)
+            with self.atWindowSize():
+                self.selectRenderViews(mode, events, debugSelection)
             context.pickEvents.clear()
 
         # Load the root

@@ -20,6 +20,7 @@ import weakref
 from typing import Any, Optional
 
 from OpenGLContext.passes import selfdraw, shapedraw
+from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render.device import CullMode, PrimitiveTopology
 from OpenGLContext.scenegraph.text import pillowfont, pillowtext
@@ -94,7 +95,7 @@ class TextDraw(selfdraw.OwnDraw):
         atlas = self.atlas
         atlas.begin(getattr(getattr(mode, 'frameState', None), 'number', None))
         drawn = self._pages(atlas, font, mode, font.on_screen_in_run(
-            shader._draw_records, row, mode.projection, float(mode.getViewport()[3])))  # noqa: SLF001 the run's records
+            shader._draw_records, row, mode.projection, float(output_viewport(mode)[3])))  # noqa: SLF001 the run's records
         if not drawn:
             return
         shader.set_up_draw(self._shape_draw(), self.look, self.fit, self.state, mode)

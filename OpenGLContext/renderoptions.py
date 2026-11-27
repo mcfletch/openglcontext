@@ -100,7 +100,7 @@ ENVIRONMENT: tuple[str, ...] = (
     'OPENGLCONTEXT_INSTANCING',
     # The temporal and screen-space lighting pipeline: each changes what a frame holds, and a capture
     # comparing frames must not inherit one. See docs/lighting-pipeline.rst.
-    'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
+    'OPENGLCONTEXT_TAA', 'OPENGLCONTEXT_RENDER_SCALE', 'OPENGLCONTEXT_DYNAMIC_RESOLUTION', 'OPENGLCONTEXT_TEXTURE_LOD_BIAS',
     'OPENGLCONTEXT_AO', 'OPENGLCONTEXT_AO_RADIUS', 'OPENGLCONTEXT_SSR', 'OPENGLCONTEXT_SSR_MAX_ROUGHNESS',
     # How a streamed world's draws and GL objects are made: the same pixels by a different route, and
     # a capture comparing routes must not inherit one. See docs/renderpasses.rst and docs/loading.rst.

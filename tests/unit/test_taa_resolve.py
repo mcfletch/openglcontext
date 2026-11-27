@@ -138,19 +138,20 @@ def _resolved_after(program_and_vao, plan, shifts, believed=None):
     """Each of ``shifts`` drawn as one frame of ``plan`` and resolved; the last result, as an image.
 
     ``believed`` gives the shift the resolve is told each frame's camera had, where it is not the
-    shift the frame was drawn with.
+    shift the frame was drawn with. The frame is drawn at the plan's internal size, and the image
+    answered is SIZE pixels across.
     """
     resolve = TemporalResolve()
-    frame = Frame(SIZE)
+    frame = Frame(round(SIZE * plan.effective_scale))
     try:
         image = None
         for number, shift in enumerate(shifts):
             view_projection = _view_projection(shift)
             planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
-            jittered = plan.jitter.jittered(view_projection, planned.index, (SIZE, SIZE))
+            jittered = plan.jitter.jittered(view_projection, planned.index, planned.internal_size)
             frame.draw(program_and_vao, jittered)
             told = view_projection if believed is None else _view_projection(believed[number])
-            resolved = resolve.resolve(frame.colour, frame.depth, planned, told)
+            resolved = resolve.resolve(frame.colour, frame.depth, planned, told, plan.accumulation)
             image = _read(resolved, SIZE)
         return image
     finally:
@@ -158,13 +159,17 @@ def _resolved_after(program_and_vao, plan, shifts, believed=None):
         resolve.release()
 
 
-def _aliased(program_and_vao, view_projection):
-    frame = Frame(SIZE)
+def _aliased_at(program_and_vao, view_projection, size):
+    frame = Frame(size)
     try:
         frame.draw(program_and_vao, view_projection)
-        return _read(frame.colour, SIZE)
+        return _read(frame.colour, size)
     finally:
         frame.delete()
+
+
+def _aliased(program_and_vao, view_projection):
+    return _aliased_at(program_and_vao, view_projection, SIZE)
 
 
 def test_a_still_edge_converges_on_the_coverage_each_pixel_has(scene):
@@ -213,3 +218,49 @@ def test_a_reset_gives_the_frame_as_it_was_drawn(scene):
     plan = temporalaa.TemporalPlan(mode='taa')
     resolved = _resolved_after(scene, plan, [0.0])
     assert np.isin(np.round(resolved, 3), [0.0, 1.0]).mean() > 0.9
+
+
+def _bilinear_up(image, size):
+    """``image`` brought to ``size`` pixels across by bilinear filtering, as a plain upscale does."""
+    inside = image.shape[0]
+    positions = (np.arange(size) + 0.5) * inside / size - 0.5
+    low = np.clip(np.floor(positions).astype(int), 0, inside - 1)
+    high = np.clip(low + 1, 0, inside - 1)
+    t = np.clip(positions - low, 0.0, 1.0)
+    rows = image[low] * (1 - t)[:, None] + image[high] * t[:, None]
+    return rows[:, low] * (1 - t)[None, :] + rows[:, high] * t[None, :]
+
+
+class TestUpscaling:
+    """A frame drawn at half the size resolves to the full size from the samples of many frames."""
+
+    def test_the_answer_is_the_output_size_while_the_scene_is_half_of_it(self, scene):
+        plan = temporalaa.TemporalPlan(mode='taau', scale=0.5)
+        resolved = _resolved_after(scene, plan, [0.0] * 2)
+        assert resolved.shape == (SIZE, SIZE)
+
+    def test_a_still_edge_converges_closer_to_the_coverage_than_a_bilinear_upscale_of_one_frame(self, scene):
+        reference = _reference(scene, _view_projection())
+        small = _aliased_at(scene, _view_projection(), SIZE // 2)
+        plain_error = np.abs(_bilinear_up(small, SIZE) - reference).mean()
+        plan = temporalaa.TemporalPlan(mode='taau', scale=0.5)
+        resolved = _resolved_after(scene, plan, [0.0] * 32)
+        assert np.abs(resolved - reference).mean() < plain_error / 2
+
+    def test_a_flat_image_stays_flat_through_every_frame(self, scene):
+        resolve = TemporalResolve()
+        inside = SIZE // 2
+        colour, depth = _colour_texture(inside), _depth_texture(inside)
+        target = targets.create_target([TextureTarget(colour)], TextureTarget(depth), 'flat')
+        plan = temporalaa.TemporalPlan(mode='taau', scale=0.5)
+        try:
+            for _ in range(5):
+                with target.begin([ColorOps(clear=(0.25, 0.5, 2.0, 1.0))], DepthOps(), viewport=(0, 0, inside, inside)):
+                    pass
+                planned = plan.begin_frame(size=(SIZE, SIZE), fov=1.0, layout='one', scene=1)
+                image = _read(resolve.resolve(colour, depth, planned, _view_projection()), SIZE)
+                assert image == pytest.approx(0.25, abs=2e-3)
+        finally:
+            resolve.release()
+            for each in (target, colour, depth):
+                each.delete()

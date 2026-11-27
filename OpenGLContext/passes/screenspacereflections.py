@@ -82,7 +82,7 @@ class ScreenSpaceReflections:
             label='reflection ' + name).id
         uniforms.set_sampler_units(self._programs[name], units)
 
-    def _ensure(self, size: tuple[int, int]) -> None:
+    def _ensure_programs(self) -> None:
         if not self._programs:
             self._build('trace', 'ssr_trace.frag', {
                 'sceneDepth': 0, 'gNormal': 1, 'gSurface': 2, 'pyramid': 3, 'previousColour': 4,
@@ -93,25 +93,29 @@ class ScreenSpaceReflections:
                 'scene': 0, 'gSurface': 1, 'gAmbientSpecular': 2, 'gSpecularWeight': 3, 'reflection': 4})
             self._build('copy', 'copy.frag', {'source': 0})
             self._vao = resources.create_vertex_array()
+
+    def _ensure(self, size: tuple[int, int]) -> None:
+        """The programs, and the targets of a frame ``size`` pixels across and high, made if need be."""
+        self._ensure_programs()
         if self._size == size:
             return
+        if self._size is not None:
+            # a resize: what was kept is of another size's frame
+            self._has_history = False
+            self._previous_projection = None
         self._release_targets()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': size, 'filtered1': size, 'corrected': size, 'specular': size,
-                 'history': size}
+        sizes = {'traced': half, 'filtered0': size, 'filtered1': size, 'corrected': size, 'specular': size}
         for name, extent in sizes.items():
             self._textures[name] = _texture(*extent)
-        self._textures['history_depth'] = _texture(width, height, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
-        for name in ('traced', 'filtered0', 'filtered1', 'history', 'history_depth'):
+        for name in ('traced', 'filtered0', 'filtered1'):
             self._targets[name] = targets.create_target([TextureTarget(self._textures[name])], None, 'reflection ' + name)
         self._targets['apply'] = targets.create_target(
             [TextureTarget(self._textures['corrected']), TextureTarget(self._textures['specular'])], None,
             'reflection apply')
         self._size = size
         self._write = 0
-        self._has_history = False
-        self._previous_projection = None
 
     # -- the frame -------------------------------------------------------------
     def apply(self, scene: TextureObject, depth: TextureObject, gbuffer: GBufferTextures, projection: np.ndarray,
@@ -142,9 +146,11 @@ class ScreenSpaceReflections:
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / traced.width, 1.0 / traced.height))
         block.set('history', (1.0 if usable else 0.0, float(_ITERATIONS), float(self._hiz.levels - 1), _NEW_FRAME))
 
-        history = self._textures['history']
+        # With no frame before, the trace stops at its first test and reads neither history texture
+        history = self._textures.get('history', scene)
+        history_depth = self._textures.get('history_depth', depth)
         self._run('trace', self._targets['traced'], traced,
-                  [depth, gbuffer.normal, gbuffer.surface, pyramid, history, self._textures['history_depth']])
+                  [depth, gbuffer.normal, gbuffer.surface, pyramid, history, history_depth])
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
         self._run('resolve', self._targets['filtered%d' % self._write], written,
@@ -157,12 +163,22 @@ class ScreenSpaceReflections:
 
     def remember(self, shown: TextureObject, model_projection: np.ndarray, depth: TextureObject) -> None:
         """Keep ``shown``, the finished colour of the frame, and its ``depth`` for the next frame's rays to read."""
-        size = (shown.width, shown.height)
-        self._ensure(size)
-        self._run('copy', self._targets['history'], self._textures['history'], [shown])
-        self._run('copy', self._targets['history_depth'], self._textures['history_depth'], [depth])
+        self._ensure_programs()
+        self._keep('history', shown, TextureFormat.RGBA16_FLOAT, FilterMode.LINEAR)
+        self._keep('history_depth', depth, TextureFormat.R32_FLOAT, FilterMode.NEAREST)
         self._previous_projection = np.asarray(model_projection, dtype='d')
         self._has_history = True
+
+    def _keep(self, name: str, source: TextureObject, format: TextureFormat, filter: FilterMode) -> None:
+        """Copy ``source`` to the history texture ``name``, made at its size where there is none or it is another."""
+        held = self._textures.get(name)
+        if held is None or (held.width, held.height) != (source.width, source.height):
+            for each in (self._targets.pop(name, None), held):
+                if each is not None:
+                    each.delete()
+            held = self._textures[name] = _texture(source.width, source.height, format, filter)
+            self._targets[name] = targets.create_target([TextureTarget(held)], None, 'reflection ' + name)
+        self._run('copy', self._targets[name], held, [source])
 
     def _run(self, name: str, target: RenderTarget, output: TextureObject, inputs: list[TextureObject]) -> None:
         assert self._vao is not None
@@ -186,7 +202,8 @@ class ScreenSpaceReflections:
     # -- clean up ----------------------------------------------------------------
     def release(self) -> None:
         """Give back every GL object; the next call makes them again."""
-        self._release_targets()
+        self._release_targets(history=True)
+        self._has_history = False
         self._hiz.release()
         self._block.release()
         held, self._programs = self._programs, {}
@@ -202,9 +219,13 @@ class ScreenSpaceReflections:
             except Exception:
                 log.debug('deleting the reflection vertex array failed', exc_info=True)
 
-    def _release_targets(self) -> None:
-        held_targets, self._targets = self._targets, {}
-        held_textures, self._textures = self._textures, {}
+    def _release_targets(self, history: bool = False) -> None:
+        """The targets of the frame's size; the history, which has sizes of its own, only where ``history`` says."""
+        kept = [] if history else [name for name in self._textures if name.startswith('history')]
+        held_targets = {name: each for name, each in self._targets.items() if name not in kept}
+        held_textures = {name: each for name, each in self._textures.items() if name not in kept}
+        self._targets = {name: self._targets[name] for name in kept if name in self._targets}
+        self._textures = {name: self._textures[name] for name in kept}
         self._size = None
         for target in held_targets.values():
             try:

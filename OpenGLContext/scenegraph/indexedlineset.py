@@ -13,6 +13,7 @@ from typing import Any, Optional
 import functools
 
 from OpenGLContext import displaylist, lighting
+from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import backend as render_backend
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
@@ -224,7 +225,7 @@ class IndexedLineSet(
         if not style.plain:
             program = shader_program.use_wide_line()
         if program is not None:
-            shader_program.set_line_style(style, mode.getViewport(), program)
+            shader_program.set_line_style(style, output_viewport(mode), program)
             if not has_colors:
                 # One colour, the constant value of the program's colour input
                 resources.set_constant_attribute(LOC_COLOR, (getattr(mode, '_solid_color', None)

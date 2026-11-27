@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from OpenGLContext import contextresources
+from OpenGLContext.passes.drawingsize import output_viewport
 from OpenGLContext.render import compat as render_compat
 from OpenGLContext.render import resources
 from OpenGLContext.render.compat import Feature, Primitive, TextureFunction
@@ -181,7 +182,7 @@ class ShaderBitmapFont(font.NoDepthBufferMixIn, font.Font):
         from OpenGLContext.scenegraph.text.shadertext import get_text_renderer
 
         # Get viewport for coordinate conversion
-        viewport = getattr(mode, 'viewport', None)
+        viewport = output_viewport(mode) if getattr(mode, 'viewport', None) is not None else None
         if viewport is None:
             return
 

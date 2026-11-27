@@ -436,6 +436,18 @@ OpenGLContext/
 │   ├── temporalaa.py # The sub-pixel jitter a frame is drawn with and whether its
 │   │                 # history is usable: TemporalPlan, ProjectionJitter -- no GL
 │   │                 # -- plans/TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md
+│   ├── taapass.py    # The temporal resolve: the history textures and the draw that
+│   │                 # blends a frame into them, scene and history at their own
+│   │                 # sizes -- docs/lighting-pipeline.rst
+│   ├── temporaldriver.py # One pass's temporal option a frame at a time: the
+│   │                 # plan, the jitter, the resolve, the scene's size, the
+│   │                 # frames still wanted -- docs/lighting-pipeline.rst
+│   ├── drawingsize.py # Which size a reader of the viewport means while a frame
+│   │                 # is drawn at renderScale -- no GL
+│   │                 # -- docs/lighting-pipeline.rst#temporal-upscaling
+│   ├── dynamicresolution.py # The render scale that follows the GPU's frame
+│   │                 # time, stepping among presets -- no GL
+│   │                 # -- docs/lighting-pipeline.rst#temporal-upscaling
 │   ├── materialpool.py # The material blocks of a context in the pages of one
 │   │                 # pool, read by an index -- docs/renderpasses.rst#material-pool
 │   ├── uploadbudget.py # The time a frame may spend making GL objects --
@@ -588,6 +600,8 @@ OpenGLContext/
 │   │                 # topology), on the current backend -- docs/renderapi.rst#draws
 │   ├── immediate.py  # The calls the APIs spell differently (depth range,
 │   │                 # draw buffers, read-back, polygon mode), on the current backend
+│   ├── lodbias.py    # The LOD bias the mipmapped textures of a context are
+│   │                 # sampled with, a registry per context -- docs/lighting-pipeline.rst
 │   ├── programs.py   # Programs from stage sources: create_program, ProgramObject
 │   │                 # (introspection, validate), ProgramError, compute dispatch
 │   ├── state.py      # PipelineState (depth, blend, cull, colour mask, stencil) and

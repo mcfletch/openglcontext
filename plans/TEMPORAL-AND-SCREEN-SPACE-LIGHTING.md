@@ -14,12 +14,13 @@ the checklist. The algorithms come from the published papers listed under "Refer
 Three.js code is copied. Its timings are from Three.js on other hardware (an Apple M3 for the SSGI
 figures) and are not targets here.
 
-## Progress (branch `temporal-lighting`, 2026-11-27)
+## Progress (branch `temporal-lighting`, 2026-11-27; render scaling on branch `taau`)
 
 Built, with tests, off by default:
 
-- The options `temporalAA`, `renderScale`, `textureLodBias`, `ambientOcclusion`, `ambientOcclusionRadius`,
-  `screenSpaceReflections` and `ssrMaxRoughness`, their environment variables and settings entries.
+- The options `temporalAA`, `renderScale`, `dynamicResolution`, `textureLodBias`, `ambientOcclusion`,
+  `ambientOcclusionRadius`, `screenSpaceReflections` and `ssrMaxRoughness`, their environment variables and settings
+  entries.
 - `passes/temporalaa.py` (jitter, frame plan), `passes/taapass.py` and `shaders/taa_resolve.*` (the resolve:
   camera reprojection of the nearest surface, Catmull-Rom history, variance-clipped colour box), and
   `passes/temporaldriver.py`, with tests against a supersampled edge and a context frame.
@@ -37,7 +38,49 @@ Built, with tests, off by default:
   rays traced through it, previous-frame colour at the reprojected hit, coverage-aware filter, clamped temporal blend,
   correction of the covered share of the image-based specular light. Tests: a mirror floor against the analytic
   reflection of a striped wall, and a context frame.
+- `taau` (phase 4): the scene is drawn into a target of `renderScale` times the window's size and the
+  resolve is the window's. Each output pixel gathers the scene's samples by a Gaussian of 0.24 window
+  pixels standard deviation (in scene pixels, `0.24 * scale`) about the jittered sample centres, 4 by 4
+  samples, and adds the weight to the alpha of its history; the history is capped at
+  `max(historyLength, jitter cycle)` frames of weight. Motion is the nearest depth's in the scene's 3 by 3.
+  A `renderScale` change drops the history.
+- Readers of the viewport (`passes/drawingsize.py`, `docs/lighting-pipeline.rst#temporal-upscaling`): the
+  views' rectangles are in the scene's pixels while a `taau` frame is drawn; measures authored in the
+  window's pixels (line width and dashes, point sizes, particle sizes, screen-aligned text, layouts in
+  pixels, world-space glyph raster density) read the window's. Tile screen-space error and the reflection
+  atlas's size stay the window's. The HUD and overlay draw after the resolve at the window's size.
+- Picking while a frame is resolved uses the selection render at the window's size with the unjittered
+  projection (D2); the id buffer is not used.
+- Texture mip bias (`render/lodbias.py`): each mipmapped texture's `GL_TEXTURE_LOD_BIAS` is
+  `log2(renderScale) + textureLodBias`, written to the textures of a context when the bias changes and to a
+  texture when its sampling is set. `pbr.frag`, `terrain_splat` and the vegetation shaders are unchanged.
+- Dynamic resolution (`passes/dynamicresolution.py`): a GL-free controller over 0.5, 0.588, 0.667, 0.8 and
+  1.0, with `renderScale` as the ceiling and a `GpuTimer` around the world's draw and the resolve.
+- On-demand drawing: a resolved frame tells the context how many frames a still camera wants
+  (`Context.framesToConverge`) and requests the next; `wantsMoreFrames` and `SettleCapture` wait for 0.
+- `docs/lighting-pipeline.rst`, `docs/capturing.rst`, `docs/multiview.rst`, `docs/environment.rst`.
+
 - `oglc-lighting-lab` and `docs/lighting-pipeline.rst`.
+
+Measured on llvmpipe at 96 by 96, `renderScale` 0.5, after 32 frames, against the scene drawn at 192 by 192 and
+averaged over 2 by 2 blocks in linear light (mean absolute error in levels of 255, `tests/unit/test_taau_quality.py`):
+
+| Scene | `taau` 0.5 | One sample a pixel at 96 | Bilinear upscale of one 48 frame | `taa` at 96, 20 frames |
+|---|---|---|---|---|
+| Slanted edge | 0.85 (32.5 dB) | 1.93 (24.3 dB) | 4.42 | 0.72 |
+| Two-texel checker floor | 7.17 | 7.92 | 21.46 | 6.20 |
+| Two-texel checker floor, mip bias cancelled (`textureLodBias` 1) | 15.18 | | | |
+
+The edge's error after 8, 16, 32 and 40 frames is 1.39, 0.99, 0.85 and 0.89. In the pixels within one pixel of a
+slanted edge (the 3 by 3 dilation of the partial-coverage pixels) the error is 0.025 of the range at 0.5, 0.030 at 0.588,
+0.027 at 0.667 and 0.023 at 0.8, against 0.056 for one sample a pixel at full size and 0.023 for a converged `taa`;
+a bilinear upscale has 0.12, 0.09, 0.08 and 0.07. The Gaussian's deviation was chosen from a sweep of
+0.16 to 0.4 window pixels: 0.24 has the least error at 0.588, 0.667 and 0.8, and 0.005 more than the least at 0.5, where 0.16 reads
+0.020 and has 0.039 at 0.588. A moving camera at 1.4, 2.9 and 5.8
+pixels a frame for 14 frames leaves no pixel more than 30 levels from the reference outside 3 pixels of an
+edge, and the mean error is 2.78, 1.81 and 0.99 against 3.13, 2.28 and 1.36 for the bilinear upscale of
+a half-size frame without history. The history length of a moving image changes the error little
+(2.5 to 2.8 at 1.4 pixels a frame for lengths of 4 to 32). Phase 4's exit asks for 2 dB of a 4 by 4 reference at 0.67, which these tests do not measure; the figures above are against 2 by 2.
 
 Measured (2026-11-27, Radeon 8060S, Mesa 25.2.8, offscreen EGL under the bench lock, `oglc-lighting-lab` scene, no
 shadows, median of 40 frames of `OnDraw` plus `glFinish`, so CPU and GPU together):
@@ -66,6 +109,12 @@ Differences from the design above, and what is open:
   reproject by the camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
 - Reflection rays are not shared between neighbouring pixels. A hit is checked against the previous frame's depth.
+- Phase 4's exit asks for 2 dB of a 4 by 4 reference at 0.67; the tests measure against 2 by 2. Nothing was
+  measured on 4K timings of `taau`: the dynamic resolution controller has only been driven by a cost model.
+- The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
+  scene before it.
+- Vegetation dither is not frame-varying.
+- A window of several views or of layers is not resolved and ignores `renderScale`.
 - WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
 

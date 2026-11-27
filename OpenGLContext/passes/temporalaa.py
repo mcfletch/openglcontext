@@ -24,7 +24,7 @@ from typing import Optional
 
 import numpy as np
 
-__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'ProjectionJitter', 'FramePlan',
+__all__ = ['MODES', 'HISTORY_LENGTH', 'MIN_SCALE', 'halton', 'phase_count', 'scaled_size', 'ProjectionJitter', 'FramePlan',
            'TemporalPlan']
 
 #: The values ``temporalAA`` takes.
@@ -64,6 +64,11 @@ def phase_count(scale: float) -> int:
     covered by about as many samples, and 32 at most.
     """
     return max(_MIN_PHASES, min(_MAX_PHASES, round(_MIN_PHASES / (scale * scale))))
+
+
+def scaled_size(size: tuple[int, int], scale: float) -> tuple[int, int]:
+    """``size`` times ``scale`` on each axis, rounded, and at least one pixel across and high."""
+    return max(1, round(size[0] * scale)), max(1, round(size[1] * scale))
 
 
 class ProjectionJitter:
@@ -134,6 +139,7 @@ class TemporalPlan:
         self._reset: Optional[str] = 'first frame'
         self._previous: Optional[tuple[Hashable, ...]] = None
         self._index = -1
+        self._still = -1
         self.configure(mode, scale)
         self._reset = 'first frame'
 
@@ -146,6 +152,15 @@ class TemporalPlan:
     def effective_scale(self) -> float:
         """The fraction of the window's size a frame is drawn at: ``scale`` for ``taau``, 1 otherwise."""
         return self.scale if self.mode == 'taau' else 1.0
+
+    @property
+    def accumulation(self) -> int:
+        """The frames of history the resolve keeps: ``history_length``, or the jitter cycle where that is longer.
+
+        An upscaling resolve has one sample in each scene pixel a frame, and an output pixel takes
+        each of the cycle's offsets once, so a history shorter than the cycle never holds them all.
+        """
+        return max(self.history_length, self.jitter.phases) if self.mode == 'taau' else self.history_length
 
     @property
     def mip_bias(self) -> float:
@@ -168,12 +183,14 @@ class TemporalPlan:
         self._reset = 'failed frame'
 
     def begin_frame(self, size: tuple[int, int], fov: float, layout: Hashable, scene: Hashable,
-                    cut: bool = False) -> FramePlan:
+                    cut: bool = False, moved: bool = False) -> FramePlan:
         """Plan the next frame.
 
         ``size`` is the window's, ``fov`` the camera's field of view, ``layout`` anything that names
         how the window is divided into views, ``scene`` anything that changes when the scene is
-        replaced, and ``cut`` is True for a frame that jumps to a new viewpoint.
+        replaced, ``cut`` is True for a frame that jumps to a new viewpoint and ``moved`` for one
+        whose camera is not where the frame before had it. A move keeps the history and starts
+        the count :meth:`frames_to_converge` answers from.
         """
         state = (tuple(size), round(float(fov), 6), layout, scene)
         reason = self._reset
@@ -191,15 +208,19 @@ class TemporalPlan:
         self._reset = None
         self._previous = state
         self._index = 0 if reason is not None else self._index + 1
+        self._still = 0 if reason is not None or moved else self._still + 1
         width, height = size
-        scale = self.effective_scale
-        internal = (max(1, round(width * scale)), max(1, round(height * scale)))
+        internal = scaled_size((width, height), self.effective_scale)
         return FramePlan(index=self._index, jitter=self.jitter.offset(self._index),
                          history_valid=reason is None, reset_reason=reason,
                          internal_size=internal, output_size=(width, height))
 
     def frames_to_converge(self) -> int:
-        """The frames a camera that stops still has to be drawn before the image stops changing."""
+        """The frames a camera that stops still has to be drawn before the image stops changing.
+
+        The history is as long as it will be after ``accumulation`` frames with the camera where it
+        is: counted from the last reset, or the last frame whose camera moved.
+        """
         if not self.active:
             return 0
-        return max(0, self.history_length - 1 - self._index)
+        return max(0, self.accumulation - 1 - self._still)

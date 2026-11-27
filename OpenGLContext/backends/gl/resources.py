@@ -9,16 +9,19 @@ from OpenGL.arrays import vbo
 
 from OpenGLContext.backends.common.resources import ResourceKit
 from OpenGLContext.backends.gl import immediate
+from OpenGLContext.render import lodbias
 
 __all__ = ['KIT', 'bind_context', 'context_identity', 'forget_context', 'release_current_context', 'share_context']
 
 #: The resource objects over ``OpenGL.GL``.
 KIT = ResourceKit(GL, immediate.read_texture_rgba, immediate.read_buffer, vbo_module=vbo, api_error=GLError)
+KIT.lod_bias_hook = lodbias.noticed
 
 
 def share_context(handle: Hashable, with_handle: Hashable) -> None:
     """Tell PyOpenGL that the context ``handle`` shares its objects with the context ``with_handle``."""
     dispatch.share_context(handle, with_handle=with_handle)
+    lodbias.share(handle, with_handle)
 
 
 def forget_context(handle: Hashable) -> None:
