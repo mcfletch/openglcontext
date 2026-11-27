@@ -1448,6 +1448,7 @@ class WebGPUPass:
         device = self._device
         assert device is not None
         self._frames += 1
+        self._main_part = False
         if self._temporal is not None:
             self._temporal.next_frame()
         self.note_unsupported_lighting(context)
