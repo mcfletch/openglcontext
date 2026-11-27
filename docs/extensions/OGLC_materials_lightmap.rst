@@ -43,8 +43,8 @@ Images
 ------
 
 Images are RGBA8 in linear light, sampled bilinearly with no mip maps, and their alpha channels
-carry data. The values are those of :mod:`OpenGLContext.passes.lightmapcoding`; ``lightmapTexture``
-alone holds irradiance as the square of the stored value over 8.
+carry data. A directional pair holds the values of :mod:`OpenGLContext.passes.lightmapcoding`;
+``lightmapTexture`` alone holds irradiance in linear light, a texel of 255 being 1.
 
 Example
 -------

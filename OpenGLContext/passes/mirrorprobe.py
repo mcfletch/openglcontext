@@ -29,7 +29,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 from numpy.typing import ArrayLike
 
-__all__ = ['KEPT', 'LARGEST', 'PROBES', 'ProbeLookup', 'box_direction', 'cube_lookup', 'decode', 'encode', 'equirect', 'image_for',
+__all__ = ['FACE_TABLE', 'KEPT', 'LARGEST', 'PROBES', 'ProbeLookup', 'box_direction', 'cube_lookup', 'decode', 'encode', 'equirect', 'image_for',
            'is_probed', 'lookup_for', 'register']
 
 #: The largest face a probe may have, texels on a side: what a file may claim before anything is allocated for it.
@@ -100,6 +100,7 @@ _FACE_TABLE = (
     (1, 1, 0, 1, 2, 1), (1, -1, 0, 1, 2, -1),
     (2, 1, 0, 1, 1, -1), (2, -1, 0, -1, 1, -1),
 )
+FACE_TABLE = _FACE_TABLE
 
 
 def cube_lookup(faces: np.ndarray, direction: ArrayLike) -> np.ndarray:

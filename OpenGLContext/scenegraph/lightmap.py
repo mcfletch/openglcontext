@@ -12,8 +12,8 @@ solution and a character walking through it by the grid beside it
 
     material.lightmap = Lightmap(texture=ambient, directionTexture=direction)
 
-``texture`` alone is irradiance per texel, read as linear light scaled by ``intensity``: every
-normal at a texel receives the same light. With ``directionTexture`` as well the two images are a
+``texture`` alone is irradiance per texel, 8-bit linear light scaled by ``intensity`` (a texel of 255
+is 1): every normal at a texel receives the same light. With ``directionTexture`` as well the two images are a
 directional lightmap (:mod:`OpenGLContext.passes.lightmapcoding`): the ambient light, and one
 dominant light with its direction and colour. The light on a texel is then worked out for the
 normal the shader shades with, so a normal map still changes what the baked light does to the
@@ -41,8 +41,8 @@ Fields:
 
 The node is in X3D's ``OpenGLContext`` component (``<component name='OpenGLContext'
 level='1'/>``) and is carried in glTF by ``OGLC_materials_lightmap``
-(``docs/lightmaps.rst``). A directional lightmap is drawn by the GL pass; the WebGPU pass draws
-the ambient image alone.
+(``docs/lightmaps.rst``). A directional lightmap is drawn by the GL pass; the WebGPU pass draws a
+surface with one without it.
 """
 from __future__ import annotations
 

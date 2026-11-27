@@ -40,7 +40,7 @@ def test_turning_the_normal_map_changes_a_directional_lightmaps_result_and_not_a
     """The directional light is cut by the normal the map gives each point; irradiance alone is not."""
     light = (0.05, 0.05, 0.05)
     directional = [wall(directional_lightmap(light, (0.6, 0.0, 0.8), WARM), turn) for turn in (0, 1)]
-    flat = [wall(irradiance_lightmap((1.2, 1.2, 1.2)), turn) for turn in (0, 1)]
+    flat = [wall(irradiance_lightmap((0.9, 0.9, 0.9)), turn) for turn in (0, 1)]
     changed = np.abs(directional[0] - directional[1])[20:76, 20:76].mean()
     unchanged = np.abs(flat[0] - flat[1])[20:76, 20:76].mean()
     assert changed > 4.0
