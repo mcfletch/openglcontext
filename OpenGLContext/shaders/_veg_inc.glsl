@@ -20,4 +20,5 @@ layout(std140) uniform VegBlock {
     float uFadeEnd;
     float uCutStart;    // dither a clump in across this inner window (uCutEnd <= 0 disables)
     float uCutEnd;
+    float uDitherShift; // added to the dither pattern's phase: a frame resolved over time moves it each frame
 };

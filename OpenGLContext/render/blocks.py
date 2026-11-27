@@ -254,6 +254,7 @@ VEG = REGISTRY.define('VegBlock', LOCAL_BINDINGS, [
     UniformField('uFadeEnd', _F),
     UniformField('uCutStart', _F),
     UniformField('uCutEnd', _F),
+    UniformField('uDitherShift', _F),
 ])
 
 #: ``passes/ibl.py``: the convolutions of the image-based light, one record for each face drawn.

@@ -15,7 +15,7 @@ void main(){
     // dithered LOD cross-fade: the near-mesh dithers OUT with distance while the
     // impostor dithers IN on the complementary pixels (no blended ghosting).
     float lodf=smoothstep(uLodStart,uLodEnd,length(toViewer(vEyePos)));
-    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909);  // R2 dither, no sin()
+    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909+uDitherShift);  // R2 dither, no sin()
     if(lodf>dth) discard;
     vec3 alb=t.rgb;   // sRGB texture: hardware already decoded to linear (no pow)
     vec3 N=normalize(vEyeN); if(!gl_FrontFacing) N=-N;

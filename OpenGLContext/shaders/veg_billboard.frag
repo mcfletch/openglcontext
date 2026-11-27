@@ -12,7 +12,7 @@ out vec4 fragColor;
 void main(){
     vec4 t = texture(pine, vUV);
     if(t.a < 0.4) discard;
-    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909);  // R2 dither, no sin()
+    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909+uDitherShift);  // R2 dither, no sin()
     if(uNearFade>0.5){   // tree impostor: dithered cross-fade with the near-mesh.
         // Near the camera it is fully dithered OUT (no translucent card in front of
         // the near-mesh); it dithers IN as the near-mesh dithers out with distance.

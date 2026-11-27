@@ -167,6 +167,15 @@ class TemporalDriver:
         return moved
 
     @property
+    def dither_shift(self) -> float:
+        """The phase added to a dither pattern this frame, in [0, 1): it moves by the golden ratio a frame while
+        the frame is jittered, so the resolve integrates a fade that is dithered; 0 otherwise."""
+        frame = self._frame
+        if not self._jittering or frame is None:
+            return 0.0
+        return (frame.index * 0.6180339887498949) % 1.0
+
+    @property
     def drawn_projection(self) -> Optional[np.ndarray]:
         """The jittered projection the frame was last drawn with, or None where it was not jittered."""
         return self._drawn

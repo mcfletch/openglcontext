@@ -13,7 +13,7 @@ void main(){
     vec4 t=texture(atlas,vUV);
     if(t.a<0.33) discard;   // alpha CUTOUT (not blend) -> depth-correct, no foliage bleed
     float d = length(toViewer(vEyePos));
-    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909);  // R2 dither, no sin()
+    float dth=fract(gl_FragCoord.x*0.7548776662+gl_FragCoord.y*0.5698402909+uDitherShift);  // R2 dither, no sin()
     // inner LOD boundary: a coarse far-clump node dithers IN across [uCutStart, uCutEnd]
     // on exactly the pixels a full-detail near-clump node (same window as its outer
     // fade) dithers OUT, so the geometry-LOD handoff shows no seam or double-draw.

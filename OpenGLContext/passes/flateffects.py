@@ -124,6 +124,8 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     #: Where the shapes and the camera were a frame ago, for the motion the G-buffer holds.
     _motion: Optional[MotionHistory] = None
     _motion_keys = 0
+    #: The phase added to the vegetation's dithered fades this frame (see ``TemporalDriver.dither_shift``).
+    ditherShift = 0.0
     _screen_space_guard: Optional[LayerGuard] = None
     #: Whether the log has said the context has too few draw buffers for the G-buffer.
     _screen_space_refused = False
@@ -890,10 +892,12 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         """
         driver = self._temporal
         self.projectionJitter = None
+        self.ditherShift = 0.0
         if driver is None or not self._bloom_active:
             return
         if driver.begin_draw(frames, self.windowSize(), getattr(self, 'scene', None)):
             self.projectionJitter = driver.jitter
+            self.ditherShift = driver.dither_shift
             self._beginTemporalTimer(driver)
 
     def _askForConvergence(self) -> None:
@@ -967,6 +971,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     def endTemporalDraw(self) -> None:
         """Draw from here on with the projection the camera made."""
         self.projectionJitter = None
+        self.ditherShift = 0.0
         if self._temporal is not None:
             self._temporal.end_draw()
 

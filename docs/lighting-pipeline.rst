@@ -67,6 +67,9 @@ size and is clipped to the colour range of those 3 by 3 samples.
 The history of a ``taau`` frame is as long as ``historyLength`` (16) or the jitter cycle, whichever is
 longer, so every offset of the cycle contributes to a still pixel.
 
+The vegetation's dithered fades (a clump fading with distance, a tree's near mesh and its impostor trading places)
+move their pattern by the golden ratio each jittered frame, so the resolve integrates the fade into a smooth one.
+
 Material textures are sampled with a level-of-detail bias of ``log2(renderScale)`` plus
 ``textureLodBias``: -1 at 0.5, so a texture reads as sharp as it would in a frame the size of the
 window. A negative ``textureLodBias`` sharpens further. The bias is each mipmapped texture's own

@@ -113,7 +113,7 @@ Differences from the design above, and what is open:
   measured on 4K timings of `taau`: the dynamic resolution controller has only been driven by a cost model.
 - The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
   scene before it.
-- Vegetation dither is not frame-varying.
+- Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
 - A window of several views or of layers is not resolved and ignores `renderScale`.
 - WebGPU does not run these passes; the GLES backend refuses them where it has fewer than seven draw buffers.
 - Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.

@@ -318,3 +318,19 @@ class TestSettling:
         driver = driver_for(definition, temporalAA='taa')
         driver.begin_draw([view(), view()], SIZE, 'scene')
         assert driver.frames_to_converge() == 0
+
+
+def test_the_dither_phase_moves_by_the_golden_ratio_each_jittered_frame_and_is_zero_otherwise(definition):
+    driver = driver_for(definition, temporalAA='taa')
+    assert driver.dither_shift == 0.0
+    shifts = []
+    scene = object()
+    for _ in range(4):
+        driver.begin_draw([view()], SIZE, scene)
+        shifts.append(driver.dither_shift)
+        driver.end_draw()
+        assert driver.dither_shift == 0.0
+        driver.resolve('scene', 'depth')
+    assert shifts[0] == 0.0
+    assert shifts[1] == pytest.approx(0.6180339887)
+    assert len(set(round(each, 6) for each in shifts)) == 4

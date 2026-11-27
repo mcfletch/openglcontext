@@ -149,6 +149,7 @@ class InstancedVegBase(vnodes.PointSet, GLLayer):
         block = self._block
         block.set("uModelView", mode.matrix)
         block.set("uProjection", mode.projection)
+        block.set("uDitherShift", float(getattr(mode, "ditherShift", 0.0)))
         nm = np.asarray(mode.matrix)[:3, :3].T   # normal-matrix path shared by sun and up
         if self.sun is not None:
             se = nm @ self.sun
