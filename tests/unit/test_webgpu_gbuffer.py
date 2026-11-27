@@ -88,6 +88,13 @@ def test_the_ambient_attachments_hold_the_image_based_light_the_surface_reflects
     assert specular.min() > 0.0
 
 
+def test_the_diffuse_colour_attachment_is_the_base_colour_less_the_metal_share(frame):
+    colour = frame.read('diffuse_colour')[SIZE // 2, SIZE // 2, :3]
+    # a copper-coloured sphere, 0.8 metallic
+    assert colour == pytest.approx(np.array([0.8, 0.5, 0.3]) * 0.2, abs=0.01)
+    assert frame.read('diffuse_colour')[2, 2, :3].max() == 0.0
+
+
 def test_the_specular_weight_is_the_reflectance_the_lobe_applies(frame):
     weight = frame.read('specular_weight')[SIZE // 2, SIZE // 2, :3]
     assert weight.min() > 0.2
@@ -97,7 +104,7 @@ def test_the_specular_weight_is_the_reflectance_the_lobe_applies(frame):
 
 def test_the_attachments_have_the_size_of_the_frame_and_fit_the_bytes_a_device_guarantees(frame):
     assert frame.textures.size == (SIZE, SIZE)
-    assert webgpugbuffer.BYTES_PER_SAMPLE <= 32
+    assert webgpugbuffer.BYTES_PER_SAMPLE == 32
     for texture in frame.textures.attachments:
         assert (texture.width, texture.height) == (SIZE, SIZE)
 

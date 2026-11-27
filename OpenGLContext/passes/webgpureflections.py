@@ -3,12 +3,14 @@
 The draws of :class:`~OpenGLContext.passes.screenspacereflections.ScreenSpaceReflections`, in WGSL, on the G-buffer of
 :mod:`OpenGLContext.passes.webgpugbuffer`:
 
-1. ``shaders/hiz.wgsl`` makes the nearest-depth pyramid of the frame's depth (:class:`WebGPUHiZ`), a level a draw.
+1. ``shaders/hiz.wgsl`` makes the nearest-depth pyramid of the frame's depth (:class:`WebGPUHiZ`), from half its size, a level a draw.
 2. ``shaders/ssr_trace.wgsl`` sends one ray a pixel at half resolution through it, and shades the hit with the previous frame's colour.
-3. ``shaders/ssr_resolve.wgsl`` filters the rays, radiance and coverage together, and blends them with the frame before.
+   A hit is checked against the previous frame's pyramid.
+3. ``shaders/ssr_resolve.wgsl`` filters the rays, radiance and coverage together at the rays' size, and blends them with the frame before.
 4. ``shaders/ssr_apply.wgsl`` replaces the covered share of the image-based specular light by what the rays found.
 
-A frame with no frame before it traces nothing. :meth:`WebGPUReflections.remember` keeps a finished frame's colour and depth for the next.
+A frame with no frame before it traces nothing. The frame before is a :class:`~OpenGLContext.passes.webgpuframehistory.WebGPUFrameHistory`,
+which the pass shares with the other passes that read it, and its pyramid, which the pass keeps beside this frame's.
 The pyramid's rows are counted from the bottom, as the trace's arithmetic counts them; every other texture's run from the top.
 """
 from __future__ import annotations
@@ -23,6 +25,7 @@ from OpenGLContext.passes import webgpuscene
 from OpenGLContext.passes.hiz import level_count
 from OpenGLContext.passes.screenspacereflections import DEFAULT_REACH, DEFAULT_THICKNESS, ITERATIONS, NEW_FRAME
 from OpenGLContext.passes.shadersource import wgsl_label, wgsl_source
+from OpenGLContext.passes.webgpuframehistory import WebGPUFrameHistory
 from OpenGLContext.passes.webgpugbuffer import GBufferTextures
 from OpenGLContext.passes.webgpuscreenpass import COLOUR, DEPTH, SAMPLED, ScreenPass
 from OpenGLContext.render.device import (
@@ -66,13 +69,16 @@ def block(projection: np.ndarray, eye_to_previous: np.ndarray, size: tuple[int, 
 
 
 class WebGPUHiZ:
-    """The nearest-depth pyramid of one view's depth, rebuilt each frame (:class:`~OpenGLContext.passes.hiz.HiZ`)."""
+    """The nearest-depth pyramid of one view's depth, rebuilt each frame (:class:`~OpenGLContext.passes.hiz.HiZ`).
+
+    The texture is half the depth's size and level 0 is the 2 x 2 minimum of the depth.
+    """
 
     def __init__(self, device: Device) -> None:
         self._device = device
         source = wgsl_source('fullscreen.wgsl', 'hiz.wgsl')
         label = wgsl_label('fullscreen.wgsl', 'hiz.wgsl')
-        self._copy = self._pipeline(source, 'hiz_copy', BindingLayout(0, DEPTH, ShaderStages.FRAGMENT), label)
+        self._base = self._pipeline(source, 'hiz_base', BindingLayout(0, DEPTH, ShaderStages.FRAGMENT), label)
         self._reduce = self._pipeline(source, 'hiz_reduce', BindingLayout(1, COLOUR, ShaderStages.FRAGMENT), label)
         self._texture: Optional[Texture] = None
         self._groups: dict[tuple[object, ...], BindGroup] = {}
@@ -87,17 +93,22 @@ class WebGPUHiZ:
         """The levels the pyramid has, or 0 before it is built."""
         return self._texture.mip_levels if self._texture is not None else 0
 
+    @property
+    def texture(self) -> Optional[Texture]:
+        """The pyramid as last built, or None before it is."""
+        return self._texture
+
     def build(self, frame: Frame, depth: Texture) -> Texture:
         """Record the pyramid of ``depth``; the texture, valid until the next call."""
-        size = (depth.width, depth.height)
+        size = (max(1, depth.width // 2), max(1, depth.height // 2))
         texture = self._texture
         if texture is None or (texture.width, texture.height) != size:
             texture = self._texture = self._device.create_texture(
                 *size, TextureFormat.R32_FLOAT, TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC,
-                mip_levels=level_count(*size))
+                mip_levels=level_count(depth.width, depth.height))
             self._groups.clear()
         for level in range(texture.mip_levels):
-            pipeline = self._copy if level == 0 else self._reduce
+            pipeline = self._base if level == 0 else self._reduce
             key: tuple[object, ...] = (level, depth if level == 0 else None)
             group = self._groups.get(key)
             if group is None:
@@ -116,45 +127,42 @@ class WebGPUHiZ:
 
 
 class WebGPUReflections:
-    """The trace, the filter and the correction of one view's frames, and the colour of the frame before."""
+    """The trace, the filter and the correction of one view's frames."""
 
-    def __init__(self, device: Device) -> None:
+    def __init__(self, device: Device, history: Optional[WebGPUFrameHistory] = None) -> None:
         self._device = device
-        self._hiz = WebGPUHiZ(device)
+        #: The frame before; shared with the other passes that read it where the pass gives one.
+        self.history = history if history is not None else WebGPUFrameHistory(device)
+        self._owns_history = history is None
+        #: The pyramid of this frame and of the frame before: the second is what a hit is checked against.
+        self._hizs = (WebGPUHiZ(device), WebGPUHiZ(device))
+        self._hiz_index = 0
         rgba = TextureFormat.RGBA16_FLOAT
         trace = (*_PREFIX, 'ssr_trace.wgsl')
         resolve = (*_PREFIX, 'ssr_resolve.wgsl')
-        apply = ('fullscreen.wgsl', 'ssr_apply.wgsl')
-        history = ('fullscreen.wgsl', 'ssr_history.wgsl')
+        apply = (*_PREFIX, 'ssr_apply.wgsl')
         self._trace = ScreenPass(device, wgsl_source(*trace), 'trace_fragment', (rgba,),
                                  (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED, COLOUR), BLOCK_BYTES, label=wgsl_label(*trace), filter='linear')
         self._resolve = ScreenPass(device, wgsl_source(*resolve), 'resolve_fragment', (rgba,),
                                    (DEPTH, COLOUR, COLOUR, COLOUR, SAMPLED), BLOCK_BYTES, label=wgsl_label(*resolve), filter='linear')
         self._apply = ScreenPass(device, wgsl_source(*apply), 'apply_fragment', (rgba, rgba),
-                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR), BLOCK_BYTES, label=wgsl_label(*apply))
-        self._keep_depth = ScreenPass(device, wgsl_source(*history), 'depth_copy_fragment', (TextureFormat.R32_FLOAT,),
-                                      (DEPTH,), 16, label=wgsl_label(*history))
+                                 (COLOUR, COLOUR, COLOUR, COLOUR, COLOUR, DEPTH, COLOUR), BLOCK_BYTES, label=wgsl_label(*apply))
         self._size: Optional[tuple[int, int]] = None
         self._textures: dict[str, Texture] = {}
         #: Which of the two filtered textures the next resolve writes, the other being the one before.
         self._write = 0
-        self._has_history = False
-        self._previous_projection: Optional[np.ndarray] = None
-        self._history: Optional[Texture] = None
-        self._history_depth: Optional[Texture] = None
 
     def _fit(self, size: tuple[int, int]) -> None:
         if self._size == size:
             return
         if self._size is not None:
             # a resize: what was kept is of another size's frame
-            self._has_history = False
-            self._previous_projection = None
+            self.history.reset()
         width, height = size
         half = (max(1, (width + 1) // 2), max(1, (height + 1) // 2))
-        sizes = {'traced': half, 'filtered0': size, 'filtered1': size, 'corrected': size, 'specular': size}
+        sizes = {'traced': half, 'filtered0': half, 'filtered1': half, 'corrected': size, 'specular': size}
         self._textures = {name: self._device.create_texture(*extent, TextureFormat.RGBA16_FLOAT, _USAGE) for name, extent in sizes.items()}
-        for each in (self._trace, self._resolve, self._apply, self._keep_depth):
+        for each in (self._trace, self._resolve, self._apply):
             each.release()
         self._size = size
         self._write = 0
@@ -169,50 +177,41 @@ class WebGPUReflections:
         """
         size = gbuffer.size
         self._fit(size)
-        pyramid = self._hiz.build(frame, depth)
-        usable = self._has_history and self._previous_projection is not None and self._history is not None
-        eye_to_previous = np.identity(4)
-        if usable:
-            assert self._previous_projection is not None
-            eye_to_previous = np.linalg.inv(np.asarray(model_view, dtype=np.float64)) @ self._previous_projection
+        current = self._hizs[self._hiz_index]
+        pyramid = current.build(frame, depth)
+        found = self.history.eye_to_previous(model_view)
+        earlier = self._hizs[1 - self._hiz_index].texture
+        usable = found is not None and self.history.texture is not None
         traced = self._textures['traced']
         previous = self._textures['filtered%d' % (1 - self._write)]
         written = self._textures['filtered%d' % self._write]
-        packed = block(projection, eye_to_previous, size, (traced.width, traced.height), max_roughness, thickness, number, reach, usable,
-                       self._hiz.levels - 1, NEW_FRAME)
+        packed = block(projection, found if found is not None else np.identity(4), size, (traced.width, traced.height), max_roughness,
+                       thickness, number, reach, usable, current.levels, NEW_FRAME)
         # With no frame before, the trace stops at its first test and reads neither history texture.
-        history = self._history if usable and self._history is not None else scene
-        history_depth = self._history_depth if usable and self._history_depth is not None else pyramid
+        history = self.history.texture if usable and self.history.texture is not None else scene
+        history_depth = earlier if usable and earlier is not None else pyramid
         self._trace.run(frame, (traced,), packed, (depth, gbuffer.normal, gbuffer.surface, pyramid, history, history_depth), clear=(0.0,) * 4)
         self._resolve.run(frame, (written,), packed, (depth, gbuffer.normal, gbuffer.surface, traced, previous), clear=(0.0,) * 4)
         probe = ambient_specular if ambient_specular is not None else gbuffer.ambient_specular
         corrected, specular = self._textures['corrected'], self._textures['specular']
-        self._apply.run(frame, (corrected, specular), packed, (scene, gbuffer.surface, probe, gbuffer.specular_weight, written),
-                        clear=(0.0,) * 4)
+        self._apply.run(frame, (corrected, specular), packed,
+                        (scene, gbuffer.surface, probe, gbuffer.specular_weight, written, depth, gbuffer.normal), clear=(0.0,) * 4)
         self._write = 1 - self._write
+        self._hiz_index = 1 - self._hiz_index
         return corrected, specular
 
-    def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray, depth: Texture) -> None:
-        """Record the copy of ``shown``, the finished colour of the frame, and of its ``depth`` for the next frame's rays to read."""
-        size = (shown.width, shown.height)
-        if self._history is None or (self._history.width, self._history.height) != size:
-            self._history = self._device.create_texture(*size, TextureFormat.RGBA16_FLOAT, _USAGE)
-        if self._history_depth is None or (self._history_depth.width, self._history_depth.height) != (depth.width, depth.height):
-            self._history_depth = self._device.create_texture(depth.width, depth.height, TextureFormat.R32_FLOAT, _USAGE)
-        frame.copy_texture(shown, self._history, shown.width, shown.height)
-        self._keep_depth.run(frame, (self._history_depth,), bytes(16), (depth,))
-        self._previous_projection = np.asarray(model_projection, dtype=np.float64)
-        self._has_history = True
+    def remember(self, frame: Frame, shown: Texture, model_projection: np.ndarray) -> None:
+        """Record the copy of ``shown``, the finished colour of the frame, for the next frame's rays to read.
+
+        The frame's depth is kept as its pyramid, which :meth:`apply` has built and keeps beside the next frame's.
+        """
+        self.history.remember(frame, shown, model_projection)
 
     def release(self) -> None:
-        """Give back the targets and the history; the next call makes them again."""
-        self._hiz.release()
-        for each in (self._trace, self._resolve, self._apply, self._keep_depth):
+        """Give back the targets; the next call makes them again, and the history too where this pass made it."""
+        if self._owns_history:
+            self.history.release()
+        for each in (*self._hizs, self._trace, self._resolve, self._apply):
             each.release()
         self._textures = {}
-        self._history = self._history_depth = None
         self._size = None
-        self._has_history = False
-        self._previous_projection = None
-
-

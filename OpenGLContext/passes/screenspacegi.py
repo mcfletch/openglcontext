@@ -35,13 +35,13 @@ from OpenGLContext.render.targets import RenderTarget
 
 log = logging.getLogger(__name__)
 
-__all__ = ['ScreenSpaceGI', 'DEFAULT_RADIUS']
+__all__ = ['ScreenSpaceGI', 'DEFAULT_RADIUS', 'NEW_FRAME']
 
 #: How far a surface lends its light to another, in metres, where the definition names none.
 DEFAULT_RADIUS = 2.0
 
 #: The share of the filtered result a new frame has once there is a history.
-_NEW_FRAME = 0.25
+NEW_FRAME = 0.25
 
 
 def _texture(width: int, height: int) -> TextureObject:
@@ -116,7 +116,7 @@ class ScreenSpaceGI:
         block = self._block
         block.set('invProjection', np.linalg.inv(np.asarray(projection, dtype='d')))
         block.set('eyeToPrevious', found if found is not None else np.identity(4))
-        block.set('params', (radius, float(frame % 64), 1.0 if usable else 0.0, _NEW_FRAME))
+        block.set('params', (radius, float(frame % 64), 1.0 if usable else 0.0, NEW_FRAME))
         block.set('sizes', (1.0 / width, 1.0 / height, 1.0 / traced.width, 1.0 / traced.height))
         block.set('projection', (float(projection[0][0]), float(projection[1][1]), 0.0, 0.0))
 

@@ -13,7 +13,7 @@ struct Ssr {
     eye_to_previous: mat4x4<f32>,      // eye of this frame to the clip of the frame before
     params: vec4<f32>,                 // x: roughness above which there is no reflection, y: thickness in metres, z: frame, w: reach in metres
     sizes: vec4<f32>,                  // xy: one texel of the scene, zw: one texel of this target
-    history: vec4<f32>,                // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the pyramid
+    history: vec4<f32>,                // x: 1 where there is a frame before, y: iterations the trace may take, z: the top level of the traversal
 }
 
 @group(0) @binding(0) var<uniform> ssr: Ssr;
@@ -57,9 +57,15 @@ fn screen_of(eye: vec3<f32>) -> vec3<f32> {
 }
 
 fn cell_count(level: i32) -> vec2<f32> {
-    let dims = textureDimensions(pyramid, 0);
+    let dims = textureDimensions(scene_depth);
     let shift = vec2<u32>(u32(level));
     return vec2<f32>(max(dims >> shift, vec2<u32>(1u)));
+}
+
+// The nearest depth of a cell of the traversal's level: level 0 is the scene's depth, level n the pyramid's n - 1.
+fn nearest_at(cell: vec2<i32>, level: i32) -> f32 {
+    if (level == 0) { return depth_at(cell); }
+    return textureLoad(pyramid, min(cell, vec2<i32>(textureDimensions(pyramid, level - 1)) - vec2<i32>(1)), level - 1).r;
 }
 
 fn to_cell_boundary(o: vec3<f32>, d: vec3<f32>, cell: vec2<f32>, cells: vec2<f32>, direction: vec2<f32>) -> vec3<f32> {
@@ -123,7 +129,7 @@ fn trace_fragment(input: Screen) -> @location(0) vec4<f32> {
         if (dot(ray - s1, d) > 0.0) { break; }
         let cells = cell_count(level);
         let old_cell = floor(ray.xy * cells);
-        let nearest = textureLoad(pyramid, vec2<i32>(old_cell), level).r;
+        let nearest = nearest_at(vec2<i32>(old_cell), level);
         var next = ray;
         if (nearest > ray.z) { next = ray + d * ((nearest - ray.z) / d.z); }
         let new_cell = floor(next.xy * cells);
@@ -149,9 +155,10 @@ fn trace_fragment(input: Screen) -> @location(0) vec4<f32> {
     if (before.w <= 0.0 || any(previous_uv < vec2<f32>(0.0)) || any(previous_uv > vec2<f32>(1.0))) { return vec4<f32>(0.0); }
     // What was at that place a frame ago must be the surface the hit is on, or the hit is something that has
     // since moved or been uncovered.
+    // The frame before's depth is its pyramid's first level, whose rows run from the bottom.
     let texture_uv = vec2<f32>(previous_uv.x, 1.0 - previous_uv.y);
     let depth_extent = vec2<i32>(textureDimensions(previous_depth, 0));
-    let depth_then = textureLoad(previous_depth, clamp(vec2<i32>(texture_uv * vec2<f32>(depth_extent)), vec2<i32>(0), depth_extent - vec2<i32>(1)), 0).r;
+    let depth_then = textureLoad(previous_depth, clamp(vec2<i32>(previous_uv * vec2<f32>(depth_extent)), vec2<i32>(0), depth_extent - vec2<i32>(1)), 0).r;
     let depth_now = before.z / before.w * 0.5 + 0.5;
     if (depth_then < 1.0 && abs(eye_depth(min(depth_now, 0.999999)) - eye_depth(depth_then)) > ssr.params.y) { return vec4<f32>(0.0); }
     var radiance = textureSampleLevel(previous_colour, linear, texture_uv, 0.0).rgb;

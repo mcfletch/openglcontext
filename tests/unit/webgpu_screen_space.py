@@ -73,6 +73,7 @@ def gbuffer_textures(device, normal, hit, roughness, diffuse=None, specular=None
     for texture, light in ((buffers.ambient_diffuse, diffuse), (buffers.ambient_specular, specular)):
         texture.write((np.zeros((height, width, 4)) if light is None else light).astype('f2')[::-1])
     buffers.specular_weight.write(np.full((height, width, 4), int(weight * 255), 'u1'))
+    buffers.diffuse_colour.write(np.zeros((height, width, 4), 'u1'))
     return buffers
 
 

@@ -28,7 +28,7 @@ from OpenGLContext.passes.shadersource import SHADER_DIR
 from OpenGLContext.passes.taapass import camera_motion_pixels, colour_box_sigmas, kernel_sigma
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.render.device import (
-    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, Pipeline, Sampler, SamplerBinding,
+    BindGroup, BindingKind, BindingLayout, BufferBinding, BufferUsage, Device, Frame, GpuTimer, Pipeline, Sampler, SamplerBinding,
     ShaderStages, Texture, TextureBinding, TextureFormat, TextureUsage,
 )
 from OpenGLContext.render.state import PipelineState
@@ -233,6 +233,12 @@ class WebGPUTemporal:
         self._reason = unsupported_reason(device)
         #: Whether the frame being drawn was planned to be resolved.
         self._planned = False
+        #: The GPU timer ``dynamicResolution`` is driven by, made when the option is first on; whether the device has none; the readings
+        #: taken from it; and the scale of the frame whose passes are being timed, None while none is.
+        self._timer: Optional[GpuTimer] = None
+        self._no_timer = False
+        self._readings = 0
+        self._timing: Optional[float] = None
 
     def next_frame(self) -> None:
         """Start a frame: until :meth:`begin` plans it, it is one that is not resolved."""
@@ -281,6 +287,43 @@ class WebGPUTemporal:
         self._resolve.begin(commands)
         shown = self.driver.resolve(color if color is not None else scene.color, scene.depth)
         return shown if isinstance(shown, Texture) else None
+
+    def start_timing(self, frame: Frame) -> None:
+        """Stamp the start of the passes the controller of ``dynamicResolution`` is given the time of, and take the readings that have arrived.
+
+        The passes are the frame's colour passes, the screen-space passes and the resolve. A frame is timed where the last measurement has been
+        read; a reading is a frame or two late and carries the scale its frame was drawn at. A device with no timestamp queries leaves the scale
+        at ``renderScale``.
+        """
+        self._timing = None
+        if self.driver.dynamic is None or not self._planned:
+            return
+        if self._timer is None and not self._no_timer:
+            self._timer = self._device.create_timer()
+            if self._timer is None:
+                self._no_timer = True
+                self._note('dynamic-resolution', 'dynamicResolution is off: the device has no timestamp queries, so the scale is renderScale')
+        timer = self._timer
+        if timer is None:
+            return
+        timer.poll()
+        self.observe(timer)
+        if timer.idle:
+            frame.stamp(timer, 0)
+            self._timing = float(self.driver.plan.effective_scale)
+
+    def observe(self, timer: GpuTimer) -> None:
+        """Give the controller the newest measurement of ``timer``, once, with the scale it was drawn at."""
+        if timer.reading != self._readings and timer.milliseconds is not None:
+            self._readings = timer.reading
+            self.driver.observe_gpu(timer.milliseconds, float(timer.tag))
+
+    def stop_timing(self, frame: Frame) -> None:
+        """Stamp the end of the passes :meth:`start_timing` began, and have the measurement resolved with the scale they drew at."""
+        if self._timing is not None and self._timer is not None:
+            frame.stamp(self._timer, 1)
+            frame.resolve(self._timer, self._timing)
+        self._timing = None
 
     def converging(self) -> int:
         """The frames a camera that stays where it is still has to be drawn for."""

@@ -1426,17 +1426,19 @@ fn fragment_instanced_scatter(input: VertexOutput, @builtin(front_facing) front:
     return shade(input, front, instances[input.instance], true);
 }
 
-// The G-buffer pass's fragment (webgpugbuffer.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the object id and the motion.
+// The G-buffer pass's fragment (webgpugbuffer.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the motion.
 struct GBufferOutput {
-    @location(0) normal: vec4<f32>,
-    @location(1) surface: vec4<f32>,
-    @location(2) diffuse: vec4<f32>,
-    @location(3) specular: vec4<f32>,
-    @location(4) weight: vec4<f32>,
+    @location(0) colour: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) surface: vec4<f32>,
+    @location(3) diffuse: vec4<f32>,
+    @location(4) specular: vec4<f32>,
+    @location(5) weight: vec4<f32>,
 }
 
 fn gbuffer_output() -> GBufferOutput {
     var out: GBufferOutput;
+    out.colour = vec4<f32>(g_colour, 1.0);
     out.normal = vec4<f32>(g_normal, 0.0, 1.0);
     out.surface = g_surface;
     out.diffuse = vec4<f32>(g_diffuse, 1.0);
@@ -1638,6 +1640,7 @@ var<private> mirror_slot: u32 = 0u;
 
 // What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
 // the lit surface's own shading, which reads as surface class 0.
+var<private> g_colour: vec3<f32>;
 var<private> g_normal: vec2<f32>;
 var<private> g_surface: vec4<f32>;
 var<private> g_diffuse: vec3<f32>;
@@ -2683,6 +2686,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     }
 
     // The terms enter the colour multiplied by the exposure, which the screen-space passes take out of it.
+    g_colour = albedo * (1.0 - metallic);
     g_normal = encode_normal_octahedral(n);
     g_surface = vec4<f32>(roughness, metallic, select(1.0, 5.0, mirror_slot > 0u) / 255.0,
                           clamp(dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0));

@@ -1,0 +1,64 @@
+"""A WebGPU context drawing a white floor beside a glowing red wall with screenSpaceGI on: the cases of ``test_screen_space_gi_frame.py`` (GL).
+
+The floor takes the wall's colour once there is a frame to gather from, and the option runs beside the others and under upscaling.
+"""
+import numpy as np
+import pytest
+
+from OpenGLContext.passes.renderpass import webgpu_pass
+from OpenGLContext.testing.glcontext import api_unavailable
+from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit.test_screen_space_gi_frame import SIZE, floor_pixels, floor_redness, room
+
+
+@pytest.fixture(autouse=True)
+def webgpu_is_available():
+    reason = api_unavailable('webgpu')
+    if reason:
+        pytest.skip(reason)
+
+
+def frames(count, **definition):
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', **definition) as context:
+        return [drawn_image(context).astype(int) for _ in range(count)]
+
+
+def test_the_floor_takes_colour_from_the_wall_once_there_is_a_frame_to_gather_from():
+    plain = frames(1)[0]
+    bounced = frames(6, screenSpaceGI=True)
+    where = floor_pixels(plain)
+    assert where.sum() > 300
+    assert floor_redness(bounced[-1], where) > floor_redness(plain, where) + 0.7
+
+
+def test_the_first_frame_has_nothing_to_gather_from_and_draws_as_without_the_option():
+    plain = frames(1)[0]
+    first = frames(1, screenSpaceGI=True)[0]
+    assert np.abs(plain - first).max() <= 3
+
+
+def test_bounce_with_the_other_options_and_upscaling_draws():
+    sequence = frames(8, screenSpaceGI=True, screenSpaceReflections=True, ambientOcclusion='gtao', temporalAA='taau', renderScale=0.5)
+    assert sequence[-1].shape == (SIZE, SIZE, 3)
+    assert np.isfinite(sequence[-1]).all()
+    plain = frames(1)[0]
+    assert floor_redness(sequence[-1], floor_pixels(plain)) > floor_redness(plain, floor_pixels(plain)) + 0.4
+
+
+def test_the_bounce_and_the_reflections_share_one_frame_before():
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceGI=True, screenSpaceReflections=True) as context:
+        for _ in range(3):
+            drawn_image(context)
+        held = webgpu_pass(context)
+        assert held._bounce.history is held._reflections.history is held._frame_history
+
+
+def test_the_option_stopping_gives_the_targets_back_and_the_frame_is_the_plain_one_again():
+    with scene_context(room(), size=(SIZE, SIZE), api='webgpu', screenSpaceGI=True) as context:
+        for _ in range(3):
+            drawn_image(context)
+        assert webgpu_pass(context)._bounce is not None
+        context.contextDefinition.screenSpaceGI = False
+        again = drawn_image(context).astype(int)
+        assert webgpu_pass(context)._bounce is None
+    assert np.abs(again - frames(1)[0]).max() <= 2
