@@ -215,7 +215,8 @@ change to the lightmap format.
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
 | 6 Screen-space reflections | Done except ray sharing between pixels. |
-| 7, 8 Probe grid and its content | On branch `probe-grid` (an agent's work), merged where marked below. |
+| 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
+| 8 Probe grid content in the editor | Not done: the bake commands and 3D Tiles output live in `openglcontext-editor`, which this plan did not touch. The engine functions they call exist (`bake_probe_grid`, `probegridfile`). |
 | 9 Lightmaps | Done (the Lightmap track). |
 | 10 WebGPU and GLES parity | See "WebGPU parity" where an agent has written it; the GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
