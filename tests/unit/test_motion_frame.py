@@ -269,3 +269,27 @@ def test_the_placements_of_one_node_have_the_motion_of_the_same_shapes_drawn_sin
     assert set_count >= len(ROWS) and single_count == 0
     assert np.abs(one_node).max() > 0.01
     assert differing(one_node, singly) < 0.002
+
+
+def test_an_octahedral_impostor_moves_with_its_origin():
+    import numpy as _np  # noqa: PLC0415 kept with its use
+    from PIL import Image  # noqa: PLC0415 kept with its use
+
+    from OpenGLContext.scenegraph.imagedata import ImageDataTexture  # noqa: PLC0415 kept with its use
+    from OpenGLContext.scenegraph.pbrmesh import PBRMesh  # noqa: PLC0415 kept with its use
+
+    atlas = Image.fromarray(_np.full((64, 64, 4), 255, dtype='uint8'), 'RGBA')
+    material = PhysicalMaterial(baseColor=(0, 0, 0), emissiveColor=(1, 1, 1), roughness=1.0, metallic=0.0,
+                                octahedralViews=4, octahedralHemi=True, emissiveTexture=ImageDataTexture(image=atlas))
+    mesh = PBRMesh(positions=_np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], 'f'),
+                   normals=_np.tile(_np.array([0, 0, 1], 'f'), (4, 1)),
+                   texcoords=_np.array([(0, 0), (1, 0), (1, 1), (0, 1)], 'f'),
+                   indices=_np.array([0, 1, 2, 0, 2, 3], 'uint32'), solid=False)
+    mover = basenodes.Transform(translation=(0.0, 0.0, -8.0), children=[
+        basenodes.Shape(geometry=mesh, appearance=basenodes.Appearance(material=material))])
+    with scene_context([mover], size=(SIZE, SIZE), temporalAA='taa', ambientOcclusion='gtao') as context:
+        for step in range(4):
+            mover.translation = (0.1 * step, 0.0, -8.0)
+            drawn_image(context)
+        buffers = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
+        assert motion_image(buffers.motion)[SIZE // 2, SIZE // 2, 0] > 0.003

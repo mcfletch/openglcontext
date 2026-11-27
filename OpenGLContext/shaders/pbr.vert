@@ -229,10 +229,13 @@ void main() {
     gl_Position = projectionMatrix * eyePosition;
 #if PBR_GBUFFER
     // Where this point was, and is, on the screen without the jitter. An instance has the modelview of a frame ago
-    // that its group gave it, or its own where the group has none; an impostor stands where it is.
+    // that its group gave it, or its own where the group has none.
     mat4 mvBefore = instancingEnabled ? (hasInstanceMotion ? instanceModelViewBefore() : mv)
                                       : previousModelViewMatrix;
-    vec4 eyeBefore = impostorGrid > 0 ? eyePosition : mvBefore * vec4(previousPosition, 1.0);
+    // An impostor's card hangs off the object's origin, turned to the viewer in both frames, so it moves as the origin does.
+    vec3 impostorCorner = eyePosition.xyz - (mv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec4 eyeBefore = impostorGrid > 0 ? vec4((mvBefore * vec4(0.0, 0.0, 0.0, 1.0)).xyz + impostorCorner, 1.0)
+                                      : mvBefore * vec4(previousPosition, 1.0);
     vMotionNow = motionProjection * eyePosition;
     vMotionBefore = previousProjection * eyeBefore;
 #endif
