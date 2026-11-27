@@ -51,8 +51,9 @@ applies to every shape drawn with that material.
      - 1.0
      - Multiplier on the baked light. The material's ``lightmapStrength`` multiplies it again.
 
-A ``Lightmap`` with ``texture`` alone is irradiance per texel, 8-bit linear light read as the
-square of the stored value over 8, and every normal at a texel receives the same light. With
+A ``Lightmap`` with ``texture`` alone is irradiance per texel, 8-bit linear light: a texel of 255 is
+an irradiance of 1 before ``intensity`` and ``lightmapStrength``, and every normal at a texel receives
+the same light. An irradiance-only lightmap is added to the environment's diffuse light. With
 ``directionTexture`` as well the two images are a directional lightmap.
 
 .. _lightmap-directional:
@@ -131,6 +132,114 @@ appearance and material and gives the copy the lightmap:
 
    Lightmap(texture=ambient, directionTexture=direction).apply(shape)
 
+.. _lightmap-bake:
+
+Baking
+------
+
+:func:`~OpenGLContext.passes.lightmapcapture.bake_lightmaps` bakes a scene's static shapes into
+lightmaps.
+
+.. code-block:: python
+
+   from OpenGLContext.passes.lightmapcapture import bake_lightmaps
+
+   class Baker(Context):
+       windowSystemName = 'offscreen'
+       renderer = 'pbr'
+       def OnInit(self):
+           self.sg = sceneGraph(children=[lamp, room, table])
+
+   with Baker(size=(64, 64), ibl='off') as context:
+       for baked in bake_lightmaps(context, [room, table], bounces=1):
+           baked.install()
+
+``shapes`` are shapes of the context's scene, each drawn with a ``PhysicalMaterial``. The result
+for each is a :class:`~OpenGLContext.passes.lightmapcapture.BakedShape` holding the ``Lightmap``, the
+geometry that carries its coordinates and the layout; ``install()`` gives the shape that geometry
+and the lightmap on a material of its own. The scene is left as it was found until then.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Argument
+     - Default
+     - Meaning
+   * - ``texels_per_unit``
+     - 16
+     - Texels to a unit of length, for a shape the baker lays out.
+   * - ``max_size``
+     - 1024
+     - The largest atlas of a laid out shape, in texels on a side. The density is lowered by a
+       tenth at a time until the charts fit.
+   * - ``size``
+     - 256
+     - The atlas of a shape that has coordinates of its own, in texels on a side.
+   * - ``bounces``
+     - 1
+     - How many times light bounces off the shapes. 0 bakes the lamps' direct light.
+   * - ``sample_step``
+     - 8
+     - A radiance cube is captured at every this-many-th texel of each chart.
+   * - ``cube_size``
+     - 16
+     - Texels on a side of a captured cube's faces.
+
+The direct light is each lamp that is on (``DirectionalLight``, ``PointLight`` and ``SpotLight``,
+placed by the transforms above them) with its attenuation, radius and cone as the lit pass applies
+them, and shadows from every triangle of every shape of the scene. It is worked out for every texel
+by casting a ray from the texel to the lamp against every triangle, so it costs texels times lamps
+times triangles, at about 20 million ray-triangle tests a second: 100 000 texels, one lamp and
+2000 triangles take 10 seconds.
+
+A bounce is the light that arrives from other surfaces. The render pass captures the scene's
+radiance into a cube at the lattice of texels, each cube is reduced to six irradiances (one for each
+axis direction), and the light between the lattice's texels of a chart is interpolated from the
+four nearest. The first bounce draws the scene lit by its lamps; each later one draws it lit by the
+lightmaps the bounce before made, with the lamps off. A capture costs about 5 ms on a software
+rasteriser at 16 texels a face, whatever the scene's triangle count. The light at a texel is then
+the direct light plus the interpolated cubes, reduced to the directional lightmap's terms: the
+direction is that of the irradiance vector, the directional colour is the vector along it, and the
+ambient is what remains at the surface's own normal, so the surface drawn without a normal map
+receives exactly the irradiance the bake found.
+
+A baked room's picture differs from the room lit by its lamp by 3 to 5 per cent of its mean
+(``tests/unit/test_lightmap_bake_room.py`` holds it under 6): the lightmap leaves out the lit pass's
+Fresnel share of the diffuse light and its specular highlights, and the shadow's edge lies at the
+nearest texel.
+
+Texture coordinates
+~~~~~~~~~~~~~~~~~~~
+
+A shape with a second set of coordinates (``TEXCOORD_1``) is baked into them as they are. They must
+not overlap, and an atlas of ``size`` texels a side is made for them. A shape without one is laid
+out by :func:`~OpenGLContext.passes.lightmapbake.generate_layout`: triangles that touch and face
+within 45 degrees of the first of a chart form the chart, the chart is projected flat on its mean
+plane and turned to the angle of its smallest bounding rectangle, scaled to ``texels_per_unit`` and
+packed by shelves. The vertices on a chart's edge are split, so the baked geometry has more vertices
+than the original. Its limits:
+
+- A chart is one rectangle in the atlas, never turned, so a thin or L-shaped chart wastes the space
+  beside it. An atlas holds 55 to 75 per cent of the surface its texels could.
+- A curved surface that turns by more than 45 degrees is cut into charts, and a texel of a chart that
+  is bent up to 45 degrees from its plane covers up to 1.4 times the surface the density names.
+- The density is the same everywhere. A small shape wants a higher ``texels_per_unit`` than a floor.
+- The world's scale is the baker's: a shape under a scaled transform is laid out at its size in the
+  world.
+
+Limits of a bake
+~~~~~~~~~~~~~~~~
+
+- The context's environment is drawn as the scene draws it. The sky's diffuse light reaches every
+  surface unshadowed, so an enclosed room baked under one holds that light on all its surfaces.
+  Bake with ``ibl='off'``: the sky a background draws is seen by the captures through the openings it
+  is visible through.
+- A bounce draws the scene lit by lightmaps alone. A shape that is not baked is dark in every bounce
+  after the first, and every triangle shadows whether or not its material is transparent.
+- The scene's headlight and any light that is not a ``DirectionalLight``, ``PointLight`` or
+  ``SpotLight`` are not baked.
+- The captures are taken by the pass of a window or a pbuffer context, one cube a frame.
+
 .. _lightmap-x3d:
 
 X3D
@@ -182,5 +291,5 @@ Limits
   Moving or rotating it leaves the baked light where it was.
 - One dominant light per texel. A texel lit by two lamps from different sides holds their
   average direction, which is weak where the two oppose.
-- The WebGPU pass draws a directional lightmap's ambient image only.
+- The WebGPU pass draws a surface with a directional lightmap without it.
 - Lightmap images have no mip maps, so a lightmap drawn much smaller than its texels aliases.
