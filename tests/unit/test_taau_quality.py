@@ -170,3 +170,13 @@ class TestAMovingCamera:
         gap = np.abs(resolved - truth)
         assert int((gap[far_from_edges(truth, 3)] > 30).sum()) == 0
         assert error(resolved, truth) < 0.95 * error(upscaled, truth)
+
+
+def test_a_still_edge_at_the_quality_preset_is_within_30_db_of_a_4_by_4_reference_and_beats_native():
+    """The phase 4 exit: against the scene drawn four times over and averaged over 4 x 4 blocks (32.6 dB measured)."""
+    big = drawn(slanted_edge(), SIZE * 4, 2)
+    truth = to_display(to_linear(big).reshape(SIZE, 4, SIZE, 4).mean(axis=(1, 3)))
+    resolved = drawn(slanted_edge(), SIZE, CONVERGED, temporalAA='taau', renderScale=0.667)
+    native = drawn(slanted_edge(), SIZE, 2)
+    assert psnr(resolved, truth) > 30.0
+    assert psnr(resolved, truth) > psnr(native, truth) + 6.0

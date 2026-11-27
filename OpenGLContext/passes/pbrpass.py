@@ -65,7 +65,7 @@ from OpenGLContext.scenegraph.unlitmaterial import UnlitMaterial
 from OpenGLContext import lighting
 from OpenGLContext.passes.ibl import IBL_UNITS, _IBL_SAMPLER
 from OpenGLContext.passes.zonelayers import MAX_ZONE_LAYERS, ZonePack
-from OpenGLContext.scenegraph.skinning import SKIN_PALETTE_UNIT, palette_supported
+from OpenGLContext.scenegraph.skinning import PREVIOUS_PALETTE_UNIT, SKIN_PALETTE_UNIT, palette_supported
 from OpenGLContext.scenegraph.winding import apply_winding_cull
 
 log = logging.getLogger(__name__)
@@ -1611,8 +1611,16 @@ class PBRShaderProgram(ShapeDrawMixin, VRML97ShaderProgram):
         if not self.skinning_supported or not program:
             return
         self._set_uniform1i('jointPalette', SKIN_PALETTE_UNIT, program)
+        self._set_uniform1i('previousJointPalette', PREVIOUS_PALETTE_UNIT, program)
+        self._set_uniform1i('hasPreviousPalette', 0, program)
         self._set_uniform1i('skinningEnabled', 0, program)
         self._set_uniform1i('skinningInstanced', 0, program)
+
+    def set_previous_palette(self, present: bool) -> None:
+        """Say whether the palette of the frame before is readable, to the base program the frame is set up on; its variants copy it."""
+        if not self.skinning_supported or not self.gbuffer:
+            return
+        self._set_uniform1i('hasPreviousPalette', 1 if present else 0, self.program)
 
     def set_skinning(self, base: Optional[int], program: Any = None,
                      instanced: bool = False) -> None:

@@ -3,10 +3,12 @@ import numpy as np
 import pytest
 from OpenGL import GL
 
+from OpenGLContext.loaders import gltf
 from OpenGLContext.passes import renderpass
 from OpenGLContext.scenegraph import basenodes
 from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
 from OpenGLContext.testing.scenes import drawn_image, scene_context
+from tests.unit._character_assets import skinned_bar_glb
 
 SIZE = 96
 
@@ -79,3 +81,24 @@ def test_a_moving_shape_is_resolved_closer_to_the_frame_it_is_when_the_resolve_f
                         lambda self, scene, depth, motion=None, surface=None: real(self, scene, depth))
     camera_only = picture(12, temporalAA='taa', ambientOcclusion='gtao')
     assert np.abs(with_motion - plain).mean() < np.abs(camera_only - plain).mean()
+
+
+def test_a_skinned_bar_has_motion_where_it_bends_and_none_where_it_is_held():
+    model = gltf.load_gltf(skinned_bar_glb(degrees=90.0))
+    player = model.player(0, loop=False)
+    look = basenodes.Viewpoint(position=(0, 1, 3.5))
+    with scene_context([look, model.group], size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+        found = []
+        for step in range(4):
+            player.evaluate(step * 0.15)
+            drawn_image(context)
+            found.append(motion_image(renderpass.current_pass()._bloom_pass.gbuffer_textures.motion))  # noqa: SLF001 the pass's own target
+    first, later = found[0], found[1:]
+    assert np.abs(first).max() == 0.0
+    for motion in later:
+        moved = np.abs(motion).sum(axis=2)
+        assert moved.max() > 0.02
+        rows = np.where(moved.max(axis=1) > 1e-4)[0]
+        # the bar is drawn from row 14 to row 80; its foot, held at the root, stays where it was
+        assert rows.min() < SIZE // 2
+        assert (moved[72:] <= 1e-4).all()

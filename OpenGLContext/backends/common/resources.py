@@ -506,6 +506,20 @@ class Buffer:
         api.glBindBuffer(api.GL_COPY_WRITE_BUFFER, self.id)
         api.glBufferSubData(api.GL_COPY_WRITE_BUFFER, offset, nbytes, array)
 
+    def copy_from(self, source: 'Buffer', size: Optional[int] = None, source_offset: int = 0, offset: int = 0) -> None:
+        """Copy ``size`` bytes of ``source`` from ``source_offset`` into this buffer at ``offset``, on the GPU.
+
+        ``size`` is what is left of ``source`` from ``source_offset`` where it is None.
+        """
+        count = source.size - source_offset if size is None else size
+        if count < 0 or source_offset + count > source.size or offset + count > self.size:
+            raise ValueError('copying %d bytes from %d of a %d-byte buffer to %d of a %d-byte one runs past an end'
+                             % (count, source_offset, source.size, offset, self.size))
+        api = self._kit.api
+        api.glBindBuffer(api.GL_COPY_READ_BUFFER, source.id)
+        api.glBindBuffer(api.GL_COPY_WRITE_BUFFER, self.id)
+        api.glCopyBufferSubData(api.GL_COPY_READ_BUFFER, api.GL_COPY_WRITE_BUFFER, source_offset, offset, count)
+
     def replace(self, data: Any = None, size: Optional[int] = None, hint: Optional[BufferHint] = None) -> None:
         """Give the buffer new storage of ``data``'s size, or of ``size`` bytes where ``data`` is None.
 

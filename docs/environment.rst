@@ -361,6 +361,10 @@ How much work per frame
      - metres
      - 0.6
      - The distance within which a surface occludes another for ambient occlusion.
+   * - ``OPENGLCONTEXT_SSGI``
+     - yes/no
+     - off
+     - Diffuse bounce light gathered from what is on screen, in place of part of the environment's.
    * - ``OPENGLCONTEXT_SSR``
      - yes/no
      - off

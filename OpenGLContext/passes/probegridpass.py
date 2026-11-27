@@ -1,7 +1,7 @@
 """The render pass's side of a LightProbeGrid: which grid a frame uses, its textures and its uniforms.
 
-A frame is lit from the first filled :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` in
-the scene while the context's ``probeGrid`` option is on. :func:`frame_grid` is what the shader is told
+A frame is lit from the filled :class:`~OpenGLContext.scenegraph.lightprobegrid.LightProbeGrid` of the
+scene whose box holds the camera, or is nearest it, while the context's ``probeGrid`` option is on. :func:`frame_grid` is what the shader is told
 about it, with no GL; :class:`ProbeGridTextures` holds the two textures the lookup reads (the coefficients
 as a 3D texture, the visibility records as a 2D atlas) and writes only the probes a node says changed;
 :class:`ProbeGridMixin` is the pass's once-a-frame step. ``shaders/_probegrid_inc.glsl`` reads them.
@@ -212,7 +212,11 @@ class ProbeGridMixin(PassResources):
         paths = self.paths.get(lightprobegrid.LightProbeGrid)
         if not paths or not renderoptions.flag(self, 'probeGrid', renderoptions.env_flag_once('OPENGLCONTEXT_PROBE_GRID', True)):
             return None
-        return lightprobegrid.bound_grid(paths)
+        eye = None
+        platform = getattr(self, 'viewPlatform', None)
+        if platform is not None and getattr(platform, 'position', None) is not None:
+            eye = platform.position
+        return lightprobegrid.bound_grid(paths, eye)
 
     #: Each recaptured grid's updater and the captures it is waiting for.
     _probeUpdaters: Optional[dict[Any, tuple[probegridbake.ProbeUpdater, list[tuple[int, Any]]]]] = None

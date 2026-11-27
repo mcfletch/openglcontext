@@ -340,6 +340,26 @@ class ResourceConformance:
         assert buffer.size == 32
         assert np.frombuffer(buffer.read(), dtype=np.float32).tolist() == [7.0] * 8
 
+    def test_a_copy_moves_a_range_between_buffers_on_the_device(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        source = family.create_buffer(BufferUsage.VERTEX, data=np.arange(8, dtype=np.float32))
+        target = family.create_buffer(BufferUsage.VERTEX, data=np.zeros(8, dtype=np.float32))
+        target.copy_from(source, size=12, source_offset=8, offset=16)
+        assert np.frombuffer(target.read(), dtype=np.float32).tolist() == [0, 0, 0, 0, 2, 3, 4, 0]
+        target.copy_from(source)
+        assert np.frombuffer(target.read(), dtype=np.float32).tolist() == list(range(8))
+
+    def test_a_copy_past_either_end_raises_value_error(self, conformance: ConformanceTarget) -> None:
+        family = conformance.family()
+        source = family.create_buffer(BufferUsage.VERTEX, size=16)
+        target = family.create_buffer(BufferUsage.VERTEX, size=8)
+        with pytest.raises(ValueError):
+            target.copy_from(source)
+        with pytest.raises(ValueError):
+            target.copy_from(source, size=8, source_offset=12)
+        with pytest.raises(ValueError):
+            target.copy_from(source, size=4, offset=6)
+
     def test_a_buffer_deleted_twice_is_deleted_once(self, conformance: ConformanceTarget) -> None:
         family = conformance.family()
         buffer = family.create_buffer(BufferUsage.VERTEX, size=16)

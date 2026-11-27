@@ -95,8 +95,12 @@ shadows, median of 40 frames of `OnDraw` plus `glFinish`, so CPU and GPU togethe
 | all three | 10.94 | 19.77 |
 
 Every option includes the HDR wrap, the full-size HDR target and, for the last three, the G-buffer attachments.
-Against the phase targets: occlusion costs 1.6 ms at 4K beyond the wrap (target 1.0) and reflections 3.7 ms
-(target 1.5). The costs fall with the area drawn, which is what `renderScale` is for.
+Writing the G-buffer costs 0.3 ms at 4K; the rest of each option is its passes. Per stage, serialised with
+`glFinish` at 4K: occlusion search and correction 2.5 ms; reflections: pyramid 1.0, trace 0.8, filter 0.9,
+apply 1.1, colour copy 0.5. After the reflection filter moved to the rays' size and the pyramid started at half the
+depth's size (no depth copy), 4K reads 10.2 ms for the wrap, 13.4 with reflections (3.2 over the wrap, from 4.6),
+12.4 with occlusion and 17.1 with all three. The phase targets (occlusion 1.0 ms, reflections 1.5 ms) are not met.
+The costs fall with the area drawn, which is what `renderScale` is for.
 
 Differences from the design above, and what is open:
 
@@ -104,13 +108,19 @@ Differences from the design above, and what is open:
   resolve and the screen-space passes own their textures.
 - Object motion (phase 3b) is built for the shapes the PBR program draws one at a time, through the uniform path
   and shape records: `MotionHistory` keeps each path's modelview, `pbr.vert` writes the motion between the unjittered
-  projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Instance groups, skinned
-  vertices (the previous palette is not kept) and impostors are moved by the camera alone, and the reflections still
-  reproject by the camera.
+  projections to attachment 7, and the resolve reprojects a surface the lit pass drew by it. Skinned vertices carry their
+  pose's motion: `JointPalette.track_previous` keeps a buffer copy (`Buffer.copy_from`, on the device, at the start
+  of each frame) of the palette as the frame before left it on texture unit 31, and `pbr.vert` skins the position
+  by both. Instance groups and impostors are moved by the camera alone, and the reflections still reproject by the
+  camera.
 - Terrain, vegetation and other own-program draws write no G-buffer, so they are neither occluded nor reflecting.
-- Reflection rays are not shared between neighbouring pixels. A hit is checked against the previous frame's depth.
-- Phase 4's exit asks for 2 dB of a 4 by 4 reference at 0.67; the tests measure against 2 by 2. Nothing was
-  measured on 4K timings of `taau`: the dynamic resolution controller has only been driven by a cost model.
+- Reflection rays are not shared between neighbouring pixels: sharing was built (each pixel reweighting its neighbours' rays by
+  the ratio of its own GGX lobe to the lobe each ray was sampled from) and measured on a rough floor against a converged
+  image, where it raised single-frame noise from 0.0237 to 0.0249 and added bias, so it was not kept. A hit is checked
+  against the previous frame's depth.
+- Phase 4's exit against a 4 by 4 reference at 0.667: a converged still edge resolves to 32.6 dB (mean error 0.82
+  levels) against 24.3 dB for one sample a pixel at the window's size (`test_taau_quality.py`). The dynamic
+  resolution controller has only been driven by a cost model.
 - The transparency decision (OIT composited before or after the resolve) is not made; OIT is composited into the
   scene before it.
 - Vegetation dither moves each jittered frame (`uDitherShift` of the vegetation block).
@@ -118,7 +128,11 @@ Differences from the design above, and what is open:
 - WebGPU runs `taa`, `taau`, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity" below). The GL passes
   refuse bloom, the resolve and the screen-space passes where the context cannot render to RGBA16F
   (`float_render_target`), and the screen-space passes where it has fewer than 8 draw buffers or colour attachments.
-- Phase 11 (SSGI) has no go: the costs above are what a decision would be made from.
+- Phase 11 (SSGI) is built: `passes/screenspacegi.py` with `ssgi_trace`, `ssgi_resolve` and `ssgi_apply`, and the frame's
+  previous picture in the shared `FrameHistory`. Attachment 1 of the G-buffer holds the diffuse colour while it is written.
+  The estimate is qualitative: a gather over what is on screen, coverage a few per cent where a wall is a metre away, so a
+  floor beside a glowing wall gains about a third of the red a lightmap gives it (`test_screen_space_gi_frame.py`). It costs
+  6.4 ms at 4K over the HDR wrap with five steps a side, and all four options together 25 ms at 4K.
 - Lightmaps (phase 9) are built; see "Lightmap track" below.
 
 ## Lightmap track (phase 9, branch `lightmaps`, 2026-11-27)
@@ -213,15 +227,15 @@ change to the lightmap format.
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
 | 2 G-buffer | Written by the lit pass for opaque PBR draws (attachments 2 to 7). Terrain, vegetation and own-program draws write none. |
-| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Instance groups, skinned vertices and impostors move with the camera. |
+| 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups and impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: OIT stays composited before the resolve, since a blended surface has no G-buffer or motion; its edges ghost under motion. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
 | 6 Screen-space reflections | Done except ray sharing between pixels. |
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
-| 8 Probe grid content in the editor | Not done: the bake commands and 3D Tiles output live in `openglcontext-editor`, which this plan did not touch. The engine functions they call exist (`bake_probe_grid`, `probegridfile`). |
+| 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |
 | 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, the G-buffer pass, `ambientOcclusion` and `screenSpaceReflections` ("WebGPU parity"). The GLES backend refuses the G-buffer options below seven draw buffers. |
-| 11 SSGI | No go for now. It needs the base colour of each surface (the G-buffer's eight draw buffers are used; attachment 1, the object id, is the one to give up while the G-buffer is written), costs a search at the size of the occlusion one, and the measured 4K costs above (occlusion 1.6 ms, reflections 3.7 ms over the HDR wrap) leave it for after the occlusion and reflection costs are brought down. |
+| 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; it costs 6.4 ms at 4K over the HDR wrap (17.6 ms against 11.3). |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
 

@@ -37,9 +37,12 @@ def level_image(texture, level):
 
 
 def reference(values, level):
-    """The least value of the footprint of each texel of ``level``, the footprint of the last texel of an odd parent included."""
+    """The least value of the footprint of each texel of ``level``, the footprint of the last texel of an odd parent included.
+
+    Level 0 is the 2 x 2 minimum of the depth, so level n is n + 1 halvings of it.
+    """
     image = values
-    for _ in range(level):
+    for _ in range(level + 1):
         height, width = image.shape
         out_h, out_w = max(1, height // 2), max(1, width // 2)
         out = np.empty((out_h, out_w))
@@ -52,9 +55,9 @@ def reference(values, level):
     return image
 
 
-def test_the_level_count_runs_down_to_one_texel():
-    assert level_count(64, 64) == 7
-    assert level_count(96, 54) == 7
+def test_the_level_count_runs_from_half_the_depth_down_to_one_texel():
+    assert level_count(64, 64) == 6
+    assert level_count(96, 54) == 6
     assert level_count(1, 1) == 1
 
 

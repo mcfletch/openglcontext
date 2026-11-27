@@ -101,7 +101,7 @@ def settings_panel(context: Any, session: Optional[SettingsSession] = None,
 
     body = Column(spacing=10, children=(
         _section(_('Rendering'), generate.page_for(
-            draft, include=_declared(draft, 'RENDERING_FIELDS')))
+            draft, include=_declared(draft, 'RENDERING_FIELDS'), unavailable=_unavailable(definition)))
         + _modeSection(context, session)
         + _section(_('Interface'), generate.page_for(
             draft, include=_declared(draft, 'INTERFACE_FIELDS')))
@@ -293,3 +293,19 @@ def _resetDraft(session: SettingsSession, panel: Panel) -> None:
     apply_node(type(session.draft)(), session.draft)
     if session.on_dirty is not None:
         session.on_dirty(session)
+
+
+def _unavailable(definition: Any) -> dict[str, str]:
+    """The rendering options this context's graphics API and driver cannot run, with the reason for each."""
+    from OpenGLContext.passes import optionsupport
+    api = str(getattr(definition, 'api', 'gl') or 'gl')
+    try:
+        from OpenGLContext.render.capabilities import RenderCapabilities
+        capabilities = RenderCapabilities.detect()
+        return optionsupport.unavailable(
+            api, bool(capabilities.has('float_render_target')),
+            int(capabilities.limit('max_draw_buffers', 0) or 0) or None,
+            int(capabilities.limit('max_color_attachments', 0) or 0) or None)
+    except Exception:
+        # No context to ask: every option is offered, and a pass that cannot run one says so when it is on
+        return optionsupport.unavailable(api)

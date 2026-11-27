@@ -318,16 +318,36 @@ class LightProbeGrid(nodetypes.Children, node.Node):
 components.register(LightProbeGrid)
 
 
-def bound_grid(paths: Any) -> Optional[tuple[Any, LightProbeGrid]]:
-    """The first filled grid among ``paths`` and its path, or None.
+def _box_distance(grid: LightProbeGrid, path: Any, eye: Any) -> tuple[float, float]:
+    """How far ``eye`` is from the world box of ``grid`` (0 inside it), and the box's volume."""
+    layout = grid.layout
+    matrix = getattr(path, 'transformMatrix', None)
+    shift = np.zeros(3)
+    if matrix is not None:
+        shift = (np.append(layout.center, 1.0) @ np.asarray(matrix(), dtype='d'))[:3] - layout.center
+    low, high = np.asarray(layout.box_minimum) + shift, np.asarray(layout.box_maximum) + shift
+    outside = np.maximum(np.maximum(low - np.asarray(eye, dtype='d')[:3], np.asarray(eye, dtype='d')[:3] - high), 0.0)
+    return float(np.linalg.norm(outside)), float(np.prod(high - low))
+
+
+def bound_grid(paths: Any, eye: Any = None) -> Optional[tuple[Any, LightProbeGrid]]:
+    """The filled grid among ``paths`` that lights a frame seen from ``eye``, with its path, or None.
 
     One grid lights a frame; an empty or disabled node is passed over, so it does not darken a scene
-    that has a filled one further down.
+    that has a filled one further down. Given the camera's place in the world, it is the grid whose box holds
+    the camera (the smallest where several do) or, with none holding it, the nearest box, so a world with a grid
+    for each tile is lit by the tile the camera is in. Without ``eye`` it is the first filled one.
     """
+    best: Optional[tuple[tuple[float, float], Any, LightProbeGrid]] = None
     for path in paths or ():
         if getattr(path, 'broken', False):
             continue
         grid = path[-1]
-        if grid.filled:
+        if not grid.filled:
+            continue
+        if eye is None:
             return path, grid
-    return None
+        score = _box_distance(grid, path, eye)
+        if best is None or score < best[0]:
+            best = (score, path, grid)
+    return None if best is None else (best[1], best[2])

@@ -24,7 +24,7 @@ than a missing one.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Optional
 
 from vrml import protofunctions
@@ -159,7 +159,8 @@ def _numberEditor(kind: str, hint: dict[str, Any],
 
 def page_for(node: Any, hints: Optional[dict[str, dict[str, Any]]] = None,
              include: Optional[Sequence[str]] = None,
-             exclude: Iterable[str] = (), columns: int = 2) -> Grid:
+             exclude: Iterable[str] = (), columns: int = 2,
+             unavailable: Optional[Mapping[str, str]] = None) -> Grid:
     """A label/control grid for a node's fields.
 
     ``include`` names and orders the fields to show; without it every field
@@ -170,7 +171,11 @@ def page_for(node: Any, hints: Optional[dict[str, dict[str, Any]]] = None,
     it, so a page reads as a list of settings at any window size rather than as
     labels crushed against controls on the left and a great deal of nothing on
     the right.
+
+    ``unavailable`` maps field names to the reason a setting cannot take effect here (an option the graphics API
+    or the driver cannot run): its control is dimmed and its label says why.
     """
+    unavailable = unavailable or {}
     hints = dict(hints or hints_for(node))
     skipped = set(exclude)
     names = list(include) if include is not None else _fieldNames(node)
@@ -182,7 +187,11 @@ def page_for(node: Any, hints: Optional[dict[str, dict[str, Any]]] = None,
         if editor is None:
             continue
         hint = hints.get(name) or {}
-        cells.append(Label(text=label_for(name, hint), name='%s.label' % (name,)))
+        text = label_for(name, hint)
+        if name in unavailable:
+            editor.enabled = False
+            text = '%s (%s)' % (text, unavailable[name])
+        cells.append(Label(text=text, name='%s.label' % (name,)))
         if isinstance(editor, COMPACT):
             editor.alignSelf = 'end'
         cells.append(editor)

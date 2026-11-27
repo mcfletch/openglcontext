@@ -35,7 +35,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import BufferHint, BufferUsage, TextureFormat, TextureKind
 from OpenGLContext.scenegraph.meshpool import RangeAllocator
 
-__all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT',
+__all__ = ['JointPalette', 'MATRIX_FLOATS', 'SKIN_PALETTE_UNIT', 'PREVIOUS_PALETTE_UNIT', 'previous_palette_supported',
            'RangedPalette', 'device_backend', 'gpu_skinning_is_enabled', 'palette_for', 'palette_supported', 'ranges_for']
 
 #: Floats per joint matrix in the palette (four RGBA32F texels).
@@ -45,6 +45,9 @@ MATRIX_FLOATS = 16
 #: sampler the PBR program assigns, so the two never contend for a unit; a
 #: driver whose combined budget does not reach it keeps skinning on the CPU.
 SKIN_PALETTE_UNIT = 30
+
+#: Texture unit of the palette as it was a frame ago, which a frame that draws motion skins its previous pose from.
+PREVIOUS_PALETTE_UNIT = 31
 
 #: Joints the palette is made to hold before it has to grow. A crowd of a
 #: hundred fifty-seven-bone figures fits without a reallocation.
@@ -76,6 +79,12 @@ def palette_supported() -> bool:
     return combined is not None and combined > SKIN_PALETTE_UNIT
 
 
+def previous_palette_supported() -> bool:
+    """Whether this driver has a texture unit for the palette of the frame before, besides the palette's."""
+    combined = RenderCapabilities.detect().limit('max_combined_texture_units')
+    return combined is not None and combined > PREVIOUS_PALETTE_UNIT
+
+
 class JointPalette:
     """One growable GPU buffer of joint matrices, shared by every skinned mesh.
 
@@ -101,11 +110,53 @@ class JointPalette:
             BufferUsage.TEXEL | BufferUsage.STORAGE, self.capacity * MATRIX_FLOATS * 4, hint=BufferHint.DYNAMIC)
         self._texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
         self._attach()
+        #: The buffer and texture of the palette as the frame before left it, once :meth:`track_previous` has been
+        #: asked for; each frame :meth:`begin_frame` copies the current buffer into it.
+        self._previous_buffer: Any = None
+        self._previous_texture: Any = None
+        #: The frames begun since tracking started: from the second, the previous buffer holds a whole frame's pose.
+        self.frames_tracked = 0
 
     @property
     def buffer(self) -> int:
         """The GL name of the buffer the matrices are in, which the compute skinning writes."""
         return self._buffer.id
+
+    @property
+    def tracks_previous(self) -> bool:
+        """Whether the palette of the frame before is kept and readable on :data:`PREVIOUS_PALETTE_UNIT`."""
+        return self._previous_buffer is not None
+
+    def track_previous(self) -> bool:
+        """Keep the palette of the frame before beside the current one; False where the driver has no unit for it.
+
+        From the next :meth:`begin_frame` the shader can read each joint's matrix as it was a frame ago.
+        """
+        if self._previous_buffer is not None:
+            return True
+        if not previous_palette_supported():
+            return False
+        self._previous_buffer = resources.create_buffer(
+            BufferUsage.TEXEL | BufferUsage.STORAGE, self.capacity * MATRIX_FLOATS * 4, hint=BufferHint.DYNAMIC)
+        self._previous_texture = resources.new_texture(TextureKind.TEXEL_BUFFER)
+        self._attach_previous()
+        return True
+
+    def begin_frame(self) -> None:
+        """Start a frame: the previous palette becomes a copy of the palette as the frame before left it.
+
+        Done on the GPU before anything of this frame is written, so a joint the frame does not touch keeps its
+        matrix in both.
+        """
+        if self._previous_buffer is None:
+            return
+        self._previous_buffer.copy_from(self._buffer, min(self._buffer.size, self._previous_buffer.size))
+        self.frames_tracked += 1
+
+    @property
+    def previous_ready(self) -> bool:
+        """Whether the previous buffer holds the pose of a whole frame drawn while tracking."""
+        return self._previous_buffer is not None and self.frames_tracked >= 2
 
     @property
     def texture(self) -> int:
@@ -160,6 +211,9 @@ class JointPalette:
         self.capacity = capacity
         self._ranges.grow(capacity)
         self._buffer.replace(size=capacity * MATRIX_FLOATS * 4)
+        if self._previous_buffer is not None:
+            self._previous_buffer.replace(size=capacity * MATRIX_FLOATS * 4)
+            self._attach_previous()
         # A texture buffer takes its extent from the buffer object as it stands,
         # so a reallocated buffer has to be attached again for the shader to see
         # past the old end of it.
@@ -215,9 +269,17 @@ class JointPalette:
         self._texture.attach_buffer(self._buffer, TextureFormat.RGBA32_FLOAT)
         resources.select_texture_unit(0)
 
+    def _attach_previous(self) -> None:
+        assert self._previous_texture is not None and self._previous_buffer is not None
+        self._previous_texture.bind(PREVIOUS_PALETTE_UNIT)
+        self._previous_texture.attach_buffer(self._previous_buffer, TextureFormat.RGBA32_FLOAT)
+        resources.select_texture_unit(0)
+
     def release(self) -> None:
         """Delete the buffer and its texture. Needs the owning context current."""
-        for held in (self._texture, self._buffer):
+        for held in (self._texture, self._buffer, self._previous_texture, self._previous_buffer):
+            if held is None:
+                continue
             try:
                 held.delete()
             except Exception as err:
