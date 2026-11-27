@@ -32,6 +32,10 @@ const FEATURE_MIRRORS: u32 = 8u;
 const FEATURE_WAVES: u32 = 16u;
 const FEATURE_CARDS: u32 = 32u;
 
+// Set for the pipelines of the G-buffer pass (passes/webgpugbuffer.py): the fragment skips the lights, since the pass keeps only the
+// environment's terms and the surface.
+override GBUFFER_ONLY: u32 = 0u;
+
 const MAX_LIGHTS: u32 = 8u;
 const PI: f32 = 3.14159265358979;
 const INV_PI: f32 = 0.31830988618379;
@@ -336,7 +340,8 @@ struct MappedInput {
 }
 
 struct VertexOutput {
-    @builtin(position) clip: vec4<f32>,
+    // invariant: the G-buffer pass draws against the depth the colour pass wrote, which it matches only where the same vertices give the same depth
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) eye: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -1421,6 +1426,37 @@ fn fragment_instanced_scatter(input: VertexOutput, @builtin(front_facing) front:
     return shade(input, front, instances[input.instance], true);
 }
 
+// The G-buffer pass's fragment (webgpugbuffer.py): the surface `shade` found, in the attachments of passes/gbuffer.py less the object id and the motion.
+struct GBufferOutput {
+    @location(0) normal: vec4<f32>,
+    @location(1) surface: vec4<f32>,
+    @location(2) diffuse: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+    @location(4) weight: vec4<f32>,
+}
+
+fn gbuffer_output() -> GBufferOutput {
+    var out: GBufferOutput;
+    out.normal = vec4<f32>(g_normal, 0.0, 1.0);
+    out.surface = g_surface;
+    out.diffuse = vec4<f32>(g_diffuse, 1.0);
+    out.specular = vec4<f32>(g_specular, 1.0);
+    out.weight = vec4<f32>(g_weight, 1.0);
+    return out;
+}
+
+@fragment
+fn fragment_gbuffer(input: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOutput {
+    _ = shade(input, front, object, false);
+    return gbuffer_output();
+}
+
+@fragment
+fn fragment_instanced_gbuffer(input: VertexOutput, @builtin(front_facing) front: bool) -> GBufferOutput {
+    _ = shade(input, front, instances[input.instance], false);
+    return gbuffer_output();
+}
+
 struct PickOutput {
     @location(0) id: u32,
     @location(1) depth: f32,
@@ -1599,6 +1635,14 @@ fn ibl_mode() -> f32 {
 
 // The mirror the draw being shaded reads, 0 for a draw that is not one.
 var<private> mirror_slot: u32 = 0u;
+
+// What `shade` leaves of the surface for the G-buffer pass (passes/gbuffer.py lists the attachments): zero where the fragment returned before
+// the lit surface's own shading, which reads as surface class 0.
+var<private> g_normal: vec2<f32>;
+var<private> g_surface: vec4<f32>;
+var<private> g_diffuse: vec3<f32>;
+var<private> g_specular: vec3<f32>;
+var<private> g_weight: vec3<f32>;
 
 // The roughness that reads the most blurred level (reflection.ROUGHEST).
 const PLANAR_ROUGHEST: f32 = 0.6;
@@ -2463,7 +2507,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     var diffuse_sum = vec3<f32>(0.0);
     var specular_sum = vec3<f32>(0.0);
     var sheen_sum = vec3<f32>(0.0);
-    let count = min(u32(frame.display.w + 0.5), MAX_LIGHTS);
+    let count = select(min(u32(frame.display.w + 0.5), MAX_LIGHTS), 0u, GBUFFER_ONLY != 0u);
     for (var i = 0u; i < count; i = i + 1u) {
         let light = frame.lights[i];
         let kind = i32(light.kind.x + 0.5);
@@ -2578,6 +2622,7 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
     var irradiance_back = vec3<f32>(0.0);
     if (translucency > 0.0) { irradiance_back = env_irradiance(-n_world); }
     var reflection = vec3<f32>(0.0);
+    var ibl_weight = vec3<f32>(0.0);
     let fill = frame.ibl.z;
     if (ibl_mode() > 0.5) {
         var ab_table: vec2<f32>;
@@ -2587,7 +2632,8 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
             ab_table = env_brdf_approx(n_dot_v, roughness);
         }
         let radiance = planar_reflected(input.eye, env_radiance(r_world, roughness) * mix(fill, 1.0, metallic), n, roughness);
-        reflection = radiance * (f0 * ab_table.x + f90 * ab_table.y) * shade;
+        ibl_weight = f0 * ab_table.x + f90 * ab_table.y;
+        reflection = radiance * ibl_weight * shade;
         if (retro > 0.0) {
             // Mirrored, the reflection is the light arriving from the eye's side.
             let back_direction = to_world(reflect(reflect(-v, reflect_n), reflect_n));
@@ -2635,6 +2681,14 @@ fn shade(input: VertexOutput, front: bool, surface: Object, scatter_pass: bool) 
         ambient = ambient * coat_attenuation;
         reflection = reflection * coat_attenuation + coat_environment * coat_f * coat;
     }
+
+    // The terms enter the colour multiplied by the exposure, which the screen-space passes take out of it.
+    g_normal = encode_normal_octahedral(n);
+    g_surface = vec4<f32>(roughness, metallic, select(1.0, 5.0, mirror_slot > 0u) / 255.0,
+                          clamp(dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+    g_diffuse = ambient * exposure;
+    g_specular = reflection * exposure;
+    g_weight = ibl_weight;
 
     var diffuse_term = ambient + diffuse_sum;
     var specular_term = reflection + specular_sum;

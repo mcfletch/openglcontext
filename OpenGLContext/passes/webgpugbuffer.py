@@ -1,0 +1,77 @@
+"""The G-buffer on WebGPU: the targets of a pass that draws the frame's opaque lit surfaces again and keeps what they are made of.
+
+The GL lit pass writes the G-buffer of :mod:`OpenGLContext.passes.gbuffer` as it shades. A WebGPU colour pass is the
+pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's targets must match
+its pass, so the lit pass is left as it is and :class:`WebGPUPass` draws the opaque ``mesh`` draws a second time into
+the targets of :class:`GBufferTextures`, through the entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of
+``shaders/pbr_lit.wgsl``. The pass tests depth for equality against the depth the colour passes left, held read-only,
+so a pixel no opaque lit draw owns keeps surface class 0.
+
+The attachments are those of the GL G-buffer without the object id (the pick pass has its own) and the motion (a WebGPU
+frame has none of its own): 28 bytes a sample, inside the 32 a device guarantees.
+
+=====  =========  ====================================================================
+index  format     holds
+=====  =========  ====================================================================
+0      RG16F      the view-space shading normal, octahedral (``passes/normalcoding.py``)
+1      RGBA8      roughness, metallic, surface class / 255, base colour luminance
+2      RGBA16F    the image-based diffuse light the surface reflects, before occlusion
+3      RGBA16F    the image-based specular light it reflects, before occlusion
+4      RGBA8      what the specular lobe multiplies the radiance arriving along the reflection by
+=====  =========  ====================================================================
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from OpenGLContext.render.device import Device, Texture, TextureFormat, TextureUsage
+
+__all__ = ['FORMATS', 'BYTES_PER_SAMPLE', 'ENTRY', 'INSTANCED_ENTRY', 'CONSTANTS', 'GBufferTextures', 'unsupported_reason']
+
+#: The formats of the five attachments, in the order of the fragment entries' locations.
+FORMATS = (TextureFormat.RG16_FLOAT, TextureFormat.RGBA8_UNORM, TextureFormat.RGBA16_FLOAT, TextureFormat.RGBA16_FLOAT,
+           TextureFormat.RGBA8_UNORM)
+
+#: The bytes the attachments take a sample (4 + 4 + 8 + 8 + 4); a device guarantees 32.
+BYTES_PER_SAMPLE = 28
+
+#: The fragment entries of ``pbr_lit.wgsl`` the pass draws with, for a draw of one and an instanced group.
+ENTRY = 'fragment_gbuffer'
+INSTANCED_ENTRY = 'fragment_instanced_gbuffer'
+
+#: The override that skips the lights in those entries' pipelines.
+CONSTANTS = {'GBUFFER_ONLY': 1.0}
+
+
+def unsupported_reason(device: Device) -> Optional[str]:
+    """Why ``device`` cannot write the G-buffer or have it read, or None where it can.
+
+    The screen-space passes read the depth texel by texel, and the attachments are colour targets of three formats.
+    """
+    if not getattr(device, 'depth_texel_reads', True):
+        return 'the device cannot read a depth texture texel by texel'
+    for format in FORMATS:
+        if not device.can_render_to(format):
+            return 'the device cannot render to %s' % (format.value,)
+    return None
+
+
+class GBufferTextures:
+    """The textures behind the five attachments of a frame ``size`` pixels across and high.
+
+    They can be read back; with ``writable`` they can be written from the host too, for a pass given a G-buffer worked out on the CPU.
+    """
+
+    def __init__(self, device: Device, size: tuple[int, int], writable: bool = False) -> None:
+        width, height = size
+        usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
+        if writable:
+            usage |= TextureUsage.COPY_DST
+        self.size = size
+        textures = [device.create_texture(width, height, format, usage) for format in FORMATS]
+        self.normal, self.surface, self.ambient_diffuse, self.ambient_specular, self.specular_weight = textures
+
+    @property
+    def attachments(self) -> tuple[Texture, ...]:
+        """The textures in attachment order."""
+        return (self.normal, self.surface, self.ambient_diffuse, self.ambient_specular, self.specular_weight)

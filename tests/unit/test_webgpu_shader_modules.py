@@ -2,7 +2,7 @@
 
 import pytest
 
-from OpenGLContext.passes import shadersource
+from OpenGLContext.passes import shadersource, webgpupass
 from OpenGLContext.render.device import ComputePipelineDescription, PipelineDescription, SourceProgram, TextureFormat
 from OpenGLContext.testing.glcontext import webgpu_unavailable
 
@@ -100,9 +100,7 @@ class TestLinesOfConditionalSource:
         assert kept == ['a', 'd', 'e']
 
     def test_the_lit_surface_has_the_lines_of_its_files_in_every_variant(self):
-        from OpenGLContext.passes import webgpupass
-
-        joined = shadersource.wgsl_source('pbr_lit.wgsl', 'brdf_terms.wgsl')
+        joined = shadersource.wgsl_source(*webgpupass.SHADER_FILES)
         for layers in (True, False):
             for blockers in (True, False):
                 assert (webgpupass.shader_source(layers, blockers).count('\n') == joined.count('\n'))
@@ -113,6 +111,8 @@ class TestTheLabelOfAJoinedModule:
         label = shadersource.wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
         first = shadersource.wgsl_source('pbr_lit.wgsl').count('\n') + 2
         assert label == 'pbr_lit.wgsl line 1, brdf_terms.wgsl line %d' % first
+        third = first + shadersource.wgsl_source('brdf_terms.wgsl').count('\n') + 1
+        assert shadersource.wgsl_label(*webgpupass.SHADER_FILES).endswith('octahedral.wgsl line %d' % third)
 
     def test_the_second_file_starts_at_the_line_the_label_says(self):
         label = shadersource.wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
@@ -122,6 +122,4 @@ class TestTheLabelOfAJoinedModule:
             assert lines[start - 1] == handle.readline().rstrip('\n')
 
     def test_the_lit_surface_pipelines_carry_it(self):
-        from OpenGLContext.passes import webgpupass
-
-        assert webgpupass.SHADER_LABEL == shadersource.wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
+        assert webgpupass.SHADER_LABEL == shadersource.wgsl_label(*webgpupass.SHADER_FILES)

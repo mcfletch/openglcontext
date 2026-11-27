@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
@@ -105,8 +105,9 @@ __all__ = ['WebGPUPass']
 _SHADERS: dict[tuple[bool, bool], str] = {}
 
 
-#: Names the lit surface's module in a compile error.
-SHADER_LABEL = wgsl_label('pbr_lit.wgsl', 'brdf_terms.wgsl')
+#: The files the lit surface's module is joined from, and what names it in a compile error.
+SHADER_FILES = ('pbr_lit.wgsl', 'brdf_terms.wgsl', 'octahedral.wgsl')
+SHADER_LABEL = wgsl_label(*SHADER_FILES)
 
 
 def shader_source(layers: bool = True, blockers: bool = True) -> str:
@@ -119,7 +120,7 @@ def shader_source(layers: bool = True, blockers: bool = True) -> str:
     """
     key = (layers, blockers)
     if key not in _SHADERS:
-        _SHADERS[key] = conditioned(wgsl_source('pbr_lit.wgsl', 'brdf_terms.wgsl'), {'LAYERS': int(layers), 'BLOCKERS': int(blockers)})
+        _SHADERS[key] = conditioned(wgsl_source(*SHADER_FILES), {'LAYERS': int(layers), 'BLOCKERS': int(blockers)})
     return _SHADERS[key]
 
 
@@ -690,6 +691,11 @@ class _Planned:
         self.mipmap_atlas = False
         #: Whether the plan reads a reflection (its draws are mirrors), and so binds the atlas.
         self.reflects = False
+        #: Whether the frame writes the G-buffer for the screen-space passes, and the opaque lit draws it writes it with.
+        self.screen_space = False
+        self.gbuffer_draws: list[_Draw] = []
+        #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
+        self.clip_projection: np.ndarray = np.identity(4)
 
 
 def _origin_depth(draw: _Draw) -> float:
@@ -860,6 +866,11 @@ class WebGPUPass:
         #: Temporal anti-aliasing (``temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
         self._temporal: Optional[webgputemporal.WebGPUTemporal] = None
         self._main_part = False
+        #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
+        self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
+        self._gbuffering = False
+        #: Why this device writes no G-buffer, or None where it can.
+        self._screen_space_reason: Optional[str] = None
         self._post_buffer: Optional[Buffer] = None
         #: Whether the colour pass being encoded draws linear HDR.
         self._hdr = False
@@ -993,7 +1004,7 @@ class WebGPUPass:
 
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
-        self._hdr = self._scattering = False
+        self._hdr = self._scattering = self._gbuffering = False
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot
 
@@ -1129,6 +1140,10 @@ class WebGPUPass:
         self._reading_backdrop = None
         self._reading_scatter = None
         self._shadow_slot = self._shadow_off_slot
+        if planned.screen_space:
+            self.encode_gbuffer(device, frame, planned, depth, maps, cubes)
+        else:
+            self._gbuffer = None
         picks = self.pick_targets(device, target.width, target.height) if planned.pick_events and self._can_pick else None
         reading = None
         if picks is not None:
@@ -1386,6 +1401,7 @@ class WebGPUPass:
         self._fitted = device
         self._layers_bound = layers_fit(device.texture_stage_limit)
         self._depth_loads = device.depth_texel_reads
+        self._screen_space_reason = webgpugbuffer.unsupported_reason(device)
         self._can_pick = device.can_render_to(webgpupick.DEPTH_FORMAT)
         self._scatter_fits = device.can_render_to(webgpuscatter.COLOR_FORMAT)
         if not self._can_pick:
@@ -1822,7 +1838,8 @@ class WebGPUPass:
                 assert self._temporal is not None
                 clip_projection = self._temporal.jitter(projection)
                 self._temporal.end()
-        bloom = self._capture_hdr or glow or resolved_at is not None
+        screen_space = main and not self._capturing and self.screen_space_wanted(context)
+        bloom = self._capture_hdr or glow or resolved_at is not None or screen_space
         target_size = window if resolved_at is None else resolved_at
         frame_block = webgpuscene.pack_frame(
             webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
@@ -1894,6 +1911,10 @@ class WebGPUPass:
         self.stats.draws += len(opaque) + len(glass) + len(blended)
         planned.bloom = bloom
         planned.glow = glow
+        planned.screen_space = screen_space
+        planned.clip_projection = clip_projection
+        if screen_space:
+            planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
         planned.scene_size = resolved_at
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
@@ -1902,14 +1923,20 @@ class WebGPUPass:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
 
+    def screen_space_wanted(self, context: Any) -> bool:
+        """Whether the frame being planned writes the G-buffer for the screen-space passes: one of their options is on and the device can."""
+        if renderoptions.choice(context, 'ambientOcclusion', 'off') == 'off':
+            return False
+        if self._screen_space_reason is not None:
+            self.note('screen-space-device', 'ambientOcclusion is off: %s' % (self._screen_space_reason,))
+            return False
+        return True
+
     def note_unsupported_lighting(self, context: Any) -> None:
         """Say once, for each option that is on and that this pass does not apply, that the frame is drawn without it.
 
-        A WebGPU frame writes no G-buffer, so ``ambientOcclusion`` and ``screenSpaceReflections`` have nothing to read, and
-        ``dynamicResolution`` has nothing to move: the scale is ``renderScale``.
+        ``screenSpaceReflections`` has no pass yet, and ``dynamicResolution`` has nothing to move: the scale is ``renderScale``.
         """
-        if renderoptions.choice(context, 'ambientOcclusion', 'off') != 'off':
-            self.note('ambient-occlusion', 'ambientOcclusion is off: a WebGPU frame writes no G-buffer for it to read')
         if renderoptions.flag(context, 'screenSpaceReflections', False):
             self.note('screen-space-reflections', 'screenSpaceReflections is off: a WebGPU frame writes no G-buffer for it to read')
         if renderoptions.flag(context, 'dynamicResolution', False) and renderoptions.choice(context, 'temporalAA', 'off') == 'taau':
@@ -4217,7 +4244,7 @@ class WebGPUPass:
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow')
+               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4307,6 +4334,13 @@ class WebGPUPass:
                 # The light the scattering draws take in, and their distance, into the 32-bit buffer.
                 entries = (entries[0], 'fragment_instanced_scatter' if draw.instanced else 'fragment_scatter')
                 blend, color, depth_format = None, webgpuscatter.COLOR_FORMAT, webgpuscatter.DEPTH_FORMAT
+            constants: dict[str, float] = {'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {}
+            if self._gbuffering:
+                # The surface into the G-buffer's targets, where the colour passes left the depth it is drawn at.
+                entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
+                blend, color, extra = None, webgpugbuffer.FORMATS[0], webgpugbuffer.FORMATS[1:]
+                depth = DepthState(write=False, compare=CompareFunction.EQUAL)
+                constants.update(webgpugbuffer.CONSTANTS)
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
                 entries = ('vertex_skinned_pick' if draw.skin is not None
@@ -4328,7 +4362,7 @@ class WebGPUPass:
             self._pipelines[key] = device.create_pipeline(pipelines.description(
                 state, shader=self.shader_source(), vertex_entry=entries[0], fragment_entry=entries[1],
                 vertex_layouts=layouts, bind_groups=tuple(lit_groups(group, self._layers_bound) for group in groups), color_format=color, depth_format=depth_format,
-                extra_color_formats=extra, constants={'FEATURES': float(draw.features)} if lit or (draw.kind in ('line', 'point') and not draw.pick) else {},
+                extra_color_formats=extra, constants=constants,
                 label=SHADER_LABEL))
         return self._pipelines[key]
 
@@ -4539,6 +4573,31 @@ class WebGPUPass:
                 bind_groups=(POST_UNIFORM_GROUP, POST_IMAGE_GROUP), color_format=target))
         return self._pipelines[key]
 
+    @property
+    def gbuffer_textures(self) -> Optional[webgpugbuffer.GBufferTextures]:
+        """The G-buffer the last frame wrote, or None where it wrote none."""
+        return self._gbuffer
+
+    def encode_gbuffer(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> webgpugbuffer.GBufferTextures:
+        """The G-buffer pass: the opaque lit draws of ``plan`` drawn again into the G-buffer's targets, against ``depth`` as the colour passes left it.
+
+        The textures are those of ``depth``'s size, made again where it changed. A pixel no draw writes stays zero, which is surface class 0.
+        """
+        size = (depth.width, depth.height)
+        if self._gbuffer is None or self._gbuffer.size != size:
+            self._gbuffer = webgpugbuffer.GBufferTextures(device, size)
+        gbuffer = self._gbuffer
+        self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
+        self._gbuffering = True
+        try:
+            with begin_pass(frame, gbuffer.normal, depth, clear=(0.0, 0.0, 0.0, 0.0), extra_colors=gbuffer.attachments[1:],
+                            depth_read_only=True) as encoder:
+                self.encode(device, encoder, plan.gbuffer_draws, plan.frame_slot, maps, cubes)
+        finally:
+            self._gbuffering = False
+            self._shadow_slot = self._shadow_off_slot
+        return gbuffer
+
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
                      planned: _Planned, source: Optional[Texture] = None) -> None:
         """The bright pass, the blur and the composite of the HDR scene into ``color``, as bloom.py does them.
@@ -4623,7 +4682,7 @@ class WebGPUPass:
                 continue
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow')
+                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(

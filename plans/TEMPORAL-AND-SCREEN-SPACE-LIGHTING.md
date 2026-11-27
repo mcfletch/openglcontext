@@ -331,6 +331,31 @@ Parity per option:
 | `screenSpaceReflections` | yes | with 8 draw buffers and 8 colour attachments | no |
 | Own motion of shapes | yes | yes | no |
 
+### WebGPU G-buffer, occlusion and reflections: design (branch `webgpu-gbuffer`, 2026-11-27)
+
+The three ways to write the G-buffer, weighed against the code of `webgpupass.py` and `pbr_lit.wgsl`:
+
+| Way | Cost | Result |
+|---|---|---|
+| Multiple render targets in the lit pass | Every pipeline a lit pass draws (terrain, vegetation, particles, splats, volumes, text, lines, layer nodes, the sky) declares the five extra target formats, since a pipeline's targets must match its pass and `pipelines.description` refuses a colour write mask. The lit colour (RGBA16F, 8 bytes) with the G-buffer's 28 is 36 bytes a sample, over the 32 a device guarantees. | Not taken. |
+| The device's raised `maxColorAttachmentBytesPerSample` | Adapter-dependent; the lit pass still needs every pipeline changed. | Not taken. |
+| A second pass of the opaque lit draws into the G targets | One more walk of `planned.draws`, recorded in the same way as the first (the pick pass already draws the same blocks through other entry points and runs `shade` for its alpha-mask `discard`). Nothing else changes. | Taken. |
+
+The G pass writes no colour, no object id (the pick pass has its own) and no motion (a WebGPU frame has none of its own), so its
+attachments are normal RG16F (4 bytes), surface RGBA8 (4), image-based diffuse RGBA16F (8), image-based specular RGBA16F (8) and
+specular weight RGBA8 (4): 28 bytes a sample, inside the guaranteed 32 with no raised limit.
+
+- `pbr_lit.wgsl` keeps what `shade` works out (normal, roughness, metallic, class, albedo luminance, the two image-based terms and the
+  weight) in private variables and gains the entries `fragment_gbuffer` and `fragment_instanced_gbuffer`, which return them. The
+  override `GBUFFER_ONLY` skips the loop over the lights, so the pass costs the texture reads and the environment terms and no shadow taps.
+- The pass draws `planned.gbuffer_draws` (the opaque `mesh` draws, instanced groups and crowds included) with a depth test of `equal`
+  against the depth the colour passes left, which it holds read-only. A surface the colour passes hid, or one glass overdrew, fails
+  the test and keeps class 0. The vertex entry is the lit pass's, so its depth is the same.
+- `ambientOcclusion` turns the frame into the HDR path (a linear RGBA16F scene target, as `bloom` and `temporalAA` do) and the
+  correction is applied after the G pass and before the temporal resolve or the bloom composite.
+- `webgpuambientocclusion.py` and `shaders/gtao.wgsl`, `ao_apply.wgsl`: the two GL draws, with the arithmetic of `gtao.frag` and
+  `ao_apply.frag` and the rows counted from the top.
+
 ## Why this belongs in the engine
 
 The 4K frame is GPU-bound in the demos. [FRAME-TIME-HEADROOM.md](FRAME-TIME-HEADROOM.md) records

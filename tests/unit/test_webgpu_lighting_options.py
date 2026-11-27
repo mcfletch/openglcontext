@@ -36,10 +36,9 @@ def said(caplog, text):
 
 
 @pytest.mark.parametrize('option, value, text', [
-    ('ambientOcclusion', 'gtao', 'ambientOcclusion is off'),
     ('screenSpaceReflections', True, 'screenSpaceReflections is off'),
 ])
-class TestOptionsThatNeedAGBuffer:
+class TestOptionsThatNeedAPass:
     def test_the_frame_is_the_frame_the_option_being_off_draws(self, option, value, text):
         assert np.array_equal(drawn(2, **{option: value}), drawn(2))
 
