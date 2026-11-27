@@ -12,6 +12,7 @@ FIELDS = {
     'renderScale': ('OPENGLCONTEXT_RENDER_SCALE', 1.0),
     'textureLodBias': ('OPENGLCONTEXT_TEXTURE_LOD_BIAS', 0.0),
     'ambientOcclusion': ('OPENGLCONTEXT_AO', 'off'),
+    'ambientOcclusionRadius': ('OPENGLCONTEXT_AO_RADIUS', 0.6),
     'screenSpaceReflections': ('OPENGLCONTEXT_SSR', False),
     'ssrMaxRoughness': ('OPENGLCONTEXT_SSR_MAX_ROUGHNESS', 0.6),
 }

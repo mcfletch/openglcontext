@@ -45,6 +45,7 @@ class TemporalDriver:
         self._frame: Optional[FramePlan] = None
         self._view_projection: Optional[np.ndarray] = None
         self._jittering = False
+        self._drawn: Optional[np.ndarray] = None
         self._warned: set[str] = set()
         self._scene: Any = None
         self._scenes = 0
@@ -76,6 +77,7 @@ class TemporalDriver:
         """Plan the frame whose ``frames`` views are about to be drawn; True where it will be jittered."""
         self._frame = None
         self._jittering = False
+        self._drawn = None
         if not self.wanted:
             return False
         if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
@@ -111,7 +113,14 @@ class TemporalDriver:
         frame = self._frame
         if not self._jittering or frame is None:
             return projection
-        return self.plan.jitter.jittered(np.asarray(projection), frame.index, frame.internal_size)
+        moved = self.plan.jitter.jittered(np.asarray(projection), frame.index, frame.internal_size)
+        self._drawn = moved
+        return moved
+
+    @property
+    def drawn_projection(self) -> Optional[np.ndarray]:
+        """The jittered projection the frame was last drawn with, or None where it was not jittered."""
+        return self._drawn
 
     def end_draw(self) -> None:
         """Stop jittering: what is drawn from here on is drawn as the camera has it."""

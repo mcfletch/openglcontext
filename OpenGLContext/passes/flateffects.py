@@ -24,6 +24,7 @@ from OpenGLContext import renderoptions
 from OpenGLContext.passes.disposal import PassResources, let_go
 from OpenGLContext.passes.layerguard import LayerGuard
 from OpenGLContext.passes import gbuffer as gbuffer_module
+from OpenGLContext.passes.ambientocclusion import AmbientOcclusion
 from OpenGLContext.passes.temporaldriver import TemporalDriver
 from OpenGLContext.passes.reflectionpass import ReflectionsMixin
 from OpenGLContext.debug.logs import getTraceback
@@ -110,6 +111,11 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
     _temporal: Optional[TemporalDriver] = None
     #: Whether the frame being drawn writes the G-buffer (:mod:`OpenGLContext.passes.gbuffer`).
     _gbuffer_active = False
+    #: Ambient occlusion over the G-buffer (``ambientOcclusion``), made on the first frame that asks for it.
+    _ambient_occlusion: Optional[AmbientOcclusion] = None
+    _screen_space_guard: Optional[LayerGuard] = None
+    #: Frames the screen-space passes have run, which turns their sampling pattern from one to the next.
+    _screen_space_frames = 0
     #: What switches bloom off for good if it raises.
     _bloom_guard: Optional[LayerGuard] = None
     #: Whether this pass's colour can be composited through the HDR bloom
@@ -123,6 +129,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         let_go(self, '_ibl_probe')
         let_go(self, '_bloom_pass')
         let_go(self, '_temporal')
+        let_go(self, '_ambient_occlusion')
         let_go(self, '_transmission_backdrops')
         let_go(self, '_scatter_buffer')
         self._bloom_active = False
@@ -640,18 +647,23 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self._bloom_active = bool(self._bloomGuard().run(self._startBloom, w, h, temporal, screen_space))
         return self._bloom_active
 
+    def _litProgram(self) -> Any:
+        """The pass's lit shader program, or None for a pass that has none."""
+        getter = getattr(self, 'getShaderProgram', None)
+        return getter() if getter is not None else None
+
     def screenSpaceWanted(self) -> bool:
         """Whether ambient occlusion or screen-space reflections are on and this pass's program can feed them."""
         wanted = (renderoptions.choice(self, 'ambientOcclusion', 'off') != 'off'
                   or renderoptions.flag(self, 'screenSpaceReflections', False))
-        return bool(wanted and hasattr(self.getShaderProgram(), 'set_gbuffer'))
+        return bool(wanted and hasattr(self._litProgram(), 'set_gbuffer'))
 
     def _startBloom(self, width: int, height: int, sample_depth: bool = False,
                     gbuffer: bool = False) -> bool:
         from OpenGLContext.passes import bloom
         if self._bloom_pass is None:
             self._bloom_pass = bloom.BloomPass()
-        program = self.getShaderProgram()
+        program = self._litProgram()
         if hasattr(program, 'set_gbuffer'):
             program.set_gbuffer(gbuffer)
         self._bloom_pass.begin(width, height, sample_depth or gbuffer, gbuffer)
@@ -659,6 +671,35 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self._gbuffer_active = True
             gbuffer_module.set_writing(self.pipeline, False)
         return True
+
+    def _screenSpaceGuard(self) -> LayerGuard:
+        """What switches the screen-space passes off for good if one raises."""
+        if self._screen_space_guard is None:
+            self._screen_space_guard = LayerGuard('screen-space lighting', logger=log)
+        return self._screen_space_guard
+
+    def applyScreenSpace(self, pass_: Any) -> Any:
+        """The scene's colour with the screen-space corrections made, or None where there are none.
+
+        Reads the G-buffer the lit pass wrote. A window of one view is corrected; the G-buffer of a window of
+        several views holds each view in its own rectangle and is left as it is.
+        """
+        frames: Sequence[Any] = getattr(self, 'viewFrames', None) or ()
+        if len(frames) != 1 or getattr(frames[0], 'part', None) is not None:
+            return None
+        buffers, depth, scene = pass_.gbuffer_textures, pass_.depth_texture, pass_.scene_texture
+        if buffers is None or depth is None or scene is None:
+            return None
+        drawn = self._temporal.drawn_projection if self._temporal is not None else None
+        projection = drawn if drawn is not None else frames[0].projection
+        number = self._screen_space_frames
+        self._screen_space_frames += 1
+        if renderoptions.choice(self, 'ambientOcclusion', 'off') == 'off':
+            return None
+        if self._ambient_occlusion is None:
+            self._ambient_occlusion = AmbientOcclusion()
+        radius = float(renderoptions.number(self, 'ambientOcclusionRadius', 0.6))
+        return self._ambient_occlusion.apply(scene, depth, buffers, projection, radius, 1.0, number)
 
     def temporalDriver(self) -> TemporalDriver:
         """The pass's temporal anti-aliasing, made on first use."""
@@ -702,8 +743,12 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
         self._bloom_active = False
         if pass_ is not None:
             source = None
+            corrected = self._screenSpaceGuard().run(self.applyScreenSpace, pass_) if self._gbuffer_active else None
             if self._temporal is not None and self._temporal.active:
-                source = self._temporal.resolve(pass_.scene_texture, pass_.depth_texture)
+                source = self._temporal.resolve(
+                    corrected if corrected is not None else pass_.scene_texture, pass_.depth_texture)
+            if source is None:
+                source = corrected
             self._bloomGuard().run(
                 pass_.composite, rects,
                 clear=rects is not None and not covers(rects, width, height),

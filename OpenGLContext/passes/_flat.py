@@ -2922,7 +2922,7 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
                 id_map = None
                 vp_size = context.getViewPort()
 
-                if use_mrt and self._pick_warm_frames > 0:
+                if use_mrt and self._pick_warm_frames > 0 and not self._gbuffer_active:
                     selection_buffer = self._getSelectionBuffer()
                     if selection_buffer.ensure_size(int(vp_size[0]), int(vp_size[1])):
                         id_map = self._selectionIdMap()

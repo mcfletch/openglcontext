@@ -52,6 +52,39 @@ Limits
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter.
 
+.. _ambient-occlusion:
+
+Ambient occlusion
+-----------------
+
+``ambientOcclusion='gtao'`` (environment ``OPENGLCONTEXT_AO``) darkens the image-based light in creases,
+under overhangs and at the foot of walls, where the sky and the environment cannot reach. It works from
+the frame's depth and from a G-buffer the lit pass writes beside the colour (normal, roughness,
+metallic, surface class, and the image-based diffuse and specular light each surface reflects before
+occlusion). Direct light is not occluded.
+
+- The search is ground-truth ambient occlusion (Jimenez et al., 2016): two screen-space slices through
+  each pixel, six steps each way, at half the frame's resolution. It gives the visible fraction of the
+  hemisphere above the pixel and its mean direction, the bent normal.
+- The result is upsampled with a filter guided by depth and normal, so occlusion does not cross a depth edge.
+- Diffuse light is scaled by the visibility, brightened for light surfaces by the multi-bounce
+  approximation. Specular light is scaled by how much of the specular lobe the bent normal's visibility cone
+  covers, so a metal surface in a fold stops reflecting the open sky.
+- ``ambientOcclusionRadius`` (``OPENGLCONTEXT_AO_RADIUS``, metres, default 0.6) is how far an occluder
+  reaches. Occlusion fades out over the outer 60 per cent of the radius.
+- The slices turn from frame to frame, so a still camera under ``temporalAA`` converges on the full
+  integral; without it the result carries a little noise.
+
+Limits:
+
+- Only an opaque draw with the PBR program writes the G-buffer. Terrain, vegetation, transparent surfaces,
+  particles and other draws with a program of their own are not occluded and do not occlude.
+- Clearcoat, sheen, transmission and the light of lamps and the sun are not occluded.
+- A window of several views is drawn without it.
+- While the option is on, mouse picking uses the region render path in place of the id attachment.
+- The lit programs are compiled with the G-buffer outputs while the option is on, and compile again when
+  it changes.
+
 Options
 -------
 
@@ -76,6 +109,9 @@ The environment variables and their defaults are in :doc:`environment`.
    * - ``ambientOcclusion``
      - ``off``
      - ``off`` or ``gtao``.
+   * - ``ambientOcclusionRadius``
+     - 0.6
+     - How far an occluder reaches, in metres.
    * - ``screenSpaceReflections``
      - off
      - Reflections traced in the depth buffer.

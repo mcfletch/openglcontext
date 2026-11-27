@@ -352,6 +352,10 @@ How much work per frame
      - ``off``, ``gtao``
      - off
      - Ambient occlusion computed from the frame's depth and normals. It darkens indirect light only.
+   * - ``OPENGLCONTEXT_AO_RADIUS``
+     - metres
+     - 0.6
+     - The distance within which a surface occludes another for ambient occlusion.
    * - ``OPENGLCONTEXT_SSR``
      - yes/no
      - off

@@ -684,7 +684,7 @@ layout(location = 1) out vec4 fragObjectId;
 // (passes/gbuffer.py). The attachments are written for an opaque draw of this program
 // and masked for every other draw.
 layout(location = 2) out vec4 gNormal;           // rg: the view-space shading normal, octahedral
-layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b: surface class / 255
+layout(location = 3) out vec4 gSurface;          // r: roughness, g: metallic, b: surface class / 255, a: base colour luminance
 layout(location = 4) out vec4 gAmbientDiffuse;   // rgb: the image-based diffuse light, before screen-space occlusion
 layout(location = 5) out vec4 gAmbientSpecular;  // rgb: the image-based specular light, before screen-space occlusion
 #include "_octahedral_inc.glsl"
@@ -1605,7 +1605,8 @@ void shadeFragment() {
 #else
     float surfaceClass = 1.0;
 #endif
-    gSurface = vec4(roughness, metallic, surfaceClass / 255.0, 1.0);
+    gSurface = vec4(roughness, metallic, surfaceClass / 255.0,
+                    clamp(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
     gAmbientDiffuse = vec4(ambDiffuse, 1.0);
     gAmbientSpecular = vec4(ambSpecular, 1.0);
 #endif

@@ -504,6 +504,10 @@ class ContextDefinition( node.Node ):
     ambientOcclusion = field.newField( "ambientOcclusion", "SFString", 1,
                                        lambda: renderoptions.env_choice(
                                            'OPENGLCONTEXT_AO', renderoptions.CHOICES['ambientOcclusion'], {}, 'off'))
+    #: The distance in metres within which a surface occludes another for ambient occlusion
+    #: (env: OPENGLCONTEXT_AO_RADIUS).
+    ambientOcclusionRadius = field.newField( "ambientOcclusionRadius", "SFFloat", 1,
+                                             lambda: max(0.05, renderoptions.env_number('OPENGLCONTEXT_AO_RADIUS', 0.6)))
     #: Reflections traced in the depth buffer, falling back to probes where the trace finds nothing
     #: (env: OPENGLCONTEXT_SSR).
     screenSpaceReflections = field.newField( "screenSpaceReflections", "SFBool", 1,
@@ -648,6 +652,7 @@ class ContextDefinition( node.Node ):
         'ambientOcclusion': {'label': 'Ambient occlusion',
                              'options': renderoptions.CHOICES['ambientOcclusion'],
                              'optionLabels': renderoptions.LABELS['ambientOcclusion']},
+        'ambientOcclusionRadius': {'label': 'Occlusion radius', 'minimum': 0.05, 'maximum': 5.0, 'step': 0.05},
         'screenSpaceReflections': {'label': 'Screen-space reflections'},
         'ssrMaxRoughness': {'label': 'Reflection roughness limit', 'minimum': 0.0, 'maximum': 1.0, 'step': 0.05},
         'meshPool': {'label': 'Pooled static meshes'},
@@ -683,7 +688,7 @@ class ContextDefinition( node.Node ):
         'bloom', 'toneMapping', 'exposure', 'colorSpace', 'shading',
         'orderIndependentTransparency', 'primitiveQuality', 'textureQuality', 'ibl', 'iblIntensity', 'iblStudioFill', 'transmission', 'planarReflections',
         'reflectionViews', 'reflectionBounces', 'zoneCaptureFaces', 'instancing',
-        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
+        'depthPrepass', 'temporalAA', 'renderScale', 'textureLodBias', 'ambientOcclusion', 'ambientOcclusionRadius', 'screenSpaceReflections', 'ssrMaxRoughness', 'meshPool', 'shapeRecords', 'materialPool', 'temporalVisibility', 'temporalVisibilityFrames', 'uploadMilliseconds', 'backgroundUploads', 'gpuSkinning', 'tessellationLOD', 'multisampleSamples', 'vsync',
         'renderer', 'lighting',
     )
     #: Fields a settings screen shows under "Interface": how the overlay itself

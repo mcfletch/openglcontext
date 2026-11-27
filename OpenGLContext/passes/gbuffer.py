@@ -9,7 +9,7 @@ id (attachment 1, which the picking and weighted-blended transparency outputs us
 index  format     holds
 =====  =========  ====================================================================
 2      RG16F      the view-space shading normal, octahedral (``passes/normalcoding.py``)
-3      RGBA8      roughness, metallic, surface class / 255
+3      RGBA8      roughness, metallic, surface class / 255, base colour luminance
 4      RGBA16F    the image-based diffuse light the surface reflects, before occlusion
 5      RGBA16F    the image-based specular light it reflects, before occlusion
 =====  =========  ====================================================================

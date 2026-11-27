@@ -420,6 +420,13 @@ OpenGLContext/
 │   ├── instancing.py # Collapsing repeated shapes -- docs/instancing.rst
 │   ├── depthprepass.py # The opaque surfaces' depth, written before they are
 │   │                 # lit -- docs/renderpasses.rst#depth-prepass
+│   ├── gbuffer.py    # The attachments the lit pass writes for the screen-space passes
+│   │                 # that follow it: normal, surface, image-based light -- docs/lighting-pipeline.rst
+│   ├── ambientocclusion.py # Ground-truth ambient occlusion over the G-buffer and its
+│   │                 # correction of the lit colour -- docs/lighting-pipeline.rst#ambient-occlusion
+│   ├── normalcoding.py # Octahedral coding of unit vectors, NumPy and the shader's twin -- no GL
+│   ├── taapass.py    # The temporal resolve: history textures and the blend draw
+│   ├── temporaldriver.py # One pass's temporal anti-aliasing for a frame: option, jitter, resolve
 │   ├── temporalaa.py # The sub-pixel jitter a frame is drawn with and whether its
 │   │                 # history is usable: TemporalPlan, ProjectionJitter -- no GL
 │   │                 # -- plans/TEMPORAL-AND-SCREEN-SPACE-LIGHTING.md
