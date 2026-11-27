@@ -63,8 +63,9 @@ names it (:ref:`x3d-node-samples`):
      - False leaves the node in place and the grid unused.
 
 The box is placed by the transforms above the node through its centre. Their rotation and scale do not turn or
-resize it, because the lookup is made in an axis-aligned frame. One grid lights a frame: the first filled one in the
-scene.
+resize it, because the lookup is made in an axis-aligned frame. One grid lights a frame: the filled one whose box holds the
+camera (the smallest where several do), or with none holding it the nearest. A world with a grid for each tile is lit by
+the tile the camera is in; a shape in another tile is lit by that grid too.
 
 From Python, ``set_probes(coefficients, tiles)`` holds data made in memory, ``embed()`` writes it into the url
 fields as ``data:`` URLs so a document carries it, and ``sample(points, normals)`` answers what the shader would.

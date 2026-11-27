@@ -177,6 +177,38 @@ def test_bound_grid_passes_over_empty_and_disabled_nodes():
     assert bound_grid(None) is None
 
 
+class Placed(list):
+    """A path of nodes that stands where a matrix puts it."""
+
+    def __init__(self, nodes, x=0.0):
+        super().__init__(nodes)
+        self.matrix = np.identity(4)
+        self.matrix[3, 0] = x
+
+    def transformMatrix(self):
+        return self.matrix
+
+
+def test_bound_grid_chooses_the_grid_that_holds_the_camera_and_otherwise_the_nearest():
+    """A world with a grid for each tile is lit by the tile the camera is in."""
+    west, east = grid(), grid()
+    for each in (west, east):
+        each.set_probes(probes(12)[0])
+    paths = [Placed([west], -10.0), Placed([east], 10.0)]
+    assert bound_grid(paths, (-9.0, 0.0, 0.0))[1] is west
+    assert bound_grid(paths, (9.5, 0.0, 0.0))[1] is east
+    assert bound_grid(paths, (3.0, 0.0, 0.0))[1] is east          # nearer the east box than the west one
+    assert bound_grid(paths, (-3.0, 0.0, 0.0))[1] is west
+    assert bound_grid(paths)[1] is west                            # no camera: the first filled
+
+
+def test_bound_grid_prefers_the_smaller_of_two_grids_that_hold_the_camera():
+    wide, small = grid(size=(40.0, 2.0, 2.0)), grid()
+    for each in (wide, small):
+        each.set_probes(probes(12)[0])
+    assert bound_grid([Placed([wide]), Placed([small])], (0.0, 0.0, 0.0))[1] is small
+
+
 DOCUMENT = '''#X3D V4.0 utf8
 PROFILE Immersive
 DEF probes LightProbeGrid {
