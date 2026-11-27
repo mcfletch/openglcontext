@@ -2197,7 +2197,8 @@ ambient, and the display and fog of the frame.  The detail colours and normals a
 average of each level, the one the GL driver makes), the control map and the baked light are 2D textures.  They are made once for
 a ``GroundShading`` and shared by every patch drawn with it; each patch has a vertex and an index buffer of its own.  Every layer
 is read for every fragment and a layer whose weight is 0.001 or less contributes nothing, which is GL's result without a read
-under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone.
+under a condition of the fragment.  The ground casts into the shadow maps with its mesh alone, and with ``ambientOcclusion``,
+``screenSpaceReflections`` or ``screenSpaceGI`` on it writes the G-buffer (``terrain_fragment_gbuffer``, :ref:`webgpu-screen-space`).
 
 Parity with desktop GL (``tests/unit/webgpu_layer_scenes.py``, ``test_webgpu_layers_parity.py``, 96 by 96 on llvmpipe and
 lavapipe): a close view of flat ground, where a texel of a detail layer is several pixels, is within 1 of 255 (mean 0.26).  Seen from
@@ -2218,7 +2219,8 @@ Vegetation
 ``veg_mesh``, ``veg_clump`` and ``veg_billboard``: an alpha cutout, the hemispheric ambient and the sun on the instance's shade, the dithered
 cross-fades between a mesh, its clump's coarse level and its cards (counted from the lower left of the target, as ``gl_FragCoord`` is, so the
 pattern is GL's), and the display and fog of the frame.  The pictures are sRGB textures with their mip levels; a card's is clamped to its edges and
-a mesh's and a clump's repeat, as the GL nodes' are.
+a mesh's and a clump's repeat, as the GL nodes' are.  The meshes and the clumps write the G-buffer the screen-space options read
+(``mesh_fragment_gbuffer`` and ``clump_fragment_gbuffer``, :ref:`webgpu-screen-space`); cards write none.
 
 The cull is the GPU's.  A set is uploaded once, as a storage buffer.  Each draw of a node (each part of the frame, each shadow map) has a slot of its
 own, a visible buffer and an indirect command, so one draw's rows are not another's, and the frame's single compute pass
@@ -2375,8 +2377,7 @@ resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
 * The resolve writes an RGBA16F history texture of the window's size, whose alpha is the weight the colour has accumulated
   at upscale. The bloom composite reads it, tone-maps it and writes the window's colour target; the overlay
   is drawn after, at the window's size. Where ``bloom`` is off the composite adds no glow.
-* The history is moved by the camera: a WebGPU frame writes no motion, so a surface that moves of its own accord is
-  cut away by the colour box and leaves a short trail.
+* The history is moved by the camera, and a shape that moves of its own accord is moved by its own motion (:ref:`webgpu-motion`).
 * Material maps (base colour, metallic-roughness, normal, occlusion, emissive, light and the extension maps) are
   sampled with ``textureSampleBias`` at ``log2(renderScale) + textureLodBias``, the value in the ``Frame`` block's
   ``target_size.z``. A WebGPU sampler has no bias of its own. Maps of texture layers and the environment probe are sampled as before.
@@ -2395,6 +2396,36 @@ Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a
 ``tests/unit/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
 
 
+.. _webgpu-motion:
+
+Motion of shapes
+^^^^^^^^^^^^^^^^
+
+A shape that moves on its own needs its own motion in the resolve: where its surface point projected in the frame before, less where it
+projects now. The G-buffer has no room for it (a seventh attachment takes 36 bytes a sample, over the 32 a device guarantees), so
+:mod:`OpenGLContext.passes.webgpumotion` draws it in a pass of its own, after the colour passes, in every frame the resolve runs
+(``taa`` or ``taau``), with or without the G-buffer options.
+
+* :class:`~OpenGLContext.passes.webgpumotion.ShapeHistory` keeps each shape's world transform from one resolved frame to the next, by a token
+  on the shape's path, with the camera's model-view and unjittered projection of the frame before. A shape whose transform changed has moved;
+  one that did not is carried by the camera, which the resolve's own reprojection follows.
+* The pass draws only the opaque lit draws that moved, each on its own, into an RGBA16F texture of the scene's size, cleared to zero. The pipelines
+  are the lit pipelines with the vertex entries of the pick pass and the fragment entry ``fragment_motion`` of ``shaders/pbr_lit.wgsl``, with the
+  depth the colour passes left held read-only and tested for equality, and ``GBUFFER_ONLY`` skipping the lights. Each draw's first instance is its
+  place in ``motion_table``, a storage buffer in the frame's bind group that holds this frame's unjittered projection, the frame before's, and the
+  model-view each moved draw had. The fragment places the vertex's own position by the two and writes the difference in normalised device
+  coordinates in red and green and 1 in alpha.
+* ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's 3 by 3 neighbourhood. Where its alpha is 1 the history is found
+  by that motion, as the GL resolve finds it by the G-buffer's; elsewhere by the camera's.
+* A skinned draw moves by its model-view; the pose it changed to is not carried. An instanced group, a crowd, an octahedral impostor, water,
+  a draw of the triangles' edges or corners, glass and blended draws are moved by the camera.
+* A frame in which nothing moved draws no pass. The first frame, a frame after the option was off and a shape new to the scene have nothing to compare with.
+
+On the ball of ``test_motion_frame.py`` moved 0.4 m the motion at its centre is 0.0406 against the projected shift 0.0408, and a ball moved half a
+metre a frame resolves to a mean difference of 0.44 levels from the unresolved frame with the motion and 0.77 without (GL: 0.46 and 0.70).
+Tests: ``tests/unit/test_webgpu_motion_frame.py`` and ``tests/unit/test_webgpu_motion.py``.
+
+
 .. _webgpu-screen-space:
 
 Ambient occlusion and screen-space reflections
@@ -2408,9 +2439,9 @@ corrections are recorded after the colour passes and before the temporal resolve
 The G-buffer pass
     A colour pass is the pass of every pipeline of a frame (terrain, vegetation, particles, text, lines), and a pipeline's
     targets must match its pass, so the lit pass keeps its one colour target. :mod:`OpenGLContext.passes.webgpugbuffer`
-    describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included) into six
-    attachments, with the depth the colour passes left held read-only and tested for equality. The pipelines are the lit
-    pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
+    describes a second pass that draws the frame's opaque lit draws again (instanced groups and crowds included), and the opaque draws of
+    the layers that write it (terrain, vegetation meshes and clumps), into six attachments, with the depth the colour passes left held
+    read-only and tested for equality. The lit draws' pipelines are the lit pipelines with the fragment entries ``fragment_gbuffer`` and ``fragment_instanced_gbuffer`` of ``shaders/pbr_lit.wgsl``;
     the vertex stage is the lit pass's, with ``@invariant`` on its position so the depths match. The override ``GBUFFER_ONLY``
     skips the loop over the lights, so the pass reads the material and the environment and takes no shadow samples.
 
@@ -2426,8 +2457,7 @@ The G-buffer pass
     ======  =========  ====================================================================
 
     The attachments take 32 bytes a sample, the 32 a device guarantees. They are the GL G-buffer's without the motion: a seventh
-    attachment would take the sample over the guarantee, and the draw block carries no previous model-view for a shape to write its own
-    motion from, so the temporal resolve moves a surface by the camera alone. A pixel no opaque lit draw owns,
+    attachment would take the sample over the guarantee, so the shapes' own motion is drawn by a pass of its own (:ref:`webgpu-motion`). A pixel no opaque lit draw owns,
     because nothing drew it, glass or a draw with a renderer of its own is nearer, or the fragment is unlit or a document's
     Phong material, is zero: surface class 0, which the passes leave as it was. The textures are the size of the scene
     target, the window's or ``renderScale`` of it, and ``WebGPUPass.gbuffer_textures`` answers them for a frame that wrote them.
@@ -2457,13 +2487,19 @@ Bounce light
 
 * A window of several views or of layers and a capture's drawing are drawn without the options, and the pass logs once for the
   windows. A frame with pointer events keeps them.
-* Terrain, vegetation, particles, splats, volumes, text and the other draws with renderers of their own, glass and the draws of
-  the blended passes write no G-buffer: they are neither occluded nor reflecting.
+* Terrain (``SplatTerrain`` and the ground patches of a streamed world) and the vegetation meshes and clumps write the G-buffer
+  through the ``*_gbuffer`` fragment entries of ``shaders/terrain.wgsl`` and ``shaders/vegetation.wgsl``, which share
+  ``shaders/_layer_gbuffer_inc.wgsl`` with the arithmetic of the GL layers' ``_layer_gbuffer_inc.glsl``: class 1, the eye-space
+  normal, roughness 0.9, no metal, the ambient light they were lit with times the frame's exposure, and no specular light.
+  Their vertex outputs are ``@invariant``, so the depth the pass tests for equality is the colour pass's. Particles, splats,
+  volumes, text, vegetation cards, the other draws with renderers of their own, glass and the draws of the blended passes write
+  no G-buffer: they are neither occluded nor reflecting.
 * An option the device cannot apply says why once and is drawn as off. Where reflections cannot run and occlusion can, occlusion runs.
 * The G-buffer pass walks the opaque lit draws a second time. Occlusion then records 2 full-screen draws, bounce light 3, and
   reflections one draw a level of the pyramid and 3 more (trace, resolve, correction); the frame before is one texture copy.
 
 Tests: ``tests/unit/test_webgpu_gbuffer.py`` (the sphere of ``test_gbuffer.py``, instanced and skinned draws, a planar reflector, document materials),
+``tests/unit/test_webgpu_layer_gbuffer.py`` (the meadow's terrain and plants in the G-buffer, and the darkening occlusion makes of it against the GL pass's),
 ``tests/unit/test_webgpu_ambient_occlusion.py`` and ``tests/unit/test_webgpu_screen_space_reflections.py`` (the synthetic
 frames of the GL tests, and the pyramid at odd sizes), ``tests/unit/test_webgpu_ambient_occlusion_frame.py``,
 ``tests/unit/test_webgpu_screen_space_reflections_frame.py`` and ``tests/unit/test_webgpu_screen_space_gi_frame.py`` (context frames),

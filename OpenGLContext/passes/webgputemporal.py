@@ -50,6 +50,7 @@ _IMAGE_GROUP = (
     BindingLayout(1, BindingKind.DEPTH_TEXTURE, ShaderStages.FRAGMENT),
     BindingLayout(2, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
     BindingLayout(3, BindingKind.SAMPLER, ShaderStages.FRAGMENT),
+    BindingLayout(4, BindingKind.TEXTURE, ShaderStages.FRAGMENT),
 )
 
 _SOURCE: Optional[str] = None
@@ -81,7 +82,8 @@ class ResolveSettings:
     jitter: tuple[float, float, float, float]
     #: One output texel and one scene texel, in texture coordinates.
     texel: tuple[float, float, float, float]
-    #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history keeps, and 0.
+    #: The colour box's half-width in standard deviations, the kernel's 1 / (2 sigma^2), the cap on the weight a history keeps, and 1 where the
+    #: motion texture is read.
     clip: tuple[float, float, float, float]
 
     def pack(self) -> bytes:
@@ -91,10 +93,11 @@ class ResolveSettings:
 
 
 def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous: Optional[np.ndarray],
-                     history_length: int, fresh: bool = False) -> ResolveSettings:
+                     history_length: int, fresh: bool = False, own_motion: bool = False) -> ResolveSettings:
     """The resolve's block for ``frame``, whose camera's world-to-clip matrix is ``current`` and the frame before's ``previous``.
 
-    ``fresh`` is True where the history textures were made for this frame, so that there is nothing in them to read.
+    ``fresh`` is True where the history textures were made for this frame, so that there is nothing in them to read; ``own_motion`` where the
+    frame has a motion texture (:mod:`~OpenGLContext.passes.webgpumotion`).
     """
     width, height = frame.output_size
     inside_width, inside_height = frame.internal_size
@@ -110,7 +113,7 @@ def resolve_settings(frame: temporalaa.FramePlan, current: np.ndarray, previous:
         reproject=reproject,
         jitter=(2.0 * frame.jitter[0] / inside_width, 2.0 * frame.jitter[1] / inside_height, 1.0 if usable else 0.0, weight),
         texel=(1.0 / width, 1.0 / height, 1.0 / inside_width, 1.0 / inside_height),
-        clip=(colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma), max(1, history_length) * 2.0 * math.pi * sigma * sigma, 0.0))
+        clip=(colour_box_sigmas(speed), 1.0 / (2.0 * sigma * sigma), max(1, history_length) * 2.0 * math.pi * sigma * sigma, 1.0 if own_motion else 0.0))
 
 
 class SceneTarget:
@@ -136,6 +139,8 @@ class WebGPUResolve:
         self._sampler: Optional[Sampler] = None
         self._buffer = device.create_buffer(BufferUsage.UNIFORM, size=RESOLVE_BYTES)
         self._history: list[Texture] = []
+        #: What the resolve binds where the frame has no motion texture.
+        self._no_motion = device.create_texture(1, 1, HDR_FORMAT, TextureUsage.SAMPLED)
         self._size: Optional[tuple[int, int]] = None
         self._write = 0
         self._previous: Optional[np.ndarray] = None
@@ -178,27 +183,28 @@ class WebGPUResolve:
 
         ``scene`` and ``depth`` are the frame as drawn with ``frame.jitter``, ``frame.internal_size`` pixels across and
         high, and the texture answered is ``frame.output_size``. ``view_projection`` is the camera's world-to-clip matrix
-        without the jitter, in the row-vector convention and the depth range of OpenGL's -1 to 1. ``motion`` and
-        ``surface`` are accepted for the GL resolve's signature and unused: a WebGPU frame writes no G-buffer, so the
-        history is moved by the camera alone. The texture answered is valid until the next call.
+        without the jitter, in the row-vector convention and the depth range of OpenGL's -1 to 1. ``motion`` is the texture the motion
+        pass drew (:mod:`~OpenGLContext.passes.webgpumotion`) or None: where its alpha is 1 the history is found by the motion it holds in
+        place of the camera's. ``surface`` is accepted for the GL resolve's signature and unused. The texture answered is valid until the next call.
         """
         commands = self._commands
         if commands is None:
             raise RuntimeError('begin() names the frame a resolve is recorded into')
         fresh = self._fit(frame.output_size)
         current = np.asarray(view_projection, dtype=np.float64)
-        settings = resolve_settings(frame, current, self._previous, history_length, fresh)
+        settings = resolve_settings(frame, current, self._previous, history_length, fresh, motion is not None)
         self._buffer.write(settings.pack())
         pipeline = self._pipeline_for()
         assert self._sampler is not None
         read, write = self._history[1 - self._write], self._history[self._write]
-        key = (scene, depth, read)
+        own = motion if motion is not None else self._no_motion
+        key = (scene, depth, read, own)
         images = self._groups.get(key)
         if images is None:
             if len(self._groups) > 8:
                 self._groups.clear()
             images = self._groups[key] = self._device.create_bind_group(pipeline, 1, [
-                TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read), SamplerBinding(3, self._sampler)])
+                TextureBinding(0, scene), TextureBinding(1, depth), TextureBinding(2, read), SamplerBinding(3, self._sampler), TextureBinding(4, own)])
         if self._settings_group is None:
             self._settings_group = self._device.create_bind_group(pipeline, 0, [BufferBinding(0, self._buffer, size=RESOLVE_BYTES)])
         with commands.render_pass(write, None, clear=(0.0, 0.0, 0.0, 1.0)) as encoder:
@@ -279,13 +285,13 @@ class WebGPUTemporal:
             self._scene = SceneTarget(self._device, size, depth_format)
         return self._scene
 
-    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None) -> Optional[Texture]:
+    def resolve(self, commands: Frame, scene: SceneTarget, color: Optional[Texture] = None, motion: Optional[Texture] = None) -> Optional[Texture]:
         """Record the resolve of the frame just drawn into ``scene``; the texture holding the image, or None where it failed.
 
-        ``color`` is the frame's colour where a pass has corrected what the scene target holds.
+        ``color`` is the frame's colour where a pass has corrected what the scene target holds, ``motion`` the texture the motion pass drew.
         """
         self._resolve.begin(commands)
-        shown = self.driver.resolve(color if color is not None else scene.color, scene.depth)
+        shown = self.driver.resolve(color if color is not None else scene.color, scene.depth, motion)
         return shown if isinstance(shown, Texture) else None
 
     def start_timing(self, frame: Frame) -> None:

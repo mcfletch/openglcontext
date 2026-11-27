@@ -56,3 +56,12 @@ def test_the_sky_is_left_without_a_surface(meadow_frame):
     _image, surface, _normal, _ambient = meadow_frame
     _roughness, _metallic, classes = gbuffer.decode_surface(surface)
     assert (classes[:4] == 0).all()
+
+
+def test_a_tile_of_a_streamed_ground_writes_class_one():
+    from tests.unit import webgpu_layer_scenes as scenes  # noqa: PLC0415 kept with its use
+    with scene_context(scenes.a_tile_of_a_streamed_ground(), size=(SIZE, SIZE), ambientOcclusion='gtao') as context:
+        drawn_image(context)
+        textures = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
+        _roughness, _metallic, classes = gbuffer.decode_surface(_read(textures.surface, 4, SIZE, SIZE))
+    assert (classes == 1).sum() > 200

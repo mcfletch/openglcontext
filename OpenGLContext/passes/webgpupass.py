@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal, webgpugbuffer, webgpumotion, webgpuambientocclusion, webgpureflections, webgpugi, webgpuframehistory)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
@@ -152,6 +152,8 @@ def lit_groups(group: tuple[BindingLayout, ...], layers: bool) -> tuple[BindingL
 
 
 FRAME_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
+#: The motion pass's frame group: the frame block and the table of the matrices of the draws that moved.
+MOTION_FRAME_GROUP = (*FRAME_GROUP, webgpumotion.FRAME_BINDING)
 #: A draw of lines, points, a background or a shadow caster reads its object block alone.
 PLAIN_GROUP = (BindingLayout(0, BindingKind.UNIFORM, ShaderStages.GRAPHICS, dynamic=True),)
 #: A lit surface: the object block, the coordinate mapping, a texture and sampler for each of
@@ -423,6 +425,8 @@ class _Draw:
     node: Any = None
     shadow_node = False
     pick_node: Any = None
+    #: What stands for the path of a shape's draw from frame to frame, which the motion of its place is kept by (it holds neither the path nor the shape).
+    motion_token: Optional[object] = None
 
     def __init__(self, mesh: Optional[_Mesh], block: bytes, resources: Optional[_Resources],
                  cull: str, front_face: str, blended: bool, depth: float,
@@ -696,6 +700,9 @@ class _Planned:
         #: Which of ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI`` the frame applies.
         self.screen_space_options = (False, False, False)
         self.gbuffer_draws: list[_Draw] = []
+        #: The opaque lit draws that moved on their own since the frame before, each drawn alone in the motion pass, and the table of the matrices they read.
+        self.motion_draws: list[_Draw] = []
+        self.motion_table = b''
         #: The projection the frame's draws were made with, the jitter of a frame resolved over time included.
         self.clip_projection: np.ndarray = np.identity(4)
 
@@ -871,6 +878,12 @@ class WebGPUPass:
         #: The G-buffer the last frame wrote for the screen-space passes, None where it wrote none, and whether the pass being encoded writes it.
         self._gbuffer: Optional[webgpugbuffer.GBufferTextures] = None
         self._gbuffering = False
+        #: The motion of the shapes that move on their own in a frame resolved over time: each shape's place a frame ago, the texture the motion
+        #: pass draws into, the table of the matrices it reads, and whether the pass being encoded is that pass.
+        self._shape_motion = webgpumotion.ShapeHistory()
+        self._motion: Optional[webgpumotion.MotionTexture] = None
+        self._motion_table: Optional[Buffer] = None
+        self._moving = False
         #: Ambient occlusion (``ambientOcclusion``), made when the option is first on, and the frames it has been run for.
         self._occlusion: Optional[webgpuambientocclusion.WebGPUAmbientOcclusion] = None
         #: Screen-space reflections (``screenSpaceReflections``), made when the option is first on, and why this device cannot trace them.
@@ -1015,7 +1028,7 @@ class WebGPUPass:
 
     def _begin_encoding(self) -> None:
         """Put the flags that say what the pass being encoded is where a frame starts, whatever the frame before did."""
-        self._hdr = self._scattering = self._gbuffering = False
+        self._hdr = self._scattering = self._gbuffering = self._moving = False
         self._reading_depth = self._reading_backdrop = self._reading_scatter = self._reading_atlas = None
         self._shadow_slot = self._shadow_off_slot
 
@@ -1182,7 +1195,7 @@ class WebGPUPass:
             shown = None
             if scene is not None:
                 assert self._temporal is not None
-                shown = self._temporal.resolve(frame, scene, corrected)
+                shown = self._temporal.resolve(frame, scene, corrected, self.encode_motion(device, frame, planned, depth, maps, cubes))
             if self._temporal is not None:
                 self._temporal.stop_timing(frame)
             image = shown or corrected or (scene.color if scene is not None else chain.scene)
@@ -1940,13 +1953,42 @@ class WebGPUPass:
         planned.clip_projection = clip_projection
         if screen_space:
             planned.gbuffer_draws = [each for each in opaque if each.kind == 'mesh' and each.wire is None]
+            planned.gbuffer_draws += [each for each in layered if each.kind == 'node' and each.node.gbuffer and not each.blended]
         planned.scene_size = resolved_at
+        if resolved_at is not None and webgpumotion.unsupported_reason(device) is None:
+            self.plan_motion(planned, draws, model_view, projection)
+        else:
+            self._shape_motion.forget()
+            self._motion = None
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         planned.reads_shadows = reads_shadows
         if shadows:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    def plan_motion(self, planned: '_Planned', draws: list[_Draw], model_view: np.ndarray, projection: np.ndarray) -> None:
+        """Find the opaque lit draws of the frame that moved on their own, and make the draws and the table of the motion pass.
+
+        ``draws`` are the shapes' draws before instancing collapses them, ``model_view`` and ``projection`` the camera's without a jitter.
+        An instanced shape, an impostor, water and a draw of edges or corners are left to the camera's motion.
+        """
+        moving = [each for each in draws
+                  if each.kind == 'mesh' and not each.blended and not each.glass and each.wire is None and each.placements is None
+                  and not each.waved and not each.features & (webgpustate.WAVES | webgpustate.CARDS)
+                  and each.motion_token is not None and each.world is not None]
+        found = self._shape_motion.step([each.motion_token for each in moving], [each.world for each in moving],
+                                        model_view, projection)
+        if not found.rows:
+            return
+        for place, row in enumerate(found.rows):
+            draw = moving[row]
+            made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
+                         kind='mesh', mapping=draw.mapping, extras=draw.extras)
+            made.skin, made.features, made.first_instance = draw.skin, draw.features, place
+            planned.motion_draws.append(made)
+        planned.motion_table = webgpumotion.table(webgpuscene.webgpu_clip(projection), webgpuscene.webgpu_clip(found.projection),
+                                                  found.model_views)
 
     def screen_space_options(self, context: Any) -> tuple[bool, bool, bool]:
         """Whether the frame being planned applies ``ambientOcclusion``, ``screenSpaceReflections`` and ``screenSpaceGI``: the option is on and the device can.
@@ -2794,6 +2836,7 @@ class WebGPUPass:
                 each.world = world
                 if static.kind == 'text':
                     each.depth = float(depths[index])
+                each.motion_token = webgpumotion.token_of(path)
                 if self._picking:
                     each.path = path
                     each.pickable = bool(getattr(shape, 'pickable', True))
@@ -4267,7 +4310,7 @@ class WebGPUPass:
     def pipeline(self, device: Device, system: Any, draw: _Draw) -> Pipeline:
         key = (draw.kind, draw.blended, draw.cull, draw.front_face, self._hdr and draw.kind != 'shadow', draw.extras,
                draw.instanced, draw.weighted, draw.pick, draw.wire, draw.stream, self._scattering, draw.skin is not None,
-               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering)
+               draw.clipped and draw.kind == 'shadow', draw.features, draw.waved and draw.kind == 'shadow', self._gbuffering, self._moving)
         if key not in self._pipelines:
             from OpenGLContext.windowsystem.webgpu import COLOR_FORMAT, DEPTH_FORMAT
 
@@ -4362,8 +4405,16 @@ class WebGPUPass:
                 # The surface into the G-buffer's targets, where the colour passes left the depth it is drawn at.
                 entries = (entries[0], webgpugbuffer.INSTANCED_ENTRY if draw.instanced else webgpugbuffer.ENTRY)
                 blend, color, extra = None, webgpugbuffer.FORMATS[0], webgpugbuffer.FORMATS[1:]
-                depth = DepthState(write=False, compare=CompareFunction.EQUAL)
+                depth = webgpugbuffer.DEPTH
                 constants.update(webgpugbuffer.CONSTANTS)
+            if self._moving:
+                # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
+                entries = ('vertex_skinned_pick' if draw.skin is not None else 'vertex_pick_mapped' if draw.extras else 'vertex_pick',
+                           webgpumotion.ENTRY)
+                blend, color, extra = None, webgpumotion.FORMAT, ()
+                depth = webgpumotion.DEPTH
+                groups = (MOTION_FRAME_GROUP, *groups[1:])
+                constants.update(webgpumotion.CONSTANTS)
             if draw.pick:
                 # Ids into the pick target, the nearest surface kept by depth.
                 entries = ('vertex_skinned_pick' if draw.skin is not None
@@ -4416,7 +4467,7 @@ class WebGPUPass:
         stride = -(-webgpuscene.OBJECT_BYTES // align) * align
         stack = planned.generated_plans + (planned.stack or [planned])
         lists = [[d for d in each if not d.instanced and d.kind != 'node']
-                 for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws)), *planned.layer_draws)]
+                 for each in (*(drawn for plan in stack for drawn in (plan.draws, plan.pick_draws, plan.motion_draws)), *planned.layer_draws)]
         total = sum(len(each) for each in lists)
         needed = stride * total
         if total:
@@ -4432,7 +4483,7 @@ class WebGPUPass:
                     blocks[at:at + len(draw.block)] = draw.block
                     at += stride
             self._objects.write(bytes(blocks))
-        self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws])
+        self.upload_mappings(device, [d for plan in stack for d in plan.draws + plan.pick_draws + plan.motion_draws])
         self.upload_states(device)
         self._instances = self.upload_instances(
             device, self._instances, [d for plan in stack for d in plan.draws], webgpuscene.OBJECT_BYTES,
@@ -4621,6 +4672,31 @@ class WebGPUPass:
             self._shadow_slot = self._shadow_off_slot
         return gbuffer
 
+    def encode_motion(self, device: Device, frame: Frame, plan: _Planned, depth: Texture, maps: Texture, cubes: Texture) -> Optional[Texture]:
+        """The motion pass: the draws of ``plan`` that moved on their own, drawn alone against ``depth`` as the colour passes left it.
+
+        The texture is that of ``depth``'s size and holds, where a draw wrote it, how far the surface moved since the frame before. None where
+        nothing moved.
+        """
+        if not plan.motion_draws:
+            return None
+        size = (depth.width, depth.height)
+        if self._motion is None or self._motion.size != size:
+            self._motion = webgpumotion.MotionTexture(device, size)
+        table = plan.motion_table
+        if self._motion_table is None or self._motion_table.size < len(table):
+            self._motion_table = device.create_buffer(BufferUsage.STORAGE, size=max(len(table), 2 * (self._motion_table.size if self._motion_table else 0)))
+            self._groups.clear()
+        self._motion_table.write(table)
+        self._shadow_slot = self._shadow_off_slot
+        self._moving = True
+        try:
+            with begin_pass(frame, self._motion.texture, depth, clear=(0.0, 0.0, 0.0, 0.0), depth_read_only=True) as encoder:
+                self.encode(device, encoder, plan.motion_draws, plan.frame_slot, maps, cubes)
+        finally:
+            self._moving = False
+        return self._motion.texture
+
     def encode_screen_space(self, context: Any, device: Device, frame: Frame, plan: _Planned, lit: Texture, depth: Texture,
                             gbuffer: webgpugbuffer.GBufferTextures) -> Optional[Texture]:
         """The corrections of the screen-space options that are on, recorded over the lit colour ``lit``; the corrected colour, or None where none is on.
@@ -4763,12 +4839,13 @@ class WebGPUPass:
                 continue
             pipeline = self.pipeline(device, system, draw)
             kind = (draw.kind, draw.blended, draw.cull, draw.front_face, draw.extras, draw.instanced, draw.weighted,
-                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering)
+                    draw.pick, draw.wire, self._scattering, draw.skin is not None, draw.clipped and draw.kind == 'shadow', self._gbuffering,
+                    self._moving)
             if pipeline is not current:
                 encoder.set_pipeline(pipeline)
                 encoder.set_bind_group(0, self.group_for(
-                    device, pipeline, 0, ('frame', kind),
-                    lambda: [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)], used),
+                    device, pipeline, 0, ('frame', kind, self._motion_table if self._moving else None),
+                    functools.partial(self.frame_bindings, frames), used),
                     offsets=(frame_index * self._frame_stride,))
                 if draw.kind == 'mesh':
                     encoder.set_bind_group(2, self.group_for(
@@ -4808,6 +4885,14 @@ class WebGPUPass:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     instances=draw.instances, first_instance=draw.first_instance)
 
+    def frame_bindings(self, frames: Buffer) -> list[Any]:
+        """The bindings of group 0: the frame block, and in the motion pass the table of the matrices the draws that moved read."""
+        bindings: list[Any] = [BufferBinding(0, frames, size=webgpuscene.FRAME_BYTES)]
+        if self._moving:
+            assert self._motion_table is not None
+            bindings.append(BufferBinding(1, self._motion_table))
+        return bindings
+
     def encode_overlay(self, context: Any, frame: Frame, color: Texture) -> None:
         """The HUD and the screens that are open, drawn over the finished frame (:mod:`~OpenGLContext.passes.webgpuoverlay`)."""
         overlay = getattr(context, 'renderShaderOverlay', None)
@@ -4836,6 +4921,8 @@ class WebGPUPass:
 
         if draw.shadow_node:
             return webgpunodes.NodeTarget(None, SHADOW_FORMAT, True)
+        if self._gbuffering:
+            return webgpunodes.NodeTarget(webgpugbuffer.FORMATS[0], DEPTH_FORMAT, extra_formats=webgpugbuffer.FORMATS[1:], gbuffer=True)
         if draw.pick:
             return webgpunodes.NodeTarget(webgpupick.ID_FORMAT, webgpupick.Z_FORMAT, pick=True, depth=self.context.windowsystem.depth,
                                           extra_formats=(webgpupick.DEPTH_FORMAT,))

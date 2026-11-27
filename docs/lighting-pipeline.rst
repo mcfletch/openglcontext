@@ -199,6 +199,8 @@ Limits
   that moves within the node, between one frame and the next, is not followed. A driver with no unit 40 or a
   frame with more instances in moving groups than a texel buffer addresses draws the rest of them as it draws
   an octahedral impostor, which stands where it is.
+  On WebGPU a pass of its own draws the motion of the opaque lit shapes that moved, with or without the
+  G-buffer options (:ref:`webgpu-motion`); a skinned figure and an instanced group there move by the camera and their modelview alone.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.
@@ -323,14 +325,14 @@ log says once that the option is off and why.
      - yes
      - as ``ambientOcclusion``
      - as ``ambientOcclusion``
-   * - Own motion of shapes in the G-buffer
-     - yes
-     - yes
-     - no: the history is moved by the camera alone
+   * - Own motion of shapes
+     - yes, in the G-buffer, so with ``ambientOcclusion`` or ``screenSpaceReflections`` on
+     - as ``gl``
+     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; a skinned figure moves by its modelview alone
 
-On WebGPU the two screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
-Pointer events do not stop them. Draws with renderers of their own (terrain, vegetation, particles, splats, volumes, layer
-nodes), glass and blended draws write no G-buffer, as on GL. See :ref:`webgpu-screen-space` for the pass.
+On WebGPU the screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
+Pointer events do not stop them. Terrain and the vegetation meshes and clumps write the G-buffer as they do on GL; vegetation cards,
+particles, splats, volumes, other layer nodes, glass and blended draws write none. See :ref:`webgpu-screen-space` for the pass.
 
 On WebGPU a frame is resolved where the window is one view, no pointer event is waiting for a pick and the frame is the
 window's own frame (a capture's drawing is not). Layer nodes (terrain, vegetation, particles, splats, volumes) are drawn

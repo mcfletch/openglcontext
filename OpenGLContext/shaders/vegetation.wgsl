@@ -27,7 +27,8 @@ struct Veg {
 @group(0) @binding(2) var atlas_sampler: sampler;
 
 struct VegOutput {
-    @builtin(position) clip: vec4<f32>,
+    // Invariant, so the G-buffer pass's draw of a mesh tests depth for equality against the colour pass's.
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) eye: vec3<f32>,
     @location(2) eye_normal: vec3<f32>,
@@ -97,28 +98,37 @@ fn lit_finish(color: vec3<f32>, eye: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(ld_finish(color, length(eye), veg.display), 1.0);
 }
 
-fn mesh_light(albedo: vec3<f32>, input: VegOutput, front: bool) -> vec3<f32> {
-    var n = normalize(input.eye_normal);
-    if (!front) { n = -n; }
-    let ndl = max(dot(n, -veg.sun_dir_eye.xyz), 0.0);
-    let amb = mix(veg.ground_ambient.rgb, veg.sky_ambient.rgb, clamp(dot(n, veg.up_eye.xyz) * 0.5 + 0.5, 0.0, 1.0));
-    // The canopy takes the key light and leaves the ambient it does not block.
-    return albedo * (amb * mix(0.55, 1.0, input.shade) + veg.sun_color.rgb * ndl * input.shade);
+// The eye-space normal of a mesh fragment, turned over on a back face.
+fn mesh_normal(input: VegOutput, front: bool) -> vec3<f32> {
+    let n = normalize(input.eye_normal);
+    return select(-n, n, front);
 }
 
-@fragment
-fn mesh_fragment(input: VegOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+// The ambient light a mesh takes: the canopy takes the key light and leaves the ambient it does not block.
+fn mesh_ambient(n: vec3<f32>, shade: f32) -> vec3<f32> {
+    let amb = mix(veg.ground_ambient.rgb, veg.sky_ambient.rgb, clamp(dot(n, veg.up_eye.xyz) * 0.5 + 0.5, 0.0, 1.0));
+    return amb * mix(0.55, 1.0, shade);
+}
+
+fn mesh_light(albedo: vec3<f32>, input: VegOutput, front: bool) -> vec3<f32> {
+    let n = mesh_normal(input, front);
+    let ndl = max(dot(n, -veg.sun_dir_eye.xyz), 0.0);
+    return albedo * (mesh_ambient(n, input.shade) + veg.sun_color.rgb * ndl * input.shade);
+}
+
+// A tree mesh fragment's colour; the fragment is discarded where the cutout or the cross-fade says so.
+fn mesh_albedo(input: VegOutput) -> vec3<f32> {
     let t = textureSample(atlas, atlas_sampler, input.uv);
     // An alpha cutout, not a blend: depth stays correct and foliage does not bleed.
     if (t.a < 0.33) { discard; }
     // The near mesh dithers out with distance while the impostor dithers in on the complementary pixels.
     let lod = smoothstep(veg.levels.y, veg.levels.z, length(input.eye));
     if (lod > dither(input.clip)) { discard; }
-    return lit_finish(mesh_light(t.rgb, input, front), input.eye);
+    return t.rgb;
 }
 
-@fragment
-fn clump_fragment(input: VegOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+// A grass clump fragment's colour; the fragment is discarded where the cutout or either cross-fade says so.
+fn clump_albedo(input: VegOutput) -> vec3<f32> {
     let t = textureSample(atlas, atlas_sampler, input.uv);
     if (t.a < 0.33) { discard; }
     let d = length(input.eye);
@@ -128,7 +138,34 @@ fn clump_fragment(input: VegOutput, @builtin(front_facing) front: bool) -> @loca
     // Real-geometry clumps fade out across [fade_start, fade_end] while the cards dither in on the complementary pixels.
     let keep = 1.0 - smoothstep(veg.fades.x, veg.fades.y, d);
     if (keep < dth) { discard; }
-    return lit_finish(mesh_light(t.rgb, input, front), input.eye);
+    return t.rgb;
+}
+
+@fragment
+fn mesh_fragment(input: VegOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return lit_finish(mesh_light(mesh_albedo(input), input, front), input.eye);
+}
+
+@fragment
+fn clump_fragment(input: VegOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return lit_finish(mesh_light(clump_albedo(input), input, front), input.eye);
+}
+
+// The G-buffer of a tree mesh and of a grass clump (_layer_gbuffer_inc.wgsl): veg_mesh.frag's and veg_clump.frag's
+// writeLayerGBuffer, with roughness 0.9.  Cards write none.
+fn mesh_gbuffer(albedo: vec3<f32>, input: VegOutput, front: bool) -> LayerGBuffer {
+    let n = mesh_normal(input, front);
+    return layer_gbuffer(n, 0.9, albedo, mesh_ambient(n, input.shade) * veg.display.display.x);
+}
+
+@fragment
+fn mesh_fragment_gbuffer(input: VegOutput, @builtin(front_facing) front: bool) -> LayerGBuffer {
+    return mesh_gbuffer(mesh_albedo(input), input, front);
+}
+
+@fragment
+fn clump_fragment_gbuffer(input: VegOutput, @builtin(front_facing) front: bool) -> LayerGBuffer {
+    return mesh_gbuffer(clump_albedo(input), input, front);
 }
 
 @fragment

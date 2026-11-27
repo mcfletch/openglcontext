@@ -3,7 +3,7 @@
 The draw is ``shaders/terrain.wgsl``, which follows ``terrain_splat.frag``: up to four detail materials blended by
 the control map over world XZ, a normal perturbed by the detail normals, the baked sun term and the sky and ground
 ambient, then the display and fog of the frame (``shaders/layer_display.wgsl``).  The ground casts into the shadow
-maps with its mesh alone.
+maps with its mesh alone, and writes the G-buffer the screen-space passes read (``terrain_fragment_gbuffer``).
 
 A :class:`GroundShading` is one world's ground, so the textures made from it (the colour and normal layers as
 array textures with their mip levels, the control map and the baked light) and the pipelines are shared by every
@@ -16,7 +16,7 @@ from typing import Any, Optional, cast
 import numpy as np
 
 from OpenGLContext.backends.webgpu import pipelines
-from OpenGLContext.passes import shadowmath, webgpunodes, webgpuscene
+from OpenGLContext.passes import shadowmath, webgpugbuffer, webgpunodes, webgpuscene
 from OpenGLContext.passes.shadersource import wgsl_source
 from OpenGLContext.passes.webgpunodes import NodeDraw, NodeDrawer, NodeFrame, NodeTarget, UniformRing
 from OpenGLContext.render.device import (
@@ -57,7 +57,7 @@ def shader_source() -> str:
     """The WGSL of the ground, read once."""
     global _SHADER
     if _SHADER is None:
-        _SHADER = wgsl_source('layer_display.wgsl', 'terrain.wgsl')
+        _SHADER = wgsl_source('layer_display.wgsl', 'octahedral.wgsl', '_layer_gbuffer_inc.wgsl', 'terrain.wgsl')
     return _SHADER
 
 
@@ -102,7 +102,7 @@ class _Ground:
 
     def pipeline(self, target: NodeTarget, front_face: str) -> Pipeline:
         """The ground's pipeline for a pass of ``target``'s formats, or its depth pipeline for a shadow map's."""
-        key = (target.color_format, target.depth_format, front_face if not target.shadow else None, target.shadow)
+        key = (target.color_format, target.depth_format, front_face if not target.shadow else None, target.shadow, target.gbuffer)
         found = self._pipelines.get(key)
         if found is None:
             if target.shadow:
@@ -111,11 +111,13 @@ class _Ground:
                     state, shader=shader_source(), vertex_entry='terrain_depth_vertex', fragment_entry=None,
                     vertex_layouts=(_LAYOUT,), bind_groups=(_DEPTH_GROUP,), color_format=None, depth_format=target.depth_format))
             else:
-                state = PipelineState(cull=CullMode.BACK, front_face=FrontFace(front_face), depth=DepthState(True, CompareFunction.LESS))
+                state = PipelineState(cull=CullMode.BACK, front_face=FrontFace(front_face),
+                                      depth=webgpugbuffer.DEPTH if target.gbuffer else DepthState(True, CompareFunction.LESS))
                 found = self.device.create_pipeline(pipelines.description(
-                    state, shader=shader_source(), vertex_entry='terrain_vertex', fragment_entry='terrain_fragment',
+                    state, shader=shader_source(), vertex_entry='terrain_vertex',
+                    fragment_entry='terrain_fragment_gbuffer' if target.gbuffer else 'terrain_fragment',
                     vertex_layouts=(_LAYOUT,), bind_groups=(_GROUP,), color_format=target.color_format,
-                    depth_format=target.depth_format))
+                    depth_format=target.depth_format, extra_color_formats=target.extra_formats))
             self._pipelines[key] = found
         return found
 
@@ -208,7 +210,7 @@ class TerrainDrawer(NodeDrawer):
             encoder.set_index_buffer(mesh.indices)
             encoder.draw_indexed(mesh.count)
 
-        return [NodeDraw(record, depth)]
+        return [NodeDraw(record, depth, gbuffer=True)]
 
     def shadow_key(self, path: Any) -> tuple[tuple, tuple]:
         patch = self.patch()

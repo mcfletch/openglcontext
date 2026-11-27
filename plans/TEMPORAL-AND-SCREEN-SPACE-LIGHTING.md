@@ -256,7 +256,7 @@ change to the lightmap format.
 |---|---|
 | 0 Spikes and baselines | Costs of each option measured at 1080p and 4K (Progress). The fragment-stage prepass was not built (D1 revised), so its cost was not measured. The three starting facts were not confirmed. |
 | 1 Frame targets, jitter, previous-frame matrices | Options, jitter and plan, previous matrices in `MotionHistory`, the bloom target carrying the scene and the G-buffer. No `FrameTargets` object. |
-| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. |
+| 2 G-buffer | Written by the lit pass for opaque PBR draws, the ground of a `SplatTerrain` and the vegetation tree and clump meshes (attachments 1 to 7, `_layer_gbuffer_inc.glsl`). Vegetation cards and other own-program draws write none. On WebGPU the same draws write it in the second pass (`_layer_gbuffer_inc.wgsl`, "WebGPU parity"). |
 | 3 Motion | Camera motion by depth, and per-shape motion for shapes drawn one at a time. Skinned vertices carry their previous pose. Instance groups carry their instances' previous modelviews. Impostors move with the camera. |
 | 4 TAA and TAAU | Done: `taa`, `taau`, render scale, mip bias, dynamic resolution, convergence frames, vegetation dither. The transparency decision: blended surfaces and OIT stay composited before the resolve; a pane crossing a textured wall leaves 0.01 levels of red excess one frame after it leaves (`test_taa_blended.py`), so no reactive mask is built. The 4 by 4 reference exit is not measured. |
 | 5 Ambient occlusion | Done, with the cost over target noted in Progress. |
@@ -264,7 +264,7 @@ change to the lightmap format.
 | 7 Probe grid | Done: arithmetic, GLSL lookup with visibility, `LightProbeGrid` node in X3D and glTF, bake, runtime probe updates, probe normalisation, zone capture size. See the probe grid track. |
 | 8 Probe grid content in the editor | Done on branch `lighting-bake` of `openglcontext-editor`: `oglc-bake-probes` (a grid for each tile of a baked world, recorded through the `probegrid` hook and the tileset) and `oglc-bake-lightmaps` (lightmaps for the static shapes of each tile), with tests and docs. A frame is lit by the grid whose box holds the camera. X3D documents are not edited. |
 | 9 Lightmaps | Done (the Lightmap track). |
-| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, `dynamicResolution`, the G-buffer pass, `ambientOcclusion`, `screenSpaceReflections` and `screenSpaceGI` ("WebGPU parity"); the shapes' own motion is not written. The GLES backend refuses the G-buffer options below seven draw buffers. |
+| 10 WebGPU and GLES parity | WebGPU: `taa`, `taau`, `dynamicResolution`, the G-buffer pass, `ambientOcclusion`, `screenSpaceReflections`, `screenSpaceGI` and the shapes' own motion in a pass of its own ("WebGPU parity"; a skinned figure moves by its modelview alone). The GLES backend refuses the G-buffer options below seven draw buffers. |
 | 11 SSGI | Built (`screenSpaceGI`): a gather over two screen-space slices that replaces the covered share of the image-based diffuse light, with the previous frame's colour. The estimate is qualitative; it costs 6.4 ms at 4K over the HDR wrap (17.6 ms against 11.3). |
 
 ## Progress: the light-probe grid (branch `probe-grid`, 2026-11-27)
@@ -390,14 +390,33 @@ Result (branch `webgpu-gbuffer`, 2026-11-27, llvmpipe through wgpu's Vulkan back
   full-screen draw the passes share.
 - `optionsupport.WEBGPU_UNSUPPORTED` is empty: every option runs where the device can, and the pass logs the ones a device cannot.
 
+Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96):
+
+- Terrain and the vegetation meshes and clumps write the G-buffer on WebGPU (`terrain_fragment_gbuffer`, `mesh_fragment_gbuffer`,
+  `clump_fragment_gbuffer`; `shaders/_layer_gbuffer_inc.wgsl` is the twin of `_layer_gbuffer_inc.glsl`). A `NodeDraw` with `gbuffer` is drawn
+  again in the G-buffer pass through a `NodeTarget` with `gbuffer` set; the vertex outputs are `@invariant` so the equal depth test holds.
+  Cards write none, as on GL. The ground patches of a streamed world's tiles write it (they do on GL too).
+- On the meadow of `oglc-cover` (`Meadow(background=False)`, four frames, `ambientOcclusion='gtao'` at radius 1.0) the mean darkening of the frame is
+  6.22 levels on WebGPU and 6.54 on GL (5 per cent), over the ground with its cover; 0.45 against 0.46 for the ground alone; 4.65 against 5.08 for the
+  cover alone (9 per cent). The test bound is 25 per cent (`tests/unit/test_webgpu_layer_gbuffer.py`, 13 cases).
+
+Result (branch `webgpu-layers`, 2026-11-27, the Radeon 8060S through wgpu's Vulkan backend, 96 by 96): per-shape motion (phase 3b) on WebGPU.
+
+- `passes/webgpumotion.py`: `ShapeHistory` finds the draws whose world transform changed since the last resolved frame (a token on the shape's path),
+  and the motion pass draws only those, alone, into an RGBA16F texture against the colour passes' depth (equal, read-only). `fragment_motion` of
+  `pbr_lit.wgsl` places the vertex's own position by this frame's and the frame before's matrices (`motion_table`, a storage buffer binding 1 of the
+  frame group); `taa_resolve.wgsl` reads the texture at the nearest depth of the 3 by 3 neighbourhood and, where its alpha is 1, finds the history by it.
+- It runs in every resolved frame, with or without the G-buffer options (GL writes the motion only with them). A frame in which nothing moved draws no pass.
+- The ball of `test_motion_frame.py` moved 0.4 m: motion at its centre 0.0406, the projected shift 0.0408 (GL: within 10 per cent by the test's bound).
+  Moved half a metre a frame for 12 frames and resolved, its mean difference from the unresolved frame is 0.44 levels with the motion and 0.77 without
+  (GL 0.46 and 0.70). `tests/unit/test_webgpu_motion_frame.py` (10 cases) and `test_webgpu_motion.py` (8, no device).
+- Not built: the pose of a skinned figure (the pass moves it by its model-view; the previous joint palette and a vertex entry that poses the rest
+  position by it are missing), and the motion of instanced groups and crowds, which are moved by the camera as on GL.
+
 Differences from the GL passes:
 
-- The G-buffer has no motion attachment, so the resolve and the reflections move a surface by the camera alone. What blocks the shapes' own
-  motion (phase 3b) on WebGPU: a seventh attachment (RG16F, 4 bytes) takes the G-buffer from 32 bytes a sample, the limit a device guarantees, to 36, and
-  the device has no 4-byte float format to pack the image-based terms into; and the draw's `Object` block (208 bytes, shared by the lit, pick,
-  skinned and instanced layouts) holds the current model-view only, with no previous one and no key that survives a frame for a draw that is
-  collapsed into an instance group. The way through is a third pass of the draws that moved, with a table of previous model-views and a
-  `vertex_motion` entry, and the resolve reading its target.
+- The G-buffer has no motion attachment: a seventh attachment (RG16F, 4 bytes) takes it from 32 bytes a sample, the limit a device guarantees, to 36, and
+  the device has no 4-byte float format to pack the image-based terms into. The shapes' own motion (phase 3b) is a pass of its own (below).
 - The G-buffer is a second walk of the opaque lit draws. Its fragments read the material and the environment and skip the lights, so the
   cost is the vertex work, the material reads and the environment lookups of every opaque lit pixel; it was not timed against the lit pass.
 - A surface hidden by glass, or one a draw with a renderer of its own covers, fails the depth test and has class 0. On GL the attachments
@@ -832,7 +851,7 @@ Dynamic resolution (a `renderScale` that follows the GPU timer in
 ### Backends
 
 GL is first. Each pass has a GLSL and a WGSL source under the two-source rule. WebGPU follows in
-phase 10 with the same GL-free planners: every option runs on WebGPU except the shapes' own motion ("WebGPU parity"). The G-buffer
+phase 10 with the same GL-free planners: every option runs on WebGPU, the shapes' own motion included ("WebGPU parity"). The G-buffer
 as built has eight attachments, so GLES runs the screen-space passes where the context reports 8 draw buffers and 8 colour attachments (ES
 guarantees 4); bloom, the resolve and the screen-space passes need `float_render_target` (RGBA16F). A
 backend without a needed feature does not enable the option, and the log says so once

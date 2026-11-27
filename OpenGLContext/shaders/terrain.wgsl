@@ -29,7 +29,8 @@ struct Terrain {
 @group(0) @binding(6) var map_sampler: sampler;
 
 struct TerrainOutput {
-    @builtin(position) clip: vec4<f32>,
+    // Invariant, so the G-buffer pass's draw of the ground tests depth for equality against the colour pass's.
+    @builtin(position) @invariant clip: vec4<f32>,
     @location(0) eye: vec3<f32>,
     @location(1) world: vec3<f32>,
     @location(2) world_normal: vec3<f32>,
@@ -52,8 +53,15 @@ fn srgb_to_linear_22(c: vec3<f32>) -> vec3<f32> {
     return pow(c, vec3<f32>(2.2));
 }
 
-@fragment
-fn terrain_fragment(input: TerrainOutput) -> @location(0) vec4<f32> {
+// What a ground fragment is made of: the blended albedo, the eye-space normal, and the light the colour is the sum of.
+struct GroundSurface {
+    albedo: vec3<f32>,
+    normal: vec3<f32>,
+    ambient: vec3<f32>,
+    direct: vec3<f32>,
+}
+
+fn ground_surface(input: TerrainOutput) -> GroundSurface {
     let layers = i32(terrain.params.x + 0.5);
     let world_uv = (input.world.xz - terrain.world.xy) / terrain.world.zw;
     let w = textureSample(control_map, map_sampler, world_uv);
@@ -87,11 +95,27 @@ fn terrain_fragment(input: TerrainOutput) -> @location(0) vec4<f32> {
     let to_sun = -terrain.sun_dir_eye.xyz;
     let n_dot_l = max(dot(n, to_sun), 0.0);
     let lit = textureSample(sun_shadow, map_sampler, world_uv).r;
-    let direct = albedo * terrain.sun_color.rgb * n_dot_l * lit;
     let up = clamp(world_n.y * 0.5 + 0.5, 0.0, 1.0);
-    let ambient = albedo * mix(terrain.ground_ambient.rgb, terrain.sky_color.rgb, up) * (0.55 + 0.45 * lit);
-    let shown = ld_finish(direct + ambient, length(input.eye), terrain.display);
+    var out: GroundSurface;
+    out.albedo = albedo;
+    out.normal = n;
+    out.direct = albedo * terrain.sun_color.rgb * n_dot_l * lit;
+    out.ambient = albedo * mix(terrain.ground_ambient.rgb, terrain.sky_color.rgb, up) * (0.55 + 0.45 * lit);
+    return out;
+}
+
+@fragment
+fn terrain_fragment(input: TerrainOutput) -> @location(0) vec4<f32> {
+    let surface = ground_surface(input);
+    let shown = ld_finish(surface.direct + surface.ambient, length(input.eye), terrain.display);
     return vec4<f32>(shown, 1.0);
+}
+
+// The ground's G-buffer (_layer_gbuffer_inc.wgsl): terrain_splat.frag's writeLayerGBuffer, with roughness 0.9.
+@fragment
+fn terrain_fragment_gbuffer(input: TerrainOutput) -> LayerGBuffer {
+    let surface = ground_surface(input);
+    return layer_gbuffer(surface.normal, 0.9, surface.albedo, surface.ambient * terrain.display.display.x);
 }
 
 // A shadow map's depth of the ground: the mesh placed by the light's view and projection.

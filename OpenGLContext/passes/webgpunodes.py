@@ -84,6 +84,9 @@ class NodeTarget:
     #: against ``depth_format``; its ``depth`` is then the colour pass's depth buffer, sampled.
     pick: bool = False
     extra_formats: tuple[TextureFormat, ...] = ()
+    #: Whether the pass is the G-buffer's (:mod:`~OpenGLContext.passes.webgpugbuffer`): the draws that write it (:attr:`NodeDraw.gbuffer`) record
+    #: a fragment entry that writes ``color_format`` and ``extra_formats``, depth tested for equality against the depth the colour passes left.
+    gbuffer: bool = False
 
 
 @dataclass
@@ -143,15 +146,19 @@ class NodeDraw:
     ``compute`` with the encoder of one compute pass that precedes every render pass of the frame.  A draw with
     ``reads_depth`` samples the frame's depth buffer: it is recorded into a pass that holds the depth read-only and
     :attr:`NodeTarget.depth` is that texture; it is blended and writes no depth.  ``pick``, where a draw can be picked, records
-    it into the pick pass (``pick(encoder, target, ident)``), writing the id ``ident`` where the node is hit.
+    it into the pick pass (``pick(encoder, target, ident)``), writing the id ``ident`` where the node is hit.  A draw with
+    ``gbuffer`` is opaque and can record itself into the G-buffer pass (a target with :attr:`NodeTarget.gbuffer`), where it writes the
+    surface the screen-space passes read.
     """
 
     def __init__(self, record: Callable[[RenderPassEncoder, NodeTarget], None], depth: float = 0.0,
                  blended: bool = False, compute: Optional[Callable[[ComputePassEncoder], None]] = None,
                  reads_depth: bool = False,
-                 pick: Optional[Callable[[RenderPassEncoder, NodeTarget, int], None]] = None) -> None:
+                 pick: Optional[Callable[[RenderPassEncoder, NodeTarget, int], None]] = None,
+                 gbuffer: bool = False) -> None:
         self.record = record
         self.pick = pick
+        self.gbuffer = gbuffer
         self.depth = depth
         self.blended = blended
         self.reads_depth = reads_depth
