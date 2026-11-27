@@ -9,6 +9,9 @@ uniform sampler2D atlas;
 out vec4 fragColor;
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
+// untoned(): a displayed colour as the HDR composite turns it back into itself
+vec3 sRGBToLinear(vec3 c){ return pow(c, vec3(2.2)); }
+#include "_untoned_inc.glsl"
 void main(){
     vec4 t=texture(atlas,vUV);
     if(t.a<0.33) discard;   // alpha CUTOUT (not blend) -> depth-correct, no foliage bleed
@@ -30,5 +33,6 @@ void main(){
     if(fogMode==1) col=x3dFogged(col,eyeDistance);
     vec3 shown=pow(toneCurve(col * exposure),vec3(1.0/2.2));
     if(fogMode>1) shown=x3dFogged(shown,eyeDistance);
+    if(frameHdr != 0) shown = untoned(shown);
     fragColor=vec4(shown,1.0);
 }

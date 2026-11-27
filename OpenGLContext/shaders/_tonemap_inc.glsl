@@ -16,11 +16,14 @@
 //   documentDisplay a VRML97 or X3D document: colours X3D gives as displayed
 //                   take the exposure and the tone curve
 //   exposure        the display's exposure
+//   frameHdr        the frame is written as linear HDR for the bloom composite to tone-map and encode: a
+//                   program that writes a displayed colour writes untoned() of it
 layout(std140) uniform DisplayBlock {
     int toneMapping;
     int colorSpace;
     bool documentDisplay;
     float exposure;
+    int frameHdr;
 };
 
 // Whether the frame's colours are encoded to sRGB as they are written

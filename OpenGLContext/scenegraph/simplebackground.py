@@ -7,6 +7,7 @@ from vrml.x3d import binding
 from OpenGLContext.scenegraph import bindable
 
 from OpenGLContext.render import targets as render_targets
+from OpenGLContext.passes import tonemapping
 
 class SimpleBackground(binding.Bindable, nodetypes.Background, nodetypes.Children, node.Node ):
     """Solid-color Background node
@@ -33,4 +34,7 @@ class SimpleBackground(binding.Bindable, nodetypes.Background, nodetypes.Childre
         if mode.passCount == 0:
             if binding.bound(self) is self and clear:
                 r,g,b = self.color
+                display = tonemapping.frame_display(mode)
+                if display.hdr:
+                    r, g, b = (float(v) for v in tonemapping.displayed_to_hdr((r, g, b), display))
                 render_targets.clear(color=(r, g, b, 1.0), depth=1.0)

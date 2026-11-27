@@ -5,6 +5,16 @@
 // false, the colour is written as it is.
 #include "_tonemap_inc.glsl"
 
+// A display colour as the bloom composite turns it back into itself: the inverse of its curve and encoding.
+vec3 displayedToHdr(vec3 shown) {
+    vec3 y = clamp(shown, 0.0, 1.0);
+    if (frameLinear()) {
+        y = mix(y / 12.92, pow((y + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), y));
+    }
+    return untoneCurve(y);
+}
+
 vec3 displayedX3D(vec3 color) {
-    return documentDisplay ? clamp(toneCurve(color * exposure), 0.0, 1.0) : color;
+    vec3 shown = documentDisplay ? clamp(toneCurve(color * exposure), 0.0, 1.0) : color;
+    return frameHdr != 0 ? displayedToHdr(shown) : shown;
 }

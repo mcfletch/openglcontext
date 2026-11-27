@@ -37,6 +37,7 @@ DISPLAY = REGISTRY.define('DisplayBlock', 3, [
     UniformField('colorSpace', _I),
     UniformField('documentDisplay', _I),
     UniformField('exposure', _F),
+    UniformField('frameHdr', _I),
 ])
 
 

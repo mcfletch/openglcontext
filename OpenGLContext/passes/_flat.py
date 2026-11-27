@@ -22,6 +22,7 @@ from OpenGLContext.render.capabilities import RenderCapabilities
 from OpenGLContext.render.device import CompareFunction, CullMode, DepthState, FrontFace, PolygonMode
 from OpenGLContext.render.state import BLEND_ALPHA, ColorMask, PipelineState
 import contextlib
+from dataclasses import replace
 import functools
 import operator
 import threading
@@ -1873,16 +1874,17 @@ class FlatPass( _FlatEffectsMixin, VolumePassMixin, TemporalVisibilityMixin, Lay
         read and the pass's own programs do not.
         """
         from OpenGLContext.passes import tonemapping  # noqa: PLC0415 contextdefinition imports it first
+        hdr = bool( getattr( self, '_bloom_active', False ) )
         if not self.toneMapped:
-            return tonemapping.ENGINE
+            return replace( tonemapping.ENGINE, hdr=hdr )
         state = self.frameState
         if state is not None and state.display is not None:
             held: 'tonemapping.Display' = state.display
-            return held
+            return replace( held, hdr=hdr )
         shown = tonemapping.display( self, getattr( self, 'scene', None ) )
         if state is not None:
             state.display = shown
-        return shown
+        return replace( shown, hdr=hdr )
 
     def frameFog( self ) -> Any:
         """The ``(mode, density, colour)`` the bound Fog fogs the frame's layers by, or None where

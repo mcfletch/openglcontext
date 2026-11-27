@@ -45,7 +45,7 @@ __all__ = [
     'OPERATORS', 'TONE_MAPPING_CHOICES', 'COLOR_SPACES', 'COLOR_SPACE_CHOICES',
     'DOCUMENT_OPERATOR', 'ENGINE_OPERATOR', 'Display', 'display', 'operator_code',
     'color_space_code', 'resolve_operator', 'resolve_color_space', 'tone_map',
-    'untone', 'default_tone_mapping', 'default_exposure', 'default_color_space',
+    'untone', 'displayed_to_hdr', 'default_tone_mapping', 'default_exposure', 'default_color_space',
     'ENGINE', 'commit_display', 'display_uniforms', 'frame_display',
 ]
 
@@ -153,13 +153,16 @@ class Display:
     ``operator`` is one of :data:`OPERATORS`, ``exposure`` the multiplier
     before it, ``color_space`` one of :data:`COLOR_SPACES`, and ``document``
     whether the curve and the exposure also apply to colours X3D gives as
-    displayed.
+    displayed. ``hdr`` is whether the frame is written as linear HDR for the
+    bloom composite to tone-map, so a program writing a displayed colour writes
+    the colour the composite turns into it.
     """
 
     operator: str = ENGINE_OPERATOR
     exposure: float = 1.0
     color_space: str = AUTO_COLOR_SPACE
     document: bool = False
+    hdr: bool = False
 
 
 #: The display of a frame with no definition or scene to ask: the engine's
@@ -176,7 +179,8 @@ def display_uniforms(shown: Display) -> dict[str, float]:
     return {'toneMapping': operator_code(shown.operator),
             'colorSpace': color_space_code(shown.color_space),
             'exposure': float(shown.exposure),
-            'documentDisplay': int(shown.document)}
+            'documentDisplay': int(shown.document),
+            'frameHdr': int(shown.hdr)}
 
 
 def commit_display(shown: Display) -> None:
@@ -288,6 +292,18 @@ def _neutral_inverse(shown: Any) -> Any:
     low = np.maximum(color.min(axis=-1, keepdims=True), 0.0)
     original = np.where(low < 0.04, np.sqrt(low / 6.25), low + 0.04)
     return color + (original - low)
+
+
+def displayed_to_hdr(shown: Any, display: Display) -> Any:
+    """The linear colour a frame written as HDR (``display.hdr``) holds for the displayed colour ``shown``
+
+    The bloom composite applies the frame's curve and, where the frame is encoded, the sRGB encoding; this is the
+    colour that comes out as ``shown`` (..., 3). It is ``_displayed_inc.glsl``'s ``displayedToHdr``.
+    """
+    y = np.clip(np.asarray(shown, dtype='d'), 0.0, 1.0)
+    if color_space_code(display.color_space) != 0:
+        y = np.where(y <= 0.04045, y / 12.92, ((y + 0.055) / 1.055) ** 2.4)
+    return untone(y, display.operator)
 
 
 def untone(shown: Any, operator: str) -> Any:
