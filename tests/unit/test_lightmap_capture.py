@@ -54,3 +54,26 @@ def test_the_scenes_lights_are_read_in_the_world():
     assert point.position == pytest.approx((1.5, 2.0, 3.0))
     assert point.color == pytest.approx((2.0, 1.0, 0.0))
     assert point.attenuation == (0.0, 0.0, 1.0)
+
+
+def _floor_shape():
+    from OpenGLContext.scenegraph.physicalmaterial import PhysicalMaterial
+    material = PhysicalMaterial(baseColor=(0.8, 0.8, 0.8), metallic=0.0, roughness=1.0)
+    return basenodes.Shape(appearance=basenodes.Appearance(material=material), geometry=basenodes.Box(size=(4.0, 0.2, 4.0)))
+
+
+def test_a_bake_with_no_lamp_and_no_bounce_holds_no_light():
+    floor = _floor_shape()
+    scene = [basenodes.NavigationInfo(headlight=False, type=['NONE']), floor]
+    with scene_context(scene, size=(32, 32), environment=DARK) as context:
+        baked = lightmapcapture.bake_lightmaps(context, [floor], texels_per_unit=2.0, size=16, bounces=0)
+    assert not baked[0].holds_light
+
+
+def test_a_lamp_gives_a_bake_with_no_bounce_light():
+    from OpenGLContext.scenegraph import light as lamps
+    floor = _floor_shape()
+    scene = [lamps.DirectionalLight(direction=(0.0, -1.0, 0.0), color=(1.0, 1.0, 1.0), intensity=2.0), floor]
+    with scene_context(scene, size=(32, 32), environment=DARK) as context:
+        baked = lightmapcapture.bake_lightmaps(context, [floor], texels_per_unit=2.0, size=16, bounces=0)
+    assert baked[0].holds_light

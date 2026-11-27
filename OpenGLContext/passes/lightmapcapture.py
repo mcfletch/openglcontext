@@ -68,6 +68,15 @@ class BakedShape:
     #: The texels some triangle covers: where each is in the atlas, its position and normal in the world.
     texels: lightmapbake.Texels
 
+    @property
+    def holds_light(self) -> bool:
+        """Whether any texel of the lightmap holds light: an ambient value, or a direction image that leaves its zero byte (128)."""
+        ambient = getattr(self.lightmap.texture, 'image', None)
+        if ambient is not None and bool(np.asarray(ambient.convert('RGB')).any()):
+            return True
+        direction = getattr(getattr(self.lightmap, 'directionTexture', None), 'image', None)
+        return direction is not None and bool((np.asarray(direction.convert('RGB')).astype(int) != 128).any())
+
     def install(self) -> None:
         """Draw the shape with its baked geometry and lightmap, on an appearance of its own."""
         self.shape.geometry = self.geometry
@@ -331,4 +340,3 @@ def bake_lightmaps(context: Any, shapes: Sequence[Any], *, texels_per_unit: floa
             receiver.shape.appearance = receiver.original_appearance
     return [BakedShape(receiver.shape, lightmap, receiver.geometry, receiver.layout, receiver.texels)
             for receiver, lightmap in zip(receivers, current)]
-
