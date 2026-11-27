@@ -1071,7 +1071,22 @@ class ContextCore(ScreenMixin, ScreenshotMixin, ContextConfigMixin):
         rather than replacing the answer, since a viewer may be recording and
         capturing at once.
         """
-        return False
+        return self.framesToConverge() > 0
+
+    #: Frames a resolve over time still wants with the camera where it is; see :meth:`noteConvergence`.
+    _framesToConverge = 0
+
+    def noteConvergence(self, frames: int) -> None:
+        """Record how many more frames the pass's temporal resolve wants drawn, which it counts as each frame ends."""
+        self._framesToConverge = max(0, int(frames))
+
+    def framesToConverge(self) -> int:
+        """The frames still wanted before a resolve over time (``temporalAA``) stops changing the picture.
+
+        0 where the option is off. A loop that draws only on change keeps asking while this is above
+        0, so a camera that stops is drawn that many more times; a settled capture waits for it.
+        """
+        return self._framesToConverge
 
     def OnFrameRate(self, event: Any = None) -> None:
         """Show or hide the developer overlay, where the frame rate is drawn"""

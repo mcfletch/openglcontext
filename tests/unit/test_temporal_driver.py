@@ -273,3 +273,48 @@ class TestDynamicResolution:
         driver = driver_for(definition, temporalAA='taau')
         driver.observe_gpu(100.0, 1.0)
         assert driver.plan.scale == 1.0
+
+
+class TestSettling:
+    def moved_view(self, shift):
+        found = view()
+        found.modelproj = found.modelproj.copy()
+        found.modelproj[3, 0] += shift
+        return found
+
+    def test_a_still_camera_wants_frames_until_the_history_is_as_long_as_it_will_be(self, definition):
+        driver = driver_for(definition, temporalAA='taa')
+        wanted = []
+        for _ in range(driver.plan.accumulation + 2):
+            driver.begin_draw([view()], SIZE, 'scene')
+            driver.resolve('s', 'd')
+            wanted.append(driver.frames_to_converge())
+        assert wanted[0] == driver.plan.accumulation - 1
+        assert wanted.index(0) == driver.plan.accumulation - 1
+        assert wanted[-3:] == [0, 0, 0]
+        assert wanted == sorted(wanted, reverse=True)
+
+    def test_a_camera_that_moves_asks_again_though_its_history_is_kept(self, definition):
+        driver = driver_for(definition, temporalAA='taa')
+        for _ in range(driver.plan.accumulation + 2):
+            driver.begin_draw([view()], SIZE, 'scene')
+            driver.resolve('s', 'd')
+        assert driver.frames_to_converge() == 0
+        driver.begin_draw([self.moved_view(0.01)], SIZE, 'scene')
+        assert driver._frame.history_valid  # noqa: SLF001 what the resolve is given
+        assert driver.frames_to_converge() == driver.plan.accumulation - 1
+
+    def test_an_upscaling_camera_that_stops_wants_the_frames_of_the_jitter_cycle(self, definition):
+        driver = driver_for(definition, temporalAA='taau', renderScale=0.5)
+        driver.begin_draw([view()], SIZE, 'scene')
+        assert driver.frames_to_converge() == 31
+
+    def test_a_driver_that_is_off_wants_none(self, definition):
+        driver = driver_for(definition)
+        driver.begin_draw([view()], SIZE, 'scene')
+        assert driver.frames_to_converge() == 0
+
+    def test_a_window_that_is_not_resolved_wants_none(self, definition):
+        driver = driver_for(definition, temporalAA='taa')
+        driver.begin_draw([view(), view()], SIZE, 'scene')
+        assert driver.frames_to_converge() == 0

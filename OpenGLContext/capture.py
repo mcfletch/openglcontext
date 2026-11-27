@@ -101,7 +101,8 @@ class SettleCapture:
     it calls :meth:`tick` every frame and, once both the wall-clock delay and the
     minimum frame count are satisfied, ``tick`` captures to ``path`` and returns True
     so the caller can quit. ``delay`` is a floor on time, ``min_frames`` a floor on
-    frames -- whichever is longer wins.
+    frames -- whichever is longer wins. A context drawing with ``temporalAA`` is also waited on until
+    :meth:`~OpenGLContext.context.Context.framesToConverge` is 0.
     """
 
     def __init__(self, path: str, delay: float = 0.0, min_frames: int = 1,
@@ -121,6 +122,15 @@ class SettleCapture:
         self.quiet_frames = 0
         self._quiet = 0
 
+    def frames_still_wanted(self) -> int:
+        """The frames the context says its resolve over time (``temporalAA``) still wants, or 0.
+
+        A history takes several frames to reach the picture a still camera converges on, so a frame
+        read before then differs from the one a viewer settles on.
+        """
+        wanted = getattr(self.context, 'framesToConverge', None)
+        return int(wanted()) if callable(wanted) else 0
+
     def tick(self) -> bool:
         """Advance one frame; capture + return True when settled, else False."""
         if self.done:
@@ -138,6 +148,8 @@ class SettleCapture:
         if self._frames < self.min_frames:
             return False
         if perf_counter() - self._start < self.delay:
+            return False
+        if self.frames_still_wanted() > 0:
             return False
         taken = (read_back_buffer(self.hud_height) if self.context is None
                  else read_back_buffer(self.hud_height, self.context))

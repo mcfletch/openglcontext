@@ -139,6 +139,7 @@ class TemporalPlan:
         self._reset: Optional[str] = 'first frame'
         self._previous: Optional[tuple[Hashable, ...]] = None
         self._index = -1
+        self._still = -1
         self.configure(mode, scale)
         self._reset = 'first frame'
 
@@ -182,12 +183,14 @@ class TemporalPlan:
         self._reset = 'failed frame'
 
     def begin_frame(self, size: tuple[int, int], fov: float, layout: Hashable, scene: Hashable,
-                    cut: bool = False) -> FramePlan:
+                    cut: bool = False, moved: bool = False) -> FramePlan:
         """Plan the next frame.
 
         ``size`` is the window's, ``fov`` the camera's field of view, ``layout`` anything that names
         how the window is divided into views, ``scene`` anything that changes when the scene is
-        replaced, and ``cut`` is True for a frame that jumps to a new viewpoint.
+        replaced, ``cut`` is True for a frame that jumps to a new viewpoint and ``moved`` for one
+        whose camera is not where the frame before had it. A move keeps the history and starts
+        the count :meth:`frames_to_converge` answers from.
         """
         state = (tuple(size), round(float(fov), 6), layout, scene)
         reason = self._reset
@@ -205,6 +208,7 @@ class TemporalPlan:
         self._reset = None
         self._previous = state
         self._index = 0 if reason is not None else self._index + 1
+        self._still = 0 if reason is not None or moved else self._still + 1
         width, height = size
         internal = scaled_size((width, height), self.effective_scale)
         return FramePlan(index=self._index, jitter=self.jitter.offset(self._index),
@@ -212,7 +216,11 @@ class TemporalPlan:
                          internal_size=internal, output_size=(width, height))
 
     def frames_to_converge(self) -> int:
-        """The frames a camera that stops still has to be drawn before the image stops changing."""
+        """The frames a camera that stops still has to be drawn before the image stops changing.
+
+        The history is as long as it will be after ``accumulation`` frames with the camera where it
+        is: counted from the last reset, or the last frame whose camera moved.
+        """
         if not self.active:
             return 0
-        return max(0, self.accumulation - 1 - self._index)
+        return max(0, self.accumulation - 1 - self._still)

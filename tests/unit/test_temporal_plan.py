@@ -200,6 +200,27 @@ class TestSettling:
         plan.begin_frame(size=(64, 64), fov=1.0, layout='one', scene=1)
         assert plan.frames_to_converge() == 31
 
+    def test_a_camera_that_moves_starts_the_count_again_though_the_history_is_kept(self):
+        plan = TemporalPlan(mode='taa', history_length=4)
+        for _ in range(5):
+            plan.begin_frame(size=(64, 64), fov=1.0, layout='one', scene=1)
+        assert plan.frames_to_converge() == 0
+        frame = plan.begin_frame(size=(64, 64), fov=1.0, layout='one', scene=1, moved=True)
+        assert frame.history_valid
+        assert plan.frames_to_converge() == 3
+        wanted = []
+        for _ in range(4):
+            plan.begin_frame(size=(64, 64), fov=1.0, layout='one', scene=1)
+            wanted.append(plan.frames_to_converge())
+        assert wanted == [2, 1, 0, 0]
+
+    def test_a_reset_starts_the_count_again(self):
+        plan = TemporalPlan(mode='taa', history_length=4)
+        for _ in range(6):
+            plan.begin_frame(size=(64, 64), fov=1.0, layout='one', scene=1)
+        plan.begin_frame(size=(32, 32), fov=1.0, layout='one', scene=1)
+        assert plan.frames_to_converge() == 3
+
     def test_a_plan_that_is_off_wants_none(self):
         plan = TemporalPlan(mode='off')
         assert plan.frames_to_converge() == 0

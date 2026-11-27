@@ -736,6 +736,7 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             temporal = driver.wanted
         if not (glow or temporal):
             self.applyMipBias(0.0)
+            self._askForConvergence()
             return False
         # The window, not the pass's viewport: with several views the viewport
         # is one view's tile, and the target holds all of them.
@@ -797,6 +798,24 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
             self.projectionJitter = driver.jitter
             self._beginTemporalTimer(driver)
 
+    def _askForConvergence(self) -> None:
+        """Tell the context how many frames the resolve still wants, and ask for the next one if any.
+
+        A window draws only when something changes, and a history takes several frames to reach the
+        picture a still camera converges on. :meth:`Context.noteConvergence
+        <OpenGLContext.context.Context.noteConvergence>` keeps the count for the loop and for a
+        settled capture; the request is the one a frame that is not finished makes.
+        """
+        wanted = self._temporal.frames_to_converge() if self._temporal is not None else 0
+        context = getattr(self, 'context', None)
+        note = getattr(context, 'noteConvergence', None)
+        if note is not None:
+            note(wanted)
+        if wanted > 0:
+            trigger = getattr(context, 'triggerRedraw', None)
+            if trigger is not None:
+                trigger(0)
+
     def _beginTemporalTimer(self, driver: TemporalDriver) -> None:
         """Time the world's draw and the resolve of this frame, and give the driver the readings that have arrived.
 
@@ -854,3 +873,4 @@ class _FlatEffectsMixin(ReflectionsMixin, PassResources):
                     source=source, glow=self._bloom_glow)
         finally:
             self._endTemporalTimer()
+            self._askForConvergence()

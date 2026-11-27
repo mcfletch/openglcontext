@@ -51,6 +51,8 @@ class TemporalDriver:
         self._resolver: Any = None
         self._guard = LayerGuard('temporal resolve', off=self._lost, logger=log)
         self._frame: Optional[FramePlan] = None
+        #: Whether the last frame begun was one that is resolved, which the count of frames still wanted describes.
+        self._resolved = False
         self._view_projection: Optional[np.ndarray] = None
         self._jittering = False
         self._warned: set[str] = set()
@@ -109,6 +111,7 @@ class TemporalDriver:
         """Plan the frame whose ``frames`` views are about to be drawn; True where it will be jittered."""
         self._frame = None
         self._jittering = False
+        self._resolved = False
         if not self.wanted:
             return False
         if not self.resolvable(frames):
@@ -118,11 +121,24 @@ class TemporalDriver:
         view = frames[0]
         frustum = getattr(view.camera, 'frustum', None)
         fov = float(frustum[0]) if frustum else 0.0
-        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene))
+        current = np.asarray(view.modelproj, dtype='d')
+        previous = self._view_projection
+        moved = previous is None or previous.shape != current.shape or not np.allclose(previous, current, rtol=0, atol=1e-9)
+        planned = self.plan.begin_frame(size, fov, 'one', self._scene_number(scene), moved=moved)
         self._frame = planned
-        self._view_projection = np.asarray(view.modelproj, dtype='d')
+        self._view_projection = current
         self._jittering = True
+        self._resolved = True
         return True
+
+    def frames_to_converge(self) -> int:
+        """The frames the camera, if it stays where the last frame had it, still has to be drawn from.
+
+        0 where the option is off, the frame was not resolved, or the history is as long as it gets.
+        """
+        if not self.wanted or not self._resolved:
+            return 0
+        return self.plan.frames_to_converge()
 
     def _scene_number(self, scene: Any) -> int:
         """A number that changes when ``scene`` is not the scene of the frame before.
