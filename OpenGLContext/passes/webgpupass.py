@@ -70,7 +70,7 @@ import numpy as np
 from OpenGLContext import frustum, lighting, renderoptions
 from OpenGLContext.passes import (
     clipscope, levelchoice, lightscope, localfog, shading, shadowmath, shapestate, tonemapping, webgpuglass, webgpuibl, webgpulayers, webgpumaterial, webgpuoit, webgpupick,
-    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors)
+    shadowcascades, webgpucrowd, webgpugenerated, webgpunodes, webgpuparts, webgpuscatter, webgpuscene, webgpushadow, webgpuskin, webgpustate, webgpuzones, webgpumirrors, webgputemporal)
 from OpenGLContext.passes import zonelayers
 from OpenGLContext.scenegraph.zone import ENVIRONMENT
 from OpenGLContext.passes.shadersource import SHADER_DIR, conditioned, wgsl_label, wgsl_source
@@ -250,13 +250,16 @@ def bloom_source() -> str:
 
 
 class _Bloom:
-    """The scene's HDR target and the two half-size targets the glow is blurred between."""
+    """The scene's HDR target and the two half-size targets the glow is blurred between.
 
-    def __init__(self, device: Device, width: int, height: int) -> None:
+    The scene target is made where the frame is drawn into it; a frame drawn into the temporal resolve's target has none.
+    """
+
+    def __init__(self, device: Device, width: int, height: int, with_scene: bool = True) -> None:
         usage = TextureUsage.RENDER | TextureUsage.SAMPLED | TextureUsage.COPY_SRC
         self.size = (width, height)
         self.half = (max(1, width // 2), max(1, height // 2))
-        self.scene = device.create_texture(width, height, HDR_FORMAT, usage)
+        self.scene = device.create_texture(width, height, HDR_FORMAT, usage) if with_scene else None
         self.ping = (device.create_texture(*self.half, HDR_FORMAT, usage),
                      device.create_texture(*self.half, HDR_FORMAT, usage))
 
@@ -622,6 +625,10 @@ class _Planned:
         self.frame_block = frame_block
         #: Whether the frame is drawn as linear HDR and bloomed, and the tone curve and encoding it ends in.
         self.bloom = False
+        #: Whether the composite adds the glow (the ``bloom`` option); a frame drawn as linear HDR for the temporal resolve alone does not.
+        self.glow = True
+        #: The size the frame's colour passes draw at where the frame is resolved over time, else None.
+        self.scene_size: Optional[tuple[int, int]] = None
         self.tone = 0
         self.linear = False
         self.shadows: Optional[webgpushadow.ShadowPlan] = None
@@ -849,6 +856,9 @@ class WebGPUPass:
         #: The shadow maps' depth array, a one-texel one for a frame with none, and the ``Shadows`` block.
         self._maps: Optional[Texture] = None
         self._bloom: Optional[_Bloom] = None
+        #: Temporal anti-aliasing (``temporalAA``), made when the option is first on, and whether the plan being made is the frame's own.
+        self._temporal: Optional[webgputemporal.WebGPUTemporal] = None
+        self._main_part = False
         self._post_buffer: Optional[Buffer] = None
         #: Whether the colour pass being encoded draws linear HDR.
         self._hdr = False
@@ -1058,8 +1068,18 @@ class WebGPUPass:
             frame.resolve(timer, self._mirror_tag)
         self._hdr = planned.bloom
         self._reading_atlas = None if self._atlas is None else self._atlas.color
-        chain = self.bloom_chain(device, system.color.width, system.color.height) if planned.bloom else None
-        target = system.color if chain is None else chain.scene
+        scene = None
+        if planned.scene_size is not None:
+            assert self._temporal is not None
+            scene = self._temporal.targets(planned.scene_size, system.depth.format)
+        chain = self.bloom_chain(device, system.color.width, system.color.height, scene is None) if planned.bloom else None
+        if scene is not None:
+            target, depth = scene.color, scene.depth
+        else:
+            target, depth = system.color, system.depth
+            if chain is not None:
+                assert chain.scene is not None
+                target = chain.scene
         first = True
         for plan in stack:
             self._reading_backdrop = None
@@ -1067,13 +1087,13 @@ class WebGPUPass:
             self._shadow_slot = plan.shadow_slot if plan.reads_shadows else self._shadow_off_slot
             rect = self.part_rect(plan, target)
             if plan.fill:
-                with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
+                with begin_pass(frame, target, depth, clear=stack[0].clear if first else None,
                                 keep_depth=not first, rect=rect) as encoder:
                     self.encode_fill(device, encoder, plan.frame_slot)
                 first = False
             if plan.part is not None and plan.part.layer is not None and plan.part.layer.first and not plan.part.layer.bottom:
                 # A layer above the bottom of the stack clears the depth where it is drawn.
-                self.reset_depth(device, frame, system.depth, rect)
+                self.reset_depth(device, frame, depth, rect)
             if plan.scatter_draws:
                 scattered = self.scatter_targets(device, target.width, target.height)
                 self._scattering = True
@@ -1091,15 +1111,15 @@ class WebGPUPass:
                     continue
                 if step.kind == 'weighted':
                     targets = self.oit_targets(device, target.width, target.height)
-                    with begin_pass(frame, targets.accumulated, system.depth, clear=webgpuoit.CLEAR, keep_depth=True,
+                    with begin_pass(frame, targets.accumulated, depth, clear=webgpuoit.CLEAR, keep_depth=True,
                                     extra_colors=(targets.weights,), rect=rect) as encoder:
                         self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     targets.compose(frame, target)
                 else:
                     sampling = step.kind == 'sampled'
-                    self._reading_depth = system.depth if sampling else None
+                    self._reading_depth = depth if sampling else None
                     try:
-                        with begin_pass(frame, target, system.depth, clear=stack[0].clear if first else None,
+                        with begin_pass(frame, target, depth, clear=stack[0].clear if first else None,
                                         keep_depth=not first, rect=rect, depth_read_only=sampling) as encoder:
                             self.encode(device, encoder, step.draws, plan.frame_slot, maps, cubes)
                     finally:
@@ -1128,7 +1148,11 @@ class WebGPUPass:
                     pass
             reading = picks.copy_out(frame, [webgpupick.pick_point(event) for event in planned.pick_events])
         if chain is not None:
-            self.encode_bloom(device, frame, chain, system.color, planned)
+            shown = None
+            if scene is not None:
+                assert self._temporal is not None
+                shown = self._temporal.resolve(frame, scene)
+            self.encode_bloom(device, frame, chain, system.color, planned, shown or (scene.color if scene is not None else chain.scene))
         self.encode_overlay(context, frame, system.color)
         self._groups = self._used_groups
         device.submit(frame)
@@ -1139,8 +1163,20 @@ class WebGPUPass:
             # A device that cannot make the pick targets finds nothing under the pointer.
             self.queue_picks(context, webgpupick.PickRead(None, [False] * len(planned.pick_events)), planned, (target.width, target.height))
         self.deliver_ready_picks(context)
+        self.ask_for_convergence(context)
         context.presentFrame()
         return True
+
+    def ask_for_convergence(self, context: Any) -> None:
+        """Tell the context how many more frames a still camera wants for the history to converge, and ask for the next one if any."""
+        wanted = self._temporal.converging() if self._temporal is not None else 0
+        note = getattr(context, 'noteConvergence', None)
+        if note is not None:
+            note(wanted)
+        if wanted > 0:
+            trigger = getattr(context, 'triggerRedraw', None)
+            if trigger is not None:
+                trigger(0)
 
     def remember_shadows(self, planned: '_Planned') -> None:
         """Record what the shadow maps of the frame just submitted hold."""
@@ -1412,6 +1448,8 @@ class WebGPUPass:
         device = self._device
         assert device is not None
         self._frames += 1
+        if self._temporal is not None:
+            self._temporal.next_frame()
         scene = context.getSceneGraph()
         quality.use(*quality.chosen(context))
         nodes = self._nodes = scene.renderedChildren() if scene is not None else context.renderedChildren()
@@ -1443,11 +1481,14 @@ class WebGPUPass:
             self.place_layouts(walked, None, window)
             mirror_views = self.plan_mirror_views(context, scene, walked, None, window)
             self._part_view = None
+            self._main_part = True
             planned = self.prepare_part(context, scene, walked, None, navigation, window)
             self.shade_mirror_views(planned, mirror_views)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
             captures = captures + mirror_views
         else:
+            if self.temporal_wanted(context):
+                self.note('temporal-views', 'temporalAA resolves a window of one view: a window of several views or of layers is drawn without it')
             planned = self.prepare_stack(context, scene, walked, parts, window, bound)
             self.shade_mirror_views(planned, self._stack_mirrors)
             self.shade_mirror_views(planned, [each for each in generated if each.of_frame])
@@ -1744,7 +1785,8 @@ class WebGPUPass:
         ) + projector_scopes)
         sky = self.environment(context, shown.document, bool(lamps), model_view, walked)
         self._environment_scope = self.environment_scopes(walked)
-        bloom = self._capture_hdr or renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        glow = renderoptions.flag(context, 'bloom', renderoptions.env_flag('OPENGLCONTEXT_BLOOM', False))
+        main, self._main_part = self._main_part, False
         fog = webgpuscene.fog_parameters(binding.current_path([p for _n, p in walked.fogs]))
         fill = None if part is None or not (part.layer is None or part.layer.bottom) else part.view.style.clear_colour()
         sky_draws = [] if fill is not None else self.background_draws(device, walked, model_view, shown.exposure)
@@ -1769,15 +1811,25 @@ class WebGPUPass:
             # The GL pass trims the projection's far plane where every shape has bounds.
             projection = self.camera(context, self.TRIMMED_DEPTH, platform)[0]
             self._projection = projection
+        resolved_at: Optional[tuple[int, int]] = None
+        clip_projection = projection
+        if main and not self._capturing:
+            resolved_at = self.begin_temporal(context, scene, platform, projection, model_view, window)
+            if resolved_at is not None:
+                assert self._temporal is not None
+                clip_projection = self._temporal.jitter(projection)
+                self._temporal.end()
+        bloom = self._capture_hdr or glow or resolved_at is not None
+        target_size = window if resolved_at is None else resolved_at
         frame_block = webgpuscene.pack_frame(
-            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(projection),
+            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
             lights, ambient, shown.exposure,
             tonemapping.operator_code(shown.operator),
             tonemapping.color_space_code(shown.color_space) != 0,
             document=shown.document, fog=fog, viewport=size,
             ibl=sky[0], eye_to_world=sky[1], hdr=bloom, x3d=webgpuscene.x3d_shading(shaded, shown.color_space),
             projectors=projector_block, view=(0.0, 0.0, 0.0, 0.0) if part is None else webgpuparts.area_of(part, window[1]),
-            target=window, fill=fill or (0.0, 0.0, 0.0, 0.0))
+            target=target_size, fill=fill or (0.0, 0.0, 0.0, 0.0), lod_bias=0.0 if resolved_at is None else self._temporal_bias())
         opaque: list[_Draw] = []
         glass: list[_Draw] = []
         blended: list[_Draw] = []
@@ -1797,11 +1849,12 @@ class WebGPUPass:
         opaque = crowd_draws + self.collapse(device, opaque, crowd_used)
         node_frame = None if not self._node_shapes else webgpunodes.NodeFrame(
             device, np.asarray(model_view, dtype=np.float64), np.asarray(projection, dtype=np.float64),
-            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(projection),
+            webgpuscene.cube_face_clip(projection) if part is not None and part.clip == 'flipped' else webgpuscene.webgpu_clip(clip_projection),
             shown.exposure, tonemapping.operator_code(shown.operator), tonemapping.color_space_code(shown.color_space) != 0,
             shown.document,
             fog if binding.current_path([p for _n, p in walked.fogs]) is not None else instancedgl.DEFAULT_FOG,
-            size, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights, window_height=window[1],
+            size if resolved_at is None else resolved_at, mirrored=part is not None and part.clip == 'flipped', serial=self._frames, hdr=bloom, lights=lights,
+            window_height=target_size[1],
             origin=(0, 0) if part is None else (int(part.rect[0]), int(part.rect[1])), scopes=self._scopes, clips=self._clips, view=None if part is None else part.view,
             fog_bound=binding.current_path([p for _n, p in walked.fogs]) is not None)
         layered = self.node_draws(device, node_frame) if node_frame is not None else []
@@ -1837,12 +1890,44 @@ class WebGPUPass:
         self.stats.transparent += len(blended)
         self.stats.draws += len(opaque) + len(glass) + len(blended)
         planned.bloom = bloom
+        planned.glow = glow
+        planned.scene_size = resolved_at
         planned.tone = tonemapping.operator_code(shown.operator)
         planned.linear = tonemapping.color_space_code(shown.color_space) != 0
         planned.reads_shadows = reads_shadows
         if shadows:
             self.plan_shadows(planned, context, walked, lamps, projection, model_view)
         return planned
+
+    @staticmethod
+    def temporal_wanted(context: Any) -> bool:
+        """Whether the definition asks for ``temporalAA``."""
+        return renderoptions.choice(context, 'temporalAA', 'off') in ('taa', 'taau')
+
+    def begin_temporal(self, context: Any, scene: Any, platform: Any, projection: np.ndarray, model_view: np.ndarray,
+                       window: tuple[int, int]) -> Optional[tuple[int, int]]:
+        """Plan the frame being prepared for the temporal resolve; the size its colour passes draw at, or None for a frame drawn without it.
+
+        A frame with pointer events is drawn without it: the pick pass draws the same blocks and its texels are the window's.
+        """
+        device = self._device
+        assert device is not None
+        if self._temporal is None:
+            if not self.temporal_wanted(context):
+                return None
+            self._temporal = webgputemporal.WebGPUTemporal(device, self.note)
+        if self._picking:
+            if self.temporal_wanted(context):
+                self.note('temporal-picks', 'a frame with pointer events is drawn without temporalAA')
+            return None
+        if platform is None:
+            platform = getattr(context, 'getViewPlatform', lambda: None)()
+        return self._temporal.begin(context, scene, platform, projection, model_view, window)
+
+    def _temporal_bias(self) -> float:
+        """The level-of-detail bias the frame's material maps are sampled with: log2 of ``renderScale`` and ``textureLodBias``."""
+        assert self._temporal is not None
+        return float(self._temporal.driver.mip_bias)
 
     def drawer_of(self, device: Device, geometry: Any) -> Optional[webgpunodes.NodeDrawer]:
         """The renderer of the layer node ``geometry``, made at its first draw; None for a node that has none or whose renderer failed."""
@@ -4419,11 +4504,13 @@ class WebGPUPass:
         assert self._cubes is not None
         return self._cubes
 
-    def bloom_chain(self, device: Device, width: int, height: int) -> _Bloom:
-        """The bloom targets for a frame of this size, made again when it changes."""
-        if self._bloom is None or self._bloom.size != (width, height):
-            self._bloom = _Bloom(device, width, height)
+    def bloom_chain(self, device: Device, width: int, height: int, with_scene: bool = True) -> _Bloom:
+        """The bloom targets for a frame of this size, made again when it changes or when a scene target is wanted that it has none of."""
+        held = self._bloom
+        if held is None or held.size != (width, height) or (with_scene and held.scene is None):
+            self._bloom = _Bloom(device, width, height, with_scene)
             self._groups.clear()
+        assert self._bloom is not None
         return self._bloom
 
     def post_pipeline(self, device: Device, name: str, entry: str, target: TextureFormat) -> Pipeline:
@@ -4435,24 +4522,30 @@ class WebGPUPass:
         return self._pipelines[key]
 
     def encode_bloom(self, device: Device, frame: Frame, chain: _Bloom, color: Texture,
-                     planned: _Planned) -> None:
+                     planned: _Planned, source: Optional[Texture] = None) -> None:
         """The bright pass, the blur and the composite of the HDR scene into ``color``, as bloom.py does them.
 
         The scene's pixels above the threshold are blurred at half size and added back,
-        scaled, before the frame's tone curve and encoding.
+        scaled, before the frame's tone curve and encoding.  ``source`` is the HDR image, the chain's own scene
+        target where it is None.  A frame with no glow (``planned.glow`` False) is composited alone, which tone-maps it.
         """
         from OpenGLContext.passes.bloom import BloomPass
 
-        steps = BloomPass.BLUR_ITERATIONS * 2
+        image = source if source is not None else chain.scene
+        assert image is not None, 'the composite reads an HDR image'
+        steps = BloomPass.BLUR_ITERATIONS * 2 if planned.glow else 0
         align = device.uniform_alignment
         stride = -(-POST_BYTES // align) * align
-        full, half = texel_bounds(chain.size), texel_bounds(chain.half)
-        settings = (BloomPass.THRESHOLD, BloomPass.STRENGTH, float(planned.tone), 1.0 if planned.linear else 0.0)
-        blocks = [np.array([(settings[0], 0, 0, 0), (0, 0, 0, 0), full], dtype=np.float32)]
-        for index in range(steps):
-            direction = (1.0 / chain.half[0], 0.0) if index % 2 == 0 else (0.0, 1.0 / chain.half[1])
-            blocks.append(np.array([settings, (*direction, 0, 0), half], dtype=np.float32))
+        full, half = texel_bounds((image.width, image.height)), texel_bounds(chain.half)
+        settings = (BloomPass.THRESHOLD, BloomPass.STRENGTH if planned.glow else 0.0, float(planned.tone), 1.0 if planned.linear else 0.0)
+        blocks = []
+        if planned.glow:
+            blocks.append(np.array([(settings[0], 0, 0, 0), (0, 0, 0, 0), full], dtype=np.float32))
+            for index in range(steps):
+                direction = (1.0 / chain.half[0], 0.0) if index % 2 == 0 else (0.0, 1.0 / chain.half[1])
+                blocks.append(np.array([settings, (*direction, 0, 0), half], dtype=np.float32))
         blocks.append(np.array([settings, (0, 0, 0, 0), half], dtype=np.float32))
+        composite_block = len(blocks) - 1
         packed = bytearray(stride * len(blocks))
         for index, block in enumerate(blocks):
             packed[index * stride:index * stride + POST_BYTES] = block.tobytes()
@@ -4480,15 +4573,16 @@ class WebGPUPass:
                              TextureBinding(2, glow)], used))
                 encoder.draw(3)
 
-        bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
-        blur = self.post_pipeline(device, 'blur', 'blur_fragment', HDR_FORMAT)
         composite = self.post_pipeline(device, 'composite', 'composite_fragment', color_format_of(color))
-        draw(bright, chain.ping[0], chain.scene, chain.scene, 0)
-        source = 0
-        for index in range(steps):
-            draw(blur, chain.ping[1 - source], chain.ping[source], chain.ping[source], 1 + index)
-            source = 1 - source
-        draw(composite, color, chain.scene, chain.ping[source], 1 + steps)
+        read = 0
+        if planned.glow:
+            bright = self.post_pipeline(device, 'bright', 'bright_fragment', HDR_FORMAT)
+            blur = self.post_pipeline(device, 'blur', 'blur_fragment', HDR_FORMAT)
+            draw(bright, chain.ping[0], image, image, 0)
+            for index in range(steps):
+                draw(blur, chain.ping[1 - read], chain.ping[read], chain.ping[read], 1 + index)
+                read = 1 - read
+        draw(composite, color, image, chain.ping[read], composite_block)
 
     def encode(self, device: Device, encoder: RenderPassEncoder, draws: list[_Draw],
                frame_index: int, maps: Texture, cubes: Texture) -> None:

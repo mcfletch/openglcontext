@@ -503,6 +503,8 @@ OpenGLContext/
 │   │                 # instances and shaders/splats.wgsl -- docs/renderapi.rst#webgpu-splats
 │   ├── webgpucrowd.py  # A crowd's figures on WebGPU kept as columns from frame to
 │   │                 # frame, drawn as instanced groups -- no device
+│   ├── webgputemporal.py  # temporalAA on WebGPU: the scene target, the history and the
+│   │                 # resolve, with shaders/taa_resolve.wgsl -- docs/renderapi.rst#webgpu-temporal
 │   └── webgpuoverlay.py  # The HUD and the overlay panels on WebGPU: the batches of
 │                     # ui/draw.py recorded into the frame, with shaders/overlay.wgsl
 │                     # -- docs/renderapi.rst#webgpu-overlay
@@ -764,7 +766,7 @@ OpenGLContext/
 │                     # by family -- docs/text.rst#text-font-library
 ├── shaders/          # GLSL sources (.vert/.frag plus shared _*.glsl includes), and
 │                     # layer_display.wgsl (the display and fog the layer shaders end in),
-│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, bloom.wgsl and
+│                     # terrain.wgsl, vegetation.wgsl, vegetation_cull.wgsl, particles.wgsl, overlay.wgsl, splats.wgsl, pbr_lit.wgsl, the WebGPU pass's lit surface, taa_resolve.wgsl, its temporal resolve, bloom.wgsl and
 │                     # ibl.wgsl, transmission.wgsl and oit.wgsl, its post-process,
 │                     # environment probe, glass backdrop and transparency composite
 ├── telemetry/        # A whole session to one file, and back -- docs/telemetry.rst

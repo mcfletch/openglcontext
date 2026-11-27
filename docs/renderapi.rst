@@ -2357,6 +2357,40 @@ a view (``ViewStyle.grid`` with a ``Grid`` node in the scene, ``multiview/grid.p
 window of one view draws no grid, as on GL.  Four scenes (the furniture alone, a grid by each view's scale, a pinned grid in its own colours, a grid in fog; 256 by 256) match GL within 2 of 255
 except along a grid line that lies on a view's lower edge, which Vulkan puts on the view's last row and GL's diamond-exit rule leaves out (42 pixels).
 
+.. _webgpu-temporal:
+
+Temporal anti-aliasing and upscaling
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``temporalAA`` of ``taa`` or ``taau`` with ``renderScale`` (:ref:`temporal-aa`) is drawn by
+:mod:`OpenGLContext.passes.webgputemporal`. The frame plan, the Halton jitter and the settings of the resolve
+(the colour box's width, the Gaussian's deviation of 0.24 window pixels and the history length) are the GL
+resolve's; the resolve is ``shaders/taa_resolve.wgsl``.
+
+* The frame is drawn into an RGBA16F target and a depth target of ``renderScale`` times the window's size.
+  The jitter is on the clip matrix of the ``Frame`` block and of the layer nodes' ``NodeFrame``; shadow fitting,
+  mirror views, zone captures and picks read the camera's own projection.
+* The resolve writes an RGBA16F history texture of the window's size, whose alpha is the weight the colour has accumulated
+  at upscale. The bloom composite reads it, tone-maps it and writes the window's colour target; the overlay
+  is drawn after, at the window's size. Where ``bloom`` is off the composite adds no glow.
+* The history is moved by the camera: a WebGPU frame writes no G-buffer, so a surface that moves of its own accord is
+  cut away by the colour box and leaves a short trail.
+* Material maps (base colour, metallic-roughness, normal, occlusion, emissive, light and the extension maps) are
+  sampled with ``textureSampleBias`` at ``log2(renderScale) + textureLodBias``, the value in the ``Frame`` block's
+  ``target_size.z``. A WebGPU sampler has no bias of its own. Maps of texture layers and the environment probe are sampled as before.
+* A frame is resolved where the window is one view. A window of several views or of layers, a frame that has pointer events
+  (the pick pass reads the window's texels from the frame's blocks), a capture's drawing, and a device that cannot read
+  a depth texel by texel (wgpu's OpenGL backend) are drawn as the option being off would draw them, and the pass logs why once.
+  The history survives a frame drawn without it.
+* Layer nodes read ``NodeFrame.size`` as the target's size, so their pixel measures (particle sizes, splat sizes) are in scene
+  pixels at ``renderScale`` below 1. A shape's point size is placed against the window's size and keeps its pixels.
+* ``dynamicResolution`` has no effect: the scale is ``renderScale``.
+* ``context.framesToConverge()`` and settled captures work as on GL.
+
+Tests: ``tests/unit/test_webgpu_resolve.py`` (the resolve on a device, against a supersampled edge) and
+``tests/unit/test_webgpu_temporal_frame.py`` (a context frame, and the bounds of ``test_taau_quality.py``).
+
+
 .. _webgpu-gaps:
 
 What GL draws that WebGPU does not
