@@ -802,11 +802,11 @@ Dynamic resolution (a `renderScale` that follows the GPU timer in
 ### Backends
 
 GL is first. Each pass has a GLSL and a WGSL source under the two-source rule. WebGPU follows in
-phase 10 with the same GL-free planners: `taa` and `taau` are built, the screen-space passes are not ("WebGPU parity"). The G-buffer
+phase 10 with the same GL-free planners: every option runs on WebGPU except the shapes' own motion ("WebGPU parity"). The G-buffer
 as built has eight attachments, so GLES runs the screen-space passes where the context reports 8 draw buffers and 8 colour attachments (ES
 guarantees 4); bloom, the resolve and the screen-space passes need `float_render_target` (RGBA16F). A
 backend without a needed feature does not enable the option, and the log says so once
-([BACKEND-PARITY.md](BACKEND-PARITY.md)); the settings page does not yet mark an option unavailable.
+([BACKEND-PARITY.md](BACKEND-PARITY.md)); the settings page dims an option the backend cannot run (`optionsupport`).
 
 ## Phases
 
