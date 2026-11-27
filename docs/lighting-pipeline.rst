@@ -207,6 +207,7 @@ Limits
   G-buffer options (:ref:`webgpu-motion`). A skinned figure there carries its pose's motion from a copy of the joint palette kept
   at the end of each resolved frame, and an instanced group or crowd draws whole, with the modelview of each instance a frame
   ago, in a frame in which any of its shapes moved; a placement that moves within an ``InstancedShape`` is not followed there.
+  A mesh drawn as lines or points (the ``wireframe`` and ``point`` shadings), skinned or not, carries its motion in that pass too.
 - A frame the resolve fails to draw is shown as drawn, and the option stays off from then on.
 - Mirror, water and zone-capture views are drawn without jitter, and the mip bias applies to their
   textures too.
@@ -334,7 +335,7 @@ log says once that the option is off and why.
    * - Own motion of shapes
      - yes, in the G-buffer, so with ``ambientOcclusion`` or ``screenSpaceReflections`` on
      - as ``gl``
-     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; skinned figures, instanced groups and crowds included
+     - yes, in a pass of the shapes that moved (:ref:`webgpu-motion`), in every resolved frame; skinned figures, instanced groups, crowds, and lines and points included
 
 On WebGPU the screen-space options correct a window of one view; a window of several views or of layers is drawn without them.
 Pointer events do not stop them. Terrain and the vegetation meshes and clumps write the G-buffer as they do on GL; vegetation cards,

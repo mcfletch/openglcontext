@@ -1989,7 +1989,7 @@ class WebGPUPass:
         camera's motion.
         """
         singles = [each for each in draws
-                   if each.kind == 'mesh' and not each.blended and not each.glass and each.wire is None and each.placements is None
+                   if each.kind == 'mesh' and not each.blended and not each.glass and each.placements is None
                    and not each.waved and not each.features & (webgpustate.WAVES | webgpustate.CARDS) and not each.grouped
                    and each.motion_token is not None and each.world is not None]
         groups = [each for each in planned.draws
@@ -2013,7 +2013,7 @@ class WebGPUPass:
             draw = singles[row]
             made = _Draw(draw.mesh, draw.block, draw.resources, draw.cull, draw.front_face, False, draw.depth,
                          kind='mesh', mapping=draw.mapping, extras=draw.extras)
-            made.skin, made.features, made.first_instance = draw.skin, draw.features, place
+            made.skin, made.features, made.first_instance, made.wire = draw.skin, draw.features, place, draw.wire
             planned.motion_draws.append(made)
             place += 1
         first = len(singles)
@@ -4480,7 +4480,7 @@ class WebGPUPass:
                 constants.update(webgpugbuffer.CONSTANTS)
             if self._moving:
                 # How far the surface moved since the frame before, in the motion texture, against the depth the colour passes left.
-                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras)
+                entries = webgpumotion.entries(draw.instanced, draw.skin is not None, draw.extras, draw.wire)
                 blend, color, extra = None, webgpumotion.FORMAT, ()
                 depth = webgpumotion.DEPTH
                 groups = (MOTION_FRAME_GROUP, *groups[1:])
@@ -4945,8 +4945,7 @@ class WebGPUPass:
                 bound = None
             self.bind_object(device, encoder, pipeline, draw, kind)
             if draw.wire is not None:
-                verbs.draw_arrays(PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST,
-                                  6 if draw.wire == 'line' else 3, instances=draw.mesh.index_count // 3)
+                self.draw_wire(verbs, draw)
                 continue
             if draw.mesh is not bound:
                 encoder.set_vertex_buffer(0, draw.mesh.vertices)
@@ -4965,6 +4964,20 @@ class WebGPUPass:
             else:
                 verbs.draw_elements(PrimitiveTopology.TRIANGLE_LIST, draw.mesh.index_count, IndexFormat.UINT32,
                                     instances=draw.instances, first_instance=draw.first_instance)
+
+    def draw_wire(self, verbs: PassDraws, draw: _Draw) -> None:
+        """Record a draw of the triangles' edges (``line``) or corners (``point``) of the mesh.
+
+        The colour pass draws a triangle to each instance. The motion pass draws every triangle's vertices as one instance, which
+        is the draw's place in the motion table (``first_instance``).
+        """
+        corners = 6 if draw.wire == 'line' else 3
+        topology = PrimitiveTopology.LINE_LIST if draw.wire == 'line' else PrimitiveTopology.POINT_LIST
+        triangles = draw.mesh.index_count // 3
+        if self._moving:
+            verbs.draw_arrays(topology, corners * triangles, first_instance=draw.first_instance)
+        else:
+            verbs.draw_arrays(topology, corners, instances=triangles)
 
     def frame_bindings(self, frames: Buffer) -> list[Any]:
         """The bindings of group 0: the frame block, and in the motion pass the buffers it reads (:class:`~OpenGLContext.passes.webgpumotion.MotionBuffers`)."""

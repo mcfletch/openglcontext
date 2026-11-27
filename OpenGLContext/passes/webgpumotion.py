@@ -17,8 +17,10 @@ drawn after the colour passes:
 - ``shaders/taa_resolve.wgsl`` reads the texture at the nearest depth of each pixel's neighbourhood; where its alpha is 1 the history is
   found by that motion in place of the camera's.
 
-A draw with no motion of its own is left out: an octahedral impostor, water and a draw of the triangles' edges or corners are moved by
-the camera.
+A draw of the triangles' edges or corners (the ``wireframe`` and ``point`` shadings) is drawn as one instance whose vertices are the
+mesh's, six to a triangle for lines and three for points, so that its place in the table is its instance index.
+
+A draw with no motion of its own is left out: an octahedral impostor and water are moved by the camera.
 """
 from __future__ import annotations
 
@@ -56,8 +58,14 @@ FRAME_BINDINGS = (
 )
 
 
-def entries(instanced: bool, skinned: bool, mapped: bool) -> tuple[str, str]:
-    """The vertex and fragment entries of ``pbr_lit.wgsl`` the pass draws a draw with: an instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set."""
+def entries(instanced: bool, skinned: bool, mapped: bool, wire: Optional[str] = None) -> tuple[str, str]:
+    """The vertex and fragment entries of ``pbr_lit.wgsl`` the pass draws a draw with.
+
+    An instanced draw reads its records, a skinned one is posed, a mapped one has tangents and a second coordinate set, and a draw of the
+    triangles' edges or corners (``wire`` is ``'line'`` or ``'point'``) fetches its vertices from the mesh's storage.
+    """
+    if wire is not None:
+        return 'vertex_motion_wire_' + ('skinned_' if skinned else '') + wire + 's', ENTRY
     vertex = 'vertex_motion' + ('_skinned' if skinned else '') + ('_instanced' if instanced else '') + ('_mapped' if mapped and not skinned else '')
     return vertex, INSTANCED_ENTRY if instanced else ENTRY
 
