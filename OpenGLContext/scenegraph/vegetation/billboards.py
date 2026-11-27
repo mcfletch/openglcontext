@@ -51,6 +51,8 @@ class InstancedBillboards(InstancedVegBase):
     Each draw streams only the cards the view can see (:class:`CulledRows`), so
     cards given in spatial order cost the GPU least; ``cull`` False streams them all.
     """
+
+    writesGBuffer = True
     INSTANCE_LOCATIONS = (2, 3, 4)
 
     def __init__(self, positions: np.ndarray, yaws: np.ndarray, scales: np.ndarray,

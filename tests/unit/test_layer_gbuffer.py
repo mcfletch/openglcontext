@@ -65,3 +65,8 @@ def test_a_tile_of_a_streamed_ground_writes_class_one():
         textures = renderpass.current_pass()._bloom_pass.gbuffer_textures  # noqa: SLF001 the pass's own target
         _roughness, _metallic, classes = gbuffer.decode_surface(_read(textures.surface, 4, SIZE, SIZE))
     assert (classes == 1).sum() > 200
+
+
+def test_the_billboards_of_the_cover_write_it_too():
+    from OpenGLContext.scenegraph.vegetation.billboards import InstancedBillboards  # noqa: PLC0415 kept with its use
+    assert InstancedBillboards.writesGBuffer is True

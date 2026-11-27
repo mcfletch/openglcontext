@@ -7,6 +7,7 @@ in vec2 vUV; in vec3 vEyePos; in float vH; in float vShade;
 #include "_x3d_fog_inc.glsl"
 uniform sampler2D pine;
 out vec4 fragColor;
+#include "_layer_gbuffer_inc.glsl"
 // The frame's tone curve and exposure (OpenGLContext.passes.tonemapping)
 #include "_tonemap_inc.glsl"
 // untoned(): a displayed colour as the HDR composite turns it back into itself
@@ -44,4 +45,6 @@ void main(){
     if(fogMode>1) shown = x3dFogged(shown, eyeDistance);
     if(frameHdr != 0) shown = untoned(shown);
     fragColor = vec4(shown, 1.0);
+    // A card faces the camera and takes the light of its height: its normal leans from the view towards up.
+    writeLayerGBuffer(normalize(vec3(0.0, 0.0, 1.0) + uUpEye), 0.9, lin, amb*mix(0.55,1.0,vShade)*exposure);
 }
